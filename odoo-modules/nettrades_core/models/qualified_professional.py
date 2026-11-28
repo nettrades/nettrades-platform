@@ -248,10 +248,10 @@ class QualifiedProfessional(models.Model):
     # 8. Constraints
     # =========================================================================
 
-    _sql_constraints = [
-        ('unique_licence', 'unique(licence_number, registration_body)',
-         'Licence number must be unique per registration body'),
-    ]
+    _unique_licence = models.Constraint(
+        'UNIQUE(licence_number, registration_body)',
+        'Licence number must be unique per registration body',
+    )
 
     # =========================================================================
     # 9. Helper Methods

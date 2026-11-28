@@ -134,14 +134,11 @@ class NettradesVote(models.Model):
     # the database level so it holds even under concurrent writes.
     # =========================================================================
 
-    _sql_constraints = [
-        (
-            'unique_user_answer_vote',
-            'UNIQUE(answer_id, user_id)',
-            'A user can only vote once per answer. '
-            'Update the existing vote instead of creating a new one.',
-        ),
-    ]
+    _unique_user_answer_vote = models.Constraint(
+        'UNIQUE(answer_id, user_id)',
+        'A user can only vote once per answer. '
+        'Update the existing vote instead of creating a new one.',
+    )
 
     # =========================================================================
     # 5. HELPER METHODS

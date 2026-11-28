@@ -95,10 +95,10 @@ class GoodAnswerVote(models.Model):
     # 2. CONSTRAINTS
     # =========================================================================
 
-    _sql_constraints = [
-        ('unique_vote', 'unique(user_id, answer_id, answer_model)',
-         'Already voted on this answer.')
-    ]
+    _unique_vote = models.Constraint(
+        'UNIQUE(user_id, answer_id, answer_model)',
+        'Already voted on this answer.',
+    )
 
     # =========================================================================
     # 3. BUSINESS METHODS

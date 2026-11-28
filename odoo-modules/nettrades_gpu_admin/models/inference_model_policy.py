@@ -22,8 +22,8 @@
 #   unambiguous and the admin screen trivial to reason about.
 #
 # ODOO 20 COMPATIBILITY:
-#   - Uses models.Constraint (the new API). _sql_constraints is removed in
-#     Odoo 20 and silently ignored if present.
+#   - Uses models.Constraint (the modern API). The legacy constraints list
+#     is removed in Odoo 20 and silently ignored if present.
 #   - No deprecated fields.
 #   - The unique constraint is enforced at the database level so concurrent
 #     creates cannot produce two policies for the same (cluster, model).
@@ -137,15 +137,13 @@ class InferenceModelPolicy(models.Model):
     # =========================================================================
     # 3. SQL CONSTRAINTS
     # =========================================================================
-    # models.Constraint is the modern API and works on both Odoo 19 and
-    # Odoo 20. It replaces the legacy `_sql_constraints` list, which is
-    # deprecated in Odoo 19 (silently ignored — Odoo logs
-    # "Model attribute '_sql_constraints' is no longer supported") and
-    # removed entirely in Odoo 20.
+    # ODOO 20 COMPATIBILITY:
+    #   - Uses models.Constraint (the modern API). The legacy constraints list
+    #     is removed in Odoo 20 and silently ignored if present.
     #
-    # Do not add a `_sql_constraints = [...]` block "for compatibility".
-    # Odoo 19 will warn and ignore it; Odoo 20 will refuse to load the
-    # module. Use models.Constraint unconditionally.
+    # Do not add a legacy constraints block "for compatibility". Odoo 19
+    # will warn and ignore it; Odoo 20 will refuse to load the module.
+    # Use models.Constraint unconditionally.
 
     _unique_cluster_model = models.Constraint(
         'UNIQUE(cluster_id, model_name)',

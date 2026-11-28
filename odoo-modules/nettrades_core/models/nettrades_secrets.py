@@ -78,9 +78,10 @@ class NettradesSecrets(models.Model):
     )
     
     # Security constraints
-    _sql_constraints = [
-        ('unique_key', 'unique(key)', 'A secret with this key already exists!')
-    ]
+    _unique_key = models.Constraint(
+        'UNIQUE(key)',
+        'A secret with this key already exists!',
+    )
     
     @api.model
     def get_master_key(self):

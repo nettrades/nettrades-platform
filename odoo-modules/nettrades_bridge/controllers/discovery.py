@@ -143,10 +143,18 @@ class DiscoveryService(models.Model):
     capabilities = fields.Json('Capabilities')
     peer_id = fields.Char('Peer ID', index=True)
 
-    _sql_constraints = [
-        ('unique_peer', 'unique(peer_id)', 'Peer ID must be unique'),
-    ]
-
+    _unique_peer = models.Constraint(
+        'UNIQUE(peer_id)',
+        'Peer ID must be unique',
+    )
+    _unique_foo = models.Constraint(
+        'UNIQUE(field_a, field_b)',
+        'Message A',
+    )
+    _check_bar = models.Constraint(
+        'CHECK(field_c > 0)',
+        'Message B',
+    )
     # NOTE: Do NOT add a custom __init__ here. Odoo 19 instantiates model
     # recordsets itself, and any instance state must live elsewhere (see
     # _DISCOVERY_STATE and _get_runtime above).

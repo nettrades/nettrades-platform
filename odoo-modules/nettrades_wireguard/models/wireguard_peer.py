@@ -456,7 +456,12 @@ PersistentKeepalive = 25
     # 4. Constraints
     # =========================================================================
 
-    _sql_constraints = [
-        ('unique_public_key', 'unique(public_key)', 'A peer with this public key already exists.'),
-        ('unique_assigned_ip', 'unique(assigned_ip)', 'This IP address is already assigned.'),
-    ]
+    _unique_public_key = models.Constraint(
+        'UNIQUE(public_key)',
+        'A peer with this public key already exists.',
+    )
+
+    _unique_assigned_ip = models.Constraint(
+        'UNIQUE(assigned_ip)',
+        'This IP address is already assigned.',
+    )
