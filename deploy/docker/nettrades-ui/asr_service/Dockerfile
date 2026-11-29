@@ -8,14 +8,15 @@
 # =============================================================================
 FROM python:3.12-slim
 
-# Install system dependencies, including Docker CLI so the web admin
-# can manage containers via the mounted /var/run/docker.sock
+# The ASR service is a thin transcription proxy. It does not manage
+# containers, so it does not need the Docker CLI. The previous version
+# installed docker.io and docker-compose-plugin (copy-pasted from the
+# nettrades-ui Dockerfile) — docker-compose-plugin does not exist in
+# Debian trixie's repos, and the packages were never used at runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
     curl \
     git \
-    docker.io \
-    docker-compose-plugin \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
