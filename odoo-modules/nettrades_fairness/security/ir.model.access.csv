@@ -11,3 +11,4 @@ access_fairness_flag_reviewer,flag.reviewer,model_nettrades_fairness_flag,group_
 access_fairness_flag_auditor,flag.auditor,model_nettrades_fairness_flag,group_fairness_auditor,1,0,0,0
 access_fairness_metrics_admin,metrics.admin,model_nettrades_fairness_metrics,group_fairness_admin,1,1,1,1
 access_fairness_metrics_user,metrics.user,model_nettrades_fairness_metrics,group_fairness_reviewer,1,0,0,0
+access_fairness_evaluator_user,nettrades.fairness.evaluator.user,model_nettrades_fairness_evaluator,base.group_user,1,0,0,0

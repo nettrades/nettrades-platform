@@ -5,3 +5,5 @@ access_qualified_professional_good_answer,qualified.professional.good_answer,mod
 access_llm_feedback,llm.feedback,model_llm_feedback,base.group_user,1,0,0,0
 access_ft_dataset,ft.dataset,model_ft_dataset,base.group_user,1,0,0,0
 access_ft_training_job,ft.training.job,model_ft_training_job,base.group_user,1,0,0,0
+access_ft_dataset_contribution_user,ft.dataset.contribution.user,model_ft_dataset_contribution,base.group_user,1,1,1,0
+access_ft_dataset_contribution_admin,ft.dataset.contribution.admin,model_ft_dataset_contribution,nettrades_core.group_nettrades_manager,1,1,1,1

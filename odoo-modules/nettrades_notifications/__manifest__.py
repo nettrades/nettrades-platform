@@ -13,7 +13,7 @@
     'website': 'https://nettrades.ai',
     'license': 'AGPL-3',
     'depends': ['nettrades_core', 'mail'],
-    'data': [],
+    'data': ['security/ir.model.access.csv'],
     'controllers': ['controllers/notification.py'],
     'installable': True,
 }

@@ -7,3 +7,8 @@ access_bridge_usage_log_admin,usage.log.admin,model_nettrades_bridge_usage_log,g
 access_bridge_usage_log_user,usage.log.user,model_nettrades_bridge_usage_log,group_bridge_user,1,0,0,0
 access_bridge_routing_admin,routing.admin,model_nettrades_bridge_routing,group_bridge_admin,1,1,1,1
 access_bridge_routing_user,routing.user,model_nettrades_bridge_routing,group_bridge_user,1,0,0,0
+access_bridge_route_admin,nettrades_bridge.route.admin,model_nettrades_bridge_route,base.group_system,1,1,1,1
+access_bridge_rate_limit_admin,bridge.rate_limit.cache.admin,model_bridge_rate_limit_cache,base.group_system,1,1,1,1
+access_bridge_audit_admin,bridge.audit.log.admin,model_bridge_audit_log,base.group_system,1,1,1,1
+access_bridge_wireguard_admin,nettrades.wireguard.admin,model_nettrades_wireguard,base.group_system,1,1,1,1
+access_bridge_discovery_admin,nettrades_bridge.discovery.admin,model_nettrades_bridge_discovery,base.group_system,1,1,1,1

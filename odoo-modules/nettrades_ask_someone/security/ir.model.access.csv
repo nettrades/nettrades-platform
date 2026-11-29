@@ -2,3 +2,5 @@ id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_expert_session_user,expert.session.user,model_expert_session,base.group_user,1,1,1,1
 access_escrow_hold_user,escrow.hold.user,model_escrow_hold,base.group_user,1,0,0,0
 access_expert_agreement_user,expert.agreement.user,model_expert_agreement,base.group_user,1,1,1,0
+access_ask_someone_config_user,ask.someone.config.user,model_ask_someone_config,base.group_user,1,0,0,0
+access_ask_someone_config_admin,ask.someone.config.admin,model_ask_someone_config,nettrades_core.group_nettrades_manager,1,1,1,1
