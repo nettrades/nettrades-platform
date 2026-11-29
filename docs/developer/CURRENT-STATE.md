@@ -4,7 +4,7 @@
 
 **Purpose:** What exists and runs today. This is the honest inventory, not the target state. `FUTURE-STATE.md` is the target.
 
-Already tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover. Ran on three machines on a trusted LAN, with one user, one model, one tenant.
+Already tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover (DEMO). Ran on three machines on a trusted LAN, with one user, one model, one tenant.
 ---
 
 ## Distributed sovereign inference across heterogeneous hardware was tested on
