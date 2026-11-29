@@ -38,7 +38,7 @@ The platform has three documented states. Every diagram in this document is labe
 | State | Summary | Governs |
 |---|---|---|
 | **Current** | What exists today. V100 has Ubuntu; nothing is deployed on it yet. AMD rig has not been reinstalled. WSL sub-hub is stopped. | `CURRENT-STATE.md` |
-| **Demo** | The four-claim demo for the Qatar Foundation. V100 = sub-hub + dynamo. AMD rig = spoke. V100 runs the Launcher. | `DEMO-STATE.md` |
+| **Demo** | The four-claim demo (tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover) V100 = sub-hub + dynamo. AMD rig = spoke. V100 runs the Launcher. | `DEMO-STATE.md` |
 | **Future** | Federation, marketplace, multi-tenancy, certification. Five phases after the demo. | `FUTURE-STATE.md` |
 
 **The current milestone** is the transition from Current to Demo. Everything in �3��10 is either what exists (Current) or what the demo will produce. Everything in �11 is aspirational (Future).
@@ -186,7 +186,7 @@ What the diagram does not show: every internal detail of the governance plane. T
 
 ## 4. Diagram 2 � The four demo claims
 
-The Qatar Foundation demo is four claims, each with a concrete command and observable result. This diagram shows the runtime path for each claim on the topology from Diagram 1.
+Tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover and its is four claims, each with a concrete command and observable result. This diagram shows the runtime path for each claim on the topology from Diagram 1.
 
 ```mermaid
 flowchart LR
@@ -692,7 +692,7 @@ The future state is multi-tenant, federated, with a marketplace. This diagram sh
 
 ```mermaid
 flowchart TB
-    subgraph HUB["HUB � nettrades.ai (Qatar)"]
+    subgraph HUB["HUB � nettrades.ai"]
         HO["Odoo :8069<br/>federation metadata only"]
         HG["LangGraph :8000<br/>cross-tenant ops"]
         HD["Dynamo + vLLM<br/>(H200 or successor)"]
@@ -1602,6 +1602,6 @@ Summary of the graceful shutdown design
 | 2. `PRESHUTDOWN` in the Go service (Windows) | one day | The drain completing on Windows | change 1 |
 | 3. Disk-backed checkpoints | blocked on upstream | Power cut, forced reset | llama.cpp #20697 |
 
-For the Qatar Foundation demo, Change 1 is the one that matters. It makes the failover hierarchy safe: when a spoke is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the spoke or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
+For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a spoke is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the spoke or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
 
 Changes 2 and 3 are for the production state, after the demo. They belong in `FUTURE-STATE.md` as an addendum to Phase 3 (inference fabric extensions), not in the current milestone.
