@@ -78,7 +78,13 @@ app = FastAPI(
     description="NETTRADES Sovereign AI Chat Interface",
 )
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
+# Mount static files only if the directory exists. The container no longer
+# ships a static/ directory (Tailwind and JS are loaded from CDN in the
+# templates), so an unconditional mount would crash the service at startup
+# with "RuntimeError: Directory 'static' does not exist".
+if os.path.isdir("static"):
+    app.mount("/static", StaticFiles(directory="static"), name="static")
+
 templates = Jinja2Templates(directory="templates")
 
 # -----------------------------------------------------------------------------

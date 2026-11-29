@@ -23,7 +23,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy the UI code
 COPY deploy/docker/nettrades-ui/app/ ./app/
-COPY deploy/docker/nettrades-ui/static/ ./static/
 COPY deploy/docker/nettrades-ui/templates/ ./templates/
 
 EXPOSE 8000
