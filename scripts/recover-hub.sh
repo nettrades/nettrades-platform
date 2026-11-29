@@ -186,12 +186,30 @@ ok "Extensions present"
 # -----------------------------------------------------------------------------
 # 5. Apply Phase 1a schema (idempotent)
 # -----------------------------------------------------------------------------
-if [[ -x "$SCRIPT_DIR/migrate-phase1-databases.sh" ]]; then
-    log "Applying Phase 1a databases..."
-    bash "$SCRIPT_DIR/migrate-phase1-databases.sh"
-    ok "Phase 1a applied"
+if [[ -x "$SCRIPT_DIR/init-databases.sh" ]]; then
+    log "Initializing databases (odoo, nettrades_infra, checkpoints)..."
+    bash "$SCRIPT_DIR/init-databases.sh"
+    ok "Databases initialized"
 else
-    warn "migrate-phase1-databases.sh not found — skipping Phase 1a"
+    warn "init-databases.sh not found — skipping Phase 1a"
+fi
+
+# -----------------------------------------------------------------------------
+# Ensure CHECKPOINT_DATABASE_URL is set in .env (Phase 1b automation)
+# -----------------------------------------------------------------------------
+log "Ensuring CHECKPOINT_DATABASE_URL is set..."
+if ! grep -q "^CHECKPOINT_DATABASE_URL=" "$ENV_FILE" || grep -q "^CHECKPOINT_DATABASE_URL=$" "$ENV_FILE"; then
+    log "Adding CHECKPOINT_DATABASE_URL to $ENV_FILE..."
+    
+    # Extract the postgres password to build the URL
+    PG_PASS_TMP=$(grep '^POSTGRES_PASSWORD=' "$ENV_FILE" | cut -d= -f2- | tr -d "\"'")
+    
+    # Append or replace the line
+    sed -i '/^CHECKPOINT_DATABASE_URL=/d' "$ENV_FILE"
+    echo "CHECKPOINT_DATABASE_URL=postgresql://odoo:${PG_PASS_TMP}@postgres:5432/checkpoints" >> "$ENV_FILE"
+    ok "CHECKPOINT_DATABASE_URL added to $ENV_FILE"
+else
+    ok "CHECKPOINT_DATABASE_URL is already configured"
 fi
 
 # -----------------------------------------------------------------------------

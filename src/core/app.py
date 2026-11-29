@@ -136,7 +136,7 @@ if not os.getenv("LANGGRAPH_API_KEY"):
 # =============================================================================
 # CONFIGURATION (preserved from original)
 # =============================================================================
-DB_URI = os.getenv("DATABASE_URL", "postgresql://odoo:password@postgres:5432/odoo")
+
 CHECKPOINT_DB_URI = os.getenv(
     "CHECKPOINT_DATABASE_URL",
     "postgresql://odoo:password@postgres:5432/checkpoints",
@@ -373,7 +373,6 @@ async def lifespan(app: FastAPI):
     # autocommit=True is required because AsyncPostgresSaver issues
     # CREATE INDEX CONCURRENTLY during setup(), which cannot run inside
     # a transaction block.
-    # conn = await psycopg.AsyncConnection.connect(DB_URI, autocommit=True)
     conn = await psycopg.AsyncConnection.connect(CHECKPOINT_DB_URI, autocommit=True)
     try:
         # Create the async checkpointer and initialise its schema.

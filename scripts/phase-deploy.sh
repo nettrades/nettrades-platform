@@ -1223,12 +1223,12 @@ EOF
     # Creates `nettrades_infra` and `checkpoints` if missing, applies
     # init-infra.sql to the former. Idempotent — safe on every deploy.
     log_step "Applying Phase 1a database schema..."
-    if [[ -f "$SCRIPT_DIR/migrate-phase1-databases.sh" ]]; then
-        bash "$SCRIPT_DIR/migrate-phase1-databases.sh" || \
-            log_warning "Phase 1a migration failed — the stack will run, " \
+    if [[ -f "$SCRIPT_DIR/init-databases.sh" ]]; then
+        bash "$SCRIPT_DIR/init-databases.sh" || \
+            log_warning "Database initialization failed — the stack will run, " \
                         "but operational state stays in the Odoo database."
     else
-        log_warning "migrate-phase1-databases.sh not found — skipping Phase 1a."
+        log_warning "init-databases.sh not found — skipping Phase 1a."
     fi
 
     # -----------------------------------------------------------------------------
