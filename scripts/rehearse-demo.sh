@@ -1,0 +1,289 @@
+#!/bin/bash
+# =============================================================================
+# FILE: scripts/rehearse-demo.sh
+# =============================================================================
+# PURPOSE:
+#   DEMO tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover - DONE
+#   Exercises the four demo claims end-to-end.
+#
+# USAGE:
+#   ./scripts/rehearse-demo.sh                    # interactive (prompts at failover)
+#   ./scripts/rehearse-demo.sh --auto             # fully automated (needs SSH to AMD)
+#   ./scripts/rehearse-demo.sh --claim 2          # single claim
+#   ./scripts/rehearse-demo.sh --help
+#
+# PREREQUISITES:
+#   1. invoke.py patched to honour _force_track in the request input
+#   2. V100 stack running (Odoo 8069, LangGraph 8000, vLLM 8001, llama.cpp 8080)
+#   3. AMD spoke registered (systemctl status nettrades-spoke on the AMD rig)
+#   4. Passwordless SSH from V100 to amd@$AMD_HOST (for --auto failover tests)
+# =============================================================================
+#
+# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
+# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
+# THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
+# Distributed WITHOUT ANY WARRANTY.
+
+set -uo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_ROOT"
+
+ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
+COMPOSE_FILE="$PROJECT_ROOT/deploy/docker/docker-compose.yaml"
+
+[[ -f "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing"; exit 1; }
+set -a; source "$ENV_FILE"; set +a
+
+case "${LANGGRAPH_URL:-}" in
+    "" | http://langgraph-server*) LANGGRAPH_URL="http://localhost:8000" ;;
+esac
+AMD_HOST="${AMD_HOST:-192.168.1.189}"
+MODEL_NAME="${MODEL_NAME:-deepseek-7b}"
+
+MODE="interactive"
+CLAIM=""
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --auto) MODE="auto"; shift ;;
+        --claim) CLAIM="$2"; shift 2 ;;
+        --help|-h) grep '^#' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $1"; exit 1 ;;
+    esac
+done
+
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
+BLUE='\033[0;34m'; MAGENTA='\033[0;35m'; NC='\033[0m'
+
+banner() { echo ""; echo -e "${BLUE}════════════════════════════════════════════════════════════════════${NC}"; echo -e "${BLUE}  $*${NC}"; echo -e "${BLUE}════════════════════════════════════════════════════════════════════${NC}"; }
+step()   { echo -e "${MAGENTA}▶ $*${NC}"; }
+pass()   { echo -e "${GREEN}✅ $*${NC}"; }
+fail()   { echo -e "${RED}❌ $*${NC}"; }
+warn()   { echo -e "${YELLOW}⚠️  $*${NC}"; }
+
+PASS=0; FAIL=0; RESULTS=()
+check() {
+    local name="$1"; local status="$2"
+    if [[ "$status" == "0" ]]; then pass "$name"; RESULTS+=("✅ $name"); PASS=$((PASS+1))
+    else fail "$name"; RESULTS+=("❌ $name"); FAIL=$((FAIL+1)); fi
+}
+
+invoke_chat() {
+    local tid="$1"; local force="$2"; local msg="$3"
+    local extra=""
+    [[ -n "$force" ]] && extra=", \"_force_track\": \"$force\""
+    curl -s --max-time 180 -X POST "$LANGGRAPH_URL/invoke" \
+        -H "Content-Type: application/json" \
+        -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        -d "{\"input\":{\"messages\":[{\"role\":\"user\",\"content\":\"$msg\"}], \"company_id\": 1 $extra},\"config\":{\"configurable\":{\"thread_id\":\"$tid\"}}}"
+}
+
+last_track() {
+    curl -s "$LANGGRAPH_URL/routing/events?limit=1" -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        | python3 -c "import sys,json; d=json.load(sys.stdin); e=d.get('events') or []; print(e[-1]['track'] if e else 'none')"
+}
+last_event() {
+    curl -s "$LANGGRAPH_URL/routing/events?limit=1" -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        | python3 -c "import sys,json; d=json.load(sys.stdin); e=d.get('events') or []; print(json.dumps(e[-1]) if e else '{}')"
+}
+healthy_count() {
+    local role="$1"
+    curl -s "$LANGGRAPH_URL/nodes" -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(1 for n in d.get('nodes',[]) if n.get('role')=='$role' and n.get('is_healthy')))"
+}
+
+# -----------------------------------------------------------------------------
+# Pre-flight
+# -----------------------------------------------------------------------------
+banner "PRE-FLIGHT"
+
+step "Verifying _force_track support in invoke.py"
+if grep -q '"_force_track"' src/core/routes/invoke.py 2>/dev/null || grep -q "'_force_track'" src/core/routes/invoke.py 2>/dev/null; then
+    pass "invoke.py supports _force_track"
+else
+    fail "invoke.py does NOT support _force_track — Claim 2 and 4 will fail"
+    echo "  Apply the 3-line change from the review and restart langgraph-server."
+    [[ -z "$CLAIM" || "$CLAIM" == "2" || "$CLAIM" == "4" ]] && exit 1
+fi
+
+step "Containers running"
+docker compose -f "$COMPOSE_FILE" ps postgres --format json | grep -q '"Health":"healthy"'; check "postgres healthy" $?
+docker compose -f "$COMPOSE_FILE" ps odoo     --format json | grep -q '"State":"running"' ; check "odoo up" $?
+docker compose -f "$COMPOSE_FILE" ps langgraph-server --format json | grep -q '"State":"running"' ; check "langgraph up" $?
+docker ps --filter name=vllm-demo --format '{{.Status}}' | grep -q 'Up' ; check "vllm-demo up" $?
+
+step "Endpoints"
+curl -sf --max-time 5 -o /dev/null http://localhost:8080/health ; check "llama.cpp 8080" $?
+curl -sf --max-time 5 -o /dev/null -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models ; check "vLLM 8001" $?
+curl -sf --max-time 5 -o /dev/null http://localhost:8000/health ; check "LangGraph 8000" $?
+
+step "Node health (from /nodes)"
+RPC=$(healthy_count rpc_worker)
+DYN=$(healthy_count dynamo_worker)
+[[ "$RPC" -ge 1 ]]; check "rpc_worker healthy (got $RPC)" $?
+[[ "$DYN" -ge 1 ]]; check "dynamo_worker healthy (got $DYN)" $?
+
+[[ "$FAIL" -gt 0 ]] && { banner "PRE-FLIGHT FAILED"; for r in "${RESULTS[@]}"; do echo "  $r"; done; exit 1; }
+
+# -----------------------------------------------------------------------------
+# Claim 1 — llama.cpp CPU baseline
+# -----------------------------------------------------------------------------
+if [[ -z "$CLAIM" || "$CLAIM" == "1" ]]; then
+    banner "CLAIM 1 — llama.cpp baseline (port 8080)"
+    step "POST /v1/chat/completions"
+    RESP=$(curl -s --max-time 300 http://localhost:8080/v1/chat/completions \
+        -H "Content-Type: application/json" \
+        -d "{\"model\":\"$MODEL_NAME\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello in one short sentence.\"}],\"max_tokens\":128}")
+    REPLY=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('choices') or [{}])[0].get('message',{}).get('content',''))" 2>/dev/null || echo "")
+    [[ -n "$REPLY" ]]; check "llama.cpp replied" $?
+    echo "  Reply: ${REPLY:0:120}"
+fi
+
+# -----------------------------------------------------------------------------
+# Claim 3 — V100 vLLM
+# -----------------------------------------------------------------------------
+if [[ -z "$CLAIM" || "$CLAIM" == "3" ]]; then
+    banner "CLAIM 3 — V100 vLLM (port 8001)"
+    step "POST /v1/chat/completions"
+    RESP=$(curl -s --max-time 120 -X POST http://localhost:8001/v1/chat/completions \
+        -H "Content-Type: application/json" \
+        -H "Authorization: Bearer $DYNAMO_API_KEY" \
+        -d "{\"model\":\"$MODEL_NAME\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello in one short sentence.\"}],\"max_tokens\":32}")
+    REPLY=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('choices') or [{}])[0].get('message',{}).get('content',''))" 2>/dev/null || echo "")
+    [[ -n "$REPLY" ]]; check "vLLM replied" $?
+    echo "  Reply: ${REPLY:0:120}"
+fi
+
+# -----------------------------------------------------------------------------
+# Claim 2 — Distributed RPC across six AMD GPUs
+# -----------------------------------------------------------------------------
+if [[ -z "$CLAIM" || "$CLAIM" == "2" ]]; then
+    banner "CLAIM 2 — Distributed RPC (six AMD GPUs)"
+
+    step "Launching RPC cluster (POST /rpc/relaunch)"
+    RELAUNCH=$(curl -s --max-time 180 -X POST "$LANGGRAPH_URL/rpc/relaunch" \
+        -H "Content-Type: application/json" -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        -d '{"cluster_id": 1}')
+    echo "  Response: ${RELAUNCH:0:200}"
+
+    step "Waiting for llama-rpc-master to load the model (RPC handshake proof)"
+    LISTENING=0
+    for i in $(seq 1 36); do
+        LISTENING=$(docker logs llama-rpc-master 2>&1 | grep -c 'server_on_li: listening on' || true)
+        [[ "$LISTENING" -ge 1 ]] && { echo "  master is listening on 8082"; break; }
+        sleep 5
+    done
+    [[ "$LISTENING" -ge 1 ]]; check "rpc-master listening on 8082" $?
+    [[ "$LISTENING" -lt 1 ]] && { echo "  Last master logs:"; docker logs llama-rpc-master --tail 20 2>&1 | sed 's/^/    /'; }
+
+    step "POST /invoke with _force_track=rpc"
+    RESP=$(invoke_chat "rehearse-rpc-$(date +%s)" "rpc" "Explain pipeline parallelism briefly.")
+    TRACK=$(last_track)
+    [[ "$TRACK" == "rpc" ]]; check "routing went to rpc track" $?
+    echo "  Active track: $TRACK"
+    [[ "$TRACK" != "rpc" ]] && echo "  Last event: $(last_event)"
+
+    REPLY=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('analysis') or d.get('response') or '')" 2>/dev/null || echo "")
+    [[ -n "$REPLY" && "$REPLY" != "(no response)" ]]; check "rpc reply non-empty" $?
+    echo "  Reply: ${REPLY:0:120}"
+fi
+
+# -----------------------------------------------------------------------------
+# Claim 4 — Fail-loud failover
+# -----------------------------------------------------------------------------
+if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
+    banner "CLAIM 4 — Fail-loud failover"
+
+    # Check SSH availability (needed for --auto)
+    if ssh -o BatchMode=yes -o ConnectTimeout=5 "amd@$AMD_HOST" true 2>/dev/null; then
+        SSH_OK=1
+        pass "SSH to amd@$AMD_HOST"
+    else
+        SSH_OK=0
+        warn "SSH to amd@$AMD_HOST not configured"
+        [[ "$MODE" == "auto" ]] && { fail "auto mode requires SSH"; exit 1; }
+    fi
+
+    banner "CLAIM 4a — Tier 2 failover (rpc → dynamo)"
+
+    if [[ "$SSH_OK" == "1" ]]; then
+        step "Stopping AMD spoke"
+        ssh "amd@$AMD_HOST" "sudo systemctl stop nettrades-spoke" || warn "stop failed"
+    else
+        echo "  On the AMD rig, run: sudo systemctl stop nettrades-spoke"
+        read -r -p "  Press Enter when done... " _
+    fi
+
+    step "Waiting for AMD to be marked unhealthy (up to 90s)"
+    for i in $(seq 1 18); do
+        [[ "$(healthy_count rpc_worker)" == "0" ]] && { echo "  Unhealthy after $((i*5))s"; break; }
+        sleep 5
+    done
+    [[ "$(healthy_count rpc_worker)" == "0" ]]; check "AMD marked unhealthy" $?
+
+    step "POST /invoke with _force_track=rpc (expect Tier 2 → dynamo)"
+    RESP=$(invoke_chat "rehearse-tier2-$(date +%s)" "rpc" "Hello after AMD stop.")
+    TRACK=$(last_track)
+    [[ "$TRACK" == "dynamo" ]]; check "Tier 2: routed to dynamo" $?
+    echo "  Active track: $TRACK"
+    [[ "$TRACK" != "dynamo" ]] && echo "  Last event: $(last_event)"
+
+    banner "CLAIM 4b — Tier 6 fail-loud (HTTP 503 + Retry-After: 30)"
+
+    step "Disabling dynamo fallback in Odoo (allow_dynamo_fallback=false)"
+    docker compose -f "$COMPOSE_FILE" exec -T postgres \
+        psql -U odoo -d odoo -c \
+        "UPDATE gpu_cluster SET allow_dynamo_fallback=false WHERE id=1;" >/dev/null
+    pass "dynamo fallback disabled"
+
+    step "POST /invoke with _force_track=rpc (expect 503)"
+    HDRS=$(mktemp)
+    HTTP=$(curl -s -o /dev/null -D "$HDRS" -w '%{http_code}' --max-time 60 \
+        -X POST "$LANGGRAPH_URL/invoke" \
+        -H "Content-Type: application/json" -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        -d "{\"input\":{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"company_id\":1,\"_force_track\":\"rpc\"},\"config\":{\"configurable\":{\"thread_id\":\"rehearse-tier6-$(date +%s)\"}}}")
+    RETRY=$(grep -i '^retry-after:' "$HDRS" | tr -d '\r' | awk '{print $2}')
+    rm -f "$HDRS"
+    echo "  HTTP: $HTTP  Retry-After: ${RETRY:-<missing>}"
+    [[ "$HTTP" == "503" ]]; check "HTTP 503" $?
+    [[ "$RETRY" == "30" ]]; check "Retry-After: 30" $?
+
+    step "Restoring dynamo fallback"
+    docker compose -f "$COMPOSE_FILE" exec -T postgres \
+        psql -U odoo -d odoo -c \
+        "UPDATE gpu_cluster SET allow_dynamo_fallback=true WHERE id=1;" >/dev/null
+    pass "dynamo fallback restored"
+
+    banner "RECOVERY"
+
+    if [[ "$SSH_OK" == "1" ]]; then
+        step "Starting AMD spoke"
+        ssh "amd@$AMD_HOST" "sudo systemctl start nettrades-spoke" || warn "start failed"
+    else
+        echo "  On the AMD rig, run: sudo systemctl start nettrades-spoke"
+        read -r -p "  Press Enter when done... " _
+    fi
+
+    step "Waiting for AMD to become healthy again (up to 120s)"
+    for i in $(seq 1 24); do
+        [[ "$(healthy_count rpc_worker)" -ge 1 ]] && { echo "  Healthy after $((i*5))s"; break; }
+        sleep 5
+    done
+    [[ "$(healthy_count rpc_worker)" -ge 1 ]]; check "AMD recovered" $?
+fi
+
+# -----------------------------------------------------------------------------
+# Summary
+# -----------------------------------------------------------------------------
+banner "REHEARSAL SUMMARY"
+for r in "${RESULTS[@]}"; do echo "  $r"; done
+echo ""
+if [[ "$FAIL" -eq 0 ]]; then
+    echo -e "${GREEN}🎉 All checks passed — demo is ready.${NC}"
+    exit 0
+else
+    echo -e "${RED}❌ $FAIL check(s) failed.${NC}"
+    exit 1
+fi
