@@ -3,7 +3,7 @@
 # NETTRADES Installer - Post-Installation Script  (Linux DEB)
 # =============================================================================
 #
-# FILE: installer/scripts/postinstall.sh
+# FILE: launcher/scripts/postinstall.sh
 #
 # PURPOSE:
 #   This script runs after the DEB package is installed on Linux systems.

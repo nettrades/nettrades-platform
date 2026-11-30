@@ -2031,7 +2031,7 @@ EOF
     }
 
     # Wine and the Windows launcher build are only needed if the operator
-    # is building the Windows installer on this host. On a headless
+    # is building the Windows launcher on this host. On a headless
     # server (the V100), this adds 300–500 MB of GUI packages for no
     # benefit. Gate it behind WITH_WINDOWS_LAUNCHER.
     if [[ "${WITH_WINDOWS_LAUNCHER}" == "true" ]]; then
@@ -2062,14 +2062,14 @@ EOF
     # =============================================================================
     build_launcher() {
         log_step "Building NETTRADES Launcher..."
-        local installer_dir="$PROJECT_ROOT/installer"
+        local launcher_dir="$PROJECT_ROOT/launcher"
 
-        if [[ ! -d "$installer_dir" ]]; then
-            log_warning "Installer directory not found: $installer_dir"
+        if [[ ! -d "$launcher_dir" ]]; then
+            log_warning "launcher directory not found: $launcher_dir"
             return 1
         fi
 
-        cd "$installer_dir"
+        cd "$launcher_dir"
 
         # Install dependencies if node_modules is missing
         if [[ ! -d "node_modules" ]]; then
@@ -2087,7 +2087,7 @@ EOF
 
         # Build for Windows — gated behind WITH_WINDOWS_LAUNCHER because the
         # Windows build depends on Wine, which is a heavy install with GUI
-        # packages that are useless on a headless server. The installer
+        # packages that are useless on a headless server. The launcher
         # only needs the Linux AppImage for the demo.
         if [[ "${WITH_WINDOWS_LAUNCHER}" == "true" ]] && command -v wine &>/dev/null; then
             log_info "Building Windows launcher (requires Wine)..."

@@ -1,4 +1,4 @@
-// FILE: installer/electron/preload.js
+// FILE: launcher/electron/preload.js
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electron', {

@@ -5,21 +5,21 @@
 #   Build the NETTRADES Networking Service for Windows, fetch the WireGuard
 #   DLLs, and place all four files where NSIS expects them:
 #
-#       installer/service/nettrades-netsvc.exe
-#       installer/service/tunnel.dll
-#       installer/service/wireguard.dll
+#       launcher/service/nettrades-netsvc.exe
+#       launcher/service/tunnel.dll
+#       launcher/service/wireguard.dll
 #
 #   This script is called by the `prebuild:win` and `prebuild:portable`
-#   npm hooks (see installer/package.json). It must run before
+#   npm hooks (see launcher/package.json). It must run before
 #   `electron-builder --win` so that the customInstall macro in
-#   installer/build/installer.nsh can find its input files.
+#   launcher/build/installer.nsh can find its input files.
 #
 # WHY THIS IS NEEDED:
 #   electron-builder's `files` array controls what goes into the app
 #   bundle (asar). It does NOT control what NSIS's `File` directive
-#   pulls at installer-compile time. NSIS resolves `File "service\..."`,
+#   pulls at launcher-compile time. NSIS resolves `File "service\..."`,
 #   relative to the directory where makensis runs, which is
-#   installer/. Without this script, makensis fails with:
+#   launcher/. Without this script, makensis fails with:
 #       File: "service\nettrades-netsvc.exe" -> no files found.
 #
 # USAGE:
@@ -29,7 +29,7 @@
 #   Requires either:
 #     - A Linux/Windows Go toolchain (for cross-compiling the .exe), OR
 #     - A pre-built nettrades-netsvc.exe already present at
-#       installer/service/nettrades-netsvc.exe.
+#       launcher/service/nettrades-netsvc.exe.
 #
 # IDEMPOTENT:
 #   Re-running is safe. Existing files are overwritten only if the
@@ -55,7 +55,7 @@ log_error()   { echo -e "${RED}[ERROR]${NC}   $*"; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SERVICE_SRC="$PROJECT_ROOT/nettrades-netsvc"
-SERVICE_DST="$PROJECT_ROOT/installer/service"
+SERVICE_DST="$PROJECT_ROOT/launcher/service"
 FETCH_SCRIPT="$SCRIPT_DIR/fetch-wireguard-dlls.sh"
 
 FORCE=false
@@ -122,7 +122,7 @@ log_success "WireGuard DLLs present in $AMD64_DLL_DIR"
 # -----------------------------------------------------------------------------
 # If a pre-built exe already exists at the target and the user did not
 # pass --force, we skip the Go build. This lets a developer who does not
-# have Go installed still produce the installer, as long as they have a
+# have Go installed still produce the launcher, as long as they have a
 # previously-built exe.
 # -----------------------------------------------------------------------------
 SERVICE_EXE="$SERVICE_DST/nettrades-netsvc.exe"
@@ -194,9 +194,9 @@ for f in nettrades-netsvc.exe wireguard.dll tunnel.dll; do
 done
 
 if [[ "$all_ok" == "true" ]]; then
-    log_success "installer/service/ is ready for electron-builder"
+    log_success "launcher/service/ is ready for electron-builder"
     exit 0
 else
-    log_error "installer/service/ is incomplete"
+    log_error "launcher/service/ is incomplete"
     exit 1
 fi

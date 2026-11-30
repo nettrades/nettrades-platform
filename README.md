@@ -62,13 +62,15 @@ PURPOSE:
 </p>
 
 
-## NETTRADES connecting companies, job seekers, freelancers, researchers and partners
+## NETTRADES - THE FUTURE OF WORK
 
 **NETTRADES™ Sovereign AI builds the entire Sovereign AI Infrastructure of an organisation, to allows people to work with AI agents.** 
 
 **NETTRADES™ Ask Someone allows companies to ask experts, freelancers and researchers to verify the answers provided by the AI or to seek further assistance from human experts**
 
-**Within an organisation, like in a hospital, junior doctors could also ask consultants for assistance and the answers could be used to train their Sovereign AI.**
+**Within an organisation, like in hospitals, junior doctors could also ask consultants for assistance and the answers could then be used to train their Sovereign AI.**
+
+**NETTRADES™ UI browser-based AI chat interface for working with LLMs and agents, with a built-in admin section for infrastructure and routing control.**
 
 **NETTRADES™ AI Fabric distributed AI inferencing software pools an organisations existing spare heterogenous GPU and CPU capacity to serve large LLMs.**
 

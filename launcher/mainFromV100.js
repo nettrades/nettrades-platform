@@ -1,5 +1,5 @@
 // =============================================================================
-// FILE: installer/main.js
+// FILE: launcher/main.js
 // =============================================================================
 // PURPOSE:
 //   Main Electron process for the NETTRADES Launcher.

@@ -9,7 +9,7 @@
 #   platform. It is designed to be called from:
 #     1. The command line by administrators
 #     2. Odoo via the nettrades_bridge module (server actions/cron jobs)
-#     3. The Electron installer during initial setup
+#     3. The Electron launcher during initial setup
 #     4. CI/CD pipelines for automated provisioning
 #
 #   It provides a secure, idempotent interface for:

@@ -1,5 +1,5 @@
 // =============================================================================
-// FILE: installer/modules.js
+// FILE: launcher/modules.js
 // PURPOSE: Module definitions for modular installation
 // =============================================================================
 

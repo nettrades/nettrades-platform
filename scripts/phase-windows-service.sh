@@ -21,8 +21,8 @@ echo "[windows-service] Registering NETTRADES Networking Service..."
 # Copy the service binary and supporting scripts to a Windows-accessible path.
 WIN_SERVICE_DIR="/mnt/c/ProgramData/NETTRADES/service"
 mkdir -p "$WIN_SERVICE_DIR"
-cp "$PROJECT_ROOT/installer/service/nettrades-netsvc.exe" "$WIN_SERVICE_DIR/"
-cp "$PROJECT_ROOT/installer/service/install-netsvc.ps1" "$WIN_SERVICE_DIR/"
+cp "$PROJECT_ROOT/launcher/service/nettrades-netsvc.exe" "$WIN_SERVICE_DIR/"
+cp "$PROJECT_ROOT/launcher/service/install-netsvc.ps1" "$WIN_SERVICE_DIR/"
 
 powershell.exe -ExecutionPolicy Bypass -File "$WIN_SERVICE_DIR/install-netsvc.ps1"
 

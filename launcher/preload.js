@@ -1,5 +1,5 @@
 // =============================================================================
-// FILE: installer/preload.js
+// FILE: launcher/preload.js
 // =============================================================================
 // PURPOSE:
 //   Exposes a safe API to the renderer process via contextBridge.

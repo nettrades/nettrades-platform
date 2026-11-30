@@ -1,4 +1,4 @@
-// FILE: installer/electron/main.js
+// FILE: launcher/electron/main.js
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const { exec } = require('child_process');
