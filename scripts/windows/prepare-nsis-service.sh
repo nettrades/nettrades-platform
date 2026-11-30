@@ -12,7 +12,7 @@
 #   This script is called by the `prebuild:win` and `prebuild:portable`
 #   npm hooks (see launcher/package.json). It must run before
 #   `electron-builder --win` so that the customInstall macro in
-#   launcher/build/installer.nsh can find its input files.
+#   launcher/build/launcher.nsh can find its input files.
 #
 # WHY THIS IS NEEDED:
 #   electron-builder's `files` array controls what goes into the app

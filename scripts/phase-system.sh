@@ -13,7 +13,7 @@
 #   - Installing fail2ban
 #   - Configuring system limits for high-performance workloads
 #   - Enabling gVisor runtime for container isolation (if on Kubernetes)
-#   - Installing Node.js and npm for the Electron installer
+#   - Installing Node.js and npm for the Electron Launcher
 #   - Ensuring port 80 is open for Let's Encrypt
 #   - Multi-vendor GPU driver support (NVIDIA, AMD, Intel)
 #   - Installing python3-venv for virtual environment creation
@@ -262,7 +262,7 @@ if [ "$VENV_OK" != true ]; then
 fi
 
 # -----------------------------------------------------------------------------
-# 4. Install Node.js and npm (for the Electron installer)
+# 4. Install Node.js and npm (for the Electron Launcher)
 # -----------------------------------------------------------------------------
 log_step "Checking Node.js and npm installation..."
 
