@@ -33,5 +33,6 @@ UPDATES (2026-09):
         <field name="priority">10</field>
         <field name="user_id" ref="base.user_root"/>
         <field name="active" eval="True"/>
+        <field name="noupdate" eval="True"/>
     </record>
 </odoo>
