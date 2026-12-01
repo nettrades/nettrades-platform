@@ -716,7 +716,7 @@ Dual/multi-tier licensing requires **NETTRADES LIMITED (UK Company No. 08160657)
 * **4-Year Transition (`Change License`):** Four (4) years after each version's public release, it transitions to the **AI Pubs Open RAIL-S License v1.0** (incorporating `ETHICAL-STATEMENT.md` as mandatory Attachment A) alongside NETTRADES LIMITED's ongoing Commercial License offering, ensuring ethical restrictions remain permanently binding.
 * **Commercial License (`COMMERCIAL-LICENSE.md`):** Large enterprises (> 5 Spokes) and commercial hosted/SaaS providers require a paid Commercial EULA from **NETTRADES LIMITED**.
 * **Mandatory CLA:** Every contributor must sign `Contributor-License-Agreement.md` (enforced via CLA Assistant in CI) before any PR is merged.
-* **Patent Strategy (`LEGAL/PATENTS.md`):** Patent applications are filed by **NETTRADES LIMITED** prior to public disclosure (protecting absolute-novelty jurisdictions such as the UK and EU). Public `BUSL-1.1` / `Open RAIL-S` users receive only a narrow, revocable conditional patent license strictly bound to their permitted scope and `ETHICAL-STATEMENT.md`.
+* **Patent Strategy (`LEGAL/PATENTS.md`):** Patent applications have been filed by **NETTRADES LIMITED**. Public `BUSL-1.1` / `Open RAIL-S` users receive only a narrow, revocable conditional patent license strictly bound to their permitted scope and `ETHICAL-STATEMENT.md`.
 * **Claimed Mechanisms:** VRAM-proportional layer assignment with a hard fail-loud threshold; heterogeneous vendor pinning with per-GPU RPC workers and HSA override; warm-spare promotion with pipeline-parallel capacity matching; session-pinned inference with checkpointed recovery and draining heartbeat.
 
 ### Consequences
