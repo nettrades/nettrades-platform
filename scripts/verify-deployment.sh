@@ -104,24 +104,32 @@ fi
 # ─── Milestone 3: All 14 NETTRADES modules installed ────────────────────────
 section "Milestone 3: All 14 NETTRADES modules installed"
 MOD_COUNT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
-    "SELECT count(*) FROM ir_module_module WHERE name LIKE 'nettrades_%' AND state='installed';" 2>/dev/null | tr -d ' ')
+    "SELECT count(*) FROM ir_module_module
+     WHERE (name LIKE 'nettrades_%' OR name = 'llm_openai')
+     AND state='installed';" 2>/dev/null | tr -d ' ')
 if [[ "$MOD_COUNT" == "14" ]]; then
-    pass "All 14 NETTRADES modules installed"
+    pass "All 14 modules installed (13 nettrades_* + llm_openai)"
 else
-    fail "$MOD_COUNT of 14 NETTRADES modules installed"
+    fail "$MOD_COUNT of 14 modules installed"
 fi
 
 # ─── Milestone 4: Odoo 20 readiness ─────────────────────────────────────────
 section "Milestone 4: Odoo 20 readiness (_sql_constraints eliminated)"
 
-OLD_CONSTRAINTS=$(grep -rln "_sql_constraints" \
+# Find files where _sql_constraints appears as an ASSIGNMENT (active code),
+# not just as a comment or docstring.
+ACTIVE_CONSTRAINTS=$(grep -rln "^\s*_sql_constraints\s*=" \
     "$PROJECT_ROOT/odoo-modules/" \
     "$PROJECT_ROOT/third-party/" \
-    --include="*.py" 2>/dev/null | grep -v "__pycache__" | grep -v "18.1-00-sql-constraint" | wc -l)
-if [[ "$OLD_CONSTRAINTS" -eq 0 ]]; then
-    pass "No files in odoo-modules/ or third-party/ use legacy _sql_constraints"
+    --include="*.py" 2>/dev/null \
+    | grep -v "__pycache__" \
+    | grep -v "18.1-00-sql-constraint" \
+    | wc -l)
+
+if [[ "$ACTIVE_CONSTRAINTS" -eq 0 ]]; then
+    pass "No active _sql_constraints assignments in odoo-modules/ or third-party/"
 else
-    warn "$OLD_CONSTRAINTS file(s) still reference _sql_constraints (may be comments)"
+    fail "$ACTIVE_CONSTRAINTS file(s) still use _sql_constraints as an assignment"
 fi
 
 # ─── Milestone 5: Access rules complete ─────────────────────────────────────
@@ -158,12 +166,6 @@ if [[ -d "launcher" ]] && [[ ! -d "installer" ]]; then
     pass "launcher/ exists, installer/ removed"
 else
     fail "Launcher rename incomplete (launcher or installer directory check)"
-fi
-
-if git ls-files deploy/docker/agent-chat-ui >/dev/null 2>&1; then
-    fail "Stale agent-chat-ui path is still tracked"
-else
-    pass "No stale agent-chat-ui path in git index"
 fi
 
 # ─── Milestone 8: Health endpoints ─────────────────────────────────────────

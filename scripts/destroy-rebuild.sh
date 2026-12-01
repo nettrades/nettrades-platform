@@ -104,11 +104,21 @@ else
 fi
 
 # ─── Clear markers ───────────────────────────────────────────────────────
-echo "▶ [3/4] Clearing phase markers..."
+echo "▶ [3/5] Clearing phase markers..."
 rm -f "$PROJECT_ROOT"/.phase-*-complete
 
+# ─── Ensure rpc.env is a proper file (not a stale directory) ─────────────
+# If a previous failed deploy left rpc.env as a directory (Docker creates
+# one as a fallback when a bind-mount source file is missing), phase-deploy
+# will fail with "cat: Is a directory" when it tries to write the content.
+# Remove whatever is there — file or directory — so phase-deploy can
+# recreate it cleanly.
+echo "▶ [4/5] Clearing rpc.env (Docker may have left a directory)..."
+rm -rf "$DEPLOY_DIR/rpc.env"
+echo "     rpc.env will be recreated by phase-deploy.sh"
+
 # ─── Rebuild ─────────────────────────────────────────────────────────────
-echo "▶ [4/4] Running full setup (this takes 20-45 minutes)..."
+echo "▶ [5/5] Running full setup (this takes 20-45 minutes)..."
 cd "$PROJECT_ROOT"
 ./scripts/nettrades-setup.sh all --force --auto
 

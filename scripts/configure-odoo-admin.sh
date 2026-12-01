@@ -149,6 +149,7 @@ _NETTRADES_GROUP_XMLIDS = (
     'nettrades_gpu_admin.group_gpu_administrator',
     'nettrades_gpu_admin.group_gpu_operator',
     'nettrades_core.group_nettrades_api',
+    'nettrades_bridge.group_bridge_user',
 )
 
 try:
