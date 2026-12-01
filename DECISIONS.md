@@ -196,24 +196,30 @@ Gateway (`odoo-proxy`). The gateway:
 
 * One gateway per backend — rejected. Saga coordination needs a single coordinator.
 
-## ADR-005 — The connector framework abstracts the API, not the storage
+## ADR-005 — NETTRADES owns business entities; Odoo is a connector
 
 **Date:** 2026-09-17
 **Status:** Accepted
+**Context:** Odoo major releases break backward compatibility every 18 months. Business logic in Odoo models means it breaks on every Odoo release. No live users yet, so migration cost is currently zero.
 
 ### Context
 
-The platform must work with Odoo today and Salesforce/SAP tomorrow. 
+The connector framework abstracts the API
+The platform can connect with Odoo today and will connect with Salesforce/SAP etc tomorrow. 
 
 How do we make that swap cheap?
 
 ### Decision
+
+Business entities move to a NETTRADES-owned database (`nettrades_core`). `src/api/` becomes the source of truth. Odoo becomes one connector among many (Salesforce, SAP, custom).
 
 The `AbstractConnector` interface defines the method surface (`authenticate`, `search`, `create`, `write`, `unlink`, plus domain-specific methods). The gateway holds a `ConnectorRegistry` that resolves a connector class per tenant. Each backend has its own connector implementation.
 
 There is no shared neutral storage layer.
 
 ### Consequences
+
+* refactor in 4 phases. Launcher, UI, and LangGraph change to talk to `src/api/`. Odoo modules become thin UI shells (or are retired). ADR-001's "Odoo as single source of truth" is superseded.
 
 * Adding a backend means writing one adapter, not refactoring the whole platform.
 

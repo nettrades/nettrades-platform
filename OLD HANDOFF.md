@@ -1,69 +1,273 @@
-# NETTRADES Platform — Handoff
+# HANDOFF - NETTRADES Platform
 
-**Last updated:** 2026-09-24
-**Last verified state:** 13/13 Odoo modules install cleanly
-**Verified by:** `install-modules.sh --force --auto` at 2026-09-24 02:57 UTC
+**Last updated:** 2026-11-30
+**Current milestone:** POST-DEMO to test the distributed sovereign inference across heterogeneous hardware, with fail-loud failover is - (DONE)
+
+Read this file first. It is the single source of truth for "where things are". It gets updated in place; do not create dated successors to it
 
 ---
 
-## 1. What Works Right Now
+## 1. Where things are now
 
-The following was confirmed by a clean run on 2026-09-24:
+**DEMO: COMPLETE.** Distributed inference across heterogeneous hardware (4× V100 + 6× AMD RX 6700 XT), fail-loud failover working. The demo hardware has been retired.
 
-- **`scripts/prepare-odoo-addons.sh --force`** runs to completion. Every
-  pre-flight check passes
-- **`scripts/install-modules.sh --force --auto`** installs all 13 NETTRADES
-  modules without warnings about skips. Final line:
-  `ALL MODULES INSTALLED SUCCESSFULLY`.
-- **Docker stack**: 24/24 containers up, healthy. Traefik routes to LangGraph,
-  Odoo, odoo-proxy. PostgreSQL + pgvector healthy.
-- **Dockerfile.odoo**: two-stage pip install, correct cryptography/pyOpenSSL
-  versions (41.0.7 / 23.2.0). Verified with `from OpenSSL import crypto`.
+**Current baseline is production-quality for greenfield installs.** Three-database split done (odoo / nettrades_infra / checkpoints). All 14 modules install with zero warnings. Odoo 20 readiness complete (`_sql_constraints` → `models.Constraint` everywhere). Access rules defined for every model.
 
-### The 13 installed modules
+**Next milestone: decouple core NETTRADES functionality from Odoo.** Odoo becomes one connector among many (Salesforce, SAP). See §4.
 
-```text
+**Verification:** `./scripts/verify-deployment.sh` runs 30+ checks against the running stack. Must pass before any merge to `dev-deployment1`.
 
-nettrades_core
-
-nettrades_queue
-
-nettrades_notifications
-
-nettrades_llm_config
-
-nettrades_bridge
-
-nettrades_gpu_admin
-
-nettrades_ask_someone
-
-nettrades_good_answer
-
-nettrades_fairness
-
-nettrades_data_collection
-
-nettrades_self_improving
-
-nettrades_wireguard
-
-nettrades_onboarding
-```
 ---
 
+## 2. Architecture (invariants)
 
-## 2. What Changed
+These invariants must hold at all times. If a change would violate one, stop and write an ADR in `DECISIONS.md` first.
 
+1. **Odoo is a connector, not a source of truth.** (Transitional — see §4.) Business logic belongs in `src/`, not in Odoo models.
+2. **Three databases, three responsibilities:**
+   - `odoo` — Odoo's own tables (ir_model, res_users, etc.) — only when Odoo is deployed
+   - `nettrades_infra` — operational telemetry (heartbeats, saga logs, secrets, etc.)
+   - `checkpoints` — LangGraph execution state only
+3. **The Enterprise Gateway (odoo-proxy) is the only path from NETTRADES to Odoo.** No direct Odoo access from Launcher, UI, or LangGraph.
+4. **No secrets in git.** `.env.example` has placeholders. Live secrets only in `.env` (gitignored).
+5. **Runtime artifacts are gitignored.** `hub-manifest.json`, `rpc.env`, `*.log`, `__pycache__/`. The rule: if `phase-deploy.sh` writes it, gitignore it.
 
-### Bugs found and closed
+---
+
+## 3. What works today
+
+| Component | Status | How to verify |
+|---|---|---|
+| Clean install from scratch | ✅ | `./scripts/clean-deploy.sh --yes` |
+| All 14 Odoo modules install | ✅ | `./scripts/verify-deployment.sh` |
+| Three-database split | ✅ | `./scripts/verify-deployment.sh` |
+| Odoo 20 readiness | ✅ | `grep -rn _sql_constraints odoo-modules/` returns nothing active |
+| Access rules complete | ✅ | Install log has 0 "have no access rules" lines |
+| Launcher builds | ✅ | `ls launcher/dist/*.AppImage` |
+| LangGraph checkpointer isolated | ✅ | `docker compose exec postgres psql -U odoo -d checkpoints -c '\dt'` |
+| Hub / spoke registration | ✅ (tested with demo hardware, now retired) | `curl localhost:8000/nodes` |
+| Fail-loud failover | ✅ (tested with demo hardware, now retired) | `scripts/rehearse-demo.sh` |
+
+---
+
+## 4. Bugs found and closed
 
 See `BUG-CATALOG.md` for the complete list with root causes. 
+
 ---
 
+## 5. Next milestone: Decouple from Odoo
+
+**Why:** Odoo 19 → 20 → 21 → 22 introduces breaking changes every 18 months. Business logic must not sit inside Odoo's ORM if the platform is meant to be independent of Odoo's release cycle.
+
+**Target architecture:** Odoo is one connector among many. NETTRADES owns the business entities. The Launcher, UI, and LangGraph talk to a NETTRADES-owned API, not Odoo directly.
+
+**Phased plan:** See `docs/developer/DECOUPLING-FROM-ODOO.md` (create it as part of Phase 0 — see §5).
+
+**Phase 0 — Groundwork (1 week)**
+- Write `docs/developer/DECOUPLING-FROM-ODOO.md` with the target architecture
+- Write ADR-004: "NETTRADES owns business entities; Odoo is a connector"
+- Create `src/db/` directory with the schema for `nettrades_core` database (parallel to `nettrades_infra`)
+
+**Phase 1 — Read layer (2 weeks)**
+- Build `src/api/` — FastAPI service exposing CRUD for every entity currently in `nettrades_core` / `nettrades_gpu_admin` / `nettrades_bridge`
+- Dual-write pattern: writes go to both `nettrades_core` (new) and Odoo (existing)
+- Launcher and UI prefer `src/api/`; fall back to `odoo-proxy` if `src/api/` unavailable
+
+**Phase 2 — Write layer (2 weeks)**
+- Flip the preference: `src/api/` is primary, Odoo is read-only mirror
+- LangGraph supervisor uses `src/api/` for all business operations
+- `odoo-proxy` becomes `odoo-connector` — syncs NETTRADES entities → Odoo when Odoo is present
+
+**Phase 3 — Business logic (4+ weeks)**
+- Move business logic from Odoo Python models into `src/services/`
+- The 14 Odoo modules become thin UI shells that read from `src/api/` via JSON-RPC
+- Odoo modules can be deprecated one at a time (start with `nettrades_gpu_admin`, `nettrades_self_improving`, `nettrades_fairness`)
+
+**Phase 4 — Optional Odoo (2 weeks)**
+- Make Odoo entirely optional. The platform runs without it.
+- Deploy profiles: `--with-odoo`, `--without-odoo`, `--with-salesforce`, `--with-sap`
+- If no business connector is deployed, the Launcher shows NETTRADES-native UI only
+
+**Estimated total: 11-13 weeks of focused work.** Doable in one quarter if resourced.
+
+---
+
+## 6. How to work on this codebase
+
+**First 5 minutes on any new session:**
+```bash
+cd ~/nettrades-platform
+git pull origin dev-deployment1
+./scripts/verify-deployment.sh          # → know current state
+./scripts/install-modules.sh --upgrade --auto   # → ensure modules up to date
+```
 
 
-## 3. Known Dead Code / Latent Problems
+### Before committing:
+
+```bash
+
+./scripts/verify-deployment.sh
+# must exit 0
+```
+
+### Rules:
+
+* Do not create dated HANDOFF-YYYY-MM-DD.md files. Update this file in place.
+
+* Do not commit .env, hub-manifest.json, rpc.env, __pycache__/.
+
+* Do not add machine-specific IPs to any tracked file. Use $HOST_IP, <spoke-host>, etc.
+
+* Do not depend on the retired demo hardware. Reference it only in docs/archive/.
+
+---
+
+## 7. Known issues
+
+| Issue	| Severity | Workaround	| Tracked in |
+|---|---|---|---|
+| `python-avahi` / dbus not available in Odoo container	| Low	| mDNS auto-discovery disabled; spokes use `--config-file`	| `BUG-CATALOG.md` |
+| Duplicate field labels in `nettrades_bridge.route` (`api_key`, `external_api_key`)	| Cosmetic	| None needed	| `BUG-CATALOG.md` |
+| Duplicate field labels in `loop.cycle` (`trigger_name`, `name`)	| Cosmetic	| None needed	| `BUG-CATALOG.md` |
+| `column "field_a"` / `column "field_c"` INFO/ERROR lines during `nettrades_bridge` load	| Cosmetic	| The `_sql_constraints` migration left dead SQL referencing non-existent columns — clean up in Phase 3	| `BUG-CATALOG.md` |
+| `launcher/build/icon.png` in `.gitignore` but needed for builds	| Low	| Keep icons tracked; the `!` un-ignore rules handle it	| `BUG-CATALOG.md` |
+
+---
+
+## 8. Getting help
+
+* `DECISIONS.md` — architectural decisions (ADRs), read before proposing structural changes
+
+* `BUG-CATALOG.md` — open bugs and their status
+
+* `docs/archive/demo-2026/` — historical context (do not deploy from these)
+
+* `docs/developer/DECOUPLING-FROM-ODOO.md` — the plan for §4 (create it in Phase 0)
+
+---
+
+## 9. Odoo decoupling — the architectural direction
+
+
+### The core problem
+
+Today:
+
+```
+Launcher ─→ Odoo UI ─→ Odoo ORM (business logic + data)
+UI ──────→ odoo-proxy ─→ Odoo JSON-RPC (business logic + data)
+LangGraph ─→ odoo-proxy ─→ Odoo JSON-RPC (business logic + data)
+```
+
+Every business operation flows through Odoo's ORM. When Odoo 20 ships, `_sql_constraints` breaks. When Odoo 21 ships, something else breaks. When Odoo 22 ships, `attrs=` might come back for removal, `fields.Selection` might change signature, etc.
+
+The business logic (failover hierarchy, GPU scheduling, fairness auditing) is **buried inside Odoo models** — which means it's coupled to Odoo's release cycle.
+
+### The target
+
+```
+Launcher ─→ src/api/ (FastAPI) ─→ NETTRADES-owned entities (nettrades_core DB)
+UI ──────→ src/api/ (same)
+LangGraph ─→ src/api/ (same)
+
+↓ (optional, when Odoo deployed)
+odoo-connector ─→ Odoo (just business UI + reports)
+
+```
+
+**Key principle:** `src/api/` is the source of truth. Odoo is an *optional mirror*. If a customer wants Odoo, they get it. If they don't, they don't. Either way, the platform works.
+
+### Concrete first steps (Phase 0 — 1 week)
+
+**Step 1: Write `docs/developer/DECOUPLING-FROM-ODOO.md`**
+
+This is not optional. It's the doc that guides the whole multi-month migration. Include:
+
+- The current dependency graph (which modules depend on which Odoo models)
+- The target architecture (as above)
+- The four phases (Read → Write → Logic → Optional)
+- The success criteria for each phase
+- The rollback plan if a phase fails
+
+**Step 2: Write ADR-005 in `DECISIONS.md`**
+
+> **ADR-004: NETTRADES owns business entities; Odoo is a connector**
+>
+> **Status:** Accepted
+>
+> **Context:** Odoo major releases break backward compatibility every 18 months. Business logic in Odoo models means it breaks on every Odoo release. No live users yet, so migration cost is currently zero.
+>
+> **Decision:** Business entities move to a NETTRADES-owned database (`nettrades_core`). `src/api/` becomes the source of truth. Odoo becomes one connector among many (Salesforce, SAP, custom).
+>
+> **Consequences:** 11-13 week refactor in 4 phases. Launcher, UI, and LangGraph change to talk to `src/api/`. Odoo modules become thin UI shells (or are retired). ADR-001's "Odoo as single source of truth" is superseded.
+
+**Step 3: Create `src/db/schema.sql` with the `nettrades_core` schema** or use files like the nettrades-platform\deploy\docker\init-db.sql and init-infra.sql
+
+Start with one entity to prove the pattern — `nettrades_user` and `nettrades_project`. Mirrors Odoo's `nettrades_user` and `nettrades_project` but is owned by NETTRADES.
+
+Conduct research on permissions as Odoo currently manages users and permissions.
+
+```sql
+-- src/db/schema.sql
+-- NETTRADES core database — business entities owned by NETTRADES, not Odoo.
+
+CREATE DATABASE nettrades_core;
+
+\c nettrades_core;
+
+CREATE TABLE nettrades_user (
+    id BIGSERIAL PRIMARY KEY,
+    partner_id BIGINT,  -- FK to Odoo res_partner if Odoo connected, NULL otherwise
+    email VARCHAR(255) UNIQUE NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    company_id BIGINT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE nettrades_project (
+    id BIGSERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    owner_user_id BIGINT REFERENCES nettrades_user(id),
+    company_id BIGINT,
+    state VARCHAR(32) DEFAULT 'active',
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
+
+That's it for Phase 0. Don't try to migrate all 30 tables at once. Prove the pattern with 2 entities, then scale.
+Why this is safe
+
+* No live users → no data migration to worry about
+
+* No contract obligations → customers aren't using the platform yet
+
+* Demo is done → no deadline pressure
+
+* Verify script catches regressions → you'll know immediately if something breaks
+
+Why you should do it
+
+* Odoo's release cycle becomes irrelevant. Upgrade Odoo when you want. Or don't.
+
+* The Launcher becomes a proper product. It's a desktop app for a NETTRADES service, not a thin wrapper around Odoo.
+
+* The GPU marketplace, fairness, self-improving loop become first-class. They already live in Odoo models, but that's a temporary shape. In src/services/, they're real.
+
+
+
+
+
+
+
+
+
+
+
+## 10. Known Dead Code / Latent Problems
 
 These do not block the current build but are real.
 
@@ -107,7 +311,7 @@ Cosmetic in Odoo 19. Will break in Odoo 20. Batch migration: single commit acros
 
 ### Prometheus is scraping Odoo but Odoo does not expose `/metrics`. Either add the OCA `prometheus_exporter` module to the Odoo image or remove the scrape target from `prometheus.yml`. Not urgent.
 
-## 4. Open Work (Priority Order)
+## 11. Open Work (Priority Order)
 
 ### Immediate
 
@@ -120,7 +324,7 @@ Cosmetic in Odoo 19. Will break in Odoo 20. Batch migration: single commit acros
 
 
     
-## 5. Proposed Architecture
+## 12. Proposed Architecture
 
 The platform is a three-layer stack. Business logic lives in Odoo's ORM. Agent infrastructure lives in a separate database. Distributed inference runs across hub, sub-hubs, and spokes.
 
@@ -477,7 +681,7 @@ The platform is a three-layer stack. Business logic lives in Odoo's ORM. Agent i
 
 
 
-## 10. Fairness Module Fixes (2026-09-18)
+## 13. Fairness Module Fixes (2026-09-18)
 
 The `nettrades_fairness` module has been the hardest to stabilise. 
 
@@ -506,12 +710,12 @@ The `nettrades_fairness` module has been the hardest to stabilise.
 
 
 
-## 13. Third-party modules
+## 14. Third-party modules
 
 * llm_knowledge and other llm_* third-party modules are copied into the image but only llm_training is a dependency of an installed module (nettrades_self_improving).
 
 
-## 5. Untested Territory
+## 15. Untested Territory
 
 The following is running but has never been exercised end-to-end:
 The buttons in forms
