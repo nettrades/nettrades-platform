@@ -1,6 +1,6 @@
 This distribution includes or depends upon the following independent,
 unmodified third-party open-source components.  These components are
-NOT governed by the AGPL-3.0 license that covers the /nettrades-core
+NOT governed by the BUSL-1.1 license that covers the nettrades core
 directory, but are subject to their respective upstream software
 licenses as listed below.
 

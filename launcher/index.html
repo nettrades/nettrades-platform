@@ -1803,7 +1803,7 @@
                 updateBackendIndicator(state.backend);
                 updateDeploymentModeBadge(state.deploymentMode);
                 const _settingsUrlInput = document.getElementById('settings-server-url');
-                if (_settingsUrlInput) _settingsUrlInput.value = state.proxyUrl;                
+                if (_settingsUrlInput) _settingsUrlInput.value = state.proxyUrl;
             } catch (e) { console.error('Failed to get platform:', e); }
 
             // Check WSL status (Windows only).
@@ -2636,7 +2636,7 @@
             messages.className = 'chat-messages';
             messages.id = 'chat-messages';
             messages.style.overflowY = 'auto'; // Ensure scrollbar works
-            
+
             if (state.messages.length === 0) {
                 messages.innerHTML = `
                     <div class="welcome-message">
@@ -2695,7 +2695,7 @@
                         if (label) label.textContent = state.temperature.toFixed(1);
                     });
                 }
-                
+
                 // Force scroll to bottom when the view renders
                 const msgContainer = document.getElementById('chat-messages');
                 if (msgContainer) {
@@ -4068,7 +4068,7 @@
                         <button class="btn btn-secondary" onclick="window.api.openExternal('https://docs.nettrades.ai')">Documentation</button>
                     </div>
                     <div style="margin-top:32px;font-size:12px;color:#3a3a4a;">
-                        © 2026 NETTRADES. All rights reserved. AGPL-3.0 Licensed.
+                        © 2026 NETTRADES. All rights reserved. BUSL-1.1 Licensed.
                     </div>
                 </div>
             `;
@@ -5237,7 +5237,7 @@
 		    } finally {
 		        state.isLoading = false;
 		        if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
-		        
+
 		        // Auto-scroll to bottom after rendering
 		        const msgContainer = document.getElementById('chat-messages');
 		        if (msgContainer) {

@@ -1,0 +1,202 @@
+#!/bin/bash
+# =============================================================================
+# FILE: scripts/verify-deployment.sh
+# =============================================================================
+# PURPOSE: Read-only verification of the running NETTRADES stack.
+#          Confirms every milestone reached since the Qatar demo, without
+#          changing state. Safe to run any time, on any deployment.
+#
+# USAGE:
+#   ./scripts/verify-deployment.sh
+#   ./scripts/verify-deployment.sh --verbose   # show full pass/fail detail
+#
+# EXITS:
+#   0 - all checks pass
+#   1 - one or more checks failed (details printed)
+# =============================================================================
+# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
+# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
+# THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
+# Distributed WITHOUT ANY WARRANTY.
+# =============================================================================
+
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
+
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
+PASS=0; FAIL=0; WARN=0
+VERBOSE="${1:-}"
+
+section() { echo; echo -e "${BLUE}═══ $* ═══${NC}"; }
+pass()    { PASS=$((PASS+1)); echo -e "  ${GREEN}✓${NC} $*"; }
+fail()    { FAIL=$((FAIL+1)); echo -e "  ${RED}✗${NC} $*"; }
+warn()    { WARN=$((WARN+1)); echo -e "  ${YELLOW}⚠${NC} $*"; }
+
+run_check() {
+    local description="$1"; shift
+    local output
+    output=$("$@" 2>&1)
+    local rc=$?
+    if [[ $rc -eq 0 ]]; then
+        pass "$description"
+        [[ "$VERBOSE" == "--verbose" ]] && echo "      $output"
+    else
+        fail "$description"
+        echo -e "      ${RED}$output${NC}"
+    fi
+}
+
+cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
+
+# ─── Milestone 1: Core containers up ────────────────────────────────────────
+section "Milestone 1: Core containers up and healthy"
+for svc in postgres odoo langgraph-server odoo-proxy nettrades-ui valkey llama-cpp; do
+    if docker compose ps "$svc" --format json 2>/dev/null | grep -q '"State":"running"'; then
+        pass "$svc container is running"
+    elif [[ "$svc" == "odoo-proxy" ]]; then
+        warn "$svc not running (optional for base platform)"
+    else
+        fail "$svc container is not running"
+    fi
+done
+
+# ─── Milestone 2: Three-database split ──────────────────────────────────────
+section "Milestone 2: Three-database split (ADR-001 / ADR-002 / ADR-003)"
+
+run_check "odoo database exists" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='odoo'\" | grep -q 1"
+
+run_check "nettrades_infra database exists" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='nettrades_infra'\" | grep -q 1"
+
+run_check "checkpoints database exists" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='checkpoints'\" | grep -q 1"
+
+INFRA_TABLES=$(docker compose exec -T postgres psql -U odoo -d nettrades_infra -tAc \
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';" 2>/dev/null | tr -d ' ')
+if [[ "$INFRA_TABLES" == "10" ]]; then
+    pass "nettrades_infra has all 10 operational tables"
+else
+    fail "nettrades_infra has $INFRA_TABLES tables (expected 10)"
+fi
+
+CKPT_TABLES=$(docker compose exec -T postgres psql -U odoo -d checkpoints -tAc \
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'checkpoint%';" 2>/dev/null | tr -d ' ')
+if [[ "$CKPT_TABLES" -ge 3 ]]; then
+    pass "checkpoints has LangGraph tables ($CKPT_TABLES found)"
+else
+    fail "checkpoints has only $CKPT_TABLES LangGraph tables (expected at least 3)"
+fi
+
+ODOO_CKPT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'checkpoint%';" 2>/dev/null | tr -d ' ')
+if [[ "$ODOO_CKPT" == "0" ]]; then
+    pass "odoo database has no checkpoint tables (split is clean)"
+else
+    fail "odoo database still has $ODOO_CKPT checkpoint tables"
+fi
+
+# ─── Milestone 3: All 14 NETTRADES modules installed ────────────────────────
+section "Milestone 3: All 14 NETTRADES modules installed"
+MOD_COUNT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
+    "SELECT count(*) FROM ir_module_module WHERE name LIKE 'nettrades_%' AND state='installed';" 2>/dev/null | tr -d ' ')
+if [[ "$MOD_COUNT" == "14" ]]; then
+    pass "All 14 NETTRADES modules installed"
+else
+    fail "$MOD_COUNT of 14 NETTRADES modules installed"
+fi
+
+# ─── Milestone 4: Odoo 20 readiness ─────────────────────────────────────────
+section "Milestone 4: Odoo 20 readiness (_sql_constraints eliminated)"
+
+OLD_CONSTRAINTS=$(grep -rln "_sql_constraints" \
+    "$PROJECT_ROOT/odoo-modules/" \
+    "$PROJECT_ROOT/third-party/" \
+    --include="*.py" 2>/dev/null | grep -v "__pycache__" | grep -v "18.1-00-sql-constraint" | wc -l)
+if [[ "$OLD_CONSTRAINTS" -eq 0 ]]; then
+    pass "No files in odoo-modules/ or third-party/ use legacy _sql_constraints"
+else
+    warn "$OLD_CONSTRAINTS file(s) still reference _sql_constraints (may be comments)"
+fi
+
+# ─── Milestone 5: Access rules complete ─────────────────────────────────────
+section "Milestone 5: Access rules (ir.model.access.csv)"
+
+MISSING_ACCESS=$(grep -c "have no access rules in module" \
+    "$PROJECT_ROOT/logs/install-modules-$(ls -t "$PROJECT_ROOT/logs/" 2>/dev/null | grep install-modules | head -1)" 2>/dev/null || echo "0")
+if [[ "$MISSING_ACCESS" == "0" || -z "$MISSING_ACCESS" ]]; then
+    pass "No 'have no access rules' warnings in most recent install log"
+else
+    warn "$MISSING_ACCESS access-rule warnings in most recent install log"
+fi
+
+# ─── Milestone 6: Runtime artifacts are untracked ──────────────────────────
+section "Milestone 6: Runtime artifacts are gitignored"
+
+cd "$PROJECT_ROOT"
+for f in deploy/docker/hub-manifest.json deploy/docker/rpc.env; do
+    if [[ -f "$f" ]]; then
+        if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+            fail "$f is tracked (should be gitignored)"
+        else
+            pass "$f is untracked (correct)"
+        fi
+    else
+        warn "$f does not exist on disk (will be regenerated on deploy)"
+    fi
+done
+
+# ─── Milestone 7: Launcher renamed, source clean ───────────────────────────
+section "Milestone 7: Launcher rename and source cleanliness"
+
+if [[ -d "launcher" ]] && [[ ! -d "installer" ]]; then
+    pass "launcher/ exists, installer/ removed"
+else
+    fail "Launcher rename incomplete (launcher or installer directory check)"
+fi
+
+if git ls-files deploy/docker/agent-chat-ui >/dev/null 2>&1; then
+    fail "Stale agent-chat-ui path is still tracked"
+else
+    pass "No stale agent-chat-ui path in git index"
+fi
+
+# ─── Milestone 8: Health endpoints ─────────────────────────────────────────
+section "Milestone 8: Service health endpoints"
+
+if curl -sf -o /dev/null --max-time 5 "http://localhost:8069/web/health"; then
+    pass "Odoo /web/health responds"
+else
+    fail "Odoo /web/health unreachable"
+fi
+
+if curl -sf -o /dev/null --max-time 5 "http://localhost:8000/health"; then
+    pass "LangGraph /health responds"
+else
+    fail "LangGraph /health unreachable"
+fi
+
+if curl -sf -o /dev/null --max-time 5 "http://localhost:3002/api/health"; then
+    pass "NETTRADES UI /api/health responds"
+else
+    warn "NETTRADES UI /api/health unreachable (may still be starting)"
+fi
+
+# ─── Summary ───────────────────────────────────────────────────────────────
+echo
+echo "═══════════════════════════════════════════════════════════════════════════"
+echo -e "  ${GREEN}PASS${NC}: $PASS    ${YELLOW}WARN${NC}: $WARN    ${RED}FAIL${NC}: $FAIL"
+echo "═══════════════════════════════════════════════════════════════════════════"
+
+if [[ $FAIL -eq 0 ]]; then
+    echo -e "  ${GREEN}✅ Deployment is healthy.${NC}"
+    exit 0
+else
+    echo -e "  ${RED}❌ $FAIL check(s) failed.${NC}"
+    exit 1
+fi
