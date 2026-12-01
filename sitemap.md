@@ -3,13 +3,9 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/DECISIONS.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/BUG-CATALOG.md 
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/ARCHITECTURE-AND-PLAN.md
-
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/ENVIRONMENT.md 
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/VERIFICATION.md 
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/KNOWN-ISSUES.md 
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/README-AGENT.md
 
@@ -21,21 +17,21 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/SUPPORT.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/LEGAL/TERMS-OF-SERVICE.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developers/getting-started.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/getting-started.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/index.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/mkdocs.yaml
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/try-it-now.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/database-schema.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developers/Database-Schema.md
+https://github.com/nettrades/nettrades-platform/blob/main/docs/developer/database-schema.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developers/environment-variables.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/environment-variables.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developers/glossary.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/glossary.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developers/index.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/index.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/LangGraph-Agent-State-Machine-Diagram.md
 
@@ -45,9 +41,9 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/api-reference.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developers/Logical-Solution-Architecture-Diagram.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/Logical-Solution-Architecture-Diagram.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/architecture.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/Architecture.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/ask-someone-architecture.md
 
@@ -59,15 +55,11 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/building-odoo-modules.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/business-solution-architecture-diagram.md
-
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/businesss-solution-architecture-value-chain.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/core-models.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/cv-submission-to-candidate-notification.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/database-schema-key-tables.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/developer-perspective-component-diagram.md
 
@@ -85,7 +77,7 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/index.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/kia-scheduler-integration.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/kai-scheduler-integration.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/launcher-architecture.md
 
@@ -121,45 +113,39 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/governa
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/governance/security.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/backup-and-restore.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/backup-and-restore.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/deployment-perspective-CICD-pipeline-diagram.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/deployment-perspective-CICD-pipeline-diagram.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/deployment-perspective-deployment-diagram-kubernetes.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/deployment-perspective-deployment-diagram-kubernetes.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/deployment-perspective-infrastructure-diagram.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/deployment-perspective-infrastructure-diagram.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/deployment-perspective-network-diagram.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/deployment-perspective-network-diagram.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/faq.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/faq.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/future-infrastructure-scaling-architecture.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/future-infrastructure-scaling-architecture.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/gpu-node-deployment.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/gpu-node-deployment.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/index.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/index.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/kubernetes-deployment.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/kubernetes-deployment.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/module-installation-order.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/module-installation-order.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/performance-tuning.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/performance-tuning.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/quick-start.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/single-vm-deployment.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/single-vm-deployment.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/system-requirements.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/system-requirements.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/technical-solution-architecture-single‑vm-deployment.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/technical-solution-architecture-single-vm-deployment.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/troubleshooting.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/troubleshooting-guide.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/troubleshooting-quickref.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/troubleshooting.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/operations/wireguard.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/wireguard.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/user/ask-someone.md
 
