@@ -780,8 +780,30 @@ loop.orchestrator has an execute_cycle method referenced in the smoke test. Neve
 
 * Currently the target deployment is PCs and Servers and eventually K8s, but the KV Cache is on the physical machines, so we need to see if Llama.cpp pipeline parallelism and NAVIDIA Dynamo could work with K8s or we need to use the supervisor agent to decide which machines will be used. The phase-k8s.sh script exists but it has been deferred.
 
+### Odoo 20 upgrade is deferred.
+
+Odoo 20 upgrade is deferred. Reason: 40+ third-party llm_* modules plus queue_job, web_json_editor, and nettrades_gpu_admin all declare 'version': '19.0.x' in their manifests. Odoo 20 refuses to load any module whose version prefix doesn't match. Making the entire stack Odoo-20-compatible is estimated at 2-3 weeks. This work is deferred until the decoupling plan (see DECISIONS.md) has reduced the Odoo module surface from ~50 to ~4. The pytz/Knox_IN issue affects both 19.0 and 20.0 base images and was fixed on 2026-12-02.
 
 
+### Which script when
+
+
+| Situation	| Script | 	Time |
+|---|---|---|
+| Edited a .py/.xml/.csv in odoo-modules/		|  `rebuild-odoo.sh`		| 5–10 min |
+| Edited Dockerfile.odoo (e.g. added a package)		| `rebuild-odoo.sh`		| 8–15 min |
+| Just want to confirm the stack is healthy		| `verify-deployment.sh`		| 5 sec |
+| Just reinstalled modules, want to double-check		| `rebuild-odoo.sh --verify-only`		| 5 sec |
+| Postgres volume corrupted, or you want a clean slate		| `destroy-rebuild.sh`		| 20–45 min |
+| .env changed and multiple services need restart		| `destroy-rebuild.sh` or restart the services manually		| varies |
+| First time deploying, or after a git clone		| `destroy-rebuild.sh`		| 20–45 min |
+
+
+After editing Odoo files: Run `./scripts/rebuild-odoo.sh`. It rebuilds the Odoo image, recreates the container, reinstalls all 14 modules, and runs verification. Takes 5–15 minutes.
+
+After editing non-Odoo files (Python in `src/`, Dockerfiles for other services, config files): restart the affected container with `docker compose up -d --force-recreate <service>`. Don't use `rebuild-odoo.sh`.
+
+Never use `docker compose up -d` alone as a deployment tool — it starts containers but doesn't initialize the database or install modules. Use `verify-deployment.sh` to know if you're in a bad state.
 
 ### Summary
 

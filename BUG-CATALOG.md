@@ -1280,3 +1280,9 @@ COPY src/core/ /app/src/core/
 **Verified:** On every --no-cache rebuild since, the container has the
 current file.
 **Effort:** Documentation only.
+
+### BUG-071: pytz America/Knox_IN missing on odoo base image
+Severity: High — blocks startup on any odoo:19.0 or odoo:20.0 pull after Nov 2026
+Root cause: Debian pytz package ships a broken symlink for a timezone removed from IANA in 2024
+Fix: `apt-get install tzdata` + `pip3 install --force-reinstall pytz` in Dockerfile.odoo
+Status: FIXED (2026-12-02)

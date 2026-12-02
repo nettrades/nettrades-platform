@@ -70,14 +70,19 @@ FROM odoo:19.0
 USER root
 
 # Install system packages needed by the container
+# tzdata provides the canonical timezone database. Without it, pytz
+# on the base image has a broken symlink for America/Knox_IN (removed
+# from IANA tzdata in 2024), which crashes Odoo at startup in
+# res_partner.py:136 when it iterates pytz.all_timezones.
 RUN apt-get update && apt-get install -y \
-    curl \
-    git \
-    gcc \
-    python3-dev \
-    wireguard-tools \
-    iputils-ping \
+    curl git gcc python3-dev wireguard-tools iputils-ping tzdata \
     && rm -rf /var/lib/apt/lists/*
+
+# Belt-and-braces: force-reinstall pytz from PyPI so the zoneinfo files
+# match the current pytz timezone list. The Debian package lags behind
+# PyPI by months and its zoneinfo/America/Knox_IN symlink breaks on
+# newer tzdata.
+RUN pip3 install --break-system-packages --no-cache-dir --force-reinstall pytz
 
 # -----------------------------------------------------------------------------
 # Stage 1: shadow Debian-provided pure-Python packages

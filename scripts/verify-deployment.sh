@@ -107,6 +107,7 @@ MOD_COUNT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
     "SELECT count(*) FROM ir_module_module
      WHERE (name LIKE 'nettrades_%' OR name = 'llm_openai')
      AND state='installed';" 2>/dev/null | tr -d ' ')
+MOD_COUNT="${MOD_COUNT:-0}"
 if [[ "$MOD_COUNT" == "14" ]]; then
     pass "All 14 modules installed (13 nettrades_* + llm_openai)"
 else
