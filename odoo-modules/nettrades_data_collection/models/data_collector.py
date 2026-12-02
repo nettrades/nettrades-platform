@@ -21,6 +21,7 @@
 # =============================================================================
 
 from odoo import fields, models, api, _
+import json
 import logging
 
 _logger = logging.getLogger(__name__)

@@ -93,7 +93,7 @@ class SandboxPolicy(models.Model):
             policy = self.create({
                 'name': 'Default Policy',
                 'trust_level': 'source_based',
-                'internal_trusted_sources': [(4, ref('base.user_root'))],
+                'internal_trusted_sources': [(4, self.env.ref('base.user_root').id)],
                 'internal_untrusted_sources': 'both',
                 'external_policy': 'sandbox',
                 'sandbox_runtime': 'gvisor_gpu',  # default to GPU if needed

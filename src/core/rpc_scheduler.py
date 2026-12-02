@@ -140,6 +140,75 @@ class RPCSchedulerError(Exception):
     """Raised when the scheduler cannot complete an operation."""
 
 
+
+# -----------------------------------------------------------------------------
+# rpc.env value hygiene
+#
+# RPC_BACKENDS ends up in a file that Compose reads and that other tooling may
+# source.  Backend addresses originate from node registration data (in LAN mode
+# the spoke chooses its own address), so anything that is not a plain IP:port
+# is dropped before it can reach the file.
+# -----------------------------------------------------------------------------
+import ipaddress as _ipaddress
+
+
+def _valid_backend(entry: str) -> bool:
+    if not isinstance(entry, str) or entry.count(":") != 1:
+        # IPv6 literals are not used by the RPC fabric; reject rather than guess.
+        return False
+    host, _, port = entry.partition(":")
+    try:
+        _ipaddress.IPv4Address(host)
+        return 1 <= int(port) <= 65535 and port.isdigit()
+    except ValueError:
+        return False
+
+
+def sanitize_rpc_backends(entries):
+    """Keep only well-formed ``IPv4:port`` entries; log and drop the rest."""
+    clean = []
+    for e in entries:
+        if _valid_backend(e):
+            clean.append(e)
+        else:
+            logging.getLogger(__name__).warning(
+                "Dropping malformed RPC backend %r (expected IPv4:port)", e)
+    return clean
+
+
+def sanitize_rpc_split(entries):
+    """Keep only numeric split values (e.g. '0.35')."""
+    clean = []
+    for e in entries:
+        try:
+            v = float(e)
+            if v == v and v not in (float("inf"), float("-inf")):
+                clean.append(str(e))
+                continue
+        except (TypeError, ValueError):
+            pass
+        logging.getLogger(__name__).warning("Dropping malformed RPC split value %r", e)
+    return clean
+
+
+def set_env_key(content: str, key: str, value: str) -> str:
+    """Set ``key=value`` in env-file text: replace in place or append.
+
+    The replacement is passed to re.sub as a *function*; a plain string would
+    have its backslash sequences interpreted as group references.  Values
+    containing line breaks are refused outright.
+    """
+    if "\n" in value or "\r" in value:
+        raise ValueError(f"refusing to write multi-line value for {key}")
+    pattern = rf"^{re.escape(key)}=.*$"
+    line = f"{key}={value}"
+    if re.search(pattern, content, flags=re.MULTILINE):
+        return re.sub(pattern, lambda _m: line, content, flags=re.MULTILINE)
+    if content and not content.endswith("\n"):
+        content += "\n"
+    return content + line + "\n"
+
+
 class RPCScheduler:
     """
     Orchestrates the llama.cpp RPC cluster.
@@ -635,8 +704,8 @@ class RPCScheduler:
         proper leading newline if absent. This avoids the class of bug
         where two keys get concatenated onto one line.
         """
-        backends_str = ",".join(rpc_backends)
-        split_str = ",".join(rpc_split)
+        backends_str = ",".join(sanitize_rpc_backends(rpc_backends))
+        split_str = ",".join(sanitize_rpc_split(rpc_split))
 
         try:
             with open(RPC_ENV_FILE, "r") as f:
@@ -644,13 +713,7 @@ class RPCScheduler:
         except FileNotFoundError:
             content = ""
 
-        def _set(content: str, key: str, value: str) -> str:
-            pattern = rf"^{re.escape(key)}=.*$"
-            if re.search(pattern, content, flags=re.MULTILINE):
-                return re.sub(pattern, f"{key}={value}", content, flags=re.MULTILINE)
-            if content and not content.endswith("\n"):
-                content += "\n"
-            return content + f"{key}={value}\n"
+        _set = set_env_key
 
         content = _set(content, "RPC_BACKENDS", backends_str)
         content = _set(content, "RPC_SPLIT", split_str)

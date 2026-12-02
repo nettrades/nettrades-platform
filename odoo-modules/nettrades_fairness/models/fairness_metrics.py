@@ -38,6 +38,7 @@
 # =============================================================================
 
 from odoo import fields, models, api, _
+from odoo.exceptions import UserError
 import logging
 from datetime import datetime, timedelta
 
