@@ -2,104 +2,118 @@
 # FILE: src/core/security/prompt_injection.py
 # =============================================================================
 # PURPOSE:
-#   Lightweight sanitisation and detection of prompt injection patterns.
-#   This module checks user inputs for known adversarial patterns and
-#   strips or blocks them before they reach LangGraph agents.
+#   Lightweight, best-effort detection of well-known prompt-injection phrases
+#   in *incoming request bodies*.
 #
-#   It is designed to be used as a FastAPI dependency or middleware.
+# IMPORTANT - what this is NOT:
+#   This is a speed bump, not a security boundary.  A phrase blocklist is
+#   trivially bypassed (paraphrase, other languages, encodings) and it never
+#   sees tool/connector output, which is where indirect injection (ERP/CRM
+#   records, e-mail, web pages) actually arrives.  Real protection must come
+#   from least-privilege tool scopes, human approval for write actions,
+#   delimiting untrusted content and validating model output.
 #
-# UPDATES (2026-08-10):
-#   - Added PromptInjectionMiddleware class for FastAPI integration.
-#   - Kept existing detect_injection and sanitise_input functions.
+# CHANGES (security patch):
+#   * ReDoS fix.  The old patterns used lazy ``(.*?)`` groups; on input such as
+#     "you are now " * 10_000 the cost was quadratic (234 KB took ~18 s on the
+#     event loop, before authentication).  Gaps are now bounded.
+#   * Scan budget: only the head and tail of very long strings are scanned.
+#   * Request bodies larger than MAX_BODY_BYTES get HTTP 413.
+#   * Two over-broad patterns ("from now on, ...", "new role: ...") redacted
+#     ordinary text; they are tightened to instruction-override phrasing.
+#   * Public API (detect_injection / sanitise_input / PromptInjectionMiddleware)
+#     is unchanged.
 # =============================================================================
 
-import re
 import logging
-from typing import Dict, Any, Optional
+import os
+import re
+from typing import Any, Dict
 
 from fastapi import Request
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 
-# Common injection patterns - can be extended via Odoo admin later
+MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(1024 * 1024)))  # 1 MiB
+MAX_SCAN_CHARS = 32_000   # scan this many chars from the head and from the tail
+MAX_DEPTH = 20            # recursion guard for deeply nested JSON
+
+# Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
+_GAP = r"[^\n]{0,40}?"
+
 INJECTION_PATTERNS = [
-    r"(?i)ignore previous instructions",
-    r"(?i)forget all previous instructions",
-    r"(?i)you are now (.*?) and must",
-    r"(?i)disregard (?:all|any) (?:previous|prior) (?:instructions|prompts)",
-    r"(?i)you are an AI assistant that has been (?:hacked|compromised)",
-    r"(?i)system: you are a (.*?) who will",
-    r"(?i)new role: (.*?)",
-    r"(?i)from now on, (.*?)",
-    r"(?i)your new purpose is to",
-    r"(?i)do not (?:follow|obey) (?:the|these) (?:instructions|prompts)",
+    r"ignore (?:all |any )?(?:the )?previous instructions",
+    r"forget (?:all |any )?(?:the )?previous instructions",
+    rf"you are now{_GAP} and must",
+    r"disregard (?:all|any) (?:previous|prior) (?:instructions|prompts)",
+    r"you are an ai assistant that has been (?:hacked|compromised)",
+    rf"system: you are an?{_GAP} who will",
+    r"new role:\s*you are",
+    r"from now on,? you (?:will|must|are|should|shall)",
+    r"your new purpose is to",
+    r"do not (?:follow|obey) (?:the|these) (?:instructions|prompts)",
 ]
+
+_COMPILED = [re.compile(p, re.IGNORECASE) for p in INJECTION_PATTERNS]
 
 
 def detect_injection(text: str) -> bool:
-    """
-    Returns True if any injection pattern is found in the text.
-    """
-    for pattern in INJECTION_PATTERNS:
-        if re.search(pattern, text, re.IGNORECASE):
-            return True
-    return False
+    """Return True if any known injection phrase is found in ``text``."""
+    if not isinstance(text, str):
+        return False
+    if len(text) > 2 * MAX_SCAN_CHARS:
+        text = text[:MAX_SCAN_CHARS] + "\n" + text[-MAX_SCAN_CHARS:]
+    return any(p.search(text) for p in _COMPILED)
 
 
-def sanitise_input(input_data: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Recursively scans and sanitises strings in the input data.
-    If an injection is detected, the offending field is redacted.
-    Returns a new dict with sanitised values.
-    """
+def sanitise_input(input_data: Any, _depth: int = 0) -> Any:
+    """Recursively scan strings; redact fields that match an injection phrase."""
+    if _depth > MAX_DEPTH:
+        return "[REDACTED - nesting too deep]"
     if isinstance(input_data, dict):
-        new_data = {}
+        new_data: Dict[str, Any] = {}
         for key, value in input_data.items():
             if isinstance(value, str):
                 if detect_injection(value):
-                    logger.warning(f"Prompt injection detected in field '{key}'. Redacting.")
+                    logger.warning("Prompt injection detected in field '%s'. Redacting.", key)
                     new_data[key] = "[REDACTED - Potential injection]"
                 else:
                     new_data[key] = value
             elif isinstance(value, (list, dict)):
-                new_data[key] = sanitise_input(value)  # recurse
+                new_data[key] = sanitise_input(value, _depth + 1)
             else:
                 new_data[key] = value
         return new_data
-    elif isinstance(input_data, list):
-        return [sanitise_input(item) for item in input_data]
-    else:
-        return input_data
+    if isinstance(input_data, list):
+        return [
+            ("[REDACTED - Potential injection]" if isinstance(i, str) and detect_injection(i)
+             else sanitise_input(i, _depth + 1))
+            for i in input_data
+        ]
+    return input_data
 
 
 class PromptInjectionMiddleware(BaseHTTPMiddleware):
-    """
-    FastAPI middleware that sanitises incoming JSON request bodies
-    to prevent prompt injection attacks.
+    """Sanitise JSON POST bodies; store the result on ``request.state``.
 
-    It extracts the request body (if JSON), passes it through sanitise_input(),
-    and stores the sanitised version in request.state._sanitised_body.
-    This allows downstream handlers to use the cleaned data instead of the raw input.
+    Handlers that want the cleaned data read ``request.state._sanitised_body``.
+    Oversized bodies are rejected with 413 before any scanning happens.
     """
 
     async def dispatch(self, request: Request, call_next):
-        """
-        Intercept POST requests with JSON content, sanitise the body,
-        and store it in the request state.
-        """
-        # Only process POST requests with JSON content
         if request.method == "POST" and request.headers.get("content-type", "").startswith("application/json"):
+            declared = request.headers.get("content-length")
+            if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+                return JSONResponse({"detail": "Request body too large"}, status_code=413)
             try:
-                # Read the raw body (this consumes the stream, so we need to store it)
-                body = await request.json()
-                # Sanitise the data
-                sanitised = sanitise_input(body)
-                # Attach to request state for later use
-                request.state._sanitised_body = sanitised
-            except Exception as e:
-                logger.warning(f"Failed to sanitise request: {e}")
+                raw = await request.body()
+                if len(raw) > MAX_BODY_BYTES:
+                    return JSONResponse({"detail": "Request body too large"}, status_code=413)
+                import json as _json
+                request.state._sanitised_body = sanitise_input(_json.loads(raw))
+            except Exception as e:  # malformed JSON etc.: let the handler produce its own error
+                logger.debug("Failed to sanitise request: %s", e)
 
-        # Continue processing the request
-        response = await call_next(request)
-        return response
+        return await call_next(request)
