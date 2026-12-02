@@ -5,7 +5,8 @@
 import uuid
 import logging
 import traceback
-from typing import Dict, Any
+from collections import OrderedDict
+from typing import Dict, Any, List
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -15,8 +16,39 @@ from supervisor import invoke_supervisor_with_retry
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["threads"])
 
+MAX_THREADS = 1000          # bound memory: oldest threads are evicted
+MAX_MESSAGES_PER_RUN = 200  # reject absurdly large payloads early
+
+
+class _BoundedThreadStore(OrderedDict):
+    """In-memory thread store that evicts the oldest entry beyond MAX_THREADS.
+
+    The previous plain dict grew without limit, so every POST /threads added
+    memory permanently (a trivial exhaustion path).
+    """
+
+    def __setitem__(self, key, value):
+        super().__setitem__(key, value)
+        self.move_to_end(key)
+        while len(self) > MAX_THREADS:
+            self.popitem(last=False)
+
+
 # In-memory store for thread states (for stub purposes only)
-_thread_store: Dict[str, Dict[str, Any]] = {}
+_thread_store: Dict[str, Dict[str, Any]] = _BoundedThreadStore()
+
+
+def validate_messages(body: Any) -> List[dict]:
+    """Return a validated, non-empty list of message dicts or raise HTTP 422."""
+    messages = body.get("messages") if isinstance(body, dict) else None
+    if (not isinstance(messages, list) or not messages
+            or len(messages) > MAX_MESSAGES_PER_RUN
+            or not all(isinstance(m, dict) for m in messages)):
+        raise HTTPException(
+            status_code=422,
+            detail="'messages' must be a non-empty list of message objects",
+        )
+    return messages
 
 
 @router.post("/threads")
@@ -63,7 +95,7 @@ async def run_thread(thread_id: str, request: Request):
         raise HTTPException(status_code=400, detail="Invalid JSON")
 
     state = {
-        "messages": body.get("messages", []),
+        "messages": validate_messages(body),
         "thread_id": thread_id,
     }
 
@@ -117,11 +149,13 @@ async def create_run(request: Request):
     except Exception as e:
         raise HTTPException(status_code=400, detail="Invalid JSON")
 
+    messages = validate_messages(body)
+
     thread_id = str(uuid.uuid4())
-    _thread_store[thread_id] = {"messages": body.get("messages", [])}
+    _thread_store[thread_id] = {"messages": list(messages)}
 
     state = {
-        "messages": body.get("messages", []),
+        "messages": list(messages),
         "thread_id": thread_id,
     }
 

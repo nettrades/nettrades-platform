@@ -82,7 +82,8 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 # Core imports (preserved from original)
 # -----------------------------------------------------------------------------
 from supervisor import build_supervisor
-from middleware import metrics_middleware, auth_middleware
+from middleware import metrics_middleware
+from middleware.auth import ServiceKeyAuthMiddleware
 from security.prompt_injection import PromptInjectionMiddleware
 
 # -----------------------------------------------------------------------------
@@ -139,18 +140,6 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-
-# =============================================================================
-# BODY SIZE LIMIT MIDDLEWARE
-# (defined before the app, attached to the one app)
-# =============================================================================
-MAX_BODY = 256 * 1024  # 256 KB
-
-async def limit_body(request: Request, call_next):
-    cl = request.headers.get("content-length")
-    if cl and int(cl) > MAX_BODY:
-        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
-    return await call_next(request)
 
 # =============================================================================
 # SECURITY VALIDATION (FAIL FAST) — preserved from original
@@ -477,22 +466,29 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Middleware — order matters. CORS first, then body limit, then metrics,
-# then auth, then prompt-injection. (Starlette runs middleware in reverse
-# registration order for the request, so the last-added runs first. Adjust
-# if your intent is different.)
+# Middleware.  Starlette's add_middleware() makes the LAST one added the
+# OUTERMOST, so inner -> outer is:
+#   PromptInjection (also enforces the 413 body cap) -> ServiceKeyAuth -> metrics -> CORS
+# ServiceKeyAuthMiddleware protects EVERY route, including the ones declared
+# directly on `app` below (/nodes, /tokens, /cluster/{id}, /routing/events,
+# /rpc/relaunch), which a per-router Depends() cannot cover.  The per-router
+# dependencies further down stay as defence in depth.
 app.add_middleware(PromptInjectionMiddleware)
-app.middleware("http")(limit_body)
+app.add_middleware(ServiceKeyAuthMiddleware)
 app.middleware("http")(metrics_middleware)
-app.middleware("http")(auth_middleware)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# CORS is closed by default.  It was allow_origins=["*"] with credentials, which
+# lets any web page script this API from a visitor's browser.  List trusted
+# browser origins explicitly in CORS_ALLOW_ORIGINS.
+_cors_origins = [o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "").split(",") if o.strip()]
+if _cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+    )
 
 # Public routers — no API key required
 app.include_router(health_router)

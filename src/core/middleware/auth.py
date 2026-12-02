@@ -1,51 +1,125 @@
 # -*- coding: utf-8 -*-
 # FILE: src/core/middleware/auth.py
-"""JWT authentication middleware for Odoo OAuth 2.0."""
+"""
+Service-key authentication for the LangGraph service (pure ASGI).
 
+Why this replaced the old ``auth_middleware`` function
+------------------------------------------------------
+The previous implementation was skipped entirely when ``AUTH_ENABLED`` was
+false (the default) and raised ``HTTPException(501)`` for *every* route when it
+was true.  Raising inside ``@app.middleware("http")`` surfaces as HTTP 500, so
+there was no working way to protect routes such as ``/rpc/relaunch``,
+``/threads`` or ``/nodes``.
+
+Behaviour
+---------
+* Every HTTP/WebSocket request must present ``LANGGRAPH_API_KEY`` either as
+  ``X-API-Key: <key>`` or ``Authorization: Bearer <key>``.  Comparison is
+  constant-time.
+* Public paths (no key needed): ``/health`` plus anything listed in
+  ``AUTH_PUBLIC_PATHS`` (comma separated, exact match).
+* ``/nodes/heartbeat`` is let through because its handler authenticates spokes
+  with ``LANGGRAPH_HEARTBEAT_SECRET`` (spokes do not hold the service key).
+* CORS preflight (``OPTIONS``) is passed through; CORSMiddleware answers it.
+* If no key is configured the service answers 503 (fail closed).
+* The only bypass is an explicit developer opt-out: ``AUTH_ENABLED=false``
+  **and** ``ENVIRONMENT=development``.  It is never honoured otherwise.
+"""
+
+import hmac
+import json
+import logging
 import os
-from fastapi import HTTPException, status
+from typing import Iterable, Optional
+
+logger = logging.getLogger(__name__)
+
+# Paths whose handlers perform their own (different) authentication.
+SELF_AUTHENTICATED_PATHS = frozenset({"/nodes/heartbeat"})
 
 
-async def auth_middleware(request, call_next):
-    """
-    Validates JWT tokens issued by Odoo for protected endpoints.
-    If AUTH_ENABLED is false, skip validation.
-    """
-    auth_enabled = os.getenv("AUTH_ENABLED", "false").lower() == "true"
-    if not auth_enabled:
-        return await call_next(request)
+def _public_paths() -> frozenset:
+    extra = os.getenv("AUTH_PUBLIC_PATHS", "")
+    paths = {"/health"}
+    paths.update(p.strip() for p in extra.split(",") if p.strip())
+    return frozenset(paths)
 
-    # Skip validation for health and metrics endpoints
-    if request.url.path in ["/health", "/metrics"]:
-        return await call_next(request)
 
-    auth_header = request.headers.get("Authorization")
-    if not auth_header or not auth_header.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+def auth_bypassed() -> bool:
+    """True only for an explicit local-development opt-out."""
+    disabled = os.getenv("AUTH_ENABLED", "true").lower() == "false"
+    dev = os.getenv("ENVIRONMENT", "production").lower() == "development"
+    return disabled and dev
 
-    token = auth_header.split(" ")[1]
 
-    # -------------------------------------------------------------------------
-    # JWT validation is NOT YET IMPLEMENTED.
-    #
-    # The previous version of this file contained a placeholder that
-    # accepted any Bearer token and set request.state.user = {"sub": "test-user"}.
-    # That placeholder was inert only because AUTH_ENABLED defaults to false.
-    # If anyone flipped AUTH_ENABLED to true without understanding this, the
-    # middleware would accept every request — a complete auth bypass.
-    #
-    # Fail closed until real validation is implemented:
-    #   1. Verify the JWT signature against Odoo's public key
-    #   2. Check the exp / iss / aud claims
-    #   3. Set request.state.user from the verified payload
-    #
-    # Until then, raise 501 so operators get a clear signal rather than a
-    # silent bypass.
-    # -------------------------------------------------------------------------
-    raise HTTPException(
-        status_code=501,
-        detail="JWT validation not implemented. Set AUTH_ENABLED=false or implement token verification.",
-    )
+def extract_presented_key(headers: Iterable) -> Optional[str]:
+    """Return the key from X-API-Key or an ``Authorization: Bearer`` header."""
+    x_api_key = None
+    bearer = None
+    for raw_name, raw_value in headers:
+        name = raw_name.decode("latin-1").lower()
+        if name == "x-api-key":
+            x_api_key = raw_value.decode("latin-1")
+        elif name == "authorization":
+            value = raw_value.decode("latin-1")
+            if value[:7].lower() == "bearer ":
+                bearer = value[7:].strip()
+    return x_api_key or bearer
 
-    # The following line is unreachable but kept for structural clarity:
-    # return await call_next(request)
+
+def key_matches(presented: Optional[str], expected: str) -> bool:
+    if not presented or not expected:
+        return False
+    return hmac.compare_digest(presented.encode("utf-8"), expected.encode("utf-8"))
+
+
+async def _deny(send, status: int, detail: str, www_authenticate: bool) -> None:
+    body = json.dumps({"detail": detail}).encode()
+    headers = [(b"content-type", b"application/json"),
+               (b"content-length", str(len(body)).encode())]
+    if www_authenticate:
+        headers.append((b"www-authenticate", b"Bearer"))
+    await send({"type": "http.response.start", "status": status, "headers": headers})
+    await send({"type": "http.response.body", "body": body})
+
+
+class ServiceKeyAuthMiddleware:
+    """ASGI middleware enforcing the service API key on every route."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+
+        if auth_bypassed():
+            await self.app(scope, receive, send)
+            return
+
+        path = scope.get("path", "")
+        if (scope["type"] == "http" and scope.get("method") == "OPTIONS") \
+                or path in _public_paths() \
+                or path in SELF_AUTHENTICATED_PATHS:
+            await self.app(scope, receive, send)
+            return
+
+        expected = os.getenv("LANGGRAPH_API_KEY", "")
+        if not expected:
+            logger.error("LANGGRAPH_API_KEY is not set; refusing %s", path)
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1013})
+            else:
+                await _deny(send, 503, "Service authentication is not configured", False)
+            return
+
+        presented = extract_presented_key(scope.get("headers", []))
+        if not key_matches(presented, expected):
+            if scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await _deny(send, 401, "Missing or invalid API key", True)
+            return
+
+        await self.app(scope, receive, send)
