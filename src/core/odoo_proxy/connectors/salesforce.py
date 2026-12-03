@@ -18,7 +18,8 @@ import logging
 import requests
 from typing import Dict, List, Any, Optional
 from datetime import datetime
-from ..base import AbstractEnterpriseConnector
+from .base import AbstractEnterpriseConnector
+from . import soql as _soql
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,12 @@ class SalesforceConnector(AbstractEnterpriseConnector):
                 - 'username': Salesforce username
                 - 'password': Salesforce password (and security token)
         """
-        self.instance_url = config.get('instance_url')
+        # Where to send the OAuth token request.  (Previously this value was
+        # assigned to instance_url and then immediately overwritten with None,
+        # so authenticate() posted to 'None/services/oauth2/token' and could
+        # never succeed.)  instance_url is only known after authentication.
+        self.login_url = (config.get('login_url') or config.get('instance_url')
+                          or 'https://login.salesforce.com').rstrip('/')
         self.client_id = config.get('client_id')
         self.client_secret = config.get('client_secret')
         self.username = config.get('username')
@@ -93,7 +99,7 @@ class SalesforceConnector(AbstractEnterpriseConnector):
         self.username = username or self.username
         self.password = password or self.password
         
-        auth_url = f"{self.instance_url}/services/oauth2/token"
+        auth_url = f"{self.login_url}/services/oauth2/token"
         data = {
             'grant_type': 'password',
             'client_id': self.client_id,
@@ -152,7 +158,7 @@ class SalesforceConnector(AbstractEnterpriseConnector):
         """
         Create a record in Salesforce.
         """
-        result = self._request('POST', f'/services/data/v58.0/sobjects/{model}/', data)
+        result = self._request('POST', f'/services/data/v58.0/sobjects/{_soql.quote_ident(model)}/', data)
         return {'id': result.get('id'), **data}
     
     def read(self, model: str, record_id: Any,
@@ -160,10 +166,12 @@ class SalesforceConnector(AbstractEnterpriseConnector):
         """
         Read a record from Salesforce.
         """
-        path = f'/services/data/v58.0/sobjects/{model}/{record_id}'
+        path = (f'/services/data/v58.0/sobjects/'
+                f'{_soql.quote_ident(model)}/{_soql.validate_id(record_id)}')
+        params = None
         if fields:
-            path += '?' + '&'.join([f'fields={f}' for f in fields])
-        return self._request('GET', path)
+            params = {'fields': ','.join(_soql.quote_ident(f) for f in fields)}
+        return self._request('GET', path, params=params)
     
     def search(self, model: str, domain: List[Any],
                fields: Optional[List[str]] = None,
@@ -173,36 +181,11 @@ class SalesforceConnector(AbstractEnterpriseConnector):
         """
         Search for records using SOQL.
         """
-        # Convert domain to SOQL WHERE clause (simplified)
-        # This is a basic conversion - production code would handle more complex domains
-        where_clauses = []
-        for condition in domain:
-            if len(condition) == 3:
-                field, operator, value = condition
-                if operator == '=':
-                    where_clauses.append(f"{field} = '{value}'")
-                elif operator == '!=':
-                    where_clauses.append(f"{field} != '{value}'")
-                elif operator == 'like':
-                    where_clauses.append(f"{field} LIKE '%{value}%'")
-                elif operator == 'in':
-                    if isinstance(value, list):
-                        values = "', '".join(value)
-                        where_clauses.append(f"{field} IN ('{values}')")
-        
-        where = ' WHERE ' + ' AND '.join(where_clauses) if where_clauses else ''
-        select_fields = ', '.join(fields or ['Id', 'Name'])
-        soql = f"SELECT {select_fields} FROM {model}{where}"
-        
-        if order:
-            soql += f" ORDER BY {order}"
-        if limit:
-            soql += f" LIMIT {limit}"
-        if offset:
-            soql += f" OFFSET {offset}"
-        
-        path = f'/services/data/v58.0/query?q={soql}'
-        result = self._request('GET', path)
+        # All identifiers/literals are validated or escaped in soql.py.
+        # Unsupported domain elements raise ValueError instead of being
+        # silently dropped (which would widen the result set).
+        query = _soql.build_query(model, fields, domain, limit, offset, order)
+        result = self._request('GET', '/services/data/v58.0/query', params={'q': query})
         return result.get('records', [])
     
     def update(self, model: str, record_id: Any,
@@ -210,14 +193,14 @@ class SalesforceConnector(AbstractEnterpriseConnector):
         """
         Update a record in Salesforce.
         """
-        self._request('PATCH', f'/services/data/v58.0/sobjects/{model}/{record_id}', data)
+        self._request('PATCH', f'/services/data/v58.0/sobjects/{_soql.quote_ident(model)}/{_soql.validate_id(record_id)}', data)
         return self.read(model, record_id)
     
     def delete(self, model: str, record_id: Any) -> bool:
         """
         Delete a record from Salesforce.
         """
-        self._request('DELETE', f'/services/data/v58.0/sobjects/{model}/{record_id}')
+        self._request('DELETE', f'/services/data/v58.0/sobjects/{_soql.quote_ident(model)}/{_soql.validate_id(record_id)}')
         return True
     
     # =========================================================================

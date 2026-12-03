@@ -10,7 +10,7 @@
 
 import logging
 from typing import Dict, List, Any, Optional
-from ..base import AbstractEnterpriseConnector
+from .base import AbstractEnterpriseConnector
 
 logger = logging.getLogger(__name__)
 
