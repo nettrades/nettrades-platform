@@ -232,7 +232,9 @@ services:
     # Odoo is the trusted governance layer - always use runc for performance
     runtime: ${RUNTIME_ODOO:-}
     ports:
-      - "127.0.0.1:8069:8069"
+      # Spokes register here. Set HUB_BIND_IP to the hub's WireGuard/LAN address
+      # (e.g. 10.44.0.1) so remote spokes can reach it; default is loopback-only.
+      - "${HUB_BIND_IP:-127.0.0.1}:8069:8069"
     volumes:
       - ./odoo-modules:/mnt/extra-addons
       - odoo_data:/var/lib/odoo
@@ -271,9 +273,10 @@ services:
       - traefik.http.services.odoo.loadbalancer.server.port=8069
       # Strip the /odoo prefix before forwarding to Odoo
       - traefik.http.middlewares.odoo-strip.stripprefix.prefixes=/odoo
-      - traefik.http.routers.odoo.middlewares=odoo-strip
       - traefik.http.middlewares.odoo-ratelimit.ratelimit.average=100
-      - traefik.http.routers.odoo.middlewares=odoo-ratelimit
+      # one label only: a second 'routers.odoo.middlewares' silently replaced the first,
+      # which dropped the /odoo prefix strip
+      - traefik.http.routers.odoo.middlewares=odoo-strip,odoo-ratelimit
     networks:
       - web
       - internal
@@ -323,6 +326,7 @@ services:
       - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
       - CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
       - LANGGRAPH_API_KEY=${LANGGRAPH_API_KEY}
+      - AUTH_PUBLIC_PATHS=/metrics   # internal Prometheus scrape; blocked at Traefik below
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       # Inference backend URLs – dynamically set by deployment script
@@ -355,7 +359,9 @@ services:
       - OPENBAO_ADDR=http://openbao:8200
       - OPENBAO_TOKEN_FILE=/run/secrets/openbao_token
     ports:
-      - "127.0.0.1:8000:8000"  # Expose only to localhost for security
+      # Spokes send /nodes/heartbeat here (self-authenticated with the heartbeat
+      # secret). Same HUB_BIND_IP rule as Odoo above.
+      - "${HUB_BIND_IP:-127.0.0.1}:8000:8000"
     volumes:
       - ./dynamo-data/models:/app/deploy/docker/dynamo-data/models:ro
       - langgraph_data:/app/.langgraph
@@ -368,7 +374,7 @@ services:
       - traefik.enable=true
       - traefik.docker.network=web
       # Router rule for /api – strip prefix because FastAPI serves at root
-      - traefik.http.routers.langgraph-api.rule=PathPrefix(`/api`)
+      - traefik.http.routers.langgraph-api.rule=PathPrefix(`/api`) && !PathPrefix(`/api/metrics`)
       - traefik.http.routers.langgraph-api.priority=100
       - traefik.http.routers.langgraph-api.service=langgraph-api@docker
       - traefik.http.routers.langgraph-api.entrypoints=web,websecure
@@ -477,7 +483,7 @@ services:
     environment:
       - LLAMA_ASR_URL=http://llama-asr:8081
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     depends_on:
       - llama-asr
     security_opt:
@@ -614,7 +620,7 @@ services:
       - web
       - internal
     ports:
-      - "8001:8000"  # Expose to host for debugging
+      - "127.0.0.1:8001:8000"  # debugging only; loopback
     volumes:
       - ./dynamo-data/models:/models
       - dynamo_data:/var/lib/dynamo
@@ -717,7 +723,7 @@ services:
       - LLAMA_SERVER_PORT=8080
       - LLAMA_SERVER_N_GPU_LAYERS=${LLAMA_N_GPU_LAYERS:-0}   # 0 = CPU, 99 = all layers
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     command:
       - "-m"
       - "/models/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}"
@@ -1004,7 +1010,7 @@ services:
       # Read-only: ASR does not write to the models volume.
       - ./dynamo-data/models:/models:ro
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     command:
       - "-m"
       - "/models/audar-asr/Audar-ASR-V1-Flash-Q8_0.gguf"
@@ -1050,7 +1056,7 @@ services:
     networks:
       - internal
     ports:
-      - "50053:50052"
+      - "127.0.0.1:50053:50052"  # unauthenticated llama.cpp RPC: never publish on all interfaces
     entrypoint: ["/app/rpc-server"]
     command: ["-H", "0.0.0.0", "-p", "50052"]
     deploy:

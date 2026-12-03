@@ -4,6 +4,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+KEY = "k" * 16
+
 from security.prompt_injection import (
     MAX_BODY_BYTES, detect_injection, sanitise_input,
 )
@@ -67,17 +69,17 @@ def test_deep_nesting_does_not_blow_the_stack():
 
 
 def test_oversized_body_rejected_with_413(monkeypatch):
-    monkeypatch.setenv("LANGGRAPH_API_KEY", "k")
+    monkeypatch.setenv("LANGGRAPH_API_KEY", KEY)
     import app as app_module
     c = TestClient(app_module.app, raise_server_exceptions=False)
     big = '{"messages": [{"role":"user","content":"' + "a" * (MAX_BODY_BYTES + 10) + '"}]}'
-    r = c.post("/runs", content=big, headers={"content-type": "application/json", "X-API-Key": "k"})
+    r = c.post("/runs", content=big, headers={"content-type": "application/json", "X-API-Key": KEY})
     assert r.status_code == 413
 
 
 def test_unauthenticated_attack_payload_rejected_quickly(monkeypatch):
     """End to end: the exact request that stalled the live service for 4.6 s."""
-    monkeypatch.setenv("LANGGRAPH_API_KEY", "k")
+    monkeypatch.setenv("LANGGRAPH_API_KEY", KEY)
     monkeypatch.setenv("ENVIRONMENT", "production")
     import app as app_module
     c = TestClient(app_module.app, raise_server_exceptions=False)
@@ -89,9 +91,9 @@ def test_unauthenticated_attack_payload_rejected_quickly(monkeypatch):
 
 
 def test_runs_validation_returns_422_not_500(monkeypatch):
-    monkeypatch.setenv("LANGGRAPH_API_KEY", "k")
+    monkeypatch.setenv("LANGGRAPH_API_KEY", KEY)
     import app as app_module
     c = TestClient(app_module.app, raise_server_exceptions=False)
     for bad in ({}, {"messages": []}, {"messages": "x"}, {"messages": [1, 2]}):
-        r = c.post("/runs", json=bad, headers={"X-API-Key": "k"})
+        r = c.post("/runs", json=bad, headers={"X-API-Key": KEY})
         assert r.status_code == 422, bad

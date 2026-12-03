@@ -21,7 +21,8 @@ Behaviour
 * ``/nodes/heartbeat`` is let through because its handler authenticates spokes
   with ``LANGGRAPH_HEARTBEAT_SECRET`` (spokes do not hold the service key).
 * CORS preflight (``OPTIONS``) is passed through; CORSMiddleware answers it.
-* If no key is configured the service answers 503 (fail closed).
+* If no key is configured, or it is a placeholder / shorter than 16 chars,
+  the service answers 503 (fail closed).
 * The only bypass is an explicit developer opt-out: ``AUTH_ENABLED=false``
   **and** ``ENVIRONMENT=development``.  It is never honoured otherwise.
 """
@@ -67,6 +68,19 @@ def extract_presented_key(headers: Iterable) -> Optional[str]:
     return x_api_key or bearer
 
 
+_PLACEHOLDER_KEYS = frozenset({
+    "changeit", "change-me", "changeme", "secret", "password", "admin",
+    "test", "default", "example", "your-api-key", "your_api_key",
+})
+MIN_KEY_LENGTH = 16
+
+
+def key_is_weak(key: str) -> bool:
+    """True for empty/placeholder/short keys (e.g. the .env.example default)."""
+    k = (key or "").strip().lower()
+    return len(k) < MIN_KEY_LENGTH or k in _PLACEHOLDER_KEYS
+
+
 def key_matches(presented: Optional[str], expected: str) -> bool:
     if not presented or not expected:
         return False
@@ -106,8 +120,11 @@ class ServiceKeyAuthMiddleware:
             return
 
         expected = os.getenv("LANGGRAPH_API_KEY", "")
-        if not expected:
-            logger.error("LANGGRAPH_API_KEY is not set; refusing %s", path)
+        if not expected or key_is_weak(expected):
+            # Fail closed: an unset, placeholder ('changeit') or short key would
+            # let anyone who knows the documented default straight in.
+            logger.error("LANGGRAPH_API_KEY is unset or weak (need >= %d chars, not a "
+                         "placeholder); refusing %s", MIN_KEY_LENGTH, path)
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1013})
             else:

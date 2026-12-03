@@ -93,3 +93,26 @@ def test_dev_opt_out_requires_both_flags(monkeypatch):
 def test_cors_closed_by_default(client):
     r = client.get("/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in {k.lower() for k in r.headers}
+
+
+@pytest.mark.parametrize("weak", ["changeit", "CHANGEIT", "password", "short", "x" * 15, "   "])
+def test_placeholder_or_short_keys_fail_closed_even_if_presented(monkeypatch, weak):
+    """.env.example ships LANGGRAPH_API_KEY=changeit; anyone who knows the
+    default must NOT get in."""
+    monkeypatch.setenv("LANGGRAPH_API_KEY", weak)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    import app as app_module
+    c = TestClient(app_module.app, raise_server_exceptions=False)
+    r = c.get("/assistants", headers={"X-API-Key": weak})
+    assert r.status_code == 503
+    assert c.get("/health").status_code == 200
+
+
+def test_metrics_can_be_made_public_explicitly(monkeypatch):
+    monkeypatch.setenv("LANGGRAPH_API_KEY", KEY)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("AUTH_PUBLIC_PATHS", "/metrics")
+    import app as app_module
+    c = TestClient(app_module.app, raise_server_exceptions=False)
+    assert c.get("/metrics").status_code == 200
+    assert c.get("/nodes").status_code == 401
