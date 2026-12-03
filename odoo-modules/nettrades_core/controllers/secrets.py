@@ -106,9 +106,6 @@ class SecretsController(http.Controller):
                 visible_to=visible_to
             )
             
-            # Also update .env file for runtime
-            self._sync_to_env(key, value)
-            
             return request.make_response(
                 json.dumps({'success': True, 'id': record.id}),
                 headers={'Content-Type': 'application/json'}
@@ -153,9 +150,6 @@ class SecretsController(http.Controller):
             
             record.rotate_secret(new_value)
             
-            # Update .env file
-            self._sync_to_env(key, new_value)
-            
             return request.make_response(
                 json.dumps({'success': True}),
                 headers={'Content-Type': 'application/json'}
@@ -167,28 +161,9 @@ class SecretsController(http.Controller):
                 status=500,
                 headers={'Content-Type': 'application/json'}
             )
-    
-    def _sync_to_env(self, key, value):
-        """Update .env file with new secret value"""
-        import os
-        env_path = os.path.join(os.environ.get('PROJECT_ROOT', '.'), 'deploy/docker/.env')
-        
-        if not os.path.exists(env_path):
-            _logger.warning(f'.env file not found at {env_path}')
-            return
-        
-        with open(env_path, 'r') as f:
-            lines = f.readlines()
-        
-        found = False
-        with open(env_path, 'w') as f:
-            for line in lines:
-                if line.startswith(f'{key}='):
-                    f.write(f"{key}='{value}'\n")
-                    found = True
-                else:
-                    f.write(line)
-            if not found:
-                f.write(f"{key}='{value}'\n")
-        
-        _logger.info(f'Synced secret {key} to .env file')
+
+
+# REMOVED (secrets ADR): _sync_to_env wrote plaintext secrets into .env.
+# That is forbidden: .env is a bootstrap file only. The Coordinator reads
+# operator secrets from OpenBao; the Node reads from the OS keychain.
+# This controller now returns a secret reference, never a plaintext value.

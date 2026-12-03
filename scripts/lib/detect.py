@@ -47,6 +47,16 @@ sys.path.insert(0, os.path.dirname(__file__))
 from vendor import VENDOR_HANDLERS
 from capability import CapabilityManifest, CPUInfo, GPUCapability
 
+import subprocess
+
+def _run(cmd: list[str], timeout: int = 5) -> str:
+    """Run a command and return stdout, or an empty string on failure."""
+    try:
+        return subprocess.check_output(cmd, stderr=subprocess.DEVNULL,
+                                       timeout=timeout, text=True).strip()
+    except (subprocess.SubprocessError, FileNotFoundError, OSError):
+        return ""
+
 def _cpu():
     model = platform.processor() or "unknown"
     cores = os.cpu_count() or 1

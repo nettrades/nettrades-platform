@@ -810,14 +810,13 @@ registerSafe('run-quick-setup', async (event) => {
     return new Promise((resolve) => {
         // Build the command: always run with --force --auto for idempotency
         // If already setup, we still run to ensure everything is up-to-date (safe to re-run)
-        const cmd = `bash ${scriptPath} all --force --auto`;
-        logInfo(`Starting quick setup: ${cmd}`);
+        logInfo(`Starting quick setup: ${scriptPath} all --force --auto`);
         logInfo(`Platform previously setup: ${alreadySetup}`);
 
-        installProcess = spawn('bash', ['-c', cmd], {
+        installProcess = spawn('bash', [scriptPath, 'all', '--force', '--auto'], {
             cwd: PROJECT_ROOT,
             env: { ...process.env },
-            shell: true,
+            shell: false,
         });
 
         let output = '';
@@ -961,30 +960,6 @@ registerSafe('proxy-get-job', (event, jobId) => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// VPN Remove Peer
-// ─────────────────────────────────────────────────────────────────────────────
-
-registerSafe('vpn-remove-peer', async (event, username) => {
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'wireguard-manager.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `WireGuard script not found: ${scriptPath}` };
-    }
-    return new Promise((resolve) => {
-        const cmd = `sudo ${scriptPath} remove ${username}`;
-        logInfo(`Removing WireGuard peer: ${username}`);
-        exec(cmd, { cwd: PROJECT_ROOT }, (error, stdout, stderr) => {
-            if (error) {
-                logError(`WireGuard peer removal failed: ${stderr}`);
-                resolve({ success: false, error: stderr || error.message });
-            } else {
-                logSuccess(`WireGuard peer removed: ${username}`);
-                resolve({ success: true, output: stdout });
-            }
-        });
-    });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Platform Status (combines Docker status and service health)
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -1000,20 +975,7 @@ registerSafe('get-platform-status', async () => {
     };
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// List Emergency Audit
-// ─────────────────────────────────────────────────────────────────────────────
 
-registerSafe('list-emergency-audit', async () => {
-    try {
-        const result = await execCommand(
-            `docker compose exec -T postgres psql -U odoo -d odoo -t -c "SELECT login, action, ip_address, performed_at FROM nettrades_emergency_audit ORDER BY performed_at DESC LIMIT 50;"`
-        );
-        return { success: true, data: result };
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Installation / Deployment
@@ -1095,31 +1057,40 @@ registerSafe('run-install', async (event, options) => {
     }
 
     return new Promise((resolve) => {
-        let cmd = `bash ${scriptPath}`;
+        // SECURITY: build an argument array, never a shell string.
+        // `domain` and `phases` come from the renderer, so they must be validated
+        // and passed as separate arguments (no shell interpolation).
+        const args = [scriptPath];
 
-        // Profile or phases
-        if (profile === 'custom' && phases && phases.length > 0) {
-            cmd += ` --phases=${phases.join(',')}`;
+        if (profile === 'custom' && Array.isArray(phases) && phases.length > 0) {
+            const safePhases = phases.filter(p => /^[a-z0-9-]+$/i.test(String(p)));
+            args.push(`--phases=${safePhases.join(',')}`);
         } else if (profile && profile !== 'custom') {
-            cmd += ` ${profile}`;
+            if (!/^[a-z0-9-]+$/i.test(profile)) {
+                return { success: false, error: `Invalid profile: ${profile}` };
+            }
+            args.push(profile);
         } else {
-            cmd += ' all';
+            args.push('all');
         }
 
-        // Flags
-        if (force) cmd += ' --force';
-        if (auto) cmd += ' --auto';
-        if (production) cmd += ' --production';
-        if (upgrade) cmd += ' --upgrade';
-        if (resetData) cmd += ' --reset-data';
-        if (withFinetune) cmd += ' --with-finetune';
-        if (withGrove) cmd += ' --with-grove';
-        if (withKai) cmd += ' --with-kai';
-        if (withRouter) cmd += ' --with-router';
-        if (withCuvs) cmd += ' --with-cuvs';
-        if (domain) cmd += ` --domain=${domain}`;
+        if (force) args.push('--force');
+        if (auto) args.push('--auto');
+        if (production) args.push('--production');
+        if (upgrade) args.push('--upgrade');
+        if (resetData) args.push('--reset-data');
+        if (withFinetune) args.push('--with-finetune');
+        if (withGrove) args.push('--with-grove');
+        if (withKai) args.push('--with-kai');
+        if (withRouter) args.push('--with-router');
+        if (withCuvs) args.push('--with-cuvs');
+        if (domain) {
+            if (!/^[A-Za-z0-9.-]+$/.test(domain)) {
+                return { success: false, error: `Invalid domain: ${domain}` };
+            }
+            args.push(`--domain=${domain}`);
+        }
 
-        // Set environment variables for tenant type and backend
         const env = {
             ...process.env,
             VIRTUAL_ENV: VENV_DIR,
@@ -1127,14 +1098,14 @@ registerSafe('run-install', async (event, options) => {
             ENTERPRISE_BACKEND: ENTERPRISE_BACKEND,
         };
 
-        logInfo(`Starting deployment: ${cmd}`);
+        logInfo(`Starting deployment: bash ${args.join(' ')}`);
         logInfo(`Tenant type: ${tenantType}`);
         logInfo(`Enterprise backend: ${ENTERPRISE_BACKEND}`);
 
-        installProcess = spawn('bash', ['-c', cmd], {
+        installProcess = spawn('bash', args, {
             cwd: PROJECT_ROOT,
             env: env,
-            shell: true,
+            shell: false,
         });
 
         let output = '';
@@ -1196,8 +1167,25 @@ registerSafe('run-spoke-install', async (event, options) => {
         return { success: false, error: `Spoke installer not found: ${scriptPath}` };
     }
 
+    // SECURITY: validate all renderer-supplied values before passing them
+    // as arguments. The existing code was already using spawn/array, but
+    // an unvalidated hubHost or token could be misinterpreted by the
+    // installer script or logged in a way that leaks the token.
+    if (!/^[A-Za-z0-9.-]+$/.test(hubHost)) {
+        return { success: false, error: `Invalid hub host: ${hubHost}` };
+    }
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
+        return { success: false, error: 'Invalid registration token format' };
+    }
+    if (!['rpc_worker', 'dynamo_worker', 'local_only'].includes(inferenceCapability)) {
+        return { success: false, error: `Invalid inference capability: ${inferenceCapability}` };
+    }
+    if (nodeName && !/^[A-Za-z0-9._-]{1,63}$/.test(nodeName)) {
+        return { success: false, error: `Invalid node name: ${nodeName}` };
+    }
+
     const args = [
-        'bash', scriptPath,
+        scriptPath,
         `--hub-host=${hubHost}`,
         `--token=${token}`,
         `--inference-capability=${inferenceCapability}`,
@@ -1208,11 +1196,11 @@ registerSafe('run-spoke-install', async (event, options) => {
     logInfo(`Starting spoke install: ${args.join(' ')}`);
 
     return new Promise((resolve) => {
-        const proc = spawn(args[0], args.slice(1), {
+        const proc = spawn('bash', args, {
             cwd: PROJECT_ROOT,
             env: { ...process.env },
+            shell: false,
         });
-
         let output = '';
         proc.stdout.on('data', (data) => {
             const text = data.toString();
@@ -1247,18 +1235,31 @@ registerSafe('run-blackwell-install', async (event, options) => {
         return { success: false, error: `Blackwell installer not found: ${scriptPath}` };
     }
 
+    if (!/^[A-Za-z0-9._:/-]+$/.test(modelName)) {
+        return { success: false, error: `Invalid model name: ${modelName}` };
+    }
+    const tp = parseInt(tensorParallel, 10);
+    if (!Number.isInteger(tp) || tp < 1 || tp > 64) {
+        return { success: false, error: `Invalid tensor parallel: ${tensorParallel}` };
+    }
+
     const args = [
-        'bash', scriptPath,
+        scriptPath,
         `--model=${modelName}`,
-        `--tensor-parallel=${tensorParallel}`,
+        `--tensor-parallel=${tp}`,
     ];
 
     logInfo(`Starting Blackwell install: ${args.join(' ')}`);
 
+    // FIX (2026-12): only ONE spawn. The previous version spawned the
+    // script twice: once outside the Promise (output discarded) and once
+    // inside with args.slice(1), which tried to execute the .sh directly
+    // (fails on Windows, and only works on Linux with a shebang).
     return new Promise((resolve) => {
-        const proc = spawn(args[0], args.slice(1), {
+        const proc = spawn('bash', args, {
             cwd: PROJECT_ROOT,
             env: { ...process.env },
+            shell: false,
         });
 
         let output = '';
@@ -1463,11 +1464,12 @@ function runDockerComposeWithFile(composeFile, command) {
             return;
         }
 
-        const cmd = `docker compose -f ${COMPOSE_FILE} -f ${composePath} ${command}`;
-        logInfo(`Running: ${cmd}`);
+        const commandArgs = command.split(/\s+/).filter(Boolean);
+        logInfo(`Running: docker compose -f ${COMPOSE_FILE} -f ${composePath} ${commandArgs.join(' ')}`);
 
-        const proc = spawn('bash', ['-c', cmd], {
+        const proc = spawn('docker', ['compose', '-f', COMPOSE_FILE, '-f', composePath, ...commandArgs], {
             cwd: path.dirname(COMPOSE_FILE),
+            shell: false,
         });
 
         let output = '';
@@ -1557,11 +1559,14 @@ registerSafe('platform-status', () => {
 
 function runDockerCompose(command) {
     return new Promise((resolve) => {
-        const cmd = `docker compose -f ${COMPOSE_FILE} ${command}`;
-        logInfo(`Running: ${cmd}`);
+        // command is a fixed string from the callers (up -d, down, restart).
+        // Split it into tokens and pass as an array; no shell needed.
+        const commandArgs = command.split(/\s+/).filter(Boolean);
+        logInfo(`Running: docker compose -f ${COMPOSE_FILE} ${commandArgs.join(' ')}`);
 
-        const proc = spawn('bash', ['-c', cmd], {
+        const proc = spawn('docker', ['compose', '-f', COMPOSE_FILE, ...commandArgs], {
             cwd: path.dirname(COMPOSE_FILE),
+            shell: false,
         });
 
         let output = '';
@@ -1625,38 +1630,49 @@ registerSafe('list-models', () => {
 
 registerSafe('download-model', async (event, options) => {
     const { model = 'deepseek-1.5b', format = 'gguf' } = options || {};
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'download-model.sh');
 
+    // SECURITY: validate renderer input before spawning. The previous
+    // version used `bash -c` with interpolated model/format, which both
+    // allows shell injection and breaks on Windows usernames with spaces.
+    const MODEL_RE = /^[A-Za-z0-9._:-]+$/;
+    const FORMAT_RE = /^(gguf|hf|safetensors)$/;
+    if (!MODEL_RE.test(model)) {
+        return { success: false, error: `Invalid model name: ${model}` };
+    }
+    if (!FORMAT_RE.test(format)) {
+        return { success: false, error: `Invalid format: ${format}` };
+    }
+
+    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'download-model.sh');
     if (!fs.existsSync(scriptPath)) {
         return { success: false, error: `Download script not found: ${scriptPath}` };
     }
-
-    // Ensure models directory exists
     if (!fs.existsSync(MODELS_DIR)) {
         fs.mkdirSync(MODELS_DIR, { recursive: true });
     }
 
     return new Promise((resolve) => {
-        const cmd = `bash ${scriptPath} --model ${model} --format ${format} --dir ${MODELS_DIR}`;
-        logInfo(`Downloading model: ${model} (${format})`);
-
-        downloadProcess = spawn('bash', ['-c', cmd], {
+        // spawn(program, argsArray) — no shell, no quoting, no injection.
+        downloadProcess = spawn('bash', [
+            scriptPath,
+            '--model', model,
+            '--format', format,
+            '--dir', MODELS_DIR,
+        ], {
             cwd: PROJECT_ROOT,
+            env: { ...process.env },
+            shell: false,
         });
 
         let output = '';
         downloadProcess.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('download-progress', { data: text });
+            output += data.toString();
+            mainWindow?.webContents.send('download-progress', { data: data.toString() });
         });
-
         downloadProcess.stderr.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('download-progress', { data: text });
+            output += data.toString();
+            mainWindow?.webContents.send('download-progress', { data: data.toString() });
         });
-
         downloadProcess.on('close', (code) => {
             downloadProcess = null;
             if (code === 0) {
@@ -1823,13 +1839,13 @@ registerSafe('detect-hardware', async () => {
 //      this code path
 // =============================================================================
 
-registerSafe('detect-hardware-profile', async () => {
-    /**
-     * Run the Python hardware detection module and return the SystemProfile.
-     *
-     * The script is located at src/core/hardware_detection.py. It prints
-     * JSON to stdout, which we parse and return.
-     */
+// FIX (2026-12): extracted the detection body into a plain async function.
+// get-recommended-role used to call `ipcMain.handle('detect-hardware-profile')`
+// from inside its own handler. ipcMain.handle REGISTERS a handler; it does
+// not invoke one. The await returned undefined, so `result.success` threw
+// TypeError, and the call also triggered "Attempted to register a second
+// handler". The fix is to call the plain function directly.
+async function _detectHardwareProfile() {
     const scriptPath = path.join(PROJECT_ROOT, 'src', 'core', 'hardware_detection.py');
     if (!fs.existsSync(scriptPath)) {
         return { success: false, error: `Hardware detection script not found: ${scriptPath}` };
@@ -1856,6 +1872,10 @@ registerSafe('detect-hardware-profile', async () => {
             }
         });
     });
+}
+
+registerSafe('detect-hardware-profile', async () => {
+    return await _detectHardwareProfile();
 });
 
 registerSafe('get-recommended-role', async () => {
@@ -1864,7 +1884,7 @@ registerSafe('get-recommended-role', async () => {
      * machine (dynamo_worker / rpc_worker / local_only). This is used by
      * the Spoke installer to decide which software to install.
      */
-    const result = await ipcMain.handle('detect-hardware-profile');
+    const result = await _detectHardwareProfile();
     if (result.success && result.data) {
         return { success: true, role: result.data.recommended_role || 'local_only' };
     }
@@ -1953,15 +1973,35 @@ registerSafe('create-backup', async (event, options) => {
         return { success: false, error: `Backup script not found: ${scriptPath}` };
     }
 
+
     return new Promise((resolve) => {
-        let cmd = `bash ${scriptPath}`;
-        if (outputDir) cmd += ` --output-dir ${outputDir}`;
-        if (options?.auto) cmd += ' --auto';
+        // SECURITY: validate outputDir before using it as an argument.
+        // Reject anything that is not an absolute path under the user's home
+        // or the backups directory.
+        if (outputDir) {
+            const resolved = path.resolve(outputDir);
+            const allowedRoots = [
+                path.join(os.homedir(), '.nettrades'),
+                path.join(os.homedir(), 'nettrades-backups'),
+            ];
+            const allowed = allowedRoots.some(root => resolved === root || resolved.startsWith(root + path.sep));
+            if (!allowed) {
+                return resolve({
+                    success: false,
+                    error: `outputDir must be under ~/.nettrades or ~/nettrades-backups (got ${resolved})`,
+                });
+            }
+        }
 
-        logInfo(`Starting backup: ${cmd}`);
+        const args = [scriptPath];
+        if (outputDir) args.push('--output-dir', path.resolve(outputDir));
+        if (options?.auto) args.push('--auto');
 
-        const proc = spawn('bash', ['-c', cmd], {
+        logInfo(`Starting backup: bash ${args.join(' ')}`);
+
+        const proc = spawn('bash', args, {
             cwd: PROJECT_ROOT,
+            shell: false,
         });
 
         let output = '';
@@ -2027,11 +2067,24 @@ registerSafe('restore-backup', async (event, backupPath) => {
     }
 
     return new Promise((resolve) => {
-        const cmd = `bash ${scriptPath} ${backupPath} --auto`;
-        logInfo(`Starting restore: ${cmd}`);
+        // SECURITY: validate that backupPath is under the backups directory.
+        const backupRoot = path.join(os.homedir(), '.nettrades', 'backups');
+        const resolved = path.resolve(backupPath);
+        if (!resolved.startsWith(backupRoot + path.sep)) {
+            return resolve({
+                success: false,
+                error: `Backup path is outside the backups directory: ${resolved}`,
+            });
+        }
+        if (!resolved.endsWith('.tar.gz')) {
+            return resolve({ success: false, error: 'Backup file must end in .tar.gz' });
+        }
 
-        const proc = spawn('bash', ['-c', cmd], {
+        logInfo(`Starting restore: bash ${scriptPath} ${resolved} --auto`);
+
+        const proc = spawn('bash', [scriptPath, resolved, '--auto'], {
             cwd: PROJECT_ROOT,
+            shell: false,
         });
 
         let output = '';
@@ -2136,81 +2189,65 @@ registerSafe('list-containers', async () => {
     }
 });
 
-// Start a container
+function _validateContainerId(id) {
+    // Docker container names: [a-zA-Z0-9][a-zA-Z0-9_.-]*
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(id)) {
+        return false;
+    }
+    return true;
+}
+
+function _spawnDockerCompose(args, cwd = path.dirname(COMPOSE_FILE)) {
+    return new Promise((resolve) => {
+        const proc = spawn('docker', ['compose', '-f', COMPOSE_FILE, ...args], {
+            cwd,
+            shell: false,
+        });
+        let output = '';
+        proc.stdout.on('data', d => { output += d.toString(); });
+        proc.stderr.on('data', d => { output += d.toString(); });
+        proc.on('close', code => resolve({ code, output }));
+        proc.on('error', err => resolve({ code: -1, output: err.message }));
+    });
+}
+
 registerSafe('start-container', async (event, containerId) => {
-    try {
-        const cmd = `docker compose -f ${COMPOSE_FILE} start ${containerId}`;
-        const result = await execCommand(cmd);
-        return { success: true, output: result };
-    } catch (error) {
-        return { success: false, error: error.message };
+    if (!_validateContainerId(containerId)) {
+        return { success: false, error: `Invalid container id: ${containerId}` };
     }
+    const result = await _spawnDockerCompose(['start', containerId]);
+    return result.code === 0
+        ? { success: true, output: result.output }
+        : { success: false, error: result.output };
 });
 
-// Stop a container
 registerSafe('stop-container', async (event, containerId) => {
-    try {
-        const cmd = `docker compose -f ${COMPOSE_FILE} stop ${containerId}`;
-        const result = await execCommand(cmd);
-        return { success: true, output: result };
-    } catch (error) {
-        return { success: false, error: error.message };
+    if (!_validateContainerId(containerId)) {
+        return { success: false, error: `Invalid container id: ${containerId}` };
     }
+    const result = await _spawnDockerCompose(['stop', containerId]);
+    return result.code === 0
+        ? { success: true, output: result.output }
+        : { success: false, error: result.output };
 });
 
-// Restart a container
 registerSafe('restart-container', async (event, containerId) => {
-    try {
-        const cmd = `docker compose -f ${COMPOSE_FILE} restart ${containerId}`;
-        const result = await execCommand(cmd);
-        return { success: true, output: result };
-    } catch (error) {
-        return { success: false, error: error.message };
+    if (!_validateContainerId(containerId)) {
+        return { success: false, error: `Invalid container id: ${containerId}` };
     }
+    const result = await _spawnDockerCompose(['restart', containerId]);
+    return result.code === 0
+        ? { success: true, output: result.output }
+        : { success: false, error: result.output };
 });
 
-// Start all containers
-registerSafe('start-all-containers', async () => {
-    try {
-        const cmd = `docker compose -f ${COMPOSE_FILE} up -d`;
-        const result = await execCommand(cmd);
-        return { success: true, output: result };
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
-
-// Stop all containers
-registerSafe('stop-all-containers', async () => {
-    try {
-        const cmd = `docker compose -f ${COMPOSE_FILE} down`;
-        const result = await execCommand(cmd);
-        return { success: true, output: result };
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
-
-// Restart all containers
-registerSafe('restart-all-containers', async () => {
-    try {
-        const cmd = `docker compose -f ${COMPOSE_FILE} restart`;
-        const result = await execCommand(cmd);
-        return { success: true, output: result };
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
-
-// Get container logs
 registerSafe('container-logs', async (event, containerId, lines = 100) => {
-    try {
-        const cmd = `docker logs --tail ${lines} ${containerId}`;
-        const result = await execCommand(cmd);
-        return { success: true, logs: result };
-    } catch (error) {
-        return { success: false, error: error.message };
+    if (!_validateContainerId(containerId)) {
+        return { success: false, error: `Invalid container id: ${containerId}` };
     }
+    const safeLines = parseInt(lines, 10) || 100;
+    const result = await _spawnDockerCompose(['logs', '--tail', String(safeLines), containerId]);
+    return { success: result.code === 0, logs: result.output };
 });
 
 // Helper: Time ago formatter
@@ -2243,17 +2280,64 @@ registerSafe('vpn-add-peer', async (event, username, ip) => {
         return { success: false, error: `WireGuard script not found: ${scriptPath}` };
     }
 
-    return new Promise((resolve) => {
-        const cmd = `sudo ${scriptPath} add ${username} ${ip || ''}`;
-        logInfo(`Adding WireGuard peer: ${username}`);
+    // SECURITY: validate username and IP before passing to the script.
+    if (typeof username !== 'string' || !/^[A-Za-z0-9._-]{1,32}$/.test(username)) {
+        return { success: false, error: `Invalid username: ${username}` };
+    }
+    if (ip) {
+        const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/;
+        const ipv6 = /^[0-9a-fA-F:]+$/;
+        if (!ipv4.test(ip) && !ipv6.test(ip)) {
+            return { success: false, error: `Invalid IP: ${ip}` };
+        }
+    }
 
-        exec(cmd, { cwd: PROJECT_ROOT }, (error, stdout, stderr) => {
-            if (error) {
-                logError(`WireGuard peer add failed: ${stderr}`);
-                resolve({ success: false, error: stderr || error.message });
-            } else {
+    const args = ['add', username];
+    if (ip) args.push(ip);
+
+    return new Promise((resolve) => {
+        const proc = spawn('sudo', [scriptPath, ...args], {
+            cwd: PROJECT_ROOT,
+            shell: false,
+        });
+        let output = '';
+        proc.stdout.on('data', d => { output += d.toString(); });
+        proc.stderr.on('data', d => { output += d.toString(); });
+        proc.on('close', (code) => {
+            if (code === 0) {
                 logSuccess(`WireGuard peer added: ${username}`);
-                resolve({ success: true, output: stdout });
+                resolve({ success: true, output });
+            } else {
+                logError(`WireGuard peer add failed: ${output}`);
+                resolve({ success: false, error: output });
+            }
+        });
+    });
+});
+
+registerSafe('vpn-remove-peer', async (event, username) => {
+    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'wireguard-manager.sh');
+    if (!fs.existsSync(scriptPath)) {
+        return { success: false, error: `WireGuard script not found: ${scriptPath}` };
+    }
+    if (typeof username !== 'string' || !/^[A-Za-z0-9._-]{1,32}$/.test(username)) {
+        return { success: false, error: `Invalid username: ${username}` };
+    }
+    return new Promise((resolve) => {
+        const proc = spawn('sudo', [scriptPath, 'remove', username], {
+            cwd: PROJECT_ROOT,
+            shell: false,
+        });
+        let output = '';
+        proc.stdout.on('data', d => { output += d.toString(); });
+        proc.stderr.on('data', d => { output += d.toString(); });
+        proc.on('close', (code) => {
+            if (code === 0) {
+                logSuccess(`WireGuard peer removed: ${username}`);
+                resolve({ success: true, output });
+            } else {
+                logError(`WireGuard peer removal failed: ${output}`);
+                resolve({ success: false, error: output });
             }
         });
     });
@@ -3315,14 +3399,25 @@ registerSafe('install-modules', async (event, modules) => {
     if (!fs.existsSync(scriptPath)) {
         return { success: false, error: 'install-modules.sh not found' };
     }
+    if (!Array.isArray(modules) || modules.length === 0) {
+        return { success: false, error: 'modules must be a non-empty array' };
+    }
 
-    const moduleList = modules.join(',');
-    const cmd = `bash ${scriptPath} --force --auto --modules=${moduleList}`;
+    // SECURITY: Odoo module names are ^[a-z][a-z0-9_]*$
+    const safeModules = modules.filter(m =>
+        typeof m === 'string' && /^[a-z][a-z0-9_]*$/.test(m)
+    );
+    if (safeModules.length !== modules.length) {
+        return { success: false, error: 'One or more module names were invalid' };
+    }
+
+    const args = [scriptPath, '--force', '--auto', `--modules=${safeModules.join(',')}`];
 
     return new Promise((resolve) => {
-        const proc = spawn('bash', ['-c', cmd], {
+        const proc = spawn('bash', args, {
             cwd: PROJECT_ROOT,
-            env: { ...process.env, VIRTUAL_ENV: VENV_DIR }
+            env: { ...process.env, VIRTUAL_ENV: VENV_DIR },
+            shell: false,
         });
 
         let output = '';
@@ -3375,54 +3470,92 @@ async function getServerUrlInternal() {
     return 'http://localhost';
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Emergency Access Management
-// ─────────────────────────────────────────────────────────────────────────────
+
+// =============================================================================
+// EMERGENCY ACCESS (SQL injection fix)
+// =============================================================================
+// SECURITY: psql -c with interpolated user input is SQL injection. The
+// replacement uses psql -v (psql's own variable substitution) and a
+// strict login validator. No user-supplied string reaches psql unquoted.
+// =============================================================================
+
+function _validateEmergencyLogin(login) {
+    return typeof login === 'string' && /^[a-z][a-z0-9_.-]{0,31}$/.test(login);
+}
+
+function _psql(args, env) {
+    return new Promise((resolve) => {
+        const proc = spawn('docker', [
+            'compose', '-f', COMPOSE_FILE, 'exec', '-T', 'postgres',
+            'psql', '-U', 'odoo', '-d', 'odoo', ...args,
+        ], {
+            cwd: path.dirname(COMPOSE_FILE),
+            env: { ...process.env, ...(env || {}) },
+            shell: false,
+        });
+        let output = '';
+        proc.stdout.on('data', d => { output += d.toString(); });
+        proc.stderr.on('data', d => { output += d.toString(); });
+        proc.on('close', code => resolve({ code, output }));
+    });
+}
+
+registerSafe('list-emergency-audit', async () => {
+    const result = await _psql([
+        '-t', '-c',
+        'SELECT login, action, ip_address, performed_at FROM nettrades_emergency_audit ORDER BY performed_at DESC LIMIT 50;',
+    ]);
+    return result.code === 0
+        ? { success: true, data: result.output }
+        : { success: false, error: result.output };
+});
 
 registerSafe('list-emergency-users', async () => {
-    try {
-        const result = await execCommand(
-            `docker compose exec -T postgres psql -U odoo -d odoo -t -c "SELECT login, valid_until, last_used FROM nettrades_emergency_users ORDER BY created_at DESC;"`
-        );
-        return { success: true, data: result };
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
+    const result = await _psql([
+        '-t', '-c',
+        'SELECT login, valid_until, last_used FROM nettrades_emergency_users ORDER BY created_at DESC;',
+    ]);
+    return result.code === 0
+        ? { success: true, data: result.output }
+        : { success: false, error: result.output };
 });
 
 registerSafe('revoke-emergency-user', async (event, login) => {
-    try {
-        await execCommand(
-            `docker compose exec -T postgres psql -U odoo -d odoo -c "DELETE FROM nettrades_emergency_users WHERE login='${login}';"`
-        );
-        return { success: true };
-    } catch (error) {
-        return { success: false, error: error.message };
+    if (!_validateEmergencyLogin(login)) {
+        return { success: false, error: `Invalid login: ${login}` };
     }
+    // psql -v :'login' quotes and escapes the variable inside psql.
+    const result = await _psql([
+        '-v', `login=${login}`,
+        '-c', "DELETE FROM nettrades_emergency_users WHERE login = :'login';",
+    ], { login });
+    return result.code === 0
+        ? { success: true }
+        : { success: false, error: result.output };
 });
 
 registerSafe('create-emergency-user', async (event, duration) => {
     const password = generateSafePassword();
-    const validUntil = new Date(Date.now() + (duration || 4) * 3600000)
-        .toISOString()
-        .replace('T', ' ')
-        .slice(0, 19);
+    const hours = parseInt(duration, 10) || 4;
+    const validUntil = new Date(Date.now() + hours * 3600000)
+        .toISOString().replace('T', ' ').slice(0, 19);
 
-    try {
-        await execCommand(
-            `docker compose exec -T postgres psql -U odoo -d odoo -c "
-                INSERT INTO nettrades_emergency_users (login, password_hash, valid_until)
-                VALUES ('emergency', crypt('${password}', gen_salt('bf')), '${validUntil}')
-                ON CONFLICT (login) DO UPDATE SET
-                    password_hash = crypt('${password}', gen_salt('bf')),
-                    valid_until = '${validUntil}';
-            "`
-        );
-        return { success: true, password, validUntil };
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
+    const result = await _psql([
+        '-v', `pw=${password}`,
+        '-v', `valid=${validUntil}`,
+        '-c', [
+            "INSERT INTO nettrades_emergency_users (login, password_hash, valid_until)",
+            "VALUES ('emergency', crypt(:'pw', gen_salt('bf')), :'valid')",
+            "ON CONFLICT (login) DO UPDATE SET",
+            "  password_hash = crypt(:'pw', gen_salt('bf')),",
+            "  valid_until = :'valid';",
+        ].join(' '),
+    ], { pw: password, valid: validUntil });
+    return result.code === 0
+        ? { success: true, password, validUntil }
+        : { success: false, error: result.output };
 });
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Window Controls
@@ -3772,17 +3905,23 @@ registerSafe('upload-model', async () => {
             // Recursive copy
             fs.cpSync(srcPath, destPath, { recursive: true });
         } else {
-            // Single file — copy it in.
-            const basename = path.basename(srcPath);
-            destPath = path.join(MODELS_DIR, basename);
+            // Single file (GGUF, safetensors, bin).
+            const filename = path.basename(srcPath);
+            destPath = path.join(MODELS_DIR, filename);
+            if (fs.existsSync(destPath)) {
+                return {
+                    success: false,
+                    error: `A model named "${filename}" already exists in ${MODELS_DIR}. Delete it first.`,
+                };
+            }
             fs.copyFileSync(srcPath, destPath);
         }
 
-        logSuccess(`Model uploaded: ${srcPath} → ${destPath}`);
-        return { success: true, path: destPath, src: srcPath };
-    } catch (e) {
-        logError(`Model upload failed: ${e.message}`);
-        return { success: false, error: e.message };
+        logSuccess(`Model uploaded: ${destPath}`);
+        return { success: true, path: destPath };
+    } catch (error) {
+        logError(`Model upload failed: ${error.message}`);
+        return { success: false, error: error.message };
     }
 });
 

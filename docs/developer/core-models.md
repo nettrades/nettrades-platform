@@ -2,6 +2,8 @@
 
 This document provides a comprehensive reference for all custom Odoo models in the NETTRADES.AI platform.
 
+**Migration notice (ADR-020):** Every model on this page currently lives in Odoo. Under ADR-018 the platform entities move to the Coordinator database. res.partner extensions are replaced by a Coordinator `people` table with `external_refs`. `nettrades.experience`, `nettrades.review`, and `nettrades.skill` are deleted (no live users). This page remains as a field-level reference during the migration window; after Phase 3 it describes the Odoo MCP server's view, not the platform's schema.
+
 ---
 
 ## Overview
@@ -50,7 +52,7 @@ The standard Odoo partner model is extended with NETTRADES-specific fields.
 
 ---
 
-### `nettrades.experience` – Work Experience
+### `nettrades.experience` – Work Experience - OLD
 
 **Purpose:** Stores a user's professional work history. Each record represents a single job or role.
 
@@ -82,7 +84,7 @@ The standard Odoo partner model is extended with NETTRADES-specific fields.
 ```
 
 
-## nettrades.review – User Reviews
+## nettrades.review – User Reviews  - OLD
 
 Purpose: Stores ratings and comments about a user's work, typically for completed projects.
 

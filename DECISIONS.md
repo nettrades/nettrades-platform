@@ -23,7 +23,7 @@ the codebase, read ADR-001, ADR-002, ADR-003, ADR-011, then the rest.
 
 **Date:** 2026-08
 **Revised:** 2026-09-17, 2026-11-05
-**Status:** Accepted — revised (2026-11-05)
+**Status:** Superseded by ADR-020 
 
 ### Context
 
@@ -646,7 +646,7 @@ Extend the existing scripts; do not create a parallel `backup-offhost.sh`.
 ## ADR-015 — Secrets in encrypted `nettrades_infra`, not `.env` or `ir.config_parameter`
 
 **Date:** 2026-11-05
-**Status:** Accepted (implementation pending)
+**Status:** Superseded by ADR-022
 
 ### Context
 
@@ -927,3 +927,54 @@ The consolidation plan is a separate ADR when executed.
 - **One detector, two entry points, no schema.** Rejected. The manifest
   is a wire format between the installer and the hub; without a stable
   schema, future changes break the round-trip silently.
+
+
+## ADR-020 — Platform entities live in the Coordinator, not Odoo
+
+**Status**: Accepted (supersedes ADR-001)
+
+**Decision**: node, cluster, session, person, agent_run, and secret_reference are owned by the Coordinator database. Odoo is referenced through external_refs (a JSON column holding {system: "odoo", model: "res.partner", id: 42}). No nettrades_* Odoo model is the system of record for an operational entity.
+
+**Exit criterion**: Stop Odoo. Demo claims 2 (distributed RPC) and 4 (fail-loud failover) still pass.
+
+## ADR-021 — Connectors are MCP servers
+
+**Status**: Accepted
+
+**Decision**: Odoo, SAP, Salesforce, and n8n are reached through MCP (Model Context Protocol) servers. AbstractConnector is retired. The Odoo MCP server contains the version negotiation that ADR-012 placed in the proxy. The proxy becomes the platform gateway (auth, mode, sessions), not an Odoo-specific shim.
+
+**Exit criterion**: The Odoo MCP conformance suite passes on Odoo 19 and 20; upgrading Odoo requires only a container tag change.
+
+## ADR-022 — Secrets: OS keychain on Node, OpenBao on Coordinator
+
+**Status**: Accepted (supersedes ADR-015)
+
+**Decision**:
+
+Node: secrets in the OS keychain (Windows DPAPI, macOS Keychain, Linux Secret Service). State in SQLite.
+
+Coordinator/Enterprise: OpenBao (MPL-2.0), not HashiCorp Vault (BUSL-1.1, IBM-owned). Master key outside the data database. Envelope encryption with a key_id column for rotation.
+
+.env holds bootstrap values only on the Coordinator: POSTGRES_PASSWORD, NETTRADES_SECRETS_KEY, LANGGRAPH_API_KEY, PROXY_API_KEY.
+
+_sync_to_env is deleted. Plaintext secrets are never written back to .env.
+
+The Node's local API requires a token generated on first run and shown once in the UI (Jupyter/Ollama pattern).
+
+**Exit criterion**: A database dump alone does not reveal secrets; the UI never sees a file path to a secret.
+
+## ADR-023 — Modules are signed child processes
+
+**Status**: Accepted
+
+**Decision**: Optional capabilities (Odoo MCP, n8n bridge, Agent Studio) are separate signed binaries with a manifest (name, version, signature, port: 0, scopes, healthcheck). The Launcher supervises them. Each module has its own process, its own 127.0.0.1 port, and its own secrets namespace. No in-process plugins, no shared .env, no shared docker.sock.
+
+**Exit criterion**: A module can be installed, updated, and removed without restarting the Node or affecting other modules.
+
+## ADR-024 — Replica routing first, pipeline splitting second
+
+**Status**: Accepted
+
+**Decision**: The default distributed mode is replica routing (many Nodes each serving a model, model-aware router balancing users). Pipeline/tensor splitting is an advanced mode with a planner that shows expected tokens/s before enabling. Dynamo/vLLM are InferenceBackend implementations, not defaults.
+
+**Exit criterion**: Ten workstations serve 100 users through the Coordinator over WireGuard/WAN, with model-aware placement and failover.

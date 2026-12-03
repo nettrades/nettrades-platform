@@ -46,15 +46,32 @@ The NETTRADES Sovereign AI Platform. A distributed, self-hosted AI platform for 
 
 11. Do not provide quick fixes. Prefer complete fixes even if they take longer.
 
-12. DO NOT REMOVE EXISTING FUNCTIONALITY THAT IS STILL NEEDED AND WORKING UNLESS ASKED TO DO SO. A very long time and a lot of effort has been invested in building the functionality.
+12. Do not remove existing functionality that is still needed and working unless asked to do so — except during the decoupling migration. Modules marked for deletion in `ADR-018` (`nettrades_project`, `crm`, `marketplace`, `website_sale_marketplace`, `experience`, `review`, job matching) may be deleted without further approval. All other removals require an ADR.
 
 13. DO NOT REMOVE EXISTING COMMENTS. Comments preserve context for future developers and sessions. Every regenerated file has kept its original comments and added new ones. Match this style.
 
 14. Regenerate full files when asked for regenerated code. Keep all the existing comments and functionality that is still needed and working unless asked to remove it.
 
 15. **Before diagnosing "my code change is not taking effect", check the running container.** If `docker compose exec -T langgraph-server grep     -n "<your change>" /app/src/core/<file>` returns nothing, the COPY layer cache may have kept a stale file. Force a rebuild with `docker compose build --no-cache langgraph-server`. Documented in `Dockerfile.langgraph`. See BUG-070.
+For the Node binary, use the version endpoint; for the Docker Coordinator, use --no-cache when a file change does not appear.
 
 16. **Imports for any module-scope code path must be at module scope.** `app.py`'s missing `import json` made the manifest override fail silently on every 60s inventory refresh; the NameError was caught in a broad try/except that existed for a different purpose. When a `try/except` wraps a block that mutates state, verify the imports before the try. See BUG-065.
+
+17. **Never mount** `docker.sock` **into a web-facing container**. Use a narrow cluster-controller service. If a host action is unavoidable, the socket must be `:ro` behind a socket proxy.
+
+18. **Never mount** `.env` **writable into a container**. Secrets come from the OS keychain (Node) or OpenBao (Coordinator).
+
+19. **Every FastAPI route requires authentication except** `/health`. Default-deny. Add the dependency once on the app, not per route.
+
+20. **Never call** `bash -c` **with interpolated user input in the Launcher**. Use `spawn`/`execFile` with an argument array. Validate model names against `^[A-Za-z0-9._:-]+$`.
+
+21. **Bind every service except Traefik to** `127.0.0.1`. LAN exposure is opt-in (WireGuard / mTLS) and never the default.
+
+22. **Spoke RPC binds to the WireGuard interface address, never** `0.0.0.0`.
+
+23. **Do not add a second orchestration runtime**. LangGraph is the execution engine. React Flow is a canvas that compiles to LangGraph JSON. LangFlow is not embedded.
+
+24. **Never write to .env at runtime.**
 
 ## The one rule that matters most
 

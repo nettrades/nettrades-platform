@@ -2,6 +2,14 @@
 
 This document lists all environment variables used by the NETTRADES.AI platform. They are defined in the `.env` file (or set directly in the environment) and control the behaviour of the platform components.
 
+
+Secrets are not environment variables on the Node. The Node reads secrets from the OS keychain. The Coordinator reads operator secrets from OpenBao via a secret reference. .env is a bootstrap file only on the Coordinator and contains four values (ADR-022). If you are looking for `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ODOO_PASSWORD`, or `WIREGUARD_PRIVATE_KEY`, they are in the keychain (Node) or OpenBao (Coordinator), not here.
+
+
+
+
+
+
 ---
 
 ## How to Use This Reference
@@ -13,6 +21,16 @@ This document lists all environment variables used by the NETTRADES.AI platform.
 | **Default** | The default value (if any) |
 | **Required** | Whether the variable must be set |
 | **Used By** | Which component(s) read this variable |
+
+
+| Variable	| Where it lives | Notes |
+|--------|-------|------|
+| `POSTGRES_PASSWORD`	| OpenBao	| Bootstrap only if Postgres is used |
+| `LANGGRAPH_API_KEY`	| OpenBao	| Generated on first Coordinator start |
+| `PROXY_API_KEY`	| OpenBao	| Not equal to `LANGGRAPH_API_KEY` |
+| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`	| OS keychain (Node) / OpenBao (Coordinator)	| Per-tenant; never in `.env` |
+| `WIREGUARD_PRIVATE_KEY`	| OS keychain (Node)	| Written with `0600` before use |
+
 
 ---
 

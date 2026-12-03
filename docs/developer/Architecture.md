@@ -31,227 +31,160 @@ Read this document **first**, then the current handoff. Then the specific file n
 
 ---
 
-## 2. The three states
+## 2. The four planes
 
-The platform has three documented states. Every diagram in this document is labelled with which state it describes.
+Rule: the planes degrade independently. The data plane runs with no Coordinator, no Postgres, no Odoo, and no Docker.
 
-| State | Summary | Governs |
-|---|---|---|
-| **Current** | What exists today. V100 has Ubuntu; nothing is deployed on it yet. AMD rig has not been reinstalled. WSL sub-hub is stopped. | `CURRENT-STATE.md` |
-| **Demo** | The four-claim demo (tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover) V100 = sub-hub + dynamo. AMD rig = spoke. V100 runs the Launcher. | `DEMO-STATE.md` |
-| **Future** | Federation, marketplace, multi-tenancy, certification. Five phases after the demo. | `FUTURE-STATE.md` |
 
-**The current milestone** is the transition from Current to Demo. Everything in �3��10 is either what exists (Current) or what the demo will produce. Everything in �11 is aspirational (Future).
+| Plane	| Owner	| What it contains	| Install tier |
+|---|---|---|---|
+| Surface | Launcher + local web UI + Agent Studio | Electron supervisor, local chat, model catalog, approval UI | Node (default) |
+| Governance | Coordinator role | Identity, API keys + scopes, budgets/metering, append-only audit, tenant isolation | Coordinator |
+| Control | Coordinator role | Node registry, heartbeat, model-aware routing, failover policy, replication planner | Coordinator |
+| Data | Each Node | llama.cpp / RPC, MLX, vLLM, models, VRAM, local OpenAI-compatible API | Node (standalone) |
+| Integration (optional) | MCP servers (out-of-process) | Odoo, SAP, Salesforce, n8n bridge | Enterprise / module |
 
-**Aspirational components are marked `[planned]`.** A `[planned]` component does not exist in the codebase, or exists as a model with no implementation. Do not mistake a `[planned]` box for shipped software.
 
 ---
 
-## 3. Diagram 1 � Physical topology (Current + Demo)
+## 3. Product tiers
 
-This is the topology as of 2026-10-20, after the V100 becomes the primary governance plane. The demo target is achieved when the four claims in �4 pass.
+
+| Tier | Product name | Install	Dependencies |
+|---|---|---|---|
+| Node | NETTRADES (the Node agent) | Signed .exe/.dmg/.deb/AppImage; winget/brew | None. SQLite + OS keychain. Bundled llama.cpp (CUDA/Metal/Vulkan). |
+| Coordinator | NETTRADES AI Fabric (Coordinator role) | Runs on any Node; single binary or single container | OpenBao or OS keychain; Postgres optional. No Odoo required. |
+| Enterprise | NETTRADES AI Fabric (Enterprise) | Kubernetes / Argo / HA | Odoo/SAP/Salesforce as MCP servers, not first-class citizens. |
+
 
 ```mermaid
 flowchart TB
-    subgraph ROUTER["ZYXEL EX5601-T0 (192.168.1.1)"]
-        INTERNET["Fibre WAN 2500M/Full"]
-    end
+  subgraph SURFACE["Surface"]
+    LAUNCH["Launcher (Electron supervisor)"]
+    UI["Local web UI (127.0.0.1)"]
+    STUDIO["Agent Studio (Coordinator feature)"]
+  end
 
-    subgraph SWITCH["ZYXEL XS1930 (2.5G managed switch)"]
-        direction TB
-    end
+  subgraph GOV["Governance (Coordinator role)"]
+    ID["Identity (OIDC / local)"]
+    KEYS["API keys + scopes"]
+    BUDGET["Budgets / metering"]
+    AUDIT["Append-only audit"]
+    TENANT["Tenant isolation (RLS)"]
+  end
 
-    subgraph V100["V100 SERVER � Hewlett Packard Enterprise ProLiant DL580 Gen9"]
-        direction TB
-        ILO["iLO 4<br/>192.168.1.10 (static)<br/>HTTPS"]
-        UBUNTU["Ubuntu Desktop 24.04<br/>192.168.1.212 (DHCP)"]
-        GPU_V100["4 � Tesla V100 16 GB<br/>NVLink � 64 GB total"]
+  subgraph CTRL["Control (Coordinator role)"]
+    REG["Node registry + heartbeat"]
+    ROUTE["Model-aware router"]
+    FAIL["Failover policy (six tiers)"]
+    PLAN["Replication planner"]
+  end
 
-        subgraph V100_GOV["Sub-hub (governance plane)"]
-            ODOO["Odoo :8069<br/>14 NETTRADES modules"]
-            LG["LangGraph Supervisor :8000"]
-            PROXY["odoo-proxy :8090"]
-            LLAMA["llama-cpp :8080<br/>(single-node baseline)"]
-            RPCM["llama-rpc-master :8082<br/>(profile rpc)"]
-            PG[("postgres :5432<br/>db: odoo")]
-            VK[("Valkey :6379")]
-            PROM["Prometheus :9090"]
-            GRAF["Grafana :3001"]
-            UI["AI Chat UI :3002"]
-            LAUNCH["NETTRADES Launcher<br/>(Electron)"]
-        end
+  subgraph DATA["Data (each Node, standalone)"]
+    LLAMA["llama.cpp / RPC"]
+    MLX["MLX (macOS)"]
+    VLLM["vLLM / Dynamo (optional backend)"]
+    MODELS["Models + VRAM"]
+    API["OpenAI-compatible local API"]
+  end
 
-        subgraph V100_DYN["Dynamo hub (data-centre tier)"]
-            VLLM["vLLM :8001/v1<br/>--tensor-parallel-size 4<br/>--dtype half<br/>--enforce-eager"]
-        end
+  subgraph INT["Integration (optional MCP servers)"]
+    ODOO["Odoo MCP server"]
+    SAP["SAP MCP server"]
+    SF["Salesforce MCP server"]
+    N8N["n8n bridge"]
+  end
 
-        UBUNTU --> V100_GOV
-        UBUNTU --> V100_DYN
-        GPU_V100 --> V100_GOV
-        GPU_V100 --> V100_DYN
-    end
+  LAUNCH --> UI
+  UI --> API
+  API --> LLAMA
+  API --> MLX
+  API --> VLLM
+  UI --> CTRL
+  CTRL --> GOV
+  CTRL -.-> INT
+  GOV -.-> INT
 
-    subgraph AMD["AMD MINING RIG � Ubuntu Desktop 24.04"]
-        direction TB
-        GPU_AMD["6 � Radeon RX 6700 XT<br/>12 GB each � 72 GB total"]
-        AGENT["spoke-agent.py<br/>heartbeat � register"]
-
-        subgraph RPC["RPC servers (one per GPU)"]
-            R0["rpc-server :50052<br/>HIP=0 � gfx1031"]
-            R1["rpc-server :50053<br/>HIP=1 � gfx1031"]
-            R2["rpc-server :50054<br/>HIP=2 � gfx1031"]
-            R3["rpc-server :50055<br/>HIP=3 � gfx1031"]
-            R4["rpc-server :50056<br/>HIP=4 � gfx1031"]
-            R5["rpc-server :50057<br/>HIP=5 � gfx1031"]
-        end
-
-        GPU_AMD --> RPC
-        AGENT --> RPC
-    end
-
-    subgraph WSL["WSL DEV PC (retired from demo path)"]
-        WSL_STACK["Docker stack: stopped<br/>code intact for development"]
-    end
-
-    subgraph CONTABO["Contabo (nettrades.ai � out-of-path)"]
-        CONTABO_LLAMA["llama.cpp :8080<br/>remote fallback"]
-    end
-
-    INTERNET --> ROUTER
-    ROUTER --> SWITCH
-
-    SWITCH -->|2.5G| V100
-    SWITCH -->|2.5G| AMD
-    SWITCH -->|2.5G| WSL
-
-    ILO -.->|out-of-band management| UBUNTU
-
-    %% Client ? governance plane
-    LAUNCH -->|localhost| PROXY
-    PROXY -->|JSON-RPC| ODOO
-    LG -->|tool calls| PROXY
-    LG -->|node inventory| PROXY
-
-    %% Governance plane ? storage
-    ODOO --> PG
-    LG -->|"checkpoints (currently in odoo)"| PG
-    PROXY --> VK
-
-    %% Supervisor ? inference tracks
-    LG -->|"track: local"| LLAMA
-    LG -->|"track: rpc"| RPCM
-    LG -->|"track: dynamo"| VLLM
-
-    %% RPC master ? workers
-    RPCM -->|"rpc://50052..50057"| R0
-    RPCM --> R1
-    RPCM --> R2
-    RPCM --> R3
-    RPCM --> R4
-    RPCM --> R5
-
-    %% Spoke ? governance plane
-    AGENT -.->|"POST /api/v1/gpu/register"| ODOO
-    AGENT -.->|"POST /api/v1/gpu/heartbeat"| ODOO
-    AGENT -.->|"POST /nodes/heartbeat"| LG
-
-    %% Observability
-    PROM -.->|scrape| LG
-    PROM -.->|scrape| ODOO
-    GRAF --> PROM
-
-    %% Remote fallback (not in demo path)
-    LG -.->|"remote track (unused)"| CONTABO_LLAMA
-
-    classDef current fill:#d4edda,stroke:#28a745,color:#155724
-    classDef planned fill:#fff3cd,stroke:#ffc107,color:#856404
-    classDef retired fill:#f8d7da,stroke:#dc3545,color:#721c24
-    classDef hub fill:#cce5ff,stroke:#004085,color:#004085
-
-    class UBUNTU,V100_GOV,V100_DYN,AMD,RPC current
-    class CONTABO,WSL retired
-    class VLLM hub
+  classDef node fill:#d4edda,stroke:#28a745,color:#155724
+  classDef coord fill:#cce5ff,stroke:#004085,color:#004085
+  classDef opt fill:#fff3cd,stroke:#ffc107,color:#856404
+  class LAUNCH,UI,LLAMA,MLX,VLLM,MODELS,API node
+  class ID,KEYS,BUDGET,AUDIT,TENANT,REG,ROUTE,FAIL,PLAN coord
+  class ODOO,SAP,SF,N8N,STUDIO opt
 ```
 
+### Compatibility with Hub / Sub-Hub / Spoke
 
-### What this diagram tells you:
+| Existing topology	| New vocabulary	| What it maps to |
+|---|---|---|
+| Hub (nettrades.ai)	| Hub (unchanged)	| Cross-tenant services: federation registry, marketplace, cross-tenant checkpoint sync. Still one per platform. |
+| Sub-Hub (one per client)	| Coordinator role	| Governance (identity, keys, budgets, audit, tenancy) + Control (registry, routing, failover). Runs on any Node. Still one per tenant/network. |
+| Spoke (per computer)	| Node	| The machine running the NETTRADES Node agent. Still one per computer. |
 
-* The V100 hosts both the governance plane (Odoo, LangGraph, llama.cpp, RPC master, Launcher) and the dynamo inference tier (vLLM on 8001). This is the "dual role" of the current demo topology. Earlier releases separated these onto two machines; that separation is gone.
+The four-plane model (Surface / Governance / Control / Data) lives inside each Sub-Hub. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
 
-* The AMD rig is the spoke. Six rpc-server processes, one per GPU. The RPC master on the V100 connects to all six over rpc://.
+The graceful-shutdown extension (from the DeepSeek document) fits this cleanly: the spoke sends a `draining: true` heartbeat to the Sub-Hub's Coordinator, not to Odoo or LangGraph separately. That removes the "registered in one, unhealthy in the other" class of bugs because there is now one control-plane owner.
 
-* The WSL dev PC is in the diagram only to make clear it is retired from the demo path as a sub hub. Its Docker stack is stopped; the code is untouched. Restarting it during a demo session is a failure mode (see HANDOFF-2026-10-19.md �5.3 and ROLES.md �"Retiring the WSL sub-hub").
-    
-What the diagram does not show: every internal detail of the governance plane. That is Diagram 3 (supervisor graph), Diagram 5 (failover hierarchy), Diagram 6 (RPC pipeline), and Diagram 8 (data ownership).
+One caution: the Hub should still hold no tenant business data. The cross-tenant checkpoint sync remains the hard jurisdictional problem, and the Node/Coordinator split does not solve it — it only makes the tenant-side boundary cleaner.
 
-## 4. Diagram 2 � The four demo claims
 
-Tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover and its is four claims, each with a concrete command and observable result. This diagram shows the runtime path for each claim on the topology from Diagram 1.
+### Add a Node/Coordinator sequence diagram
 
 ```mermaid
-flowchart LR
-    USER(["Operator<br/>at the Launcher"])
-
-    subgraph V100HOST["V100 server"]
-        LG["LangGraph :8000"]
-        LLAMA["llama-cpp :8080"]
-        VLLM["vLLM :8001"]
-        RPCM["llama-rpc-master :8082"]
-    end
-
-    subgraph AMDRIG["AMD mining rig"]
-        R0["rpc-server :50052"]
-        R1["rpc-server :50053"]
-        R2["rpc-server :50054"]
-        R3["rpc-server :50055"]
-        R4["rpc-server :50056"]
-        R5["rpc-server :50057"]
-    end
-
-    C1(["Claim 1<br/>Baseline"])
-    C2(["Claim 2<br/>Distributed RPC"])
-    C3(["Claim 3<br/>Heavy centralised"])
-    C4(["Claim 4<br/>Fail-loud failover"])
-
-    USER --> C1
-    USER --> C2
-    USER --> C3
-    USER --> C4
-
-    C1 -->|"curl :8080/v1/chat/completions"| LLAMA
-    C2 -->|"POST /invoke<br/>track=rpc"| LG
-    LG -->|"rpc://50052..50057"| RPCM
-    RPCM --> R0
-    RPCM --> R1
-    RPCM --> R2
-    RPCM --> R3
-    RPCM --> R4
-    RPCM --> R5
-
-    C3 -->|"curl :8001/v1/chat/completions"| VLLM
-
-    C4 -->|"POST /invoke<br/>track=rpc<br/>(spoke killed)"| LG
-    LG -.->|"Tier 2: fallback to vLLM"| VLLM
-    LG -.->|"Tier 6: HTTP 503<br/>Retry-After: 30"| USER
-
-    classDef pass fill:#d4edda,stroke:#28a745,color:#155724
-    classDef fallback fill:#fff3cd,stroke:#ffc107,color:#856404
-    classDef fail fill:#f8d7da,stroke:#dc3545,color:#721c24
-
-    class C1,C2,C3 pass
-    class VLLM fallback
-    class C4 fail
+sequenceDiagram
+    participant U as User
+    participant N as Node agent
+    participant C as Coordinator
+    participant O as Odoo MCP server
+    U->>N: Download + first run
+    N->>N: Generate admin token (shown once)
+    N->>N: Read secrets from OS keychain
+    N->>N: Serve model locally (no Coordinator)
+    U->>N: Join Fabric (code or mDNS)
+    N->>C: Register (outbound HTTPS)
+    C->>C: Governance: identity, key, budget
+    C-->>N: Agent library + routing policy
+    U->>N: Run agent "invoice-approver"
+    N->>O: MCP tool call (odoo://invoices.read)
+    O-->>N: Result
+    N->>C: Audit event (append-only)
+    Note over C,O: Odoo is optional. If absent, the Node still works.
 ```
 
-Claim 1 � Baseline. One machine, CPU only, llama.cpp on `:8080`. Proves the platform can serve inference from local hardware with no cluster.
+### Add the failover sequence with the Coordinator as owner
 
-Claim 2 � Distributed RPC. The model is served across six AMD GPUs in a pipeline. The path goes LangGraph ? RPC master ? six `rpc-server` processes. The observable proof is rocm-smi --showuse on the AMD rig showing all six GPUs at >0%.
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant C as Coordinator router
+    participant N1 as Node (RPC worker)
+    participant N2 as Node (Dynamo)
+    U->>C: POST /v1/chat/completions
+    C->>N1: pinned RPC request
+    N1--xN1: node dies
+    C->>C: Tier 2 — same-model fallback
+    C->>N2: retry on Dynamo
+    alt N2 healthy
+        N2-->>C: response
+        C-->>U: 200
+    else no same-model track
+        C-->>U: 503 + Retry-After: 30 (Tier 6, fail loud)
+    end
+```
 
-Claim 3 � Heavy centralised. The full-size model runs entirely in VRAM on the V100 cluster, tensor-parallel across four NVLink-connected GPUs. The path goes LangGraph ? vLLM on `:8001` (or direct curl to vLLM, if demonstrating the endpoint independently).
 
-Claim 4 � Fail-loud failover. Kill the AMD spoke mid-session. The next pinned RPC request must either fall back to a same-model track (Tier 2, the V100 vLLM) or fail with HTTP 503 and `Retry-After: 30` (Tier 6). Never silently downgrade to a smaller model.
+## 4. Odoo as an MCP connector, not a plane
 
-What to say and what not to say: See �15.
+Odoo is one optional MCP server. It is not the identity provider, not the secrets store, not the scheduler, and not the system of record for platform entities. The Coordinator owns those. When Odoo 21 ships, the only change is the Odoo MCP container tag.
+
+
+| Entity | Current home  | New home  |
+|---|---|---|
+| gpu.node, gpu.cluster | Odoo models | Coordinator DB (nodes, clusters) |
+| expert.session | Odoo model | Coordinator DB (sessions with external_refs) |
+| res.partner extensions | Odoo res.partner | Coordinator people entity; Odoo is one external_ref |
+| Secrets | .env + ir.config_parameter | OS keychain (Node) / OpenBao (Coordinator) |
+| Spoke registration / heartbeat | Odoo and LangGraph | Coordinator only |
 
 ## 5. Diagram 3 � Supervisor graph (internal)
 
@@ -766,6 +699,29 @@ Design invariants that must hold in the future state:
 
 * Federation is opt-in. A sub-hub that does not wish to federate must be fully functional on its own. This is already true; keep it that way.
 
+### Secrets flow
+
+```mermaid
+flowchart LR
+  subgraph NODE["Node"]
+    KC["OS keychain<br/>(DPAPI / Keychain / Secret Service)"]
+    NB["Node binary"]
+  end
+  subgraph COORD["Coordinator"]
+    OB["OpenBao (MPL-2.0)"]
+    GOV["Governance API"]
+  end
+  subgraph ENT["Enterprise"]
+    HSM["External HSM / KMS"]
+  end
+  NB -->|read on start| KC
+  NB -->|join Fabric| GOV
+  GOV -->|fetch operator secret| OB
+  OB -.->|optional| HSM
+  NB -.->|never| DOTENV[".env"]
+```
+
+
 #### What does not exist yet:
 
 * The federation registry (gossip or signed invites).
@@ -788,7 +744,7 @@ These are non-negotiable. Every diagram in this document assumes them. If a diag
 
 * Fail loudly, not quietly. ClusterRecovering propagates straight to the client and does not open the circuit breaker.
 
-* Odoo is the single source of truth for business entities. nettrades_infra (when it exists) holds only operational telemetry.
+* Odoo is the single source of truth for business entities. nettrades_infra (when it exists) holds only operational telemetry.  Platform entities (node, cluster, session, person) are not business entities and live in the Coordinator.
 
 * Administrators control every fallback that could leak data. allow_external_api_fallback is False by default and opt-in per cluster and per model.
 
@@ -880,8 +836,8 @@ Full text in README.md �Invariants and FAILOVER-HIERARCHY.md.
 
 | Item | Planned in | Notes |
 |---|---|---|
-| db: nettrades_infra | init-infra.sql (never applied) | Four tables defined, two missing |
-| db: checkpoints split | app.py connection string | Currently in odoo |
+| db: nettrades_infra | init-infra.sql (never applied) | Work started |
+| db: checkpoints split | app.py connection string | Work started |
 | Saga coordinator | odoo_proxy/main.py | No code |
 | Idempotency keys | odoo_proxy/main.py | No code |
 | Federation registry | FUTURE-STATE.md Phase 2 | No code |
@@ -1033,8 +989,8 @@ flowchart TB
         %% -------------------------------------------------------------------
         subgraph STORE["L2 � Storage"]
             PGO[("postgres :5432<br/>db: odoo<br/>ORM � policy � clusters")]
-            PGI[("postgres :5432<br/>db: nettrades_infra [planned Phase 1]<br/>heartbeats � saga � idem")]
-            PGC[("postgres :5432<br/>db: checkpoints [planned Phase 1]<br/>LangGraph state (currently in odoo)")]
+            PGI[("postgres :5432<br/>db: nettrades_infra [Phase 1]<br/>heartbeats � saga � idem")]
+            PGC[("postgres :5432<br/>db: checkpoints [Phase 1]<br/>LangGraph state (currently in odoo)")]
             VK[("Valkey :6379<br/>sessions � modes � rate limits")]
         end
 

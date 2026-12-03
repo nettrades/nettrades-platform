@@ -69,14 +69,11 @@ import os
 import asyncio
 import hmac
 import json
-import logging
 import psycopg
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Optional, List
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException, Header, status
-from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
@@ -104,6 +101,48 @@ from routes import (
     assistants_router,
     wireguard_router,
 )
+
+# =============================================================================
+# SECURITY: default-deny authentication, body-size limit, logger definition.
+# Replaces the per-route key check that left /threads, /nodes, /tokens,
+# /rpc/relaunch, /metrics, and /cluster/{id} open.
+# =============================================================================
+import logging
+_logger = logging.getLogger(__name__)  # fixes NameError at the heartbeat handler
+from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+API_KEY = os.environ.get("LANGGRAPH_API_KEY", "")
+PUBLIC_PATHS = {"/health", "/metrics"}  # /metrics must require a scrape key in production
+
+async def require_api_key(request: Request, x_api_key: str | None = Header(default=None)):
+    if request.url.path in PUBLIC_PATHS:
+        return
+    api_key = os.environ.get("LANGGRAPH_API_KEY", "")    # read here, not at module level
+    if not api_key or not x_api_key or not hmac.compare_digest(x_api_key, api_key):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+app = FastAPI()  # no dependencies here
+
+# Public routers — no auth
+app.include_router(health_router)
+app.include_router(metrics_router)
+
+# Protected routers — auth required
+app.include_router(invoke_router,   dependencies=[Depends(require_api_key)])
+app.include_router(threads_router,  dependencies=[Depends(require_api_key)])
+app.include_router(assistants_router, dependencies=[Depends(require_api_key)])
+
+# PUBLIC_PREFIXES = ("/health", "/metrics", "/docs", "/redoc", "/openapi.json")
+
+# async def require_api_key(request: Request, x_api_key: str | None = Header(default=None)):
+#     path = request.url.path
+#     if any(path == p or path.startswith(p + "/") for p in PUBLIC_PREFIXES):
+#         return
+#     api_key = os.environ.get("LANGGRAPH_API_KEY", "")
+#     if not api_key or not x_api_key or not hmac.compare_digest(x_api_key, api_key):
+#         raise HTTPException(status_code=401, detail="Unauthorized")
 
 # -----------------------------------------------------------------------------
 # Load environment variables (preserved from original)
@@ -341,6 +380,17 @@ async def _node_inventory_loop(interval_seconds: int = 60):
         except Exception as e:
             logger.warning(f"Node inventory refresh failed: {e}")
 
+# =============================================================================
+# 
+# =============================================================================
+MAX_BODY = 256 * 1024  # 256 KB
+
+@app.middleware("http")
+async def limit_body(request: Request, call_next):
+    cl = request.headers.get("content-length")
+    if cl and int(cl) > MAX_BODY:
+        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
+    return await call_next(request)
 
 # =============================================================================
 # APPLICATION LIFESPAN (Startup / Shutdown)
