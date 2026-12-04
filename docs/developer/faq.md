@@ -28,7 +28,7 @@ Follow the [Developer Getting Started Guide](getting-started.md). It covers ever
 - `odoo-modules/` – Custom Odoo modules (LGPL-3.0)
 - `third-party/` – Vendored dependencies (do not modify)
 - `deploy/` – Deployment scripts and configurations
-- `installer/` – NETTRADES Launcher (Electron)
+- `launcher/` – NETTRADES Launcher (Electron)
 
 ### What are the licensing requirements?
 

@@ -319,7 +319,7 @@ sudo systemctl start nettrades-spoke
 
 Windows:
 
-This is a follow-up item (the Launcher and installer changes are
+This is a follow-up item (the Launcher changes are
 not on the demo path). The mechanism is in place: the service writes
 the trigger, the agent drains. Verification requires a Windows spoke
 with the agent installed as a service, which is deferred to Phase 3.

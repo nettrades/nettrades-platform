@@ -1,4 +1,4 @@
-# Quick Start – Operations
+# Quick Start ï¿½ Operations
 
 This guide provides a **5-minute** walkthrough to get NETTRADES.AI running on a single server for evaluation or small-scale production.
 
@@ -75,7 +75,7 @@ rm -f .phase-*-complete
 # Make the script executable
 chmod +x scripts/*.sh
 chmod +x scripts/lib/*.sh
-chmod +x installer/*.js
+chmod +x launcher/*.js
 chmod +x scripts/nettrades-setup.sh
 
 ```
@@ -123,7 +123,7 @@ The --force overwrites everything so don't use this on an existing system.
 | **Phase 0** | System Preparation & Hardening (Docker, UFW, SSH, WireGuard, fail2ban) |
 | **Phase 1** | Development Environment (Python virtual environment, dependencies) |
 | **Phase 2** | Single-VM Deployment (Docker Compose, Odoo, LangGraph, Dynamo, llama.cpp) |
-| **Phase 3** | Kubernetes Scaling (optional – future) |
+| **Phase 3** | Kubernetes Scaling (optional ï¿½ future) |
 | **Phase 4** | Module Installation (NETTRADES Odoo modules) |
 | **Phase 5** | Monitoring Setup (Prometheus, Grafana) |
 
@@ -141,11 +141,11 @@ docker compose ps
 
 ## Step 4: Building the Launcher Installer
 
-If you want to build the installer for distribution, run these commands on your development machine:
+If you want to build the launcher for distribution, run these commands on your development machine:
 
 ```bash
 
-cd installer
+cd launcher
 npm install
 npm run build:all   # or build:win / build:mac / build:linux
 npm run build:win
@@ -370,18 +370,18 @@ curl -s http://localhost:8000/health
 
 ## Next Steps
 
-[Single VM Deployment](single-vm-deployment.md) – Detailed deployment guide
+[Single VM Deployment](single-vm-deployment.md) ï¿½ Detailed deployment guide
 
-[GPU Node Deployment](gpu-node-deployment.md) – Add GPU nodes
+[GPU Node Deployment](gpu-node-deployment.md) ï¿½ Add GPU nodes
 
-[Backup & Restore](backup-and-restore.md) – Backup your data
+[Backup & Restore](backup-and-restore.md) ï¿½ Backup your data
 
-[Performance Tuning](performance-tuning.md) – Optimise performance
+[Performance Tuning](performance-tuning.md) ï¿½ Optimise performance
 
-[Troubleshooting](troubleshooting.md) – Common issues and solutions
+[Troubleshooting](troubleshooting.md) ï¿½ Common issues and solutions
 
-[Building Agents](building-agents.md) – Create custom LangGraph agents
+[Building Agents](building-agents.md) ï¿½ Create custom LangGraph agents
 
-[Building Odoo Modules](building-odoo-modules.md) – Extend the platform
+[Building Odoo Modules](building-odoo-modules.md) ï¿½ Extend the platform
 
-[API Reference](api-reference.md) – API documentation
+[API Reference](api-reference.md) ï¿½ API documentation

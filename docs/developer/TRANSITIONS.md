@@ -58,7 +58,7 @@
 
 ### T1.8 — V100: Launcher
 
-- [ ] `cd installer && npm install && npm run build:linux` exits 0
+- [ ] `cd launcher && npm install && npm run build:linux` exits 0
 - [ ] `~/.config/nettrades-launcher/config.json` exists with the correct `langgraph_url`, `dynamo_url`, `odoo_url`, `proxyUrl`
 - [ ] AppImage runs and shows the Dashboard
 - [ ] Dashboard shows "Active Track: …" (any value; not "no activity")

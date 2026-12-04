@@ -209,7 +209,7 @@ chmod +x scripts/*.sh
 # Pick the prefered selections as it prompts you.
 # Then after half an hour when it has finished installing everything, you could run the Launcher
 
-cd installer
+cd launcher
 
 npm install
 
@@ -826,18 +826,18 @@ pip-compile requirements-dev.in -o requirements-dev-lock.txt –generate-hashes
 ```
 
 
-### Building the Installer/Launcher
+### Building the Launcher
 
-You could build an installer/launcher for different environments
+You could build an Launcher for different environments
 
-To build an installer/launcher for Windows in WSL run
+To build Launcher for Windows in WSL run
 
 ```bash
 
 cd nettrades-platform
 
 chmod +x scripts/*.sh
-cd installer
+cd launcher
 npm install
 # npm run build:all   # or build:win / build:mac / build:linux
 npm run build:win   # on Windows with WSL
