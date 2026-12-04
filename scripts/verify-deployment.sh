@@ -203,6 +203,27 @@ else
     warn "NETTRADES UI /api/health unreachable (may still be starting)"
 fi
 
+# ─── Milestone 9: OpenBao secret store ─────────────────────────────────────
+section "Milestone 9: OpenBao secret store (ADR-020)"
+
+if docker compose ps openbao --format json 2>/dev/null | grep -q '"State":"running"'; then
+    pass "openbao container is running"
+else
+    fail "openbao container is not running"
+fi
+
+if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed.*false"; then
+    pass "OpenBao is unsealed"
+else
+    fail "OpenBao is sealed (or unreachable)"
+fi
+
+if [[ -f "$PROJECT_ROOT/deploy/docker/secrets/openbao_token" ]]; then
+    pass "OpenBao scoped token file exists"
+else
+    fail "OpenBao scoped token file is missing"
+fi
+
 # ─── Summary ───────────────────────────────────────────────────────────────
 echo
 echo "═══════════════════════════════════════════════════════════════════════════"

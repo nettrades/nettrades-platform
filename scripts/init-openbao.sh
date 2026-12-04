@@ -5,9 +5,11 @@
 # PURPOSE:
 #   First-run initialisation and idempotent unsealing of OpenBao.
 #
-#   Runs from two places:
+#   Runs from one place:
 #     - phase-deploy.sh, after `docker compose up -d`, before validation
-#     - openbao-unseal sidecar, on startup and every 30 s thereafter
+#
+#   The openbao-unseal sidecar does its own inline unseal loop; it does NOT
+#   call this script (it has no Docker socket, so it couldn't).
 #
 #   It is safe to run any number of times. When the vault is already
 #   initialised and unsealed and the token file exists, the script does

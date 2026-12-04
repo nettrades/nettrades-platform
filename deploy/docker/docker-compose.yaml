@@ -1125,16 +1125,21 @@ services:
     cap_add:
       - IPC_LOCK
     environment:
-      BAO_ADDR: http://0.0.0.0:8200
+      # The CLI inside the container needs an http:// address because the
+      # listener is configured with tls_disable = 1. 127.0.0.1 is safer than
+      # 0.0.0.0 (which is a bind sentinel, not a connect address).
+      BAO_ADDR: http://127.0.0.1:8200
       BAO_LOCAL_CONFIG: |
         ui = false
+        disable_mlock = true
         storage "raft" {
           path    = "/openbao/file"
           node_id = "openbao-1"
         }
         listener "tcp" {
-          address     = "0.0.0.0:8200"
-          tls_disable = 1
+          address         = "0.0.0.0:8200"
+          cluster_address = "0.0.0.0:8201"
+          tls_disable     = 1
         }
         api_addr     = "http://openbao:8200"
         cluster_addr = "http://openbao:8201"
@@ -1142,11 +1147,11 @@ services:
       - openbao_data:/openbao/file
       - openbao_audit:/openbao/audit
     healthcheck:
-      test: ["CMD-SHELL", "bao status > /dev/null 2>&1 || exit 1"]
+      test: ["CMD-SHELL", "bao status 2>&1 | grep -q 'Initialized:'"]
       interval: 10s
       timeout: 5s
-      retries: 5
-      start_period: 15s
+      retries: 12
+      start_period: 30s
     security_opt:
       - no-new-privileges:true
     logging:
@@ -1185,21 +1190,18 @@ services:
     command:
       - |
         set -e
-        # Wait for the API to be reachable in any state
-        for i in $(seq 1 60); do
+        for i in $$(seq 1 60); do
           if bao status 2>&1 | grep -q "Initialized:"; then
             break
           fi
           sleep 2
         done
-        # Unseal loop — the sidecar's only job
         while true; do
-          _status="$(bao status 2>&1 || true)"
-          if echo "$_status" | grep -q "Initialized.*true" \
-             && echo "$_status" | grep -q "Sealed.*true"; then
-            if [[ -f /openbao/secrets/openbao_unseal ]]; then
+          if bao status 2>&1 | grep -q "Initialized.*true" \
+             && bao status 2>&1 | grep -q "Sealed.*true"; then
+            if [ -f /openbao/secrets/openbao_unseal ]; then
               echo "[openbao-unseal] sealed — unsealing"
-              bao operator unseal "$(cat /openbao/secrets/openbao_unseal)" || true
+              bao operator unseal "$$(cat /openbao/secrets/openbao_unseal)" || true
             else
               echo "[openbao-unseal] sealed but /openbao/secrets/openbao_unseal is missing"
             fi
@@ -1209,10 +1211,3 @@ services:
     depends_on:
       openbao:
         condition: service_started
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: 3
