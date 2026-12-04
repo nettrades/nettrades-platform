@@ -49,6 +49,7 @@
 import os
 import logging
 import ipaddress
+from ._validation import validate_lan_ip
 from odoo import http, fields
 from odoo.http import request
 from odoo.exceptions import AccessError, ValidationError
@@ -282,6 +283,12 @@ class GpuAdminController(http.Controller):
                 if not subnet_ip:
                     return {"status": "error",
                             "error": "Missing required field: subnet_ip (LAN IP of the spoke)"}
+                # The hub later writes this into rpc.env as an RPC backend; it must be
+                # a private IPv4 literal (previously any non-empty string was accepted).
+                try:
+                    subnet_ip = validate_lan_ip(subnet_ip)
+                except ValueError as exc:
+                    return {"status": "error", "error": str(exc)}
 
             if token.node_name and token.node_name != node_name:
                 return {

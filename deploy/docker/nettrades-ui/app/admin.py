@@ -29,6 +29,11 @@ import httpx
 
 logger = logging.getLogger(__name__)
 
+from .admin_validation import (
+    validate_action, validate_service, validate_repository, validate_cron,
+    resolve_backup_path, write_env_atomic,
+)
+
 router = APIRouter(prefix="/admin", tags=["admin"])
 templates = Jinja2Templates(directory="templates")
 
@@ -221,10 +226,9 @@ async def admin_index(request: Request, user=Depends(require_admin)):
 @router.get("/api/containers")
 async def list_containers(user=Depends(require_admin)):
     """Run `docker ps` and return the parsed list."""
-    cmd = "docker ps -a --format '{{json .}}'"
     try:
-        proc = await asyncio.create_subprocess_shell(
-            cmd,
+        proc = await asyncio.create_subprocess_exec(
+            "docker", "ps", "-a", "--format", "{{json .}}",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -259,37 +263,41 @@ async def list_containers(user=Depends(require_admin)):
 @router.post("/api/containers/{action}/{service}")
 async def container_action(action: str, service: str, user=Depends(require_admin)):
     """Start, stop, or restart a specific container."""
-    if action not in ("start", "stop", "restart"):
-        raise HTTPException(status_code=400, detail="Invalid action")
-    
     try:
-        # 1. Find the actual container name using the compose service label
-        find_cmd = f"docker ps -a --filter 'label=com.docker.compose.service={service}' --format '{{{{.Names}}}}'"
-        proc = await asyncio.create_subprocess_shell(
-            find_cmd,
+        validate_action(action)
+        validate_service(service)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    try:
+        # 1. Find the actual container name using the compose service label.
+        #    Argument list, no shell: `service` cannot break out of the command.
+        proc = await asyncio.create_subprocess_exec(
+            "docker", "ps", "-a",
+            "--filter", f"label=com.docker.compose.service={service}",
+            "--format", "{{.Names}}",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         out, err = await proc.communicate()
-        container_name = out.decode("utf-8", "replace").strip()
-        
+        container_name = out.decode("utf-8", "replace").strip().splitlines()[0] if out.strip() else ""
+
         if not container_name:
             return {"success": False, "error": f"Container for service '{service}' not found."}
-        
-        # 2. Perform the action on that container
-        cmd = f"docker {action} {container_name}"
-        proc = await asyncio.create_subprocess_shell(
-            cmd,
+
+        # 2. Perform the action on that container.
+        proc = await asyncio.create_subprocess_exec(
+            "docker", action, container_name,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         out, err = await proc.communicate()
-        
+
         if proc.returncode != 0:
             return {"success": False, "error": err.decode("utf-8", "replace")}
-            
+
         return {"success": True, "output": out.decode("utf-8", "replace")}
-        
+
     except Exception as e:
         return {"success": False, "error": str(e)}
 
@@ -423,6 +431,11 @@ async def get_backup_config(user=Depends(require_admin)):
 
 @router.post("/api/backup/config")
 async def save_backup_config(cfg: BackupConfig, user=Depends(require_admin)):
+    try:
+        repository = validate_repository(cfg.repository)
+        schedule = validate_cron(cfg.schedule)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     lines = []
     if os.path.exists(ENV_FILE):
         with open(ENV_FILE, "r") as f:
@@ -430,17 +443,16 @@ async def save_backup_config(cfg: BackupConfig, user=Depends(require_admin)):
     repo_found, sched_found = False, False
     for i, line in enumerate(lines):
         if line.startswith("BACKUP_REPOSITORY="):
-            lines[i] = f"BACKUP_REPOSITORY='{cfg.repository}'\n"
+            lines[i] = f"BACKUP_REPOSITORY='{repository}'\n"
             repo_found = True
         if line.startswith("BACKUP_SCHEDULE="):
-            lines[i] = f"BACKUP_SCHEDULE='{cfg.schedule}'\n"
+            lines[i] = f"BACKUP_SCHEDULE='{schedule}'\n"
             sched_found = True
     if not repo_found:
-        lines.append(f"BACKUP_REPOSITORY='{cfg.repository}'\n")
+        lines.append(f"BACKUP_REPOSITORY='{repository}'\n")
     if not sched_found:
-        lines.append(f"BACKUP_SCHEDULE='{cfg.schedule}'\n")
-    with open(ENV_FILE, "w") as f:
-        f.writelines(lines)
+        lines.append(f"BACKUP_SCHEDULE='{schedule}'\n")
+    write_env_atomic(ENV_FILE, lines)
     return {"success": True}
 
 
@@ -468,12 +480,11 @@ async def list_backups(user=Depends(require_admin)):
 @router.post("/api/backup/run")
 async def run_backup(remote: bool = False, user=Depends(require_admin)):
     async def stream_logs():
-        flag = "--remote" if remote else ""
-        cmd = f"bash /app/scripts/backup.sh {flag} --auto"
-        yield f"data: [INFO] Executing: {cmd}\n\n"
+        argv = ["bash", "/app/scripts/backup.sh"] + (["--remote"] if remote else []) + ["--auto"]
+        yield f"data: [INFO] Executing: {' '.join(argv)}\n\n"
         try:
-            proc = await asyncio.create_subprocess_shell(
-                cmd,
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
@@ -498,12 +509,17 @@ class RestoreRequest(BaseModel):
 # -----------------------------------------------------------------------------
 @router.post("/api/restore")
 async def run_restore(req: RestoreRequest, user=Depends(require_admin)):
+    try:
+        backup_path = resolve_backup_path(os.getenv("BACKUP_DIR", "/app/backups"), req.backup_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
     async def stream_logs():
-        cmd = f"bash /app/scripts/restore.sh {req.backup_path} --auto"
-        yield f"data: [INFO] Executing: {cmd}\n\n"
+        argv = ["bash", "/app/scripts/restore.sh", backup_path, "--auto"]
+        yield f"data: [INFO] Executing: {' '.join(argv)}\n\n"
         try:
-            proc = await asyncio.create_subprocess_shell(
-                cmd,
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
