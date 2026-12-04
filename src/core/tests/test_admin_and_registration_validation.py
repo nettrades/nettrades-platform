@@ -26,12 +26,20 @@ def _load(name, path):
 
 @pytest.fixture(scope="module")
 def admin_mod():
-    sys.path.insert(0, str(UI_DIR))
+    """Import the UI's admin router under a private package name.
+
+    The UI package is called ``app`` and ``src/core/app.py`` is also ``app``;
+    both cannot live in sys.modules, so map the UI directory to ``ui_app``.
+    """
+    import importlib
+    import types
+    pkg = types.ModuleType("ui_app")
+    pkg.__path__ = [str(UI_DIR / "app")]
+    sys.modules["ui_app"] = pkg
     try:
-        import app.admin as admin  # same import path the UI's main.py uses
+        return importlib.import_module("ui_app.admin")
     except Exception as e:  # pragma: no cover
         pytest.skip(f"UI admin module not importable here: {e}")
-    return admin
 
 
 @pytest.fixture()
@@ -68,14 +76,14 @@ def admin_client(admin_mod, monkeypatch):
 ])
 def test_container_action_rejects_malicious_service(admin_client, evil):
     c, calls = admin_client
-    r = c.post(f"/api/containers/restart/{evil}")
+    r = c.post(f"/admin/api/containers/restart/{evil}")
     assert r.status_code in (400, 404, 422), r.text
     assert calls == [], "no command may run for an invalid service name"
 
 
 def test_container_action_uses_argument_lists(admin_client):
     c, calls = admin_client
-    r = c.post("/api/containers/restart/langgraph-server")
+    r = c.post("/admin/api/containers/restart/langgraph-server")
     assert r.status_code == 200 and r.json()["success"] is True
     assert calls[0] == ["docker", "ps", "-a", "--filter",
                         "label=com.docker.compose.service=langgraph-server",
@@ -85,7 +93,7 @@ def test_container_action_uses_argument_lists(admin_client):
 
 def test_container_action_rejects_unknown_action(admin_client):
     c, calls = admin_client
-    assert c.post("/api/containers/rm/langgraph-server").status_code == 400
+    assert c.post("/admin/api/containers/rm/langgraph-server").status_code == 400
     assert calls == []
 
 
@@ -111,7 +119,7 @@ def backups(tmp_path, monkeypatch):
 ])
 def test_restore_rejects_bad_paths(admin_client, backups, bad):
     c, calls = admin_client
-    r = c.post("/api/restore", json={"backup_path": bad})
+    r = c.post("/admin/api/restore", json={"backup_path": bad})
     assert r.status_code == 400, (bad, r.text)
     assert calls == []
 
@@ -121,7 +129,7 @@ def test_restore_accepts_real_backup_and_passes_resolved_path(admin_client, back
     d, good = backups
     for given in (good.name, str(good)):
         calls.clear()
-        r = c.post("/api/restore", json={"backup_path": given})
+        r = c.post("/admin/api/restore", json={"backup_path": given})
         assert r.status_code == 200
         assert calls and calls[0][:2] == ["bash", "/app/scripts/restore.sh"]
         assert calls[0][2] == str(good.resolve()) and calls[0][3] == "--auto"
@@ -139,7 +147,7 @@ def test_backup_config_rejects_values_that_could_inject_into_env(admin_client, a
     env = tmp_path / ".env"
     env.write_text("KEEP=1\n")
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    r = c.post("/api/backup/config", json={"repository": repo, "schedule": "0 2 * * *"})
+    r = c.post("/admin/api/backup/config", json={"repository": repo, "schedule": "0 2 * * *"})
     assert r.status_code == 400
     assert env.read_text() == "KEEP=1\n"
 
@@ -148,7 +156,7 @@ def test_backup_config_rejects_values_that_could_inject_into_env(admin_client, a
 def test_backup_config_rejects_bad_cron(admin_client, admin_mod, tmp_path, monkeypatch, sched):
     c, _ = admin_client
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(tmp_path / ".env"))
-    r = c.post("/api/backup/config", json={"repository": "/srv/backups", "schedule": sched})
+    r = c.post("/admin/api/backup/config", json={"repository": "/srv/backups", "schedule": sched})
     assert r.status_code == 400
 
 
@@ -157,7 +165,7 @@ def test_backup_config_good_values_written_owner_only(admin_client, admin_mod, t
     env = tmp_path / ".env"
     env.write_text("KEEP=1\nBACKUP_REPOSITORY='old'\n")
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    r = c.post("/api/backup/config",
+    r = c.post("/admin/api/backup/config",
                json={"repository": "sftp:backup@host.example:/srv/restic", "schedule": "0 2 * * *"})
     assert r.status_code == 200
     text = env.read_text()
@@ -175,7 +183,7 @@ def test_env_values_that_pass_validation_are_inert_when_sourced(admin_client, ad
     env = tmp_path / ".env"
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
     marker = tmp_path / "pwned"
-    c.post("/api/backup/config", json={"repository": "/srv/restic", "schedule": "0 2 * * *"})
+    c.post("/admin/api/backup/config", json={"repository": "/srv/restic", "schedule": "0 2 * * *"})
     subprocess.run(["bash", "-c", f"set -a; source {env}; true"], check=True)
     assert not marker.exists()
 

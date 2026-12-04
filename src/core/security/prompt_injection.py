@@ -36,7 +36,7 @@ from starlette.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 
-MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(1024 * 1024)))  # 1 MiB
+MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(256 * 1024)))  # 256 KiB
 MAX_SCAN_CHARS = 32_000   # scan this many chars from the head and from the tail
 MAX_DEPTH = 20            # recursion guard for deeply nested JSON
 

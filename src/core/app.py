@@ -115,14 +115,22 @@ from fastapi.responses import JSONResponse
 # /health and /metrics must always be reachable by the container orchestrator
 PUBLIC_PATHS = {"/health", "/metrics"}
 
-async def require_api_key(
-    request: Request,
-    x_api_key: str | None = Header(default=None),
-):
-    if request.url.path in PUBLIC_PATHS:
+from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
+    auth_bypassed, extract_presented_key, key_is_weak, key_matches,
+)
+
+
+async def require_api_key(request: Request):
+    """Per-router defence in depth; same rules as ServiceKeyAuthMiddleware.
+
+    Accepts X-API-Key or Authorization: Bearer (the UI sends Bearer), refuses
+    weak/placeholder keys, and honours the explicit dev-only opt-out.
+    """
+    if request.url.path in PUBLIC_PATHS or auth_bypassed():
         return
-    api_key = os.environ.get("LANGGRAPH_API_KEY", "")
-    if not api_key or not x_api_key or not hmac.compare_digest(x_api_key, api_key):
+    expected = os.environ.get("LANGGRAPH_API_KEY", "")
+    presented = extract_presented_key(request.scope.get("headers", []))
+    if key_is_weak(expected) or not key_matches(presented, expected):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
 
