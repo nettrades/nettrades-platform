@@ -48,17 +48,17 @@ bao() {
 # -----------------------------------------------------------------------------
 # Wait for the API to be reachable. `bao status` returns non-zero when
 # sealed, so we tolerate non-zero and only require that stdout contains
-# "Initialized:". That proves the listener is up.
+# "Initialized". That proves the listener is up.
 # -----------------------------------------------------------------------------
 log "waiting for OpenBao API..."
 for _ in $(seq 1 60); do
-    if bao bao status 2>&1 | grep -q "Initialized:"; then
+    if bao bao status 2>&1 | grep -q "Initialized"; then
         break
     fi
     sleep 2
 done
 STATUS="$(bao bao status 2>&1 || true)"
-echo "$STATUS" | grep -q "Initialized:" || die "OpenBao API did not become reachable"
+echo "$STATUS" | grep -q "Initialized" || die "OpenBao API did not become reachable"
 
 # -----------------------------------------------------------------------------
 # Case 1: not yet initialised — full first-run bootstrap

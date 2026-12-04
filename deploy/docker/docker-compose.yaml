@@ -1117,7 +1117,7 @@ services:
   # in a different form.
   # =========================================================================
   openbao:
-    image: ghcr.io/openbao/openbao:2.7.2
+    image: ghcr.io/openbao/openbao:2.7.3
     container_name: openbao
     restart: unless-stopped
     networks:
@@ -1125,9 +1125,6 @@ services:
     cap_add:
       - IPC_LOCK
     environment:
-      # The CLI inside the container needs an http:// address because the
-      # listener is configured with tls_disable = 1. 127.0.0.1 is safer than
-      # 0.0.0.0 (which is a bind sentinel, not a connect address).
       BAO_ADDR: http://127.0.0.1:8200
       BAO_LOCAL_CONFIG: |
         ui = false
@@ -1143,11 +1140,12 @@ services:
         }
         api_addr     = "http://openbao:8200"
         cluster_addr = "http://openbao:8201"
+    command: ["server", "-config=/openbao/config/local.json"]
     volumes:
       - openbao_data:/openbao/file
       - openbao_audit:/openbao/audit
     healthcheck:
-      test: ["CMD-SHELL", "bao status 2>&1 | grep -q 'Initialized:'"]
+      test: ["CMD-SHELL", "bao status 2>&1 | grep -q 'Initialized'"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -1176,7 +1174,7 @@ services:
   # which is preserved across rebuilds by destroy-rebuild.sh.
   # =========================================================================
   openbao-unseal:
-    image: ghcr.io/openbao/openbao:2.7.2
+    image: ghcr.io/openbao/openbao:2.7.3
     container_name: openbao-unseal
     restart: unless-stopped
     networks:
@@ -1185,13 +1183,12 @@ services:
       BAO_ADDR: http://openbao:8200
     volumes:
       - ./secrets:/openbao/secrets
-      - ./scripts/init-openbao.sh:/openbao/init-openbao.sh:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
         set -e
         for i in $$(seq 1 60); do
-          if bao status 2>&1 | grep -q "Initialized:"; then
+          if bao status 2>&1 | grep -q "Initialized"; then
             break
           fi
           sleep 2

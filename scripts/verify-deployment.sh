@@ -94,7 +94,7 @@ else
 fi
 
 # ── OpenBao ─────────────────────────────────────────────────────────────
-if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed.*false"; then
+if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed[[:space:]]*false"; then
     pass "OpenBao is unsealed"
 else
     fail "OpenBao is sealed (or not running) — secrets unavailable"
@@ -204,7 +204,9 @@ else
 fi
 
 # ─── Milestone 9: OpenBao secret store ─────────────────────────────────────
+cd "$DEPLOY_DIR"
 section "Milestone 9: OpenBao secret store (ADR-020)"
+cd "$DEPLOY_DIR"
 
 if docker compose ps openbao --format json 2>/dev/null | grep -q '"State":"running"'; then
     pass "openbao container is running"
@@ -212,7 +214,7 @@ else
     fail "openbao container is not running"
 fi
 
-if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed.*false"; then
+if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed[[:space:]]*false"; then
     pass "OpenBao is unsealed"
 else
     fail "OpenBao is sealed (or unreachable)"

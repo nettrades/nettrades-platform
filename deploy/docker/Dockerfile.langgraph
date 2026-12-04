@@ -42,7 +42,7 @@ COPY src/core/requirements.txt /app/requirements.txt
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r /app/requirements.txt \
-    && pip install --no-cache-dir langgraph-cli
+    && pip install --no-cache-dir langgraph-cli "fastapi==0.135.1"
 
 # Copy the langgraph.json configuration (optional, not used with uvicorn)
 COPY deploy/docker/langgraph.json /app/langgraph.json
