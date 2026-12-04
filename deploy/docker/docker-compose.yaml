@@ -105,7 +105,8 @@ volumes:
   langgraph_data:
   llama_cpp_data:
   asr_models:
-
+  openbao_data:
+  openbao_audit:
 # --------------------------------------------------------------------------
 # Services
 # --------------------------------------------------------------------------
@@ -351,6 +352,8 @@ services:
       - MODEL_LAYERS=${MODEL_LAYERS:-28}
       - RPC_ENV_FILE=/app/deploy/docker/rpc.env
       - RPC_COMPOSE_FILE=/app/deploy/docker/docker-compose.yaml
+      - OPENBAO_ADDR=http://openbao:8200
+      - OPENBAO_TOKEN_FILE=/run/secrets/openbao_token
     ports:
       - "127.0.0.1:8000:8000"  # Expose only to localhost for security
     volumes:
@@ -360,6 +363,7 @@ services:
       - ./docker-compose.yaml:/app/deploy/docker/docker-compose.yaml:ro
       #- ./.env:/app/deploy/docker/.env:ro
       - ./hub-manifest.json:/app/hub-manifest.json:ro
+      - ./secrets:/run/secrets:ro
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
@@ -386,6 +390,7 @@ services:
       - postgres
       - valkey
       - odoo-proxy
+      - openbao-unseal
     security_opt:
       - no-new-privileges:true
       - seccomp=unconfined
@@ -753,6 +758,7 @@ services:
     volumes:
       - ./dynamo-data/models:/models
       - ./training-data:/training-data
+      - ./secrets:/run/secrets:ro
     environment:
       - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
@@ -772,10 +778,14 @@ services:
       - OPENBLAS_NUM_THREADS=1
       - OMP_NUM_THREADS=1
       - MKL_NUM_THREADS=1
+      - OPENBAO_ADDR=http://openbao:8200
+      - OPENBAO_TOKEN_FILE=/run/secrets/openbao_token
     depends_on:
       postgres:
         condition: service_healthy
       odoo:
+        condition: service_started
+      openbao-unseal: 
         condition: service_started
     security_opt:
       - no-new-privileges:true
@@ -1088,3 +1098,121 @@ services:
   #     - net.ipv4.conf.all.src_valid_mark=1
   #     - net.ipv4.ip_forward=1
   #   restart: unless-stopped
+
+  # =========================================================================
+  # OPENBAO — secret store for operator secrets (ADR-020)
+  # =========================================================================
+  # Replaces the .env file as the destination for OPENAI_API_KEY,
+  # ANTHROPIC_API_KEY, WIREGUARD_PRIVATE_KEY, GRAFANA_PASSWORD, etc.
+  # Nothing that a container runtime itself must read on start (POSTGRES_PASSWORD,
+  # LANGGRAPH_API_KEY, PROXY_API_KEY, NETTRADES_SECRETS_KEY) goes here — those
+  # stay in .env, because the container reads them before any process inside
+  # can call read_secret_version.
+  #
+  # Raft storage (not file storage): survives container replacement through
+  # the named volume, and lets the same node_id be reused on a rebuild.
+  #
+  # No host port. OpenBao is reachable only as http://openbao:8200 on the
+  # internal network. Exposing it would recreate the secret-sprawl problem
+  # in a different form.
+  # =========================================================================
+  openbao:
+    image: ghcr.io/openbao/openbao:2.7.2
+    container_name: openbao
+    restart: unless-stopped
+    networks:
+      - internal
+    cap_add:
+      - IPC_LOCK
+    environment:
+      BAO_ADDR: http://0.0.0.0:8200
+      BAO_LOCAL_CONFIG: |
+        ui = false
+        storage "raft" {
+          path    = "/openbao/file"
+          node_id = "openbao-1"
+        }
+        listener "tcp" {
+          address     = "0.0.0.0:8200"
+          tls_disable = 1
+        }
+        api_addr     = "http://openbao:8200"
+        cluster_addr = "http://openbao:8201"
+    volumes:
+      - openbao_data:/openbao/file
+      - openbao_audit:/openbao/audit
+    healthcheck:
+      test: ["CMD-SHELL", "bao status > /dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # OPENBAO-UNSEAL — one-shot-in-spirit sidecar that keeps the vault open
+  # =========================================================================
+  # Raft OpenBao re-seals on every container start. Without a sidecar that
+  # unseals automatically, a reboot leaves the vault SEALED, and every
+  # service that reads a secret fails with 503. The sidecar polls every 30
+  # seconds and unseals when it sees Sealed: true.
+  #
+  # It also runs the first-run init on the very first bring-up:
+  # init → unseal → mount kv v2 → write policy → create scoped token →
+  # revoke root token. The work is idempotent; subsequent runs are no-ops.
+  #
+  # The unseal key and the scoped token are stored in deploy/docker/secrets/,
+  # which is preserved across rebuilds by destroy-rebuild.sh.
+  # =========================================================================
+  openbao-unseal:
+    image: ghcr.io/openbao/openbao:2.7.2
+    container_name: openbao-unseal
+    restart: unless-stopped
+    networks:
+      - internal
+    environment:
+      BAO_ADDR: http://openbao:8200
+    volumes:
+      - ./secrets:/openbao/secrets
+      - ./scripts/init-openbao.sh:/openbao/init-openbao.sh:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        # Wait for the API to be reachable in any state
+        for i in $(seq 1 60); do
+          if bao status 2>&1 | grep -q "Initialized:"; then
+            break
+          fi
+          sleep 2
+        done
+        # Unseal loop — the sidecar's only job
+        while true; do
+          _status="$(bao status 2>&1 || true)"
+          if echo "$_status" | grep -q "Initialized.*true" \
+             && echo "$_status" | grep -q "Sealed.*true"; then
+            if [[ -f /openbao/secrets/openbao_unseal ]]; then
+              echo "[openbao-unseal] sealed — unsealing"
+              bao operator unseal "$(cat /openbao/secrets/openbao_unseal)" || true
+            else
+              echo "[openbao-unseal] sealed but /openbao/secrets/openbao_unseal is missing"
+            fi
+          fi
+          sleep 30
+        done
+    depends_on:
+      openbao:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3

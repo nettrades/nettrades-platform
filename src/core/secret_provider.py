@@ -38,10 +38,18 @@ class OpenBaoSecretProvider(SecretProvider):
     """Coordinator-tier provider. OpenBao (MPL-2.0), Vault-compatible API."""
     def __init__(self, addr: str | None = None, token: str | None = None):
         import hvac
-        self._client = hvac.Client(
-            url=addr or os.environ["OPENBAO_ADDR"],
-            token=token or os.environ["OPENBAO_TOKEN"],
-        )
+        url = addr or os.environ["OPENBAO_ADDR"]
+        self._client = hvac.Client(url=url, token=self._resolve_token(token))
+
+    @staticmethod
+    def _resolve_token(explicit: str | None) -> str:
+        if explicit:
+            return explicit
+        path = os.environ.get("OPENBAO_TOKEN_FILE")
+        if path and os.path.exists(path):
+            with open(path) as f:
+                return f.read().strip()
+        return os.environ["OPENBAO_TOKEN"]
 
     def get(self, name: str, tenant_id: str | None = None) -> str:
         path = f"secret/data/nettrades/{tenant_id or 'global'}"

@@ -80,11 +80,20 @@ if [[ "$CONFIRM" != "--yes" ]]; then
     fi
     echo
     echo "  Volumes that will be deleted:"
-    docker volume ls --filter "name=docker_" --format '    - {{.Name}}' 2>/dev/null || echo "    (none found)"
+    docker volume ls --filter "name=docker_" --format '{{.Name}}' 2>/dev/null \
+        | grep -vE '^docker_openbao_(data|audit)$' \
+        | sed 's/^/    - /' \
+        || echo "    (none found)"
+    echo
+    echo "  Volumes that will be preserved (not destroyed):"
+    docker volume ls --filter "name=docker_" --format '{{.Name}}' 2>/dev/null \
+        | grep -E '^docker_openbao_(data|audit)$' \
+        | sed 's/^/    - /' \
+        || echo "    (none found)"
     echo
     echo "  Data directories that will be preserved (not destroyed):"
     for d in "$DEPLOY_DIR"/odoo-data "$DEPLOY_DIR"/dynamo-data "$DEPLOY_DIR"/traefik-data \
-             "$DEPLOY_DIR"/prometheus-data "$DEPLOY_DIR"/grafana-data; do
+             "$DEPLOY_DIR"/prometheus-data "$DEPLOY_DIR"/grafana-data "$DEPLOY_DIR"/secrets; do
         if [[ -d "$d" ]]; then
             echo "    - $d ($(du -sh "$d" 2>/dev/null | cut -f1))"
         fi
@@ -111,7 +120,25 @@ echo
 # ─── Tear down ───────────────────────────────────────────────────────────
 echo "▶ [1/4] Tearing down stack..."
 cd "$DEPLOY_DIR"
-docker compose down -v --remove-orphans || true
+docker compose down --remove-orphans || true
+
+# Step 2: remove only the volumes we intend to remove. This list
+# deliberately omits docker_openbao_data and docker_openbao_audit:
+# the vault must survive a rebuild, or every operator secret is lost.
+for _vol in \
+    docker_asr_models \
+    docker_dynamo_data \
+    docker_grafana_data \
+    docker_langgraph_data \
+    docker_odoo_data \
+    docker_postgres_data \
+    docker_prometheus_data \
+    docker_valkey_data
+do
+    docker volume rm "$_vol" 2>/dev/null || true
+done
+unset _vol
+
 
 # ─── Back up .env ────────────────────────────────────────────────────────
 echo "▶ [2/4] Backing up .env..."

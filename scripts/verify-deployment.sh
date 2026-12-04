@@ -93,6 +93,19 @@ else
     fail "checkpoints has only $CKPT_TABLES LangGraph tables (expected at least 3)"
 fi
 
+# ── OpenBao ─────────────────────────────────────────────────────────────
+if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed.*false"; then
+    pass "OpenBao is unsealed"
+else
+    fail "OpenBao is sealed (or not running) — secrets unavailable"
+fi
+
+if [[ -f "$DEPLOY_DIR/secrets/openbao_token" ]]; then
+    pass "OpenBao scoped token file exists"
+else
+    warn "OpenBao scoped token file missing — init script has not run"
+fi
+
 ODOO_CKPT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'checkpoint%';" 2>/dev/null | tr -d ' ')
 if [[ "$ODOO_CKPT" == "0" ]]; then

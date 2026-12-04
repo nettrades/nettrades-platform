@@ -1265,6 +1265,23 @@ EOF
     RUNTIME_VALKEY="${RUNTIME_VALKEY:-}" \
     docker compose up -d --build
 
+    # -----------------------------------------------------------------------------
+    # Phase 1a — OpenBao bootstrap (ADR-020)
+    # -----------------------------------------------------------------------------
+    # Idempotent. On a fresh install: init, unseal, mount kv v2, write
+    # policy, create scoped token, revoke root. On a re-run: unseal only
+    # if sealed, otherwise nothing. The openbao-unseal sidecar handles
+    # unsealing after a host reboot, so this block is only here to make
+    # the first bring-up deterministic and to surface failures early.
+    log_step "Initialising OpenBao secret store..."
+    if [[ -f "$SCRIPT_DIR/init-openbao.sh" ]]; then
+        bash "$SCRIPT_DIR/init-openbao.sh" \
+            || log_warning "OpenBao init failed — services will run without the vault. " \
+                           "Operator secrets must stay in .env until init succeeds."
+    else
+        log_warning "init-openbao.sh not found — skipping OpenBao bootstrap"
+    fi
+
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
         log_info "Starting Grove observability stack..."
         if [[ -f "$DEPLOY_DIR/docker-compose.grove.yaml" ]]; then
