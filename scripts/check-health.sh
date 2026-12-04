@@ -5,24 +5,10 @@
 set -u
 
 # -----------------------------------------------------------------------------
-# Auto-detect GPU and pick the compose invocation
+# Auto-detect GPU and pick the compose invocation (shared helper)
 # -----------------------------------------------------------------------------
-if command -v nvidia-smi &>/dev/null && nvidia-smi &>/dev/null; then
-    export COMPOSE_CMD="$DOCKER_CMD compose \
-        -f $PROJECT_ROOT/deploy/docker/docker-compose.yaml \
-        -f $PROJECT_ROOT/deploy/docker/docker-compose.gpu.yaml"
-    export LLAMA_CPP_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda"
-    export LLAMA_ASR_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda"
-    export LLAMA_N_GPU_LAYERS=99
-    log_info "GPU detected (nvidia-smi OK) — using CUDA overlay"
-else
-    export COMPOSE_CMD="$DOCKER_CMD compose \
-        -f $PROJECT_ROOT/deploy/docker/docker-compose.yaml"
-    export LLAMA_CPP_IMAGE="ghcr.io/ggml-org/llama.cpp:server"
-    export LLAMA_ASR_IMAGE="ghcr.io/ggml-org/llama.cpp:server"
-    export LLAMA_N_GPU_LAYERS=0
-    log_info "No GPU detected — CPU-only mode (llama.cpp :server image, -ngl 0)"
-fi
+# shellcheck source=lib/compose-gpu.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
 
 COMPOSE="docker compose -f deploy/docker/docker-compose.yaml"
 

@@ -39,6 +39,7 @@ NEW=$(generate_session_secret)
 safe_sed_replace "$ENV_FILE" "SESSION_SECRET" "$NEW"
 echo "Generated a new SESSION_SECRET (${#NEW} chars)."
 echo "Restarting nettrades-ui to pick it up..."
-docker compose -f "$PROJECT_ROOT/deploy/docker/docker-compose.yaml" \
-    up -d --force-recreate nettrades-ui
+# shellcheck source=lib/compose-gpu.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
+nettrades_compose up -d --force-recreate --no-deps nettrades-ui
 echo "Done. Existing admin sessions are invalidated; re-login at /admin/login."

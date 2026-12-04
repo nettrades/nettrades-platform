@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# =============================================================================
+# FILE: scripts/lib/compose-gpu.sh      (source me; do not execute)
+# =============================================================================
+# Chooses which compose files to use and exports COMPOSE_CMD / COMPOSE_FILE and
+# the LLAMA_* image/layer variables.  Replaces five copy-pasted blocks that had
+# these problems:
+#   * init-databases.sh called log_info before defining it (exit 127) and, like
+#     check-health.sh / destroy-rebuild.sh, used $DOCKER_CMD under `set -u`
+#     without defining it, so each failed on every standalone run.
+#   * Detection looked at the host's `nvidia-smi` only.  If Docker has no NVIDIA
+#     runtime, the overlay's device reservation makes `compose up` fail
+#     ("could not select device driver nvidia"), which is exactly what the
+#     overlay was introduced to avoid on CPU hosts.
+#   * $PROJECT_ROOT was expanded unquoted, breaking paths containing spaces.
+#
+# Requires nothing: PROJECT_ROOT, DOCKER_CMD and log_info are all optional.
+# Provides: nettrades_gpu_usable, nettrades_select_compose, nettrades_compose,
+#           COMPOSE_CMD (legacy string), COMPOSE_FILE, LLAMA_* variables.
+# =============================================================================
+
+: "${PROJECT_ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+: "${DOCKER_CMD:=docker}"
+
+_nt_log() {
+    if declare -F log_info >/dev/null 2>&1; then log_info "$@"; else echo "[INFO]  $*"; fi
+}
+
+# True only if the host has a working NVIDIA driver AND Docker can run GPU
+# containers (nvidia runtime registered).
+nettrades_gpu_usable() {
+    command -v nvidia-smi >/dev/null 2>&1 || return 1
+    nvidia-smi >/dev/null 2>&1 || return 1
+    # shellcheck disable=SC2086  # DOCKER_CMD may be "sudo docker"
+    $DOCKER_CMD info --format '{{json .Runtimes}}' 2>/dev/null | grep -qi nvidia
+}
+
+nettrades_select_compose() {
+    local dir="$PROJECT_ROOT/deploy/docker"
+    local files=("$dir/docker-compose.yaml")
+    if nettrades_gpu_usable; then
+        files+=("$dir/docker-compose.gpu.yaml")
+        export LLAMA_CPP_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda"
+        export LLAMA_ASR_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda"
+        export LLAMA_N_GPU_LAYERS=99
+        export NETTRADES_GPU=1
+        _nt_log "GPU detected (driver + Docker NVIDIA runtime) - using CUDA overlay"
+    else
+        export LLAMA_CPP_IMAGE="ghcr.io/ggml-org/llama.cpp:server"
+        export LLAMA_ASR_IMAGE="ghcr.io/ggml-org/llama.cpp:server"
+        export LLAMA_N_GPU_LAYERS=0
+        export NETTRADES_GPU=0
+        _nt_log "No usable GPU for Docker - CPU-only mode (llama.cpp :server image, -ngl 0)"
+    fi
+
+    # Preferred interface: an array + wrapper function, which is safe for paths
+    # containing spaces (a string cannot be word-split safely).
+    NETTRADES_COMPOSE_ARGS=()
+    local f
+    for f in "${files[@]}"; do NETTRADES_COMPOSE_ARGS+=(-f "$f"); done
+
+    # Legacy string for existing `$COMPOSE_CMD up ...` call sites.  It is only
+    # correct when no path contains whitespace (that limitation predates this
+    # helper); new code should call `nettrades_compose` instead.
+    export COMPOSE_CMD="$DOCKER_CMD compose ${NETTRADES_COMPOSE_ARGS[*]}"
+
+    # COMPOSE_FILE (colon-separated) is what plain `docker compose` honours when
+    # no -f is given, e.g. someone running it by hand in this shell.
+    local IFS=:
+    export COMPOSE_FILE="${files[*]}"
+}
+
+# Usage: nettrades_compose up -d --no-deps llama-cpp
+nettrades_compose() {
+    # shellcheck disable=SC2086  # DOCKER_CMD may be "sudo docker"
+    $DOCKER_CMD compose "${NETTRADES_COMPOSE_ARGS[@]}" "$@"
+}
+
+nettrades_select_compose

@@ -105,6 +105,15 @@ const MODELS_DIR = _resolveModelsDir();
 
 // Docker Compose file path
 const COMPOSE_FILE = path.join(PROJECT_ROOT, 'deploy', 'docker', 'docker-compose.yaml');
+const COMPOSE_GPU_FILE = path.join(PROJECT_ROOT, 'deploy', 'docker', 'docker-compose.gpu.yaml');
+
+// GPU-aware compose arguments (same rule as scripts/lib/compose-gpu.sh).
+const composeGpu = require('./compose-gpu');
+const _gpuUsable = composeGpu.createGpuDetector();
+const composeFiles = () => composeGpu.composeFileArgs({
+    composeFile: COMPOSE_FILE, gpuFile: COMPOSE_GPU_FILE, gpu: _gpuUsable(),
+});
+const composeEnvVars = () => composeGpu.composeEnv({ gpu: _gpuUsable() });
 
 // Virtual environment directory
 const VENV_DIR = path.join(PROJECT_ROOT, '.venv');
@@ -1465,10 +1474,11 @@ function runDockerComposeWithFile(composeFile, command) {
         }
 
         const commandArgs = command.split(/\s+/).filter(Boolean);
-        logInfo(`Running: docker compose -f ${COMPOSE_FILE} -f ${composePath} ${commandArgs.join(' ')}`);
+        logInfo(`Running: docker compose ${composeFiles().join(' ')} -f ${composePath} ${commandArgs.join(' ')}`);
 
-        const proc = spawn('docker', ['compose', '-f', COMPOSE_FILE, '-f', composePath, ...commandArgs], {
+        const proc = spawn('docker', ['compose', ...composeFiles(), '-f', composePath, ...commandArgs], {
             cwd: path.dirname(COMPOSE_FILE),
+            env: composeEnvVars(),
             shell: false,
         });
 
@@ -1562,10 +1572,11 @@ function runDockerCompose(command) {
         // command is a fixed string from the callers (up -d, down, restart).
         // Split it into tokens and pass as an array; no shell needed.
         const commandArgs = command.split(/\s+/).filter(Boolean);
-        logInfo(`Running: docker compose -f ${COMPOSE_FILE} ${commandArgs.join(' ')}`);
+        logInfo(`Running: docker compose ${composeFiles().join(' ')} ${commandArgs.join(' ')}`);
 
-        const proc = spawn('docker', ['compose', '-f', COMPOSE_FILE, ...commandArgs], {
+        const proc = spawn('docker', ['compose', ...composeFiles(), ...commandArgs], {
             cwd: path.dirname(COMPOSE_FILE),
+            env: composeEnvVars(),
             shell: false,
         });
 
@@ -2199,8 +2210,9 @@ function _validateContainerId(id) {
 
 function _spawnDockerCompose(args, cwd = path.dirname(COMPOSE_FILE)) {
     return new Promise((resolve) => {
-        const proc = spawn('docker', ['compose', '-f', COMPOSE_FILE, ...args], {
+        const proc = spawn('docker', ['compose', ...composeFiles(), ...args], {
             cwd,
+            env: composeEnvVars(),
             shell: false,
         });
         let output = '';

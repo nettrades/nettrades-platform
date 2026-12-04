@@ -76,8 +76,9 @@ case "$BACKEND" in
         # Without this, langgraph-server keeps the old endpoint baked
         # into its environment and every chat goes to CPU.
         log_step "Recreating langgraph-server and nettrades-ui with new LLM_BASE_URL..."
-        docker compose -f "$PROJECT_ROOT/deploy/docker/docker-compose.yaml" \
-            up -d --force-recreate langgraph-server nettrades-ui
+        # shellcheck source=lib/compose-gpu.sh
+        source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
+        nettrades_compose up -d --force-recreate --no-deps langgraph-server nettrades-ui
         log_success "Consumers recreated"
         ;;
     dynamo)

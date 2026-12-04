@@ -1,7 +1,7 @@
 {
   "name": "nettrades-launcher",
   "version": "1.0.0",
-  "description": "NETTRADES Launcher – Sovereign AI Control Centre for Autonomous Enterprises",
+  "description": "NETTRADES Launcher \u2013 Sovereign AI Control Centre for Autonomous Enterprises",
   "main": "main.js",
   "homepage": "https://nettrades.ai",
   "author": {
@@ -43,18 +43,24 @@
       "preload.js",
       "index.html",
       "modules.js",
+      "compose-gpu.js",
       "build/**/*"
     ],
     "extraResources": [
       {
         "from": "../scripts/",
         "to": "scripts/",
-        "filter": ["*.sh"]
+        "filter": [
+          "*.sh"
+        ]
       },
       {
         "from": "../deploy/docker/",
         "to": "deploy/docker/",
-        "filter": ["docker-compose.yaml", ".env.example"]
+        "filter": [
+          "docker-compose.yaml",
+          ".env.example"
+        ]
       }
     ],
     "publish": [
@@ -66,7 +72,10 @@
       }
     ],
     "win": {
-      "target": ["nsis", "portable"],
+      "target": [
+        "nsis",
+        "portable"
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {
@@ -89,7 +98,10 @@
       "category": "public.app-category.developer-tools"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "icon": "build/icon.png",
       "category": "Development",
       "desktop": {
@@ -102,7 +114,11 @@
     },
     "deb": {
       "afterInstall": "scripts/postinstall.sh",
-      "depends": ["docker.io", "docker-compose", "bash"]
+      "depends": [
+        "docker.io",
+        "docker-compose",
+        "bash"
+      ]
     }
   }
 }
