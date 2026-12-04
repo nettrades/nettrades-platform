@@ -697,8 +697,9 @@ services:
   # 13. LLAMA.CPP – Primary local inference (GPU-accelerated via WSL)
   # =========================================================================
   llama-cpp:
-    # Use the CUDA build to leverage your RTX 5070 Ti
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    # CPU image by default. The GPU overlay (docker-compose.gpu.yaml) swaps
+    # this for the CUDA build on hosts that have an NVIDIA GPU.
+    image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
     container_name: llama-cpp
     restart: unless-stopped
     networks:
@@ -709,27 +710,21 @@ services:
       - LLAMA_SERVER_MODEL=/models/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}
       - LLAMA_SERVER_HOST=0.0.0.0
       - LLAMA_SERVER_PORT=8080
-      - LLAMA_SERVER_N_GPU_LAYERS=99   # Offload all layers to the GPU
+      - LLAMA_SERVER_N_GPU_LAYERS=${LLAMA_N_GPU_LAYERS:-0}   # 0 = CPU, 99 = all layers
     ports:
       - "8080:8080"
     command:
       - "-m"
       - "/models/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}"
       - "-a"
-      - "${MODEL_NAME:-fanar-9b}"   
+      - "${MODEL_NAME:-fanar-9b}"
       - "--host"
       - "0.0.0.0"
       - "--port"
       - "8080"
       - "-ngl"
-      - "99"   # Offload all layers to the GPU
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      - "${LLAMA_N_GPU_LAYERS:-0}"
+    # deploy: block removed — it lives in docker-compose.gpu.yaml
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 30s
@@ -990,7 +985,7 @@ services:
   # the Audar decoder plus its mandatory audio projector on port 8081.
   # The asr proxy container calls this as http://llama-asr:8081.
   llama-asr:
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    image: ${LLAMA_ASR_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
     container_name: llama-asr
     restart: unless-stopped
     networks:
@@ -1014,13 +1009,7 @@ services:
       - "--parallel"
       - "2"          # two parallel slots is plenty for a chat UI
       - "--no-warmup"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+    # deploy: block removed — it lives in docker-compose.gpu.yaml
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 30s

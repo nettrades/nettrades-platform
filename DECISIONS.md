@@ -4,6 +4,8 @@ Each entry is a decision that has been made, the alternatives considered,
 and the reasoning. If a future contributor wants to revisit a decision,
 they should read the entry first and understand why it was made.
 
+Ship the Node as a single binary that installs like LM Studio, make MCP the universal connector (Odoo becomes just another MCP server) MCP is the right protocol because it turns every business system into a standard endpoint. (With Odoo 19 MCP was slow so I built Odoo Proxy but Odoo may have had a similar issues so they reengineered Odoo for MCP but then in Odoo 20 made it such that AI features are in the Enterprise edition) The product strategy is: Node first, Coordinator second, Odoo third.
+
 Format: ADR (Architecture Decision Record), adapted from Michael Nygard.
 
 **Reading order:** ADR-001 through ADR-017 are numbered in the order the

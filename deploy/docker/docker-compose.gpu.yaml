@@ -1,0 +1,54 @@
+# =============================================================================
+# FILE: deploy/docker/docker-compose.gpu.yaml
+# =============================================================================
+# PURPOSE:
+#   GPU overlay. Only loaded on hosts with a working NVIDIA GPU + container
+#   toolkit. Never loaded on CPU-only hosts.
+#
+#   How it is loaded: the setup scripts set COMPOSE_FILE to a colon-separated
+#   list. On a GPU host:    docker-compose.yaml:docker-compose.gpu.yaml
+#   On a CPU-only host:    docker-compose.yaml
+#   Compose merges the files; the overlay's keys override the base.
+#
+#   This file MUST stay tiny. Only GPU-specific overrides belong here. Any
+#   service that gains a `deploy.resources.reservations.devices` block in
+#   the base file is what breaks CPU-only hosts (Contabo, CI runners, any
+#   VPS without a GPU).
+# =============================================================================
+
+services:
+  llama-cpp:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    environment:
+      - LLAMA_SERVER_MODEL=/models/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}
+      - LLAMA_SERVER_HOST=0.0.0.0
+      - LLAMA_SERVER_PORT=8080
+      - LLAMA_SERVER_N_GPU_LAYERS=99
+    command:
+      - "-m"
+      - "/models/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}"
+      - "-a"
+      - "${MODEL_NAME:-fanar-9b}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+      - "-ngl"
+      - "99"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  llama-asr:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

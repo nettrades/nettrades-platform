@@ -103,46 +103,27 @@ from routes import (
 )
 
 # =============================================================================
-# SECURITY: default-deny authentication, body-size limit, logger definition.
-# Replaces the per-route key check that left /threads, /nodes, /tokens,
-# /rpc/relaunch, /metrics, and /cluster/{id} open.
+# SECURITY: default-deny auth dependency.
 # =============================================================================
 import logging
-_logger = logging.getLogger(__name__)  # fixes NameError at the heartbeat handler
+_logger = logging.getLogger(__name__)
 from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-API_KEY = os.environ.get("LANGGRAPH_API_KEY", "")
-PUBLIC_PATHS = {"/health", "/metrics"}  # /metrics must require a scrape key in production
+# /health and /metrics must always be reachable by the container orchestrator
+PUBLIC_PATHS = {"/health", "/metrics"}
 
-async def require_api_key(request: Request, x_api_key: str | None = Header(default=None)):
+async def require_api_key(
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+):
     if request.url.path in PUBLIC_PATHS:
         return
-    api_key = os.environ.get("LANGGRAPH_API_KEY", "")    # read here, not at module level
+    api_key = os.environ.get("LANGGRAPH_API_KEY", "")
     if not api_key or not x_api_key or not hmac.compare_digest(x_api_key, api_key):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
-app = FastAPI()  # no dependencies here
-
-# Public routers — no auth
-app.include_router(health_router)
-app.include_router(metrics_router)
-
-# Protected routers — auth required
-app.include_router(invoke_router,   dependencies=[Depends(require_api_key)])
-app.include_router(threads_router,  dependencies=[Depends(require_api_key)])
-app.include_router(assistants_router, dependencies=[Depends(require_api_key)])
-
-# PUBLIC_PREFIXES = ("/health", "/metrics", "/docs", "/redoc", "/openapi.json")
-
-# async def require_api_key(request: Request, x_api_key: str | None = Header(default=None)):
-#     path = request.url.path
-#     if any(path == p or path.startswith(p + "/") for p in PUBLIC_PREFIXES):
-#         return
-#     api_key = os.environ.get("LANGGRAPH_API_KEY", "")
-#     if not api_key or not x_api_key or not hmac.compare_digest(x_api_key, api_key):
-#         raise HTTPException(status_code=401, detail="Unauthorized")
 
 # -----------------------------------------------------------------------------
 # Load environment variables (preserved from original)
@@ -150,13 +131,26 @@ app.include_router(assistants_router, dependencies=[Depends(require_api_key)])
 load_dotenv()
 
 # =============================================================================
-# LOGGING CONFIGURATION (preserved from original)
+# LOGGING (must be before anything that logs)
 # =============================================================================
 logging.basicConfig(
     level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
 logger = logging.getLogger(__name__)
+
+
+# =============================================================================
+# BODY SIZE LIMIT MIDDLEWARE
+# (defined before the app, attached to the one app)
+# =============================================================================
+MAX_BODY = 256 * 1024  # 256 KB
+
+async def limit_body(request: Request, call_next):
+    cl = request.headers.get("content-length")
+    if cl and int(cl) > MAX_BODY:
+        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
+    return await call_next(request)
 
 # =============================================================================
 # SECURITY VALIDATION (FAIL FAST) — preserved from original
@@ -380,17 +374,6 @@ async def _node_inventory_loop(interval_seconds: int = 60):
         except Exception as e:
             logger.warning(f"Node inventory refresh failed: {e}")
 
-# =============================================================================
-# 
-# =============================================================================
-MAX_BODY = 256 * 1024  # 256 KB
-
-@app.middleware("http")
-async def limit_body(request: Request, call_next):
-    cl = request.headers.get("content-length")
-    if cl and int(cl) > MAX_BODY:
-        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
-    return await call_next(request)
 
 # =============================================================================
 # APPLICATION LIFESPAN (Startup / Shutdown)
@@ -491,10 +474,18 @@ app = FastAPI(
     title="NETTRADES LangGraph Agent",
     description="AI orchestration service for autonomous enterprise platform",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
 
-# CORS middleware (preserved from original)
+# Middleware — order matters. CORS first, then body limit, then metrics,
+# then auth, then prompt-injection. (Starlette runs middleware in reverse
+# registration order for the request, so the last-added runs first. Adjust
+# if your intent is different.)
+app.add_middleware(PromptInjectionMiddleware)
+app.middleware("http")(limit_body)
+app.middleware("http")(metrics_middleware)
+app.middleware("http")(auth_middleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -503,18 +494,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Custom middleware (preserved from original)
-app.middleware("http")(metrics_middleware)
-app.middleware("http")(auth_middleware)
-app.add_middleware(PromptInjectionMiddleware)
-
-# Include routes (preserved from original)
+# Public routers — no API key required
 app.include_router(health_router)
 app.include_router(metrics_router)
-app.include_router(invoke_router)
-app.include_router(threads_router)
-app.include_router(assistants_router)
-app.include_router(wireguard_router)
+
+# Protected routers — API key required (per-router, not app-level)
+app.include_router(invoke_router,     dependencies=[Depends(require_api_key)])
+app.include_router(threads_router,    dependencies=[Depends(require_api_key)])
+app.include_router(assistants_router, dependencies=[Depends(require_api_key)])
+app.include_router(wireguard_router,  dependencies=[Depends(require_api_key)])
 
 
 # =============================================================================

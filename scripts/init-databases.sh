@@ -36,6 +36,26 @@ DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"
 INIT_INFRA="$DEPLOY_DIR/init-infra.sql"
 
+# -----------------------------------------------------------------------------
+# Auto-detect GPU and pick the compose invocation
+# -----------------------------------------------------------------------------
+if command -v nvidia-smi &>/dev/null && nvidia-smi &>/dev/null; then
+    export COMPOSE_CMD="$DOCKER_CMD compose \
+        -f $PROJECT_ROOT/deploy/docker/docker-compose.yaml \
+        -f $PROJECT_ROOT/deploy/docker/docker-compose.gpu.yaml"
+    export LLAMA_CPP_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda"
+    export LLAMA_ASR_IMAGE="ghcr.io/ggml-org/llama.cpp:server-cuda"
+    export LLAMA_N_GPU_LAYERS=99
+    log_info "GPU detected (nvidia-smi OK) — using CUDA overlay"
+else
+    export COMPOSE_CMD="$DOCKER_CMD compose \
+        -f $PROJECT_ROOT/deploy/docker/docker-compose.yaml"
+    export LLAMA_CPP_IMAGE="ghcr.io/ggml-org/llama.cpp:server"
+    export LLAMA_ASR_IMAGE="ghcr.io/ggml-org/llama.cpp:server"
+    export LLAMA_N_GPU_LAYERS=0
+    log_info "No GPU detected — CPU-only mode (llama.cpp :server image, -ngl 0)"
+fi
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
 log_info()    { echo -e "${BLUE}[INFO]${NC}  $*"; }
 log_success() { echo -e "${GREEN}[OK]${NC}    $*"; }
