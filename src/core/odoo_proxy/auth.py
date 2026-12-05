@@ -34,7 +34,10 @@
 import json
 import logging
 import os
+import threading
+import time
 import uuid
+from collections import OrderedDict, deque
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -47,6 +50,7 @@ except ImportError:
     HAS_REDIS = False
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 _logger = logging.getLogger(__name__)
@@ -88,7 +92,12 @@ _valkey_client: Optional["redis.Redis"] = None
 
 # In-process fallback for development without Valkey. Keyed by session_id.
 # Not intended for production; sessions do not survive a restart.
-_fallback_sessions: dict = {}
+# In-process fallback used only when Valkey is unavailable.  It used to be a plain
+# dict that never expired and grew without bound, silently turning every login
+# into an immortal session.  Entries now carry an expiry and the store is capped.
+_fallback_sessions: "OrderedDict[str, tuple]" = OrderedDict()   # id -> (expires_at epoch s, data)
+MAX_FALLBACK_SESSIONS = int(os.getenv("MAX_FALLBACK_SESSIONS", "10000"))
+_fallback_lock = threading.Lock()
 
 # Session lifetime. 24 hours is a reasonable default for a launcher
 # used by an individual; enterprise deployments may want to shorten it.
@@ -191,7 +200,30 @@ def _store_session(session_id: str, data: dict) -> None:
             _logger.warning("Failed to store session in Valkey: %s", e)
             # Fall through to the in-process fallback so the login
             # does not fail outright.
-    _fallback_sessions[session_id] = data
+    _fallback_put(session_id, data)
+
+
+def _fallback_put(session_id: str, data: dict) -> None:
+    now = time.time()
+    with _fallback_lock:
+        for sid in [k for k, (exp, _) in _fallback_sessions.items() if exp <= now]:
+            _fallback_sessions.pop(sid, None)
+        _fallback_sessions[session_id] = (now + SESSION_TTL.total_seconds(), data)
+        _fallback_sessions.move_to_end(session_id)
+        while len(_fallback_sessions) > MAX_FALLBACK_SESSIONS:
+            _fallback_sessions.popitem(last=False)
+
+
+def _fallback_get(session_id: str) -> Optional[dict]:
+    with _fallback_lock:
+        entry = _fallback_sessions.get(session_id)
+        if entry is None:
+            return None
+        expires_at, data = entry
+        if expires_at <= time.time():
+            _fallback_sessions.pop(session_id, None)
+            return None
+        return data
 
 
 def _get_session(session_id: str) -> Optional[dict]:
@@ -203,7 +235,7 @@ def _get_session(session_id: str) -> Optional[dict]:
                 return json.loads(raw)
         except Exception as e:
             _logger.warning("Failed to read session from Valkey: %s", e)
-    return _fallback_sessions.get(session_id)
+    return _fallback_get(session_id)
 
 
 def _delete_session(session_id: str) -> None:
@@ -213,7 +245,74 @@ def _delete_session(session_id: str) -> None:
             _valkey_client.delete(_session_key(session_id))
         except Exception as e:
             _logger.warning("Failed to delete session from Valkey: %s", e)
-    _fallback_sessions.pop(session_id, None)
+    with _fallback_lock:
+        _fallback_sessions.pop(session_id, None)
+
+
+# -----------------------------------------------------------------------------
+# Login throttling (per client + username, in-process)
+#
+# There was no limit at all, so the proxy was an unthrottled password-guessing
+# oracle for every Odoo account.  Failures are counted in a sliding window;
+# once the limit is reached further attempts get 429 until the window passes.
+# Per-process: with several proxy replicas the effective limit is N x higher.
+# Behind Traefik every client shares the proxy's address unless
+# TRUSTED_PROXY_HOPS is set, in which case the key degrades to per-username.
+# -----------------------------------------------------------------------------
+LOGIN_MAX_FAILURES = int(os.getenv("LOGIN_MAX_FAILURES", "5"))
+LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "300"))
+_MAX_THROTTLE_KEYS = 50000
+
+
+class LoginThrottle:
+    def __init__(self, max_failures=LOGIN_MAX_FAILURES, window=LOGIN_WINDOW_SECONDS,
+                 clock=time.monotonic):
+        self.max_failures, self.window, self._clock = max_failures, window, clock
+        self._failures: "OrderedDict[str, deque]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def _prune(self, key, now):
+        q = self._failures.get(key)
+        while q and now - q[0] > self.window:
+            q.popleft()
+        if q is not None and not q:
+            self._failures.pop(key, None)
+            return None
+        return q
+
+    def retry_after(self, key: str) -> int:
+        """Seconds until another attempt is allowed (0 = allowed now)."""
+        with self._lock:
+            now = self._clock()
+            q = self._prune(key, now)
+            if q and len(q) >= self.max_failures:
+                return max(1, int(self.window - (now - q[0])) + 1)
+            return 0
+
+    def record_failure(self, key: str) -> None:
+        with self._lock:
+            now = self._clock()
+            self._prune(key, now)
+            self._failures.setdefault(key, deque()).append(now)
+            self._failures.move_to_end(key)
+            while len(self._failures) > _MAX_THROTTLE_KEYS:
+                self._failures.popitem(last=False)
+
+    def reset(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+_login_throttle = LoginThrottle()
+
+
+def _client_ip(http_request: Request) -> str:
+    hops = int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0)
+    if hops > 0:
+        parts = [p.strip() for p in http_request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+        if len(parts) >= hops:
+            return parts[-hops]
+    return http_request.client.host if http_request.client else "unknown"
 
 
 # -----------------------------------------------------------------------------
@@ -221,7 +320,7 @@ def _delete_session(session_id: str) -> None:
 # -----------------------------------------------------------------------------
 
 @router.post("/login", response_model=LoginResponse)
-async def login(request: LoginRequest):
+async def login(request: LoginRequest, http_request: Request):
     """
     Authenticate a user against Odoo.
 
@@ -230,6 +329,12 @@ async def login(request: LoginRequest):
     """
     if not ODOO_URL:
         raise HTTPException(status_code=503, detail="Odoo not configured")
+
+    throttle_key = f"{_client_ip(http_request)}|{request.username.strip().lower()}"
+    wait = _login_throttle.retry_after(throttle_key)
+    if wait:
+        raise HTTPException(status_code=429, detail="Too many failed login attempts",
+                            headers={"Retry-After": str(wait)})
 
     try:
         auth_payload = {
@@ -243,11 +348,10 @@ async def login(request: LoginRequest):
             "id": 1,
         }
 
-        response = requests.post(
-            f"{ODOO_URL}/jsonrpc",
-            json=auth_payload,
-            timeout=10,
-        )
+        # requests is blocking: run it in the threadpool, otherwise one slow Odoo
+        # call (10 s timeout) freezes the whole proxy event loop.
+        response = await run_in_threadpool(
+            requests.post, f"{ODOO_URL}/jsonrpc", json=auth_payload, timeout=10)
 
         if response.status_code != 200:
             _logger.error(f"Odoo auth error: {response.status_code}")
@@ -255,15 +359,16 @@ async def login(request: LoginRequest):
 
         result = response.json()
         if result.get("error"):
-            _logger.warning(
-                "Login failed for user %s: %s",
-                request.username, result["error"],
-            )
+            _login_throttle.record_failure(throttle_key)
+            _logger.warning("Login failed for user %r", request.username)  # %r: no log forging
             raise HTTPException(status_code=401, detail="Invalid username or password")
 
         user_id = result.get("result")
         if not user_id:
+            _login_throttle.record_failure(throttle_key)
+            _logger.warning("Login failed for user %r", request.username)  # bad credentials were never logged
             raise HTTPException(status_code=401, detail="Invalid username or password")
+        _login_throttle.reset(throttle_key)
 
         # Create a session and persist it.
         session_id = str(uuid.uuid4())
@@ -274,10 +379,7 @@ async def login(request: LoginRequest):
         }
         _store_session(session_id, session_data)
 
-        _logger.info(
-            "User %s logged in successfully (ID: %s)",
-            request.username, user_id,
-        )
+        _logger.info("User %r logged in successfully (ID: %s)", request.username, user_id)
 
         return LoginResponse(
             success=True,
