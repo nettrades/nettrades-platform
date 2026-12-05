@@ -130,7 +130,11 @@ RPC_SERVER_BIN = os.environ.get("RPC_SERVER_BIN", "rpc-server")
 # Base port for the first GPU. Individual GPUs get base + index.
 # The config file's `rpc_port` takes precedence; this is the fallback.
 RPC_SERVER_PORT_BASE = int(os.environ.get("RPC_PORT", "50052"))
-RPC_HOST = os.environ.get("RPC_HOST", "0.0.0.0")
+# RPC_HOST: where rpc-server listens.  Empty (default) = choose automatically after
+# registration: the WireGuard address in WG mode, the LAN address otherwise.
+# It used to default to 0.0.0.0, which exposed the UNAUTHENTICATED rpc-server on
+# every interface even when WireGuard was in use.
+RPC_HOST = os.environ.get("RPC_HOST", "")
 
 # If the rpc-server supports the local tensor cache, this flag enables it.
 # The cache dramatically reduces re-transfer time across reconnects.
@@ -1273,8 +1277,59 @@ def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
 # WireGuard (unchanged from prior version; used only when use_wireguard=true)
 # =============================================================================
 
+def choose_rpc_bind_host(use_wireguard: bool, lan_ip: str, wg_address: Optional[str],
+                         override: str = "") -> str:
+    """Pick the address rpc-server binds to.  Never 0.0.0.0 unless forced.
+
+    llama.cpp's rpc-server has no authentication or encryption, so it must only
+    listen where the intended peers can reach it:
+      * explicit RPC_HOST wins (a warning is logged for wildcard binds);
+      * WireGuard mode: the tunnel address from the hub's config;
+      * LAN mode: this machine's LAN address.
+    Raises ValueError if the required address is missing or malformed.
+    """
+    import ipaddress
+    if override:
+        if override in ("0.0.0.0", "::"):
+            logger.warning("RPC_HOST=%s exposes the unauthenticated rpc-server on every "
+                           "interface; prefer the WireGuard or LAN address", override)
+        return override
+    candidate = (wg_address or "").split("/")[0].strip() if use_wireguard else (lan_ip or "").strip()
+    try:
+        return str(ipaddress.IPv4Address(candidate))
+    except ValueError as e:
+        what = "WireGuard address" if use_wireguard else "LAN address"
+        raise ValueError(f"cannot determine rpc-server bind {what}: {candidate!r}") from e
+
+
+def write_private_file(path: str, text: str) -> None:
+    """Create ``path`` with mode 0600 from the start (no world-readable window).
+
+    The previous code did open(path, "w") then chmod(0o600), so a WireGuard
+    private key was briefly readable under the default umask.  Written to a
+    temp file in the same directory and renamed, so readers never see a
+    partial file either.
+    """
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=directory)   # mkstemp creates 0600
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass  # Windows: ACLs, not POSIX modes
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
 def write_wg_config(config: Dict[str, Any], private_key: str) -> None:
-    os.makedirs(os.path.dirname(WG_CONFIG_PATH), exist_ok=True)
     text = (
         f"[Interface]\n"
         f"PrivateKey = {private_key}\n"
@@ -1287,9 +1342,7 @@ def write_wg_config(config: Dict[str, Any], private_key: str) -> None:
         f"AllowedIPs = {config['allowed_ips']}\n"
         f"PersistentKeepalive = {config.get('persistent_keepalive', 25)}\n"
     )
-    with open(WG_CONFIG_PATH, "w") as f:
-        f.write(text)
-    os.chmod(WG_CONFIG_PATH, 0o600)
+    write_private_file(WG_CONFIG_PATH, text)
 
 
 def wg_up() -> bool:
@@ -1334,10 +1387,12 @@ def wg_is_up() -> bool:
 class RpcWorker:
     """One rpc-server process bound to one GPU (or to the CPU)."""
 
-    def __init__(self, gpu: Optional[GPUInfo], port: int, host: str = RPC_HOST):
+    def __init__(self, gpu: Optional[GPUInfo], port: int, host: str = ""):
         self.gpu = gpu
         self.port = port
-        self.host = host
+        # Loopback until the agent chooses the real address (see choose_rpc_bind_host);
+        # an rpc-server must never silently default to every interface.
+        self.host = host or RPC_HOST or "127.0.0.1"
         self.proc: Optional[subprocess.Popen] = None
         self._stop = threading.Event()
         self._watchdog: Optional[threading.Thread] = None
@@ -1462,6 +1517,11 @@ class MultiGpuRpcSupervisor:
                 self.workers.append(RpcWorker(gpu, base_port + gpu.index))
         else:
             self.workers.append(RpcWorker(None, base_port))
+
+    def set_host(self, host: str) -> None:
+        """Set the bind address for every worker (before start_all)."""
+        for w in self.workers:
+            w.host = host
 
     def start_all(self) -> bool:
         any_started = False
@@ -1608,6 +1668,11 @@ class SpokeAgent:
         self.heartbeat_interval = int(config.get("heartbeat_interval", 10))
         self.inference_capability = config.get("inference_capability", "rpc_worker")
         self.use_wireguard = bool(config.get("use_wireguard", False))
+        if str(config.get("sub_hub_url", "")).startswith("http://") and not self.use_wireguard:
+            logger.warning(
+                "registration and heartbeats send the registration token over plain HTTP "
+                "(%s). Anyone on this network can read it; use an https:// hub URL or "
+                "WireGuard mode on untrusted networks.", config.get("sub_hub_url"))
 
         # --- graceful drain configuration (2026-10-20) ---
         # shutdown_grace_seconds is how long the agent waits, after sending
@@ -1696,6 +1761,7 @@ class SpokeAgent:
 
         # --- RPC supervisor ---
         self.rpc = MultiGpuRpcSupervisor(self.gpus, base_port=self.rpc_port_base)
+        self.wg_address: Optional[str] = None
 
         # --- state ---
         self.node_id: Optional[int] = None
@@ -1728,9 +1794,7 @@ class SpokeAgent:
 
     def _save_config(self) -> None:
         try:
-            os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
-            with open(CONFIG_FILE, "w") as f:
-                yaml.safe_dump(self.config, f, default_flow_style=False)
+            write_private_file(CONFIG_FILE, yaml.safe_dump(self.config, default_flow_style=False))
         except Exception as e:
             logger.warning("could not persist config to %s: %s", CONFIG_FILE, e)
 
@@ -1931,6 +1995,7 @@ class SpokeAgent:
                 logger.error("hub did not return a WireGuard config")
                 return False
             write_wg_config(wg, self.wg_private_key)
+            self.wg_address = wg.get("address")
             if not wg_up():
                 return False
 
@@ -2318,6 +2383,17 @@ class SpokeAgent:
         if not self.register():
             logger.error("initial registration failed; exiting")
             return
+
+        try:
+            bind_host = choose_rpc_bind_host(self.use_wireguard, self.lan_ip,
+                                             self.wg_address, RPC_HOST)
+        except ValueError as exc:
+            logger.error("%s; exiting", exc)
+            if self.use_wireguard:
+                wg_down()
+            return
+        self.rpc.set_host(bind_host)
+        logger.info("rpc-server will listen on %s", bind_host)
 
         if not self.rpc.start_all():
             logger.error("no rpc-server could be started; exiting")
