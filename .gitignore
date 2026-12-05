@@ -247,3 +247,27 @@ deploy/docker/rpc.env
 
 # Keep the example (if you want one) — explicitly un-ignore it
 !deploy/docker/rpc.env.example
+
+# -----------------------------------------------------------------------------
+# OpenBao secret store — NEVER commit
+# -----------------------------------------------------------------------------
+# openbao_unseal and openbao_token are the vault's keys to every secret
+# in the system. If leaked, every API key, DB password, and WireGuard
+# private key is compromised. init-openbao.sh regenerates them.
+#
+# The directory itself IS committed (via .gitkeep) so that `docker compose up`
+# does not create it as root-owned, which breaks init-openbao.sh's chmod.
+deploy/docker/secrets/*
+!deploy/docker/secrets/.gitkeep
+
+# -----------------------------------------------------------------------------
+# Node exporter textfile collector
+# -----------------------------------------------------------------------------
+# backup.sh writes nettrades_backup.prom after every backup. It contains
+# the last backup's timestamp and size, which are machine-specific and
+# stale by definition in git.
+#
+# Directory itself IS committed (via .gitkeep) so node_exporter's volume
+# mount does not silently create a root-owned directory.
+deploy/docker/node-exporter-textfile/*
+!deploy/docker/node-exporter-textfile/.gitkeep
