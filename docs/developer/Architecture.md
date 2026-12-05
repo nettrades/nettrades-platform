@@ -534,7 +534,7 @@ flowchart TB
         O_CKPT["LangGraph checkpoints<br/>checkpoints, checkpoint_writes<br/>checkpoint_blobs<br/>(currently here; will move)"]
     end
 
-    subgraph INFRA_DB["db: nettrades_infra [planned]"]
+    subgraph INFRA_DB["db: nettrades_infra [shipped]"]
         direction TB
         I_CLUSTER["nettrades_rpc_cluster<br/>topology snapshots"]
         I_NODE["nettrades_rpc_node<br/>worker membership"]
@@ -544,7 +544,7 @@ flowchart TB
         I_IDEM["nettrades_idempotency_keys<br/>[to build]"]
     end
 
-    subgraph CKPT_DB["db: checkpoints [planned split]"]
+    subgraph CKPT_DB["db: checkpoints [shipped]"]
         C1["checkpoints"]
         C2["checkpoint_writes"]
         C3["checkpoint_blobs"]
@@ -588,12 +588,6 @@ flowchart TB
 * db: odoo � everything. Business entities, GPU registry, LLM config, and LangGraph checkpoints all in one database.
 
 * Valkey � Launcher sessions (from auth.py, with 24h TTL, thanks to BUG-002 fix) and operational mode (from mode.py).
-
-#### What is planned:
-
-* db: nettrades_infra � the schema exists as init-infra.sql but has never been applied. Four tables are defined in it (nettrades_rpc_cluster, nettrades_rpc_node, nettrades_session_binding, nettrades_failure_log). Two more need to be created (nettrades_saga_log, nettrades_idempotency_keys).
-
-* db: checkpoints � a database name in a config file only. The checkpointer is instantiated against db: odoo today.
 
 #### Why the split matters. The "swap Odoo for Salesforce" story is not marketing. It is the design goal that determines which data lives where:
 
@@ -821,6 +815,11 @@ Full text in README.md �Invariants and FAILOVER-HIERARCHY.md.
 | src/core/odoo_proxy/auth.py (with parameter list fix) | git log | ast.parse OK |
 | scripts/phase-scale.sh (with COMPOSE_ARGS fix) | git log | bash -n OK |
 | WSL sub-hub fully stopped | docker ps -a empty | 	 |
+| OpenBao | docker-compose.yaml | verify-deployment.sh |
+
+* db: nettrades_infra � the schema exists as init-infra.sql . Four tables are defined in it (nettrades_rpc_cluster, nettrades_rpc_node, nettrades_session_binding, nettrades_failure_log). Two more may need to be created (nettrades_saga_log, nettrades_idempotency_keys).
+
+* db: checkpoints � 
 
 ### Designed (code exists, integration tested on WSL, not on the demo hardware)
 

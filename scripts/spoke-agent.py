@@ -141,17 +141,6 @@ DEFAULT_MODEL_PATH = os.environ.get(
     "/var/lib/nettrades/models/model.gguf",
 )
 
-DRAIN_FILE = os.path.join(os.environ.get("ProgramData", ""), "NETTRADES", "spoke-agent.drain")
-
-def _check_drain():
-    """Return True if the Windows service asked us to stop."""
-    return os.path.exists(DRAIN_FILE)
-
-def _clear_drain():
-    try:
-        os.remove(DRAIN_FILE)
-    except FileNotFoundError:
-        pass
 
 # Drain signal file paths (see GRACEFUL DRAIN above). The defaults are
 # platform-aware: the Windows path is where the NETTRADES Networking
@@ -2089,6 +2078,35 @@ class SpokeAgent:
                 ok = ok or (r.status_code == 200)
             except Exception as e:
                 logger.debug("LangGraph heartbeat failed: %s", e)
+
+        # Fields only LangGraph understands. Sending them to Odoo is at best
+        # ignored and at worst 422 if Odoo's validation tightens later.
+        _odoo_payload = {
+            k: v for k, v in payload.items()
+            if k not in ("draining", "is_available", "rpc_workers")
+        }
+
+        try:
+            r = requests.post(f"{self.sub_hub_url}/api/v1/gpu/heartbeat",
+                              json=_odoo_payload, headers=_headers_odoo, timeout=10)
+            ok = ok or (r.status_code == 200)
+        except Exception as e:
+            logger.debug("Odoo heartbeat failed: %s", e)
+
+        # LangGraph gets the full payload — it is the endpoint that uses
+        # draining and is_available.
+        if self.langgraph_url:
+            try:
+                r = requests.post(f"{self.langgraph_url}/nodes/heartbeat",
+                                  json=payload, headers=_headers_lg, timeout=10)
+                if r.status_code not in (200,):
+                    logger.warning(
+                        "LangGraph heartbeat rejected: HTTP %s — %s",
+                        r.status_code, r.text[:120],
+                    )
+                ok = ok or (r.status_code == 200)
+            except Exception as e:
+                logger.debug("LangGraph heartbeat failed: %s", e)
         return ok
 
     # -------------------------------------------------------------------------
@@ -2214,19 +2232,6 @@ class SpokeAgent:
         logger.info("shutdown signal %d received", signum)
         self._trigger_drain(f"signal {signum}")
 
-    def _shutdown(*_a):
-        logger.info("shutting down")
-        self.running = False
-        # One last heartbeat so the Coordinator stops routing to us
-        # before the RPC workers die.
-        try:
-            self.heartbeat(draining=True)
-        except Exception as e:
-            logger.warning(f"drain heartbeat failed: {e}")
-        self.rpc.stop_all()
-        if self.use_wireguard:
-            wg_down()
-
     def _watch_drain_file(self) -> None:
         """
         Poll for the drain trigger file. If it appears, trigger drain.
@@ -2300,17 +2305,6 @@ class SpokeAgent:
                         continue
                 if not self.register():
                     time.sleep(15)
-            time.sleep(self.heartbeat_interval)
-        ## If the main loop is exiting, check if a drain was requested. If so, send one last heartbeat with draining=true and stop the RPC workers. This
-        ## ensures that the hub sees the node as unavailable before the process exits, even if the main loop is shutting down.  
-        while self.running:
-            if _check_drain():
-                logger.info("drain signal received — sending final draining heartbeat")
-                self.heartbeat(draining=True)
-                self.rpc.stop_all()
-                _clear_drain()
-                break
-            self.heartbeat()
             time.sleep(self.heartbeat_interval)
 
     def run_wg_loop(self) -> None:

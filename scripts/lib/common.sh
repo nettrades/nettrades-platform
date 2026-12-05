@@ -745,3 +745,13 @@ hsa_override_for_gfx() {
 generate_session_secret() {
     openssl rand -base64 32 | tr -d '\n'
 }
+
+# -----------------------------------------------------------------------------
+# Read a value from deploy/docker/.env, stripping surrounding quotes.
+# Usage: env_get LANGGRAPH_API_KEY
+# -----------------------------------------------------------------------------
+env_get() {
+    local key="$1"
+    local env_file="${2:-$PROJECT_ROOT/deploy/docker/.env}"
+    grep "^${key}=" "$env_file" 2>/dev/null | cut -d= -f2- | tr -d "'\""
+}
