@@ -1177,6 +1177,7 @@ services:
     image: ghcr.io/openbao/openbao:2.7.3
     container_name: openbao-unseal
     restart: unless-stopped
+    user: "1000:1000"
     networks:
       - internal
     environment:
