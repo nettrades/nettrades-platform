@@ -61,3 +61,9 @@ def test_odoo_router_does_not_declare_middlewares_twice(services):
     labels = [l for l in (services["odoo"].get("labels") or []) if l.split("=")[0].endswith(".middlewares")]
     keys = [l.split("=")[0] for l in labels]
     assert len(keys) == len(set(keys)), f"duplicate middlewares labels (last one silently wins): {labels}"
+
+
+def test_ui_requires_login_for_chat_by_default(services):
+    env = {e.split("=", 1)[0]: e.split("=", 1)[1] for e in services["nettrades-ui"]["environment"] if "=" in e}
+    assert env["ALLOW_ANONYMOUS_UI"] == "${ALLOW_ANONYMOUS_UI:-false}"
+    assert "MAX_UPLOAD_BYTES" in env and "COOKIE_SECURE" in env

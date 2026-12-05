@@ -1,0 +1,179 @@
+"""UI chat / upload / voice endpoints: authentication, size limits, session hygiene.
+
+main.py is exercised in a subprocess because the UI's package is also called
+``app`` (so is src/core/app.py) and the two cannot share sys.modules.
+"""
+import base64
+import importlib.util
+import json
+import logging
+import subprocess
+import sys
+import tempfile
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from conftest import REPO
+
+UI = REPO / "deploy" / "docker" / "nettrades-ui"
+STRONG = "s" * 40
+
+
+def _load_guards():
+    spec = importlib.util.spec_from_file_location("ui_guards", UI / "app" / "guards.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["ui_guards"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+g = _load_guards()
+
+_DRIVER = textwrap.dedent('''
+    import base64, json, os, sys
+    sys.path.insert(0, {ui!r})
+    from fastapi.testclient import TestClient
+    from itsdangerous import TimestampSigner
+    import app.main as m
+
+    spec = json.loads(sys.argv[1])
+    c = TestClient(m.app, client=(spec["client"], 5000), raise_server_exceptions=False)
+    headers = {{}}
+    if spec.get("session"):
+        raw = base64.b64encode(json.dumps(spec["session"]).encode())
+        cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(raw).decode()
+        headers["cookie"] = "nettrades_admin_session=" + cookie
+    out = {{}}
+    for name, (path, kind, size) in spec["requests"].items():
+        if kind == "json":
+            r = c.post(path, json={{"messages": [{{"role": "user", "content": "hi"}}], "model": "x"}}, headers=headers)
+        else:
+            r = c.post(path, files={{"file": (kind, b"a" * size)}}, headers=headers)
+        out[name] = r.status_code
+    print("RESULT" + json.dumps(out))
+''')
+
+
+def run_ui(env, client, requests, session=None):
+    spec = {"client": client, "requests": requests, "session": session}
+    full_env = {"PATH": "/usr/bin:/bin", "HOME": tempfile.gettempdir(), "SESSION_SECRET": STRONG,
+                "ASR_SERVICE_URL": "", **env}
+    r = subprocess.run([sys.executable, "-c", _DRIVER.format(ui=str(UI)), json.dumps(spec)],
+                       env=full_env, capture_output=True, text=True, timeout=60, cwd=str(UI))
+    line = [l for l in r.stdout.splitlines() if l.startswith("RESULT")]
+    assert line, r.stdout + r.stderr
+    return json.loads(line[0][6:])
+
+
+REQS = {
+    "chat": ("/api/chat", "json", 0),
+    "extract": ("/api/attachments/extract", "notes.txt", 100),
+    "voice": ("/api/voice/transcribe", "a.webm", 100),
+}
+
+
+# ---- who may call the endpoints --------------------------------------------
+def test_remote_anonymous_is_rejected_by_default():
+    out = run_ui({}, "203.0.113.9", REQS)
+    assert out == {"chat": 401, "extract": 401, "voice": 401}
+
+
+def test_local_anonymous_is_allowed_when_auth_is_off():
+    out = run_ui({}, "127.0.0.1", REQS)
+    assert out["extract"] == 200
+    assert 401 not in out.values()
+
+
+def test_remote_anonymous_allowed_only_with_explicit_opt_in():
+    out = run_ui({"ALLOW_ANONYMOUS_UI": "true"}, "203.0.113.9", REQS)
+    assert out["extract"] == 200 and 401 not in out.values()
+
+
+def test_auth_enabled_rejects_anonymous_even_from_localhost():
+    out = run_ui({"AUTH_ENABLED": "true"}, "127.0.0.1", REQS)
+    assert out == {"chat": 401, "extract": 401, "voice": 401}
+
+
+def test_logged_in_user_is_allowed_remotely():
+    out = run_ui({"AUTH_ENABLED": "true"}, "203.0.113.9", REQS, session={"user": {"uid": 7}})
+    assert out["extract"] == 200 and 401 not in out.values()
+
+
+def test_forged_cookie_signed_with_the_old_default_secret_is_rejected():
+    """SESSION_SECRET defaulted to 'changeit'; a cookie signed with it must not work."""
+    forged = {"chat": ("/api/chat", "json", 0)}
+    out = run_ui({"AUTH_ENABLED": "true", "SESSION_SECRET": "changeit"}, "203.0.113.9", forged,
+                 session={"user": {"uid": 2}})
+    # weak secret is replaced by a random one, so the forged cookie is invalid
+    assert out["chat"] == 401
+
+
+# ---- size limits -----------------------------------------------------------
+def test_oversized_upload_is_rejected_with_413():
+    big = {"extract": ("/api/attachments/extract", "big.txt", 400_000),
+           "voice": ("/api/voice/transcribe", "big.webm", 400_000),
+           "small": ("/api/attachments/extract", "ok.txt", 100)}
+    out = run_ui({"MAX_UPLOAD_BYTES": "100000"}, "127.0.0.1", big)
+    assert out == {"extract": 413, "voice": 413, "small": 200}
+
+
+def test_invalid_pdf_returns_an_error_and_leaves_no_temp_file():
+    before = set(Path(tempfile.gettempdir()).iterdir())
+    out = run_ui({}, "127.0.0.1", {"pdf": ("/api/attachments/extract", "x.pdf", 500)})
+    assert out["pdf"] == 200          # handler reports the failure in the body, as before
+    leaked = [p for p in set(Path(tempfile.gettempdir()).iterdir()) - before if p.suffix == ".pdf"]
+    assert leaked == []
+
+
+def test_pdf_parsing_runs_off_the_event_loop():
+    src = (UI / "app" / "main.py").read_text()
+    assert "run_in_threadpool(extract_pdf_text" in src
+    assert "delete=False" not in src
+
+
+# ---- pure helpers ----------------------------------------------------------
+class _Up:
+    def __init__(self, data):
+        self._d = data
+
+    async def read(self, n=-1):
+        return self._d if n < 0 else self._d[:n]
+
+
+def test_read_limited_enforces_the_limit():
+    import asyncio
+    from fastapi import HTTPException
+    assert asyncio.run(g.read_limited(_Up(b"x" * 10), 10)) == b"x" * 10
+    with pytest.raises(HTTPException) as e:
+        asyncio.run(g.read_limited(_Up(b"x" * 11), 10))
+    assert e.value.status_code == 413
+
+
+@pytest.mark.parametrize("weak", [None, "", "changeit", "CHANGEIT", "password", "short", "x" * 31])
+def test_weak_session_secret_is_replaced_by_a_random_one(weak, caplog):
+    with caplog.at_level(logging.WARNING):
+        a = g.resolve_session_secret(weak, logging.getLogger("t"))
+        b = g.resolve_session_secret(weak, logging.getLogger("t"))
+    assert a != b and len(a) >= 32 and a not in ("changeit", weak)
+    assert any("SESSION_SECRET" in r.message for r in caplog.records)
+
+
+def test_strong_session_secret_is_kept():
+    assert g.resolve_session_secret(STRONG, logging.getLogger("t")) == STRONG
+
+
+@pytest.mark.parametrize("domain,expected", [
+    ("nettrades.ai", True), ("hub.example.com", True), ("https://hub.example.com", True),
+    ("hub.example.com:8443", True),
+    ("localhost", False), ("127.0.0.1", False), ("192.168.1.5", False), ("10.0.0.2:8000", False),
+    ("nas.local", False), ("hub.lan", False), ("changeit", False), ("", False),
+])
+def test_cookie_secure_flag_follows_the_domain(domain, expected):
+    assert g.cookie_secure(domain) is expected
+
+
+def test_cookie_secure_explicit_override_wins():
+    assert g.cookie_secure("localhost", "true") is True
+    assert g.cookie_secure("nettrades.ai", "false") is False

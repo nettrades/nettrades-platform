@@ -22,13 +22,13 @@
 import os
 import json
 import logging
-import tempfile
 import uuid
 from typing import Optional, List, Dict, Any, Union
 from datetime import datetime
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, File, Form
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
     HTMLResponse, JSONResponse, StreamingResponse, RedirectResponse,
 )
@@ -37,6 +37,10 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 import uvicorn
 from starlette.middleware.sessions import SessionMiddleware
+from app.guards import (
+    cookie_secure, declared_length_too_large, extract_pdf_text, max_upload_bytes,
+    read_limited, require_chat_access, resolve_session_secret,
+)
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 # -----------------------------------------------------------------------------
@@ -56,7 +60,7 @@ LANGGRAPH_URL = os.getenv("LANGGRAPH_URL", "http://langgraph-server:8000")
 LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY", "")
 ODOO_API_KEY = os.getenv("ODOO_API_KEY", "")
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
-SESSION_SECRET = os.getenv("SESSION_SECRET", "changeit")
+SESSION_SECRET = resolve_session_secret(os.getenv("SESSION_SECRET"), logging.getLogger("nettrades-ui"))
 UI_API_KEY = os.getenv("UI_API_KEY", "")
 
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://llama-cpp:8080/v1")
@@ -115,8 +119,17 @@ app.add_middleware(
     session_cookie="nettrades_admin_session",
     max_age=60 * 60 * 8,
     same_site="strict",
-    https_only=DOMAIN.startswith("https"),
+    https_only=cookie_secure(DOMAIN, os.getenv("COOKIE_SECURE")),
 )
+
+@app.middleware("http")
+async def reject_oversized_uploads(request: Request, call_next):
+    if request.method == "POST" and request.url.path in ("/api/attachments/extract", "/api/voice/transcribe") \
+            and declared_length_too_large(request):
+        return JSONResponse({"detail": f"File too large (max {max_upload_bytes() // (1024 * 1024)} MB)"},
+                            status_code=413)
+    return await call_next(request)
+
 
 # -----------------------------------------------------------------------------
 # Routers
@@ -315,7 +328,7 @@ async def list_models():
 # -----------------------------------------------------------------------------
 # Chat
 # -----------------------------------------------------------------------------
-@app.post("/api/chat")
+@app.post("/api/chat", dependencies=[Depends(require_chat_access)])
 async def chat(request: ChatRequest, http_request: Request):
     use_langgraph = bool(request.model and request.model.startswith("agent-"))
     if use_langgraph:
@@ -468,7 +481,7 @@ async def chat_with_langgraph(request: ChatRequest, http_request: Request):
 # -----------------------------------------------------------------------------
 # Attachments
 # -----------------------------------------------------------------------------
-@app.post("/api/attachments/extract")
+@app.post("/api/attachments/extract", dependencies=[Depends(require_chat_access)])
 async def extract_attachment(file: UploadFile = File(...)):
     """
     Extract plain text from a PDF or text file.
@@ -477,7 +490,7 @@ async def extract_attachment(file: UploadFile = File(...)):
     PDFs are sent here so the browser does not need pdf.js.
     """
     suffix = os.path.splitext(file.filename or "")[1].lower()
-    data = await file.read()
+    data = await read_limited(file)
 
     if suffix in (".txt", ".md", ".csv", ".json", ".log", ".py", ".js",
                   ".ts", ".html", ".css", ".yaml", ".yml", ".xml"):
@@ -488,19 +501,9 @@ async def extract_attachment(file: UploadFile = File(...)):
 
     if suffix == ".pdf":
         try:
-            import pdfplumber
-            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-                tmp.write(data)
-                tmp_path = tmp.name
-            text_parts = []
-            with pdfplumber.open(tmp_path) as pdf:
-                for page in pdf.pages:
-                    text_parts.append(page.extract_text() or "")
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            return {"text": "\n\n".join(text_parts), "filename": file.filename}
+            # CPU-bound: keep it off the event loop; in-memory, so no temp file to leak
+            text = await run_in_threadpool(extract_pdf_text, data)
+            return {"text": text, "filename": file.filename}
         except Exception as e:
             logger.warning(f"PDF extraction failed: {e}")
             return {"text": "", "filename": file.filename,
@@ -512,7 +515,7 @@ async def extract_attachment(file: UploadFile = File(...)):
 # -----------------------------------------------------------------------------
 # Voice transcription
 # -----------------------------------------------------------------------------
-@app.post("/api/voice/transcribe")
+@app.post("/api/voice/transcribe", dependencies=[Depends(require_chat_access)])
 async def transcribe_audio(file: UploadFile = File(...)):
     """
     Proxy an audio blob to the local ASR microservice.
@@ -522,7 +525,7 @@ async def transcribe_audio(file: UploadFile = File(...)):
     """
     if not ASR_SERVICE_URL:
         raise HTTPException(status_code=503, detail="ASR service not configured")
-    data = await file.read()
+    data = await read_limited(file)
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:
             r = await client.post(
