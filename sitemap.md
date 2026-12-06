@@ -75,6 +75,8 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/grove-integration.md
 
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/HANDOFF.md
+
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/index.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/kai-scheduler-integration.md
@@ -92,6 +94,8 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/solution-architecture-logical.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/style-guide.md
+
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/STRATEGIC-ROADMAP.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/technical-solution-architecture.md
 
