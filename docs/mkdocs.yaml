@@ -44,8 +44,13 @@ nav:
   - Home: index.md
   - 🚀 Try It Now: try-it-now.md
   - 📖 Getting Started: getting-started.md
-
-  - 👤 For Users:
+  - Handoff: ../HANDOFF.md
+  - Roadmap: developer/STRATEGIC-ROADMAP.md
+  - Architecture:
+      - Overview: developer/Architecture.md
+      - Logical: developer/solution-architecture-logical.md
+      - Technical: developer/technical-solution-architecture.md
+  - 👤 User:
       - Overview: user/index.md
       - Getting Started: user/getting-started.md
       - Job Matching: user/job-matching.md
@@ -53,12 +58,17 @@ nav:
       - GPU Marketplace: user/gpu-marketplace.md
       - FAQ: user/faq.md
 
-  - 👨‍💻 For Developers:
-      - Overview: developer/index.md
+  - 👨‍💻 Developer:
+      - Index: developer/index.md
       - Getting Started: developer/getting-started.md
       - Architecture: developer/architecture.md
+      - Launcher: developer/launcher-architecture.md
+      - Database Schema: developer/database-schema.md
+      - Environment Variables: developer/environment-variables.md
       - Building Agents: developer/building-agents.md
       - Building Odoo Modules: developer/building-odoo-modules.md
+      - LangGraph Supervisor: developer/langgraph-supervisor-state-machine.md
+      - MCP Gateway: developer/bridge-architecture.md
       - API Reference: developer/api-reference.md
       - API Examples: developer/api-examples.md
       - Troubleshooting: developer/troubleshooting.md

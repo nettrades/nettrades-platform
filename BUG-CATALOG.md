@@ -17,32 +17,24 @@
 - **DEFERRED** — acknowledged, not scheduled
 - **FALSE POSITIVE** — reported but the code is actually correct
 
----
+# BUG-CATALOG.md
 
-## Session Summary (2026-09-24)
-
-The session that produced this update resolved a chain of failures that had
-blocked module installation for over a day. Root causes, in order of discovery:
-
-1. `pdfplumber` pulling an incompatible `cryptography` into the Odoo image,
-   breaking `pyOpenSSL`. Fix: two-stage pip install.
-2. Windows-1252 em-dash in `nettrades_onboarding/__manifest__.py` causing
-   Odoo to report `manifest not found`.
-3. Odoo 16 `attrs=` syntax in six view files.
-4. `<group expand="0">` inside `<search>` (Odoo 16 syntax).
-5. `<menuitem>` before its `<action>` in `bridge_config_views.xml`.
-6. `DiscoveryService.__init__` override (forbidden by Odoo 19 ORM).
-7. `doall` / `numbercall` on `ir.cron` (removed in Odoo 17).
-8. Missing `ir.model.access.csv` header row.
-9. Python syntax error (unterminated string) in `res_partner.py`.
-10. Buttons on `res.partner` calling controller methods (illegal — buttons
-    call model methods).
-
-Result: 13/13 modules install cleanly. See `HANDOFF.md` for the verified state.
-
-Successful 27/27 verify-deployment.sh run (2026-12-05) and the OpenBao fixes.
+> **⚠️ RETIREMENT NOTICE — 2026-12-05**
+> 
+> The Demo hardware (4× V100, 6× AMD RX 6700 XT) has been **retired**.
+> The reference environment is now the dev box (RTX 5070 Ti).
+> 
+> **The following bug classes are DEPRECATED — do not fix them:**
+> - Bugs specific to V100 / RX 6700 XT hardware
+> - Bugs in `odoo-proxy` (being retired in Phase 4 — see ADR-021)
+> - Bugs in the old Hub/Sub-Hub/Spoke topology (superseded by Node/Coordinator)
+> - Bugs in `docs/archive/old-topology/` or `docs/archive/pre-two-tier/`
+> 
+> **Active bugs only:** anything affecting `verify-deployment.sh` (27/27 baseline),
+> the Node installer (Phase 2), or the Coordinator control plane (`src/core/`).
 
 ---
+
 
 
 ## BUG-001 — Proxy `/jsonrpc` does not enforce the model whitelist
