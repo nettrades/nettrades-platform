@@ -24,7 +24,7 @@ permissions:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,13 +37,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r src/core/requirements.txt
           pip install pytest httpx hvac requests-mock ruff shellcheck-py
+      - name: Install OpenBao (init-openbao.sh is tested against a real server)
+        run: |
+          curl -sSL -o bao.tgz https://github.com/openbao/openbao/releases/download/v2.5.0/bao_2.5.0_Linux_x86_64.tar.gz
+          echo "ec664e934bf77a8dfc389b92605c6fa420216e696bf865daff9a5a356af388d3  bao.tgz" | sha256sum -c -
+          tar -xzf bao.tgz bao
+          sudo install -m 0755 bao /usr/local/bin/bao
+          bao version
       - name: Undefined names / syntax errors (each is a latent NameError)
         run: ruff check --select F821,E9 src odoo-modules scripts
       - name: Shell syntax
         run: |
           set -e
           for f in scripts/*.sh scripts/lib/*.sh; do bash -n "$f"; done
-          shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh
+          shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh scripts/init-openbao.sh scripts/verify-deployment.sh
       - name: pytest
         working-directory: src/core
         run: python -m pytest tests -q

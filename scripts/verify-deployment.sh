@@ -206,11 +206,36 @@ else
     fail "OpenBao is sealed (or unreachable)"
 fi
 
-if [[ -f "$PROJECT_ROOT/deploy/docker/secrets/openbao_token" ]]; then
+TOKEN_FILE="$PROJECT_ROOT/deploy/docker/secrets/app/openbao_token"
+if [[ -f "$TOKEN_FILE" ]]; then
     pass "OpenBao scoped token file exists"
+    # Existence is not enough: a token created as a child of the root token is revoked
+    # the moment root is revoked, and a non-periodic token silently expires after ~32 days.
+    TOKEN_INFO="$(docker compose exec -T -e BAO_TOKEN="$(cat "$TOKEN_FILE")" openbao \
+        bao token lookup -format=json 2>/dev/null || true)"
+    if [[ -n "$TOKEN_INFO" ]]; then
+        pass "OpenBao scoped token is valid"
+        if echo "$TOKEN_INFO" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["data"].get("period") else 1)' 2>/dev/null; then
+            pass "OpenBao scoped token is periodic (renewed by openbao-unseal)"
+        else
+            fail "OpenBao scoped token is not periodic and will expire: run scripts/init-openbao.sh rotate-token"
+        fi
+    else
+        fail "OpenBao scoped token is rejected: run scripts/init-openbao.sh rotate-token"
+    fi
 else
     fail "OpenBao scoped token file is missing"
 fi
+
+for svc in langgraph-server self-improving; do
+    if docker compose ps "$svc" --format json 2>/dev/null | grep -q '"State":"running"'; then
+        if docker compose exec -T "$svc" sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
+            fail "$svc can see the unseal key (anyone with it can mint a root token)"
+        else
+            pass "$svc cannot see the unseal key"
+        fi
+    fi
+done
 
 if docker compose ps openbao-unseal --format json 2>/dev/null | grep -q '"State":"running"'; then
     pass "openbao-unseal sidecar is running"
@@ -218,10 +243,10 @@ else
     fail "openbao-unseal sidecar is not running (vault will re-seal on restart)"
 fi
 
-if docker compose exec -T openbao-unseal test -r /openbao/secrets/openbao_unseal 2>/dev/null; then
+if docker compose exec -T openbao-unseal test -r /openbao/unseal/openbao_unseal 2>/dev/null; then
     pass "openbao-unseal can read the unseal key"
 else
-    fail "openbao-unseal cannot read /openbao/secrets/openbao_unseal (check user: in compose)"
+    fail "openbao-unseal cannot read /openbao/unseal/openbao_unseal (check HOST_UID/HOST_GID in .env)"
 fi
 
 # ─── Summary ───────────────────────────────────────────────────────────────

@@ -369,7 +369,9 @@ services:
       - ./docker-compose.yaml:/app/deploy/docker/docker-compose.yaml:ro
       #- ./.env:/app/deploy/docker/.env:ro
       - ./hub-manifest.json:/app/hub-manifest.json:ro
-      - ./secrets:/run/secrets:ro
+      # token only. The unseal key lives in ./secrets/unseal and is mounted nowhere else: with
+      # it, `bao operator generate-root` mints a new root token.
+      - ./secrets/app:/run/secrets:ro
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
@@ -769,7 +771,9 @@ services:
     volumes:
       - ./dynamo-data/models:/models
       - ./training-data:/training-data
-      - ./secrets:/run/secrets:ro
+      # token only. The unseal key lives in ./secrets/unseal and is mounted nowhere else: with
+      # it, `bao operator generate-root` mints a new root token.
+      - ./secrets/app:/run/secrets:ro
     environment:
       - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
@@ -1177,24 +1181,29 @@ services:
   # service that reads a secret fails with 503. The sidecar polls every 30
   # seconds and unseals when it sees Sealed: true.
   #
-  # It also runs the first-run init on the very first bring-up:
-  # init → unseal → mount kv v2 → write policy → create scoped token →
-  # revoke root token. The work is idempotent; subsequent runs are no-ops.
+  # It also renews the services' periodic token once a day (a periodic token
+  # that is never renewed expires), and the first-run init (init -> unseal ->
+  # mount kv v2 -> write policy -> create orphan periodic token -> revoke root)
+  # is done by scripts/init-openbao.sh, which is idempotent.
   #
-  # The unseal key and the scoped token are stored in deploy/docker/secrets/,
-  # which is preserved across rebuilds by destroy-rebuild.sh.
+  # Files (preserved across rebuilds by destroy-rebuild.sh):
+  #   deploy/docker/secrets/unseal/openbao_unseal   -> mounted ONLY here
+  #   deploy/docker/secrets/app/openbao_token       -> here and the services that read secrets
   # =========================================================================
   openbao-unseal:
     image: ghcr.io/openbao/openbao:2.7.3
     container_name: openbao-unseal
     restart: unless-stopped
-    user: "1000:1000"
+    # Must be able to read the 0600 files: they are owned by whoever ran the
+    # installer. scripts/init-openbao.sh records HOST_UID/HOST_GID in .env.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     networks:
       - internal
     environment:
       BAO_ADDR: http://openbao:8200
     volumes:
-      - ./secrets:/openbao/secrets
+      - ./secrets/unseal:/openbao/unseal:ro
+      - ./secrets/app:/openbao/token:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -1205,15 +1214,27 @@ services:
           fi
           sleep 2
         done
+        last_renew=0
         while true; do
           if bao status 2>&1 | grep -q "Initialized.*true" \
              && bao status 2>&1 | grep -q "Sealed.*true"; then
-            if [ -f /openbao/secrets/openbao_unseal ]; then
-              echo "[openbao-unseal] sealed — unsealing"
-              bao operator unseal "$$(cat /openbao/secrets/openbao_unseal)" || true
+            if [ -f /openbao/unseal/openbao_unseal ]; then
+              echo "[openbao-unseal] sealed - unsealing"
+              bao operator unseal "$$(cat /openbao/unseal/openbao_unseal)" || true
             else
-              echo "[openbao-unseal] sealed but /openbao/secrets/openbao_unseal is missing"
+              echo "[openbao-unseal] sealed but /openbao/unseal/openbao_unseal is missing"
             fi
+          fi
+          # Renew the services' periodic token daily; without renewal it expires.
+          now=$$(date +%s)
+          if [ $$((now - last_renew)) -ge 86400 ] && [ -f /openbao/token/openbao_token ] \
+             && bao status 2>&1 | grep -q "Sealed.*false"; then
+            if BAO_TOKEN="$$(cat /openbao/token/openbao_token)" bao token renew >/dev/null 2>&1; then
+              echo "[openbao-unseal] service token renewed"
+            else
+              echo "[openbao-unseal] WARNING: service token renewal failed; run: scripts/init-openbao.sh rotate-token"
+            fi
+            last_renew=$$now
           fi
           sleep 30
         done

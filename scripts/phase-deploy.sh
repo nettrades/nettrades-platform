@@ -1173,6 +1173,15 @@ EOF
 
     # --- Start PostgreSQL and initialise ---
     log_info "Starting PostgreSQL..."
+    # Create secrets/unseal and secrets/app (mode 700, owned by this user) and record
+    # HOST_UID/HOST_GID BEFORE any container starts. If they are missing Docker creates
+    # the bind-mount sources as root-owned directories, which the openbao-unseal sidecar
+    # (running as the host user) cannot read.
+    if [[ -f "$SCRIPT_DIR/init-openbao.sh" ]]; then
+        bash "$SCRIPT_DIR/init-openbao.sh" prepare \
+            || log_warning "could not prepare the OpenBao secret directories"
+    fi
+
     nettrades_compose up -d postgres
 
     wait_for_postgres || {
