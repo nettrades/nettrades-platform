@@ -945,7 +945,7 @@ The consolidation plan is a separate ADR when executed.
 
 **Status**: Accepted
 
-**Decision**: Odoo, SAP, Salesforce, and n8n are reached through MCP (Model Context Protocol) servers. AbstractConnector is retired. The Odoo MCP server contains the version negotiation that ADR-012 placed in the proxy. The proxy becomes the platform gateway (auth, mode, sessions), not an Odoo-specific shim.
+**Decision**: Odoo Proxy for Odoo and MCP for SAP, Salesforce and n8n reached through MCP (Model Context Protocol) servers. AbstractConnector is retired. The Odoo MCP server contains the version negotiation that ADR-012 placed in the proxy. The proxy becomes the platform gateway (auth, mode, sessions), not an Odoo-specific shim.
 
 **Exit criterion**: The Odoo MCP conformance suite passes on Odoo 19 and 20; upgrading Odoo requires only a container tag change.
 

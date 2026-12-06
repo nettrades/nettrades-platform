@@ -90,50 +90,73 @@ PURPOSE:
 
 
 
-# NETTRADES Platform
+Tiers
 
-**Sovereign AI for the Enterprise. Mass-market simplicity for the desktop.**
+### 1. NETTRADES Node (Mass Market / Spoke)
+A 60-second, zero-dependency desktop application.
+- **No Docker, No WSL2, No Odoo.**
+- Runs natively on Windows, macOS, and Linux.
+- Pools local GPUs into a single inference cluster.
+- **VRAM Admission Controller** prevents out-of-memory crashes.
+- Optional: **Join Coordinator** to contribute GPU or route requests upstream.
+- *Perfect for: developers, small teams, and individuals wanting a local,
+  private alternative to cloud AI.*
 
-NETTRADES is a two-tier AI platform designed to run heterogeneous hardware (NVIDIA, AMD, Intel, Apple) securely on-premise. 
+### 2. NETTRADES Coordinator (Enterprise / Sub-Hub)
+The control plane for organisational AI.
+- **Governance:** OpenBao secret management, RBAC, append-only audit logs.
+- **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
+- **Scale:** FastAPI + LangGraph + PostgreSQL + Valkey, designed for millions of users.
+- **Connectors:** Odoo via the low-latency `odoo-proxy` (preferred); SAP,
+  Salesforce, and n8n via the MCP Gateway. Both coexist — see
+  [`connector-architecture.md`](docs/developer/connector-architecture.md).
+- Optional: **Federate with Hub** for marketplace participation.
+- *Perfect for: enterprises requiring strict data sovereignty, compliance,
+  and centralised GPU governance.*
 
-## The Two Tiers
+### 3. NETTRADES Hub (Global / nettrades.ai)
+The public marketplace and brokerage plane.
+- **GPU Marketplace:** Buy / sell idle GPU capacity across the federated network.
+- **Ask Someone:** Real-time expert consultation with Stripe escrow.
+- **Job Matching:** AI-driven candidate ↔ project matching across tenants.
+- **Federation:** Coordinates multi-tenant routing across many Coordinators.
+- *Perfect for: anyone who wants to monetise GPU capacity or access expert
+  and marketplace services.*
 
-### 1. NETTRADES Node (Mass Market)
-A 60-second, zero-dependency desktop application. 
-*   **No Docker, No WSL2, No Odoo.** 
-*   Runs natively on Windows, macOS, and Linux.
-*   Pools local GPUs into a single inference cluster.
-*   Includes a VRAM Admission Controller to prevent out-of-memory crashes.
-*   *Perfect for: Developers, small teams, and individuals wanting a local, private alternative to cloud AI.*
+---
 
-### 2. NETTRADES Coordinator (Enterprise)
-The control plane for organizational AI.
-*   **Governance:** OpenBao secret management, RBAC, and append-only audit logs.
-*   **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
-*   **Scale:** FastAPI + LangGraph + PostgreSQL + Valkey, designed for millions of users.
-*   *Perfect for: Enterprises requiring strict data sovereignty, compliance, and centralized GPU governance.*
+## How the tiers compose
 
-## ERP & System Integration (MCP)
-NETTRADES does not lock you into an ERP. We use the **Model Context Protocol (MCP)**.
-Connect your NETTRADES Coordinator to Odoo, Salesforce, SAP, or n8n externally. Odoo is an *optional* connector, not a mandatory dependency.
+| You run… | You get… | You need… |
+| :--- | :--- | :--- |
+| **Node only** | Private local AI on your own hardware | Nothing |
+| **Node + Coordinator** | Governed team inference, RBAC, audit | Coordinator VM (Docker) |
+| **Node + Coordinator + Hub** | All of the above **plus** marketplace, experts, federation | Hub account (nettrades.ai) |
 
-There is also the NETTRADES AI layer for the GPU market place and other functionality
+The Hub is **not** part of the self-hostable stack. It is the public SaaS that
+Nodes and Coordinators can optionally connect to. Nothing in Node or Coordinator
+requires Hub to function.
+
+---
 
 ## Quick Start
 
-**For Desktop Users (Node):**
-1. Download the installer for your OS (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`).
+**Desktop users (Node):**
+1. Download the installer for your OS (`.exe`, `.dmg`, `.AppImage`).
 2. Run the installer. No terminal required.
-3. The Launcher will open and guide you through downloading your first model.
+3. The Launcher opens and guides you through downloading your first model.
 
-**For System Administrators (Coordinator):**
-*Read our [Coordinator Getting Started Guide](docs/developer/getting-started-coordinator.md) for production Docker deployment.*
-
+**System administrators (Coordinator):**
+See the [Coordinator Getting Started Guide](docs/developer/getting-started.md).
 ```bash
 git clone -b main https://github.com/nettrades/nettrades-platform.git
 cd nettrades-platform
 ./scripts/destroy-rebuild.sh
 ```
+
+## Marketplace participants (Hub):
+Create an account at nettrades.ai and either connect an
+existing Coordinator or follow the Node onboarding flow.
 
 # Documentation
 
@@ -145,6 +168,11 @@ cd nettrades-platform
 
     [API Reference](docs/developer/api-reference.md)
 
+    [Connector Architecture](docs/developer/connector-architecture.md)
+
+    [Database Schema](docs/developer/database-schema.md)
+
+    [Environment Variables](docs/developer/environment-variables.md)
 ---
 
 

@@ -43,7 +43,7 @@ Rule: the planes degrade independently. The data plane runs with no Coordinator,
 | Governance | Coordinator role | Identity, API keys + scopes, budgets/metering, append-only audit, tenant isolation | Coordinator |
 | Control | Coordinator role | Node registry, heartbeat, model-aware routing, failover policy, replication planner | Coordinator |
 | Data | Each Node | llama.cpp / RPC, MLX, vLLM, models, VRAM, local OpenAI-compatible API | Node (standalone) |
-| Integration (optional) | MCP servers (out-of-process) | Odoo, SAP, Salesforce, n8n bridge | Enterprise / module |
+| Integration (optional) | MCP servers (out-of-process) | Odoo-Proxy for Odoo, and MCP for SAP, Salesforce, n8n | Enterprise / module |
 
 
 ---
@@ -55,7 +55,7 @@ Rule: the planes degrade independently. The data plane runs with no Coordinator,
 |---|---|---|---|
 | Node | NETTRADES (the Node agent) | Signed .exe/.dmg/.deb/AppImage; winget/brew | None. SQLite + OS keychain. Bundled llama.cpp (CUDA/Metal/Vulkan). |
 | Coordinator | NETTRADES AI Fabric (Coordinator role) | Runs on any Node; single binary or single container | OpenBao or OS keychain; Postgres optional. No Odoo required. |
-| Enterprise | NETTRADES AI Fabric (Enterprise) | Kubernetes / Argo / HA | Odoo/SAP/Salesforce as MCP servers, not first-class citizens. |
+| Enterprise | NETTRADES AI Fabric (Enterprise) | Kubernetes / Argo / HA | Odoo-Proxy for Odoo and MCP for SAP/Salesforce, not first-class citizens. |
 
 
 ```mermaid
@@ -89,8 +89,8 @@ flowchart TB
     API["OpenAI-compatible local API"]
   end
 
-  subgraph INT["Integration (optional MCP servers)"]
-    ODOO["Odoo MCP server"]
+  subgraph INT["Integration"]
+    ODOO["Odoo Proxy"]
     SAP["SAP MCP server"]
     SF["Salesforce MCP server"]
     N8N["n8n bridge"]
@@ -136,7 +136,7 @@ sequenceDiagram
     participant U as User
     participant N as Node agent
     participant C as Coordinator
-    participant O as Odoo MCP server
+    participant O as Odoo Proxy
     U->>N: Download + first run
     N->>N: Generate admin token (shown once)
     N->>N: Read secrets from OS keychain
@@ -146,7 +146,7 @@ sequenceDiagram
     C->>C: Governance: identity, key, budget
     C-->>N: Agent library + routing policy
     U->>N: Run agent "invoice-approver"
-    N->>O: MCP tool call (odoo://invoices.read)
+    N->>O: tool call (odoo://invoices.read)
     O-->>N: Result
     N->>C: Audit event (append-only)
     Note over C,O: Odoo is optional. If absent, the Node still works.
@@ -174,9 +174,9 @@ sequenceDiagram
 ```
 
 
-## 4. Odoo as an MCP connector, not a plane
+## 4. Odoo as an Odoo Proxy connector, not a plane
 
-Odoo is one optional MCP server. It is not the identity provider, not the secrets store, not the scheduler, and not the system of record for platform entities. The Coordinator owns those. When Odoo 21 ships, the only change is the Odoo MCP container tag.
+Odoo is one optional connector. It is not the identity provider, not the secrets store, not the scheduler, and not the system of record for platform entities. The Coordinator owns those. When Odoo 21 ships, the only change is the Odoo Proxy or the MCP container tag.
 
 
 | Entity | Current home  | New home  |

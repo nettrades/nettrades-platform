@@ -1,398 +1,288 @@
+
+---
+
+## 4. `docs/developer/environment-variables.md` — full replacement
+
+Comprehensive, with the correct secret model (OS keychain / OpenBao / Hub-account), three tiers, and odoo-proxy still first-class.
+
+```markdown
 # Environment Variables Reference
 
-This document lists all environment variables used by the NETTRADES.AI platform. They are defined in the `.env` file (or set directly in the environment) and control the behaviour of the platform components.
+**Three tiers. Three secret stores.**
 
+| Tier | Secrets live in | `.env` used for |
+| :--- | :--- | :--- |
+| **Node** | OS keychain (DPAPI / macOS Keychain / Secret Service) | Non-secret config only |
+| **Coordinator** | OpenBao (ADR-020) with 4-value bootstrap `.env` (ADR-022) | Bootstrap + non-secret config |
+| **Hub** | Hub-managed (nettrades.ai account) | Not applicable to self-hosted installs |
 
-Secrets are not environment variables on the Node. The Node reads secrets from the OS keychain. The Coordinator reads operator secrets from OpenBao via a secret reference. .env is a bootstrap file only on the Coordinator and contains four values (ADR-022). If you are looking for `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ODOO_PASSWORD`, or `WIREGUARD_PRIVATE_KEY`, they are in the keychain (Node) or OpenBao (Coordinator), not here.
-
-
-
-
-
-
----
-
-## How to Use This Reference
-
-| Column | Description |
-|--------|-------------|
-| **Variable** | The name of the environment variable |
-| **Purpose** | What the variable controls |
-| **Default** | The default value (if any) |
-| **Required** | Whether the variable must be set |
-| **Used By** | Which component(s) read this variable |
-
-
-| Variable	| Where it lives | Notes |
-|--------|-------|------|
-| `POSTGRES_PASSWORD`	| OpenBao	| Bootstrap only if Postgres is used |
-| `LANGGRAPH_API_KEY`	| OpenBao	| Generated on first Coordinator start |
-| `PROXY_API_KEY`	| OpenBao	| Not equal to `LANGGRAPH_API_KEY` |
-| `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`	| OS keychain (Node) / OpenBao (Coordinator)	| Per-tenant; never in `.env` |
-| `WIREGUARD_PRIVATE_KEY`	| OS keychain (Node)	| Written with `0600` before use |
-
+If you are looking for `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ODOO_PASSWORD`,
+or `WIREGUARD_PRIVATE_KEY`: they are in the OS keychain (Node) or OpenBao
+(Coordinator). They are **never** in `.env`.
 
 ---
 
-## Core Infrastructure
+## How to use this reference
 
-### Database
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `DATABASE_URL` | PostgreSQL connection string | `postgresql://odoo:password@postgres:5432/odoo` | ✅ Yes | Odoo, LangGraph |
-| `POSTGRES_PASSWORD` | PostgreSQL password for the `odoo` user | None | ✅ Yes | Odoo, Postgres container |
-| `DB_HOST` | PostgreSQL host (single-VM) | `localhost` | ⚠️ Optional | Odoo |
-| `DB_PORT` | PostgreSQL port | `5432` | ⚠️ Optional | Odoo |
-| `DB_USER` | PostgreSQL user | `odoo` | ⚠️ Optional | Odoo |
-| `DB_NAME` | PostgreSQL database name | `odoo` | ⚠️ Optional | Odoo |
-
-### Valkey (Redis-compatible)
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `REDIS_HOST` | Valkey server hostname | `valkey` | ✅ Yes (if using cache) | Odoo, Odoo bus |
-| `REDIS_PORT` | Valkey server port | `6379` | ⚠️ Optional | Odoo |
-| `REDIS_PASSWORD` | Valkey authentication password | None | ⚠️ Optional | Odoo |
+| Column | Meaning |
+| :--- | :--- |
+| Variable | Name as read by the code |
+| Default | Default if unset |
+| Required | ✅ = must be set for the component to start |
+| Used by | Which service(s) read it |
 
 ---
 
-## AI & Inference
+## 1. Node tier (desktop, zero-Docker)
 
-### NVIDIA Dynamo (Primary Inference Engine)
+The Node reads secrets from the OS keychain. The following variables are
+read from the process environment (set by the Launcher) or from a local
+`~/.nettrades/node.toml` config file. **None are secrets.**
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `DYNAMO_API_KEY` | API key for Dynamo authentication | None | ✅ **Critical** | Dynamo, LangGraph |
-| `LLM_BASE_URL` | Dynamo API URL | `http://dynamo:8000/v1` | ⚠️ Optional | LangGraph, NETTRADES-UI |
-| `MODEL_NAME` | Default model for inference | `Qwen2.5-1.5B-Instruct` | ⚠️ Optional | Dynamo, vLLM |
+| Variable | Purpose | Default | Required | Used by |
+| :--- | :--- | :--- | :--- | :--- |
+| `NETTRADES_MODE` | `local` or `coordinator` | `local` | ✅ | Launcher |
+| `NETTRADES_COORDINATOR_URL` | URL when in `coordinator` mode | — | required in `coordinator` mode | Launcher |
+| `NETTRADES_LOCAL_DB` | SQLite path | `~/.nettrades/node.db` | ⚠️ | Launcher |
+| `NETTRADES_UI_PORT` | Local UI port | `3002` | ⚠️ | Launcher |
+| `NETTRADES_MODELS_DIR` | Model cache directory | `~/.nettrades/models` | ⚠️ | Inference binaries |
+| `NETTRADES_LOG_LEVEL` | Log level | `info` | ⚠️ | Launcher |
 
-### vLLM (GPU Inference)
+### Node secrets — **OS keychain only**
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `VLLM_BASE_URL` | vLLM API URL | None | ⚠️ Optional | Inference tools |
-| `VLLM_API_KEY` | vLLM API key | `dummy` | ⚠️ Optional | Inference tools |
-| `VLLM_TARGET_DEVICE` | Target device (`cuda` or `cpu`) | `cuda` | ⚠️ Optional | vLLM |
-
-### llama.cpp (CPU Fallback)
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `LLAMA_API_KEY` | llama.cpp API key | `dummy` | ⚠️ Optional | Inference tools |
-| `LLAMA_SERVER_MODEL` | Model path for llama.cpp | `/models/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf` | ⚠️ Optional | llama.cpp |
-| `LLAMA_SERVER_PORT` | llama.cpp server port | `8080` | ⚠️ Optional | llama.cpp |
-
-### LangGraph Service
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `LANGGRAPH_API_KEY` | API key for LangGraph authentication | None | ✅ **Critical** | FastAPI app |
-| `LANGGRAPH_URL` | URL of the LangGraph service | `http://langgraph-server:8000` | ⚠️ Optional | NETTRADES-UI |
-| `LANGGRAPH_API_URL` | External URL for LangGraph | `https://${DOMAIN}/api` | ⚠️ Optional | LangGraph |
-| `LANGGRAPH_TRUST_X_FORWARDED_HEADERS` | Trust proxy headers | `true` | ⚠️ Optional | LangGraph |
-| `DISABLE_AUTH` | Disable authentication (development only) | `false` | ⚠️ Optional | LangGraph |
-| `LLM_MODEL` | Model for LangGraph agents | `deepseek-r1:1.5b` | ⚠️ Optional | LangGraph agents |
-
-
-### Model Configuration
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `MODEL_NAME` | Default model for inference | `Qwen2.5-1.5B-Instruct` | ⚠️ Optional | Dynamo, vLLM |
-| `LLM_MODEL` | Model for LangGraph agents | `deepseek-r1:1.5b` | ⚠️ Optional | LangGraph agents |
-| `OPENAI_API_KEY` | OpenAI API key | None | ⚠️ Optional | Fairness evaluator, external API |
-| `ANTHROPIC_API_KEY` | Anthropic API key | None | ⚠️ Optional | External API |
+| Secret | Keychain entry | Notes |
+| :--- | :--- | :--- |
+| Provider API keys | `nettrades.provider.<name>` | One entry per provider |
+| WireGuard private key | `nettrades.wireguard.private` | Written with `0600` before use |
+| Coordinator API key | `nettrades.coordinator.api_key` | Issued by Coordinator on join |
+| Hub session token | `nettrades.hub.session` | Issued by Hub on sign-in |
 
 ---
 
-### Inference Backends (Auto-detection priority)
+## 2. Coordinator tier (enterprise, Docker)
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `VLLM_BASE_URL` | URL of the vLLM server (second priority) | None | ⚠️ Optional | Inference tools |
-| `VLLM_API_KEY` | API key for vLLM | `dummy` | ⚠️ Optional | Inference tools |
-| `LLM_BASE_URL` | URL of the llama.cpp server (lowest priority) | `http://llama-cpp:8080/v1` | ⚠️ Optional | Inference tools |
-| `LLAMA_API_KEY` | API key for llama.cpp | `dummy` | ⚠️ Optional | Inference tools |
+### 2.1 Bootstrap `.env` — exactly four values (ADR-022)
 
-### Fairness & Bias Detection
+| Variable | Purpose | Required |
+| :--- | :--- | :--- |
+| `POSTGRES_PASSWORD` | PostgreSQL superuser password (read by the `postgres` container before OpenBao is up) | ✅ |
+| `OPENBAO_UNSEAL_KEY` | OpenBao unseal key (read by the `openbao` container's bootstrap script) | ✅ |
+| `DOMAIN` | Public domain for Traefik TLS | ✅ |
+| `ADMIN_EMAIL` | Let's Encrypt registration | ✅ |
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `OPENAI_API_KEY` | API key for OpenAI GPT models (used by fairness evaluator) | None | ⚠️ Optional | Fairness evaluator |
-| `ANTHROPIC_API_KEY` | API key for Anthropic Claude models (used by fairness evaluator) | None | ⚠️ Optional | Fairness evaluator |
-| `FAIRNESS_EVALUATION_MODEL` | Default model for fairness evaluation | `gpt-4o-mini` | ⚠️ Optional | Fairness evaluator |
-| `FAIRNESS_RATIONALITY_THRESHOLD` | Minimum rationality score (0-10) | `7.0` | ⚠️ Optional | Fairness config |
-| `FAIRNESS_BIAS_THRESHOLD` | Maximum bias score (0-10) | `3.0` | ⚠️ Optional | Fairness config |
+Everything else the Coordinator needs lives in **OpenBao** and is injected
+into containers at runtime via AppRole (Phase 3) or a scoped token (current).
 
-### Remote Brain (nettrades.ai)
+### 2.2 OpenBao-managed secrets
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `NETTRADES_REMOTE_BRAIN_URL` | URL of the remote brain (nettrades.ai) | `https://api.nettrades.ai` | ⚠️ Optional | Bridge service |
-| `NETTRADES_REMOTE_API_KEY` | API key for the remote brain | None | ⚠️ Optional | Bridge service |
-| `NETTRADES_BRAIN_MODE` | Mode of operation: `local`, `remote`, `hybrid` | `local` | ⚠️ Optional | Bridge service |
+| Path | Contents | Read by |
+| :--- | :--- | :--- |
+| `secret/nettrades/db/infra_dsn` | PostgreSQL DSN for `nettrades_infra` | `src/core/` |
+| `secret/nettrades/db/checkpoint_dsn` | PostgreSQL DSN for `checkpoints` | `langgraph-server` |
+| `secret/nettrades/providers/*` | LLM provider endpoints + API keys | `src/core/tools/llm_factory.py` |
+| `secret/nettrades/connectors/odoo` | `odoo-proxy` API key (`PROXY_API_KEY`) | `src/core/`, `nettrades-ui` |
+| `secret/nettrades/connectors/mcp/*` | MCP connector credentials (Phase 4) | MCP Gateway |
+| `secret/nettrades/langgraph/api_key` | `LANGGRAPH_API_KEY` | `src/core/app.py` |
+| `secret/nettrades/wireguard/*` | WireGuard mesh keys | `wireguard` container |
 
----
+`LANGGRAPH_API_KEY` is generated on first Coordinator start. `PROXY_API_KEY`
+is generated on first Coordinator start. They are **not** the same value.
 
-## Odoo
+### 2.3 Coordinator env vars (non-secret)
 
-### Odoo Core
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `ENVIRONMENT` | `development` / `production` | `development` | All |
+| `LOG_LEVEL` | Log level | `info` (prod: `warn`) | All |
+| `DOMAIN` | Public domain | — | Traefik, UI |
+| `ADMIN_EMAIL` | Let's Encrypt email | — | Traefik |
+| `HOST_IP` | Host IP for spoke registration | auto-detect | `spoke-agent` |
+| `ALLOW_EXTERNAL_API_FALLBACK` | Allow fallback to external LLM APIs | **`false`** (Invariant #2) | `src/core/` |
+| `MAX_CONCURRENT_AGENTS` | Agent concurrency cap | `32` | FastAPI |
+| `HEARTBEAT_TIMEOUT_SECONDS` | Mark node unhealthy after N s | `30` | `node_health` |
+| `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `ODOO_URL` | Odoo instance URL | `http://odoo:8069` | ⚠️ Optional | Odoo Proxy, LangGraph |
-| `ODOO_DB` | Odoo database name | `odoo` | ⚠️ Optional | Odoo Proxy |
-| `ODOO_USER` | Odoo user ID for API calls | `1` | ⚠️ Optional | Odoo Proxy |
-| `ODOO_PASSWORD` | Odoo admin password | `admin` | ✅ Yes | Odoo, Odoo Proxy |
-| `ADMIN_PASSWORD` | Odoo admin password (alias) | None | ✅ Yes | Odoo |
-| `ODOO_API_KEY` | API key for Odoo proxy authentication | None | ✅ **Critical** | Odoo Proxy, LangGraph |
-| `PROXY_API_KEY` | API key for Odoo proxy (must match ODOO_API_KEY) | None | ✅ **Critical** | Odoo Proxy |
+### 2.4 Inference engine env vars
 
-### Odoo Proxy
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `DYNAMO_API_KEY` | NVIDIA Dynamo auth | — | `dynamo`, `langgraph` |
+| `LLM_BASE_URL` | Primary inference endpoint | `http://dynamo:8000/v1` | `src/core/` |
+| `MODEL_NAME` | Default model | `Qwen2.5-1.5B-Instruct` | `dynamo`, `vllm` |
+| `VLLM_BASE_URL` | vLLM endpoint (second priority) | — | inference tools |
+| `VLLM_API_KEY` | vLLM auth | `dummy` | inference tools |
+| `VLLM_TARGET_DEVICE` | `cuda` / `cpu` | `cuda` | vLLM |
+| `LLAMA_API_KEY` | llama.cpp auth | `dummy` | inference tools |
+| `LLAMA_SERVER_MODEL` | Default GGUF path | — | llama.cpp |
+| `LLAMA_SERVER_PORT` | llama.cpp port | `8080` | llama.cpp |
+| `LLM_MODEL` | Model used by LangGraph agents | `deepseek-r1:1.5b` | LangGraph agents |
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `ODOO_PROXY_URL` | Odoo Proxy URL | `http://odoo-proxy:8080` | ⚠️ Optional | LangGraph, NETTRADES-UI |
-| `USE_ODOO_PROXY` | Use Odoo Proxy for API calls | `true` | ⚠️ Optional | LangGraph |
+### 2.5 Connector env vars
 
----
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `ODOO_URL` | Odoo URL | `http://odoo:8069` | `odoo-proxy` |
+| `ODOO_DB` | Odoo database name | `odoo` | `odoo-proxy` |
+| `ODOO_USER` | Service user UID (`nettrades-service`) | resolved by `configure-odoo-admin.sh` | `odoo-proxy` |
+| `ODOO_API_KEY` | Service user API key (**OpenBao**) | — | `odoo-proxy` |
+| `PROXY_API_KEY` | API key for callers of `odoo-proxy` (**OpenBao**) | — | `src/core/`, `nettrades-ui` |
+| `ODOO_PROXY_URL` | Proxy URL | `http://odoo-proxy:8080` | LangGraph, UI |
+| `USE_ODOO_PROXY` | Use `odoo-proxy` (default fast path) | `true` | LangGraph |
+| `USE_MCP_ODOO` | Use MCP adapter for Odoo (opt-in, slower) | `false` | `src/core/` |
+| `MCP_GATEWAY_URL` | MCP Gateway URL (Phase 4) | — | `src/core/` |
 
-## Monitoring & Observability
+### 2.6 Hub federation env vars (optional)
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `GRAFANA_PASSWORD` | Admin password for Grafana | None | ✅ Yes | Grafana |
-| `PROMETHEUS_URL` | Prometheus server URL (for Grafana data source) | `http://prometheus:9090` | ⚠️ Optional | Grafana |
+Set only when this Coordinator is federating with nettrades.ai.
 
----
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `NETTRADES_HUB_URL` | Hub API endpoint | `https://api.nettrades.ai` | `src/core/federation` |
+| `NETTRADES_HUB_API_KEY` | Hub-issued tenant API key (**OpenBao**) | — | `src/core/federation` |
+| `NETTRADES_HUB_MODE` | `off` / `marketplace` / `full` | `off` | `src/core/federation` |
 
-## GPU Cluster & WireGuard
+`off` = no federation. `marketplace` = publish GPU inventory + receive jobs.
+`full` = also route Ask Someone / Job Matching traffic through Hub.
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `WIREGUARD_PRIVATE_KEY` | Private key for the WireGuard controller | None | ✅ Yes (if using WireGuard) | WireGuard setup |
-| `WIREGUARD_PUBLIC_KEY` | Public key for the WireGuard controller | None | ✅ Yes | WireGuard setup |
-| `WIREGUARD_LISTEN_PORT` | UDP port for WireGuard | `51820` | ⚠️ Optional | WireGuard setup |
-| `WIREGUARD_MESH_SUBNET` | WireGuard subnet in CIDR notation | `10.100.0.0/24` | ⚠️ Optional | WireGuard setup |
+### 2.7 Observability
 
----
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `GRAFANA_PASSWORD` | Grafana admin (**OpenBao**) | — | Grafana |
+| `PROMETHEUS_URL` | Prometheus URL | `http://prometheus:9090` | Grafana |
+| `LOG_LEVEL` | Log level | `info` | All |
 
-## Forgejo Git
+### 2.8 WireGuard (when Coordinator runs a mesh)
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `FORGEJO_DB_PASSWORD` | PostgreSQL password for Forgejo | None | ✅ Yes | Forgejo |
-| `FORGEJO_SECRET_KEY` | Secret key for Forgejo sessions | None | ✅ Yes | Forgejo |
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `WIREGUARD_LISTEN_PORT` | UDP listen port | `51820` | WireGuard |
+| `WIREGUARD_MESH_SUBNET` | Mesh CIDR | `10.100.0.0/24` | WireGuard |
+| `WG_ADMIN_PORT` | Admin VPN port | `51821` | WireGuard |
+| `WG_ADMIN_SUBNET` | Admin VPN CIDR | `10.10.10.0/24` | WireGuard |
+| `WG_ADMIN_SERVER_IP` | Admin VPN server IP | `10.10.10.1` | WireGuard |
 
----
+Keys themselves are in OpenBao (`secret/nettrades/wireguard/*`) or the Node
+keychain — **not** here.
 
-## Bridge Service (Company-Specific Overrides)
+### 2.9 Feature flags
 
-These variables are used by the `nettrades_bridge` module to route requests between local and remote brains. They are typically set in the Odoo admin interface rather than environment variables, but they can also be set in `.env`.
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `BRIDGE_MODE` | Override for a specific company: `local`, `remote`, `hybrid`, `global` | `global` | ⚠️ Optional | Bridge service |
-| `BRIDGE_REMOTE_URL` | Company-specific remote brain URL | None | ⚠️ Optional | Bridge service |
-| `BRIDGE_REMOTE_API_KEY` | Company-specific remote brain API key | None | ⚠️ Optional | Bridge service |
-
----
-
-## Self-Improving Service
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `THRESHOLD_EPISODES` | Number of episodes to trigger training | `50` | ⚠️ Optional | Self-Improving |
-| `THRESHOLD_QUALITY` | Minimum quality score for training (0-10) | `7.0` | ⚠️ Optional | Self-Improving |
-| `FINE_TUNE_MODEL` | Model to fine-tune | `deepseek-1.5b` | ⚠️ Optional | Self-Improving |
-| `FINE_TUNE_METHOD` | Fine-tuning method (`unsloth`, `axolotl`) | `unsloth` | ⚠️ Optional | Self-Improving |
-| `DATA_CLASSIFICATION_DEFAULT` | Default data classification | `public` | ⚠️ Optional | Self-Improving |
-
-## Fine-Tuning Pipeline
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `FINETUNE_BACKEND` | Which fine-tuning backend to use: `local` or `remote` | `local` | ⚠️ Optional | `ft.dataset` |
-| `DATA_JUICER_ENABLED` | Whether to enable Data-Juicer filtering | `false` | ⚠️ Optional | `ft.dataset` |
-| `DEITA_ENABLED` | Whether to enable DEITA scoring | `false` | ⚠️ Optional | `ft.dataset` |
-
----
-
-## Fairness & Bias Detection
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `OPENAI_API_KEY` | API key for OpenAI (used by fairness evaluator) | None | ⚠️ Optional | Fairness evaluator |
-| `ANTHROPIC_API_KEY` | API key for Anthropic (used by fairness evaluator) | None | ⚠️ Optional | Fairness evaluator |
-| `FAIRNESS_EVALUATION_MODEL` | Default fairness evaluation model | `gpt-4o-mini` | ⚠️ Optional | Fairness evaluator |
-| `FAIRNESS_RATIONALITY_THRESHOLD` | Minimum rationality score | `7.0` | ⚠️ Optional | Fairness config |
-| `FAIRNESS_BIAS_THRESHOLD` | Maximum bias score | `3.0` | ⚠️ Optional | Fairness config |
-
----
-
-## Deployment & Installation
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `DOMAIN` | Main domain for the platform (e.g., `nettrades.ai`) | None | ✅ Yes | Traefik, Odoo, Forgejo |
-| `ADMIN_EMAIL` | Email address for Let's Encrypt certificate registration | None | ✅ Yes | Traefik, cert-manager |
-| `PUBLIC_IP` | Public IP address of the server (auto-detected if not set) | Auto-detected | ⚠️ Optional | Installer scripts |
+| Variable | Purpose | Default |
+| :--- | :--- | :--- |
+| `FEATURE_CORE` | Core features | `true` |
+| `FEATURE_GPU_MARKETPLACE` | GPU marketplace | `true` |
+| `FEATURE_GPU_ADMIN` | GPU administration | `true` |
+| `FEATURE_CONNECTORS` | Connector layer | `true` |
+| `FEATURE_MCP_GATEWAY` | MCP Gateway (Phase 4) | `false` |
+| `FEATURE_GOOD_ANSWER` | Good Answer | `true` |
+| `FEATURE_SELF_IMPROVING` | Self-improving loop | `true` |
+| `FEATURE_TRAINING` | Training pipeline | `true` |
+| `FEATURE_ASK_SOMEONE` | Ask Someone (Hub-routed) | `false` |
+| `FEATURE_JOB_MATCHING` | Job Matching (Hub-routed) | `false` |
+| `FEATURE_FEDERATION` | Hub federation | `false` |
 
 ---
 
-## Security Best Practices
+## 3. Hub tier (nettrades.ai — managed SaaS)
 
-1. **Never commit the `.env` file** to version control. Add it to `.gitignore`.
-2. **Use strong random passwords** for all secrets. Use `openssl rand -base64 32` to generate them.
-3. **Rotate API keys regularly** (especially `LANGGRAPH_API_KEY` and `ODOO_API_KEY`).
-4. **In production, set `LOG_LEVEL=warn`** to reduce log noise and avoid leaking sensitive information.
-5. **Store API keys securely** – use environment variables or a secrets manager, not hardcoded values.
+The Hub is not self-hosted. Participants authenticate to it with an account
+API key; the key is stored in the Node keychain or the Coordinator's OpenBao.
+There are no Hub env vars in self-hosted installs beyond the three federation
+variables in §2.6.
 
 ---
 
-## External APIs
+## 4. Deployment-specific
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `OPENAI_API_KEY` | OpenAI API key | None | ⚠️ Optional | Fairness evaluator, external API |
-| `ANTHROPIC_API_KEY` | Anthropic API key | None | ⚠️ Optional | External API |
+| Variable | Purpose | Default | Used by |
+| :--- | :--- | :--- | :--- |
+| `HOST_IP` | Host address for spoke registration | auto-detect | setup scripts |
+| `PUBLIC_IP` | Public IP for Let's Encrypt | auto-detect | installer |
+| `DEFAULT_LANDING_PAGE` | `coordinator` / `ui` / `custom` | `ui` | redirector |
+| `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
-## Feature Flags
+---
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `FEATURE_CORE` | Enable core features | `true` | ✅ Yes | All |
-| `FEATURE_GPU_MARKETPLACE` | Enable GPU marketplace | `true` | ⚠️ Optional | GPU Admin |
-| `FEATURE_GPU_ADMIN` | Enable GPU administration | `true` | ⚠️ Optional | GPU Admin |
-| `FEATURE_BRIDGE` | Enable bridge routing | `true` | ⚠️ Optional | Bridge |
-| `FEATURE_ROUTER` | Enable routing engine | `true` | ⚠️ Optional | Bridge |
-| `FEATURE_GOOD_ANSWER` | Enable Good Answer system | `true` | ⚠️ Optional | Self-Improving |
-| `FEATURE_SELF_IMPROVING` | Enable self-improving AI | `true` | ⚠️ Optional | Self-Improving |
-| `FEATURE_TRAINING` | Enable training | `true` | ⚠️ Optional | Training |
-| `FEATURE_ASK_SOMEONE` | Enable Ask Someone | `false` | ⚠️ Optional | Ask Someone |
-| `FEATURE_JOB_MATCHING` | Enable job matching (coming soon) | `false` | ⚠️ Optional | Job Matching |
-| `FEATURE_DATA_COLLECTION` | Enable data collection (coming soon) | `false` | ⚠️ Optional | Data Collection |
+## 5. Deprecated variables (do not add to new code)
 
+| Variable | Status |
+| :--- | :--- |
+| `ADMIN_PASSWORD` | Renamed `DB_MANAGER_UI_PASSWORD` (BUG-055/056) |
+| `ODOO_MASTER_PASSWORD` | Renamed `DB_MANAGER_UI_PASSWORD` |
+| `HUB_MANIFEST_PATH` | Superseded by `nettrades_rpc_cluster` (Phase 1) |
+| `BRIDGE_MODE` | Renamed `USE_ODOO_PROXY` |
+| `NETTRADES_BRAIN_MODE` | Superseded by `NETTRADES_HUB_MODE` |
+| `FORGEJO_DB_PASSWORD` | Retired (Forgejo out of default stack) |
+| `FEATURE_BRIDGE` / `FEATURE_ROUTER` | Renamed `FEATURE_CONNECTORS` |
 
-## NETTRADES-UI
+---
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `AUTH_ENABLED` | Enable authentication | `false` | ⚠️ Optional | NETTRADES-UI |
-| `UI_API_KEY` | API key for NETTRADES-UI | None | ⚠️ Optional | NETTRADES-UI |
-| `SESSION_SECRET` | Session encryption secret | None | ✅ **Critical** | NETTRADES-UI |
-| `ODOO_OAUTH_CLIENT_ID` | Odoo OAuth client ID | None | ⚠️ Optional | NETTRADES-UI |
-| `ODOO_OAUTH_CLIENT_SECRET` | Odoo OAuth client secret | None | ⚠️ Optional | NETTRADES-UI |
-| `ODOO_OAUTH_REDIRECT_URI` | Odoo OAuth redirect URI | `https://${DOMAIN}/api/auth/callback/odoo` | ⚠️ Optional | NETTRADES-UI |
-| `ODOO_OAUTH_AUTHORIZE_URL` | Odoo OAuth authorize URL | `${ODOO_URL}/restapi/1.0/common/oauth2/authorize` | ⚠️ Optional | NETTRADES-UI |
-| `ODOO_OAUTH_TOKEN_URL` | Odoo OAuth token URL | `${ODOO_URL}/restapi/1.0/common/oauth2/access_token` | ⚠️ Optional | NETTRADES-UI |
-| `ODOO_OAUTH_USERINFO_URL` | Odoo OAuth user info URL | `${ODOO_URL}/restapi/1.0/common/oauth2/userinfo` | ⚠️ Optional | NETTRADES-UI |
+## 6. Security rules
 
-## WireGuard
+1. **Never commit `.env`.** It is in `.gitignore`.
+2. **Node secrets are in the OS keychain**, full stop. No `.env` fallback.
+3. **Coordinator bootstrap `.env` has exactly four values** (ADR-022). If you
+   are tempted to add a fifth, it belongs in OpenBao.
+4. **Rotate `PROXY_API_KEY` and `LANGGRAPH_API_KEY` independently.** They are
+   not the same value and must not be rotated together.
+5. **`ALLOW_EXTERNAL_API_FALLBACK` is `false` by default.** Enabling it is a
+   per-tenant admin action, not an env change.
 
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `WIREGUARD_PRIVATE_KEY` | WireGuard private key | None | ✅ Yes | WireGuard |
-| `WIREGUARD_PUBLIC_KEY` | WireGuard public key | None | ✅ Yes | WireGuard |
-| `WG_ADMIN_PORT` | WireGuard admin VPN port | `51821` | ⚠️ Optional | WireGuard |
-| `WG_ADMIN_SUBNET` | WireGuard admin VPN subnet | `10.10.10.0/24` | ⚠️ Optional | WireGuard |
-| `WG_ADMIN_SERVER_IP` | WireGuard admin VPN server IP | `10.10.10.1` | ⚠️ Optional | WireGuard |
+---
 
-## Domain & Admin
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `DOMAIN` | Domain name or IP address | `changeit` | ✅ Yes | All services |
-| `ADMIN_EMAIL` | Admin email for Let's Encrypt | `changeit` | ✅ Yes (for SSL) | Traefik |
-| `ENVIRONMENT` | Environment (`development` or `production`) | `development` | ⚠️ Optional | All |
-| `DEFAULT_LANDING_PAGE` | Default landing page (`odoo`, `ui`, `custom`) | `odoo` | ⚠️ Optional | Redirector |
-
-## UV Package Installer
-
-| Variable | Purpose | Default | Required | Used By |
-|----------|---------|---------|----------|---------|
-| `USE_UV` | Use UV instead of pip for Python packages | `true` | ⚠️ Optional | Setup scripts |
-
-## How to Generate Secure Secrets
+## 7. Generating secure values
 
 ```bash
-# Generate a secure PostgreSQL password
-openssl rand -base64 24 | tr -d '+/=' | tr -d '\n' | cut -c1-24
+# PostgreSQL password (24 chars)
+openssl rand -base64 24 | tr -d '+/=' | cut -c1-24
 
-# Generate a secure API key (48 characters)
-openssl rand -base64 48 | tr -d '+/=' | tr -d '\n' | cut -c1-48
+# API key (48 chars)
+openssl rand -base64 48 | tr -d '+/=' | cut -c1-48
 
-# Generate a WireGuard private key
-wg genkey
-
-# Generate a WireGuard public key
-wg pubkey < privatekey
-
+# WireGuard keypair
+wg genkey | tee private.key | wg pubkey > public.key
 ```
 
-## Environment File Location
+## 8. Example files
 
-The .env file is located at:
 
-```text
-
-/root/nettrades-platform/deploy/docker/.env
-```
-
-## Example .env File
+Coordinator bootstrap .env (the only .env you edit)
 
 ```bash
 
-# Domain & Admin
-DOMAIN=nettrades.ai
-ADMIN_EMAIL=admin@nettrades.ai
-ENVIRONMENT=production
-
-# PostgreSQL
-POSTGRES_PASSWORD=your_secure_password
-
-# Odoo
-ADMIN_PASSWORD=your_secure_password
-ODOO_API_KEY=your_secure_api_key
-PROXY_API_KEY=your_secure_api_key
-
-# LangGraph
-LANGGRAPH_API_KEY=your_secure_api_key
-DISABLE_AUTH=false
-
-# NVIDIA Dynamo
-DYNAMO_API_KEY=your_secure_api_key
-LLM_BASE_URL=http://dynamo:8000/v1
-MODEL_NAME=Qwen2.5-1.5B-Instruct
-
-# Grafana
-GRAFANA_PASSWORD=your_secure_password
-
-# Prometheus
-PROMETHEUS_PASSWORD=your_secure_password
-
-# WireGuard
-WIREGUARD_PRIVATE_KEY=your_wireguard_private_key
-WIREGUARD_PUBLIC_KEY=your_wireguard_public_key
-
-# Feature Flags
-FEATURE_CORE=true
-FEATURE_GPU_MARKETPLACE=true
-FEATURE_GPU_ADMIN=true
-FEATURE_BRIDGE=true
-FEATURE_ROUTER=true
-FEATURE_GOOD_ANSWER=true
-FEATURE_SELF_IMPROVING=true
-FEATURE_TRAINING=true
-FEATURE_ASK_SOMEONE=false
-
+POSTGRES_PASSWORD=<generated>
+OPENBAO_UNSEAL_KEY=<generated, store separately>
+DOMAIN=nettrades.your-domain.com
+ADMIN_EMAIL=admin@your-domain.com
 ```
 
-## Next Steps
+Everything else — seeded into OpenBao on first start
+```bash
 
-[Glossary →](glossary.md) – Key terms and definitions
+# After `docker compose up -d`, the bootstrap script writes:
+#   secret/nettrades/db/infra_dsn
+#   secret/nettrades/db/checkpoint_dsn
+#   secret/nettrades/langgraph/api_key        (generated)
+#   secret/nettrades/connectors/odoo          (PROXY_API_KEY generated)
+#   secret/nettrades/providers/*              (operator supplies)
+#   secret/nettrades/wireguard/*              (generated)
+```
 
-[Database Schema →](database-schema.md) – Database schema reference
+Use bao kv put to add provider keys after first boot:
 
-[API Reference](../developer/api-reference.md) – API documentation
+```bash
+
+docker compose exec openbao bao kv put secret/nettrades/providers/openai api_key=sk-...
+```
+
+### Next Steps
+
+* (Connector Architecture)[connector-architecture.md]
+
+* (Database Schema)[database-schema.md]
+
+* (API Reference)[api-reference.md]
+
+* (Troubleshooting)[troubleshooting].md
+
+
