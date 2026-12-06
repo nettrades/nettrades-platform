@@ -117,6 +117,8 @@ The control plane for organizational AI.
 NETTRADES does not lock you into an ERP. We use the **Model Context Protocol (MCP)**.
 Connect your NETTRADES Coordinator to Odoo, Salesforce, SAP, or n8n externally. Odoo is an *optional* connector, not a mandatory dependency.
 
+There is also the NETTRADES AI layer for the GPU market place and other functionality
+
 ## Quick Start
 
 **For Desktop Users (Node):**

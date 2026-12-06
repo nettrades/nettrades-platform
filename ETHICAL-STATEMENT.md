@@ -8,7 +8,7 @@
 
 ## Our Commitment
 
-At **NETTRADES LIMITED**, we believe technology should serve humanity, not harm it. We are committed to building sovereign AI infrastructure that empowers individuals, protects privacy, and advances human dignity.
+At **NETTRADES LIMITED**, we believe technology should protect life, not harm it. We are committed to building sovereign AI infrastructure that empowers individuals, protects privacy, and advances human dignity.
 
 This Ethical Use Statement is legally incorporated into **all** NETTRADES licenses and agreements—overriding our **Business Source License (`BUSL-1.1`)**, our post-Change-Date **AI Pubs Open RAIL-S License v1.0 (Attachment A)**, our **Commercial EULAs**, our **Contributor License Agreement (`LEGAL/Contributor-License-Agreement.md`)**, and our hosted **NETTRADES.AI Hub & Marketplaces**. **In the event of any conflict between this Ethical Use Statement and any other license or commercial contract, this Ethical Use Statement shall prevail.**
 
