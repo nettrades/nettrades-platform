@@ -4,7 +4,7 @@
 
 **Status:** This is the canonical architecture document. It supersedes `ARCHITECTURE-AND-PLAN.md` and any `architecture.txt` / `Target Architecture.txt` files in the repository.
 
-**Last updated:** 2026-10-20 � reflects the V100-as-primary-governance-plane topology. Supersedes all earlier diagrams (WSL sub-hub, H200 pool, `dynamo` on port 8000).
+**Last updated:** 2026-12-05 
 
 **Audience:** A fresh LLM session or human developer who needs to know, in one document, what the system is meant to look like, what it currently looks like, and what the next milestone is.
 
@@ -19,11 +19,12 @@ Read this document **first**, then the current handoff. Then the specific file n
 1. **This document** � the target shape, the current shape, and what the diagrams mean.
 2. **`HANDOFF-YYYY-MM-DD.md`** at the repository root � the most recent session's summary, current state, and specific next actions.
 3. **`docs/developer/CURRENT-STATE.md`** � the honest inventory of what exists today.
-4. **`docs/developer/DEMO-STATE.md`** � the target for the current milestone.
-5. **`docs/developer/TRANSITIONS.md`** � the checklist for the current transition (T1 = Current?Demo).
-6. **`docs/developer/FAILOVER-HIERARCHY.md`** � the detailed semantics of the six failover tiers, when you are touching `supervisor.py`, `rpc_scheduler.py`, or `node_health.py`.
-7. **`docs/developer/ROLES.md`** � the deployment roles and their installers, when you are deploying a machine.
-8. **`docs/developer/FUTURE-STATE.md`** � the roadmap beyond the demo, when you have completed the demo and are starting the next phase.
+4. **`docs/developer/TRANSITIONS.md`** � the checklist for the current transition (T1 = Current?Demo).
+5. **`docs/developer/FAILOVER-HIERARCHY.md`** � the detailed semantics of the six failover tiers, when you are touching `supervisor.py`, `rpc_scheduler.py`, or `node_health.py`.
+6. **`docs/developer/ROLES.md`** � the deployment roles and their installers, when you are deploying a machine.
+7. **`docs/developer/FUTURE-STATE.md`** � the roadmap beyond the demo, when you have completed the demo and are starting the next phase.
+8. **`docs/developer/STRATEGIC-ROADMAP.md`**
+9. **`README-AGENT.md`**
 
 **Do not read the whole codebase before acting.** The documents above name the specific files for each work item.
 

@@ -215,6 +215,8 @@ How do we make that swap cheap?
 
 Business entities move to a NETTRADES-owned database (`nettrades_core`). `src/api/` becomes the source of truth. Odoo becomes one connector among many (Salesforce, SAP, custom).
 
+Odoo is an optional MCP connector, not the mandatory source of truth. The nettrades_infra and checkpoints are the new sources of truth for operational and execution state.
+
 The `AbstractConnector` interface defines the method surface (`authenticate`, `search`, `create`, `write`, `unlink`, plus domain-specific methods). The gateway holds a `ConnectorRegistry` that resolves a connector class per tenant. Each backend has its own connector implementation.
 
 There is no shared neutral storage layer.

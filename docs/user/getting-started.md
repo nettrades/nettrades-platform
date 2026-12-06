@@ -1,8 +1,20 @@
 # Getting Started – User Guide
 
-This guide walks you through creating your account, setting up your profile, and taking your first actions on NETTRADES.AI.
+# Welcome to NETTRADES
+
+NETTRADES gives you sovereign AI. Your data stays on your hardware.
+
+1. **Download the App:** Get the Launcher for Windows, Mac, or Linux from our website.
+2. **First Run:** Open the Launcher. It will scan your computer to see which GPUs you have.
+3. **Pick a Model:** Go to the Model Store. We recommend starting with a 7B or 8B model (look for the green "Fits in VRAM" badge).
+4. **Chat:** Open the Chat tab and ask a question. All processing happens locally on your machine.
+
+*Need help? See the [FAQ](faq.md).*
 
 ### Launcher Login
+
+This guide walks you through creating your account, setting up your profile, and taking your first actions on NETTRADES.AI.
+
 
 To access the full Launcher functionality, log in with your Odoo credentials:
 

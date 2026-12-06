@@ -40,6 +40,8 @@ blocked module installation for over a day. Root causes, in order of discovery:
 
 Result: 13/13 modules install cleanly. See `HANDOFF.md` for the verified state.
 
+Successful 27/27 verify-deployment.sh run (2026-12-05) and the OpenBao fixes.
+
 ---
 
 
@@ -89,7 +91,7 @@ not surviving a restart. The fallback is logged once at startup.
 
 ## BUG-003 — Proxy uses a fixed admin user for all ORM calls
 
-**Status:** PARTIAL
+**Status:** DEFERRED due to ADR-021/Phase 4.
 **Severity:** Critical (security)
 **Location:** `src/core/odoo_proxy/main.py` (constant `ODOO_USER`) and
 `src/connectors/odoo.py` (`_authenticate_internal`)

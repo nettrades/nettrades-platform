@@ -2,9 +2,11 @@
 
 ## 1. What this project is
 
+NETTRADES is a Sovereign AI Platform. It is split into a mass-market **Node** (native desktop app, no Docker) and an enterprise **Coordinator** (Docker-based, governed inference). Odoo is an optional connector, not the core.
+
 The NETTRADES Sovereign AI Platform. A distributed, self-hosted AI platform for enterprises and individuals. Combines:
 
-- Odoo CE as the business management plane
+- Node (standalone) and Coordinator (optional Odoo/MCP) architecture
 - LangGraph as the agent orchestration layer
 - NVIDIA Dynamo + llama.cpp RPC as the distributed inference layer
 - An Electron Launcher for one-click deployment
@@ -12,14 +14,14 @@ The NETTRADES Sovereign AI Platform. A distributed, self-hosted AI platform for 
 ## Reading order
 
 1. **`README.md`** — what the platform does, who it's for
-2. **`HANDOFF.md`** — says what the codebase is
-3. **`BUG-CATALOG.md`** — says what's broken.
+2. **`HANDOFF.md`**  — The verified current state and immediate next steps.
+3. **`docs/developer/STRATEGIC-ROADMAP.md`** — The phased execution plan you must follow.
 4. **`docs/developer/Architecture.md`** — canonical architecture
          (Mermaid diagrams, physical topology, invariants)
 5. **`DECISIONS.md`** — architectural decisions with reasons
-6. **`ENVIRONMENT.md`** — dev environment reference
-7. **`VERIFICATION.md`** — acceptance criteria
-
+6. **`BUG-CATALOG.md`** — says what's broken.
+7. **`ENVIRONMENT.md`** — dev environment reference
+8. **`VERIFICATION.md`** — acceptance criteria
 
 
 ## 2. Rules you must follow

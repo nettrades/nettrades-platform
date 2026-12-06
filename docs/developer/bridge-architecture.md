@@ -1,6 +1,22 @@
 
 ## Bridge Architecture
 
+
+# MCP Gateway Architecture
+
+**Status:** This document replaces the legacy `bridge-architecture.md` and `odoo-proxy` JSON-RPC design.
+
+In Phase 4 of the Strategic Roadmap, the custom `odoo-proxy` service will be retired. 
+
+Inbound and outbound ERP traffic (Odoo, Salesforce, SAP, n8n) will be handled entirely by the **NETTRADES MCP Gateway**.
+
+## Why MCP?
+- **Standardization:** MCP is the emerging industry standard for AI-to-System tool calling.
+- **Decoupling:** Odoo becomes just one of many external MCP servers, rather than a hardcoded dependency.
+- **Security:** MCP servers enforce their own OAuth/RBAC, reducing the attack surface of the Coordinator.
+
+OLD:
+
 The `nettrades_bridge` module is the core of the NETTRADES Sovereign AI Router. It provides configurable routing between local and remote AI infrastructure.
 
 ### Overview
@@ -81,7 +97,7 @@ The bridge supports five routing modes, configurable per company:
 
 | Mode | Description | Use Case |
 |------|--------|----------|
-| **Local Only** | ll requests stay on local infrastructure | Sovereign AI – full data sovereignty |
+| **Local Only** | ll requests stay on local infrastructure | Sovereign AI ï¿½ full data sovereignty |
 | **Remote Only** | All requests go to external providers | Testing, no local GPUs available |
 | **Hybrid (Local First)** | Try local, fallback to remote if unavailable | High availability, maximise local usage |
 | **Hybrid (Remote First)** | Try remote, fallback to local if unavailable | Cost optimisation, use external when cheaper |
@@ -292,10 +308,10 @@ graph LR
 
 ## Next Steps
 
-[Building Agents](building-agents.md) – Create custom LangGraph agents
+[Building Agents](building-agents.md) ï¿½ Create custom LangGraph agents
 
-[Building Odoo Modules](building-odoo-modules.md) – Extend the bridge
+[Building Odoo Modules](building-odoo-modules.md) ï¿½ Extend the bridge
 
-[API Reference](api-reference.md) – API documentation
+[API Reference](api-reference.md) ï¿½ API documentation
 
-[Troubleshooting](troubleshooting.md) – Common issues and solutions
+[Troubleshooting](troubleshooting.md) ï¿½ Common issues and solutions

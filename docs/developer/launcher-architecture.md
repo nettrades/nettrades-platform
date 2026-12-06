@@ -1,29 +1,19 @@
 
-## Grove and KAI Scheduler Management
+# Launcher Architecture
 
-The Launcher provides toggle controls for optional components:
+The NETTRADES Launcher (Electron) is the primary entry point for the desktop experience. It operates in two modes:
 
-### Grove Observability
+## 1. Local Mode (Default)
+- **State:** SQLite (`~/.nettrades/node.db`)
+- **Secrets:** OS Keychain (DPAPI / Keychain / Secret Service)
+- **Inference:** Spawns native `llama-server` binaries directly on the host OS.
+- **UI:** Serves `nettrades-ui` on `127.0.0.1:3002`.
 
-- **Start:** `startGrove()` – Starts Grove, Loki, and Tempo
-- **Stop:** `stopGrove()` – Stops Grove services
-- **Status:** `getGroveStatus()` – Returns running status
+## 2. Coordinator Mode (Enterprise)
+- The user provides a Coordinator URL (e.g., `https://ai.company.com`).
+- The Launcher acts as a thin client, authenticating via OIDC/API Key.
+- Inference requests are routed to the Coordinator's LangGraph API, which handles RBAC and load balancing across the cluster.
 
-### KAI Scheduler
-
-- **Start:** `startKAI()` – Starts KAI Scheduler
-- **Stop:** `stopKAI()` – Stops KAI Scheduler
-- **Status:** `getKAIStatus()` – Returns running status
-
-## Operational Mode Switching
-
-The Launcher uses the Odoo Proxy's `/mode` endpoints to switch between Red/Yellow/Green modes:
-
-```mermaid
-graph LR
-    User["User clicks mode"] --> Launcher["Launcher"]
-    Launcher -->|"API call"| OdooProxy["Odoo Proxy"]
-    OdooProxy -->|"Update config"| Valkey["Valkey Cache"]
-    Valkey -->|"Real-time read"| LangGraph["LangGraph Router"]
-    LangGraph -->|"Apply new mode"| Dynamo["NVIDIA Dynamo"]
-```
+## Hardware Detection & Admission Control
+Before allowing a model download, the Launcher runs a hardware probe (via `nvidia-smi`, `rocm-smi`, or `system_profiler`). It calculates the VRAM requirement (Weights + KV Cache) and displays a green/amber/red indicator.
+**Crucial Invariant:** The Launcher will refuse to start a model that will exceed the detected VRAM (preventing swap/OOM crashes), unless the user explicitly overrides it.

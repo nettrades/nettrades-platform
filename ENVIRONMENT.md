@@ -42,7 +42,7 @@
 | Odoo | 8069 | 8069 | HTTP |
 | AI Chat UI | 3002 | 8000 | HTTP |
 | LangGraph | 8000 | 8000 | HTTP |
-| Enterprise Gateway (odoo_proxy) | 8090 | 8080 | HTTP |
+| Enterprise Gateway (odoo_proxy) "Being replaced by the MCP Gateway"| 8090 | 8080 | HTTP |
 | Dynamo | 8001 | 8000 | HTTP |
 | llama.cpp | 8080 | 8080 | HTTP |
 | RPC master | 8081 | 8080 | HTTP |
@@ -58,13 +58,12 @@
 
 ## Database
 
-The Docker Compose stack runs one PostgreSQL instance (`docker-postgres-1`)
-with (eventually) three logical databases:
 
-- `odoo` — Odoo ORM tables (business data + checkpoints)
-- `nettrades_infra` — agent infrastructure tables (planned)
+The platform runs a single PostgreSQL instance with three verified logical databases:
 
-Credentials are in `.env`. Do not paste them into logs.
+1. **`odoo`**: Odoo ORM business data.
+2. **`nettrades_infra`**: Agent infrastructure tables (heartbeats, sagas, secrets audit).
+3. **`checkpoints`**: LangGraph execution state (ephemeral thread data).
 
 ## Test Users
 

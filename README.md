@@ -89,11 +89,72 @@ PURPOSE:
 **The Nettrades Platform is designed to build the Sovereign AI Infrastructure of the Autonomous Enterprises of the future.** 
 
 
+
+# NETTRADES Platform
+
+**Sovereign AI for the Enterprise. Mass-market simplicity for the desktop.**
+
+NETTRADES is a two-tier AI platform designed to run heterogeneous hardware (NVIDIA, AMD, Intel, Apple) securely on-premise. 
+
+## The Two Tiers
+
+### 1. NETTRADES Node (Mass Market)
+A 60-second, zero-dependency desktop application. 
+*   **No Docker, No WSL2, No Odoo.** 
+*   Runs natively on Windows, macOS, and Linux.
+*   Pools local GPUs into a single inference cluster.
+*   Includes a VRAM Admission Controller to prevent out-of-memory crashes.
+*   *Perfect for: Developers, small teams, and individuals wanting a local, private alternative to cloud AI.*
+
+### 2. NETTRADES Coordinator (Enterprise)
+The control plane for organizational AI.
+*   **Governance:** OpenBao secret management, RBAC, and append-only audit logs.
+*   **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
+*   **Scale:** FastAPI + LangGraph + PostgreSQL + Valkey, designed for millions of users.
+*   *Perfect for: Enterprises requiring strict data sovereignty, compliance, and centralized GPU governance.*
+
+## ERP & System Integration (MCP)
+NETTRADES does not lock you into an ERP. We use the **Model Context Protocol (MCP)**.
+Connect your NETTRADES Coordinator to Odoo, Salesforce, SAP, or n8n externally. Odoo is an *optional* connector, not a mandatory dependency.
+
+## Quick Start
+
+**For Desktop Users (Node):**
+1. Download the installer for your OS (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`).
+2. Run the installer. No terminal required.
+3. The Launcher will open and guide you through downloading your first model.
+
+**For System Administrators (Coordinator):**
+*Read our [Coordinator Getting Started Guide](docs/developer/getting-started-coordinator.md) for production Docker deployment.*
+
+```bash
+git clone -b main https://github.com/nettrades/nettrades-platform.git
+cd nettrades-platform
+./scripts/destroy-rebuild.sh
+```
+
+# Documentation
+
+    [Architecture](docs/developer/Architecture.md)
+
+    [Strategic Roadmap](docs/developer/STRATEGIC-ROADMAP.md)
+
+    [Handoff](docs/developer/HANDOFF.md)
+
+    [API Reference](docs/developer/api-reference.md)
+
+---
+
+
 ### Deploy in minutes, not months
 
-NETTRADES Sovereign AI Platform uses a Hub (NETTRADES.AI), Sub-Hub (one per client company or network) and Spoke (per computer) Topology.
+NETTRADES Sovereign AI Platform uses a two-tier architecture:
 
-The NETTRADES Sovereign AI Platform Sub Hub could be installed on a Ubuntu 24.04 machine. 
+* NETTRADES Node: The mass-market, zero-dependency desktop app (zero Docker, zero WSL).
+
+* NETTRADES Coordinator: The enterprise tier (Docker-based) that nodes can connect to.
+
+The NETTRADES Sovereign AI Platform development environment could be installed on a Ubuntu 24.04 machine. 
 
 Or you could partition the drive for dual boot and have Ubuntu 24.04 on one of the partitians, so that the NVIDIA Dynamo workers have direct access to the hardware. 
 
@@ -1097,8 +1158,8 @@ Full documentation is available at: [Full Documentation](docs/index.md).
 | `[API Reference](docs/developer/api-reference.md)`	| Complete API documentation |
 | `[Architecture Overview](docs/developer/Architecture.md)`	| System architecture diagrams and explanations	|
 | `[Core Models](docs/developer/core-models.md)`	| Reference for all custom Odoo models |
-| `[Database Schema](docs/developers/database-schema.md)`	| Complete database schema |
-| `[Glossary](docs/developers/glossary.md)`	| Key terms and definitions |
+| `[Database Schema](docs/developer/database-schema.md)`	| Complete database schema |
+| `[Glossary](docs/developer/glossary.md)`	| Key terms and definitions |
 | `[Contributing Guide](CONTRIBUTING.md)`	| How to contribute to the project |
 | `[Roadmap](docs/governance/roadmap.md)`	| Project roadmap and milestones |
 

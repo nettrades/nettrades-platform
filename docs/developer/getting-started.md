@@ -1,28 +1,74 @@
-# Quick Start � Operations
+# Getting Started with NETTRADES
 
-This guide provides a **5-minute** walkthrough to get NETTRADES.AI running on a single server for evaluation or small-scale production.
+NETTRADES has two installation paths depending on your needs.
 
-## Prerequisites
+## Path A: The Desktop Node (Mass Market)
+Use this if you want to run AI locally on your laptop or workstation without Docker or WSL.
 
-| Requirement | Minimum | Recommended |
-|-------------|---------|-------------|
-| **Operating System** | Windows 10/11 Pro + WSL2, or Ubuntu 22.04+ | Ubuntu 24.04 |
-| **CPU** | 4 cores | 8+ cores |
-| **RAM** | 16 GB | 32+ GB |
-| **Storage** | 50 GB free | 100+ GB SSD |
-| **Python** | 3.12.9 | 3.12.9 |
-| **PostgreSQL** | 18 | 18 with pgvector |
-| **Docker** | 27.x | 27.x |
-| **Git** | Latest | Latest |
-| **Internet** | Broadband | Stable broadband |
+1. **Download:** Go to the Releases page and download the installer for your OS:
+   - Windows: `NETTRADES-Setup.exe`
+   - macOS: `NETTRADES.dmg`
+   - Linux: `NETTRADES.AppImage`
+2. **Install:** Run the installer. No terminal commands required.
+3. **Launch:** Open the NETTRADES Launcher. It will automatically detect your GPU (NVIDIA, AMD, Intel, or Apple Silicon).
+4. **Download a Model:** Go to the "Models" tab and download a recommended model (the UI will show a green badge if the model fits your VRAM).
+5. **Chat:** Go to the "AI Chat" tab and start chatting.
 
-If it will be used externally to host a website:
+*To pool GPUs across multiple machines, click "Join Fabric" in the Launcher and enter the IP address of the Coordinator.*
 
-- A fresh Ubuntu 24.04 server with root access.
-- A domain name pointing to your server's public IP if it will be used externally to host a website.
-- Ports 80 and 443 open.
+## Path B: The Coordinator (Enterprise / Server)
+Use this if you are deploying the governance plane, managing multiple Nodes, or integrating with an ERP via MCP.
 
-## Installation
+**Requirements:** Ubuntu 24.04 (or WSL2), Docker, 16GB+ RAM.
+
+1. **Clone the repository:**
+   ```bash
+   git clone -b main https://github.com/nettrades/nettrades-platform.git
+   cd nettrades-platform
+   ```
+
+2. **Run the automated setup to destroy and rebuild everything:**
+
+```bash
+
+chmod +x scripts/*.sh
+./scripts/destroy-rebuild.sh
+```
+
+3. **Access the UI: Open http://localhost:3002 in your browser.**
+
+
+---
+
+# System Requirements
+
+## NETTRADES Node (Desktop)
+The Node is a native binary. It does **not** require Docker, Python, or WSL.
+- **OS:** Windows 10/11, macOS 13+, or Ubuntu 22.04+
+- **RAM:** 8 GB minimum (16 GB recommended)
+- **GPU:** 
+  - NVIDIA (CUDA 12.0+)
+  - AMD (ROCm 6.0+ or Vulkan)
+  - Apple Silicon (Metal)
+  - *CPU-only mode is supported but slow.*
+- **Disk Space:** 20 GB (for OS + 1 model)
+
+## NETTRADES Coordinator (Enterprise Server)
+The Coordinator requires Docker and is designed for Linux servers.
+- **OS:** Ubuntu 24.04 LTS (Bare metal or WSL2 for dev)
+- **RAM:** 32 GB minimum (64 GB recommended for concurrent agents)
+- **CPU:** 8 Cores minimum
+- **Disk Space:** 100 GB+ (SSD required for PostgreSQL)
+
+## Hardware Compatibility
+- **NVIDIA:** Volta (V100), Ampere (A100, RTX 30/40 series), Ada (RTX 40 series), Hopper (H100), Blackwell (RTX 50 series).
+- **AMD:** RDNA2 (RX 6000 series), RDNA3 (RX 7000 series). Note: Consumer cards (e.g., RX 6700 XT) require `HSA_OVERRIDE_GFX_VERSION=10.3.0` (handled automatically by the Node).
+- **Apple:** M1, M2, M3, M4 families.
+
+
+
+
+## WSL2 Installation
 
 ## Step 1: Install WSL2 (Windows Only)
 

@@ -1,3 +1,18 @@
+# Security Architecture
+
+## 1. Secret Management (ADR-020)
+NETTRADES does not store operator secrets (API keys, database passwords) in plaintext `.env` files in production. 
+- **Coordinator Tier:** Secrets are stored in **OpenBao** (MPL-2.0). Services authenticate via AppRole (short-lived tokens), not static root tokens.
+- **Node Tier:** Local secrets are stored in the host OS Keychain (DPAPI, macOS Keychain, or Secret Service).
+
+## 2. Tenant Isolation (Phase 3)
+Enterprise multi-tenancy is enforced via **PostgreSQL Row-Level Security (RLS)**. Every table in `nettrades_infra` and `odoo` is keyed by `tenant_id`. The FastAPI control plane connects with a restricted database user that can only see rows matching the current tenant session.
+
+## 3. Model & Data Sovereignty
+- **Fail-Loud Routing:** We never silently downgrade to a less secure or smaller model.
+- **Egress Control:** `allow_external_api_fallback` is disabled by default. Data cannot leave the Coordinator's network unless explicitly configured by an administrator.
+- **Least Privilege:** The `src/core` control plane does not have admin rights to the ERP. It uses a scoped `nettrades-service` user.
+
 # Security Policy
 
 This document outlines the security practices, reporting procedures, and responsible disclosure guidelines for NETTRADES.AI.

@@ -21,7 +21,7 @@ Already tested distributed sovereign inference across heterogeneous hardware, wi
 
 ---
 
-## What is verified working
+## What was verified working
 
 - **V100 Hub:** Odoo (14 modules), LangGraph, llama.cpp, odoo-proxy, Prometheus, Grafana, and vLLM were all deployed and running. 
 - **Hardware Detection:** The V100s was correctly identified as `Tesla V100-PCIE-16GB`. NVLink was absent.
@@ -30,23 +30,26 @@ Already tested distributed sovereign inference across heterogeneous hardware, wi
 - **Model Weights:** `deepseek-7b` was fully downloaded (14.3 GB total across two `.safetensors` files) using Git LFS.
 - **Spoke Token:** Generated via the rewritten `configure-hub-for-spokes.sh`.
 
-
-## What was not built at all
-
-The features in `FUTURE-STATE.md`:
-
-- Federation between sub-hubs.
-- Marketplace booking lifecycle.
-- Multi-tenancy.
-- Split databases (`nettrades_infra`, `checkpoints`).
-- Connector registry (Salesforce, SAP, Oracle adapters).
-
 ## The four demo claims that passed
 
 1. Single-machine llama.cpp baseline.
 2. Distributed RPC across the six AMD GPUs.
 3. Heavy centralised V100 vLLM inference.
 4. Fail-loud failover (HTTP 503 with `Retry-After: 30`).
+
+
+Created the databases (`nettrades_infra`, `checkpoints`).
+
+
+## What is not built yet (Roadmap):
+
+* The standalone, zero-Docker NETTRADES Node desktop installer (Phase 2 of the Strategic Roadmap).
+
+* The NETTRADES MCP Server (Phase 4).
+
+* Native identity and transaction control outside of Odoo (Phase 3).
+
+
 
 ## Milestone
 

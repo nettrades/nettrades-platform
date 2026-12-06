@@ -1,5 +1,6 @@
-## `docs/developer/DEMO-STATE.md`
+## `docs/archive/DEMO-STATE.md`
 
+THIS IS JUST FOR REFERENCE PURPOSES
 
 # DEMO tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover - DONE
 
