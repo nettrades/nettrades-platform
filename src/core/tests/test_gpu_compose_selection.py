@@ -170,3 +170,19 @@ def test_launcher_package_allowlist_includes_the_new_module():
 def test_launcher_has_no_base_only_compose_spawns():
     src = (REPO / "launcher" / "main.js").read_text()
     assert "['compose', '-f', COMPOSE_FILE" not in src
+
+
+def test_phase_deploy_starts_the_stack_with_the_gpu_aware_wrapper():
+    """phase-deploy overwrites $COMPOSE_FILE (a global assignment) after the helper is
+    sourced, so a bare `docker compose up` only ever saw the base file and the GPU
+    overlay was never applied by the installer."""
+    text = (REPO / "scripts" / "phase-deploy.sh").read_text()
+    assert "nettrades_compose up -d --build" in text
+    import re
+    bare = re.findall(r"^\s*docker compose (?:--profile \S+ )?up\b.*$", text, re.M)
+    assert bare == [], bare
+
+
+def test_exported_compose_file_is_clobbered_by_phase_deploy_so_the_wrapper_is_required():
+    text = (REPO / "scripts" / "phase-deploy.sh").read_text()
+    assert 'COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"' in text   # documents why

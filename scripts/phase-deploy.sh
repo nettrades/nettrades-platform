@@ -1173,7 +1173,7 @@ EOF
 
     # --- Start PostgreSQL and initialise ---
     log_info "Starting PostgreSQL..."
-    docker compose up -d postgres
+    nettrades_compose up -d postgres
 
     wait_for_postgres || {
         log_error "PostgreSQL failed to become ready. Cannot initialise database."
@@ -1242,6 +1242,9 @@ EOF
     # -----------------------------------------------------------------------------
     log_step "Building and starting Docker Compose stack (with retries)..."
 
+    # nettrades_compose (lib/compose-gpu.sh) adds docker-compose.gpu.yaml on GPU hosts. A bare
+    # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
+    # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
     RUNTIME_ODOO="${RUNTIME_ODOO:-}" \
     RUNTIME_LANGGRAPH="${RUNTIME_LANGGRAPH:-}" \
     RUNTIME_SELF_IMPROVING="${RUNTIME_SELF_IMPROVING:-}" \
@@ -1249,7 +1252,7 @@ EOF
     RUNTIME_DYNAMO="${RUNTIME_DYNAMO:-}" \
     RUNTIME_POSTGRES="${RUNTIME_POSTGRES:-}" \
     RUNTIME_VALKEY="${RUNTIME_VALKEY:-}" \
-    docker compose up -d --build
+    nettrades_compose up -d --build
 
     # -----------------------------------------------------------------------------
     # Phase 1a — OpenBao bootstrap (ADR-020)
@@ -1293,7 +1296,7 @@ EOF
 
     if [[ "${WITH_FINETUNE:-false}" == "true" ]]; then
         log_info "Starting fine-tuning service (--with-finetune enabled)..."
-        docker compose --profile finetune up -d self-improving
+        nettrades_compose --profile finetune up -d self-improving
         log_success "Fine-tuning service started"
     else
         log_info "Fine-tuning disabled. Use --with-finetune to enable."
@@ -1490,7 +1493,7 @@ EOF
         log_warning "Timeout or failure restarting langgraph-server. Attempting to recreate..."
         docker compose stop langgraph-server
         docker compose rm -f langgraph-server
-        docker compose up -d langgraph-server
+        nettrades_compose up -d langgraph-server
         log_info "LangGraph container recreated."
     else
         log_success "LangGraph restarted successfully."
@@ -1558,7 +1561,7 @@ EOF
         log_warning "Timeout or failure restarting langgraph-server. Attempting to recreate..."
         docker compose stop langgraph-server
         docker compose rm -f langgraph-server
-        docker compose up -d langgraph-server
+        nettrades_compose up -d langgraph-server
         log_info "LangGraph container recreated."
     else
         log_success "LangGraph restarted successfully."
@@ -1653,7 +1656,7 @@ EOF
         # updated environment.
         if [[ -n "$SERVICE_UID" ]] && [[ -n "$SERVICE_PASSWORD" ]]; then
             log_step "Recreating langgraph-server to apply service user credentials..."
-            docker compose up -d --force-recreate langgraph-server \
+            nettrades_compose up -d --force-recreate langgraph-server \
                 || log_warning "Failed to recreate langgraph-server; it will pick up the credentials on the next restart."
         fi
     else
@@ -1749,7 +1752,7 @@ EOF
 
         # Recreate langgraph-server so it picks up any credentials the
         # second pass rewrote.
-        docker compose up -d --force-recreate langgraph-server \
+        nettrades_compose up -d --force-recreate langgraph-server \
             || log_warning "Failed to recreate langgraph-server after second configure pass"
     fi
 
@@ -1972,7 +1975,7 @@ EOF
     # -----------------------------------------------------------------------------
     log_step "Starting self-improving service..."
     if docker compose ps -q self-improving &>/dev/null; then
-        docker compose up -d self-improving
+        nettrades_compose up -d self-improving
         log_success "Self-improving service started"
     else
         log_warning "Self-improving service not defined in docker-compose.yaml – skipping"
