@@ -47,9 +47,9 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/ask-someone-architecture.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/bridge-architecture.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/connector-architecture.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/bridge-module.md
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/odoo-connector.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/building-agents.md
 

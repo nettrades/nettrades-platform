@@ -198,13 +198,13 @@ A production hub should run on Ubuntu bare metal or on a partitian, because:
 
 * The Configured hub in phase-deploy.sh installs wireguard-tools and expects wg-quick up to succeed.
 
-A WSL spoke is a soft-fail. The spoke code (spoke-agent.py) will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and register with the hub. But:
+A WSL NODE is a soft-fail. The NODE code (spoke-agent.py) will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and register with the hub. But:
 
 * rpc-server (the compute process) will receive CUDA_VISIBLE_DEVICES=0 and will try to allocate GPU memory. WSL2's /dev/dxg paravirtualisation works for NVIDIA CUDA but the latency and memory model are different from bare metal. Large model weights may fail to allocate.
 
-* On AMD, the spoke's _detect_amd_gpus() calls rocminfo, which will fail inside WSL because ROCm cannot see the GPU. The spoke will fall back to the generic sysfs path, which finds nothing on WSL, and register as CPU-only. It will silently contribute zero GPU layers.
+* On AMD, the NODE's _detect_amd_gpus() calls rocminfo, which will fail inside WSL because ROCm cannot see the GPU. The NODE will fall back to the generic sysfs path, which finds nothing on WSL, and register as CPU-only. It will silently contribute zero GPU layers.
 
-* WireGuard for the spoke tunnel will fail for the same kernel-config reason.
+* WireGuard for the NODE tunnel will fail for the same kernel-config reason.
 
 But if you just want to see what it looks like on a Windows machine in WSL or want to set up a development machine you could also: 
 
@@ -463,7 +463,7 @@ Admins can switch modes instantly from the Launcher dashboard. Changes take effe
 | :--- | :--- |
 | **SLA** | Standard or premium SLA options available |
 | **Incident Response** | Critical issue response within hours |
-| **Commercial License** | Scale beyond 5 Spokes, host commercial services, and keep modifications proprietary |
+| **Commercial License** | Scale beyond 25 Nodes (Spokes), host commercial services, and keep modifications proprietary |
 | **Custom Features** | Feature development roadmap prioritisation |
 | **Security Audits** | Regular security review and updates |
 
@@ -939,7 +939,7 @@ The deployment scripts and the Launcher implement the following flow
 ```mermaid
 
 flowchart TD
-    A[Start installation] --> B{Is there a NETTRADES sub-hub on the network?}
+    A[Start installation] --> B{Is there a NETTRADES Coordinator on the network?}
     B -- Yes --> C[Install as a Spoke node]
     B -- No --> D{Is Odoo installed on this machine?}
     D -- Yes --> E{Is Odoo already running?}
@@ -960,11 +960,11 @@ flowchart TD
 
 #### Spoke installation installs only:
 
-* WireGuard client to connect to the sub-hub.
+* WireGuard client to connect to the Coordinator.
 
 * Inference engine (llama.cpp / vLLM / Dynamo worker).
 
-* A minimal heartbeat agent (Python or Go) that registers itself with the sub-hub’s proxy and pulls inference jobs.
+* A minimal heartbeat agent (Python or Go) that registers itself with the Coordinators proxy and pulls inference jobs.
 
 * No PostgreSQL, no Odoo, no Redis, no LangGraph.
 
@@ -1145,7 +1145,7 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 
  
 
-The system currently uses hub, sub-hub, spoke architecture with docker containers which scales well already. NVIDIA Dynamo is also being used. Kubernetes will also be used. 
+The system currently uses hub, Coordinator, Node architecture with docker containers which scales well already. NVIDIA Dynamo is also being used. Kubernetes will also be used. 
 
 
 ### Partially Implemented

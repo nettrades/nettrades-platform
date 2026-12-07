@@ -10,7 +10,7 @@
 * **Default License:** Licensed under `BUSL-1.1` (Source-Available), transitioning after four years to the `AI Pubs Open RAIL-S License v1.0` (see `LICENSE.txt`).
 * **Licensing Model:** Flat infrastructure node pricing (**Sub-Hubs & Spokes**) with unlimited seats, tokens, and agent executions.
 * **Pricing & Tiers:** 
-  * **Community & Small Business:** Free ($0) for small entities (≤1 Sub-Hub, ≤5 Spokes, <$1M ARR, <$2M funding), schools, and charities.
+  * **Community & Small Business:** Free ($0) for small entities (≤1 Coordinator, ≤25 Nodes (computers), <$1M ARR, <$2M funding), schools, and charities.
   * **90-Day Enterprise PoC:** Free ($0) for 90 days in non-production sandbox environments.
   * **Growth Business:** $199/month flat fee for scaling up to 25 Spokes.
   * **Enterprise & Cloud Partner:** Custom EULA for >25 Spokes, cloud providers, and managed hosting.
