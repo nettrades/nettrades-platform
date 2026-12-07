@@ -660,7 +660,11 @@ Ten workstations serve 100 users through the Coordinator over WireGuard/WAN, wit
 
 ### Context
 
-The Node is the entry point for mass-market adoption. LM Studio and Ollama have shown that the winning pattern is: **signed installer, auto-update, no Docker, no WSL, no repo clone, no terminal.** LM Studio "updates itself" and the onboarding is "download an EXE, install it like any other Windows app, and you're in"[reference:10][reference:11]. Ollama uses a one-line shell script on Linux and a signed installer on Windows/macOS[reference:12].
+LM Studio reached millions of downloads in two years by making the desktop app free for work and by shipping an installer that "just works". Ollama did the same with a silent installer re-run for updates. The NETTRADES Node is currently a repo-cloned Electron shell that reads PROJECT_ROOT, COMPOSE_FILE, and .env — it assumes Docker, WSL, and a development checkout. That is not mass-market.
+
+LM Studio have shown that the winning pattern is: **signed installer, auto-update, no Docker, no WSL, no repo clone, no terminal.** LM Studio "updates itself" and the onboarding is "download an EXE, install it like any other Windows app, and you're in"[reference:10][reference:11]. 
+
+Ollama uses a one-line shell script on Linux and a signed installer on Windows/macOS[reference:12].
 
 The current `launcher/main.js` still assumes the repo is cloned (it reads `PROJECT_ROOT`, `COMPOSE_FILE`, `.env`) and `nettrades-netsvc` is built around WSL2 port forwarding. **The Node is not yet installable like LM Studio.** This ADR names the gap and the required shape.
 
@@ -668,26 +672,32 @@ The current `launcher/main.js` still assumes the repo is cloned (it reads `PROJE
 
 The Node must ship as:
 
-1. **A single signed installer per platform:** `.exe` (NSIS), `.dmg` (notarized), `.AppImage`/`.deb`.
-2. **Auto-update via `electron-updater`**, with a signed update manifest. macOS requires code signing for auto-update[reference:13]; Windows requires `verifyUpdateCodeSignature` and a trusted publisher name[reference:14].
-3. **No repo clone required.** The installer bundles or downloads the inference binary (`llama-server`/`rpc-server`) per platform into `~/.nettrades/bin/`.
-4. **No Docker or WSL required for the Node.** Docker is Coordinator-only. The Node's state lives in SQLite (`~/.nettrades/node.db`) and the OS keychain.
-5. **First-run is zero-prompt:** create `node.db`, generate a local admin token, launch the Launcher. The user downloads a model from the in-app catalog and starts chatting.
+1. **A signed native installer** per platform: `.exe` (NSIS), `.dmg` (notarized), `.AppImage`/`.deb`. No repo clone, no terminal, no Docker, no WSL.
 
-The Coordinator follows the same installer pattern, but may require Docker for the full stack. A single-binary Coordinator (SQLite + optional Postgres) is the stretch target.
+2. **A bundled** `llama-server` **binary** in `~/.nettrades/bin/`, spawned as a sidecar via `spawn(bin, argsArray)` — never a shell string. Poll `/health` until ready.
+
+3. **SQLite (WAL) as the only Node database** (`~/.nettrades/node.db`), with `journal_mode = WAL`, `synchronous = NORMAL`, and a 5s busy timeout. No Postgres, no Odoo.
+
+4. **OS keychain for all secrets** (DPAPI / Keychain / Secret Service). No `.env`.
+
+5. **Auto-update via** `electron-updater` with a signed update manifest. On Windows, the updater re-runs the installer silently (Ollama pattern). On macOS, notarization is mandatory.
+
+6. **First run is zero-prompt:** create `node.db`, generate a local admin token, launch the Launcher. The user downloads a model from the in-app catalog and starts chatting.
+
+
 
 ### Consequences
 
 - The Node becomes a real mass-market product, not a dev artifact.
-- The Launcher must stop assuming the repo layout. `PROJECT_ROOT` becomes `app.getPath('userData')` / `~/.nettrades`.
-- `nettrades-netsvc`'s WSL2 port forwarding is **not** part of the Node. It remains a Windows convenience for Coordinator deployments that use WSL. A native Windows Node does not need it.
-- Code signing certificates and an update server (GitHub Releases or S3) are required before the Node can be distributed.
+- `nettrades-netsvc`'s WSL2 port forwarding is not part of the Node. It remains a Windows convenience for Coordinator deployments that use WSL.
+- Code signing is a hard dependency. Without a signed installer, `electron-updater` fails verification and the app cannot self-update
+
 
 ### Alternatives considered
 
 - Keep the repo-clone + shell-script install — rejected. It is not mass-market.
-- Ship only a Docker image — rejected. Docker is Coordinator-only; the Node must be native.
-- Rely on `winget`/`brew` alone — rejected. They are useful distribution channels, but the app must still ship a direct installer and auto-update for users who do not use package managers.
+- Ship only a Docker image — rejected. Docker is Coordinator-only.
+- Rely on `winget`/`brew` alone — rejected. They are secondary channels; the primary is a direct signed installer.
 
 ---
 
@@ -698,18 +708,22 @@ The Coordinator follows the same installer pattern, but may require Docker for t
 
 ### Decision
 
-- **Installers:** `electron-builder` with NSIS (Windows), DMG (macOS), AppImage and deb (Linux). Code signing: Authenticode on Windows, Apple Developer ID + notarization on macOS. The build fails if signing is skipped (`forceCodeSigning: true`).
-- **Auto-update:** `electron-updater` with a `publish` provider pointing at GitHub Releases (or S3). The update manifest is signed. On macOS, auto-update requires code signing[reference:15].
-- **Package managers:** `winget` and `brew` are supported as secondary channels. They are not the primary install path.
-- **Versioning:** semantic versioning; every release is a git tag (`vX.Y.Z`) and a signed GitHub Release.
-- **Upgrade path for the Coordinator:** `git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose up -d --wait`. Migrations run via `apply-migrations.py` before the services start. Rollback is `git checkout <previous tag> && docker compose up -d`.
-- **No `:latest` tags in production.** Every deployment pins a version.
+* **Installers:** `electron-builder` with NSIS (Windows), DMG (macOS), AppImage and deb (Linux). Signing: OV certificate on Windows (~$150–300/yr; builds SmartScreen reputation over weeks); Developer ID + notarization on macOS (`hardenedRuntime: true`, `notarize: true`). The build fails if signing is skipped (`forceCodeSigning: true`).
+
+* **Auto-update:** `electron-updater` with a `publish` provider pointing at GitHub Releases (or S3). The update manifest is signed. On Windows, the updater downloads `OllamaSetup.exe`-style silent installer and re-runs it. On macOS, notarization is required.
+
+* **Versioning:** semantic versioning; every release is a git tag (`vX.Y.Z`) and a signed GitHub Release.
+
+* **Coordinator upgrade path:** `git fetch --tags && git checkout vX.Y.Z && docker compose pull && docker compose up -d --wait`. Migrations run via `apply-migrations.py` before services start. Rollback is `git checkout <previous tag> && docker compose up -d`.
+
+* **No** `:latest` tags in production.
+
 
 ### Consequences
 
 - The Node auto-updates without user action.
 - The Coordinator upgrades are reversible and auditable.
-- Code-signing certificates are a release dependency. They must be acquired before the first public Node release.
+- Code-signing certificates are a release dependency. An OV cert is sufficient for launch; an EV cert is a later upgrade if SmartScreen warnings become a problem.
 
 ### Alternatives considered
 
