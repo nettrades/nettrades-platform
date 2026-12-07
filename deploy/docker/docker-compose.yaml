@@ -1187,8 +1187,9 @@ services:
   # is done by scripts/init-openbao.sh, which is idempotent.
   #
   # Files (preserved across rebuilds by destroy-rebuild.sh):
-  #   deploy/docker/secrets/unseal/openbao_unseal   -> mounted ONLY here
-  #   deploy/docker/secrets/app/openbao_token       -> here and the services that read secrets
+  #   deploy/docker/secrets/unseal/openbao_unseal         -> mounted ONLY here
+  #   deploy/docker/secrets/unseal/openbao_recover_token  -> mounted ONLY here
+  #   deploy/docker/secrets/app/openbao_token             -> here and the services that read secrets
   # =========================================================================
   openbao-unseal:
     image: ghcr.io/openbao/openbao:2.7.3
@@ -1215,6 +1216,7 @@ services:
           sleep 2
         done
         last_renew=0
+        last_recover_renew=0
         while true; do
           if bao status 2>&1 | grep -q "Initialized.*true" \
              && bao status 2>&1 | grep -q "Sealed.*true"; then
@@ -1225,8 +1227,8 @@ services:
               echo "[openbao-unseal] sealed but /openbao/unseal/openbao_unseal is missing"
             fi
           fi
-          # Renew the services' periodic token daily; without renewal it expires.
           now=$$(date +%s)
+          # Renew the services' periodic token daily; without renewal it expires.
           if [ $$((now - last_renew)) -ge 86400 ] && [ -f /openbao/token/openbao_token ] \
              && bao status 2>&1 | grep -q "Sealed.*false"; then
             if BAO_TOKEN="$$(cat /openbao/token/openbao_token)" bao token renew >/dev/null 2>&1; then
@@ -1235,6 +1237,17 @@ services:
               echo "[openbao-unseal] WARNING: service token renewal failed; run: scripts/init-openbao.sh rotate-token"
             fi
             last_renew=$$now
+          fi
+          # Renew the recovery token daily too. OpenBao 2.7.3+ requires it for
+          # `rotate-token` and `put` to work (generate-root now needs auth).
+          if [ $$((now - last_recover_renew)) -ge 86400 ] && [ -f /openbao/unseal/openbao_recover_token ] \
+             && bao status 2>&1 | grep -q "Sealed.*false"; then
+            if BAO_TOKEN="$$(cat /openbao/unseal/openbao_recover_token)" bao token renew >/dev/null 2>&1; then
+              echo "[openbao-unseal] recovery token renewed"
+            else
+              echo "[openbao-unseal] WARNING: recovery token renewal failed; run: scripts/init-openbao.sh rotate-recover"
+            fi
+            last_recover_renew=$$now
           fi
           sleep 30
         done

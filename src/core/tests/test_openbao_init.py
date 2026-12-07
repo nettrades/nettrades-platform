@@ -90,11 +90,19 @@ cluster_addr = "http://127.0.0.1:{self.cport}"
         r = self.bao("token", "lookup", "-format=json", token=token)
         return json.loads(r.stdout)["data"] if r.returncode == 0 else None
 
+    def recovery_token(self):
+        return (self.secrets / "unseal" / "openbao_recover_token").read_text()
+
     def temp_root(self):
-        init = json.loads(self.bao("operator", "generate-root", "-init", "-format=json").stdout)
-        enc = json.loads(self.bao("operator", "generate-root", f"-nonce={init['nonce']}", "-format=json",
-                                  self.unseal_key()).stdout)["encoded_token"]
-        return self.bao("operator", "generate-root", f"-decode={enc}", f"-otp={init['otp']}").stdout.strip()
+        # OpenBao 2.7.3+ requires auth on generate-root (2.5.0 allowed unauth).
+        recover = self.recovery_token()
+        init = json.loads(self.bao("operator", "generate-root", "-init", "-format=json",
+                                    token=recover).stdout)
+        enc = json.loads(self.bao("operator", "generate-root", f"-nonce={init['nonce']}",
+                                  "-format=json", self.unseal_key(),
+                                  token=recover).stdout)["encoded_token"]
+        return self.bao("operator", "generate-root", f"-decode={enc}",
+                        f"-otp={init['otp']}", token=recover).stdout.strip()
 
 
 @pytest.fixture()
@@ -149,7 +157,8 @@ def test_service_token_is_read_only(ready):
 
 
 def test_no_root_token_is_left_behind(ready):
-    st = json.loads(ready.bao("operator", "generate-root", "-status", "-format=json").stdout)
+    st = json.loads(ready.bao("operator", "generate-root", "-status", "-format=json",
+                              token=ready.recovery_token()).stdout)
     assert st["started"] is False
 
 

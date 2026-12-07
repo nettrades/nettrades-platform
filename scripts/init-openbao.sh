@@ -8,33 +8,45 @@
 #   Usage:  init-openbao.sh [ensure]        init / unseal / repair (default)
 #           init-openbao.sh prepare         create the secret directories only
 #           init-openbao.sh renew           renew the services' token now
-#           init-openbao.sh rotate-token    issue a fresh periodic token
+#           init-openbao.sh rotate-token    issue a fresh periodic service token
+#           init-openbao.sh rotate-recover  issue a fresh periodic recovery token
 #           printf %s "$VALUE" | init-openbao.sh put NAME [TENANT]
 #
 #   Runs from phase-deploy.sh after `docker compose up -d`. The openbao-unseal
 #   sidecar unseals and renews on its own; it does NOT call this script.
 #
-# LAYOUT (changed; the old flat layout is migrated automatically):
-#   deploy/docker/secrets/unseal/openbao_unseal   mounted ONLY into openbao-unseal
-#   deploy/docker/secrets/app/openbao_token       read-only token mounted into
-#                                                 the services that read secrets
+# LAYOUT (split; the old flat layout is migrated automatically):
+#   deploy/docker/secrets/unseal/openbao_unseal         mounted ONLY into openbao-unseal
+#   deploy/docker/secrets/unseal/openbao_recover_token  mounted ONLY into openbao-unseal
+#   deploy/docker/secrets/app/openbao_token             read-only token mounted into
+#                                                       the services that read secrets
 #
-#   Why split: `bao operator generate-root` needs nothing but the unseal key, so
-#   anything that can read that key can mint a new root token (reproduced
-#   against OpenBao 2.5.0), which undoes revoking the root token at init. The
-#   application containers must therefore never see the unseal key.
+#   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
+#   unseal key, so anything that could read that key could mint a new root
+#   token (reproduced against 2.5.0). 2.7.3 requires a token with sudo on
+#   sys/generate-root-token/* AND the unseal key. The recovery token below is
+#   stored alongside the unseal key, so an attacker needs BOTH files — which
+#   is strictly stronger than the 2.5.0 behaviour. The application containers
+#   must never see either file.
 #
-# TOKEN (changed): an ORPHAN, PERIODIC token, renewed daily by the sidecar. The previous
-#   `-ttl=87600h` was silently capped to the server maximum: the token actually
-#   received 32 days and then expired, and nothing renewed it, so every service
-#   reading secrets would have started failing about a month after install.
+# SERVICE TOKEN: an ORPHAN, PERIODIC token, renewed daily by the sidecar. The
+#   previous `-ttl=87600h` was silently capped to the server maximum: the
+#   token actually received 32 days and then expired, and nothing renewed it,
+#   so every service reading secrets would have started failing about a month
+#   after install.
+#
+# RECOVERY TOKEN: an ORPHAN, PERIODIC token with a narrow policy (sudo on
+#   sys/generate-root-token/*, auth/token/lookup-self, auth/token/renew-self).
+#   It can only bootstrap generate-root; it cannot read secrets or mint other
+#   tokens. Needed on OpenBao 2.7.3+ for `rotate-token` and `put` to work.
 #
 # WRITES: the services' token is read-only by design. Operators store secrets
-#   with the `put` mode, which derives a short-lived root token from the unseal
-#   key, writes, and revokes it. The value is read from stdin, never argv.
+#   with the `put` mode, which derives a short-lived root token from the
+#   recovery token + unseal key, writes, and revokes the root. The value is
+#   read from stdin, never argv.
 #
-# TESTING: with BAO_LOCAL=1 the `bao` binary on PATH is used directly instead of
-#   `docker compose exec openbao`; NETTRADES_SECRETS_DIR / NETTRADES_ENV_FILE
+# TESTING: with BAO_LOCAL=1 the `bao` binary on PATH is used directly instead
+#   of `docker compose exec openbao`; NETTRADES_SECRETS_DIR / NETTRADES_ENV_FILE
 #   relocate the files. (tests/test_openbao_init.py drives a real server.)
 # =============================================================================
 #
@@ -53,6 +65,7 @@ ENV_FILE="${NETTRADES_ENV_FILE:-$DEPLOY_DIR/.env}"
 UNSEAL_DIR="$SECRETS_DIR/unseal"
 TOKEN_DIR="$SECRETS_DIR/app"
 UNSEAL_FILE="$UNSEAL_DIR/openbao_unseal"
+RECOVER_FILE="$UNSEAL_DIR/openbao_recover_token"
 TOKEN_FILE="$TOKEN_DIR/openbao_token"
 TOKEN_PERIOD="${OPENBAO_TOKEN_PERIOD:-720h}"
 
@@ -109,7 +122,7 @@ write_secret_file() {  # path value
 }
 
 # -----------------------------------------------------------------------------
-# Tokens
+# Policies
 # -----------------------------------------------------------------------------
 POLICY='path "secret/data/nettrades/*" {
   capabilities = ["read"]
@@ -118,16 +131,39 @@ path "secret/metadata/nettrades/*" {
   capabilities = ["read", "list"]
 }'
 
-# -orphan is essential. A token created by root is root's CHILD, and `token revoke`
-# revokes children too, so revoking root (as init does, and as release_root does for
-# the temporary root) used to kill the service token immediately: openbao_token was
-# dead on arrival and every secret read would have returned 403. Reproduced against
-# OpenBao 2.5.0; verify-deployment.sh only checked that the file existed.
-create_service_token() {  # root_token -> prints the new periodic, orphan token
-    bao env BAO_TOKEN="$1" bao token create -orphan -policy=nettrades-read \
-        -period="$TOKEN_PERIOD" -display-name=nettrades-services -format=json \
+# Narrow recovery policy. On OpenBao 2.7.3+ the `generate-root` flow requires
+# a token with sudo on sys/generate-root-token/*; this policy grants exactly
+# that and nothing else. The token still needs the unseal key to advance the
+# nonce (step 2 of the flow), so neither file is sufficient on its own.
+RECOVER_POLICY='path "sys/generate-root-token/*" {
+  capabilities = ["create", "read", "update", "delete", "sudo"]
+}
+path "sys/generate-root/*" {
+  capabilities = ["create", "read", "update", "delete", "sudo"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}'
+
+# -----------------------------------------------------------------------------
+# Tokens
+# -----------------------------------------------------------------------------
+# -orphan is essential. A token created by root is root's CHILD, and `token
+# revoke` revokes children too, so revoking root (as init does, and as
+# release_root does for the temporary root) used to kill the service token
+# immediately: openbao_token was dead on arrival and every secret read would
+# have returned 403. Reproduced against OpenBao 2.5.0.
+create_policy_token() {  # root_token policy display_name
+    bao env BAO_TOKEN="$1" bao token create -orphan -policy="$2" \
+        -period="$TOKEN_PERIOD" -display-name="$3" -format=json \
         | json 'd["auth"]["client_token"]'
 }
+
+create_service_token()  { create_policy_token "$1" nettrades-read    nettrades-services; }
+create_recovery_token() { create_policy_token "$1" nettrades-recover nettrades-recover; }
 
 token_is_periodic() {  # token -> exit 0 if it has a period (renewable forever)
     local p
@@ -145,17 +181,43 @@ release_root() {
     fi
 }
 
-# Derive a short-lived root token from the unseal key; revoked on exit.
+# gen_root <recover_token_or_empty> -- <generate-root args...>
+# On 2.7.3+ the recovery token is required (for sudo on generate-root-token/*).
+# On 2.5.x the empty form still works (unauth). We try with the recovery token
+# first; if the file is absent, we fall back to the unauthenticated form so a
+# legacy 2.5.0 deployment keeps working.
+gen_root() {
+    local recover="${1:-}"; shift
+    [[ "${1:-}" == "--" ]] && shift
+    if [[ -n "$recover" ]]; then
+        bao env BAO_TOKEN="$recover" bao operator generate-root "$@"
+    else
+        bao bao operator generate-root "$@"
+    fi
+}
+
+# Derive a short-lived root token from the unseal key (+ recovery token on
+# 2.7.3+); revoked on exit.
 acquire_root() {
     [[ -f "$UNSEAL_FILE" ]] || die "cannot derive a root token: $UNSEAL_FILE is missing"
-    local key nonce otp enc
+    local key nonce otp enc recover=""
     key="$(cat "$UNSEAL_FILE")"
-    bao bao operator generate-root -cancel >/dev/null 2>&1 || true
-    local init; init="$(bao bao operator generate-root -init -format=json)"
-    nonce="$(echo "$init" | json 'd["nonce"]')"; otp="$(echo "$init" | json 'd["otp"]')"
-    enc="$(bao bao operator generate-root -nonce="$nonce" -format=json "$key" \
+    [[ -f "$RECOVER_FILE" ]] && recover="$(cat "$RECOVER_FILE")"
+
+    gen_root "$recover" -- -cancel >/dev/null 2>&1 || true
+
+    local init
+    if ! init="$(gen_root "$recover" -- -init -format=json)"; then
+        if [[ -z "$recover" ]]; then
+            die "generate-root -init failed and $RECOVER_FILE is missing (required on OpenBao 2.7.3+; reinit or recover manually)"
+        fi
+        die "generate-root -init failed (recovery token expired? rotate it: $0 rotate-recover)"
+    fi
+    nonce="$(echo "$init" | json 'd["nonce"]')"
+    otp="$(echo "$init" | json 'd["otp"]')"
+    enc="$(gen_root "$recover" -- -nonce="$nonce" -format=json "$key" \
         | json 'd["encoded_token"]')"
-    ROOT_TOKEN="$(bao bao operator generate-root -decode="$enc" -otp="$otp")"
+    ROOT_TOKEN="$(gen_root "$recover" -- -decode="$enc" -otp="$otp")"
     trap release_root EXIT
 }
 
@@ -169,6 +231,19 @@ rotate_token() {
         bao env BAO_TOKEN="$ROOT_TOKEN" bao token revoke "$old" >/dev/null 2>&1 || true
     fi
     log "issued a periodic service token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
+    release_root
+}
+
+rotate_recover() {
+    acquire_root
+    local old="" new
+    [[ -f "$RECOVER_FILE" ]] && old="$(cat "$RECOVER_FILE")"
+    new="$(create_recovery_token "$ROOT_TOKEN")"
+    write_secret_file "$RECOVER_FILE" "$new"
+    if [[ -n "$old" ]]; then
+        bao env BAO_TOKEN="$ROOT_TOKEN" bao token revoke "$old" >/dev/null 2>&1 || true
+    fi
+    log "issued a periodic recovery token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
     release_root
 }
 
@@ -197,7 +272,7 @@ put_secret() {  # NAME [TENANT]; value on stdin
 }
 
 # -----------------------------------------------------------------------------
-# ensure: wait, initialise on first run, unseal, repair the token
+# ensure: wait, initialise on first run, unseal, repair the tokens
 # -----------------------------------------------------------------------------
 ensure() {
     prepare_dirs
@@ -233,8 +308,12 @@ ensure() {
             warn "kv mount already existed"
         log "writing nettrades-read policy"
         printf '%s\n' "$POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-read - >/dev/null
+        log "writing nettrades-recover policy (for generate-root on 2.7.3+)"
+        printf '%s\n' "$RECOVER_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-recover - >/dev/null
         log "creating periodic service token"
         write_secret_file "$TOKEN_FILE" "$(create_service_token "$root")"
+        log "creating periodic recovery token"
+        write_secret_file "$RECOVER_FILE" "$(create_recovery_token "$root")"
         log "revoking root token"
         bao env BAO_TOKEN="$root" bao token revoke "$root" >/dev/null 2>&1 || \
             warn "root token could not be revoked; revoke manually"
@@ -253,14 +332,20 @@ ensure() {
         warn "service token is not periodic (or has expired): replacing it"
         rotate_token
     fi
+
+    if [[ ! -f "$RECOVER_FILE" ]]; then
+        warn "recovery token is missing ($RECOVER_FILE): rotate-token and put will fail on 2.7.3+ until it exists"
+        warn "  if you upgraded from 2.5.x, see docs/developer/rpc-fabric.md for manual recovery"
+    fi
     log "ready"
 }
 
 case "${1:-ensure}" in
-    ensure)        ensure ;;
-    prepare)       prepare_dirs; migrate_legacy; ensure_host_ids ;;
-    renew)         renew_token ;;
-    rotate-token)  prepare_dirs; migrate_legacy; rotate_token ;;
-    put)           shift; put_secret "$@" ;;
-    *)             die "usage: $0 [ensure|prepare|renew|rotate-token|put NAME [TENANT]]" ;;
+    ensure)         ensure ;;
+    prepare)        prepare_dirs; migrate_legacy; ensure_host_ids ;;
+    renew)          renew_token ;;
+    rotate-token)   prepare_dirs; migrate_legacy; rotate_token ;;
+    rotate-recover) prepare_dirs; migrate_legacy; rotate_recover ;;
+    put)            shift; put_secret "$@" ;;
+    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|put NAME [TENANT]]" ;;
 esac
