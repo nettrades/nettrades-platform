@@ -14,6 +14,7 @@ FROM python:3.12-slim
 # nettrades-ui Dockerfile) — docker-compose-plugin does not exist in
 # Debian trixie's repos, and the packages were never used at runtime.
 RUN apt-get update && apt-get install -y --no-install-recommends \
+ ffmpeg \
     bash \
     curl \
     git \
