@@ -180,7 +180,7 @@ Planned under `--profile rpc`.
 | `ARCHITECTURE-CURRENT.md` | Current (this session). |
 | `ARCHITECTURE-FUTURE.md` | Current (this session). Aspirational. |
 | `COMPONENT-MAP.md` | Current (this session). This file. |
-| `BUG-CATALOG.md` | Current (this session). |
+| [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues) | Current (active tracking). |
 | `ENVIRONMENT.md` | Current. |
 | `VERIFICATION.md` | Current. Acceptance criteria. |
 | `README-AGENT.md` | Current. Rules for AI agents. |

@@ -133,6 +133,6 @@ git pull origin dev-deployment1
 
 * `DECISIONS.md` — Architectural Decision Records (ADRs).
 
-* #6 — Open bugs and their status.
+* [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues) — Open bugs and their status.
 
 * `docs/archive/demo-2026/` — Historical context (do not deploy from these).

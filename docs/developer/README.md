@@ -61,7 +61,7 @@ Do not read the whole codebase before acting. Read the specific files named for 
 | Install the V100 sub-hub and dynamo | `scripts/deploy-v100-hub.sh` (one command), then `ROLES.md` § V100 for diagnosis |
 | Install the AMD spoke | `scripts/deploy-amd-spoke.sh` (one command), then `ROLES.md` § AMD for diagnosis |
 | Understand failover | `FAILOVER-HIERARCHY.md` |
-| Find a specific bug | `../../BUG-CATALOG.md` (verify FIXED entries against the code on disk) |
+| Find a specific bug | [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues) (historical reasoning: `docs/archive/BUG-CATALOG-2026-12-07.md`) |
 | Find a design decision | `../../DECISIONS.md` |
 
 ---
