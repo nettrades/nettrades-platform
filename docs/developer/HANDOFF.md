@@ -121,8 +121,8 @@ git pull origin dev-deployment1
 | Issue |Severity | Workaround |	Tracked in |
 | :--- | :--- | :--- | :--- |
 | `python-avahi` missing in Odoo container |	Low |	mDNS disabled; use `--config-file` for spokes	| #6 |
-| Duplicate field labels in `nettrades_bridge.route` |	Cosmetic |	None needed |	#6 |
-| `odoo-proxy` uses fixed admin UID |	Medium |	Deferred until Phase 4 (MCP) |	#6 |
+| Duplicate field labels in `nettrades_bridge.route` |  Cosmetic |      None needed |   (not tracked — cosmetic) |
+| `odoo-proxy` uses fixed admin UID |   Medium |        Deferred until Phase 4 (MCP) |  [#3](https://github.com/nettrades/nettrades-platform/issues/3) |
 | `verify-deployment.sh` needs `chmod +x` |	Low |	Run `chmod +x scripts/*.sh` first |	N/A |
 
 ## 7. Getting Help
