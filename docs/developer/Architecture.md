@@ -54,8 +54,8 @@ Rule: the planes degrade independently. The data plane runs with no Coordinator,
 | Tier | Product name | Install	Dependencies |
 |---|---|---|---|
 | Node | NETTRADES (the Node agent) | Signed .exe/.dmg/.deb/AppImage; winget/brew | None. SQLite + OS keychain. Bundled llama.cpp (CUDA/Metal/Vulkan). |
-| Coordinator | NETTRADES AI Fabric (Coordinator role) | Runs on any Node; single binary or single container | OpenBao or OS keychain; Postgres optional. No Odoo required. |
-| Enterprise | NETTRADES AI Fabric (Enterprise) | Kubernetes / Argo / HA | Odoo-Proxy for Odoo and MCP for SAP/Salesforce, not first-class citizens. |
+| Coordinator | NETTRADES AI Fabric (Coordinator role) | Runs on any Node; single binary or single container | OpenBao; SQLite for single-user, PostgreSQL for multi-user. No Odoo required. |
+| Enterprise | NETTRADES AI Fabric (Enterprise) | Kubernetes / Argo / HA | odoo-proxy for Odoo (fast path); MCP for SAP/Salesforce/n8n. Both are first-class connectors. |
 
 
 ```mermaid
@@ -124,7 +124,7 @@ flowchart TB
 
 The four-plane model (Surface / Governance / Control / Data) lives inside each Sub-Hub. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
 
-The graceful-shutdown extension (from the DeepSeek document) fits this cleanly: the spoke sends a `draining: true` heartbeat to the Sub-Hub's Coordinator, not to Odoo or LangGraph separately. That removes the "registered in one, unhealthy in the other" class of bugs because there is now one control-plane owner.
+The graceful-shutdown extension: the Node (spoke) sends a `draining: true` heartbeat to the Coordinator, not to Odoo and LangGraph separately. The file-based drain trigger (`drain.requested`/`drain.complete`) remains transport-agnostic; only the heartbeat endpoint changes when Odoo is removed from the control plane.
 
 One caution: the Hub should still hold no tenant business data. The cross-tenant checkpoint sync remains the hard jurisdictional problem, and the Node/Coordinator split does not solve it — it only makes the tenant-side boundary cleaner.
 

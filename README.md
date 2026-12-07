@@ -182,7 +182,9 @@ NETTRADES Sovereign AI Platform uses a three-tier architecture:
 
 * NETTRADES Node: The mass-market, zero-dependency desktop app (zero Docker, zero WSL).
 
-* NETTRADES Coordinator: The enterprise tier (Docker-based) that nodes can connect to.
+* NETTRADES Coordinator: The enterprise tier that Nodes can connect to.
+
+* NETTRADES Hub: The public marketplace and federation plane (nettrades.ai). Optional; not self-hostable.
 
 The NETTRADES Sovereign AI Platform development environment could be installed on a Ubuntu 24.04 machine. 
 
@@ -612,6 +614,7 @@ The `nettrades-platform\deploy\docker\docker-compose.yaml` then uses configs fro
 
 Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's bootstrap `.env` contains only four values: `POSTGRES_PASSWORD`, `OPENBAO_UNSEAL_KEY`, `DOMAIN`, and `ADMIN_EMAIL` (ADR-022). The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
 
+There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 
 
 
@@ -1382,6 +1385,12 @@ Detailed architecture diagrams are available in the [docs/developer/](docs/devel
 ### Bridge Architecture 
 
 There is a three-tier model (Node → Coordinator → Hub) 
+
+**The Node is the entry point.** It installs like LM Studio: signed installer, auto-update, no Docker, no WSL, no repo clone. 
+
+The Coordinator is what a Node connects to when a team needs governance. 
+
+Odoo is optional: `odoo-proxy` for fast Odoo calls, MCP for SAP/Salesforce/n8n.
 
 The Connector Architecture is odoo-proxy for Odoo and MCP for SAP/Salesforce/n8n etc.
 
