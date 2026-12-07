@@ -1,5 +1,9 @@
 ## `docs/developer/CURRENT-STATE.md`
 
+THIS IS JUST FOR REFERENCE PURPOSES
+
+# DEMO tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover - DONE
+
 # Current State — 2026-11-29
 
 **Purpose:** What exists and runs today. This is the honest inventory, not the target state. `FUTURE-STATE.md` is the target.

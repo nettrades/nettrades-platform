@@ -207,12 +207,16 @@ curl -s -o /dev/null -w "vLLM:      %{http_code}\n" -H "Authorization: Bearer $D
 # Expected: all 200
 
 # 4. AMD spoke visible
+
 curl -s -H "X-API-Key: $LANGGRAPH_API_KEY" http://localhost:8000/nodes | python3 -m json.tool
+
 # Expected: one node, gpu_count=6, vram_total_mb=73728, is_healthy=true
 
 # 5. No WSL advertising
+
 avahi-browse -t _nettrades._tcp
 # Expected: exactly one line
+
 ```
 
 
@@ -220,19 +224,19 @@ If any check fails, do not proceed. Fix it first.
 
 ## 7. Out of scope
 
-    WireGuard (present and testable; not a claim).
+* WireGuard (present and testable; not a claim).
 
-    Kubernetes.
+* Kubernetes.
 
-    Federation.
+* Federation.
 
-    Marketplace booking.
+* Marketplace booking.
 
-    Multi-tenancy.
+* Multi-tenancy.
 
-    Windows-native spoke.
+* Windows-native spoke.
 
-    Self-improving / fine-tuning loop.
+* Self-improving / fine-tuning loop.
 
 For the path from demo to these, see `FUTURE-STATE.md`.
 

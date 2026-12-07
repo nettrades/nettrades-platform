@@ -13,7 +13,7 @@
 | State | Document | What it covers |
 |---|---|---|
 | **Current** | `CURRENT-STATE.md` | What exists today  |
-| **Demo** | `DEMO-STATE.md` | The Qatar Foundation target: V100 sub-hub + dynamo, AMD spoke. |
+| **Demo** | `DEMO-STATE.md` | V100 sub-hub + dynamo, AMD spoke. |
 | **Future** | `FUTURE-STATE.md` | The product roadmap beyond the demo: data separation, federation, marketplace, multi-tenancy, certification. |
 
 The bridge documents are:

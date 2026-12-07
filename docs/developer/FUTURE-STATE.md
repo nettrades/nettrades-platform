@@ -98,7 +98,6 @@ The current architecture has one hub. The demo has one hub (V100) and one spoke 
 - **SOC 2 Type II** — annual audit, controls mapped to the platform's operational procedures.
 - **ISO 27001** — information-security management system.
 - **GDPR / UK GDPR** — data-residency guarantees for EU/UK tenants; per-tenant data-localisation controls.
-- **Qatar QFC regulatory alignment** — for the Foundation itself, which is the licensing entity. The Foundation owns the IP; the operating subsidiaries hold the compliance certificates for their respective jurisdictions.
 
 **Why after D1–D4:** certification requires a stable platform. It is the last of the five because it is the only one that becomes easier when the others are done.
 

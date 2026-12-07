@@ -153,5 +153,4 @@ The following directories contain retired material — **do not use for new work
 
 - `docs/archive/old-topology/` — Hub/Sub-Hub/Spoke WSL/V100-era docs
 - `docs/archive/pre-two-tier/` — pre-Node deployment-perspective diagrams
-- `docs/archive/demo-2026/` — Qatar Foundation demo snapshot
 
