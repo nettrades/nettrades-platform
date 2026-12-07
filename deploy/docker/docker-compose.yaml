@@ -768,6 +768,8 @@ services:
     container_name: self-improving
     profiles:
       - finetune
+    networks:
+      - internal
     volumes:
       - ./dynamo-data/models:/models
       - ./training-data:/training-data
