@@ -230,7 +230,8 @@ def test_renew_succeeds_and_rotate_issues_a_new_token(ready):
     assert r.returncode == 0, r.stdout + r.stderr
     assert ready.token() != old and ready.lookup(old) is None
     assert ready.lookup(ready.token())["period"] == 720 * 3600
-    assert json.loads(ready.bao("operator", "generate-root", "-status", "-format=json").stdout)["started"] is False
+    assert json.loads(ready.bao("operator", "generate-root", "-status", "-format=json",
+                              token=ready.recovery_token()).stdout)["started"] is False
 
 
 def test_renew_with_dead_token_explains_how_to_recover(ready):
@@ -254,7 +255,8 @@ def test_put_stores_secrets_merges_and_leaves_no_root(ready):
     assert _read(ready, "OPENAI_API_KEY", "acme") == "sk-acme" and _read(ready, "OPENAI_API_KEY") == "sk-first"
     assert ready.script("put", "OPENAI_API_KEY", stdin="sk-rotated").returncode == 0
     assert _read(ready, "OPENAI_API_KEY") == "sk-rotated" and _read(ready, "ANTHROPIC_API_KEY") == "sk-second"
-    assert json.loads(ready.bao("operator", "generate-root", "-status", "-format=json").stdout)["started"] is False
+    assert json.loads(ready.bao("operator", "generate-root", "-status", "-format=json",
+                              token=ready.recovery_token()).stdout)["started"] is False
 
 
 def test_put_value_with_special_characters_is_stored_verbatim(ready):
