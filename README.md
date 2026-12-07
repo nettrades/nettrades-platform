@@ -178,7 +178,7 @@ existing Coordinator or follow the Node onboarding flow.
 
 ### Deploy in minutes, not months
 
-NETTRADES Sovereign AI Platform uses a two-tier architecture:
+NETTRADES Sovereign AI Platform uses a three-tier architecture:
 
 * NETTRADES Node: The mass-market, zero-dependency desktop app (zero Docker, zero WSL).
 
@@ -448,7 +448,7 @@ Admins can switch modes instantly from the Launcher dashboard. Changes take effe
 | **🌐 mDNS/Avahi Discovery** | Automatic discovery of other GPUs on your network. |
 | **📊 AI dashboards** | AI routing and montoring |
 | **📊 ERP, CRM, HR, business logic** | Companies could enable built in ERP, CRM, HR and business logic if required |
-| **🔌 [Configurable Hub-and-Spoke Routing - coming soon](docs/developer/bridge-architecture.md)** | The **nettrades_bridge** module routes requests between local and remote brains based on intent, company policy and GPU capacity if configured to do so. |
+| **🔌 [Configurable Hub-and-Spoke Routing - coming soon](docs/developer/connector-architecture.md)** | The **nettrades_bridge** module routes requests between local and remote brains based on intent, company policy and GPU capacity if configured to do so. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
 | **🧠️ Model fine tuning** - coming soon | Fine-tune models on your data using Unsloth or Axolotl. |
@@ -610,27 +610,11 @@ The `nettrades-platform\deploy\docker\docker-compose.yaml` then uses configs fro
 
 ### Management Architecture
 
-The secrets are in the nettrades_secrets table in the nettrades_infra database (encrypted with NETTRADES_SECRETS_KEY). A copy of the runtime passwords is also in deploy/docker/.env. Bootstrap secrets (POSTGRES_PASSWORD, NETTRADES_SECRETS_KEY, LANGGRAPH_API_KEY, PROXY_API_KEY) stay in .env only — per ADR-015.
-
-A copy of the passwords is also in the nettrades-platform\deploy\docker\.env  file
+Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's bootstrap `.env` contains only four values: `POSTGRES_PASSWORD`, `OPENBAO_UNSEAL_KEY`, `DOMAIN`, and `ADMIN_EMAIL` (ADR-022). The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
 
 
-**Primary storage:** Odoo DB (encrypted, for UI visibility and rotation)
-
-**Runtime storage:** .env (decrypted once at startup, runtime uses this)
-
-**Synchronisation:** Automatic sync from Odoo DB to .env on credential update
 
 
-```mermaid
-
-graph LR
-    A[Launcher UI] --> B[Odoo API]
-    B --> C[(PostgreSQL)]
-    D[.env File] --> E[Services]
-    B --> D
-
-```
 
 ### 📦 Other Installation Options
 
@@ -1149,11 +1133,14 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 | `Ingress` | Reverse proxy | Traefik | Latest | MIT | Dynamic routing |
 | `Database Operator` | PostgreSQL operator | CloudNativePG | Latest | Apache-2.0 | PostgreSQL management |
 | `VPN` | Secure networking | WireGuard | Latest | GPL-2.0 | Secure tunnels |
+| `Keys Store` | Secret Store | OpenBao | 2.7.3 | MPL-2.0 | Stores operator secrets (ADR-020) |
 | `Sandboxing` | Container isolation | gVisor | Latest | Apache-2.0 | Secure containers (CPU services) |
 | `Metrics` | Monitoring | Prometheus | Latest | Apache-2.0 | Metrics collection |
 | `Dashboards` | Visualisation | Grafana | Latest | AGPL-3.0 | Monitoring dashboards |
 | `Git / CI` | Source control / CI | Forgejo | Latest | MIT | Self-hosted Git |
 | `GitOps` | Continuous delivery | Argo CD | Latest | Apache-2.0 | Declarative deployments |
+
+ 
 
 The system currently uses hub, sub-hub, spoke architecture with docker containers which scales well already. NVIDIA Dynamo is also being used. Kubernetes will also be used. 
 
@@ -1392,78 +1379,15 @@ graph TB
 
 Detailed architecture diagrams are available in the [docs/developer/](docs/developer/index.md) folder.
 
-### Bridge Architecture (Hub-and-Spoke)
+### Bridge Architecture 
 
-NETTRADES uses a hub-and-spoke architecture to distribute load, preserve data sovereignty, and enable seamless scaling. Each spoke (company) runs its own client instance of the software for internal operations, while the hub (NETTRADES.AI) provides global services like GPU overflow and external help.
+There is a three-tier model (Node → Coordinator → Hub) 
 
+The Connector Architecture is odoo-proxy for Odoo and MCP for SAP/Salesforce/n8n etc.
 
-```mermaid
-graph TB
-    subgraph External["External"]
-        User["End User"]
-    end
+odoo-proxy remains the fast Odoo connector while MCP covers SAP/Salesforce/n8n
 
-    subgraph Client["Client Company"]
-        subgraph Presentation["Presentation Layer"]
-            WebUI["Odoo Web UI"]
-            Launcher["NETTRADES Launcher"]
-            API["API Gateway"]
-            NETTRADESUI["NETTRADES UI (Talk to Odoo for Authentication via Odoo-Proxy)"]
-        end
-
-        subgraph Bridge["Bridge Layer (nettrades_bridge)"]
-            Config["Bridge Config (Global & Company)"]
-            Router["Routing Engine (5 Modes)"]
-            Logger["Usage Logger"]
-            Discovery["mDNS Discovery"]
-        end
-
-        subgraph Local["Local AI"]
-            LangGraph["LangGraph Supervisor"]
-            Dynamo["NVIDIA Dynamo"]
-            vLLM["vLLM (GPU)"]
-            llama_cpp["llama.cpp (CPU)"]
-            Agents["Sub-Agents"]
-        end
-    end
-
-    subgraph Cloud["NETTRADES.AI (The Hub)"]
-        GlobalAPI["Global API"]
-        GlobalAgents["Global LangGraph Agents"]
-        GlobalGPU["Global GPU Marketplace"]
-        TalentPool["Global Talent Pool"]
-        SelfImproving["Self-Improving Loop"]
-    end
-
-    User --> WebUI
-    User --> Launcher
-    User --> API
-    User --> NETTRADESUI
-    WebUI --> Bridge
-    Launcher --> Bridge
-    API --> Bridge
-    NETTRADESUI --> Bridge
-
-    Bridge -->|"Local (default)"| LangGraph
-    Bridge -->|"Remote (when needed)"| GlobalAPI
-    Bridge -->|"GPU Overflow"| GlobalGPU
-    Bridge -->|"Discovery"| Discovery
-
-    LangGraph --> Dynamo
-    Dynamo --> vLLM
-    Dynamo --> llama_cpp
-    LangGraph --> Agents
-
-    GlobalAPI --> GlobalAgents
-    GlobalAgents --> TalentPool
-    GlobalAgents --> GlobalGPU
-    GlobalAPI --> SelfImproving
-    SelfImproving -->|"Model Updates"| GlobalAgents
-
-    Logger --> Config
-    Config --> Router
-
-```
+For more details look at the (connector architecture)[docs/developer/connector-architecture.md]
 
 
 ### NETTRADES AI Hub Architecture
