@@ -78,7 +78,7 @@ baseline drifts.
 
 Only if your issue requires it:
 
-[Architecture.md](architecture.md) — three-tier topology
+[Architecture.md](Architecture.md) — three-tier topology
 
 [connector-architecture.md](connector-architecture.md) — Odoo proxy + MCP
 
