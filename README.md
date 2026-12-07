@@ -19,10 +19,7 @@ PURPOSE:
 -->
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/nettrades-banner-dark.png">
-    <img src="FutureOfWork.jpg" alt="NETTRADES.AI Banner" width="100%">
-  </picture>
+  <img src="FutureOfWork.jpg" alt="NETTRADES.AI Banner" width="100%">
 </p>
 
 <h1 align="center">NETTRADES Sovereign AI Platform</h1>
@@ -877,7 +874,7 @@ If the command-line tool fails (e.g., due to password issues), you can install t
 
 * Connect WireGuard peers for secure distributed GPU communication
 
-* Import sample data (optional) – see docs/operations/import-demo-data.md
+* Import sample data (optional) – see docs/developer/import-demo-data.md
 
 
 ### Making A Release
@@ -1087,7 +1084,7 @@ If you’re ready to scale to multiple nodes with Kubernetes, use:
 
 ./scripts/nettrades-setup.sh k8s --auto
 ```
-This requires a Proxmox host or openstack and pre-configured Talos images. For details, see `docs/operations/kubernetes-deployment.md`.
+This requires a Proxmox host or openstack and pre-configured Talos images. For details, see `docs/developer/kubernetes-deployment.md`.
 
 
 ### Troubleshooting a server
@@ -1106,11 +1103,11 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 
 ### Next Steps
 
-[Single VM Deployment](docs/operations/single-vm-deployment.md)
+[Single VM Deployment](docs/developer/single-vm-deployment.md)
 
-[Kubernetes Deployment](docs/operations/kubernetes-deployment.md)
+[Kubernetes Deployment](docs/developer/kubernetes-deployment.md)
 
-[GPU Node Deployment](docs/operations/gpu-node-deployment.md)
+[GPU Node Deployment](docs/developer/gpu-node-deployment.md)
 
 [Developer Guide](docs/developer/index.md)
 
@@ -1174,7 +1171,7 @@ Full documentation is available at: [Full Documentation](docs/index.md).
 |---------|-------------|
 | `[User Guide](docs/user/index.md)`	| For end-users – companies, freelancers, job-seekers |
 | `[Developer Guide](docs/developer/index.md)`	| For developers extending the platform | 
-| `[Operations Guide](docs/operations/index.md)`	| For system administrators and DevOps |
+| `[Operations Guide](docs/developer/index.md)`	| For system administrators and DevOps |
 | `[API Reference](docs/developer/api-reference.md)`	| Complete API documentation |
 | `[Architecture Overview](docs/developer/Architecture.md)`	| System architecture diagrams and explanations	|
 | `[Core Models](docs/developer/core-models.md)`	| Reference for all custom Odoo models |
@@ -1198,9 +1195,9 @@ NETTRADES has a growing community of developers, enterprises, and researchers. W
 
 * [Developer Documentation](docs/developer/index.md) – In-depth architecture, agent diagrams, and API references.
 
-* [Operations Guide](docs/operations/index.md) – Deployment, CI/CD, and Kubernetes configuration.
+* [Operations Guide](docs/developer/index.md) – Deployment, CI/CD, and Kubernetes configuration.
 
-* [Installation Guide](docs/operations/module-installation-order.md) – Step-by-step module installation.
+* [Installation Guide](docs/developer/module-installation-order.md) – Step-by-step module installation.
 
 ## 🌟 Community Highlights
 
