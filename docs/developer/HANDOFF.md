@@ -1,22 +1,44 @@
 # HANDOFF — NETTRADES Platform
 
-**Last updated:** 2026-12-05
-**Current milestone:** POST-DEMO — Architecture Stabilization & Strategic Decoupling
-**Verified Baseline:** `PASS: 27  WARN: 0  FAIL: 0` (via `./scripts/verify-deployment.sh`)
+**Last updated:** 2026-12-07
+**Current milestone:** Security hardened, maintainability work next
+**Verified baseline:** `PASS: 32  WARN: 0  FAIL: 0` (run `./scripts/verify-deployment.sh`)
 
-Read this file first. It is the single source of truth for "where things are." It gets updated in place; do not create dated successors to it.
+## Where things are
 
----
+The Coordinator stack is fully deployed and hardened. The 17 security
+patches from the recent review are merged into `main` at `da9252d`, along
+with the OpenBao 2.7.3 recovery-token fix and the test fixes. `dev-deployment1`
+is at the same commit.
 
-## 1. Where things are now
+Tests:
+- 332 fast tests pass (`cd src/core && pytest tests -q --deselect tests/test_openbao_init.py`)
+- 28 real-server OpenBao tests pass on 2.7.3 (`BAO_BIN=/tmp/openbao-2.7.3/bao pytest tests/test_openbao_init.py -q`)
 
-- **The Qatar Foundation Demo is COMPLETE.** The physical demo hardware (4× V100, 6× AMD RX 6700 XT) has been retired. The WSL2 dev box (host `DESKTOP-TH432JK`, RTX 5070 Ti) is the primary reference environment.
-- **The baseline is fully verified.** The OpenBao secret store (ADR-020) is running and unsealed. The three-database split (`odoo`, `nettrades_infra`, `checkpoints`) is fully operational. All 14 NETTRADES Odoo modules install cleanly.
-- **The strategic direction has shifted.** We are moving from a monolithic "Hub/Sub-Hub/Spoke" topology to a **Two-Tier Architecture**:
-  1.  **NETTRADES Node** (Mass Market): Zero-dependency desktop app (no Docker, no WSL2).
-  2.  **NETTRADES Coordinator** (Enterprise): Docker-based governance, RBAC, and routing. Odoo is becoming an *optional* MCP connector.
+## What's next (production maintainability)
 
-**Verification:** `./scripts/verify-deployment.sh` runs 27 checks against the running stack. It **must** exit 0 before any merge to `dev-deployment1`.
+The platform works on this hub. It does not yet work on 10,000 hubs we've
+never seen, because there is no upgrade path, no migrations, no scheduled
+backups, and no operator-facing status/doctor commands. That work is
+described in `docs/developer/STRATEGIC-ROADMAP.md` under Phase A.
+
+## Reading order
+
+1. `README.md` — project overview
+2. `docs/developer/STRATEGIC-ROADMAP.md` — phased plan
+3. `docs/developer/Architecture.md` — three-tier topology
+4. `DECISIONS.md` — ADRs (020 = OpenBao, 021 = three-tier, 022 = bootstrap .env)
+5. `BUG-CATALOG.md` — open issues (mostly demo-era, marked deprecated)
+
+## How to work on this
+
+    cd ~/nettrades-platform
+    ./scripts/verify-deployment.sh        # current state
+    # ...make changes on a feature branch...
+    cd src/core && source .venv/bin/activate
+    pytest tests -q --deselect tests/test_openbao_init.py   # 332 passed
+    cd ../..
+    ./scripts/verify-deployment.sh        # still 32 PASS
 
 ---
 

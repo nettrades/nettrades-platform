@@ -1,7 +1,23 @@
 # Verification — How to Know the Platform Works
 
+## Level 0 — Automated check (start here)
+
+    cd ~/nettrades-platform
+    ./scripts/verify-deployment.sh
+
+Expect: `PASS: 32  WARN: 0  FAIL: 0` on the last line.
+
+This runs 32 checks across 9 milestones (containers, three-DB split, modules,
+Odoo 20 readiness, access rules, runtime artifacts, launcher, health endpoints,
+OpenBao). If any check fails, the output tells you which milestone and what
+to fix. The manual levels below are for understanding *what* is being checked
+and *why*, not for replacing the script.
+
+---
+
 Run these in order. Each one tests one level of the stack. Do not
 proceed to the next level until the current one passes.
+...
 
 ## Level 1 — All containers running
 
