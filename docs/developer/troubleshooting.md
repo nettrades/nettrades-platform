@@ -93,7 +93,7 @@ cd /root/nettrades-platform/deploy/docker
 # 8. Show all services and their status
 docker compose ps
 
-# 9. Show all container logs (combined) – last 100 lines each
+# 9. Show all container logs (combined) ï¿½ last 100 lines each
 docker compose logs --tail=100 2>&1 | tee /root/all-logs.txt
 
 # 10. Check which services failed to start
@@ -488,10 +488,17 @@ docker compose exec odoo bash
 
 ```
 
+- **`LLM_BASE_URL` must be the host IP, not `localhost`** (from 10-19 Â§6.1). The
+  container cannot resolve `localhost` to the host.
+- **Launcher `--no-sandbox` on Ubuntu 24.04** (from 10-24 Â§5.2) â€” Electron needs
+  either unprivileged user namespaces or `--no-sandbox`.
+- **Wait 30 s after `langgraph-server` restart before running the rehearsal**
+  (from 10-27 Â§4) â€” otherwise pre-flight fails.
+
 Next Steps
 
-Quick Start – Deployment guide
+Quick Start ï¿½ Deployment guide
 
-Single VM Deployment – Detailed deployment
+Single VM Deployment ï¿½ Detailed deployment
 
-System Requirements – Requirements
+System Requirements ï¿½ Requirements

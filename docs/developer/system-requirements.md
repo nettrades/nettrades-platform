@@ -195,6 +195,15 @@ A full list of environment variables is available in the [Appendix](/appendix/en
 
 ---
 
+| GPU | Compute capability | Inference backend |
+| :--- | :--- | :--- |
+| NVIDIA V100 (PCIe or SXM2) | SM70 (Volta) | `xidear126/1cat-vllm-sm70` (vLLM Volta fork). **Dynamo does not support SM70.** |
+| NVIDIA A100 / H100 / RTX 30–50 | SM80+ | NVIDIA Dynamo (primary) or vLLM |
+| AMD RX 6000/7000 | gfx1031 / gfx110x | llama.cpp RPC workers (`HSA_OVERRIDE_GFX_VERSION=10.3.0` for gfx1031) |
+| Apple Silicon | Metal | llama.cpp Metal |
+
+And the note: "V100-PCIE-16GB has **no NVLink**. Multi-GPU on V100 is PCIe Gen3 ×16/×8. Do not claim NVLink throughput."
+
 ## Next Steps
 
 - [Single VM Deployment →](single-vm-deployment.md)
