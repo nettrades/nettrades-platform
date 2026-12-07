@@ -30,7 +30,7 @@ Every pull request and agent session MUST enforce these rules:
 3. **Zero Odoo Imports in `src/core/` Control Plane:** New code in `src/core/` must read/write `nettrades_infra`, `checkpoints`, Valkey, and OpenBao — never Odoo JSON-RPC.
 4. **Native Desktop Execution for Nodes:** The Node must run natively on Windows, macOS, and Linux without Docker or WSL2.
 5. **OpenBao Raft Constraints:** The `cluster_address = "0.0.0.0:8201"` line in `docker-compose.yaml` is mandatory for Raft clustering. Do not remove it.
-6. **The Baseline Must Pass:** Every phase must preserve `verify-deployment.sh` at `PASS: 27 FAIL: 0`. If a phase regresses the baseline, it is not complete.
+6. **The Baseline Must Pass:** Every phase must preserve `verify-deployment.sh` at `PASS: 32 FAIL: 0`. If a phase regresses the baseline, it is not complete.
 
 ---
 
@@ -67,7 +67,7 @@ Every pull request and agent session MUST enforce these rules:
 
 ### Phase 0: Documentation Sync & Graceful Shutdown (Week 1)
 
-Why: Prevents active token generation from dropping mid-stream when a spoke shuts down, and aligns docs with the verified 27/27 codebase.
+Why: Prevents active token generation from dropping mid-stream when a spoke shuts down, and aligns docs with the verified 32/32 codebase.
 Tasks:
 
 1. Docs Sync: Update `Architecture.md` (§10 & §14) to move `db: nettrades_infra`, `db: checkpoints`, and `OpenBao` from Planned to Shipped.

@@ -201,7 +201,7 @@ Gateway (`odoo-proxy`). The gateway:
 ## ADR-005 — NETTRADES owns business entities; Odoo is a connector
 
 **Date:** 2026-09-17
-**Status:** Accepted
+**Status:** Superseded by ADR-020
 **Context:** Odoo major releases break backward compatibility every 18 months. Business logic in Odoo models means it breaks on every Odoo release. No live users yet, so migration cost is currently zero.
 
 ### Context
@@ -276,7 +276,7 @@ Three-tier topology:
 
 * Two-tier (hub + spoke, no sub-hub) — rejected. Loses local policy and local admin.
 
-## ADR-007 — Three inference tracks with session affinity and fail-loud failover
+## ADR-007 — Four inference tracks with session affinity and fail-loud failover
 
 **Date:** 2026-09-18
 **Status:** Accepted

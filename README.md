@@ -151,7 +151,7 @@ See the [Coordinator Getting Started Guide](docs/developer/getting-started.md).
 ```bash
 git clone -b main https://github.com/nettrades/nettrades-platform.git
 cd nettrades-platform
-./scripts/destroy-rebuild.sh
+./scripts/nettrades-setup.sh deploy --production
 ```
 
 ## Marketplace participants (Hub):
