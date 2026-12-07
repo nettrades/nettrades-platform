@@ -79,10 +79,12 @@ run_check "checkpoints database exists" \
 
 INFRA_TABLES=$(docker compose exec -T postgres psql -U odoo -d nettrades_infra -tAc \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';" 2>/dev/null | tr -d ' ')
-if [[ "$INFRA_TABLES" == "10" ]]; then
-    pass "nettrades_infra has all 10 operational tables"
+# ADR-020 adds tables (nettrades_secret_reference etc.). Check is a
+# floor, not an equality, so new tables do not fail the baseline.
+if [[ "$INFRA_TABLES" -ge 10 ]]; then
+    pass "nettrades_infra has at least 10 operational tables ($INFRA_TABLES found)"
 else
-    fail "nettrades_infra has $INFRA_TABLES tables (expected 10)"
+    fail "nettrades_infra has $INFRA_TABLES tables (expected at least 10)"
 fi
 
 CKPT_TABLES=$(docker compose exec -T postgres psql -U odoo -d checkpoints -tAc \
