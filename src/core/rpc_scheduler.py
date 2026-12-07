@@ -492,6 +492,12 @@ class RPCScheduler:
             _logger.warning("pre_generation_check: master unreachable: %s", e)
             return False
 
+        # All checks passed (workers reachable, VRAM sufficient, master
+        # healthy). Without this explicit return, the function returns
+        # None, which the caller treats as failure and triggers a
+        # pointless failover on an otherwise healthy cluster.
+        return True
+
     # -------------------------------------------------------------------------
     # Capacity model
     # -------------------------------------------------------------------------

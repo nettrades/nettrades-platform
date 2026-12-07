@@ -125,7 +125,7 @@ const ENV_FILE = path.join(PROJECT_ROOT, 'deploy', 'docker', '.env');
 const PHASE_MARKER_DIR = PROJECT_ROOT;
 
 // Proxy URL (can be overridden via environment or settings)
-let PROXY_URL = process.env.PROXY_URL || 'http://localhost:8080';
+let PROXY_URL = process.env.PROXY_URL || 'http://localhost:8090';
 
 // Enterprise backend (odoo, salesforce, sap, oracle)
 let ENTERPRISE_BACKEND = process.env.ENTERPRISE_BACKEND || 'odoo';
@@ -3329,7 +3329,7 @@ registerSafe('system-check', async () => {
 
     // Check Proxy URL
     try {
-        const proxy = PROXY_URL || 'http://localhost:8080';
+        const proxy = PROXY_URL || 'http://localhost:8090';
         checks.proxy.status = 'ok';
         checks.proxy.details = proxy;
     } catch (e) {

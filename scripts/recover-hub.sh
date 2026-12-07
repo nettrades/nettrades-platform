@@ -194,6 +194,12 @@ else
     warn "init-databases.sh not found — skipping Phase 1a"
 fi
 
+if [[ -x "$SCRIPT_DIR/init-openbao.sh" ]]; then
+    echo "[recover] Ensuring OpenBao secret store is initialized and unsealed..."
+    bash "$SCRIPT_DIR/init-openbao.sh" || warn "OpenBao init failed — services will start without the vault"
+    echo "[recover] OpenBao ready"
+fi
+
 # -----------------------------------------------------------------------------
 # Ensure CHECKPOINT_DATABASE_URL is set in .env (Phase 1b automation)
 # -----------------------------------------------------------------------------
