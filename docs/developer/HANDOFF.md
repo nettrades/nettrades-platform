@@ -28,7 +28,7 @@ described in `docs/developer/STRATEGIC-ROADMAP.md` under Phase A.
 2. `docs/developer/STRATEGIC-ROADMAP.md` — phased plan
 3. `docs/developer/Architecture.md` — three-tier topology
 4. `DECISIONS.md` — ADRs (020 = OpenBao, 021 = three-tier, 022 = bootstrap .env)
-5. `BUG-CATALOG.md` — open issues (mostly demo-era, marked deprecated)
+5. [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues) — open issues and roadmap tasks
 
 ## How to work on this
 
@@ -120,9 +120,9 @@ git pull origin dev-deployment1
 
 | Issue |Severity | Workaround |	Tracked in |
 | :--- | :--- | :--- | :--- |
-| `python-avahi` missing in Odoo container |	Low |	mDNS disabled; use `--config-file` for spokes	| `BUG-CATALOG.md` |
-| Duplicate field labels in `nettrades_bridge.route` |	Cosmetic |	None needed |	`BUG-CATALOG.md` |
-| `odoo-proxy` uses fixed admin UID |	Medium |	Deferred until Phase 4 (MCP) |	`BUG-CATALOG.md` |
+| `python-avahi` missing in Odoo container |	Low |	mDNS disabled; use `--config-file` for spokes	| #6 |
+| Duplicate field labels in `nettrades_bridge.route` |	Cosmetic |	None needed |	#6 |
+| `odoo-proxy` uses fixed admin UID |	Medium |	Deferred until Phase 4 (MCP) |	#6 |
 | `verify-deployment.sh` needs `chmod +x` |	Low |	Run `chmod +x scripts/*.sh` first |	N/A |
 
 ## 7. Getting Help
@@ -133,6 +133,6 @@ git pull origin dev-deployment1
 
 * `DECISIONS.md` — Architectural Decision Records (ADRs).
 
-* `BUG-CATALOG.md` — Open bugs and their status.
+* #6 — Open bugs and their status.
 
 * `docs/archive/demo-2026/` — Historical context (do not deploy from these).

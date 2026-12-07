@@ -1,7 +1,6 @@
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/DECISIONS.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/BUG-CATALOG.md 
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/ENVIRONMENT.md 
 

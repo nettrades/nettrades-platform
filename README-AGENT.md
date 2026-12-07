@@ -19,7 +19,7 @@ The NETTRADES Sovereign AI Platform. A distributed, self-hosted AI platform for 
 4. **`docs/developer/Architecture.md`** — canonical architecture
          (Mermaid diagrams, physical topology, invariants)
 5. **`DECISIONS.md`** — architectural decisions with reasons
-6. **`BUG-CATALOG.md`** — says what's broken.
+6. **[GitHub Issues](https://github.com/nettrades/nettrades-platform/issues)** — says what is broken and what is planned.
 7. **`ENVIRONMENT.md`** — dev environment reference
 8. **`VERIFICATION.md`** — acceptance criteria
 
