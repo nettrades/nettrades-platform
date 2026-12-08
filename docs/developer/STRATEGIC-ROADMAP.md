@@ -166,19 +166,21 @@ Exit Criterion: Stopping a spoke via `systemctl stop nettrades-spoke` marks the 
 
 **Exit Criterion:** Load test with 500 concurrent requests against `/v1/chat/completions` with zero connection exhaustion and zero duplicate writes on retried idempotency keys.
 
-### Phase 4: NETTRADES MCP Server & Odoo Retirement (Weeks 8–10)
+### Phase 4: MCP Connector Coexistence (Weeks 8–10)
 
-**Why**: Replaces the bespoke `odoo-proxy` JSON-RPC bridge with the universal Model Context Protocol (MCP).
+**Why**: Add MCP as the standard connector for systems that have no optimised proxy (SAP, Salesforce, n8n), while **retaining `odoo-proxy`** as the fast Odoo path. Per ADR-027 (2026-12-07), `odoo-proxy` is not retired — the benchmark showing Odoo MCP is measurably slower per call for high-frequency tool use is the deciding factor.
 
 **Tasks**:
 
-* **Ship NETTRADES MCP Server** (`src/mcp/`): Expose governed NETTRADES tools, RAG knowledge retrieval, and inference endpoints over standard MCP.
+* **Ship NETTRADES MCP Server** (`src/mcp/`): Expose governed NETTRADES tools, RAG knowledge retrieval, and inference endpoints over standard MCP. This is the connector for SAP, Salesforce, and n8n.
 
-* **Ship Odoo MCP Adapter + OCA Connector**: Provide a lightweight `ai_connection` / MCP bridge for Odoo Community & Enterprise users.
+* **Ship the Odoo MCP Adapter** (`ai_connection` / equivalent): Provide a lightweight MCP path for Odoo for operators who explicitly want a single MCP surface. It is an option, not the default.
 
-* **Retire** `odoo-proxy`: Remove `odoo-proxy` from the default stack. Replace inbound/outbound ERP traffic with MCP.
+* **Retain `odoo-proxy` as the default Odoo transport**: Keep it in the default Coordinator stack, extend it with the `/json/2/` endpoint, and document when to choose each connector (ADR-021, ADR-027).
 
-Exit Criterion: External Odoo 19/20 and n8n instances invoke NETTRADES models and tools via MCP without bundling Odoo inside NETTRADES.
+* **Ship the OCA `ai_oca_native_generate_nettrades` connector**: Independent of connector choice; this is the free-distribution channel.
+
+**Exit Criterion**: A Coordinator can route an agent tool call to Odoo via `odoo-proxy` (default) **or** MCP (opt-in), and to Salesforce / SAP / n8n via MCP. `odoo-proxy` remains a first-class connector in the default stack; no PR retires it.
 
 ## 5. Forbidden Refactors (Agents must not do these)
 

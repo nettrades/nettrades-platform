@@ -78,7 +78,7 @@ The directory `docs/developers/` (plural) is deprecated. Do not add new files th
 
 1. **Never silently downgrade to a smaller model.** A pinned RPC request that finds the cluster unreachable either routes to a same-model fallback or fails loudly with HTTP 503. Local single-node llama.cpp is not a failover tier.
 2. **Fail loudly, not quietly.** `ClusterRecovering` propagates straight to the client and does not open the circuit breaker.
-3. **Odoo is the single source of truth for business entities.** `nettrades_infra` (when it exists) holds only operational telemetry.
+3. **Odoo is the single source of truth for *business* entities — only when the Odoo connector is enabled.** Platform entities (node, cluster, session, person, agent run) are **not** business entities: they live in the Coordinator database (`nettrades_infra`), not in Odoo. `checkpoints` holds LangGraph execution state. Odoo is an optional connector, never the platform core (ADR-002, ADR-011, ADR-020, ADR-028).
 4. **Administrators control every fallback that could leak data.** `allow_external_api_fallback` is False by default and is opt-in per cluster and per model.
 5. **Session affinity preserves KV cache locality.** A conversation pinned to a track stays on that track unless failover is explicitly permitted.
 6. **Every externally facing endpoint requires authentication.** No anonymous control-plane endpoints.
