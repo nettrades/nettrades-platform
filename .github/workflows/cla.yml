@@ -146,7 +146,7 @@ jobs:
           # The action creates this file automatically on the first signature.
           path-to-signatures: 'signatures/version1/cla.json'
 
-          # CLA document is read from the /LEGAL directory on the
+          # CLA document is read from the repository root on the
           # dev-deployment1 branch.
           path-to-document: 'https://raw.githubusercontent.com/nettrades/nettrades-platform/dev-deployment1/Contributor-License-Agreement.md'
 
