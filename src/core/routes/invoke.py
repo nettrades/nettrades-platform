@@ -9,15 +9,14 @@
 # Distributed WITHOUT ANY WARRANTY.
 """Main inference endpoint."""
 
-import os
 import logging
+import os
 import traceback
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Header, Request, status
-
-from supervisor import invoke_supervisor_with_retry, ClusterRecovering
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from routes._shared import get_graph, record_metrics
+from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["invoke"])
