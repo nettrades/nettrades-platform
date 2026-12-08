@@ -16,12 +16,8 @@ stabilisation work in PRs #36, #38, #39, #40, #41, #43, #46, #47, #48, and #50.
 
 ## What supersedes these
 
-Their recommendations have been implemented, deferred to issues, or superseded
-by the current architecture. See:
-
-- `docs/developer/adr/` for current architecture decisions (ADR 0001 for
-  tenant identity is proposed separately).
-- GitHub issues #17, #37, #38, #39, #42, #49 for the follow-up work.
+Their recommendations have been implemented, deferred to issues or superseded
+by the current architecture and DECISIONS.md.
 
 ## Do not update these documents
 
