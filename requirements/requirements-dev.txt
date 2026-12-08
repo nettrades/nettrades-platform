@@ -140,3 +140,4 @@ requests-mock>=1.12.1,<2.0.0
 
 # OpenBao Vault API
 hvac>=2.0,<3.0
+pytest>=999.0.0
