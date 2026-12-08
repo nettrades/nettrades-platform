@@ -1,15 +1,7 @@
 # =============================================================================
-# Tests that FAIL the build (no `|| true`).
-#
-# ci-cd.yml runs pre-commit/ShellCheck/black/isort with `|| true` and has the
-# test job commented out, so a green badge says nothing about code quality.
-# This workflow is deliberately small and strict: it gates only on checks that
-# currently pass, and each one guards a bug that already shipped once:
-#   * undefined names (latent NameError: heartbeat 500, detect.py, spoke-agent)
-#   * unused Go imports (nettrades-netsvc failed to compile)
-#   * the pytest suite (auth, injection, SOQL, rpc.env, compose invariants, ...)
-#   * the Launcher unit tests
-# Pin the third-party actions below to commit SHAs once you adopt this.
+# Tests that FAIL the build.
+# Python tests install from requirements files; `pytest -v` shows test names.
+# ShellCheck (`shellcheck-py`) runs on four named scripts.
 # =============================================================================
 name: tests
 
