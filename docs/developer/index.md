@@ -1,11 +1,3 @@
-
----
-
-## 5. `docs/developer/index.md` — full replacement
-
-The attached version is a good structure but has dead links (`bridge-module.md`, `self-improving.md`), a stale `Project Status` table (all ✅, no phases), and no mention of Hub or odoo-proxy keeping.
-
-```markdown
 # Developer Documentation
 
 Welcome. **Read in this order on any new session:**
@@ -21,7 +13,7 @@ Welcome. **Read in this order on any new session:**
 | Tier | Role | Lives in |
 | :--- | :--- | :--- |
 | **Node** | Desktop app, zero-Docker, pools local GPUs | `launcher/`, native `llama-server` |
-| **Coordinator** | Enterprise control plane (Sub-Hub) | `src/core/`, `deploy/docker/` |
+| **Coordinator** | Enterprise control plane (per ADR-006) | `src/core/`, `deploy/docker/` |
 | **Hub** | Public marketplace / federation (nettrades.ai) | Managed SaaS — not in this repo |
 
 Odoo is an **optional connector**, not a core dependency. The fast path for
@@ -54,7 +46,7 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 ### Building connectors
 - [Connector Architecture](connector-architecture.md) — **read this first**
 - [Odoo Connector](odoo-connector.md) — `odoo-proxy` deep dive (fast path)
-- [MCP Gateway](mcp-gateway.md) — SAP / Salesforce / n8n, opt-in Odoo
+- **MCP Gateway** — SAP / Salesforce / n8n, opt-in Odoo. *(Documentation is a Phase 4 deliverable; see [Connector Architecture](connector-architecture.md) for the current state.)*
 - [Building Odoo Modules](building-odoo-modules.md) — optional connector
 - [Module Installation Order](module-installation-order.md) — optional connector
 
@@ -99,21 +91,21 @@ Adjust thresholds, add protected attributes, wire audit logging. →
 
 ---
 
-## Project status (as of 2026-12-05)
+## Project status (as of 2026-12-08)
 
 | Area | Status | Notes |
 | :--- | :--- | :--- |
-| Coordinator baseline | ✅ **Verified** | `verify-deployment.sh` → PASS: 27 WARN: 0 FAIL: 0 |
-| OpenBao (ADR-020) | ✅ Live | Unsealed, AppRole in Phase 3 |
-| Three-DB split | ✅ Verified | `odoo`, `nettrades_infra`, `checkpoints` |
+| Coordinator baseline | ✅ **Verified** | `verify-deployment.sh` → PASS: 32 WARN: 0 FAIL: 0 (legacy full-stack profile) |
+| OpenBao (ADR-022) | ✅ Live | Unsealed, AppRole in Phase 3 |
+| Three-DB split | ✅ **Schema exists**; runtime split pending | `odoo`, `nettrades_infra`, `checkpoints` — see Phase 1 |
 | Odoo modules (14) | ✅ Install cleanly | Optional connector path |
-| `odoo-proxy` (fast path) | ✅ Stable | **Kept** — not retired in Phase 4 |
+| `odoo-proxy` (fast path) | ✅ Stable | **Kept** — not retired in Phase 4 (ADR-027) |
 | MCP Gateway | ⏳ Phase 4 | SAP / Salesforce / n8n |
 | Node installer (zero-Docker) | ⏳ **Phase 2** | Signed installers per OS |
 | Graceful shutdown (`draining`) | ⏳ **Phase 0** | Heartbeat flag |
 | Fast-path `/v1/chat/completions` | ⏳ **Phase 1** | Valkey routing + minimal checkpoint |
-| Native identity (RLS) | ⏳ **Phase 3** | pbkdf2_sha512 + argon2id dual-hash |
-| Hub federation | ⏳ Phase 3.5+ | Not required for self-hosted use |
+| Native identity (RLS) | ⏳ **Phase 3** | pbkdf2_sha512 + argon2id dual-hash (ADR-028) |
+| Hub federation | ⏳ Phase 5+ | Not required for self-hosted use |
 
 See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
@@ -123,7 +115,7 @@ See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
 - **Python:** PEP 8, type hints, docstrings. `ruff` + `mypy` in CI.
 - **Odoo modules (optional connector):** OCA conventions, LGPL-3.0.
-- **Core (`src/`):** AGPL-3.0. **Zero `import odoo`** (Invariant #3, enforced by CI).
+- **Core (`src/`):** BUSL-1.1 → Open RAIL-S (ADR-016). **Zero `import odoo`** (Invariant #3, enforced by CI).
 - **JavaScript:** Owl (Odoo) / standard ESM (Launcher).
 - **XML:** prefix IDs with module name.
 - **Commit messages:** imperative mood, one logical change per PR.
@@ -132,9 +124,9 @@ See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
 ## Contributing
 
-- Read [`CONTRIBUTING.md`](../governance/contributing.md) first.
+- Read [`CONTRIBUTING.md`](../../CONTRIBUTING.md) first.
 - **CLA required** for all contributors.
-- **LGPL-3.0** for Odoo modules; **AGPL-3.0** for `src/`.
+- **LGPL-3.0** for Odoo modules; **BUSL-1.1 → Open RAIL-S** for `src/` (ADR-016).
 - All PRs require review. Baseline must stay green.
 
 ---
@@ -153,4 +145,12 @@ The following directories contain retired material — **do not use for new work
 
 - `docs/archive/old-topology/` — Hub/Sub-Hub/Spoke WSL/V100-era docs
 - `docs/archive/pre-two-tier/` — pre-Node deployment-perspective diagrams
+---
 
+## Archived documentation
+
+`docs/archive/` holds dated snapshots and superseded material. **Reference only — do not use for new work.**
+
+- [`docs/archive/README.md`](../archive/README.md) — full index of dated handoffs, state snapshots, and the original bug catalog
+- [`docs/archive/CURRENT-STATE-2026-11-29.md`](../archive/CURRENT-STATE-2026-11-29.md) — superseded by [CURRENT-STATE.md](CURRENT-STATE.md)
+- [`docs/archive/BUG-CATALOG-2026-12-07.md`](../archive/BUG-CATALOG-2026-12-07.md) — historical bug reasoning; current issues are in [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues)
