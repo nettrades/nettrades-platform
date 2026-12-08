@@ -220,13 +220,6 @@ def get_routing_events(limit: int = 100) -> list:
         events = list(_ROUTING_EVENTS)
     return events[-limit:]
 
-def _decide_pinned(track: str, hardware: Dict[str, Any]) -> str:
-    # Note: the "pinned" event was already recorded at the top of the
-    # function. We do not record a second one here; we just return the
-    # track. This preserves the semantic difference between "the request
-    # was pinned" and "a track was selected".
-    return track
-
 def _return_pinned(track: str) -> str:
     # The "pinned" event was already recorded at the top of
     # _select_inference_track. We do not record a second one here.
@@ -344,7 +337,7 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
         'rpc_nodes': [],
         'rpc_cluster_id': None,
         'fallback_policy': {
-            'allow_dynamo_fallback': True,
+            'allow_dynamo_fallback': False,
             'allow_rpc_partial_fallback': False,
             'allow_marketplace_fallback': False,
             'allow_external_api_fallback': False,
@@ -398,7 +391,7 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
                         if result['rpc_cluster_id'] is None:
                             result['rpc_cluster_id'] = c["id"]
                             result['fallback_policy'] = {
-                                'allow_dynamo_fallback': c.get('allow_dynamo_fallback', True),
+                                'allow_dynamo_fallback': c.get('allow_dynamo_fallback', False),
                                 'allow_rpc_partial_fallback': c.get('allow_rpc_partial_fallback', False),
                                 'allow_marketplace_fallback': c.get('allow_marketplace_fallback', False),
                                 'allow_external_api_fallback': c.get('allow_external_api_fallback', False),
@@ -558,14 +551,12 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                         f"external={policy.get('allow_external_api_fallback')}"
                     )
 
-                    # Tier 2 — CHANGED: return _decide(...)
                     if policy.get('allow_dynamo_fallback') and hardware.get('dynamo_vram_mb', 0) > 0:
                         _logger.info("Failover: routing to Dynamo cluster")
                         record_routing_event("failover_tier2", "dynamo",
                                              "RPC unreachable, hub fallback")
                         return 'dynamo'
 
-                    # Tier 3 — CHANGED
                     if policy.get('allow_rpc_partial_fallback'):
                         # Check if any RPC workers are still reachable
                         if hardware.get('rpc_nodes'):
@@ -574,14 +565,12 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                                                  "RPC partial rebuild")
                             return 'rpc'
 
-                    # Tier 4 — CHANGED
                     if policy.get('allow_marketplace_fallback'):
                         _logger.info("Failover: routing to GPU marketplace")
                         record_routing_event("failover_tier4", "remote_marketplace",
                                              "RPC unreachable, marketplace fallback")
                         return 'remote_marketplace'
 
-                    # Tier 5 — CHANGED
                     if policy.get('allow_external_api_fallback'):
                         _logger.info(
                             f"Failover: routing to external API "
@@ -591,7 +580,6 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                                              f"RPC unreachable, {policy.get('external_api_provider')}")
                         return 'remote_external'
 
-                    # Tier 6 — CHANGED
                     record_routing_event("failover_tier6", "cluster_recovering",
                                          "all fallbacks disabled")
                     raise ClusterRecovering(
@@ -607,7 +595,7 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                     "skipping pre-generation check"
                 )
 
-        # Affinity short-circuit — CHANGED: record the pin outcome.
+        # Preserve the pinned track after reachability and policy checks.
         # This branch is reached when the pinned track is not 'rpc', or
         # when 'rpc' was reachable and we fall through past the failover block.
         return _return_pinned(pinned)
@@ -990,13 +978,7 @@ async def bridge_route(state: dict) -> dict:
     AND decide which inference track should handle it.
     """
     intent = state.get("intent", "general")
-    # Default to company 1 so the failover policy is always evaluated.
-    # Without the default, a request that omits company_id (as the
-    # rehearsal's Tier 6 test does) gets an empty policy and falls
-    # through to 'remote', returning HTTP 200 instead of the fail-loud
-    # 503 the test expects. This is a test-only convenience and is safe
-    # in production — company 1 is the primary tenant.
-    company_id = state.get("company_id", 1)
+    company_id = state.get("company_id")
     
     # --- Hardware-aware inference track selection ---
     try:

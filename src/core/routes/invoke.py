@@ -22,6 +22,8 @@ from routes._shared import get_graph, record_metrics
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["invoke"])
 
+CLUSTER_RECOVERY_RETRY_AFTER_SECONDS = 30
+
 LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY")
 
 
@@ -168,7 +170,9 @@ async def invoke(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(e),
-            headers={"Retry-After": "30"},
+            headers={
+                "Retry-After": str(CLUSTER_RECOVERY_RETRY_AFTER_SECONDS)
+            },
         )
 
     except Exception as e:
