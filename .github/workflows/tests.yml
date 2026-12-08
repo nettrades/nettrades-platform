@@ -31,12 +31,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: src/core/requirements.txt
+          cache-dependency-path: |
+            src/core/requirements.txt
+            requirements/requirements-dev.txt
       - name: Install
         run: |
           python -m pip install --upgrade pip
           pip install -r src/core/requirements.txt
-          pip install pytest httpx hvac requests-mock ruff shellcheck-py
+          pip install -r requirements/requirements-dev.txt
+          pip install shellcheck-py
       - name: Install OpenBao (init-openbao.sh is tested against a real server)
         run: |
           curl -sSL -o bao.tgz https://github.com/openbao/openbao/releases/download/v2.5.0/bao_2.5.0_Linux_x86_64.tar.gz
@@ -53,7 +56,7 @@ jobs:
           shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh scripts/init-openbao.sh scripts/verify-deployment.sh
       - name: pytest
         working-directory: src/core
-        run: python -m pytest tests -q
+        run: python -m pytest tests -v
 
   launcher:
     runs-on: ubuntu-24.04
