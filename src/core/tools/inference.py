@@ -174,6 +174,7 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
             api_key=os.getenv("DYNAMO_API_KEY", "dummy"),
             model=model or os.getenv("MODEL_NAME", "deepseek-7b"),
             temperature=temperature,
+            output_version="v0",
         )
     if track == "rpc":
         return ChatOpenAI(
@@ -181,6 +182,7 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
             api_key="dummy",
             model=model or os.getenv("RPC_MASTER_MODEL", "rpc-master"),
             temperature=temperature,
+            output_version="v0",
         )
     if track == "local":
         return ChatOpenAI(
@@ -188,6 +190,7 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
             api_key="dummy",
             model=model or "llama-cpp-model",
             temperature=temperature,
+            output_version="v0",
         )
 
     # Fallback: current health state.
@@ -197,4 +200,5 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
         api_key=backend["api_key"],
         model=model or backend["model_name"],
         temperature=temperature,
+        output_version="v0",
     )
