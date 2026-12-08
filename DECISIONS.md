@@ -6,7 +6,7 @@
 - **Accepted — revised** — the original text was updated; this version is authoritative.
 - **Superseded by ADR-XXX** — historical only.
 
-**Reading order:** Start with the **Strategic context** below, then read ADR-020, ADR-021, ADR-022, ADR-025, and ADR-026. Those five define the current product. The rest are supporting decisions or historical context.
+**Reading order:** Start with the **Strategic context** below, then read ADR-020, ADR-021, ADR-022, ADR-025, ADR-026, and ADR-028. Those six define the current product. The rest are supporting decisions or historical context.
 
 ---
 
@@ -750,3 +750,65 @@ There is a temptation to "retire `odoo-proxy` in favour of MCP" because MCP is t
 - The proxy's code is preserved and extended (`/json/2/` endpoint).
 - The MCP gateway is added alongside it, not on top of it.
 - The connector layer has two implementations for Odoo (proxy and MCP) and one for the long tail.
+
+---
+
+## ADR-028 — Tenant identity: NETTRADES owns the ID, connectors translate
+
+**Date:** 2026-12-08
+**Status:** **Accepted**
+
+### Context
+
+The `/invoke` API requires `company_id` (since #37), but `company_id` is `res.company.id` — an Odoo primary key. That is the wrong identity for a platform that does not require Odoo (ADR-011) and serves multiple external systems (ADR-021). Three problems:
+
+1. **It is Odoo-local.** Two Coordinators with different Odoo databases cannot generate distinct IDs — both will happily use `1` for their own `res.company`.
+2. **It collides across databases.** A customer's Odoo instance and a Coordinator's internal Odoo instance both number `res.company` from 1. The IDs are not globally unique, so they cannot identify a NETTRADES tenant.
+3. **It cannot serve the Hub.** The Hub has no Odoo, so it has no `res.company.id` to reference. The GPU marketplace and federation need an identifier the Hub can issue and store.
+
+ADR-011 demoted Odoo to a connector. ADR-020 moved platform entities to the Coordinator database. ADR-021 kept `odoo-proxy` for Odoo and MCP for SAP/Salesforce/n8n. ADR-027 retained `odoo-proxy` rather than retiring it. None of those decisions named *how* tenant identity works once Odoo is no longer the core. This ADR does.
+
+### Decision
+
+Three layers of identity:
+
+**Layer 1 — NETTRADES tenant ID (`tenant_id`).** Opaque, platform-generated (UUIDv7 or ULID), stable, globally unique, and the only tenant identifier in the API. The Node local mode has no tenant ID at all — a standalone Node serves one user and has nothing to scope. When a Node joins a Coordinator, the Coordinator issues a scoped enrollment credential bound to its `tenant_id`.
+
+**Layer 2 — Connector registry (Coordinator-owned).** For each external system the tenant uses, the Coordinator stores a private mapping:
+
+| Connector | Mapping | Example |
+|---|---|---|
+| Customer Odoo | `tenant_id → res_company_id` | `tnt_01J...` → `3` |
+| Hub | `tenant_id → hub_account_id` | `tnt_01J...` → `hub_01J...` |
+| SAP / Salesforce (via MCP) | `tenant_id → external_id` | `tnt_01J...` → `SAP_ORG_0042` |
+
+The mapping lives only in the connector record. It is never returned in an API response, never written to a request log, and never sent to a Node.
+
+**Layer 3 — External systems keep their own IDs.** Odoo keeps `res.company.id`. The Hub keeps `hub_account_id`. SAP and Salesforce keep their own org identifiers. None of those identifiers is ever used as a NETTRADES identifier.
+
+**Rule:** an identifier that originates outside NETTRADES never crosses the Coordinator's API boundary. It lives in the connector record, and the Coordinator translates on the way in and on the way out.
+
+### Consequences
+
+- **Coordinator is single-tenant.** It creates one `tenant_id` at install and owns identity, policy, node/cluster state, and audit for that tenant in its own PostgreSQL. Multi-tenancy is a Hub concern, not a Coordinator concern.
+- **Customer Odoo is an optional connector.** The Coordinator stores `tenant_id → res_company_id` privately. Core inference, node enrollment, and failover are unaffected whether the connector is present, absent, or unreachable.
+- **Hub has its own identity namespace.** `hub_account_id` is issued by the Hub, independent of any Coordinator's `tenant_id`. The federation handshake exchanges both and stores the mapping on both sides. The choice of Hub backing architecture (event-driven microservices vs. other) is a separate future ADR.
+- **Migration from `company_id`.** Five steps, each its own change:
+  1. Add a `tenants` table to the Coordinator PostgreSQL; backfill the current single tenant with a generated `tenant_id`; store `res_company_id` in a new `connector_odoo` table.
+  2. `/invoke` accepts both `tenant_id` and `company_id`; `company_id` is deprecated but accepted.
+  3. Move every Odoo read in `supervisor.py`, `rpc_scheduler.py`, and `app.py` behind the connector.
+  4. Remove `company_id` from the API once no caller sends it and no internal `state.get("company_id", 1)` default remains.
+  5. Add the Odoo connector as an opt-in configuration: customers supply URL, database, and credentials; the Coordinator stores the mapping privately. Core inference works with the connector absent.
+
+### Alternatives considered
+
+- **Keep `company_id` as the API identifier.** Rejected. Odoo-local, collision-prone, cannot serve the Hub. Would also tie every Coordinated tenant to an Odoo instance they may not have.
+- **Generate a UUID per Odoo database.** Rejected. Still ties identity to an Odoo instance; a customer who changes Odoo installations gets a new identity.
+- **Use the customer's email domain as the tenant ID.** Rejected. Not opaque (domain renames, acquisitions, sister companies), not stable across corporate changes, and leaks information to API consumers.
+- **Let the Hub issue the `tenant_id` for every Coordinator.** Rejected. Makes the Hub the identity authority for on-premise Coordinators, which conflicts with the data-sovereignty premise in ADR-006. A Coordinator must be able to operate with no Hub account.
+
+### See also
+
+Supersedes nothing. Complements ADR-006 (three-tier topology), ADR-011 (Odoo is a connector), ADR-020 (platform entities live in the Coordinator), ADR-021 (connector transport), and ADR-027 (`odoo-proxy` retained).
+
+Related issues: #17 (decouple control plane from Odoo), #24 (move node/cluster state out of Odoo), #37 (fail-closed `company_id`, temporary).
