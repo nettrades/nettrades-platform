@@ -148,7 +148,7 @@ jobs:
 
           # CLA document is read from the /LEGAL directory on the
           # dev-deployment1 branch.
-          path-to-document: 'https://raw.githubusercontent.com/nettrades/nettrades-platform/dev-deployment1/LEGAL/Contributor-License-Agreement.md'
+          path-to-document: 'https://raw.githubusercontent.com/nettrades/nettrades-platform/dev-deployment1/Contributor-License-Agreement.md'
 
           # Signatures are committed to the MAIN branch.
           branch: 'cla-signatures'
