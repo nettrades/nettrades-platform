@@ -1,6 +1,5 @@
 from fastapi.testclient import TestClient
 
-
 API_KEY = "invoke-company-id-test-key"
 
 
@@ -11,7 +10,11 @@ def _client(monkeypatch):
     import routes.invoke as invoke_route
 
     monkeypatch.setattr(invoke_route, "LANGGRAPH_API_KEY", API_KEY)
-    return TestClient(app_module.app, raise_server_exceptions=False), app_module, invoke_route
+    return (
+        TestClient(app_module.app, raise_server_exceptions=False),
+        app_module,
+        invoke_route,
+    )
 
 
 def test_invoke_rejects_missing_company_id(monkeypatch):

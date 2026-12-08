@@ -30,7 +30,7 @@ LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY")
 @router.post("/invoke")
 async def invoke(
     request: Request,
-    x_api_key: Optional[str] = Header(None, description="API key for authentication")
+    x_api_key: Optional[str] = Header(None, description="API key for authentication"),
 ):
     """
     Main inference endpoint.
@@ -76,19 +76,22 @@ async def invoke(
     # STEP 1: AUTHENTICATION
     # =========================================================================
     if DISABLE_AUTH:
-        logger.warning("Authentication is disabled (DISABLE_AUTH=true) - allowing all requests.")
+        logger.warning(
+            "Authentication is disabled (DISABLE_AUTH=true) - allowing all requests."
+        )
     else:
         if not LANGGRAPH_API_KEY:
             logger.error("LANGGRAPH_API_KEY is not configured")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="LANGGRAPH_API_KEY is not configured."
+                detail="LANGGRAPH_API_KEY is not configured.",
             )
         if not x_api_key or x_api_key != LANGGRAPH_API_KEY:
-            logger.warning(f"Invalid API key attempt: {x_api_key[:8] if x_api_key else 'None'}...")
+            logger.warning(
+                f"Invalid API key attempt: {x_api_key[:8] if x_api_key else 'None'}..."
+            )
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid API key"
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key"
             )
 
     # =========================================================================
@@ -105,19 +108,19 @@ async def invoke(
         logger.error(f"Failed to parse request body: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid JSON body: {str(e)}"
+            detail=f"Invalid JSON body: {str(e)}",
         )
 
     if "input" not in body:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Missing 'input' field in request body"
+            detail="Missing 'input' field in request body",
         )
 
     if not body["input"].get("company_id"):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Missing 'company_id' field in input"
+            detail="Missing 'company_id' field in input",
         )
 
     state = body.get("input", {})
@@ -141,7 +144,7 @@ async def invoke(
         logger.error("Graph not initialized")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Graph not initialized. Please check the server logs."
+            detail="Graph not initialized. Please check the server logs.",
         )
 
     try:
@@ -176,9 +179,7 @@ async def invoke(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=str(e),
-            headers={
-                "Retry-After": str(CLUSTER_RECOVERY_RETRY_AFTER_SECONDS)
-            },
+            headers={"Retry-After": str(CLUSTER_RECOVERY_RETRY_AFTER_SECONDS)},
         )
 
     except Exception as e:
