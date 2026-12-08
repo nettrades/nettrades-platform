@@ -354,6 +354,7 @@ class LLMFactory:
                 base_url=api_base_url,
                 timeout=config.get('request_timeout', 600),
                 max_retries=config.get('max_retries', 3),
+                output_version="v0",
             )
         except ImportError:
             _logger.error("langchain-openai not installed")
@@ -393,6 +394,7 @@ class LLMFactory:
                 base_url=f"{base_url}/v1",
                 timeout=config.get('request_timeout', 600),
                 max_retries=config.get('max_retries', 3),
+                output_version="v0",
             )
         except Exception as e:
             _logger.error(f"Failed to create NETTRADES.AI LLM: {e}")

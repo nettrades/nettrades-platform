@@ -132,8 +132,10 @@ prometheus-client>=0.20.0        # Prometheus metrics
 # isort>=5.13.0
 # flake8>=7.0.0
 # mypy>=1.11.0
-# pytest>=8.0.0
+pytest>=8.0.0,<9.0.0
 # pytest-cov>=5.0.0
+ruff>=0.4.0,<1.0.0
+requests-mock>=1.12.1,<2.0.0
 
 
 # OpenBao Vault API
