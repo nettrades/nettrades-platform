@@ -114,6 +114,12 @@ async def invoke(
             detail="Missing 'input' field in request body"
         )
 
+    if not body["input"].get("company_id"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Missing 'company_id' field in input"
+        )
+
     state = body.get("input", {})
     config = body.get("config", {})
     if config.get("configurable", {}).get("thread_id"):
