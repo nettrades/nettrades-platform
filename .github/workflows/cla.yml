@@ -151,7 +151,7 @@ jobs:
           path-to-document: 'https://raw.githubusercontent.com/nettrades/nettrades-platform/dev-deployment1/LEGAL/Contributor-License-Agreement.md'
 
           # Signatures are committed to the MAIN branch.
-          branch: 'main'
+          branch: 'cla-signatures'
 
           # ------------------------------------------------------------------
           # Allowlist (Exempt Users/Bots)
