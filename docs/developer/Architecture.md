@@ -586,9 +586,15 @@ flowchart TB
 
 #### What exists today:
 
-* db: odoo � everything. Business entities, GPU registry, LLM config, and LangGraph checkpoints all in one database.
+* **db: odoo** — business entities (res.users, res.company, res.partner), GPU registry (gpu.cluster, gpu.node), LLM config, and inference.model.policy. Reached only via `odoo-proxy` or MCP; `src/core/` never opens a direct connection.
 
-* Valkey � Launcher sessions (from auth.py, with 24h TTL, thanks to BUG-002 fix) and operational mode (from mode.py).
+* **db: nettrades_infra** — shipped: `nettrades_rpc_cluster`, `nettrades_rpc_node`, `nettrades_session_binding`, `nettrades_failure_log`. Not yet built: `nettrades_saga_log`, `nettrades_idempotency_keys` (Phase 3).
+
+* **db: checkpoints** — shipped: `checkpoints`, `checkpoint_writes`, `checkpoint_blobs`. LangGraph's `PostgresSaver` writes here; retained on crash for resume.
+
+* **Valkey** — Launcher sessions (auth.py, 24h TTL, BUG-002 fix) and operational mode (mode.py).
+
+The business-vs-execution split is what makes the ERP swappable: business state is in Odoo, platform and execution state are not.
 
 #### Why the split matters. The "swap Odoo for Salesforce" story is not marketing. It is the design goal that determines which data lives where:
 
@@ -739,7 +745,7 @@ These are non-negotiable. Every diagram in this document assumes them. If a diag
 
 * Fail loudly, not quietly. ClusterRecovering propagates straight to the client and does not open the circuit breaker.
 
-* Odoo is the single source of truth for business entities. nettrades_infra (when it exists) holds only operational telemetry.  Platform entities (node, cluster, session, person) are not business entities and live in the Coordinator.
+* Odoo is the single source of truth for *business* entities, only when the Odoo connector is enabled. `nettrades_infra` holds operational telemetry **and** platform entities (node, cluster, session, person, agent run) — those are not business entities and are owned by the Coordinator (ADR-002, ADR-020, ADR-028). `checkpoints` holds LangGraph execution state.
 
 * Administrators control every fallback that could leak data. allow_external_api_fallback is False by default and opt-in per cluster and per model.
 
@@ -810,17 +816,32 @@ Full text in README.md �Invariants and FAILOVER-HIERARCHY.md.
 
 | Item | Where | Verified by |
 |---|---|---|
-| Ubuntu Desktop 24.04 on V100 | 192.168.1.212 | ip addr, nvidia-smi (4� V100) |
+| Ubuntu Desktop 24.04 on V100 | 192.168.1.212 | `ip addr`, `nvidia-smi` (4× V100) |
 | iLO 4 | https://192.168.1.10 | Browsable, remote console operational |
-| src/core/rpc_scheduler.py (with _find_warm_spare async fix) | git log | ast.parse OK |
-| src/core/odoo_proxy/auth.py (with parameter list fix) | git log | ast.parse OK |
-| scripts/phase-scale.sh (with COMPOSE_ARGS fix) | git log | bash -n OK |
-| WSL sub-hub fully stopped | docker ps -a empty | 	 |
-| OpenBao | docker-compose.yaml | verify-deployment.sh |
+| `src/core/rpc_scheduler.py` (with `_find_warm_spare` async fix) | git log | `ast.parse` OK |
+| `src/core/odoo_proxy/auth.py` (with parameter list fix) | git log | `ast.parse` OK |
+| `scripts/phase-scale.sh` (with `COMPOSE_ARGS` fix) | git log | `bash -n` OK |
+| WSL sub-hub fully stopped | `docker ps -a` empty | — |
+| OpenBao | `docker-compose.yaml` | `verify-deployment.sh` |
+| `db: nettrades_infra` (core tables) | `deploy/postgres/init-infra.sql` | `verify-deployment.sh` Milestone 2 |
+| `db: checkpoints` | `app.py` checkpointer DSN | `verify-deployment.sh` Milestone 2 |
+| `db: odoo` (business entities, GPU registry, LLM config) | Odoo container | `verify-deployment.sh` |
 
-* db: nettrades_infra � the schema exists as init-infra.sql . Four tables are defined in it (nettrades_rpc_cluster, nettrades_rpc_node, nettrades_session_binding, nettrades_failure_log). Two more may need to be created (nettrades_saga_log, nettrades_idempotency_keys).
+### Phase 3 tables (schema defined, runtime wiring pending)
 
-* db: checkpoints � 
+| Item | Where | Status |
+|---|---|---|
+| `nettrades_saga_log` | `init-infra.sql` | Schema defined; no runtime writes yet |
+| `nettrades_idempotency_keys` | `init-infra.sql` | Schema defined; no runtime reads/writes yet |
+| `nettrades_tenants` / `nettrades_users` / `nettrades_api_keys` | Phase 3 (ADR-028) | Design decision accepted; implementation pending |
+
+### Designed (code exists, integration tested on WSL, not on the demo hardware)
+
+*(unchanged — keep the existing rows in this table)*
+
+### Planned (code does not exist, or exists as a model with no flow)
+
+*(unchanged except for the removed `db: nettrades_infra` and `db: checkpoints` rows)*
 
 ### Designed (code exists, integration tested on WSL, not on the demo hardware)
 
