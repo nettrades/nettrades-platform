@@ -1,0 +1,23 @@
+name: agent-framework-drift
+
+# Verifies that the generated agent framework files match what
+# scripts/agent-framework/regenerate.sh would produce.
+
+on:
+  pull_request:
+    paths:
+      - ".github/AGENT-ESCALATION.md"
+      - ".github/workflows/agent-guard.yml"
+      - "scripts/agent-framework/regenerate.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify generated files match the script
+        run: bash scripts/agent-framework/regenerate.sh --check
