@@ -1,0 +1,63 @@
+# Maps changed paths to test domains. Used by agent-guard.yml and tests.yml
+# to select the smallest credible suite for a PR while keeping the full suite
+# on main. The map itself is tested: a new path with no mapping fails the
+# agent-guard job.
+
+version: 1
+
+default:
+  domains: [full-python, full-shell]
+  reason: "unmapped path — fan out to the full suite (fail-closed)"
+
+rules:
+  - paths: ["docs/**"]
+    domains: [docs-build]
+    reason: "documentation only"
+
+  - paths: ["README.md", "README-AGENT.md", "AGENTS.md", "CONTRIBUTING.md"]
+    domains: [docs-build]
+    reason: "repository documentation"
+
+  - paths: ["src/core/tests/**"]
+    domains: [core-python]
+    reason: "tests only — run the suite they belong to"
+
+  - paths: ["src/core/**"]
+    domains: [core-python, odoo-free-integration]
+    reason: "core code — full Core suite plus the Odoo-free profile"
+
+  - paths: ["deploy/docker/init-infra.sql", "deploy/docker/migrations/**"]
+    domains: [core-python, migration-rollback]
+    reason: "schema change — migration and rollback tests are required"
+
+  - paths: [".github/workflows/**", ".github/AGENT-*.md", ".github/change-risk-map.yml"]
+    domains: [workflow-lint, workflow-dryrun, core-python]
+    reason: "CI change — the workflow itself must be validated"
+
+  - paths: ["launcher/**"]
+    domains: [launcher-tests, launcher-package]
+    reason: "Launcher code and packaging"
+
+  - paths: ["nettrades-netsvc/**"]
+    domains: [netsvc-build]
+    reason: "Go Windows service"
+
+  - paths: ["requirements/**", "src/core/requirements.txt"]
+    domains: [core-python, requirements-install]
+    reason: "dependency change — full install must be proven"
+
+  - paths: ["odoo-modules/**"]
+    domains: [odoo-modules]
+    reason: "optional Odoo connector modules"
+
+  - paths: ["scripts/**"]
+    domains: [shellcheck, script-tests]
+    reason: "shell scripts"
+
+  - paths: ["LEGAL/**", "DECISIONS.md", "ETHICAL-STATEMENT.md"]
+    domains: [none]
+    class: 4
+    reason: "Class 4 — human must open the PR"
+
+# Periodic full run: a scheduled workflow runs the full suite on main every
+# night, so a stale selector cannot hide a regression indefinitely.
