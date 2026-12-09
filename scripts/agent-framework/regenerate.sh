@@ -18,8 +18,8 @@ cd "$(dirname "$0")/../.."
 
 MODE="${1:-write}"
 case "$MODE" in
-  write)   MODE=write ;;
-  --check) MODE=check ;;
+  write)   MODE="write" ;;
+  --check) MODE="check" ;;
   *) echo "usage: $0 [--check]" >&2; exit 2 ;;
 esac
 
@@ -127,6 +127,8 @@ name: agent-guard
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -135,6 +137,9 @@ permissions:
 
 jobs:
   guard:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -142,6 +147,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Resolve PR refs
+        id: refs
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "base=${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=${{ github.event.issue.pull_request.base.ref }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ github.event.issue.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Detect changed files
         id: diff
@@ -206,16 +221,21 @@ jobs:
 
       - name: Read declared class label
         id: declared
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          LABELS='${{ toJSON(github.event.pull_request.labels.*.name) }}'
+          LABELS=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/labels" --jq '[.[].name]')
           CLASS=$(echo "$LABELS" | jq -r '.[]? | select(startswith("class:")) | sub("class:"; "")' | head -1)
           echo "class=${CLASS:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "labels=${LABELS}" >> "$GITHUB_OUTPUT"
 
       - name: Enforce
         env:
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
           COMPUTED: ${{ steps.computed.outputs.class }}
           DECLARED: ${{ steps.declared.outputs.class }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          LABELS: ${{ steps.declared.outputs.labels }}
         run: |
           echo "Computed class: $COMPUTED"
           echo "Declared class: $DECLARED"
@@ -247,10 +267,11 @@ jobs:
         if: steps.computed.outputs.class == '3'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          PR_NUM=${{ github.event.pull_request.number }}
-          COMMENTS=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments" --paginate)
-          if ! echo "$COMMENTS" | jq -e '.[] | select(.body | test("## DECISION REQUEST"))' >/dev/null; then
+          if ! gh api --paginate "repos/${{ github.repository }}/issues/${PR_NUM}/comments" \
+               --jq '.[] | select(.body | test("## DECISION REQUEST")) | .id' \
+               | grep -q .; then
             echo "::error::Class 3 PR has no DECISION REQUEST comment on the PR."
             echo "::error::Post one using the template in .github/AGENT-ESCALATION.md."
             exit 1
