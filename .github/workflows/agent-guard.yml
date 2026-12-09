@@ -1,0 +1,108 @@
+name: agent-guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed files
+        id: diff
+        run: |
+          BASE="origin/${{ github.base_ref }}"
+          git fetch origin "${{ github.base_ref }}" --depth=1
+          FILES=$(git diff --name-only "$BASE...HEAD" | sort)
+          echo "files<<EOF" >> "$GITHUB_OUTPUT"
+          echo "$FILES" >> "$GITHUB_OUTPUT"
+          echo "EOF" >> "$GITHUB_OUTPUT"
+
+      - name: Compute class from files
+        id: computed
+        env:
+          FILES: ${{ steps.diff.outputs.files }}
+        run: |
+          CLASS=$(python3 - <<'PY'
+          import fnmatch, os
+          files = os.environ["FILES"].splitlines()
+          class4 = ["DECISIONS.md", "LEGAL/**", "ETHICAL-STATEMENT.md"]
+          if any(any(fnmatch.fnmatch(p, pat) for pat in class4) for p in files):
+              print("4"); raise SystemExit
+          class3 = [
+              "src/core/**/*.py", "deploy/docker/init-infra.sql",
+              "deploy/docker/migrations/**", ".github/workflows/**",
+              "requirements/*.in", "src/core/requirements.txt",
+              "src/core/odoo_proxy/**", "src/mcp/**",
+          ]
+          tests = ["src/core/tests/**"]
+          is_test = lambda p: any(fnmatch.fnmatch(p, t) for t in tests)
+          if any(any(fnmatch.fnmatch(p, pat) for pat in class3) and not is_test(p) for p in files):
+              print("3"); raise SystemExit
+          docs_only = ("docs/", "README", "AGENTS.md", "CODEOWNERS")
+          if files and all(p.startswith("docs/") or p.startswith("README")
+                            or p in ("AGENTS.md", "CODEOWNERS") for p in files):
+              print("0"); raise SystemExit
+          print("1")
+          PY
+          )
+          echo "class=$CLASS" >> "$GITHUB_OUTPUT"
+
+      - name: Read declared class label
+        id: declared
+        run: |
+          LABELS='${{ toJSON(github.event.pull_request.labels.*.name) }}'
+          CLASS=$(echo "$LABELS" | jq -r '.[]? | select(startswith("class:")) | sub("class:"; "")' | head -1)
+          echo "class=${CLASS:-unknown}" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce
+        run: |
+          COMPUTED="${{ steps.computed.outputs.class }}"
+          DECLARED="${{ steps.declared.outputs.class }}"
+          LABELS='${{ toJSON(github.event.pull_request.labels.*.name) }}'
+
+          echo "Computed class: $COMPUTED"
+          echo "Declared class: $DECLARED"
+
+          if [ "$COMPUTED" = "4" ]; then
+            echo "::error::Class 4 path touched. A human must open this PR."
+            exit 1
+          fi
+
+          if [ "$DECLARED" = "unknown" ]; then
+            echo "::error::No class:N label. The agent must declare a class."
+            exit 1
+          fi
+
+          if [ "$COMPUTED" -gt "$DECLARED" ]; then
+            echo "::error::Declared class $DECLARED is lower than computed class $COMPUTED. Raise the label or remove the files."
+            exit 1
+          fi
+
+          if [ "$COMPUTED" -ge 3 ]; then
+            if ! echo "$LABELS" | grep -q '"human:approved"'; then
+              echo "::error::Class 3 change requires the 'human:approved' label set by a maintainer after a DECISION-REQUEST."
+              exit 1
+            fi
+          fi
+
+      - name: Check decision-request comment for Class 3
+        if: steps.computed.outputs.class == '3'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          COMMENTS=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" --paginate)
+          if ! echo "$COMMENTS" | jq -e '.[] | select(.body | test("## DECISION REQUEST"))' >/dev/null; then
+            echo "::error::Class 3 PR has no DECISION REQUEST comment on the linked issue."
+            exit 1
+          fi

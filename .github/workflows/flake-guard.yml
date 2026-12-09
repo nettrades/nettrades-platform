@@ -1,0 +1,33 @@
+name: flake-guard
+
+on:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate quarantine file
+        run: |
+          python3 - <<'PY'
+          import datetime, sys, yaml
+          with open(".github/flake-quarantine.yml") as f:
+              data = yaml.safe_load(f)
+          entries = data.get("quarantine", [])
+          if len(entries) > data["max_active"]:
+              sys.exit(f"::error::Quarantine has {len(entries)} entries; max is {data['max_active']}.")
+          today = datetime.date.today()
+          for e in entries:
+              for k in ("test", "owner", "issue", "since", "expires", "reason"):
+                  if k not in e:
+                      sys.exit(f"::error::Quarantine entry missing '{k}': {e}")
+              since = datetime.date.fromisoformat(str(e["since"]))
+              expires = datetime.date.fromisoformat(str(e["expires"]))
+              if (expires - since).days > data["max_duration_days"]:
+                  sys.exit(f"::error::Quarantine entry exceeds {data['max_duration_days']} days: {e['test']}")
+              if expires < today:
+                  sys.exit(f"::error::Quarantine expired for {e['test']} (owner {e['owner']}, issue #{e['issue']}). Fix, extend with a reason, or delete with the coverage gap recorded.")
+          print(f"OK: {len(entries)} quarantined, max {data['max_active']}.")
+          PY

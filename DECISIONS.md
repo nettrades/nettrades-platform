@@ -812,3 +812,88 @@ The mapping lives only in the connector record. It is never returned in an API r
 Supersedes nothing. Complements ADR-006 (three-tier topology), ADR-011 (Odoo is a connector), ADR-020 (platform entities live in the Coordinator), ADR-021 (connector transport), and ADR-027 (`odoo-proxy` retained).
 
 Related issues: #17 (decouple control plane from Odoo), #24 (move node/cluster state out of Odoo), #37 (fail-closed `company_id`, temporary).
+
+## ADR-029 — Transaction control at the connector boundary
+
+**Date:** 2026-12-09
+**Status:** **Accepted**
+
+### Context
+
+Odoo runs PostgreSQL at `REPEATABLE READ`. When two transactions touch the same
+row, one is rolled back with `SerializationFailure`. Odoo's HTTP layer retries
+the whole request internally up to five times, but **an external caller does not
+see that retry**. A NETTRADES workflow that calls Odoo through `odoo-proxy` and
+then receives a timeout has no way to know whether the write committed, was
+rolled back and retried, or is still in flight. The result is three failure
+classes: lost writes, duplicate writes, and lock-timeout noise reported as a
+hard failure.
+
+The same problem applies to every external system the Coordinator touches —
+the Hub marketplace, a payment provider, SAP or Salesforce via MCP. There is no
+distributed ACID transaction across those boundaries, and there cannot be one.
+
+### Decision
+
+Four mechanisms, applied uniformly at the connector boundary:
+
+1. **Idempotency keys on every business write.** The Coordinator generates a
+   `NETTRADES-Idempotency-Key` per logical operation and stores it in
+   `nettrades_infra.nettrades_idempotency_keys`. The connector passes it to the
+   external system. Odoo records it on the target model with a `UNIQUE`
+   constraint; a repeated call returns the existing record instead of creating a
+   second one. The retry limit is **three**; after three failures the operation
+   is marked `failed` and surfaced to the human.
+
+2. **Transactional outbox for external side effects.** The business write and
+   the outbox row are committed in the **same database transaction**. A worker
+   delivers the outbox row with bounded exponential backoff and an idempotent
+   consumer. No external call is made while a database transaction is open.
+
+3. **Saga log for multi-system workflows.** A workflow that touches Odoo **and**
+   a payment provider **and** the Hub is a Saga. Each step has a defined
+   compensation. On failure, compensations run in reverse order. The saga state
+   is stored in `nettrades_infra.nettrades_saga_log`; a `TIMEOUT` escalates to a
+   human review queue and **does not auto-release or auto-refund**.
+
+4. **Advisory locks for scheduled and singleton work.** The outbox worker and
+   any reconciliation job acquire `pg_try_advisory_lock` keyed on the job
+   identity. A second worker skips rather than waits. The lock is session-level
+   and is released explicitly, or the session ends.
+
+### Consequences
+
+- `nettrades_idempotency_keys` and `nettrades_saga_log` (already in
+  `init-infra.sql` as DDL) gain runtime writers and tests.
+- `odoo-proxy` sets a per-call `lock_timeout` and distinguishes
+  `SerializationFailure` (retry with the same idempotency key) from
+  `LockTimeout` (return **503 with `Retry-After`**, not 500).
+- The fail-loud posture in `supervisor.py` is preserved: a blocked operation is
+  not a failed operation, and the caller is told to retry.
+- Three new CI tests are required before any Class 3 change to the connector
+  boundary can merge:
+  - inject a serialization failure and assert **one logical effect**;
+  - inject a lock timeout and assert **503 + `Retry-After`**;
+  - run the same idempotency key twice and assert **one row**.
+
+### Alternatives considered
+
+- **Hold the Odoo transaction open while calling the external system.** Rejected:
+  the research is explicit that this turns a 10-second external call into a
+  table lock held for 10 seconds, and the second transaction is rolled back.
+- **Rely on Odoo's internal retry.** Rejected: the retry is invisible to the
+  external caller, so the caller cannot distinguish a rolled-back write from a
+  committed one.
+- **Use a distributed transaction (2PC).** Rejected: no external system in the
+  connector set supports it, and the coordinator overhead is worse than the
+  problem.
+
+### See also
+
+Complements ADR-002 (operational state in `nettrades_infra`), ADR-020 (platform
+entities in the Coordinator), and ADR-028 (tenant identity). The DDL for
+`nettrades_idempotency_keys` and `nettrades_saga_log` exists; this ADR records
+the runtime contract.
+
+Related issues: #17 (decouple control plane), #24 (move node/cluster state),
+#56 (licensing headers), #60 (Raft leader race).
