@@ -30,41 +30,33 @@ jobs:
 
       - name: Compute class from files
         id: computed
+        env:
+          FILES: ${{ steps.diff.outputs.files }}
         run: |
-          python3 - <<'PY'
-          import fnmatch, os, yaml, json
+          CLASS=$(python3 - <<'PY'
+          import fnmatch, os
           files = os.environ["FILES"].splitlines()
-          with open(".github/change-risk-map.yml") as f:
-              m = yaml.safe_load(f)
-          # Class 4 paths
           class4 = ["DECISIONS.md", "LEGAL/**", "ETHICAL-STATEMENT.md"]
           if any(any(fnmatch.fnmatch(p, pat) for pat in class4) for p in files):
-              print("class=4"); raise SystemExit
-          # Class 3 paths
+              print("4"); raise SystemExit
           class3 = [
-              "src/core/**/*.py",          # excludes tests via next rule
-              "deploy/docker/init-infra.sql",
-              "deploy/docker/migrations/**",
-              ".github/workflows/**",
-              "requirements/*.in",
-              "src/core/requirements.txt",
-              "src/core/odoo_proxy/**",
-              "src/mcp/**",
+              "src/core/**/*.py", "deploy/docker/init-infra.sql",
+              "deploy/docker/migrations/**", ".github/workflows/**",
+              "requirements/*.in", "src/core/requirements.txt",
+              "src/core/odoo_proxy/**", "src/mcp/**",
           ]
           tests = ["src/core/tests/**"]
           is_test = lambda p: any(fnmatch.fnmatch(p, t) for t in tests)
           if any(any(fnmatch.fnmatch(p, pat) for pat in class3) and not is_test(p) for p in files):
-              print("class=3"); raise SystemExit
-          # Class 2 heuristic: no test file touched and no docs only
-          if files and all(p.startswith("docs/") or p.startswith("README") for p in files):
-              print("class=0"); raise SystemExit
-          print("class=1")
+              print("3"); raise SystemExit
+          docs_only = ("docs/", "README", "AGENTS.md", "CODEOWNERS")
+          if files and all(p.startswith("docs/") or p.startswith("README")
+                            or p in ("AGENTS.md", "CODEOWNERS") for p in files):
+              print("0"); raise SystemExit
+          print("1")
           PY
-          # shellcheck disable=SC2086
+          )
           echo "class=$CLASS" >> "$GITHUB_OUTPUT"
-        env:
-          FILES: ${{ steps.diff.outputs.files }}
-        continue-on-error: false
 
       - name: Read declared class label
         id: declared

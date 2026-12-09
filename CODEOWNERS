@@ -1,0 +1,23 @@
+# Human review required for every path where a wrong decision is
+# expensive to reverse. The vLLM rule applies: a named human must be
+# able to defend every changed line.
+
+# Architecture and legal — the human opens the PR, not the agent.
+/DECISIONS.md                @nettrades
+/LEGAL/                      @nettrades
+/ETHICAL-STATEMENT.md        @nettrades
+/CONTRIBUTING.md             @nettrades
+
+# Core runtime and connector boundary.
+/src/core/                   @nettrades
+/src/core/odoo_proxy/        @nettrades
+/src/mcp/                    @nettrades
+
+# Deployment and CI — a change here affects every Coordinator.
+/deploy/docker/              @nettrades
+/.github/                    @nettrades
+
+# Supply chain.
+/requirements/               @nettrades
+/src/core/requirements.txt   @nettrades
+/launcher/package.json       @nettrades
