@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Single source of truth for PR class computation.
+
+Reads changed file paths from stdin (one per line), prints the class (0-4).
+
+Called by:
+  - .github/workflows/agent-guard.yml
+  - .github/workflows/pr-guide.yml
+
+Uses regex (not fnmatch) so `src/core/app.py` matches class 3 patterns
+correctly — the fnmatch `**` bug that silently classified app.py as
+class 1 is fixed here.
+"""
+import re
+import sys
+
+CLASS4 = [
+    re.compile(r"^DECISIONS\.md$"),
+    re.compile(r"^ETHICAL-STATEMENT\.md$"),
+    re.compile(r"^LEGAL/"),
+]
+
+CLASS3 = [
+    re.compile(r"^src/core/[^/]+\.py$"),         # top-level: app.py, supervisor.py, ...
+    re.compile(r"^src/core/.+/.+\.py$"),         # submodules: agents/, tools/, ...
+    re.compile(r"^\.github/workflows/"),
+    re.compile(r"^src/core/requirements\.txt$"),
+    re.compile(r"^requirements/.+\.in$"),
+    re.compile(r"^deploy/docker/init-infra\.sql$"),
+    re.compile(r"^deploy/docker/migrations/"),
+    re.compile(r"^src/mcp/"),
+]
+
+DOC_PREFIXES = ("docs/", "README")
+DOC_FILES = ("AGENTS.md", "CODEOWNERS")
+TEST_PREFIX = "src/core/tests/"
+
+
+def compute_class(files):
+    files = [f for f in files if f]
+    if not files:
+        return 1
+
+    if any(p.match(f) for f in files for p in CLASS4):
+        return 4
+
+    non_test = [f for f in files if not f.startswith(TEST_PREFIX)]
+    if any(p.match(f) for f in non_test for p in CLASS3):
+        return 3
+
+    if all(f.startswith(DOC_PREFIXES) or f in DOC_FILES for f in files):
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    files = [line.strip() for line in sys.stdin if line.strip()]
+    print(compute_class(files))
