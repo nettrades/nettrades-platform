@@ -78,6 +78,7 @@ _logger = logging.getLogger(__name__)
 # rest of the agent can trust the types.
 # =============================================================================
 
+
 def _as_float(value, default: float = 0.0) -> float:
     """Best-effort conversion of `value` to float. Returns `default` on failure."""
     if value is None:
@@ -116,6 +117,7 @@ class GPUMarketplaceState(dict):
         - total_cost: The total cost of the booking
         - status: The current status (pending, confirmed, running, completed, cancelled)
     """
+
     pass
 
 
@@ -208,14 +210,14 @@ def create_gpu_marketplace_agent() -> StateGraph:
             Respond with the ID of the selected GPU node, or "none" if no suitable node is found.
             """
 
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             selected_id = response.content.strip()
 
             if selected_id != "none":
-                selected_node = next((n for n in nodes if str(n.get("id")) == selected_id), None)
+                selected_node = next(
+                    (n for n in nodes if str(n.get("id")) == selected_id), None
+                )
                 if selected_node:
                     state["selected_node"] = selected_node
                     state["analysis"] = (
@@ -273,7 +275,8 @@ def create_gpu_marketplace_agent() -> StateGraph:
         if start_time is None or end_time is None:
             _logger.warning(
                 "Booking times are not valid ISO-8601 or datetime: start=%r end=%r",
-                start_raw, end_raw,
+                start_raw,
+                end_raw,
             )
             state["analysis"] = (
                 "Booking failed: start_time and end_time must be valid "
@@ -367,7 +370,9 @@ def create_gpu_marketplace_agent() -> StateGraph:
                     f"Total Paid: ${total_cost:.2f}\n"
                     f"Your GPU will be available for the requested duration."
                 )
-                _logger.info(f"Payment processed successfully for booking: {booking_id}")
+                _logger.info(
+                    f"Payment processed successfully for booking: {booking_id}"
+                )
             else:
                 state["analysis"] = "❌ Payment failed. Please try again."
 

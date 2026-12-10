@@ -140,7 +140,6 @@ class RPCSchedulerError(Exception):
     """Raised when the scheduler cannot complete an operation."""
 
 
-
 # -----------------------------------------------------------------------------
 # rpc.env value hygiene
 #
@@ -172,7 +171,8 @@ def sanitize_rpc_backends(entries):
             clean.append(e)
         else:
             logging.getLogger(__name__).warning(
-                "Dropping malformed RPC backend %r (expected IPv4:port)", e)
+                "Dropping malformed RPC backend %r (expected IPv4:port)", e
+            )
     return clean
 
 
@@ -252,7 +252,15 @@ class RPCScheduler:
             "params": {
                 "service": "object",
                 "method": "execute_kw",
-                "args": [ODOO_DB, ODOO_UID, ODOO_PASSWORD, model, method, args, kwargs or {}],
+                "args": [
+                    ODOO_DB,
+                    ODOO_UID,
+                    ODOO_PASSWORD,
+                    model,
+                    method,
+                    args,
+                    kwargs or {},
+                ],
             },
             "id": 1,
         }
@@ -385,7 +393,9 @@ class RPCScheduler:
             )
             return False
         if not nodes:
-            _logger.warning("pre_generation_check: no workers in cluster %s", cluster_id)
+            _logger.warning(
+                "pre_generation_check: no workers in cluster %s", cluster_id
+            )
             return False
 
         # Build the list of (label, ip, port) probe targets. One per GPU.
@@ -417,7 +427,8 @@ class RPCScheduler:
 
         if not probes:
             _logger.warning(
-                "pre_generation_check: no probe targets in cluster %s", cluster_id,
+                "pre_generation_check: no probe targets in cluster %s",
+                cluster_id,
             )
             return False
 
@@ -434,6 +445,7 @@ class RPCScheduler:
         # A node whose last_seen is older than 30 seconds is offline.
         # Same threshold as the health monitor's heartbeat_staleness.
         from datetime import datetime as _dt
+
         _now = _dt.utcnow()
         for n in nodes:
             _ls = n.get("last_seen")
@@ -448,14 +460,16 @@ class RPCScheduler:
             except ValueError:
                 _logger.warning(
                     "pre_generation_check: node %s malformed last_seen=%r",
-                    n.get("name"), _ls,
+                    n.get("name"),
+                    _ls,
                 )
                 return False
             _age = (_now - _ts).total_seconds()
             if _age > 30:
                 _logger.warning(
                     "pre_generation_check: node %s last_seen is %.0fs old",
-                    n.get("name"), _age,
+                    n.get("name"),
+                    _age,
                 )
                 return False
 
@@ -478,7 +492,10 @@ class RPCScheduler:
                 "%d workers, below the %dMB needed for the model. "
                 "Failing the check so the supervisor applies the "
                 "failover policy.",
-                cluster_id, total_vram_mb, len(probes), required_vram_mb,
+                cluster_id,
+                total_vram_mb,
+                len(probes),
+                required_vram_mb,
             )
             return False
         # Verify the master is actually running and healthy
@@ -585,7 +602,9 @@ class RPCScheduler:
     # -------------------------------------------------------------------------
 
     def compute_layer_assignment(
-        self, nodes, total_layers=None,
+        self,
+        nodes,
+        total_layers=None,
     ):
         """
         Compute a proportional layer assignment across every GPU of every
@@ -622,9 +641,7 @@ class RPCScheduler:
                     gpus = []
             if not gpus:
                 # CPU-only node: one backend per node, port = base.
-                expanded.append(
-                    (n, wg_ip, RPC_WORKER_PORT, self.effective_capacity(n))
-                )
+                expanded.append((n, wg_ip, RPC_WORKER_PORT, self.effective_capacity(n)))
                 continue
             for i, g in enumerate(gpus):
                 port = int(g.get("rpc_port") or (RPC_WORKER_PORT + i))
@@ -752,15 +769,25 @@ class RPCScheduler:
         the new RPC_BACKENDS and RPC_SPLIT from rpc.env.
         """
         cmd = [
-            "docker", "compose", "-f", COMPOSE_FILE,
-            "--profile", "rpc", "up", "-d", "--force-recreate",
+            "docker",
+            "compose",
+            "-f",
+            COMPOSE_FILE,
+            "--profile",
+            "rpc",
+            "up",
+            "-d",
+            "--force-recreate",
             "llama-rpc-master",
         ]
         _logger.info("Recreating llama-rpc-master: %s", " ".join(cmd))
         try:
             result = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=120, 
-                cwd=os.path.dirname(COMPOSE_FILE)  # <-- Add this line
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                cwd=os.path.dirname(COMPOSE_FILE),  # <-- Add this line
             )
         except subprocess.TimeoutExpired:
             _logger.error("docker compose timed out")
@@ -768,7 +795,8 @@ class RPCScheduler:
         if result.returncode != 0:
             _logger.error(
                 "docker compose failed (rc=%s): %s",
-                result.returncode, result.stderr,
+                result.returncode,
+                result.stderr,
             )
             return False
         _logger.info("llama-rpc-master recreated")
@@ -785,8 +813,14 @@ class RPCScheduler:
     def stop_master(self) -> bool:
         """Stop the master cleanly (used before recreate)."""
         cmd = [
-            "docker", "compose", "-f", COMPOSE_FILE,
-            "--profile", "rpc", "stop", "llama-rpc-master",
+            "docker",
+            "compose",
+            "-f",
+            COMPOSE_FILE,
+            "--profile",
+            "rpc",
+            "stop",
+            "llama-rpc-master",
         ]
         try:
             result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
@@ -824,7 +858,9 @@ class RPCScheduler:
                 failed_vram_mb = self._node_vram_mb(n)
                 _logger.info(
                     "Whole-node failure: removing node %s (id=%s, %dMB VRAM)",
-                    n.get("name"), n.get("id"), failed_vram_mb,
+                    n.get("name"),
+                    n.get("id"),
+                    failed_vram_mb,
                 )
             else:
                 surviving.append(n)
@@ -878,7 +914,10 @@ class RPCScheduler:
                     _logger.info(
                         "Per-GPU failure: dropping GPU %d from node %s "
                         "(port=%d, vram=%dMB)",
-                        i, n.get("name"), port, failed_vram_mb,
+                        i,
+                        n.get("name"),
+                        port,
+                        failed_vram_mb,
                     )
                 else:
                     surviving_gpus.append(g)
@@ -887,7 +926,8 @@ class RPCScheduler:
                 _logger.info(
                     "Node %s has no surviving GPUs after removing port "
                     "%s — dropping whole node",
-                    n.get("name"), failed_port,
+                    n.get("name"),
+                    failed_port,
                 )
                 continue
 
@@ -960,9 +1000,7 @@ class RPCScheduler:
         the container for the duration of the call.
         """
         # ---- 1. Compute surviving cluster VRAM ---------------------------
-        surviving_vram_mb = sum(
-            self._node_vram_mb(n) for n in surviving_nodes
-        )
+        surviving_vram_mb = sum(self._node_vram_mb(n) for n in surviving_nodes)
 
         # ---- 2. Model-size threshold -------------------------------------
         # MODEL_SIZE_BYTES defaults to the DeepSeek-R1-7B-Q4_K_M size.
@@ -1000,7 +1038,7 @@ class RPCScheduler:
                 excluded_ids.append(int(n["id"]))
             except (KeyError, TypeError, ValueError):
                 pass
-        for eid in (exclude_node_ids or []):
+        for eid in exclude_node_ids or []:
             try:
                 excluded_ids.append(int(eid))
             except (TypeError, ValueError):
@@ -1033,8 +1071,13 @@ class RPCScheduler:
                 "gpu.node",
                 domain,
                 [
-                    "id", "name", "hostname", "wireguard_ip",
-                    "gpus", "compute_profile", "state",
+                    "id",
+                    "name",
+                    "hostname",
+                    "wireguard_ip",
+                    "gpus",
+                    "compute_profile",
+                    "state",
                 ],
             )
         except Exception as e:
@@ -1064,8 +1107,10 @@ class RPCScheduler:
                     "Warm spare %s (id=%s) has %dMB VRAM, less than the "
                     "lost capacity %dMB. Not promoting — the rebuilt "
                     "pipeline would be under capacity.",
-                    spare.get("name"), spare.get("id"),
-                    spare_vram_mb, failed_vram_mb,
+                    spare.get("name"),
+                    spare.get("id"),
+                    spare_vram_mb,
+                    failed_vram_mb,
                 )
                 continue
 
@@ -1077,8 +1122,10 @@ class RPCScheduler:
                     "Warm spare %s (id=%s) would bring the cluster to "
                     "%dMB, below the %dMB needed to fit the model. Not "
                     "promoting.",
-                    spare.get("name"), spare.get("id"),
-                    total_vram_mb, required_vram_mb,
+                    spare.get("name"),
+                    spare.get("id"),
+                    total_vram_mb,
+                    required_vram_mb,
                 )
                 continue
 
@@ -1086,9 +1133,12 @@ class RPCScheduler:
                 "Found viable warm spare: %s (id=%s, %dMB VRAM, "
                 "matches lost capacity's %dMB; cluster total %dMB >= "
                 "required %dMB)",
-                spare.get("name"), spare.get("id"),
-                spare_vram_mb, failed_vram_mb,
-                total_vram_mb, required_vram_mb,
+                spare.get("name"),
+                spare.get("id"),
+                spare_vram_mb,
+                failed_vram_mb,
+                total_vram_mb,
+                required_vram_mb,
             )
             return spare
 
@@ -1114,7 +1164,8 @@ class RPCScheduler:
         cluster, nodes = await self.read_cluster_and_nodes(cluster_id)
         _logger.info(
             "launch_cluster: cluster=%s workers=%d",
-            cluster["name"], len(nodes),
+            cluster["name"],
+            len(nodes),
         )
 
         try:
@@ -1182,18 +1233,24 @@ class RPCScheduler:
         # -----------------------------------------------------------------
         if failed_port is not None:
             surviving_nodes, failed_vram_mb = self._remove_failed_gpu(
-                nodes, failed_node_id, failed_port,
+                nodes,
+                failed_node_id,
+                failed_port,
             )
         else:
             surviving_nodes, failed_vram_mb = self._remove_failed_node(
-                nodes, failed_node_id,
+                nodes,
+                failed_node_id,
             )
 
         _logger.warning(
             "restart_without_node: cluster=%s failed_node=%s "
             "failed_port=%s vram_lost=%dMB surviving_nodes=%d",
-            cluster["name"], failed_node_id, failed_port,
-            failed_vram_mb, len(surviving_nodes),
+            cluster["name"],
+            failed_node_id,
+            failed_port,
+            failed_vram_mb,
+            len(surviving_nodes),
         )
 
         # -----------------------------------------------------------------
@@ -1207,14 +1264,17 @@ class RPCScheduler:
         # its own spare. This is the belt-and-braces partner to the domain
         # fix in _find_warm_spare.
         spare = await self._find_warm_spare(
-            cluster, surviving_nodes, failed_vram_mb,
+            cluster,
+            surviving_nodes,
+            failed_vram_mb,
             exclude_node_ids=[failed_node_id],
         )
         if spare:
             surviving_nodes.append(spare)
             _logger.info(
                 "Promoted warm spare %s (id=%s) to replace the lost capacity",
-                spare.get("name"), spare.get("id"),
+                spare.get("name"),
+                spare.get("id"),
             )
 
         # -----------------------------------------------------------------
@@ -1262,7 +1322,9 @@ class RPCScheduler:
                 "%dMB VRAM across %d nodes, below the %dMB needed for "
                 "the model. Refusing to rebuild with an undersized "
                 "topology. Failover policy required.",
-                cluster["name"], total_vram_mb, len(surviving_nodes),
+                cluster["name"],
+                total_vram_mb,
+                len(surviving_nodes),
                 required_vram_mb,
             )
             self.stop_master()
@@ -1320,9 +1382,7 @@ class RPCScheduler:
     # Synchronous Odoo search (used by _find_warm_spare)
     # -------------------------------------------------------------------------
 
-    def _odoo_rpc_sync_search(
-        self, model: str, domain: list, fields: list
-    ) -> list:
+    def _odoo_rpc_sync_search(self, model: str, domain: list, fields: list) -> list:
         """
         Synchronous Odoo search_read.
 
@@ -1336,6 +1396,7 @@ class RPCScheduler:
         CLI). The async/sync boundary lives at the caller, not here.
         """
         import httpx as _httpx
+
         payload = {
             "jsonrpc": "2.0",
             "method": "call",
@@ -1343,8 +1404,13 @@ class RPCScheduler:
                 "service": "object",
                 "method": "execute_kw",
                 "args": [
-                    ODOO_DB, ODOO_UID, ODOO_PASSWORD,
-                    model, "search_read", [domain], {"fields": fields},
+                    ODOO_DB,
+                    ODOO_UID,
+                    ODOO_PASSWORD,
+                    model,
+                    "search_read",
+                    [domain],
+                    {"fields": fields},
                 ],
             },
             "id": 1,
