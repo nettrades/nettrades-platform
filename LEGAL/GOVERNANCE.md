@@ -14,7 +14,7 @@ NETTRADES is an enterprise-grade sovereign AI infrastructure platform built for 
 
 ## Core Principles
 - **Ethical Primacy:** Every license, deployment, and commercial agreement is strictly overridden by our [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).
-- **Source-Available & Responsible AI:** Core components are distributed under **LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** (with generous free grants for individuals, SMEs up to 25 Spokes, schools, universities, and hospitals).
+- **Source-Available & Responsible AI:** Core components are distributed under **LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** (with generous free grants for individuals, SMEs up to 1 Coordinator and 25 Nodes/computers, schools, universities, and hospitals).
 - **Sovereign Privacy:** Organizations retain full control over their model weights, local inference nodes, and internal databases.
 - **Defensive Patent Integrity:** NETTRADES LIMITED maintains pending patent protections (`LEGAL/IP-AND-PATENTS.md`) to safeguard the architecture and enforce ethical compliance.
 
