@@ -32,7 +32,7 @@ Subject to the terms and conditions of this Agreement, You hereby grant to NETTR
    - The **NETTRADES Source-Available License 1.0**
    - Proprietary, closed-source commercial licenses granted to enterprise customers or Authorized Licensees.
 
-**In return, NETTRADES agrees that it shall not use Your Contributions in any way that is contrary to the public benefit or inconsistent with its ethical principles, as defined in the Project's [ETHICAL-STATEMENT.md](../ETHICAL-STATEMENT.md).**
+**In return, NETTRADES agrees that it shall not use Your Contributions in any way that is contrary to the public benefit or inconsistent with its ethical principles, as defined in the Project's [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).**
 
 ## 3. Grant of Patent License and Defensive Assignment
 
