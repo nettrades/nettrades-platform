@@ -28,7 +28,10 @@ if [[ ! -f "$ENV_FILE" ]]; then
     exit 1
 fi
 
-set -a; source "$ENV_FILE"; set +a
+set -a
+# shellcheck source=/dev/null  # path is validated above; content is dynamic
+source "$ENV_FILE"
+set +a
 
 LANGGRAPH_URL="${LANGGRAPH_URL:-http://localhost:8000}"
 
