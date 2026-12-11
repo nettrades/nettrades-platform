@@ -56,7 +56,7 @@ Licensed Work is permitted free of charge under the following scopes:
 
 3. AI Agent & Connector Developers:
    Independent developers using the Licensed Work locally (up to 1 Sub-Hub and
-   5 Spokes) to build, test, and package third-party AI agents or open-protocol
+   25 Nodes/computers) to build, test, and package third-party AI agents or open-protocol
    connectors for distribution or sale on the official NETTRADES Marketplace.
 
 4. Customer Ownership of Fine-Tuned Weights & Custom Agents:
