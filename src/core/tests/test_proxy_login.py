@@ -9,8 +9,9 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from conftest import REPO
 from fastapi import FastAPI
+
+from conftest import REPO
 
 
 @pytest.fixture()
