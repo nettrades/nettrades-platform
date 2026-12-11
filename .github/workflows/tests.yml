@@ -48,7 +48,9 @@ jobs:
           shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh scripts/init-openbao.sh scripts/verify-deployment.sh
       - name: pytest
         working-directory: src/core
-        run: python -m pytest tests -v
+        run: |
+          pip install pytest-timeout
+          python -m pytest tests -v --timeout=120 --timeout-method=thread
 
   launcher:
     runs-on: ubuntu-24.04

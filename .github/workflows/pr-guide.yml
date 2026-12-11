@@ -6,7 +6,7 @@ on:
   issue_comment:
     types: [created, edited, deleted]
   workflow_run:
-    workflows: ["agent-guard", "docs-drift", "CI/CD Pipeline", "CLA Assistant"]
+    workflows: ["agent-guard", "CI/CD Pipeline", "CLA Assistant"]
     types: [completed]
 
 permissions:
