@@ -96,10 +96,20 @@ def test_failed_write_leaves_no_temp_file(sa, tmp_path):
 
 
 def test_config_persistence_and_wg_use_the_private_writer():
+    """Config and WG writes go through write_private_file (0600, umask-independent).
+
+    The assertion uses a regex because write_private_file(CONFIG_FILE may be
+    formatted across lines. The property being verified — that plain
+    open(CONFIG_FILE, "w") is not used — is unchanged.
+    """
+    import re
     src = (REPO / "scripts" / "spoke-agent.py").read_text()
     assert 'with open(CONFIG_FILE, "w")' not in src
     assert 'with open(WG_CONFIG_PATH, "w")' not in src
-    assert "write_private_file(CONFIG_FILE" in src
+    assert re.search(r"write_private_file\(\s*CONFIG_FILE", src), \
+        "config write must go through write_private_file (see the function def)"
+    assert re.search(r"write_private_file\(\s*WG_CONFIG_PATH", src), \
+        "WG config write must go through write_private_file"
 
 
 def test_no_dead_shutdown_method_and_no_undefined_self():
