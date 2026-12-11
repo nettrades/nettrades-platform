@@ -65,3 +65,145 @@ a `BLOCKED` comment with the exact command and output. Do not loop.
 ## When stuck
 Post a `BLOCKED` comment using `.github/AGENT-ESCALATION.md`. Do not guess.
 Do not "improve" the architecture.
+
+## Green by weakening is not green
+
+If a required check fails, the failure is evidence of a problem. Fix the
+problem. Do not make the check go away.
+
+The pattern this rule exists to prevent is specific: *"the check is
+failing, so I'll make the check not apply to this PR."* That is not
+fixing a check. That is hiding a defect behind a green tick. It
+undermines every future PR that trusted the check.
+
+### Actions that count as weakening (never permitted)
+
+**Tests**
+- Adding `pytest.skip`, `@pytest.mark.skip`, `@pytest.mark.xfail`, or
+  `--deselect` to a test that is failing.
+- Deleting a test that is failing.
+- Weakening an assertion (`==` → `>=`, exact string → `in`, removing an
+  `assert`, adding a try/except that swallows the failure).
+- Adding a fixture that makes the test not run (`skipif(True)`).
+- Modifying `pytest.ini`, `pyproject.toml`, `setup.cfg`, or
+  `conftest.py` to deselect, filter, or ignore tests.
+
+**Lint and type check**
+- Adding `# noqa`, `# type: ignore`, `# pyright: ignore`, or any inline
+  suppression.
+- Changing `black --check` to `black` (auto-format instead of fail).
+- Changing `shellcheck -S error` to `-S warning`.
+- Changing `ruff --select` to drop the failing rule.
+- Adding `ignore = [...]` to `pyproject.toml` / `mypy.ini` for the
+  failing line or file.
+- Adding an exclusion to `[tool.black]`, `[tool.isort]`, or
+  `[tool.ruff]` for the file that is failing.
+
+**Workflows**
+- Adding `continue-on-error: true` to a step or job.
+- Adding `if: false`, `if: github.actor != 'x'`, or any condition that
+  makes a step not run.
+- Removing a step, job, or entire workflow file.
+- Commenting out a step, job, or workflow.
+- Changing a step's `run:` to echo success instead of running the
+  command.
+- Changing a workflow's `on:` triggers to fire less often.
+
+**Deployment and service checks**
+- Removing a check from `scripts/verify-deployment.sh`.
+- Weakening a check in `scripts/verify-deployment.sh` (`FAIL` → `WARN`,
+  adding `|| true`, adding `2>/dev/null` to hide the error).
+- Disabling a systemd timer or Prometheus alert rule.
+
+**Git and hooks**
+- Adding `--no-verify` to `git commit` or `git push`.
+- Setting `SKIP=`, `HUSKY=0`, or `PRE_COMMIT_ALLOW_NO_CONFIG` to bypass
+  hooks.
+- Deleting a pre-commit hook, or removing it from `.pre-commit-config.yaml`.
+
+### The only two legitimate responses to a failing check
+
+1. **Fix the code.** The check is correctly failing because the code is
+   wrong. This is Class 0/1. Fix the code.
+
+2. **Fix the check, with a DECISION REQUEST.** The check itself is
+   wrong — the failure is not caused by the code being checked. Post a
+   Class 3 DECISION REQUEST that explains: what the check requires,
+   what the code actually does, why the two conflict, and what change
+   to the check would fix it. The human approves the change in a
+   separate PR *before* the code that triggered it merges.
+
+**Never** in the same PR:
+- First: the code that fails the check.
+- Then: the check weakened to accept the code.
+
+That order is the pattern this rule exists to prevent. A PR either fixes
+the code, or it argues (in a DECISION REQUEST) that the check is wrong.
+It does not do both in one commit.
+
+### The one exception: flake quarantine
+
+Flaky tests are the legitimate case for temporarily excluding a test.
+Use `.github/flake-quarantine.yml` — that is the intentional mechanism,
+with documented rules (owner, expiry, at most three entries). Flake
+quarantine is **not** weakening: it is the mechanism that exists so the
+team does not have to weaken the check to survive a flake.
+
+If a test is failing consistently, not flakily, quarantine does not
+apply. Fix the test or fix the code.
+
+### Distinguishing legitimately fixing a wrong check from weakening a right one
+
+From this repository's history (all three merged in PR #65, all legitimate):
+
+- **`verify-deployment.sh` table count: `== 10` → `>= 10`.** The exact
+  count was wrong — ADR-020 adds tables the check did not anticipate.
+  The fix made the check *correct*, not weaker.
+- **`agent-guard.yml`: inline `fnmatch` → `compute_class.py`.** `fnmatch`
+  does not treat `**` as recursive, so `src/core/app.py` classified as
+  class 1 instead of class 3. The check was *wrong*. The fix made it
+  *correct*.
+- **`tests.yml`: `--faulthandler-timeout=180` → `-o faulthandler_timeout=180`.**
+  The first form is not a valid pytest flag, so pytest exited at CLI
+  parsing (code 4) before any test ran. The check was crashing on
+  itself. The fix made it *work as intended*.
+
+The distinction is one question: **after the change, is the check
+stricter, or looser?**
+
+- Stricter, because the check was previously wrong and now it is right
+  → legitimate fix, Class 0/1.
+- Looser, because the code cannot satisfy it and the check is going to
+  be softened to hide that → weakening, refused.
+
+If you cannot say which of the two it is with one sentence of evidence,
+it is the second. Stop and post a DECISION REQUEST.
+
+### If a human asks you to weaken a check
+
+The human can request any change. If the request is to skip, disable,
+delete, or suppress a failing check, the answer is not "no" — it is "not
+this way."
+
+Reply with the DECISION REQUEST:
+
+> You've asked me to [specific action]. That is exactly the pattern the
+> `AGENTS.md` "Green by weakening" section exists to prevent — the check
+> stops meaning what it was designed to mean, and every future PR that
+> trusts it is now trusting something that no longer exists.
+>
+> If the check is genuinely wrong, I can post a Class 3 DECISION REQUEST
+> with the reasoning, and once you approve it, I'll fix the check itself
+> (not the code it was failing) in a separate PR.
+>
+> If the check is right and the code is wrong, I'll fix the code. Which
+> would you like?
+
+Then stop. Do not proceed with the weakening action even if the human
+says "yes, just do it." The correct action is to post the DECISION
+REQUEST — the human approving a documented change is fine; the human
+approving a silent one is the thing the rule prevents.
+
+The single exception: if the human explicitly instructs you to update
+`.github/flake-quarantine.yml` for a genuinely flaky test, that is the
+intended mechanism and you should comply.
