@@ -1,4 +1,5 @@
 """rpc.env hygiene, detect.py, ROS2Tools and a no-undefined-names gate."""
+
 import importlib.util
 import os
 import stat
@@ -15,13 +16,25 @@ from rpc_scheduler import sanitize_rpc_backends, sanitize_rpc_split, set_env_key
 # ---- rpc.env ---------------------------------------------------------------
 def test_backends_keep_only_ipv4_port():
     good = ["10.8.0.2:50052", "192.168.1.5:50053"]
-    bad = ["evil.example:50052", "10.8.0.2:99999", "10.8.0.2", "10.8.0.2:50052\nX=1",
-           "10.8.0.2:50052:1", "$(id):1", "10.8.0.2:abc", "::1:50052", "10.8.0.2:0"]
+    bad = [
+        "evil.example:50052",
+        "10.8.0.2:99999",
+        "10.8.0.2",
+        "10.8.0.2:50052\nX=1",
+        "10.8.0.2:50052:1",
+        "$(id):1",
+        "10.8.0.2:abc",
+        "::1:50052",
+        "10.8.0.2:0",
+    ]
     assert sanitize_rpc_backends(good + bad) == good
 
 
 def test_split_keeps_only_numbers():
-    assert sanitize_rpc_split(["0.5", "0.25", "x", "nan", "inf", "1;rm"]) == ["0.5", "0.25"]
+    assert sanitize_rpc_split(["0.5", "0.25", "x", "nan", "inf", "1;rm"]) == [
+        "0.5",
+        "0.25",
+    ]
 
 
 def test_set_env_key_replaces_and_appends():
@@ -50,7 +63,9 @@ def test_detect_software_survives_llama_server_on_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     lib = REPO / "scripts" / "lib"
     monkeypatch.syspath_prepend(str(lib))
-    spec = importlib.util.spec_from_file_location("detect_under_test", lib / "detect.py")
+    spec = importlib.util.spec_from_file_location(
+        "detect_under_test", lib / "detect.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     info = mod._detect_software()
@@ -60,7 +75,9 @@ def test_detect_software_survives_llama_server_on_path(tmp_path, monkeypatch):
 def test_run_helper_never_raises(tmp_path, monkeypatch):
     lib = REPO / "scripts" / "lib"
     monkeypatch.syspath_prepend(str(lib))
-    spec = importlib.util.spec_from_file_location("detect_under_test2", lib / "detect.py")
+    spec = importlib.util.spec_from_file_location(
+        "detect_under_test2", lib / "detect.py"
+    )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     # upstream's helper returns "" (falsy) on failure; never raises
@@ -71,6 +88,7 @@ def test_run_helper_never_raises(tmp_path, monkeypatch):
 # ---- ROS2Tools -------------------------------------------------------------
 def test_ros2_tools_uses_injected_sink():
     from tools.ros2_tools import ROS2Tools
+
     got = []
     ROS2Tools(got.append).collect_robot_data("/cmd_vel", {"success": 1.0, "lat": 3})
     ep = got[0]
@@ -81,11 +99,28 @@ def test_ros2_tools_uses_injected_sink():
 
 # ---- repo-wide gate: no undefined names (each is a latent NameError) -------
 def test_no_undefined_names_in_first_party_code():
-    ruff = subprocess.run([sys.executable, "-m", "ruff", "--version"], capture_output=True)
+    ruff = subprocess.run(
+        [sys.executable, "-m", "ruff", "--version"], capture_output=True
+    )
     if ruff.returncode != 0:
         pytest.skip("ruff not installed")
     r = subprocess.run(
-        [sys.executable, "-m", "ruff", "check", "--select", "F821,E9",
-         "src", "odoo-modules", "scripts", "--output-format", "concise"],
-        cwd=REPO, capture_output=True, text=True, timeout=120)
+        [
+            sys.executable,
+            "-m",
+            "ruff",
+            "check",
+            "--select",
+            "F821,E9",
+            "src",
+            "odoo-modules",
+            "scripts",
+            "--output-format",
+            "concise",
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
     assert r.returncode == 0, r.stdout
