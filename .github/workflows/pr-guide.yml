@@ -35,7 +35,6 @@ jobs:
             const MARKER = '<!-- PR-GUIDE-STATUS -->';
             const { owner, repo } = context.repo;
 
-            // ---- Resolve PR number (fork-safe) ----
             let prNumber;
             if (context.eventName === 'workflow_run') {
               const { data: prs } = await github.rest.pulls.listPullRequestsAssociatedWithCommit({
@@ -49,7 +48,6 @@ jobs:
               prNumber = context.payload.pull_request.number;
             }
 
-            // ---- Fetch state (paginate comments) ----
             const pr = (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data;
             if (pr.state !== 'open') return;
 
@@ -70,20 +68,17 @@ jobs:
               owner, repo, ref: pr.head.sha, filter: 'latest', per_page: 100,
             })).data.check_runs;
 
-            // ---- Compute class via the shared script ----
             const computedClass = parseInt(require('child_process')
               .execSync('python3 scripts/agent-framework/compute_class.py', {
                 input: files.join('\n') + '\n',
               }).toString().trim());
 
-            // ---- Labels state ----
             const labels = pr.labels.map(l => l.name);
             const applied = labels.filter(l => /^class:\d+$/.test(l))
                                   .map(l => parseInt(l.slice(6)));
             const declaredClass = applied.length ? Math.max(...applied) : null;
             const hasHumanApproved = labels.includes('human:approved');
 
-            // ---- Auto-apply class label only if absent ----
             let autoApplied = false;
             if (declaredClass === null) {
               const labelName = `class:${computedClass}`;
@@ -98,16 +93,10 @@ jobs:
             }
             const effectiveDeclared = autoApplied ? computedClass : declaredClass;
 
-            // ---- DECISION REQUEST detection (excludes our own comment) ----
             const hasDecisionRequest = comments.some(c =>
               !c.body.includes(MARKER) && /^##\s+DECISION REQUEST/m.test(c.body || '')
             );
 
-            // ---- Check state (job names as returned by check_runs API) ----
-            // WATCHED tracks every check in the main-status-checks ruleset.
-            // Filter values are the check_run.name, which is the job's `name:`
-            // attribute if set, otherwise the job's key. These match what
-            // `gh pr checks` shows after the `<workflow>/` prefix.
             const WATCHED = [
               { name: 'python',                display: 'Tests (python)' },
               { name: 'launcher',              display: 'Tests (launcher)' },
@@ -128,11 +117,9 @@ jobs:
               return 'passed';
             };
 
-            // ---- Determine the ONE next action ----
             const action = pickAction();
             const body = render();
 
-            // ---- Upsert (idempotent) ----
             const existing = comments.find(c => c.body.includes(MARKER));
             if (existing) {
               await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
@@ -140,24 +127,21 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
             }
 
-            // Mirror to job summary — no core.setFailed (advisory only)
             if (process.env.GITHUB_STEP_SUMMARY) {
               require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, ''));
             }
 
             function pickAction() {
-              // 1. Class mismatch: user has a label, but it's too low
               if (!autoApplied && effectiveDeclared !== null && effectiveDeclared < computedClass) {
                 return {
                   heading: 'Fix the class label',
                   body: `This PR has \`class:${effectiveDeclared}\` but its files require \`class:${computedClass}\`.`,
                   steps: [
-                    `Open the **Labels** picker (right sidebar)`,
+                    'Open the **Labels** picker (right sidebar)',
                     `Remove \`class:${effectiveDeclared}\`, add \`class:${computedClass}\``,
                   ],
                 };
               }
-              // 2. DECISION REQUEST missing (class 3+)
               if (computedClass >= 3 && !hasDecisionRequest) {
                 return {
                   heading: 'Post a DECISION REQUEST',
@@ -167,20 +151,9 @@ jobs:
                     'Post it as a **new comment** on this PR (do not edit this guide comment)',
                     'Fill each `**field:**` — leave no field empty',
                   ],
-                  template: `## DECISION REQUEST
-
-**What changes:** 
-
-**Why:** 
-
-**Risk:** 
-
-**Reversibility:** 
-
-**Requested action:** \`human:approved\``,
+                  template: '## DECISION REQUEST\n\n**What changes:** \n\n**Why:** \n\n**Risk:** \n\n**Reversibility:** \n\n**Requested action:** `human:approved`',
                 };
               }
-              // 3. Waiting on maintainer
               if (computedClass >= 3 && !hasHumanApproved) {
                 return {
                   heading: 'Waiting on maintainer approval',
@@ -191,7 +164,6 @@ jobs:
                   ],
                 };
               }
-              // 4. Failed checks
               const failed = WATCHED.find(w => checkState(w.name) === 'failed');
               if (failed) {
                 return {
@@ -200,7 +172,6 @@ jobs:
                   steps: fixSteps(failed.display, pr.number),
                 };
               }
-              // 5. Pending checks
               const pending = WATCHED.filter(w => ['running', 'missing'].includes(checkState(w.name)));
               if (pending.length > 0) {
                 return {
@@ -209,7 +180,6 @@ jobs:
                   steps: ['Nothing to do — this comment updates automatically.'],
                 };
               }
-              // 6. Ready
               return {
                 heading: 'Ready to merge',
                 body: 'All requirements are satisfied.',
@@ -241,24 +211,24 @@ jobs:
               const ready = action.heading === 'Ready to merge';
 
               let out = `${MARKER}\n`;
-              out += ready ? `## ✅ Ready to merge\n\n` : `## 👉 Next action\n\n`;
+              out += ready ? '## ✅ Ready to merge\n\n' : '## 👉 Next action\n\n';
               out += `### ${action.heading}\n\n${action.body}\n\n`;
               if (action.steps?.length) out += action.steps.map(s => `- ${s}`).join('\n') + '\n\n';
               if (action.template) {
-                out += `<details><summary>📋 Copy the DECISION REQUEST template</summary>\n\n`;
+                out += '<details><summary>📋 Copy the DECISION REQUEST template</summary>\n\n';
                 out += '```markdown\n' + action.template + '\n```\n\n</details>\n\n';
               }
 
-              out += `<details><summary>📊 Status</summary>\n\n`;
+              out += '<details><summary>📊 Status</summary>\n\n';
               out += `**Class:** \`${computedClass}\` (${autoApplied ? 'auto-applied' : effectiveDeclared ? 'applied' : 'missing'})\n\n`;
               if (computedClass >= 3) {
                 out += `**Human approval:** ${hasHumanApproved ? '✅' : '❌'}\n\n`;
                 out += `**DECISION REQUEST:** ${hasDecisionRequest ? '✅' : '❌'}\n\n`;
               }
-              out += `| Check | Status |\n|-------|--------|\n`;
+              out += '| Check | Status |\n|-------|--------|\n';
               for (const w of WATCHED) {
                 out += `| ${w.display} | ${statusEmoji[checkState(w.name)]} ${checkState(w.name)} |\n`;
               }
-              out += `\n</details>\n\n---\n_🔄 Updated automatically. No reply needed._\n`;
+              out += '\n</details>\n\n---\n_🔄 Updated automatically. No reply needed._\n';
               return out;
             }
