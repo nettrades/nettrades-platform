@@ -106,7 +106,7 @@ jobs:
       - name: Read declared class label
         id: declared
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           LABELS=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/labels" --jq '[.[].name]')
@@ -150,7 +150,7 @@ jobs:
       - name: Check DECISION REQUEST comment for Class 3
         if: steps.computed.outputs.class == '3'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           if ! gh api --paginate "repos/${{ github.repository }}/issues/${PR_NUM}/comments" \
