@@ -271,3 +271,5 @@ deploy/docker/secrets/*
 # mount does not silently create a root-owned directory.
 deploy/docker/node-exporter-textfile/*
 !deploy/docker/node-exporter-textfile/.gitkeep
+site/
+.venv-docs/

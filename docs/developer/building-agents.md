@@ -70,8 +70,8 @@ gpu_marketplace_agent.py # GPU booking and marketplace
 ```mermaid
 graph LR
     subgraph Supervisor["LangGraph Supervisor"]
-        Classify["classify() – Intent Detection"]
-        Router["route() – Agent Dispatching"]
+        Classify["classify() â€“ Intent Detection"]
+        Router["route() â€“ Agent Dispatching"]
     end
 
     subgraph Agent["Your New Agent (Factory Pattern)"]
@@ -104,7 +104,7 @@ Create a new Python file in src/core/agents/, for example my_new_agent.py.
 
 # -*- coding: utf-8 -*-
 # =============================================================================
-# my_new_agent.py – Description of your agent's purpose.
+# my_new_agent.py â€“ Description of your agent's purpose.
 # Example: "Analyses customer support tickets and suggests priority levels."
 # =============================================================================
 

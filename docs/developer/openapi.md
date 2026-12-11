@@ -1,0 +1,820 @@
+# NETTRADES LangGraph Agent
+
+AI orchestration service for autonomous enterprise platform
+
+# Base URL
+
+
+| URL | Description |
+|-----|-------------|
+
+
+# APIs
+
+## GET /api/wireguard/status
+
+Wireguard Status
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /api/wireguard/users
+
+Wireguard List Users
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| include_revoked | boolean | False |  |
+| x-api-key |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /api/wireguard/users
+
+Wireguard Create User
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False |  |
+
+
+### Request Body
+
+object
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /api/wireguard/users/{user_id}
+
+Wireguard Revoke User
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| user_id | integer | True |  |
+| x-api-key |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /assistants
+
+List Assistants
+
+Stub endpoint for agent-chat-ui to list available assistants.
+
+Returns a single assistant (supervisor) with its ID and name.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /cluster/{cluster_id}
+
+Cluster State
+
+Return the layer assignment and topology for a cluster.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /health
+
+Health Check
+
+Liveness and readiness probe for container orchestration.
+
+This endpoint returns a simple status to indicate that the service is
+running and ready to accept requests.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /invoke
+
+Invoke
+
+Main inference endpoint.
+
+This endpoint receives a user message, processes it through the LangGraph
+supervisor, and returns the result.
+
+Authentication:
+- Requires the 'X-API-Key' header with a valid API key.
+- The API key must match the LANGGRAPH_API_KEY environment variable.
+
+Error responses:
+- 400: malformed JSON body
+- 401: missing or invalid API key
+- 422: missing required field
+- 500: unexpected failure inside the graph
+- 503: the pinned inference track is temporarily unreachable
+       (see ClusterRecovering below). The response carries a
+       Retry-After header so the client can back off and retry.
+
+CLUSTER RECOVERY POLICY (2026-10):
+When a session is pinned to the RPC track (state["inference_track"]
+== "rpc") and the RPC cluster is temporarily unreachable, the
+supervisor raises ClusterRecovering rather than silently falling
+back to local inference.
+
+Silent fallback was rejected because:
+  - The RPC cluster serves a larger model than the local fallback.
+  - Mid-conversation downgrade produces visibly worse answers and
+    can introduce factual inconsistencies between turns.
+  - Users cannot tell that the backend changed, so they interpret
+    the quality drop as a bug.
+
+Failing loudly is the correct behaviour. The user sees a clear
+message, retries once the cluster has recovered (typically within
+tens of seconds, because the supervisor promotes a warm spare or
+the master restarts with a reduced topology), and the conversation
+continues from the last checkpoint.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| x-api-key |  | False | API key for authentication |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /metrics
+
+Metrics
+
+Prometheus metrics endpoint.
+
+This endpoint exposes all Prometheus metrics for scraping by a Prometheus
+server. It includes request counts, durations, and any other metrics
+registered with the Prometheus registry.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /nodes
+
+List Nodes
+
+List every node registered with the health monitor, with its current
+health state and metrics.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /nodes/heartbeat
+
+Node Heartbeat
+
+Record an inbound heartbeat from a spoke agent.
+
+Called by spoke-agent.py every 10 seconds. Updates the in-memory
+NodeHealth entry for this node. The node is auto-registered on the
+first heartbeat, so no separate registration call against LangGraph
+is needed.
+
+The node_id is the Odoo record ID (an integer). The spoke knows this
+value because it came back from POST /api/v1/gpu/register.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| authorization |  | False |  |
+
+
+### Request Body
+
+[_HeartbeatRequest](#_heartbeatrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /nodes/{node_id}/health
+
+Get Node Health
+
+Get the health status of a single node by its node_id.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| node_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /routing/events
+
+Routing Events
+
+Return the most recent routing events from the supervisor.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /rpc/relaunch
+
+Rpc Relaunch
+
+
+
+
+
+### Request Body
+
+[_RelaunchRequest](#_relaunchrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /runs
+
+Create Run
+
+Stub endpoint for agent-chat-ui to create a new run without a pre-existing thread.
+
+This endpoint creates a new thread, runs the supervisor, and returns the
+assistant's response inline. This is the primary endpoint used by the UI.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /threads
+
+Create Thread
+
+Stub endpoint for agent-chat-ui to create a new conversation thread.
+
+Generates a new UUID and returns it as thread_id.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /threads/{thread_id}/runs
+
+Run Thread
+
+Stub endpoint for agent-chat-ui to execute a thread run.
+
+This endpoint forwards the request to the /invoke logic, using the
+thread_id as the configurable thread_id, and stores the response
+in the thread store so that subsequent state requests can retrieve it.
+
+The UI expects a run_id in response, which we generate.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| thread_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /threads/{thread_id}/state
+
+Get Thread State
+
+Stub endpoint for agent-chat-ui to get the current state of a thread.
+
+Returns the messages stored in the thread (or empty list if not found).
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| thread_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /tokens
+
+List Tokens
+
+List all registration tokens (metadata only, no plaintext).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+# Components
+
+
+
+## HTTPValidationError
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| detail | array |  |
+
+
+## ValidationError
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| ctx | object |  |
+| input |  |  |
+| loc | array |  |
+| msg | string |  |
+| type | string |  |
+
+
+## _HeartbeatRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| draining | boolean |  |
+| gpu_count | integer |  |
+| gpu_utilization | number |  |
+| memory_utilization | number |  |
+| model_cached | boolean |  |
+| node_id | integer |  |
+| per_gpu_vram_mb |  |  |
+| rpc_backends |  |  |
+| temperature | number |  |
+| timestamp |  |  |
+| vram_total_mb | integer |  |
+
+
+## _RelaunchRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| cluster_id | integer |  |
+| exclude_node_id |  |  |
+| exclude_port |  |  |
