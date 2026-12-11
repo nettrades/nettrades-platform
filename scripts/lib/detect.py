@@ -44,10 +44,10 @@ from typing import Any, Dict
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(__file__))
-from vendor import VENDOR_HANDLERS
-from capability import CapabilityManifest, CPUInfo, GPUCapability
-
 import subprocess
+
+from capability import CapabilityManifest, CPUInfo, GPUCapability
+from vendor import VENDOR_HANDLERS
 
 
 def _run(cmd: list[str], timeout: int = 5) -> str:

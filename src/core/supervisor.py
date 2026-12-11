@@ -75,31 +75,52 @@
 import asyncio
 import json
 import logging
+import os
 import time
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
 
-from langgraph.graph import StateGraph, START
-from langgraph.checkpoint.postgres import PostgresSaver
-
-import httpx, os
+import httpx
+from agents.action_agent import create_action_agent
+from agents.ask_someone_agent import create_ask_someone_agent
+from agents.freelance_agent import create_freelance_agent
+from agents.good_answer_agent import create_good_answer_agent
+from agents.gpu_management_agent import create_gpu_management_agent
+from agents.gpu_marketplace_agent import create_gpu_marketplace_agent
+from agents.lead_gen_agent import create_lead_gen_agent
 
 # -----------------------------------------------------------------------------
 # Import sub-agent creators
 # -----------------------------------------------------------------------------
 from agents.recruitment_agent import create_recruitment_agent
-from agents.freelance_agent import create_freelance_agent
-from agents.lead_gen_agent import create_lead_gen_agent
-from agents.gpu_management_agent import create_gpu_management_agent
 from agents.vision_agent import create_vision_agent
-from agents.action_agent import create_action_agent
-from agents.ask_someone_agent import create_ask_someone_agent
-from agents.good_answer_agent import create_good_answer_agent
-from agents.gpu_marketplace_agent import create_gpu_marketplace_agent
 
 # -----------------------------------------------------------------------------
-# Import LLM Factory for dynamic provider selection
+# Import bridge integration (hub-and-spoke routing)
 # -----------------------------------------------------------------------------
-from tools.llm_factory import get_llm
+from bridge_integration import BridgeService
+from circuitbreaker import CircuitBreaker, CircuitBreakerError
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import START, StateGraph
+
+# -----------------------------------------------------------------------------
+# Import node health monitor (src/core/node_health.py)
+# -----------------------------------------------------------------------------
+from node_health import NodeHealth, get_health_monitor
+
+# -----------------------------------------------------------------------------
+# Import self-improving integration (continuous learning)
+# -----------------------------------------------------------------------------
+from self_improving_integration import EpisodeData, SelfImprovingService
+
+# -----------------------------------------------------------------------------
+# Import resilience utilities (retry and circuit breaker)
+# -----------------------------------------------------------------------------
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
 
 # -----------------------------------------------------------------------------
 # Import inference backend detection (unified module)
@@ -107,30 +128,9 @@ from tools.llm_factory import get_llm
 from tools import get_inference_backend
 
 # -----------------------------------------------------------------------------
-# Import bridge integration (hub-and-spoke routing)
+# Import LLM Factory for dynamic provider selection
 # -----------------------------------------------------------------------------
-from bridge_integration import BridgeService
-
-# -----------------------------------------------------------------------------
-# Import self-improving integration (continuous learning)
-# -----------------------------------------------------------------------------
-from self_improving_integration import SelfImprovingService, EpisodeData
-
-# -----------------------------------------------------------------------------
-# Import node health monitor (src/core/node_health.py)
-# -----------------------------------------------------------------------------
-from node_health import get_health_monitor, NodeHealth
-
-# -----------------------------------------------------------------------------
-# Import resilience utilities (retry and circuit breaker)
-# -----------------------------------------------------------------------------
-from tenacity import (
-    retry,
-    stop_after_attempt,
-    wait_exponential,
-    retry_if_exception_type,
-)
-from circuitbreaker import CircuitBreaker, CircuitBreakerError
+from tools.llm_factory import get_llm
 
 # -----------------------------------------------------------------------------
 # Logging setup
@@ -180,6 +180,8 @@ _supervisor_breaker = SupervisorCircuitBreaker(
 )
 
 
+import threading
+
 # =============================================================================
 # ROUTING EVENT LOG (2026-10)
 # =============================================================================
@@ -203,7 +205,6 @@ _supervisor_breaker = SupervisorCircuitBreaker(
 # =============================================================================
 from collections import deque
 from datetime import datetime
-import threading
 
 _ROUTING_EVENTS: "deque[dict]" = deque(maxlen=200)
 _ROUTING_LOCK = threading.Lock()

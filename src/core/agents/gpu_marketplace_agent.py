@@ -50,18 +50,17 @@
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
 
-from langgraph.graph import StateGraph, END, START
-
+from langgraph.graph import END, START, StateGraph
 from tools import make_llm_for_track
 from tools.odoo_tools import (
-    odoo_search,
-    odoo_create,
-    odoo_write,
-    odoo_call_method,
-    gpu_marketplace_get_nodes,
     gpu_marketplace_create_booking,
+    gpu_marketplace_get_nodes,
+    odoo_call_method,
+    odoo_create,
+    odoo_search,
+    odoo_write,
 )
 
 _logger = logging.getLogger(__name__)

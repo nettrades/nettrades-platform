@@ -68,10 +68,10 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Callable, Awaitable
+from typing import Awaitable, Callable, Dict, List, Optional
 
 try:
-    from prometheus_client import Gauge, Counter, Histogram, REGISTRY
+    from prometheus_client import REGISTRY, Counter, Gauge, Histogram
 
     HAS_PROMETHEUS = True
 except ImportError:

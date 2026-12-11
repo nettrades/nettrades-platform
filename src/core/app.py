@@ -65,51 +65,52 @@
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
 
-import os
 import asyncio
 import hmac
 import json
-import psycopg
-from contextlib import asynccontextmanager
-from datetime import datetime
-from typing import Optional, List
-from pydantic import BaseModel
-from dotenv import load_dotenv
-from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-
-# -----------------------------------------------------------------------------
-# Core imports (preserved from original)
-# -----------------------------------------------------------------------------
-from supervisor import build_supervisor
-from middleware import metrics_middleware
-from middleware.auth import ServiceKeyAuthMiddleware
-from security.prompt_injection import PromptInjectionMiddleware
-
-# -----------------------------------------------------------------------------
-# Node health monitor
-# -----------------------------------------------------------------------------
-from node_health import get_health_monitor
-
-# -----------------------------------------------------------------------------
-# Route modules (preserved from original)
-# -----------------------------------------------------------------------------
-from routes import (
-    health_router,
-    metrics_router,
-    invoke_router,
-    threads_router,
-    assistants_router,
-    wireguard_router,
-)
 
 # =============================================================================
 # SECURITY: default-deny auth dependency.
 # =============================================================================
 import logging
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import List, Optional
+
+import psycopg
+from dotenv import load_dotenv
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from middleware import metrics_middleware
+from middleware.auth import ServiceKeyAuthMiddleware
+
+# -----------------------------------------------------------------------------
+# Node health monitor
+# -----------------------------------------------------------------------------
+from node_health import get_health_monitor
+from pydantic import BaseModel
+
+# -----------------------------------------------------------------------------
+# Route modules (preserved from original)
+# -----------------------------------------------------------------------------
+from routes import (
+    assistants_router,
+    health_router,
+    invoke_router,
+    metrics_router,
+    threads_router,
+    wireguard_router,
+)
+from security.prompt_injection import PromptInjectionMiddleware
+
+# -----------------------------------------------------------------------------
+# Core imports (preserved from original)
+# -----------------------------------------------------------------------------
+from supervisor import build_supervisor
 
 _logger = logging.getLogger(__name__)
-from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
