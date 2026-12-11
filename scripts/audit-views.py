@@ -13,9 +13,9 @@ Usage:
     python3 scripts/audit-views.py                    # all modules
     python3 scripts/audit-views.py nettrades_core     # single module
 """
-import sys
-import re
 import glob
+import re
+import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -102,6 +102,36 @@ def parse_model_fields() -> dict[str, set[str]]:
     return model_fields
 
 
+def parse_model_relations() -> dict[str, dict[str, str]]:
+    """Build model -> relational field -> comodel mappings from declarations."""
+    model_relations: dict[str, dict[str, str]] = {}
+
+    for py_file in glob.glob(str(BASE / "nettrades_*" / "models" / "*.py")):
+        text = Path(py_file).read_text(errors="ignore")
+        for match in re.finditer(
+            r"^\s*_name\s*=\s*['\"]([a-zA-Z0-9_.]+)['\"]",
+            text,
+            re.MULTILINE,
+        ):
+            model_name = match.group(1)
+            start = match.end()
+            nxt = re.search(r"^\s*_name\s*=", text[start:], re.MULTILINE)
+            block = text[start : start + nxt.start()] if nxt else text[start:]
+            relations = re.finditer(
+                r"^[ \t]{0,8}([a-z_][a-z0-9_]*)[ \t]*=[ \t]*"
+                r"fields\.(?:Many2one|One2many|Many2many)\s*\(\s*"
+                r"(['\"])([a-zA-Z0-9_.]+)\2",
+                block,
+                re.MULTILINE,
+            )
+            for relation in relations:
+                model_relations.setdefault(model_name, {})[
+                    relation.group(1)
+                ] = relation.group(3)
+
+    return model_relations
+
+
 # -----------------------------------------------------------------------------
 # 3. Scan view files — only inside <arch> blocks
 # -----------------------------------------------------------------------------
@@ -110,7 +140,11 @@ def strip_comments(xml_text: str) -> str:
     return re.sub(r"<!--.*?-->", "", xml_text, flags=re.DOTALL)
 
 
-def check_view_file(xml_file: Path, model_fields: dict) -> list[tuple]:
+def check_view_file(
+    xml_file: Path,
+    model_fields: dict,
+    model_relations: dict[str, dict[str, str]] | None = None,
+) -> list[tuple]:
     issues: list[tuple] = []
     raw = xml_file.read_text(errors="ignore")
     text = strip_comments(raw)
@@ -136,19 +170,28 @@ def check_view_file(xml_file: Path, model_fields: dict) -> list[tuple]:
         if target_model not in model_fields:
             continue
 
-        declared = model_fields[target_model]
-
         arch_elem = record.find('field[@name="arch"]')
         if arch_elem is None:
             continue
 
-        # Only check <field name="X"> inside <arch>, not anywhere else
-        for field_elem in arch_elem.findall(".//field"):
-            ref = field_elem.get("name")
-            if ref is None:
-                continue
-            if ref not in declared:
-                issues.append((str(xml_file), target_model, ref))
+        # Carry the current model down the XML tree. Nested fields below an
+        # x2many field belong to its comodel, not to the outer view model.
+        def check_element(element: ET.Element, current_model: str) -> None:
+            for child in element:
+                child_model = current_model
+                if child.tag == "field":
+                    ref = child.get("name")
+                    if ref is not None and ref not in model_fields.get(
+                        current_model, set()
+                    ):
+                        issues.append((str(xml_file), current_model, ref))
+                    if ref is not None:
+                        child_model = (model_relations or {}).get(
+                            current_model, {}
+                        ).get(ref, current_model)
+                check_element(child, child_model)
+
+        check_element(arch_elem, target_model)
 
     return issues
 
@@ -161,6 +204,7 @@ def main() -> None:
     module_filter = sys.argv[1] if len(sys.argv) > 1 else None
 
     model_fields = parse_model_fields()
+    model_relations = parse_model_relations()
 
     pattern = str(BASE / "nettrades_*" / "views" / "*.xml")
     if module_filter:
@@ -168,7 +212,9 @@ def main() -> None:
 
     all_issues: list[tuple] = []
     for xml_file in sorted(glob.glob(pattern)):
-        all_issues.extend(check_view_file(Path(xml_file), model_fields))
+        all_issues.extend(
+            check_view_file(Path(xml_file), model_fields, model_relations)
+        )
 
     if not all_issues:
         print("✅ No view-to-model field mismatches found.")
