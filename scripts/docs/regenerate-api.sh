@@ -3,21 +3,26 @@ set -euo pipefail
 CHECK=0
 [[ "${1:-}" == "--check" ]] && CHECK=1
 
-APP_PY=src/core/.venv/bin/python3
-DOCS_RENDER=.venv-docs/bin/openapi2markdown
-
+# --- pick the app interpreter (needs psycopg, fastapi, langchain, …) --------
 if [[ -x src/core/.venv/bin/python3 ]]; then
   APP_PY=src/core/.venv/bin/python3
-else
+elif command -v python3 >/dev/null 2>&1; then
   APP_PY=python3
+else
+  echo "ERROR: no python3 available" >&2; exit 1
 fi
 
-[[ -x "$APP_PY" ]]      || { echo "ERROR: missing src/core/.venv" >&2; exit 1; }
-[[ -x "$DOCS_RENDER" ]] || {
-  echo "ERROR: missing .venv-docs/bin/openapi2markdown" >&2
-  echo "  python3 -m venv .venv-docs && .venv-docs/bin/pip install -r docs/requirements.txt" >&2
+# --- pick the renderer (needs openapi-markdown only) ------------------------
+if [[ -x .venv-docs/bin/openapi2markdown ]]; then
+  DOCS_RENDER=.venv-docs/bin/openapi2markdown
+elif command -v openapi2markdown >/dev/null 2>&1; then
+  DOCS_RENDER=openapi2markdown
+else
+  echo "ERROR: openapi2markdown not found" >&2
+  echo "  local:  .venv-docs/bin/pip install -r docs/requirements.txt" >&2
+  echo "  CI:     pip install -r docs/requirements.txt" >&2
   exit 1
-}
+fi
 
 JSON_OUT=docs/developer/openapi.json
 MD_OUT=docs/developer/openapi.md
@@ -41,4 +46,3 @@ else
   echo "wrote: $JSON_OUT"
   echo "wrote: $MD_OUT"
 fi
-
