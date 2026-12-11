@@ -105,7 +105,7 @@ if [[ ! -d "$PROJECT_ROOT/.git" ]]; then
     log_error "$PROJECT_ROOT is not a git repository."
     exit 1
 fi
-cd "$PROJECT_ROOT"
+cd "$PROJECT_ROOT" || { log_error "cannot cd to $PROJECT_ROOT"; exit 1; }
 log_info "Git branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 
 if [[ ! -x "$PROJECT_ROOT/scripts/install-spoke.sh" ]]; then

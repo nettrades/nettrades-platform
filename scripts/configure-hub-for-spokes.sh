@@ -23,6 +23,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 set -a
+# shellcheck source=/dev/null  # path is dynamic; content provided by nettrades-setup.sh
 source "$ENV_FILE"
 set +a
 
@@ -88,7 +89,7 @@ else:
 
     Node = env['gpu.node'].sudo()
     dynamo_node = Node.search([('inference_capability', '=', 'dynamo_worker')], limit=1)
-    
+
     if dynamo_reachable:
         # The supervisor uses this to decide whether the model fits
         # before routing to Dynamo (Tier 2). It must be real VRAM,
@@ -177,6 +178,7 @@ else:
                 '[configure-hub-for-spokes] no dynamo_worker (endpoint unreachable)',
                 file=sys.stderr,
             )
+
 Token = env['gpu.registration.token'].sudo()
 plaintext = None
 try:
@@ -223,7 +225,7 @@ print('NETTRADES_TOKEN=%s' % plaintext)
 print('NETTRADES_CLUSTER_ID=%s' % cluster.id)
 PYEOF
 
-cd "$DEPLOY_DIR"
+cd "$DEPLOY_DIR" || { echo "ERROR: cannot cd to $DEPLOY_DIR" >&2; exit 1; }
 
 TOKEN_OUTPUT=$(docker compose exec -T \
     -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \

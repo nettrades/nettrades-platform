@@ -65,7 +65,7 @@ set -uo pipefail
 # from any checkout and any working directory.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-cd "$PROJECT_ROOT"
+cd "$PROJECT_ROOT" || { echo "ERROR: cannot cd to $PROJECT_ROOT" >&2; exit 1; }
 
 ENV_FILE="deploy/docker/.env"
 COMPOSE_FILE="deploy/docker/docker-compose.yaml"

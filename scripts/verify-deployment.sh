@@ -121,13 +121,14 @@ section "Milestone 4: Odoo 20 readiness (_sql_constraints eliminated)"
 
 # Find files where _sql_constraints appears as an ASSIGNMENT (active code),
 # not just as a comment or docstring.
+# grep -vc combines the two exclusion filters and counts the remaining
+# lines in one pass. The `|| true` swallows grep's exit-1 when no lines
+# remain (grep -c still prints the count on stdout, which is what we want).
 ACTIVE_CONSTRAINTS=$(grep -rln "^\s*_sql_constraints\s*=" \
     "$PROJECT_ROOT/odoo-modules/" \
     "$PROJECT_ROOT/third-party/" \
     --include="*.py" 2>/dev/null \
-    | grep -v "__pycache__" \
-    | grep -v "18.1-00-sql-constraint" \
-    | wc -l)
+    | grep -vc -e "__pycache__" -e "18.1-00-sql-constraint" || true)
 
 if [[ "$ACTIVE_CONSTRAINTS" -eq 0 ]]; then
     pass "No active _sql_constraints assignments in odoo-modules/ or third-party/"
@@ -138,9 +139,22 @@ fi
 # ─── Milestone 5: Access rules complete ─────────────────────────────────────
 section "Milestone 5: Access rules (ir.model.access.csv)"
 
-MISSING_ACCESS=$(grep -c "have no access rules in module" \
-    "$PROJECT_ROOT/logs/install-modules-$(ls -t "$PROJECT_ROOT/logs/" 2>/dev/null | grep install-modules | head -1)" 2>/dev/null || echo "0")
-if [[ "$MISSING_ACCESS" == "0" || -z "$MISSING_ACCESS" ]]; then
+# Find the most recent install-modules-* log. `ls -t | grep | head` was
+# fragile with filenames containing spaces or newlines; find+sort -rn
+# handles arbitrary filenames and is deterministic.
+LATEST_INSTALL_LOG=$(find "$PROJECT_ROOT/logs" -maxdepth 1 -type f \
+    -name 'install-modules-*' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -rn | head -1 | cut -d' ' -f2-)
+
+MISSING_ACCESS=0
+if [[ -n "$LATEST_INSTALL_LOG" && -f "$LATEST_INSTALL_LOG" ]]; then
+    # grep -c prints the count and exits 1 on no-match. Use || true so
+    # pipefail doesn't abort; capture the count from stdout only.
+    MISSING_ACCESS=$(grep -c "have no access rules in module" \
+        "$LATEST_INSTALL_LOG" 2>/dev/null || true)
+    [[ -z "$MISSING_ACCESS" ]] && MISSING_ACCESS=0
+fi
+if [[ "$MISSING_ACCESS" == "0" ]]; then
     pass "No 'have no access rules' warnings in most recent install log"
 else
     warn "$MISSING_ACCESS access-rule warnings in most recent install log"
@@ -149,7 +163,7 @@ fi
 # ─── Milestone 6: Runtime artifacts are untracked ──────────────────────────
 section "Milestone 6: Runtime artifacts are gitignored"
 
-cd "$PROJECT_ROOT"
+cd "$PROJECT_ROOT" || { echo "Cannot cd to $PROJECT_ROOT"; exit 1; }
 for f in deploy/docker/hub-manifest.json deploy/docker/rpc.env; do
     if [[ -f "$f" ]]; then
         if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
@@ -193,7 +207,7 @@ else
 fi
 
 # ─── Milestone 9: OpenBao secret store ─────────────────────────────────────
-cd "$DEPLOY_DIR"
+cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
 section "Milestone 9: OpenBao secret store (ADR-020)"
 
 if docker compose ps openbao --format json 2>/dev/null | grep -q '"State":"running"'; then

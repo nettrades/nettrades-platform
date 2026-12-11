@@ -78,8 +78,11 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # -----------------------------------------------------------------------------
 # Source shared libraries
 # -----------------------------------------------------------------------------
+# shellcheck source=lib/colors.sh
 source "$SCRIPT_DIR/lib/colors.sh"
+# shellcheck source=lib/logging.sh
 source "$SCRIPT_DIR/lib/logging.sh"
+# shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
 
 # -----------------------------------------------------------------------------
@@ -97,15 +100,14 @@ export PLATFORM OS
 # work immediately without requiring a logout/reboot.
 if [[ "$OS" == "linux" ]]; then
     if [[ $EUID -eq 0 ]]; then
-        DOCKER_CMD="docker"
+        DOCKER_CMD=(docker)
     elif ! docker info &>/dev/null; then
-        DOCKER_CMD="sudo docker"
+        DOCKER_CMD=(sudo docker)
     else
-        DOCKER_CMD="docker"
+        DOCKER_CMD=(docker)
     fi
 else
-    # macOS and WSL typically handle Docker permissions natively
-    DOCKER_CMD="docker"
+    DOCKER_CMD=(docker)
 fi
 export DOCKER_CMD
 
@@ -201,7 +203,7 @@ if [ "$PLATFORM" = "wsl" ]; then
     # Check if any files in the project are owned by root
     if find "$PROJECT_ROOT" -maxdepth 1 -user root 2>/dev/null | grep -q .; then
         log_info "Some project files are owned by root. Fixing permissions..."
-        sudo chown -R $(whoami):$(whoami) "$PROJECT_ROOT"
+        sudo chown -R "$(whoami):$(whoami)" "$PROJECT_ROOT"
         log_success "Permissions fixed."
     fi
 
@@ -220,7 +222,7 @@ if [ "$PLATFORM" = "wsl" ]; then
             log_info "Docker group not found. Creating it..."
             sudo groupadd docker
         fi
-        sudo usermod -aG docker $(whoami)
+        sudo usermod -aG docker "$(whoami)"
         log_warning "Docker group membership added. Please log out and back in, or run 'newgrp docker' to apply changes."
     fi
 
@@ -249,6 +251,7 @@ read_feature_flags
 # -----------------------------------------------------------------------------
 if [ -f "$PROJECT_ROOT/deploy/docker/.env" ]; then
     set -a          # automatically export all sourced variables
+    # shellcheck source=/dev/null
     source "$PROJECT_ROOT/deploy/docker/.env"
     set +a
 fi
@@ -510,7 +513,7 @@ install_gvisor() {
     # ======================================================================
 
     # Check if runsc is already installed and registered with Docker
-    if command -v runsc &>/dev/null && $DOCKER_CMD info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
+    if command -v runsc &>/dev/null && "${DOCKER_CMD[*]}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
         log_success "gVisor already installed and configured."
         return 0
     fi
@@ -546,8 +549,9 @@ install_gvisor() {
         while [ $attempt -le $max_retries ]; do
             log_info "Attempt $attempt/$max_retries to install runsc via apt..."
             if sudo apt-get update -qq 2>/dev/null && sudo apt-get install -y runsc 2>/dev/null; then
-                log_success "runsc installed via apt."
-                local runsc_path=$(which runsc 2>/dev/null || echo "/usr/bin/runsc")
+                log_success "runsc installed via apt."                
+                local runsc_path
+                runsc_path=$(which runsc 2>/dev/null || echo "/usr/bin/runsc")
                 configure_docker_runsc "$runsc_path"
                 return 0
             fi
@@ -558,7 +562,8 @@ install_gvisor() {
     fi
 
     # Fallback: manual download (with fixed URL)
-    local arch=$(uname -m)
+    local arch
+    arch=$(uname -m)
     case "$arch" in
         x86_64)  arch="amd64" ;;
         aarch64) arch="arm64" ;;
@@ -627,9 +632,9 @@ configure_docker_runsc() {
     local attempt=0
     while [ $attempt -lt $max_attempts ]; do
         # Use DOCKER_CMD here to avoid permission issues if the user's shell hasn't updated its groups yet
-        if $DOCKER_CMD info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
+        if "${DOCKER_CMD[*]}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
             log_success "gVisor (runsc) is now registered as a Docker runtime."
-            $DOCKER_CMD run --rm --runtime=runsc hello-world &>/dev/null && \
+            "${DOCKER_CMD[*]}" run --rm --runtime=runsc hello-world &>/dev/null && \
                 log_success "Test succeeded." || \
                 log_warning "Test failed, but runtime is registered."
             return 0
@@ -641,7 +646,7 @@ configure_docker_runsc() {
 
     log_error "runsc runtime not registered after $max_attempts attempts."
     log_info "Please check manually:"
-    log_info "  $DOCKER_CMD info --format '{{json .Runtimes}}'"
+    log_info "  ${DOCKER_CMD[*]} info --format '{{json .Runtimes}}'"
     log_info "  cat $DOCKER_CONFIG"
     return 1
 }
@@ -764,7 +769,7 @@ setup_dev_environment() {
         log_info "macOS detected – skipping gVisor verification."
     else
         # Use DOCKER_CMD to ensure permission bypass works if the shell hasn't refreshed
-        if $DOCKER_CMD info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
+        if "${DOCKER_CMD[*]}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
             log_success "Docker runtime 'runsc' is available."
         else
             log_error "Docker runtime 'runsc' is NOT available. Please check /etc/docker/daemon.json"
@@ -776,7 +781,6 @@ setup_dev_environment() {
     local base_req="$PROJECT_ROOT/requirements/requirements-base.txt"
     local dev_req="$PROJECT_ROOT/requirements/requirements-dev.txt"
     local finetune_req="$PROJECT_ROOT/requirements/requirements-finetune.txt"
-    local cuvs_req="$PROJECT_ROOT/requirements/requirements-cuvs.txt"
 
     # Determine which requirements file to use for base
     local req_file="$dev_req"
@@ -919,10 +923,11 @@ export ENVIRONMENT REGENERATE_SECRETS RESET_DATA WITH_FINETUNE WITH_GROVE \
 
 # Set PLATFORM for phase scripts (override if --platform given)
 if [[ -n "$PLATFORM_OVERRIDE" ]]; then
-    export PLATFORM="$PLATFORM_OVERRIDE"
+    PLATFORM="$PLATFORM_OVERRIDE"
 else
-    export PLATFORM="$(detect_platform)"
+    PLATFORM="$(detect_platform)"
 fi
+export PLATFORM
 
 # -----------------------------------------------------------------------------
 # Environment preparation
