@@ -1,0 +1,19 @@
+name: docs-drift
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'src/**'
+      - 'scripts/docs/**'
+      - 'src/core/requirements.txt'
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r docs/requirements.txt -r src/core/requirements.txt
+      - run: ./scripts/docs/regenerate-api.sh --check
+      - run: mkdocs build -f docs/mkdocs.yaml

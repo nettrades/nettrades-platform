@@ -15,11 +15,11 @@ docker logs docker-postgres-1 --tail 50 2>&1
 
 Look for:
 
-* syncing data directory (fsync) — PG17 recovery fsync, can take hours on WSL2
+* syncing data directory (fsync) â€” PG17 recovery fsync, can take hours on WSL2
 
-* PANIC: could not locate a valid checkpoint record — WAL corrupted
+* PANIC: could not locate a valid checkpoint record â€” WAL corrupted
 
-* FATAL: database "odoo" does not exist — initdb incomplete
+* FATAL: database "odoo" does not exist â€” initdb incomplete
 
 2. Check filesystem
 
@@ -73,7 +73,7 @@ Never do this
 
 * Never docker volume rm docker_postgres_data without a working off-host backup
 
-* Never run pg_resetwal — it discards data
+* Never run pg_resetwal â€” it discards data
 
-* Never wipe the volume "just to get past it" — you will lose everything
+* Never wipe the volume "just to get past it" â€” you will lose everything
 

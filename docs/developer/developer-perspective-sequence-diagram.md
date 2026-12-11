@@ -1,9 +1,9 @@
-# DEVELOPER PERSPECTIVE — Sequence Diagram (Question Flow)
+# DEVELOPER PERSPECTIVE â€” Sequence Diagram (Question Flow)
 
 Purpose: Shows the chronological interaction between components when a user asks a question, including all API calls, agent processing, and persistence.
 ---
 
-## DEVELOPER PERSPECTIVE — Sequence Diagram (Question Flow)
+## DEVELOPER PERSPECTIVE â€” Sequence Diagram (Question Flow)
 
 ```mermaid
 

@@ -4,9 +4,9 @@
 
 There are two WireGuard VPNs used in the NETTRADES platform:
 
-* 'Admin VPN' – for secure administrative SSH access.
+* 'Admin VPN' â€“ for secure administrative SSH access.
 
-* 'Internal WireGuard' – for encrypted communication between platform microservices.
+* 'Internal WireGuard' â€“ for encrypted communication between platform microservices.
 
 ---
 
@@ -18,7 +18,7 @@ There are two WireGuard VPNs used in the NETTRADES platform:
 | `Admin VPN` | 51821 | 10.10.10.0/24 | Secure SSH access for administrators| Secure SSH access for administrators|
 | `Internal WireGuard` | 51820 | 10.0.0.0/16 | Service-to-service encryption | Microservices (LangGraph, NVIDIA dynamo, etc.) |
 
-The two VPNs are isolated – the admin VPN cannot reach the internal WireGuard subnet (10.0.0.0/16) thanks to iptables rules applied during deployment.
+The two VPNs are isolated â€“ the admin VPN cannot reach the internal WireGuard subnet (10.0.0.0/16) thanks to iptables rules applied during deployment.
 
 ## 3. Admin VPN (For Administrators)
 
@@ -62,11 +62,11 @@ sudo ip link set wg0 up
 
 * The server runs a WireGuard server on port 51821 with subnet 10.10.10.0/24.
 
-* Each administrator gets a unique IP (e.g., 10.10.10.2, 10.10.10.3, …).
+* Each administrator gets a unique IP (e.g., 10.10.10.2, 10.10.10.3, â€¦).
 
 * Administrators install a WireGuard client on their device, import a .conf file, and connect.
 
-* Once connected, they can SSH to the server using the server’s VPN IP (10.10.10.1).
+* Once connected, they can SSH to the server using the serverâ€™s VPN IP (10.10.10.1).
 
 Some of this is automated now.
 
@@ -90,7 +90,7 @@ This will:
 
 * Assign the next available IP in the 10.10.10.0/24 range.
 
-* Add the user’s public key to the server’s WireGuard configuration.
+* Add the userâ€™s public key to the serverâ€™s WireGuard configuration.
 
 * Create a .conf file at /root/wireguard-clients/alice.conf.
 
@@ -253,8 +253,8 @@ This rule blocks traffic from the Admin VPN interface (wg0) to the internal Wire
 |---------|-----------|-----------|
 | 51820 | UDP | Internal WireGuard |
 | 51821 | UDP | Admin VPN |
-| 22 | TCP | SSH (main) – key-only |
-| 2222 | TCP | SSH (rescue) – password auth |
+| 22 | TCP | SSH (main) â€“ key-only |
+| 2222 | TCP | SSH (rescue) â€“ password auth |
 
 
 UFW is configured to allow these ports. The rescue SSH port (2222) is a fallback if you lose access to the main SSH port.
@@ -317,7 +317,7 @@ Ensure that port 51820 is not already in use on the host.
 
 #### Revoking a user (Admin VPN)
 
-Remove the user’s [Peer] block from /etc/wireguard/admin/wg0.conf, then reload:
+Remove the userâ€™s [Peer] block from /etc/wireguard/admin/wg0.conf, then reload:
 
 ```bash
 
