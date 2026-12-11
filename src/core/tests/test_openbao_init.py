@@ -51,16 +51,14 @@ class Vault:
         self.secrets = root / "secrets"
         self.envfile = root / ".env"
         self.envfile.write_text("EXISTING=1\n")
-        (root / "cfg.hcl").write_text(
-            f"""
+        (root / "cfg.hcl").write_text(f"""
 ui = false
 disable_mlock = true
 storage "raft" {{ path = "{self.data}"  node_id = "t1" }}
 listener "tcp" {{ address = "127.0.0.1:{self.port}"  cluster_address = "127.0.0.1:{self.cport}"  tls_disable = 1 }}
 api_addr = "{self.addr}"
 cluster_addr = "http://127.0.0.1:{self.cport}"
-"""
-        )
+""")
         self.proc = None
 
     @property
