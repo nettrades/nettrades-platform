@@ -1,13 +1,10 @@
-NETTRADES SOURCE-AVAILABLE LICENSE 1.0 (BASED ON BUSINESS SOURCE LICENSE 1.1)
-
-License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
-"Business Source License" is a trademark of MariaDB Corporation Ab.
+NETTRADES SOURCE-AVAILABLE LICENSE 1.0
 
 Licensor: NETTRADES LIMITED (UK Company No. 08160657)
 Registered Office: England and Wales | Web: https://nettrades.com | Legal: legal@nettrades.ai
 
 Licensed Work: All original source code, scripts, installer packages, LangGraph
-agents, distributed inference modules, and custom Odoo modules contained in the
+agents, distributed inference modules and custom Odoo modules contained in the
 NETTRADES PLATFORM repository (excluding third-party open-source components
 listed in OPEN-SOURCE-NOTICES.txt).
 
@@ -21,14 +18,20 @@ which is incorporated herein by reference. Any violation of ETHICAL-STATEMENT.md
 immediately and automatically terminates all rights granted under this License.
 
 ==============================================================================
+PATENT
+==============================================================================
+No patent license is granted outside the Additional Use Grant, plus automatic 
+termination on patent challenge.
+
+==============================================================================
 ADDITIONAL USE GRANT (FREE PRODUCTION TIERS)
 ==============================================================================
 Subject to strict compliance with ETHICAL-STATEMENT.md, Production Use of the
 Licensed Work is permitted free of charge under the following scopes:
 
 1. Households, Independent Developers & Small Businesses (Any Company):
-   Any individual, household, or company operating no more than one (1) Sub-Hub
-   and up to five (5) connected Spoke nodes/computers across its organization
+   Any individual, household, or company operating no more than one (1) coordinators
+   and up to twenty five (25) connected nodes/computers across its organization
    and affiliates AND having less than $1,000,000 USD (£800,000 GBP) in annual
    gross revenue and less than $2,000,000 USD (£1,600,000 GBP) in cumulative
    external equity funding may deploy the Licensed Work in production for
@@ -67,7 +70,7 @@ Licensed Work is permitted free of charge under the following scopes:
 5. 90-Day Enterprise Proof-of-Concept (PoC) Evaluation:
    Any enterprise exceeding the free production thresholds above may deploy and
    benchmark the Licensed Work in internal, non-production Proof-of-Concept
-   environments across unlimited Sub-Hubs and Spokes for up to ninety (90) days
+   environments across unlimited Coordinators and Nodes/computers for up to ninety (90) days
    free of charge, strictly conditioned upon compliance with ETHICAL-STATEMENT.md.
 
 6. Unlimited Users, Tokens & Enterprise Connectors:
@@ -75,6 +78,16 @@ Licensed Work is permitted free of charge under the following scopes:
    unlimited end-user seats, unlimited AI inference tokens, unlimited agent
    executions, and unrestricted internal connectivity to SAP, Salesforce, Odoo,
    and third-party enterprise systems via open APIs and MCP protocols.
+
+7. Express Restrictions: 
+   Prohibits exceeding node/revenue caps without a paid license, running managed 
+   hosting/SaaS/cloud wrappers, operating competing marketplaces, training AI models 
+   or scraping on the architecture, and tampering with telemetry or license checks. 
+
+8. Patents & Liability (Sections 5–8): Details pending patent rights, automatic 
+   retroactive termination upon patent challenges, permanent source-available status, 
+   an "as is" warranty disclaimer, and a £0.00 liability cap and full indemnification 
+   requirement for free-tier users under English law.  
 
 ==============================================================================
 NO AI TRAINING / SCRAPING
@@ -86,24 +99,10 @@ intelligence models without express written permission from NETTRADES LIMITED.
 ==============================================================================
 COMMERCIAL LICENSE REQUIREMENT
 ==============================================================================
-Any private enterprise or commercial entity operating more than one (1) Sub-Hub
-or more than five (5) Spokes in production, or offering hosted/managed NETTRADES
+Any enterprise or none educational or none hospital entity operating more than one (1) coordinators
+or more than twenty five (25) nodes/computers in production, or offering hosted/managed NETTRADES
 inference or platform services to third parties, must obtain a paid Commercial
 License from NETTRADES LIMITED (see COMMERCIAL-LICENSE.md or legal@nettrades.ai).
-
-==============================================================================
-CHANGE DATE AND CHANGE LICENSE
-==============================================================================
-Change Date: Four (4) years from the date of first publicly available
-distribution of each respective version under this License.
-
-Change License: AI Pubs Open RAIL-S License v1.0
-(https://www.licenses.ai/ai-pubs-open-rails-vz1), incorporating
-ETHICAL-STATEMENT.md as mandatory Attachment A (Use-Based Restrictions).
-Note: Upon the Change Date, the Licensed Work transitions to Open RAIL-S
-(alongside NETTRADES LIMITED's ongoing Commercial License offering) so that
-all behavioral and ethical restrictions in ETHICAL-STATEMENT.md remain
-permanently binding on all users and downstream derivatives.
 
 ==============================================================================
 TERMS AND CONDITIONS
@@ -115,10 +114,6 @@ TERMS AND CONDITIONS
 2. Distribution: You may distribute copies or derivative works of the Licensed
    Work only under this exact License, retaining all copyright, patent,
    trademark, and ETHICAL-STATEMENT.md notices intact.
-3. Transition on Change Date: On and after the Change Date for a given version,
-   you may use, modify, and distribute that version under the Change License
-   (AI Pubs Open RAIL-S License v1.0 with ETHICAL-STATEMENT.md as Attachment A)
-   or under a separate Commercial License from NETTRADES LIMITED.
 4. No Warranty & Limitation of Liability: THE LICENSED WORK IS PROVIDED "AS IS",
    WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF
    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN

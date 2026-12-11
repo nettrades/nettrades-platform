@@ -10,7 +10,7 @@
 
 At **NETTRADES LIMITED**, we believe technology should protect life, not harm it. We are committed to building sovereign AI infrastructure that empowers individuals, protects privacy, and advances human dignity.
 
-This Ethical Use Statement is legally incorporated into **all** NETTRADES licenses and agreements—overriding our **Business Source License (`BUSL-1.1`)**, our post-Change-Date **AI Pubs Open RAIL-S License v1.0 (Attachment A)**, our **Commercial EULAs**, our **Contributor License Agreement (`LEGAL/Contributor-License-Agreement.md`)**, and our hosted **NETTRADES.AI Hub & Marketplaces**. **In the event of any conflict between this Ethical Use Statement and any other license or commercial contract, this Ethical Use Statement shall prevail.**
+This Ethical Use Statement is legally incorporated into **all** NETTRADES licenses and agreements—overriding our **License: NETTRADES Source-Available 1.0 (`LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial`)**, our **Commercial EULAs**, our **Contributor License Agreement (`Contributor-License-Agreement.md`)**, and our hosted **NETTRADES.AI Hub & Marketplaces**. **In the event of any conflict between this Ethical Use Statement and any other license or commercial contract, this Ethical Use Statement shall prevail.**
 
 ---
 
@@ -46,10 +46,9 @@ NETTRADES LIMITED strictly prohibits the deployment, execution, modification, ho
 
 | Governance Layer | Applied Scope | Remedy for Breach |
 | :--- | :--- | :--- |
-| **`BUSL-1.1` (Years 1–4)** | All Public & Additional Use Grant Deployments | Automatic, immediate termination of copyright and conditional patent licenses. |
-| **`Open RAIL-S` (After Year 4)** | All Post-Change-Date Versions & Forks | Permanent Attachment A termination of copyright and patent permissions. |
+| **`License: NETTRADES Source-Available 1.0`** | All Public & Additional Use Grant Deployments | Automatic, immediate termination of copyright and conditional patent licenses. |
 | **Commercial EULA & Hub** | Enterprise Licensees & Marketplace Sellers | Contract termination, key revocation, agent delisting, and legal damages. |
-| **Patented Architecture** | All Deployments (`LEGAL/PATENTS.md`) | Immediate revocation of conditional patent permissions and injunctive relief. |
+| **Patented Architecture** | All Deployments (`LEGAL/IP-AND-PATENTS.md`) | Immediate revocation of conditional patent permissions and injunctive relief. |
 
 ### Institutional & Enterprise Safe Harbor (21-Day Remediation Window)
 For accredited educational institutions, hospitals (including NHS bodies) and legitimate organizations acting in good faith: if an individual employee, student or end user misuses an internal deployment in violation of this Statement without organizational authorization, NETTRADES LIMITED will issue written notice and provide a **twenty-one (21) day remediation period** to halt the unauthorized activity before revoking the institution's license. Willful, systemic or bad-faith violations result in immediate, permanent termination without notice.
