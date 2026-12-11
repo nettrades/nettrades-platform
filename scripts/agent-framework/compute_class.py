@@ -11,6 +11,7 @@ Uses regex (not fnmatch) so `src/core/app.py` matches class 3 patterns
 correctly — the fnmatch `**` bug that silently classified app.py as
 class 1 is fixed here.
 """
+
 import re
 import sys
 
@@ -21,8 +22,8 @@ CLASS4 = [
 ]
 
 CLASS3 = [
-    re.compile(r"^src/core/[^/]+\.py$"),         # top-level: app.py, supervisor.py, ...
-    re.compile(r"^src/core/.+/.+\.py$"),         # submodules: agents/, tools/, ...
+    re.compile(r"^src/core/[^/]+\.py$"),  # top-level: app.py, supervisor.py, ...
+    re.compile(r"^src/core/.+/.+\.py$"),  # submodules: agents/, tools/, ...
     re.compile(r"^\.github/workflows/"),
     re.compile(r"^src/core/requirements\.txt$"),
     re.compile(r"^requirements/.+\.in$"),
