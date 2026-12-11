@@ -103,11 +103,22 @@ jobs:
               !c.body.includes(MARKER) && /^##\s+DECISION REQUEST/m.test(c.body || '')
             );
 
-            // ---- Check state (exact names) ----
+            // ---- Check state (job names as returned by check_runs API) ----
+            // WATCHED tracks every check in the main-status-checks ruleset.
+            // Filter values are the check_run.name, which is the job's `name:`
+            // attribute if set, otherwise the job's key. These match what
+            // `gh pr checks` shows after the `<workflow>/` prefix.
             const WATCHED = [
-              { name: 'agent-guard / guard',              display: 'Agent guard' },
-              { name: 'CI/CD Pipeline / Lint & Quality',  display: 'Lint & quality' },
-              { name: 'CLA Assistant / CLAAssistant',     display: 'CLA signature' },
+              { name: 'python',                display: 'Tests (python)' },
+              { name: 'launcher',              display: 'Tests (launcher)' },
+              { name: 'netsvc',                display: 'Tests (netsvc)' },
+              { name: 'Lint & Quality',        display: 'Lint & quality' },
+              { name: 'Build LangGraph Image', display: 'Build image' },
+              { name: 'Security Scanning',     display: 'Security scanning' },
+              { name: 'CLAAssistant',          display: 'CLA signature' },
+              { name: 'guard',                 display: 'Agent guard' },
+              { name: 'drift',                 display: 'Agent framework drift' },
+              { name: 'check',                 display: 'Flake guard' },
             ];
             const checkState = (name) => {
               const hits = checks.filter(cr => cr.name === name);
@@ -209,11 +220,6 @@ jobs:
             function fixSteps(display, prNum) {
               const checksUrl = `https://github.com/${owner}/${repo}/pull/${prNum}/checks`;
               switch (display) {
-                case 'Docs drift':
-                  return [
-                    'Regenerate the artifacts locally:',
-                    '```\n./scripts/docs/regenerate-api.sh\ngit add docs/developer/openapi.json docs/developer/openapi.md\ngit commit -m "chore(docs): regenerate openapi artifacts"\ngit push\n```',
-                  ];
                 case 'Lint & quality':
                   return [
                     'Auto-fix formatting with pre-commit:',
