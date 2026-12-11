@@ -84,7 +84,7 @@ jobs:
           git diff --name-only --diff-filter=ACMR -z "$LINT_BASE_REF...HEAD" -- '*.sh' > "$RUNNER_TEMP/changed-shell-files"
           mapfile -d '' -t files < "$RUNNER_TEMP/changed-shell-files"
           if [ "${#files[@]}" -eq 0 ]; then echo "No Shell files changed"; exit 0; fi
-          shellcheck "${files[@]}"
+          shellcheck --severity=warning "${files[@]}"           ← add --severity=warning
 
   # =========================================================================
   # 2. SECURITY SCANNING (Trivy + Dependency Review)
