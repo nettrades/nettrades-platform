@@ -15,5 +15,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - run: pip install -r docs/requirements.txt -r src/core/requirements.txt
+      - name: Verify tools are on PATH
+        run: |
+          command -v python3
+          command -v openapi2markdown
+          python3 -c 'import psycopg; print("psycopg", psycopg.__version__)'
       - run: ./scripts/docs/regenerate-api.sh --check
       - run: mkdocs build -f docs/mkdocs.yaml
