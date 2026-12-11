@@ -61,3 +61,6 @@ For accredited educational institutions, hospitals (including NHS bodies) and le
 - **Commercial & Legal Inquiries:** legal@nettrades.ai
 - **General Inquiries:** info@nettrades.ai
 - **Website:** https://nettrades.com
+
+## Version history
+

@@ -8,8 +8,6 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/VERIFICATION
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/README-AGENT.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/HANDOFF.md
-
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/README.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/SUPPORT.md
