@@ -87,5 +87,5 @@ def test_no_undefined_names_in_first_party_code():
     r = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "--select", "F821,E9",
          "src", "odoo-modules", "scripts", "--output-format", "concise"],
-        cwd=REPO, capture_output=True, text=True)
+        cwd=REPO, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout

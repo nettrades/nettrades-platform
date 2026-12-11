@@ -50,7 +50,10 @@ jobs:
         working-directory: src/core
         run: |
           pip install pytest-timeout
-          python -m pytest tests -v --timeout=120 --timeout-method=thread
+          python -m pytest tests -v \
+            --timeout=120 \
+            --timeout-method=signal \
+            --faulthandler-timeout=180
 
   launcher:
     runs-on: ubuntu-24.04
