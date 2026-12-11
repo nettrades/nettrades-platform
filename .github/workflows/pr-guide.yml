@@ -106,7 +106,6 @@ jobs:
             // ---- Check state (exact names) ----
             const WATCHED = [
               { name: 'agent-guard / guard',              display: 'Agent guard' },
-              { name: 'docs-drift / drift',               display: 'Docs drift' },
               { name: 'CI/CD Pipeline / Lint & Quality',  display: 'Lint & quality' },
               { name: 'CLA Assistant / CLAAssistant',     display: 'CLA signature' },
             ];
