@@ -48,14 +48,15 @@ jobs:
           shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh scripts/init-openbao.sh scripts/verify-deployment.sh
       - name: pytest
         working-directory: src/core
+        timeout-minutes: 25
         env:
           PYTHONFAULTHANDLER: "1"
         run: |
           pip install pytest-timeout
           python -m pytest tests -v \
-            --timeout=120 \
+            --timeout=60 \
             --timeout-method=thread \
-            -o faulthandler_timeout=180 \
+            -o faulthandler_timeout=90 \
             --cache-clear
 
   launcher:
