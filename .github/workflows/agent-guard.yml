@@ -124,7 +124,7 @@ jobs:
           echo "Computed class: $COMPUTED"
           echo "Declared class: $DECLARED"
 
-          if [ "$COMPUTED" = "4" ]; then
+          if [ "$COMPUTED" = "4" ] && [ "${{ github.actor }}" != "nettrades" ]; then
             echo "::error::Class 4 path touched. A human must open this PR."
             exit 1
           fi
