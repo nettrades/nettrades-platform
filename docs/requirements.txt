@@ -4,4 +4,5 @@ mkdocs-literate-nav>=0.6
 griffe>=0.40
 mkdocs-material>=9.5
 mike>=2.1
-openapi-markdown>=0.4.3,<0.5pymdown-extensions>=10.0
+openapi-markdown>=0.4.3,<0.5
+pymdown-extensions>=10.0
