@@ -20,5 +20,5 @@ jobs:
           command -v python3
           command -v openapi2markdown
           python3 -c 'import psycopg; print("psycopg", psycopg.__version__)'
-      - run: ./scripts/docs/regenerate-api.sh --check
+      - run: bash ./scripts/docs/regenerate-api.sh --check
       - run: mkdocs build -f docs/mkdocs.yaml
