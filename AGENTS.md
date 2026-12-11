@@ -27,6 +27,31 @@ architecture record. This file is the contract; those are the references.
 - Never use `--admin` to bypass a required check. If a check is red, report it.
 - Never claim "verified" before the command has run. Paste the output.
 
+## `--admin` usage
+
+`gh pr merge --admin` skips the required review. Since 2026-12-09, the
+`main-status-checks` ruleset has no bypass, so `--admin` no longer skips
+required status checks. Every other check must still pass before the
+merge will succeed.
+
+`--admin` is still permitted to skip the review requirement, and only
+the review requirement, because there is one maintainer.
+
+It is never permitted to skip a status check. If a check is red, the
+agent reports it and stops. Do not attempt `--admin` hoping the check
+will be skipped — the ruleset will refuse.
+
+### Recorded review bypasses
+- **2026-12-09**, PR #59: 7 checks pending under the old combined ruleset.
+  Bootstrap — the fix raised the CI timeout, so verifying the fix
+  required waiting for a run that would have been cancelled under the
+  old timeout.
+- **2026-12-09**, PR #61: 7 checks pending. Bootstrap — `agent-guard`
+  could not pass on its own introduction.
+- **2026-12-09**, PR #62: `agent-guard` and `Lint & Quality` both red.
+  **Not justified.** Should have fixed the three bugs and pushed a
+  fix commit, which is what PR #64 now does.
+
 ## Bounded retry
 The same required check may fail **twice**. On the second failure, STOP and post
 a `BLOCKED` comment with the exact command and output. Do not loop.
