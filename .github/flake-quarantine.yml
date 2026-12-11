@@ -47,14 +47,16 @@ quarantine:
     reason: >-
       Same as above — ERROR at 44%, `ready` fixture fails.
 
-  - test: tests/test_prompt_injection.py
+      the next run; this entry is temporary until that run identifies it.
+  - test: tests/test_openbao_init.py::test_non_periodic_token_is_replaced_and_old_one_revoked
     owner: nettrades
     issue: 60
     since: 2026-12-11
     expires: 2026-12-25
     reason: >-
-      Hangs after test_openbao_static.py at 47% in three consecutive CI
-      runs. Passes locally in 1.29s. Signal-immune (pytest-timeout's signal
-      and thread methods both failed to fire). The new --timeout=60
-      --timeout-method=thread in tests.yml will name the hanging test in
-      the next run; this entry is temporary until that run identifies it.
+      ERROR in CI at 42% with "local node not active but active cluster node
+      not found" — the Raft leader election race. The test creates a token,
+      revokes the root, rewrites the token file, then calls `ensure`, which
+      fails because the Raft leader has not been elected yet under CI load.
+      Same root cause as the other quarantined OpenBao tests; this entry
+      replaces the test_prompt_injection.py entry, which now passes.
