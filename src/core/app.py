@@ -107,6 +107,7 @@ from routes import (
 # SECURITY: default-deny auth dependency.
 # =============================================================================
 import logging
+
 _logger = logging.getLogger(__name__)
 from fastapi import Depends, FastAPI, HTTPException, Header, status, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -116,7 +117,10 @@ from fastapi.responses import JSONResponse
 PUBLIC_PATHS = {"/health", "/metrics"}
 
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
-    auth_bypassed, extract_presented_key, key_is_weak, key_matches,
+    auth_bypassed,
+    extract_presented_key,
+    key_is_weak,
+    key_matches,
 )
 
 
@@ -159,7 +163,9 @@ if os.getenv("DISABLE_AUTH", "false").lower() == "true":
         raise RuntimeError("DISABLE_AUTH=true is not allowed in production")
 
 if not os.getenv("LANGGRAPH_API_KEY"):
-    logger.critical("LANGGRAPH_API_KEY is not set. The /invoke endpoint will not function.")
+    logger.critical(
+        "LANGGRAPH_API_KEY is not set. The /invoke endpoint will not function."
+    )
     if os.getenv("ENVIRONMENT", "development") == "production":
         raise RuntimeError("LANGGRAPH_API_KEY must be set in production")
 
@@ -184,9 +190,8 @@ ml_models = {}
 # with existing installations that already have LANGGRAPH_API_KEY
 # distributed to their spokes. New deployments should set
 # LANGGRAPH_HEARTBEAT_SECRET and only give that to spokes.
-_HEARTBEAT_API_KEY = (
-    os.getenv("LANGGRAPH_HEARTBEAT_SECRET")
-    or os.getenv("LANGGRAPH_API_KEY", "")
+_HEARTBEAT_API_KEY = os.getenv("LANGGRAPH_HEARTBEAT_SECRET") or os.getenv(
+    "LANGGRAPH_API_KEY", ""
 )
 
 
@@ -239,8 +244,13 @@ async def _load_node_inventory_into_monitor():
                 [[("state", "=", "active")]],
                 {
                     "fields": [
-                        "id", "hostname", "endpoint", "wireguard_ip",
-                        "gpus", "compute_profile", "inference_capability",
+                        "id",
+                        "hostname",
+                        "endpoint",
+                        "wireguard_ip",
+                        "gpus",
+                        "compute_profile",
+                        "inference_capability",
                     ]
                 },
             ],
@@ -253,7 +263,9 @@ async def _load_node_inventory_into_monitor():
         timeout = aiohttp.ClientTimeout(total=10)
         async with aiohttp.ClientSession(timeout=timeout) as session:
             async with session.post(
-                f"{odoo_url}/jsonrpc", json=payload, headers=headers,
+                f"{odoo_url}/jsonrpc",
+                json=payload,
+                headers=headers,
             ) as resp:
                 if resp.status != 200:
                     logger.warning(f"Node inventory fetch failed: HTTP {resp.status}")
@@ -271,17 +283,17 @@ async def _load_node_inventory_into_monitor():
                     gpus = n.get("gpus") or []
                     if isinstance(gpus, str):
                         import json as _json
+
                         try:
                             gpus = _json.loads(gpus)
                         except Exception:
                             gpus = []
-                    total_vram_mb = sum(
-                        int(g.get("memory_mb") or 0) for g in gpus
-                    )
+                    total_vram_mb = sum(int(g.get("memory_mb") or 0) for g in gpus)
 
                     profile = n.get("compute_profile") or {}
                     if isinstance(profile, str):
                         import json as _json
+
                         try:
                             profile = _json.loads(profile)
                         except Exception:
@@ -315,9 +327,13 @@ async def _load_node_inventory_into_monitor():
                             _m_host = _manifest.get("hostname") or ""
                             # Match: this node's hostname matches the manifest hostname,
                             # OR the endpoint points at the local inference container.
-                            if (n.get("hostname") == _m_host) or ("llama-cpp" in (n.get("endpoint") or "")):
+                            if (n.get("hostname") == _m_host) or (
+                                "llama-cpp" in (n.get("endpoint") or "")
+                            ):
                                 gpus = _m_gpus
-                                total_vram_mb = sum(int(g.get("memory_mb") or 0) for g in gpus)
+                                total_vram_mb = sum(
+                                    int(g.get("memory_mb") or 0) for g in gpus
+                                )
                                 if _manifest.get("recommended_role"):
                                     role = _manifest["recommended_role"]
                                 # Use the manifest's hostname so /nodes shows the
@@ -329,7 +345,9 @@ async def _load_node_inventory_into_monitor():
                                     n["hostname"] = _m_host
                                 logger.info(
                                     "Hub manifest override: node %s -> %d GPU(s), %d MB",
-                                    node_key, len(gpus), total_vram_mb,
+                                    node_key,
+                                    len(gpus),
+                                    total_vram_mb,
                                 )
                         except Exception as _e:
                             logger.warning("Hub manifest read failed: %s", _e)
@@ -342,12 +360,10 @@ async def _load_node_inventory_into_monitor():
                         vram_total_mb=total_vram_mb,
                         gpu_count=len(gpus),
                         model_cached=model_cached,
-                        rpc_backends=rpc_backends, # <-- Add this
+                        rpc_backends=rpc_backends,  # <-- Add this
                     )
-                    
-                logger.info(
-                    f"Registered {len(nodes)} nodes with the health monitor"
-                )
+
+                logger.info(f"Registered {len(nodes)} nodes with the health monitor")
     except Exception as e:
         logger.warning(f"Could not load node inventory: {e}")
 
@@ -488,7 +504,9 @@ app.middleware("http")(metrics_middleware)
 # CORS is closed by default.  It was allow_origins=["*"] with credentials, which
 # lets any web page script this API from a visitor's browser.  List trusted
 # browser origins explicitly in CORS_ALLOW_ORIGINS.
-_cors_origins = [o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "").split(",") if o.strip()]
+_cors_origins = [
+    o.strip() for o in os.getenv("CORS_ALLOW_ORIGINS", "").split(",") if o.strip()
+]
 if _cors_origins:
     app.add_middleware(
         CORSMiddleware,
@@ -503,10 +521,10 @@ app.include_router(health_router)
 app.include_router(metrics_router)
 
 # Protected routers — API key required (per-router, not app-level)
-app.include_router(invoke_router,     dependencies=[Depends(require_api_key)])
-app.include_router(threads_router,    dependencies=[Depends(require_api_key)])
+app.include_router(invoke_router, dependencies=[Depends(require_api_key)])
+app.include_router(threads_router, dependencies=[Depends(require_api_key)])
 app.include_router(assistants_router, dependencies=[Depends(require_api_key)])
-app.include_router(wireguard_router,  dependencies=[Depends(require_api_key)])
+app.include_router(wireguard_router, dependencies=[Depends(require_api_key)])
 
 
 # =============================================================================
@@ -528,7 +546,9 @@ async def list_nodes():
                 "endpoint": n.endpoint,
                 "is_healthy": n.is_healthy,
                 "draining": n.draining,
-                "last_heartbeat": n.last_heartbeat.isoformat() if n.last_heartbeat else None,
+                "last_heartbeat": (
+                    n.last_heartbeat.isoformat() if n.last_heartbeat else None
+                ),
                 "consecutive_failures": n.consecutive_failures,
                 "gpu_utilization": n.gpu_utilization,
                 "cpu_utilization": n.cpu_utilization,
@@ -536,7 +556,7 @@ async def list_nodes():
                 "vram_total_mb": n.vram_total_mb,
                 "gpu_count": n.gpu_count,
                 "model_cached": n.model_cached,
-                "rpc_backends": n.rpc_backends,                
+                "rpc_backends": n.rpc_backends,
             }
             for n in monitor._nodes.values()
         ]
@@ -557,7 +577,9 @@ async def get_node_health(node_id: str):
         "endpoint": node.endpoint,
         "is_healthy": node.is_healthy,
         "draining": node.draining,
-        "last_heartbeat": node.last_heartbeat.isoformat() if node.last_heartbeat else None,
+        "last_heartbeat": (
+            node.last_heartbeat.isoformat() if node.last_heartbeat else None
+        ),
         "consecutive_failures": node.consecutive_failures,
         "consecutive_successes": node.consecutive_successes,
         "gpu_utilization": node.gpu_utilization,
@@ -586,9 +608,9 @@ async def get_node_health(node_id: str):
 # this, add a shared secret between the spoke and LangGraph; that is a
 # follow-up item.
 #
-# When a machine is being switched off the spoke agent should send "draining": true 
-# in its heartbeat for 30 seconds before being switched off, therefore the 
-# supervisor agent in LangGraph on the hub will see the node as "unhealthy" 
+# When a machine is being switched off the spoke agent should send "draining": true
+# in its heartbeat for 30 seconds before being switched off, therefore the
+# supervisor agent in LangGraph on the hub will see the node as "unhealthy"
 # during the 30-second grace period and will not sending it  new requests.
 # =============================================================================
 class _HeartbeatRequest(BaseModel):
@@ -602,7 +624,8 @@ class _HeartbeatRequest(BaseModel):
     timestamp: Optional[str] = None
     rpc_backends: Optional[List[str]] = None
     per_gpu_vram_mb: Optional[List[int]] = None
-    draining: bool = False                          # draining field
+    draining: bool = False  # draining field
+
 
 @app.post("/nodes/heartbeat")
 async def node_heartbeat(
@@ -677,10 +700,11 @@ async def node_heartbeat(
         temperature=req.temperature,
         model_cached=req.model_cached,
         rpc_backends=req.rpc_backends,
-        draining=req.draining,                 # NEW: Pass the draining flag
+        draining=req.draining,  # NEW: Pass the draining flag
     )
 
     return {"status": "ok", "node_id": req.node_id}
+
 
 # =============================================================================
 # ROUTING EVENTS ENDPOINT (NEW 2026-10)
@@ -692,6 +716,7 @@ async def node_heartbeat(
 async def routing_events(limit: int = 100):
     """Return the most recent routing events from the supervisor."""
     from supervisor import get_routing_events
+
     return {"events": get_routing_events(limit)}
 
 
@@ -721,17 +746,25 @@ async def cluster_state(cluster_id: int):
             "service": "object",
             "method": "execute_kw",
             "args": [
-                odoo_db, odoo_user, odoo_password,
-                "gpu.cluster", "read",
+                odoo_db,
+                odoo_user,
+                odoo_password,
+                "gpu.cluster",
+                "read",
                 [[cluster_id]],
-                {"fields": [
-                    "id", "name", "trust_mode", "status",
-                    "layer_assignment",
-                    "allow_dynamo_fallback",
-                    "allow_rpc_partial_fallback",
-                    "allow_marketplace_fallback",
-                    "allow_external_api_fallback",
-                ]},
+                {
+                    "fields": [
+                        "id",
+                        "name",
+                        "trust_mode",
+                        "status",
+                        "layer_assignment",
+                        "allow_dynamo_fallback",
+                        "allow_rpc_partial_fallback",
+                        "allow_marketplace_fallback",
+                        "allow_external_api_fallback",
+                    ]
+                },
             ],
         },
         "id": 1,
@@ -747,7 +780,9 @@ async def cluster_state(cluster_id: int):
                 raise HTTPException(status_code=502, detail=str(body["error"]))
             clusters = body.get("result", [])
             if not clusters:
-                raise HTTPException(status_code=404, detail=f"Cluster {cluster_id} not found")
+                raise HTTPException(
+                    status_code=404, detail=f"Cluster {cluster_id} not found"
+                )
             cluster = clusters[0]
     except HTTPException:
         raise
@@ -758,17 +793,21 @@ async def cluster_state(cluster_id: int):
     monitor = get_health_monitor()
     live_nodes = []
     for n in monitor._nodes.values():
-        live_nodes.append({
-            "node_id": n.node_id,
-            "hostname": n.hostname,
-            "role": n.role,
-            "is_healthy": n.is_healthy,
-            "vram_total_mb": n.vram_total_mb,
-            "gpu_count": n.gpu_count,
-            "model_cached": n.model_cached,
-            "rpc_backends": n.rpc_backends,
-            "last_heartbeat": n.last_heartbeat.isoformat() if n.last_heartbeat else None,
-        })
+        live_nodes.append(
+            {
+                "node_id": n.node_id,
+                "hostname": n.hostname,
+                "role": n.role,
+                "is_healthy": n.is_healthy,
+                "vram_total_mb": n.vram_total_mb,
+                "gpu_count": n.gpu_count,
+                "model_cached": n.model_cached,
+                "rpc_backends": n.rpc_backends,
+                "last_heartbeat": (
+                    n.last_heartbeat.isoformat() if n.last_heartbeat else None
+                ),
+            }
+        )
 
     return {
         "cluster": cluster,
@@ -787,30 +826,45 @@ async def cluster_state(cluster_id: int):
 async def list_tokens():
     """List all registration tokens (metadata only, no plaintext)."""
     import httpx
+
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
     payload = {
-        "jsonrpc": "2.0", "method": "call",
+        "jsonrpc": "2.0",
+        "method": "call",
         "params": {
-            "service": "object", "method": "execute_kw",
+            "service": "object",
+            "method": "execute_kw",
             "args": [
                 os.getenv("ODOO_DB", "odoo"),
                 int(os.getenv("ODOO_USER", "1")),
                 os.getenv("ODOO_PASSWORD", "admin"),
-                "gpu.registration.token", "search_read",
+                "gpu.registration.token",
+                "search_read",
                 [[]],
-                {"fields": ["id", "name", "company_id", "cluster_id",
-                            "create_date", "expiry_date", "is_used",
-                            "is_revoked", "used_by_node_id"],
-                 "order": "create_date desc"},
+                {
+                    "fields": [
+                        "id",
+                        "name",
+                        "company_id",
+                        "cluster_id",
+                        "create_date",
+                        "expiry_date",
+                        "is_used",
+                        "is_revoked",
+                        "used_by_node_id",
+                    ],
+                    "order": "create_date desc",
+                },
             ],
         },
         "id": 1,
     }
     try:
         async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(f"{odoo_url}/jsonrpc", json=payload,
-                                  headers={"X-API-Key": api_key})
+            r = await client.post(
+                f"{odoo_url}/jsonrpc", json=payload, headers={"X-API-Key": api_key}
+            )
             r.raise_for_status()
             body = r.json()
             if body.get("error"):
@@ -820,7 +874,9 @@ async def list_tokens():
         raise
     except Exception as e:
         # Return empty list instead of 502 so the UI doesn't break
-        return {"tokens": []}  
+        return {"tokens": []}
+
+
 # =============================================================================
 # RPC CLUSTER RELAUNCH
 # =============================================================================
@@ -829,9 +885,11 @@ class _RelaunchRequest(BaseModel):
     exclude_node_id: Optional[int] = None
     exclude_port: Optional[int] = None
 
+
 @app.post("/rpc/relaunch")
 async def rpc_relaunch(req: _RelaunchRequest):
     from rpc_scheduler import RPCScheduler, RPCSchedulerError
+
     scheduler = RPCScheduler()
     try:
         if req.exclude_node_id is not None:
