@@ -21,6 +21,16 @@ BAO = os.environ.get("BAO_BIN") or shutil.which("bao")
 pytestmark = pytest.mark.skipif(not BAO, reason="no bao binary (set BAO_BIN)")
 SCRIPT = REPO / "scripts" / "init-openbao.sh"
 
+@pytest.fixture(scope="session", autouse=True)
+def _kill_orphan_bao_servers():
+    """Kill any bao server that outlived its test.
+
+    Under CI load some bao servers ignore SIGTERM, which leaves a child
+    process holding pytest's stdout pipe. Without this teardown, the
+    shell waits on the pipe long after pytest has exited.
+    """
+    yield
+    subprocess.run(["pkill", "-9", "-f", "bao server"], check=False)
 
 def _free_port():
     with socket.socket() as s:
