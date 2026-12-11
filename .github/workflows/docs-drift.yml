@@ -6,6 +6,9 @@ on:
       - 'src/**'
       - 'scripts/docs/**'
       - 'src/core/requirements.txt'
+
+permissions:
+  contents: read
 jobs:
   drift:
     runs-on: ubuntu-latest
