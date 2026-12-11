@@ -168,13 +168,12 @@ jobs:
           echo "$FILES" >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
 
-            - name: Compute class from files
+      - name: Compute class from files
         id: computed
+        env:
+          FILES: ${{ steps.diff.outputs.files }}
         run: |
-          BASE="origin/${{ github.base_ref }}"
-          git fetch origin "${{ github.base_ref }}" --depth=1
-          git diff --name-only "$BASE...HEAD" > /tmp/changed-files.txt
-          CLASS=$(python3 scripts/agent-framework/compute_class.py < /tmp/changed-files.txt)
+          CLASS=$(echo "$FILES" | python3 scripts/agent-framework/compute_class.py)
           echo "class=$CLASS" >> "$GITHUB_OUTPUT"
           echo "Computed class: $CLASS"
 
