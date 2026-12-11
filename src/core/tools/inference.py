@@ -29,12 +29,13 @@
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
 
-import os
-import time
 import logging
+import os
 import threading
+import time
+from typing import Any, Dict
+
 import httpx
-from typing import Dict, Any
 
 _logger = logging.getLogger(__name__)
 
@@ -165,6 +166,7 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
             track the supervisor chose.
     """
     import os
+
     from langchain_openai import ChatOpenAI
 
     if track == "dynamo":

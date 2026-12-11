@@ -101,7 +101,7 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -1255,7 +1255,8 @@ def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
     # ---- Strategy 2: zeroconf ----
     try:
         import socket as _socket
-        from zeroconf import Zeroconf, ServiceBrowser
+
+        from zeroconf import ServiceBrowser, Zeroconf
 
         discovered: List[str] = []
 
