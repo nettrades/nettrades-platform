@@ -54,8 +54,9 @@ jobs:
           pip install pytest-timeout
           python -m pytest tests -v \
             --timeout=120 \
-            --timeout-method=signal \
-            -o faulthandler_timeout=180
+            --timeout-method=thread \
+            -o faulthandler_timeout=180 \
+            --cache-clear
 
   launcher:
     runs-on: ubuntu-24.04
