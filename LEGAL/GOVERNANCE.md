@@ -14,7 +14,7 @@ NETTRADES is an enterprise-grade sovereign AI infrastructure platform built for 
 
 ## Core Principles
 - **Ethical Primacy:** Every license, deployment, and commercial agreement is strictly overridden by our [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).
-- **Source-Available & Responsible AI:** Core components are distributed under **BUSL-1.1** (with generous free grants for individuals, SMEs up to 5 Spokes, schools, universities, and hospitals), converting after 4 years to **Open RAIL-S**.
+- **Source-Available & Responsible AI:** Core components are distributed under **LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** (with generous free grants for individuals, SMEs up to 25 Spokes, schools, universities, and hospitals).
 - **Sovereign Privacy:** Organizations retain full control over their model weights, local inference nodes, and internal databases.
 - **Defensive Patent Integrity:** NETTRADES LIMITED maintains pending patent protections (`LEGAL/IP-AND-PATENTS.md`) to safeguard the architecture and enforce ethical compliance.
 
@@ -34,7 +34,7 @@ Independent developers and organizations who improve the codebase, test hardware
 
 | Repository Component | Public License Tier | Commercial Tier |
 | :--- | :--- | :--- |
-| NETTRADES Platform (`src/`, `odoo-modules/`, `installer/`) | **BUSL-1.1** (Free up to 1 Sub-Hub & 5 Spokes; unlimited for schools/universities/hospitals) → **Open RAIL-S** after 4 years | Paid Commercial EULA (`COMMERCIAL-LICENSE.md`) |
+| NETTRADES Platform (`src/`, `odoo-modules/`, `installer/`) | **LicenseRef-NETTRADES-SourceAvailable-1.0**  | Paid Commercial EULA (`COMMERCIAL-LICENSE.md`) |
 | Third-Party Dependencies | Original Upstream Licenses (`OPEN-SOURCE-NOTICES.txt`) | Original Upstream Licenses |
 
 ---

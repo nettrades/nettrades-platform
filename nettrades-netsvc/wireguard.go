@@ -43,6 +43,12 @@
 //     across the call (the Go GC does not see a uintptr argument as a
 //     live reference).
 // =============================================================================
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
+// Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
+// upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
+// THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
+// Distributed WITHOUT ANY WARRANTY.
 
 package main
 

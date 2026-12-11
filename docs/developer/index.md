@@ -115,7 +115,7 @@ See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
 - **Python:** PEP 8, type hints, docstrings. `ruff` + `mypy` in CI.
 - **Odoo modules (optional connector):** OCA conventions, LGPL-3.0.
-- **Core (`src/`):** BUSL-1.1 → Open RAIL-S (ADR-016). **Zero `import odoo`** (Invariant #3, enforced by CI).
+- **Core (`src/`):** PDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial (ADR-016). **Zero `import odoo`** (Invariant #3, enforced by CI).
 - **JavaScript:** Owl (Odoo) / standard ESM (Launcher).
 - **XML:** prefix IDs with module name.
 - **Commit messages:** imperative mood, one logical change per PR.
@@ -126,7 +126,7 @@ See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
 - Read [`CONTRIBUTING.md`](../../CONTRIBUTING.md) first.
 - **CLA required** for all contributors.
-- **LGPL-3.0** for Odoo modules; **BUSL-1.1 → Open RAIL-S** for `src/` (ADR-016).
+- **LGPL-3.0** for Odoo modules; **PDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** for `src/` (ADR-016).
 - All PRs require review. Baseline must stay green.
 
 ---

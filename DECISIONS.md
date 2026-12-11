@@ -416,7 +416,7 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 
 ---
 
-## ADR-016 — Source-Available (`BUSL-1.1` → `Open RAIL-S`) plus commercial license, with ethical override and mandatory CLA
+## ADR-016 — Source-Available (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) plus commercial license, with ethical override and mandatory CLA
 
 **Date:** 2026-11-05
 **Revised:** 2026-11-27
@@ -424,21 +424,20 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 
 ### Decision
 
-- **Master License (`LICENSE.txt`):** All original code is licensed under **NETTRADES Source-Available License 1.0 (based on `BUSL-1.1`)**, strictly conditioned upon continuous compliance with `ETHICAL-STATEMENT.md` and prohibiting unauthorized AI model scraping/training.
+- **Master License (`LICENSE.txt`):** All original code is licensed under **NETTRADES Source-Available License 1.0**, strictly conditioned upon continuous compliance with `ETHICAL-STATEMENT.md` and prohibiting unauthorized AI model scraping/training.
 - **Free Additional Use Grant:** Production use is permitted free of charge for:
-  - Households, independent developers, and small businesses operating up to **1 Coordinator and 5 Nodes**.
+  - Households, independent developers, and small businesses operating up to **1 Coordinator and 25 Nodes/Computers**.
   - Accredited schools, colleges, universities, registered charities, non-profit research institutes, and public/non-profit hospitals (including NHS bodies) at **unlimited scale**.
   - Independent developers building and packaging AI agents for the official NETTRADES Marketplace.
-- **4-Year Transition (`Change License`):** Four years after each version's public release, it transitions to the **AI Pubs Open RAIL-S License v1.0** (incorporating `ETHICAL-STATEMENT.md` as mandatory Attachment A).
-- **Commercial License (`COMMERCIAL-LICENSE.md`):** Large enterprises (> 5 Nodes) and commercial hosted/SaaS providers require a paid Commercial EULA from **NETTRADES LIMITED**.
+- **Commercial License (`COMMERCIAL-LICENSE.md`):** Large enterprises (> 25 Nodes/Computers) and commercial hosted/SaaS providers require a paid Commercial EULA from **NETTRADES LIMITED**.
 - **Mandatory CLA:** Every contributor must sign `Contributor-License-Agreement.md` before any PR is merged.
-- **Patent Strategy:** Patent applications have been filed by **NETTRADES LIMITED**. Public `BUSL-1.1` / `Open RAIL-S` users receive only a narrow, revocable conditional patent license.
+- **Patent Strategy:** Patent applications have been filed by **NETTRADES LIMITED**. Users receive only a narrow, revocable conditional patent license.
 
 ### Consequences
 
 - `ETHICAL-STATEMENT.md` legally overrides all deployments.
 - Hospitals, universities, and SMEs can adopt NETTRADES without AGPL network-copyleft blockers.
-- Cloud giants cannot resell NETTRADES as a competing managed service for 4 years without a Commercial License.
+- Cloud giants cannot resell NETTRADES as a competing managed service
 - All IP ownership and CLA assignments are unified under **NETTRADES LIMITED**.
 
 ### Alternatives considered

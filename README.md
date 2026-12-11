@@ -52,8 +52,9 @@ PURPOSE:
 ---
 
 <p align="center">
-  <a href="LICENSE.txt"><strong>License: BUSL-1.1 → Open RAIL-S</strong></a> •
+  <a href="LICENSE.txt"><strong>License: NETTRADES Source-Available 1.0</strong></a> •
   <a href="COMMERCIAL-LICENSE.md"><strong>Commercial License</strong></a> •
+  <a href="LEGAL/IP-AND-PATENTS.md"><strong>Patent Notice</strong></a> •
   <a href="Contributor-License-Agreement.md"><strong>Contributor License Agreement</strong></a> •
   <a href="ETHICAL-STATEMENT.md"><strong>Ethical Statement</strong></a>
 </p>
@@ -89,7 +90,7 @@ PURPOSE:
 
 Tiers
 
-### 1. NETTRADES Node (Mass Market / Spoke)
+### 1. NETTRADES Node (Mass Market / Node)
 A 60-second, zero-dependency desktop application.
 - **No Docker, No WSL2, No Odoo.**
 - Runs natively on Windows, macOS, and Linux.
@@ -99,7 +100,7 @@ A 60-second, zero-dependency desktop application.
 - *Perfect for: developers, small teams, and individuals wanting a local,
   private alternative to cloud AI.*
 
-### 2. NETTRADES Coordinator (Enterprise / Sub-Hub)
+### 2. NETTRADES Coordinator (Enterprise / Coordinator)
 The control plane for organisational AI.
 - **Governance:** OpenBao secret management, RBAC, append-only audit logs.
 - **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
@@ -418,7 +419,7 @@ Work on the dev-deployment1 branch not on the main branch
 |---------|----------------------|
 | **Data Sovereignty** | Your data never leaves your network. |
 | **Complete Control** | You own the infrastructure, the data, and the AI models. |
-| **No Vendor Lock-in** | Source-Available (BUSL-1.1). You can inspect the code and run it independently. |
+| **No Vendor Lock-in** | Source-Available (NETTRADES Source-Available License 1.0). You can inspect the code and run it independently. |
 | **Cost Predictability** | Flat licensing fee. No per-token charges. No cloud egress fees. |
 | **Enterprise Security** | WireGuard VPN, RBAC, audit logging, SSH hardening, fail2ban. |
 | **14-Year Track Record** | Founded 2012. Enterprise clients include AXA, Standard Bank, NHS, Capita etc. |
@@ -460,26 +461,26 @@ Admins can switch modes instantly from the Launcher dashboard. Changes take effe
 | :--- | :--- |
 | **SLA** | Standard or premium SLA options available |
 | **Incident Response** | Critical issue response within hours |
-| **Commercial License** | Scale beyond 25 Nodes (Spokes), host commercial services, and keep modifications proprietary |
+| **Commercial License** | Scale beyond 25 Nodes/computers, host commercial services, and keep modifications proprietary |
 | **Custom Features** | Feature development roadmap prioritisation |
 | **Security Audits** | Regular security review and updates |
 
 ## ⚖ Licensing
 
-NETTRADES wants AI to be used ethically and responsibly. Therefore, NETTRADES is licensed under the **Business Source License 1.1 (`BUSL-1.1`)** (with third-party components governed by their respective upstream licenses in [OPEN-SOURCE-NOTICES.txt](OPEN-SOURCE-NOTICES.txt)):
+NETTRADES wants AI to be used ethically and responsibly. Therefore, NETTRADES is licensed under the **Source-Available (NETTRADES Source-Available License 1.0)** (with third-party components governed by their respective upstream licenses in [OPEN-SOURCE-NOTICES.txt](OPEN-SOURCE-NOTICES.txt)):
 
-- **Households, Developers & Small Companies:** **100% Free** to download, modify, and run in production (up to **1 Sub-Hub + 5 Spokes**, under **$1M ARR / £800k** and **$2M funding / £1.6M**), including building and hosting your own end-user apps or agents (no raw GPU/inference resale).
-- **Schools, Colleges, Universities, Charities & Hospitals:** **100% Free** at unlimited scale (unlimited Sub-Hubs and Spokes).
-- **Growth Companies (Up to 25 Spokes or > $1M ARR):** **$199/month** flat Commercial License ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
-- **Large Enterprises (> 25 Spokes) & Cloud/GPU Hosting Providers:** Custom flat-rate Enterprise EULA — contact **legal@nettrades.ai**.
+- **Households, Developers & Small Companies:** **100% Free** to download, modify, and run in production (up to **1 Coordinator + 25 Nodes/computers**, under **$1M ARR / £800k** and **$2M funding / £1.6M**), including building and hosting your own end-user apps or agents (no raw GPU/inference resale).
+- **Schools, Colleges, Universities, Charities & Hospitals:** **100% Free** at unlimited scale (unlimited Coordinator and Nodes/computers).
+- **Growth Companies (Up to 25 Nodes/computers or > $1M ARR):** **$199/month** flat Commercial License ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
+- **Large Enterprises (> 25 Nodes/computers) & Cloud/GPU Hosting Providers:** Custom flat-rate Enterprise EULA — contact **legal@nettrades.ai**.
 - **Your IP Stays Yours:** All model weights fine-tuned on your private data and all custom AI agents you build remain **100% your sole IP** (unless voluntarily contributed to `https://github.com` under our [CLA](Contributor-License-Agreement.md)).
 - **Ethical Commitment:** All free, institutional, and commercial deployments are strictly bound by our [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).
 - **Contributors:** Developers are welcome to submit pull requests via our Contributor License Agreement ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
-For enterprise license keys (> 5 Spokes) or cloud hosting partnerships, contact **legal@nettrades.ai**.
+For enterprise license keys (> 25 Nodes/computers or cloud hosting partnerships, contact **legal@nettrades.ai**.
 
 ### Commercial Edition (Paid)
-* **Proprietary Autonomy:** Maintain your modifications, custom agent configurations, and proprietary enterprise database schemas as private assets across unlimited Sub-Hubs and Spokes.
+* **Proprietary Autonomy:** Maintain your modifications, custom agent configurations, and proprietary enterprise database schemas as private assets across unlimited Coordinators and Nodes/computers.
 * **Contractual Enforcement:** Binds corporate users to our ethical restrictions via enforceable contract law, identity checks (KYC), and platform audit verifications.
 
 For enterprise pricing matrices or to apply for a commercial deployment key, contact **legal@nettrades.ai**.
@@ -488,7 +489,7 @@ For enterprise pricing matrices or to apply for a commercial deployment key, con
 
 **Patent Pending.** The distributed inferencing architecture, heterogeneous GPU/CPU orchestration, and deterministic failover methods implemented in the **NETTRADES Sovereign AI Platform** are protected by pending patent applications owned by **NETTRADES LIMITED** (UK Company No. 08160657). For current patent status, see [nettrades.com](https://nettrades.com) and [LEGAL/IP-AND-PATENTS.md](LEGAL/IP-AND-PATENTS.md).
 
-Use of this software under the Business Source License 1.1 (`BUSL-1.1`) receives only a limited, conditional, revocable patent license strictly restricted to the permitted non-production and Additional Use Grant scopes in [LICENSE.txt](LICENSE.txt) (up to 5 Spokes for households/small businesses, or unlimited Spokes for accredited educational institutions and hospitals). Any commercial deployment exceeding 5 Spokes, cloud/SaaS hosting, or unlicensed re-implementation receives no express or implied patent license and requires a separate Commercial License from NETTRADES LIMITED.
+Use of this software under the **NETTRADES Source-Available License 1.0** receives only a limited, conditional, revocable patent license strictly restricted to the permitted non-production and Additional Use Grant scopes in [LICENSE.txt](LICENSE.txt) (up to **1 Coordinator and 25 Nodes/computers** for households and small businesses under $1M ARR / $2M funding, or unlimited scale for accredited educational institutions, charities, and hospitals) and strictly conditioned upon continuous compliance with [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md). Any commercial deployment exceeding **1 Coordinator or 25 Nodes/computers**, exceeding the small-business revenue/funding thresholds, offering cloud/SaaS hosting, or performing unlicensed re-implementation receives **no express or implied patent license** and requires a separate [Commercial License](COMMERCIAL-LICENSE.md) from NETTRADES LIMITED.
 
 ## Ethical Commitment
 
@@ -923,13 +924,13 @@ npm start
 ```
 ### ❓  Installer/Launcher Detection Logic
 
-#### Hub, Sub-Hub, and Spoke Topology:
+#### Hub, Coordinator, and Nodes/computers Topology:
 
 * Hub (nettrades.ai): Central management, global marketplace, user accounts, billing, multi-tenant orchestration.
 
-* Sub-hubs (one per client company or network): Local policy, local LLM caching, local agent state, local GPU cluster management.
+* Coordinator (one per client company or network): Local policy, local LLM caching, local agent state, local GPU cluster management.
 
-* Spokes (per computer): End-user devices (workstations, Apple computers, Jetson Nanos, Linux Servers) that provide compute power for distributed inferencing.
+* Nodes/computers: End-user devices (workstations, Apple computers, Jetson Nanos, Linux Servers) that provide compute power for distributed inferencing.
     
 The deployment scripts and the Launcher implement the following flow
 
@@ -937,7 +938,7 @@ The deployment scripts and the Launcher implement the following flow
 
 flowchart TD
     A[Start installation] --> B{Is there a NETTRADES Coordinator on the network?}
-    B -- Yes --> C[Install as a Spoke node]
+    B -- Yes --> C[Install as a Nodes on computers]
     B -- No --> D{Is Odoo installed on this machine?}
     D -- Yes --> E{Is Odoo already running?}
     E -- Yes --> F[Add NETTRADES schema and modules to existing Odoo]
@@ -955,7 +956,7 @@ flowchart TD
 
 * The Launcher can prompt the user if automatic detection fails.
 
-#### Spoke installation installs only:
+#### Node installation installs only:
 
 * WireGuard client to connect to the Coordinator.
 
@@ -1353,7 +1354,7 @@ graph TB
     end
 
     subgraph Security["Security & Network Layer"]
-        WG["WireGuard Mesh/Hub-Spoke"]
+        WG["WireGuard Mesh/Coordinator"]
         gVisor["gVisor Container Runtime (CPU Services)"]
         TEE["TEE / Confidential Computing"]
     end
@@ -1447,10 +1448,10 @@ graph TB
         end
     end
 
-    subgraph Spoke["Client Company (Spoke)"]
-        SpokeApp["Local Odoo/LangGraph"]
-        SpokeGPU["Local GPU Pool"]
-        SpokeVPN["WireGuard Tunnel"]
+    subgraph Node["Client Company (Node)"]
+        NodeApp["Local Odoo/LangGraph"]
+        NodeGPU["Local GPU Pool"]
+        NodeVPN["WireGuard Tunnel"]
     end
 
     Users --> DNS --> Traefik
@@ -1466,8 +1467,8 @@ graph TB
     Prom --> Grove
     Loki --> Grove
     Tempo --> Grove
-    SpokeVPN -->|"Encrypted Tunnel"| Hub
-    SpokeGPU -->|"Distributed Inference"| Dynamo
+    NodeVPN -->|"Encrypted Tunnel"| Hub
+    NodeGPU -->|"Distributed Inference"| Dynamo
 
 ```
 
@@ -1516,7 +1517,7 @@ graph TB
                                                                                 │
                                                                                 ▼
 ┌───────────────────────────────────────────────────────────────────────────────────────┐
-│                          OR HOME USER (Spoke)                                    │
+│                          OR HOME USER (Node)                                    │
 │                                                                                       │
 │  ┌────────────────────────────────────────────────────────────────────────────────┐   │
 │  │                         NETTRADES LAUNCHER                                     │   │
@@ -1572,7 +1573,7 @@ graph TB
 ```
 
 
-### Hub, Sub-Hub With User Roles
+### Hub, Coordinator With User Roles
 
 ```text
 ┌───────────────────────────────────────────────────────────────────┐

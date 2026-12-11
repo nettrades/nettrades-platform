@@ -23,8 +23,12 @@
 # TIME: 5-15 minutes (fast when the build layer cache is warm, slower if you
 #       changed Dockerfile.odoo itself).
 # =============================================================================
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
-# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
+# upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
+# THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
+# Distributed WITHOUT ANY WARRANTY.
 # =============================================================================
 
 set -euo pipefail
