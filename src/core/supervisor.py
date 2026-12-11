@@ -80,6 +80,20 @@ import time
 from typing import Any, Dict, List, Optional
 
 import httpx
+from circuitbreaker import CircuitBreaker, CircuitBreakerError
+from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import START, StateGraph
+
+# -----------------------------------------------------------------------------
+# Import resilience utilities (retry and circuit breaker)
+# -----------------------------------------------------------------------------
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
 from agents.action_agent import create_action_agent
 from agents.ask_someone_agent import create_ask_someone_agent
 from agents.freelance_agent import create_freelance_agent
@@ -98,9 +112,6 @@ from agents.vision_agent import create_vision_agent
 # Import bridge integration (hub-and-spoke routing)
 # -----------------------------------------------------------------------------
 from bridge_integration import BridgeService
-from circuitbreaker import CircuitBreaker, CircuitBreakerError
-from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.graph import START, StateGraph
 
 # -----------------------------------------------------------------------------
 # Import node health monitor (src/core/node_health.py)
@@ -111,16 +122,6 @@ from node_health import NodeHealth, get_health_monitor
 # Import self-improving integration (continuous learning)
 # -----------------------------------------------------------------------------
 from self_improving_integration import EpisodeData, SelfImprovingService
-
-# -----------------------------------------------------------------------------
-# Import resilience utilities (retry and circuit breaker)
-# -----------------------------------------------------------------------------
-from tenacity import (
-    retry,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 # -----------------------------------------------------------------------------
 # Import inference backend detection (unified module)

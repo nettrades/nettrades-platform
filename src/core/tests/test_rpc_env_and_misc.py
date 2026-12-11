@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
+
 from conftest import REPO
 from rpc_scheduler import sanitize_rpc_backends, sanitize_rpc_split, set_env_key
 
