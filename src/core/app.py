@@ -82,6 +82,8 @@ import psycopg
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from pydantic import BaseModel
+
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
 
@@ -89,7 +91,6 @@ from middleware.auth import ServiceKeyAuthMiddleware
 # Node health monitor
 # -----------------------------------------------------------------------------
 from node_health import get_health_monitor
-from pydantic import BaseModel
 
 # -----------------------------------------------------------------------------
 # Route modules (preserved from original)
@@ -732,6 +733,7 @@ async def routing_events(limit: int = 100):
 async def cluster_state(cluster_id: int):
     """Return the layer assignment and topology for a cluster."""
     import httpx
+
     from rpc_scheduler import RPCScheduler
 
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
