@@ -55,7 +55,7 @@ jobs:
           pip install pytest-timeout
           python -m pytest tests -v \
             --timeout=60 \
-            --timeout-method=thread \
+            --timeout-method=signal \
             -o faulthandler_timeout=90 \
             --cache-clear
 
