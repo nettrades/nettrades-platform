@@ -28,11 +28,11 @@ graph LR
 
 The `nettrades_good_answer` module collects:
 
-* **Good Answer votes** – users mark responses as helpful
+* **Good Answer votes** â€“ users mark responses as helpful
 
-* **Votes** – positive and negative feedback
+* **Votes** â€“ positive and negative feedback
 
-* **Quality scores** – calculated by the LLM-as-Judge
+* **Quality scores** â€“ calculated by the LLM-as-Judge
 
 #### 2. Data Export
 
@@ -50,9 +50,9 @@ The Odoo cron job `_cron_trigger_finetune()`:
 
 The training job runs on NVIDIA Dynamo using:
 
-* **Unsloth** – Single GPU fine-tuning with QLoRA
+* **Unsloth** â€“ Single GPU fine-tuning with QLoRA
 
-* **Axolotl** – Multi-GPU fine-tuning with FSDP2
+* **Axolotl** â€“ Multi-GPU fine-tuning with FSDP2
 
 #### 4. Deployment
 

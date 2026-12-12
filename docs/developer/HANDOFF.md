@@ -82,7 +82,7 @@ Only if your issue requires it:
 
 [connector-architecture.md](connector-architecture.md) — Odoo proxy + MCP
 
-[../DECISIONS.md](../DECISIONS.md) — ADRs 020, 021, 022 define current product
+[DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) — ADRs 020, 021, 022 define current product
 
 [docs/archive/BUG-CATALOG-2026-12-07.md](../archive/BUG-CATALOG-2026-12-07.md) — reasoning for past fixes
 

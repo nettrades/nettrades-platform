@@ -67,6 +67,6 @@ This Code of Conduct is adapted from the [Contributor Covenant](https://www.cont
 
 ## Next Steps
 
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)
 - [Privacy Policy →](privacy.md)
 - [Security Policy →](security.md)

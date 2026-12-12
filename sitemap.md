@@ -20,7 +20,7 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/index.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/mkdocs.yaml
+https://raw.githubusercontent.com/nettrades/nettrades-platform/main/mkdocs.yml
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/database-schema.md
 

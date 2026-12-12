@@ -52,7 +52,7 @@ graph TB
 | **Storage* | 	100 GB minimum (SSD recommended) |
 | **Docker* | 	Docker Engine 26+ with Docker Compose plugin |
 | **Python* | 	Python 3.10+ |
-| **GPU* | 	Optional – NVIDIA GPU with drivers for GPU acceleration |
+| **GPU* | 	Optional â€“ NVIDIA GPU with drivers for GPU acceleration |
 | **Network* | 	Ports 80, 443 open (for Let's Encrypt) |
 
 
@@ -80,14 +80,14 @@ sudo ./scripts/nettrades-setup.sh all --force
 | **Phase 0** | System Preparation & Hardening (Docker, UFW, SSH, WireGuard, fail2ban) |
 | **Phase 1** | Development Environment (Python virtual environment, dependencies) |
 | **Phase 2** | Single-VM Deployment (Docker Compose, Odoo, LangGraph, Dynamo, llama.cpp) |
-| **Phase 3** | Kubernetes Scaling (optional – future) |
+| **Phase 3** | Kubernetes Scaling (optional â€“ future) |
 | **Phase 4** | Module Installation (NETTRADES Odoo modules) |
 | **Phase 5** | Monitoring Setup (Prometheus, Grafana) |
 
 
 ## Inference Architecture
 
-   LAYER 1: NVIDIA Dynamo (Primary – GPU-accelerated)
+   LAYER 1: NVIDIA Dynamo (Primary â€“ GPU-accelerated)
    * Production-grade distributed inference runtime 
    * Disaggregated serving (prefill/decode separation)
    * KV cache-aware routing                         
@@ -106,7 +106,7 @@ sudo ./scripts/nettrades-setup.sh all --force
 
 
 
-  LAYER 3: llama.cpp (CPU Fallback – Zero Dependency) 
+  LAYER 3: llama.cpp (CPU Fallback â€“ Zero Dependency)
   * CPU inference with GGUF models                      
   * No GPU required                                    
   * Works immediately after deployment              
@@ -244,14 +244,14 @@ sudo ./scripts/nettrades-setup.sh all --force
 
 ## Next Steps
 
-* [NVIDIA Dynamo Integration](nvidia-dynamo-integration.md) – Dynamo integration guide
+* [NVIDIA Dynamo Integration](nvidia-dynamo-integration.md) â€“ Dynamo integration guide
 
-* [gVisor Integration](gvisor-integration.md) – Container isolation
+* [Security Policy](../governance/security.md) â€“ Container isolation
 
-* [GPU Node Deployment](gpu-node-deployment.md) – Add GPU nodes
+* [GPU Node Deployment](gpu-node-deployment.md) â€“ Add GPU nodes
 
-* [Backup & Restore](backup-and-restore.md) – Backup your data
+* [Backup & Restore](backup-and-restore.md) â€“ Backup your data
 
-* [Performance Tuning](performance-tuning.md) – Optimise performance
+* [Performance Tuning](performance-tuning.md) â€“ Optimise performance
 
-* [Troubleshooting](troubleshooting.md) – Common issues and solutions
+* [Troubleshooting](troubleshooting.md) â€“ Common issues and solutions

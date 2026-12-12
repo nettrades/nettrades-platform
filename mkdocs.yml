@@ -1,10 +1,43 @@
-#  FILE: docs/mkdocs.yaml
+# FILE: mkdocs.yml
 site_name: NETTRADES.AI Documentation
 site_description: Documentation for the NETTRADES.AI autonomous enterprise platform
 site_url: https://nettrades.github.io/nettrades-platform/
 repo_url: https://github.com/nettrades/nettrades-platform
 repo_name: nettrades/nettrades-platform
 edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+
+# These are internal review artifacts or a duplicate index, not published pages.
+exclude_docs: |
+  developer/README.md
+  developer/reviews/**
+
+# These pages remain buildable and linkable but are intentionally outside the nav.
+not_in_nav: |
+  archive/**
+  developer/FAILOVER-HIERARCHY.md
+  developer/FUTURE-STATE.md
+  developer/LangGraph-Agent-State-Machine-Diagram.md
+  developer/Logical-Solution-Architecture-Diagram.md
+  developer/ROLES.md
+  developer/TRANSITIONS.md
+  developer/WORKFLOW.md
+  developer/ask-someone-architecture.md
+  developer/businesss-solution-architecture-value-chain.md
+  developer/cv-submission-to-candidate-notification.md
+  developer/deployment-perspective-CICD-pipeline-diagram.md
+  developer/deployment-perspective-deployment-diagram-kubernetes.md
+  developer/deployment-perspective-infrastructure-diagram.md
+  developer/deployment-perspective-network-diagram.md
+  developer/developer-perspective-component-diagram.md
+  developer/developer-perspective-sequence-diagram.md
+  developer/future-infrastructure-scaling-architecture.md
+  developer/rpc-fabric.md
+  developer/runbook-postgres.md
+  developer/technical-solution-architecture-single‑vm-deployment.md
+  developer/use-case-diagram.md
+  developer/vscode-setup.md
 
 theme:
   name: material
@@ -42,9 +75,8 @@ plugins:
 
 nav:
   - Home: index.md
-  - 🚀 Try It Now: try-it-now.md
-  - 📖 Getting Started: getting-started.md
-  - Handoff: ../HANDOFF.md
+  - 📖 Getting Started: developer/getting-started.md
+  - Handoff: developer/HANDOFF.md
   - Roadmap: developer/STRATEGIC-ROADMAP.md
   - Architecture:
       - Overview: developer/Architecture.md
@@ -60,48 +92,44 @@ nav:
 
   - 👨‍💻 Developer:
       - Index: developer/index.md
-      - Getting Started: developer/getting-started.md
-      - Architecture: developer/architecture.md
       - Launcher: developer/launcher-architecture.md
+      - Node: developer/node-architecture.md
+      - Coordinator: developer/coordinator-minimal.md
+      - Node / Coordinator Split: developer/node-coordinator-split.md
       - Database Schema: developer/database-schema.md
       - Environment Variables: developer/environment-variables.md
       - Building Agents: developer/building-agents.md
+      - Distributed GPU Network: developer/distributed-gpu-network-trusted-vs-untrusted.md
+      - Good Answer Fine-Tuning Loop: developer/good-answer-fine-tuning-loop.md
+      - Self-Improving Loop: developer/self-improving-loop.md
+      - Self-Improving: developer/self-improving.md
       - Building Odoo Modules: developer/building-odoo-modules.md
+      - Odoo Connector: developer/odoo-connector.md
+      - Module Installation Order: developer/module-installation-order.md
       - LangGraph Supervisor: developer/langgraph-supervisor-state-machine.md
-      - MCP Gateway: developer/bridge-architecture.md
+      - Connector Architecture: developer/connector-architecture.md
       - API Reference: developer/api-reference.md
       - API Examples: developer/api-examples.md
       - Troubleshooting: developer/troubleshooting.md
       - Core Models: developer/core-models.md
       - Style Guide: developer/style-guide.md
-      - FAQ: developer/faq.md
-      - Quick Start: developer/quick-start.md
       - System Requirements: developer/system-requirements.md
       - Single VM Deployment: developer/single-vm-deployment.md
       - Kubernetes Deployment: developer/kubernetes-deployment.md
       - GPU Node Deployment: developer/gpu-node-deployment.md
       - Backup & Restore: developer/backup-and-restore.md
       - Performance Tuning: developer/performance-tuning.md
-      - Troubleshooting: developer/troubleshooting.md
-      - Troubleshooting Guide: developer/troubleshooting-guide.md
-      - Troubleshooting Quick Reference: developer/troubleshooting-quickref.md
+      - Glossary: developer/glossary.md
+      - NVIDIA Dynamo Integration: developer/nvidia-dynamo-integration.md
+      - KAI Scheduler Integration: developer/kai-scheduler-integration.md
+      - Grove Integration: developer/grove-integration.md
+      - WireGuard: developer/wireguard.md
       - FAQ: developer/faq.md
 
   - 📋 Governance:
       - Overview: governance/index.md
-      - Contributing: governance/contributing.md
-      - Contributor Quick Start: governance/contributor-quickstart.md
       - Code of Conduct: governance/code-of-conduct.md
       - Privacy Policy: governance/privacy.md
       - Security Policy: governance/security.md
       - Roadmap: governance/roadmap.md
       - Changelog: governance/changelog.md
-      - License: governance/license.md
-
-  - 📚 Reference:
-      - Overview: appendix/index.md
-      - Glossary: appendix/glossary.md
-      - Environment Variables: appendix/environment-variables.md
-      - Database Schema: appendix/database-schema.md
-
-  - 🌐 Community: community.md

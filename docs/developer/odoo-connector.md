@@ -6,7 +6,7 @@
 [`connector-architecture.md`](connector-architecture.md)).
 
 The `nettrades_bridge` module is on the **retirement path** per
-[DECISIONS.md](../DECISIONS.md) ADR-021 and ADR-027. Do not add new
+[DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) ADR-021 and ADR-027. Do not add new
 features to it. Any new integration work targets the proxy or MCP.
 
 ---
@@ -154,7 +154,7 @@ release cycle, and Odoo's session model. The target separates these concerns
 into two layers:
 
 1. **`odoo-proxy`** — the fast path for Odoo. Stays a first-class component
-   per [ADR-027](../DECISIONS.md#adr-027). Uses JSON-2 on Odoo 19+ and
+   per [ADR-027](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md#adr-027). Uses JSON-2 on Odoo 19+ and
    JSON-RPC on Odoo 8–18. Detects the server version once and caches it.
 2. **MCP Gateway** — the standard path for SAP, Salesforce, and n8n. Optional
    for Odoo itself (single-protocol customers can use the Odoo MCP adapter).
@@ -176,7 +176,7 @@ Full decision record in [`connector-architecture.md`](connector-architecture.md)
 | **Discovery** | `nettrades_bridge_discovery` via mDNS | Hub manifest + Coordinator registry (ADR-018) |
 | **Audit** | `nettrades_bridge_usage_log` in Odoo DB | `nettrades_infra.nettrades_admin_audit` + `nettrades_egress_audit` |
 | **Session handling** | Odoo session via bridge | Valkey-backed sessions in `odoo-proxy` (BUG-002 fix) |
-| **Failover** | `fallback_to_local` boolean | 6-tier failover (see [ADR-007](../DECISIONS.md#adr-007)) — not the proxy's job; proxy just returns errors, supervisor decides |
+| **Failover** | `fallback_to_local` boolean | 6-tier failover (see [ADR-007](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md#adr-007)) — not the proxy's job; proxy just returns errors, supervisor decides |
 
 ---
 
@@ -253,9 +253,9 @@ If you are writing code today and need to talk to Odoo:
 
 - [`connector-architecture.md`](connector-architecture.md) — the target
   architecture, benchmark data, and version-negotiation design
-- [`../DECISIONS.md`](../DECISIONS.md) ADR-021, ADR-027 — the decision records
-- [`../DECISIONS.md`](../DECISIONS.md) ADR-012 — version-aware Odoo connector
+- [DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) ADR-021, ADR-027 — the decision records
+- [DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) ADR-012 — version-aware Odoo connector
   (superseded by ADR-021; historical context)
 - [`self-improving.md`](self-improving.md) — how bridge routing feeds the
   self-improving loop
-- [`architecture.md`](architecture.md) — top-level system architecture
+- [`Architecture.md`](Architecture.md) — top-level system architecture

@@ -4,7 +4,7 @@ Welcome. **Read in this order on any new session:**
 
 1. **[Architecture](Architecture.md)** — the target three-tier topology.
 2. **[Strategic Roadmap](STRATEGIC-ROADMAP.md)** — the phase you are executing.
-3. **[Handoff](../../HANDOFF.md)** — verified current state.
+3. **[Handoff](HANDOFF.md)** — verified current state.
 
 ---
 
@@ -30,7 +30,7 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 - [System Requirements](system-requirements.md)
 
 ### Building the Coordinator (enterprise)
-- [Getting Started — Path B](getting-started.md#path-b-the-coordinator-enterprise--server)
+- [Getting Started — Path B](getting-started.md#path-b-the-coordinator-enterprise-server)
 - [Architecture](Architecture.md)
 - [Database Schema](database-schema.md)
 - [Environment Variables](environment-variables.md)
@@ -124,7 +124,7 @@ See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
 ## Contributing
 
-- Read [`CONTRIBUTING.md`](../../CONTRIBUTING.md) first.
+- Read [CONTRIBUTING.md](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md) first.
 - **CLA required** for all contributors.
 - **LGPL-3.0** for Odoo modules; **PDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** for `src/` (ADR-016).
 - All PRs require review. Baseline must stay green.
@@ -152,5 +152,5 @@ The following directories contain retired material — **do not use for new work
 `docs/archive/` holds dated snapshots and superseded material. **Reference only — do not use for new work.**
 
 - [`docs/archive/README.md`](../archive/README.md) — full index of dated handoffs, state snapshots, and the original bug catalog
-- [`docs/archive/CURRENT-STATE-2026-11-29.md`](../archive/CURRENT-STATE-2026-11-29.md) — superseded by [CURRENT-STATE.md](CURRENT-STATE.md)
+- [`docs/archive/CURRENT-STATE-2026-11-29.md`](../archive/CURRENT-STATE-2026-11-29.md) — historical snapshot; consult the GitHub issue tracker for current status
 - [`docs/archive/BUG-CATALOG-2026-12-07.md`](../archive/BUG-CATALOG-2026-12-07.md) — historical bug reasoning; current issues are in [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues)
