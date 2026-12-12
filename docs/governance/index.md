@@ -10,7 +10,7 @@ NETTRADES.AI is a source-available project with a strong commitment to community
 
 | Aspect | Details |
 |--------|---------|
-| **License** | LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial) |
+| **License** | LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial |
 | **CLA** | Required for all contributions |
 | **Governance** | BDFL (Benevolent Dictator for Life) model |
 | **Roadmap** | Community-driven, updated quarterly |
