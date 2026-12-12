@@ -48,7 +48,24 @@ jobs:
           shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh scripts/init-openbao.sh scripts/verify-deployment.sh
       - name: pytest
         working-directory: src/core
-        run: python -m pytest tests -v
+        timeout-minutes: 15
+        env:
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          pip install pytest-timeout
+          set +e
+          python -m pytest tests -v \
+            --timeout=60 \
+            --timeout-method=signal \
+            -o faulthandler_timeout=90 \
+            --cache-clear > /tmp/pytest.log 2>&1
+          EXIT_CODE=$?
+          cat /tmp/pytest.log
+          echo "=== processes still alive ==="
+          ps -eo pid,ppid,stat,cmd | grep -E "bao|pytest|python" | grep -v grep || true
+          echo "=== open pipes to stdout ==="
+          ls -la /proc/$$/fd/ 2>/dev/null || true
+          exit $EXIT_CODE
 
   launcher:
     runs-on: ubuntu-24.04

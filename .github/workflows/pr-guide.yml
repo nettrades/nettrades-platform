@@ -1,0 +1,234 @@
+name: PR Guide
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled, unlabeled, ready_for_review]
+  issue_comment:
+    types: [created, edited, deleted]
+  workflow_run:
+    workflows: ["agent-guard", "CI/CD Pipeline", "CLA Assistant"]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+  checks: read
+
+concurrency:
+  group: pr-guide-${{ github.event.pull_request.number || github.event.issue.number || github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  guide:
+    name: Guide
+    runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'pull_request_target' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request_target')
+    steps:
+      - name: Update guide comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const MARKER = '<!-- PR-GUIDE-STATUS -->';
+            const { owner, repo } = context.repo;
+
+            let prNumber;
+            if (context.eventName === 'workflow_run') {
+              const { data: prs } = await github.rest.pulls.listPullRequestsAssociatedWithCommit({
+                owner, repo, commit_sha: context.payload.workflow_run.head_sha,
+              });
+              if (prs.length === 0) return;
+              prNumber = prs[0].number;
+            } else if (context.eventName === 'issue_comment') {
+              prNumber = context.payload.issue.number;
+            } else {
+              prNumber = context.payload.pull_request.number;
+            }
+
+            const pr = (await github.rest.pulls.get({ owner, repo, pull_number: prNumber })).data;
+            if (pr.state !== 'open') return;
+
+            const comments = [];
+            for (let page = 1; ; page++) {
+              const { data } = await github.rest.issues.listComments({
+                owner, repo, issue_number: prNumber, per_page: 100, page,
+              });
+              if (data.length === 0) break;
+              comments.push(...data);
+            }
+
+            const files = (await github.rest.pulls.listFiles({
+              owner, repo, pull_number: prNumber, per_page: 300,
+            })).data.map(f => f.filename);
+
+            const checks = (await github.rest.checks.listForRef({
+              owner, repo, ref: pr.head.sha, filter: 'latest', per_page: 100,
+            })).data.check_runs;
+
+            const computedClass = parseInt(require('child_process')
+              .execSync('python3 scripts/agent-framework/compute_class.py', {
+                input: files.join('\n') + '\n',
+              }).toString().trim());
+
+            const labels = pr.labels.map(l => l.name);
+            const applied = labels.filter(l => /^class:\d+$/.test(l))
+                                  .map(l => parseInt(l.slice(6)));
+            const declaredClass = applied.length ? Math.max(...applied) : null;
+            const hasHumanApproved = labels.includes('human:approved');
+
+            let autoApplied = false;
+            if (declaredClass === null) {
+              const labelName = `class:${computedClass}`;
+              try {
+                await github.rest.issues.addLabels({
+                  owner, repo, issue_number: prNumber, labels: [labelName],
+                });
+                autoApplied = true;
+              } catch (e) {
+                core.warning(`Could not auto-apply ${labelName}: ${e.message}`);
+              }
+            }
+            const effectiveDeclared = autoApplied ? computedClass : declaredClass;
+
+            const hasDecisionRequest = comments.some(c =>
+              !c.body.includes(MARKER) && /^##\s+DECISION REQUEST/m.test(c.body || '')
+            );
+
+            const WATCHED = [
+              { name: 'python',                display: 'Tests (python)' },
+              { name: 'launcher',              display: 'Tests (launcher)' },
+              { name: 'netsvc',                display: 'Tests (netsvc)' },
+              { name: 'Lint & Quality',        display: 'Lint & quality' },
+              { name: 'Build LangGraph Image', display: 'Build image' },
+              { name: 'Security Scanning',     display: 'Security scanning' },
+              { name: 'CLAAssistant',          display: 'CLA signature' },
+              { name: 'guard',                 display: 'Agent guard' },
+              { name: 'drift',                 display: 'Agent framework drift' },
+              { name: 'check',                 display: 'Flake guard' },
+            ];
+            const checkState = (name) => {
+              const hits = checks.filter(cr => cr.name === name);
+              if (hits.length === 0) return 'missing';
+              if (hits.some(cr => cr.status !== 'completed')) return 'running';
+              if (hits.some(cr => ['failure', 'timed_out', 'cancelled'].includes(cr.conclusion))) return 'failed';
+              return 'passed';
+            };
+
+            const action = pickAction();
+            const body = render();
+
+            const existing = comments.find(c => c.body.includes(MARKER));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number: prNumber, body });
+            }
+
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, body.replace(MARKER, ''));
+            }
+
+            function pickAction() {
+              if (!autoApplied && effectiveDeclared !== null && effectiveDeclared < computedClass) {
+                return {
+                  heading: 'Fix the class label',
+                  body: `This PR has \`class:${effectiveDeclared}\` but its files require \`class:${computedClass}\`.`,
+                  steps: [
+                    'Open the **Labels** picker (right sidebar)',
+                    `Remove \`class:${effectiveDeclared}\`, add \`class:${computedClass}\``,
+                  ],
+                };
+              }
+              if (computedClass >= 3 && !hasDecisionRequest) {
+                return {
+                  heading: 'Post a DECISION REQUEST',
+                  body: 'This PR changes governance, CI, or critical code. A DECISION REQUEST documents why.',
+                  steps: [
+                    'Copy the template below',
+                    'Post it as a **new comment** on this PR (do not edit this guide comment)',
+                    'Fill each `**field:**` — leave no field empty',
+                  ],
+                  template: '## DECISION REQUEST\n\n**What changes:** \n\n**Why:** \n\n**Risk:** \n\n**Reversibility:** \n\n**Requested action:** `human:approved`',
+                };
+              }
+              if (computedClass >= 3 && !hasHumanApproved) {
+                return {
+                  heading: 'Waiting on maintainer approval',
+                  body: 'A maintainer needs to read the DECISION REQUEST and approve this PR.',
+                  steps: [
+                    '**Maintainer:** toggle **human:approved** in the Labels picker',
+                    'This comment updates automatically once approved',
+                  ],
+                };
+              }
+              const failed = WATCHED.find(w => checkState(w.name) === 'failed');
+              if (failed) {
+                return {
+                  heading: `Fix the ${failed.display} check`,
+                  body: `The **${failed.display}** check failed.`,
+                  steps: fixSteps(failed.display, pr.number),
+                };
+              }
+              const pending = WATCHED.filter(w => ['running', 'missing'].includes(checkState(w.name)));
+              if (pending.length > 0) {
+                return {
+                  heading: 'Waiting on CI checks',
+                  body: `Waiting on: ${pending.map(p => `**${p.display}**`).join(', ')}. Usually a few minutes.`,
+                  steps: ['Nothing to do — this comment updates automatically.'],
+                };
+              }
+              return {
+                heading: 'Ready to merge',
+                body: 'All requirements are satisfied.',
+                steps: ['Click the green **Merge pull request** button above.'],
+              };
+            }
+
+            function fixSteps(display, prNum) {
+              const checksUrl = `https://github.com/${owner}/${repo}/pull/${prNum}/checks`;
+              switch (display) {
+                case 'Lint & quality':
+                  return [
+                    'Auto-fix formatting with pre-commit:',
+                    '```\npre-commit run --all-files\ngit add -u\ngit commit -m "style: pre-commit"\ngit push\n```',
+                    '_First time?_ Run `pre-commit install` once and this class of failure never reaches CI again.',
+                  ];
+                case 'CLA signature':
+                  return [
+                    'Post this exact comment on the PR:',
+                    '> `I have read the CLA Document and I hereby sign the CLA`',
+                  ];
+                default:
+                  return [`Open [the Checks tab](${checksUrl}) for details.`];
+              }
+            }
+
+            function render() {
+              const statusEmoji = { passed: '✅', failed: '❌', running: '⏳', missing: '⏳' };
+              const ready = action.heading === 'Ready to merge';
+
+              let out = `${MARKER}\n`;
+              out += ready ? '## ✅ Ready to merge\n\n' : '## 👉 Next action\n\n';
+              out += `### ${action.heading}\n\n${action.body}\n\n`;
+              if (action.steps?.length) out += action.steps.map(s => `- ${s}`).join('\n') + '\n\n';
+              if (action.template) {
+                out += '<details><summary>📋 Copy the DECISION REQUEST template</summary>\n\n';
+                out += '```markdown\n' + action.template + '\n```\n\n</details>\n\n';
+              }
+
+              out += '<details><summary>📊 Status</summary>\n\n';
+              out += `**Class:** \`${computedClass}\` (${autoApplied ? 'auto-applied' : effectiveDeclared ? 'applied' : 'missing'})\n\n`;
+              if (computedClass >= 3) {
+                out += `**Human approval:** ${hasHumanApproved ? '✅' : '❌'}\n\n`;
+                out += `**DECISION REQUEST:** ${hasDecisionRequest ? '✅' : '❌'}\n\n`;
+              }
+              out += '| Check | Status |\n|-------|--------|\n';
+              for (const w of WATCHED) {
+                out += `| ${w.display} | ${statusEmoji[checkState(w.name)]} ${checkState(w.name)} |\n`;
+              }
+              out += '\n</details>\n\n---\n_🔄 Updated automatically. No reply needed._\n';
+              return out;
+            }

@@ -11,7 +11,7 @@ This Agreement is for your protection as a Contributor, as well as the protectio
 
 By signing this Agreement, You grant NETTRADES the rights to use Your Contributions as described below and You grant NETTRADES broad intellectual property rights to manage, commercialize, license, and sublicense Your Contributions under the Project's ethical guidelines.
 
-**In return, NETTRADES agrees that it shall not use Your Contributions in any way that is contrary to the public benefit or inconsistent with its ethical principles, as defined in the Project's [ETHICAL-STATEMENT.md](../ETHICAL-STATEMENT.md).**
+**In return, NETTRADES agrees that it shall not use Your Contributions in any way that is contrary to the public benefit or inconsistent with its ethical principles, as defined in the Project's [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).**
 
 ## 1. Definitions
 
@@ -29,11 +29,10 @@ Subject to the terms and conditions of this Agreement, You hereby grant to NETTR
 
 1. Reproduce, prepare derivative works of, publicly display, publicly perform, modify, compile, translate, host, transfer, package, and distribute Your Contributions and such derivative works; and
 2. License, sublicense, assign, and distribute Your Contributions (and derivative works thereof) to third parties under any licensing frameworks of NETTRADES's choosing, including but not limited to:
-   - The **Business Source License 1.1 (`BUSL-1.1`)**
-   - The **AI Pubs Open RAIL-S License v1.0**
+   - The **NETTRADES Source-Available License 1.0**
    - Proprietary, closed-source commercial licenses granted to enterprise customers or Authorized Licensees.
 
-**In return, NETTRADES agrees that it shall not use Your Contributions in any way that is contrary to the public benefit or inconsistent with its ethical principles, as defined in the Project's [ETHICAL-STATEMENT.md](../ETHICAL-STATEMENT.md).**
+**In return, NETTRADES agrees that it shall not use Your Contributions in any way that is contrary to the public benefit or inconsistent with its ethical principles, as defined in the Project's [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).**
 
 ## 3. Grant of Patent License and Defensive Assignment
 
@@ -48,7 +47,7 @@ Subject to the terms and conditions of this Agreement:
 
 You explicitly acknowledge and agree that NETTRADES possesses the unhindered right to license and distribute Your Contributions (including all modified and derivative works) under:
 
-1. The Project's public source-available and responsible AI licenses (`BUSL-1.1` and `Open RAIL-S`); and/or
+1. The Project's public source-available and responsible AI licenses (`NETTRADES Source-Available License 1.0`); and/or
 2. Proprietary commercial licensing frameworks, allowing closed-source deployments and enterprise SLAs for Authorized Licensees who have entered into a commercial agreement with NETTRADES.
 
 ## 5. Representations and Warranties
@@ -60,7 +59,7 @@ You represent and warrant that:
 3. You are not aware of any third-party intellectual property rights, including patents, copyrights, trade secrets, or non-disclosure constraints, that would conflict with or prevent You from making the Contribution under these terms;
 4. If Your Contribution was made in the course of Your employment, or under a service contract with a third party, You have obtained explicit, written permissions from that employer or third party to release and submit the Contribution under these terms;
 5. To the best of Your knowledge, Your Contribution does not infringe any third-party intellectual property or privacy rights;
-6. You have not knowingly included any material in Your Contribution that is subject to a copyleft or restrictive license that would require the Project software to be distributed under terms incompatible with `BUSL-1.1`, `Open RAIL-S`, or commercial licensing;
+6. You have not knowingly included any material in Your Contribution that is subject to a copyleft or restrictive license that would require the Project software to be distributed under terms incompatible with `NETTRADES Source-Available License 1.0`, or commercial licensing;
 7. You will immediately notify NETTRADES LIMITED if any representation or warranty made in this Section becomes inaccurate or compromised in any way.
 
 ## 6. AI-Generated Content

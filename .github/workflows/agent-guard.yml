@@ -11,6 +11,8 @@ name: agent-guard
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
@@ -19,6 +21,9 @@ permissions:
 
 jobs:
   guard:
+    if: |
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -26,6 +31,16 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Resolve PR refs
+        id: refs
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "base=${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "base=${{ github.event.issue.pull_request.base.ref }}" >> "$GITHUB_OUTPUT"
+            echo "head=${{ github.event.issue.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Detect changed files
         id: diff
@@ -42,69 +57,32 @@ jobs:
         env:
           FILES: ${{ steps.diff.outputs.files }}
         run: |
-          CLASS=$(python3 - <<'PY'
-          import fnmatch, os
-
-          files = [p for p in os.environ["FILES"].splitlines() if p]
-
-          # Class 4 — the human opens the PR.
-          class4 = ["DECISIONS.md", "LEGAL/**", "ETHICAL-STATEMENT.md"]
-          if any(any(fnmatch.fnmatch(p, pat) for pat in class4) for p in files):
-              print("4")
-              raise SystemExit  # exit 0 — success, stop evaluating more rules
-
-          # Class 3 — needs a DECISION REQUEST and human:approved.
-          class3 = [
-              "src/core/**/*.py",
-              "deploy/docker/init-infra.sql",
-              "deploy/docker/migrations/**",
-              ".github/workflows/**",
-              "requirements/*.in",
-              "src/core/requirements.txt",
-              "src/core/odoo_proxy/**",
-              "src/mcp/**",
-          ]
-          tests = ["src/core/tests/**"]
-          is_test = lambda p: any(fnmatch.fnmatch(p, t) for t in tests)
-          if any(
-              any(fnmatch.fnmatch(p, pat) for pat in class3) and not is_test(p)
-              for p in files
-          ):
-              print("3")
-              raise SystemExit
-
-          # Class 0 — documentation only.
-          docs_prefixes = ("docs/", "README")
-          docs_files = ("AGENTS.md", "CODEOWNERS")
-          if files and all(
-              p.startswith(docs_prefixes) or p in docs_files for p in files
-          ):
-              print("0")
-              raise SystemExit
-
-          # Class 1 — anything else is a candidate for autonomous work.
-          print("1")
-          PY
-          )
+          CLASS=$(echo "$FILES" | python3 scripts/agent-framework/compute_class.py)
           echo "class=$CLASS" >> "$GITHUB_OUTPUT"
+          echo "Computed class: $CLASS"
 
       - name: Read declared class label
         id: declared
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          LABELS='${{ toJSON(github.event.pull_request.labels.*.name) }}'
-          CLASS=$(echo "$LABELS" | jq -r '.[]? | select(startswith("class:")) | sub("class:"; "")' | head -1)
+          LABELS=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/labels" --jq '[.[].name]')
+          CLASS=$(echo "$LABELS" | jq -r '[.[]? | select(startswith("class:")) | sub("class:"; "") | tonumber] | max // empty')
           echo "class=${CLASS:-unknown}" >> "$GITHUB_OUTPUT"
+          echo "labels=${LABELS}" >> "$GITHUB_OUTPUT"
 
       - name: Enforce
         env:
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
           COMPUTED: ${{ steps.computed.outputs.class }}
           DECLARED: ${{ steps.declared.outputs.class }}
-          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          LABELS: ${{ steps.declared.outputs.labels }}
         run: |
           echo "Computed class: $COMPUTED"
           echo "Declared class: $DECLARED"
 
-          if [ "$COMPUTED" = "4" ]; then
+          if [ "$COMPUTED" = "4" ] && [ "${{ github.actor }}" != "nettrades" ]; then
             echo "::error::Class 4 path touched. A human must open this PR."
             exit 1
           fi
@@ -130,11 +108,12 @@ jobs:
       - name: Check DECISION REQUEST comment for Class 3
         if: steps.computed.outputs.class == '3'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          PR_NUM=${{ github.event.pull_request.number }}
-          COMMENTS=$(gh api "repos/${{ github.repository }}/issues/${PR_NUM}/comments" --paginate)
-          if ! echo "$COMMENTS" | jq -e '.[] | select(.body | test("## DECISION REQUEST"))' >/dev/null; then
+          if ! gh api --paginate "repos/${{ github.repository }}/issues/${PR_NUM}/comments" \
+               --jq '.[] | select(.body | test("## DECISION REQUEST")) | select(.body | test("PR-GUIDE-STATUS") | not) | .id' \
+               | grep -q .; then
             echo "::error::Class 3 PR has no DECISION REQUEST comment on the PR."
             echo "::error::Post one using the template in .github/AGENT-ESCALATION.md."
             exit 1

@@ -56,9 +56,9 @@
 #   failed with a clear error (see the drain-and-restart pattern).
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -68,10 +68,11 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Optional, Callable, Awaitable
+from typing import Awaitable, Callable, Dict, List, Optional
 
 try:
-    from prometheus_client import Gauge, Counter, Histogram, REGISTRY
+    from prometheus_client import REGISTRY, Counter, Gauge, Histogram
+
     HAS_PROMETHEUS = True
 except ImportError:
     HAS_PROMETHEUS = False
@@ -86,44 +87,44 @@ _logger = logging.getLogger(__name__)
 if HAS_PROMETHEUS:
     try:
         NODE_UP = Gauge(
-            'nettrades_node_up',
-            'Whether a NETTRADES node is healthy (1) or not (0)',
-            ['node_id', 'hostname', 'role'],
+            "nettrades_node_up",
+            "Whether a NETTRADES node is healthy (1) or not (0)",
+            ["node_id", "hostname", "role"],
         )
         NODE_GPU_UTIL = Gauge(
-            'nettrades_node_gpu_utilization',
-            'GPU utilization percentage on a NETTRADES node',
-            ['node_id', 'gpu_index'],
+            "nettrades_node_gpu_utilization",
+            "GPU utilization percentage on a NETTRADES node",
+            ["node_id", "gpu_index"],
         )
         NODE_GPU_MEM_USED = Gauge(
-            'nettrades_node_gpu_memory_used_mb',
-            'GPU memory used in MB on a NETTRADES node',
-            ['node_id', 'gpu_index'],
+            "nettrades_node_gpu_memory_used_mb",
+            "GPU memory used in MB on a NETTRADES node",
+            ["node_id", "gpu_index"],
         )
         NODE_GPU_MEM_TOTAL = Gauge(
-            'nettrades_node_gpu_memory_total_mb',
-            'GPU memory total in MB on a NETTRADES node',
-            ['node_id'],
+            "nettrades_node_gpu_memory_total_mb",
+            "GPU memory total in MB on a NETTRADES node",
+            ["node_id"],
         )
         NODE_CPU_UTIL = Gauge(
-            'nettrades_node_cpu_utilization',
-            'CPU utilization percentage on a NETTRADES node',
-            ['node_id'],
+            "nettrades_node_cpu_utilization",
+            "CPU utilization percentage on a NETTRADES node",
+            ["node_id"],
         )
         NODE_HEARTBEAT_AGE = Gauge(
-            'nettrades_node_heartbeat_age_seconds',
-            'Seconds since the last heartbeat from a NETTRADES node',
-            ['node_id'],
+            "nettrades_node_heartbeat_age_seconds",
+            "Seconds since the last heartbeat from a NETTRADES node",
+            ["node_id"],
         )
         NODE_INFERENCE_TOTAL = Counter(
-            'nettrades_node_inference_requests_total',
-            'Total inference requests served by a NETTRADES node',
-            ['node_id', 'status'],
+            "nettrades_node_inference_requests_total",
+            "Total inference requests served by a NETTRADES node",
+            ["node_id", "status"],
         )
         NODE_INFERENCE_LATENCY = Histogram(
-            'nettrades_node_inference_latency_ms',
-            'Inference latency in milliseconds on a NETTRADES node',
-            ['node_id'],
+            "nettrades_node_inference_latency_ms",
+            "Inference latency in milliseconds on a NETTRADES node",
+            ["node_id"],
             buckets=(10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000),
         )
     except ValueError:
@@ -136,6 +137,7 @@ else:
 # =============================================================================
 # 2. Node health record
 # =============================================================================
+
 
 @dataclass
 class NodeHealth:
@@ -155,10 +157,11 @@ class NodeHealth:
         a zero VRAM budget for the RPC track, so no request was ever
         routed to it.
     """
+
     node_id: str
     hostname: str
-    role: str                          # 'dynamo_worker', 'rpc_worker', etc.
-    endpoint: str                      # e.g. 'http://10.100.0.5:50052'
+    role: str  # 'dynamo_worker', 'rpc_worker', etc.
+    endpoint: str  # e.g. 'http://10.100.0.5:50052'
     last_heartbeat: Optional[datetime] = None
     last_probe_ok: bool = False
     consecutive_failures: int = 0
@@ -176,11 +179,13 @@ class NodeHealth:
     model_cached: bool = False
     rpc_backends: List[str] = field(default_factory=list)
     per_gpu_vram_mb: List[int] = field(default_factory=list)
-    draining: bool = False        # field for drain
+    draining: bool = False  # field for drain
+
 
 # =============================================================================
 # 3. Health monitor
 # =============================================================================
+
 
 class NodeHealthMonitor:
     """
@@ -357,7 +362,8 @@ class NodeHealthMonitor:
             _logger.info(
                 "Node %s (%s) draining — marked unhealthy; probe loop "
                 "will not resurrect it until draining is cleared",
-                node.node_id, node.hostname,
+                node.node_id,
+                node.hostname,
             )
         # else: leave is_healthy, consecutive_failures, and
         # consecutive_successes untouched. The probe loop decides.
@@ -398,7 +404,9 @@ class NodeHealthMonitor:
     # Callbacks
     # -------------------------------------------------------------------------
 
-    def on_node_unhealthy(self, callback: Callable[[NodeHealth], Awaitable[None]]) -> None:
+    def on_node_unhealthy(
+        self, callback: Callable[[NodeHealth], Awaitable[None]]
+    ) -> None:
         """
         Register a callback that fires when a node transitions to unhealthy.
 
@@ -406,7 +414,9 @@ class NodeHealthMonitor:
         """
         self._on_node_unhealthy.append(callback)
 
-    def on_node_healthy(self, callback: Callable[[NodeHealth], Awaitable[None]]) -> None:
+    def on_node_healthy(
+        self, callback: Callable[[NodeHealth], Awaitable[None]]
+    ) -> None:
         """Register a callback that fires when a node recovers."""
         self._on_node_healthy.append(callback)
 
@@ -429,10 +439,7 @@ class NodeHealthMonitor:
         locally. These are the candidates for immediate promotion when a
         running worker fails.
         """
-        return [
-            n for n in self._nodes.values()
-            if n.is_healthy and n.model_cached
-        ]
+        return [n for n in self._nodes.values() if n.is_healthy and n.model_cached]
 
     # -------------------------------------------------------------------------
     # Probe loop (pull model — still used for nodes that expose /health)
@@ -471,6 +478,7 @@ class NodeHealthMonitor:
         if node.endpoint:
             try:
                 import aiohttp
+
                 url = f"{node.endpoint.rstrip('/')}/health"
                 timeout = aiohttp.ClientTimeout(total=self.request_timeout)
                 async with aiohttp.ClientSession(timeout=timeout) as session:
@@ -479,15 +487,21 @@ class NodeHealthMonitor:
                             any_ok = True
                             try:
                                 data = await resp.json()
-                                gpu_utils = data.get('gpus', [])
+                                gpu_utils = data.get("gpus", [])
                                 for i, gpu in enumerate(gpu_utils):
-                                    node.gpu_utilization[i] = float(gpu.get('utilization', 0))
-                                    node.gpu_memory_used_mb[i] = int(gpu.get('memory_used_mb', 0))
-                                node.cpu_utilization = float(data.get('cpu_utilization', 0))
-                                if data.get('vram_total_mb'):
-                                    node.vram_total_mb = int(data['vram_total_mb'])
-                                if data.get('gpu_count'):
-                                    node.gpu_count = int(data['gpu_count'])
+                                    node.gpu_utilization[i] = float(
+                                        gpu.get("utilization", 0)
+                                    )
+                                    node.gpu_memory_used_mb[i] = int(
+                                        gpu.get("memory_used_mb", 0)
+                                    )
+                                node.cpu_utilization = float(
+                                    data.get("cpu_utilization", 0)
+                                )
+                                if data.get("vram_total_mb"):
+                                    node.vram_total_mb = int(data["vram_total_mb"])
+                                if data.get("gpu_count"):
+                                    node.gpu_count = int(data["gpu_count"])
                             except Exception:
                                 pass
             except Exception as e:
@@ -506,10 +520,7 @@ class NodeHealthMonitor:
         # branch below. Do NOT add `or n.rpc_backends` back — that dispatches
         # bare TCP connects to the ggml rpc-server, which fills the 1-deep
         # accept queue with phantoms. 2026-10-28 regression.
-        probe_targets = [
-            n for n in self._nodes.values()
-            if n.endpoint
-        ]
+        probe_targets = [n for n in self._nodes.values() if n.endpoint]
         tasks = [self._probe_node(n) for n in probe_targets]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         probe_results = dict(zip((n.node_id for n in probe_targets), results))

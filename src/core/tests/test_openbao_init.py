@@ -3,6 +3,7 @@
 Skipped when no `bao` binary is available (set BAO_BIN, or put it on PATH).
 CI downloads one; see .github/workflows/tests.yml.
 """
+
 import json
 import os
 import shutil
@@ -12,6 +13,7 @@ import stat
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -28,6 +30,24 @@ def _free_port():
         return s.getsockname()[1]
 
 
+def _terminate_process_group(proc, timeout=10):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        # The group may have exited already; communicate still reaps the child.
+        pass
+
+    try:
+        return proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            # The process group exited between the timeout and escalation.
+            pass
+        return proc.communicate(timeout=timeout)
+
+
 class Vault:
     def __init__(self, root: Path):
         self.root = root
@@ -38,26 +58,34 @@ class Vault:
         self.secrets = root / "secrets"
         self.envfile = root / ".env"
         self.envfile.write_text("EXISTING=1\n")
-        (root / "cfg.hcl").write_text(f'''
+        (root / "cfg.hcl").write_text(f"""
 ui = false
 disable_mlock = true
 storage "raft" {{ path = "{self.data}"  node_id = "t1" }}
 listener "tcp" {{ address = "127.0.0.1:{self.port}"  cluster_address = "127.0.0.1:{self.cport}"  tls_disable = 1 }}
 api_addr = "{self.addr}"
 cluster_addr = "http://127.0.0.1:{self.cport}"
-''')
+""")
         self.proc = None
 
     @property
     def env(self):
-        return {"PATH": f"{Path(BAO).parent}:/usr/bin:/bin", "HOME": str(self.root), "BAO_LOCAL": "1",
-                "BAO_ADDR": self.addr, "NETTRADES_SECRETS_DIR": str(self.secrets),
-                "NETTRADES_ENV_FILE": str(self.envfile)}
+        return {
+            "PATH": f"{Path(BAO).parent}:/usr/bin:/bin",
+            "HOME": str(self.root),
+            "BAO_LOCAL": "1",
+            "BAO_ADDR": self.addr,
+            "NETTRADES_SECRETS_DIR": str(self.secrets),
+            "NETTRADES_ENV_FILE": str(self.envfile),
+        }
 
     def start(self):
-        self.proc = subprocess.Popen([BAO, "server", f"-config={self.root / 'cfg.hcl'}"],
-                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                     start_new_session=True)
+        self.proc = subprocess.Popen(
+            [BAO, "server", f"-config={self.root / 'cfg.hcl'}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
         for _ in range(80):
             if self.bao("status").returncode in (0, 2):
                 return
@@ -65,19 +93,29 @@ cluster_addr = "http://127.0.0.1:{self.cport}"
         raise RuntimeError("bao server did not start")
 
     def stop(self):
-        if self.proc and self.proc.poll() is None:
-            os.killpg(self.proc.pid, signal.SIGTERM)
-            self.proc.wait(10)
+        proc = self.proc
+        if proc is None:
+            return
+        _terminate_process_group(proc)
+        self.proc = None
 
     def bao(self, *args, token=None, stdin=None):
         env = dict(self.env)
         if token:
             env["BAO_TOKEN"] = token
-        return subprocess.run([BAO, *args], env=env, input=stdin, capture_output=True, text=True)
+        return subprocess.run(
+            [BAO, *args], env=env, input=stdin, capture_output=True, text=True
+        )
 
     def script(self, *args, stdin=None):
-        return subprocess.run(["bash", str(SCRIPT), *args], env=self.env, input=stdin,
-                              capture_output=True, text=True, timeout=120)
+        return subprocess.run(
+            ["bash", str(SCRIPT), *args],
+            env=self.env,
+            input=stdin,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
 
     # helpers
     def token(self):
@@ -96,21 +134,38 @@ cluster_addr = "http://127.0.0.1:{self.cport}"
     def temp_root(self):
         # OpenBao 2.7.3+ requires auth on generate-root (2.5.0 allowed unauth).
         recover = self.recovery_token()
-        init = json.loads(self.bao("operator", "generate-root", "-init", "-format=json",
-                                    token=recover).stdout)
-        enc = json.loads(self.bao("operator", "generate-root", f"-nonce={init['nonce']}",
-                                  "-format=json", self.unseal_key(),
-                                  token=recover).stdout)["encoded_token"]
-        return self.bao("operator", "generate-root", f"-decode={enc}",
-                        f"-otp={init['otp']}", token=recover).stdout.strip()
+        init = json.loads(
+            self.bao(
+                "operator", "generate-root", "-init", "-format=json", token=recover
+            ).stdout
+        )
+        enc = json.loads(
+            self.bao(
+                "operator",
+                "generate-root",
+                f"-nonce={init['nonce']}",
+                "-format=json",
+                self.unseal_key(),
+                token=recover,
+            ).stdout
+        )["encoded_token"]
+        return self.bao(
+            "operator",
+            "generate-root",
+            f"-decode={enc}",
+            f"-otp={init['otp']}",
+            token=recover,
+        ).stdout.strip()
 
 
 @pytest.fixture()
 def vault(tmp_path):
     v = Vault(tmp_path)
-    v.start()
-    yield v
-    v.stop()
+    try:
+        v.start()
+        yield v
+    finally:
+        v.stop()
 
 
 @pytest.fixture()
@@ -124,41 +179,100 @@ def mode(p):
     return stat.S_IMODE(os.stat(p).st_mode)
 
 
+def test_stop_escalates_to_sigkill_when_server_ignores_sigterm(tmp_path, monkeypatch):
+    vault = Vault(tmp_path)
+    proc = Mock()
+    proc.pid = 1234
+    proc.communicate.side_effect = [
+        subprocess.TimeoutExpired("bao", 10),
+        ("", None),
+    ]
+    vault.proc = proc
+    signals = []
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+
+    vault.stop()
+
+    assert signals == [
+        (proc.pid, signal.SIGTERM),
+        (proc.pid, signal.SIGKILL),
+    ]
+    assert proc.communicate.call_args_list == [call(timeout=10), call(timeout=10)]
+    assert vault.proc is None
+
+
 # ---- first run ---------------------------------------------------------------
 def test_first_run_creates_the_split_layout_with_tight_permissions(ready):
     s = ready.secrets
-    assert (s / "unseal" / "openbao_unseal").is_file() and (s / "app" / "openbao_token").is_file()
-    assert mode(s / "unseal" / "openbao_unseal") == 0o600 and mode(s / "app" / "openbao_token") == 0o600
+    assert (s / "unseal" / "openbao_unseal").is_file() and (
+        s / "app" / "openbao_token"
+    ).is_file()
+    assert (
+        mode(s / "unseal" / "openbao_unseal") == 0o600
+        and mode(s / "app" / "openbao_token") == 0o600
+    )
     assert mode(s) == mode(s / "unseal") == mode(s / "app") == 0o700
     # the application directory must never contain the unseal key
     assert [p.name for p in (s / "app").iterdir()] == ["openbao_token"]
     assert not (s / "openbao_unseal").exists() and not (s / "openbao_token").exists()
-    assert "HOST_UID=" in ready.envfile.read_text() and "EXISTING=1" in ready.envfile.read_text()
-    assert ready.bao("status").returncode == 0     # unsealed
+    assert (
+        "HOST_UID=" in ready.envfile.read_text()
+        and "EXISTING=1" in ready.envfile.read_text()
+    )
+    assert ready.bao("status").returncode == 0  # unsealed
 
 
 def test_service_token_is_periodic_and_renewable(ready):
     info = ready.lookup(ready.token())
     assert info["period"] == 720 * 3600
     assert info["renewable"] is True
-    assert info["policies"] == ["default", "nettrades-read"] or "nettrades-read" in info["policies"]
+    assert (
+        info["policies"] == ["default", "nettrades-read"]
+        or "nettrades-read" in info["policies"]
+    )
 
 
 def test_service_token_is_read_only(ready):
     root = ready.temp_root()
-    assert ready.bao("kv", "put", "-mount=secret", "nettrades/global", "OPENAI_API_KEY=sk-1", token=root).returncode == 0
+    assert (
+        ready.bao(
+            "kv",
+            "put",
+            "-mount=secret",
+            "nettrades/global",
+            "OPENAI_API_KEY=sk-1",
+            token=root,
+        ).returncode
+        == 0
+    )
     tok = ready.token()
-    got = ready.bao("kv", "get", "-mount=secret", "-field=OPENAI_API_KEY", "nettrades/global", token=tok)
+    got = ready.bao(
+        "kv",
+        "get",
+        "-mount=secret",
+        "-field=OPENAI_API_KEY",
+        "nettrades/global",
+        token=tok,
+    )
     assert got.stdout.strip() == "sk-1"
-    denied = ready.bao("kv", "patch", "-mount=secret", "nettrades/global", "X=1", token=tok)
+    denied = ready.bao(
+        "kv", "patch", "-mount=secret", "nettrades/global", "X=1", token=tok
+    )
     assert denied.returncode != 0 and "permission denied" in denied.stderr
     other = ready.bao("kv", "get", "-mount=secret", "other/path", token=tok)
     assert "permission denied" in other.stderr
 
 
 def test_no_root_token_is_left_behind(ready):
-    st = json.loads(ready.bao("operator", "generate-root", "-status", "-format=json",
-                              token=ready.recovery_token()).stdout)
+    st = json.loads(
+        ready.bao(
+            "operator",
+            "generate-root",
+            "-status",
+            "-format=json",
+            token=ready.recovery_token(),
+        ).stdout
+    )
     assert st["started"] is False
 
 
@@ -173,7 +287,7 @@ def test_second_run_is_a_noop(ready):
 def test_resealed_vault_is_unsealed_again(ready):
     ready.stop()
     ready.start()
-    assert ready.bao("status").returncode == 2        # sealed after restart
+    assert ready.bao("status").returncode == 2  # sealed after restart
     r = ready.script("ensure")
     assert r.returncode == 0, r.stdout + r.stderr
     assert ready.bao("status").returncode == 0
@@ -194,7 +308,9 @@ def test_legacy_flat_layout_is_migrated(ready):
     shutil.move(s / "app" / "openbao_token", s / "openbao_token")
     r = ready.script("ensure")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (s / "unseal" / "openbao_unseal").is_file() and (s / "app" / "openbao_token").is_file()
+    assert (s / "unseal" / "openbao_unseal").is_file() and (
+        s / "app" / "openbao_token"
+    ).is_file()
     assert not (s / "openbao_unseal").exists() and not (s / "openbao_token").exists()
     assert mode(s / "unseal" / "openbao_unseal") == 0o600
 
@@ -202,8 +318,17 @@ def test_legacy_flat_layout_is_migrated(ready):
 def test_non_periodic_token_is_replaced_and_old_one_revoked(ready):
     """The previous script's token: -ttl=87600h, capped by the server to ~32 days."""
     root = ready.temp_root()
-    old = json.loads(ready.bao("token", "create", "-orphan", "-policy=nettrades-read", "-ttl=87600h",
-                               "-format=json", token=root).stdout)["auth"]["client_token"]
+    old = json.loads(
+        ready.bao(
+            "token",
+            "create",
+            "-orphan",
+            "-policy=nettrades-read",
+            "-ttl=87600h",
+            "-format=json",
+            token=root,
+        ).stdout
+    )["auth"]["client_token"]
     ready.bao("token", "revoke", "-self", token=root)
     (ready.secrets / "app" / "openbao_token").write_text(old)
     assert "period" not in ready.lookup(old) or not ready.lookup(old).get("period")
@@ -212,7 +337,7 @@ def test_non_periodic_token_is_replaced_and_old_one_revoked(ready):
     assert "not periodic" in r.stderr
     new = ready.token()
     assert new != old and ready.lookup(new)["period"] == 720 * 3600
-    assert ready.lookup(old) is None                   # revoked
+    assert ready.lookup(old) is None  # revoked
 
 
 def test_expired_or_invalid_token_is_replaced(ready):
@@ -230,8 +355,18 @@ def test_renew_succeeds_and_rotate_issues_a_new_token(ready):
     assert r.returncode == 0, r.stdout + r.stderr
     assert ready.token() != old and ready.lookup(old) is None
     assert ready.lookup(ready.token())["period"] == 720 * 3600
-    assert json.loads(ready.bao("operator", "generate-root", "-status", "-format=json",
-                              token=ready.recovery_token()).stdout)["started"] is False
+    assert (
+        json.loads(
+            ready.bao(
+                "operator",
+                "generate-root",
+                "-status",
+                "-format=json",
+                token=ready.recovery_token(),
+            ).stdout
+        )["started"]
+        is False
+    )
 
 
 def test_renew_with_dead_token_explains_how_to_recover(ready):
@@ -242,21 +377,46 @@ def test_renew_with_dead_token_explains_how_to_recover(ready):
 
 # ---- put -----------------------------------------------------------------------
 def _read(ready, name, tenant="global"):
-    r = ready.bao("kv", "get", "-mount=secret", f"-field={name}", f"nettrades/{tenant}", token=ready.token())
+    r = ready.bao(
+        "kv",
+        "get",
+        "-mount=secret",
+        f"-field={name}",
+        f"nettrades/{tenant}",
+        token=ready.token(),
+    )
     return r.stdout.strip() if r.returncode == 0 else None
 
 
 def test_put_stores_secrets_merges_and_leaves_no_root(ready):
     assert ready.script("put", "OPENAI_API_KEY", stdin="sk-first").returncode == 0
     assert ready.script("put", "ANTHROPIC_API_KEY", stdin="sk-second").returncode == 0
-    assert _read(ready, "OPENAI_API_KEY") == "sk-first"          # not wiped by the second put
+    assert _read(ready, "OPENAI_API_KEY") == "sk-first"  # not wiped by the second put
     assert _read(ready, "ANTHROPIC_API_KEY") == "sk-second"
-    assert ready.script("put", "OPENAI_API_KEY", "acme", stdin="sk-acme").returncode == 0
-    assert _read(ready, "OPENAI_API_KEY", "acme") == "sk-acme" and _read(ready, "OPENAI_API_KEY") == "sk-first"
+    assert (
+        ready.script("put", "OPENAI_API_KEY", "acme", stdin="sk-acme").returncode == 0
+    )
+    assert (
+        _read(ready, "OPENAI_API_KEY", "acme") == "sk-acme"
+        and _read(ready, "OPENAI_API_KEY") == "sk-first"
+    )
     assert ready.script("put", "OPENAI_API_KEY", stdin="sk-rotated").returncode == 0
-    assert _read(ready, "OPENAI_API_KEY") == "sk-rotated" and _read(ready, "ANTHROPIC_API_KEY") == "sk-second"
-    assert json.loads(ready.bao("operator", "generate-root", "-status", "-format=json",
-                              token=ready.recovery_token()).stdout)["started"] is False
+    assert (
+        _read(ready, "OPENAI_API_KEY") == "sk-rotated"
+        and _read(ready, "ANTHROPIC_API_KEY") == "sk-second"
+    )
+    assert (
+        json.loads(
+            ready.bao(
+                "operator",
+                "generate-root",
+                "-status",
+                "-format=json",
+                token=ready.recovery_token(),
+            ).stdout
+        )["started"]
+        is False
+    )
 
 
 def test_put_value_with_special_characters_is_stored_verbatim(ready):
@@ -265,8 +425,18 @@ def test_put_value_with_special_characters_is_stored_verbatim(ready):
     assert _read(ready, "WEIRD") == nasty
 
 
-@pytest.mark.parametrize("name,tenant", [("1bad", "global"), ("a b", "global"), ("x;y", "global"),
-                                          ("OK", "../global"), ("OK", "A"), ("OK", "a/b"), ("", "global")])
+@pytest.mark.parametrize(
+    "name,tenant",
+    [
+        ("1bad", "global"),
+        ("a b", "global"),
+        ("x;y", "global"),
+        ("OK", "../global"),
+        ("OK", "A"),
+        ("OK", "a/b"),
+        ("", "global"),
+    ],
+)
 def test_put_rejects_bad_names_and_tenants(ready, name, tenant):
     r = ready.script("put", name, tenant, stdin="v")
     assert r.returncode != 0 and "invalid" in r.stderr
@@ -293,35 +463,48 @@ def test_prepare_creates_directories_without_touching_the_vault(vault):
     r = vault.script("prepare")
     assert r.returncode == 0
     assert mode(vault.secrets / "unseal") == mode(vault.secrets / "app") == 0o700
-    assert vault.bao("status").returncode == 2        # still uninitialised
+    assert vault.bao("status").returncode == 2  # still uninitialised
 
 
 # ---- the sidecar loop from docker-compose.yaml, run for real -------------------------
 def _sidecar_script(vault, sleep="1"):
     import yaml
-    svc = yaml.safe_load((REPO / "deploy/docker/docker-compose.yaml").read_text())["services"]["openbao-unseal"]
+
+    svc = yaml.safe_load((REPO / "deploy/docker/docker-compose.yaml").read_text())[
+        "services"
+    ]["openbao-unseal"]
     body = svc["command"][0].replace("$$", "$")
-    return (body.replace("/openbao/unseal", str(vault.secrets / "unseal"))
-                .replace("/openbao/token", str(vault.secrets / "app"))
-                .replace("sleep 30", f"sleep {sleep}"))
+    return (
+        body.replace("/openbao/unseal", str(vault.secrets / "unseal"))
+        .replace("/openbao/token", str(vault.secrets / "app"))
+        .replace("sleep 30", f"sleep {sleep}")
+    )
 
 
 def _run_sidecar(vault, seconds=8):
     env = {**vault.env, "BAO_ADDR": vault.addr}
-    p = subprocess.Popen(["sh", "-c", _sidecar_script(vault)], env=env, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, start_new_session=True)
-    time.sleep(seconds)
-    os.killpg(p.pid, signal.SIGTERM)
-    return p.communicate(timeout=10)[0]
+    p = subprocess.Popen(
+        ["sh", "-c", _sidecar_script(vault)],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        time.sleep(seconds)
+    finally:
+        output = _terminate_process_group(p)[0]
+    return output
 
 
 def test_sidecar_unseals_after_a_restart_and_renews_the_token(ready):
     ready.stop()
     ready.start()
-    assert ready.bao("status").returncode == 2                      # sealed
+    assert ready.bao("status").returncode == 2  # sealed
     out = _run_sidecar(ready)
     assert "unsealing" in out
-    assert ready.bao("status").returncode == 0                      # unsealed by the sidecar loop
+    assert ready.bao("status").returncode == 0  # unsealed by the sidecar loop
     assert "service token renewed" in out
     assert ready.lookup(ready.token())["period"] == 720 * 3600
 
@@ -332,8 +515,16 @@ def test_sidecar_reports_a_failed_renewal_instead_of_hiding_it(ready):
     assert "renewal failed" in out and "rotate-token" in out
 
 
-def test_sidecar_never_needs_anything_from_the_application_directory_but_the_token(ready):
+def test_sidecar_never_needs_anything_from_the_application_directory_but_the_token(
+    ready,
+):
     """It only reads openbao_unseal (unseal dir) and openbao_token (app dir)."""
     script = _sidecar_script(ready)
-    assert "/openbao/secrets" not in (REPO / "deploy/docker/docker-compose.yaml").read_text()
-    assert script.count(str(ready.secrets / "unseal")) >= 2 and script.count(str(ready.secrets / "app")) >= 2
+    assert (
+        "/openbao/secrets"
+        not in (REPO / "deploy/docker/docker-compose.yaml").read_text()
+    )
+    assert (
+        script.count(str(ready.secrets / "unseal")) >= 2
+        and script.count(str(ready.secrets / "app")) >= 2
+    )
