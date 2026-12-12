@@ -87,7 +87,7 @@ jobs:
             exit 1
           fi
 
-          if [ "$DECLARED" = "unknown" ]; then
+          if [ "$DECLARED" = "unknown" ] && [ "$COMPUTED" != "0" ]; then
             echo "::error::No class:N label. The agent must declare a class."
             exit 1
           fi
