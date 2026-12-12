@@ -204,20 +204,27 @@ acquire_root() {
     key="$(cat "$UNSEAL_FILE")"
     [[ -f "$RECOVER_FILE" ]] && recover="$(cat "$RECOVER_FILE")"
 
-    gen_root "$recover" -- -cancel >/dev/null 2>&1 || true
+    local attempt
+    for attempt in 1 2 3; do
+        gen_root "$recover" -- -cancel >/dev/null 2>&1 || true
 
-    local init
-    if ! init="$(gen_root "$recover" -- -init -format=json)"; then
-        if [[ -z "$recover" ]]; then
-            die "generate-root -init failed and $RECOVER_FILE is missing (required on OpenBao 2.7.3+; reinit or recover manually)"
+        local init
+        if ! init="$(gen_root "$recover" -- -init -format=json)"; then
+            [[ $attempt -lt 3 ]] && { sleep 1; continue; }
+            [[ -n "$recover" ]] \
+                && die "generate-root -init failed after 3 attempts (recovery token expired? rotate-recover)" \
+                || die "generate-root -init failed after 3 attempts and $RECOVER_FILE is missing"
         fi
-        die "generate-root -init failed (recovery token expired? rotate it: $0 rotate-recover)"
-    fi
-    nonce="$(echo "$init" | json 'd["nonce"]')"
-    otp="$(echo "$init" | json 'd["otp"]')"
-    enc="$(gen_root "$recover" -- -nonce="$nonce" -format=json "$key" \
-        | json 'd["encoded_token"]')"
-    ROOT_TOKEN="$(gen_root "$recover" -- -decode="$enc" -otp="$otp")"
+        nonce="$(echo "$init" | json 'd["nonce"]')"
+        otp="$(echo "$init" | json 'd["otp"]')"
+        enc="$(gen_root "$recover" -- -nonce="$nonce" -format=json "$key" \
+            | json 'd["encoded_token"]')"
+        ROOT_TOKEN="$(gen_root "$recover" -- -decode="$enc" -otp="$otp")"
+        [[ -n "$ROOT_TOKEN" ]] && break
+        warn "generate-root -decode returned empty (attempt $attempt/3)"
+        sleep 1
+    done
+    [[ -n "$ROOT_TOKEN" ]] || die "generate-root -decode failed after 3 attempts"
     trap release_root EXIT
 }
 
