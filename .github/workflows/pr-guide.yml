@@ -41,7 +41,7 @@ jobs:
 
             let prNumber;
             if (context.eventName === 'workflow_run') {
-              const { data: prs } = await github.rest.pulls.listPullRequestsAssociatedWithCommit({
+              const { data: prs } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
                 owner, repo, commit_sha: context.payload.workflow_run.head_sha,
               });
               if (prs.length === 0) return;
