@@ -25,9 +25,9 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 ## By role
 
 ### Building the Node (mass market)
+- [Node architecture](node-architecture.md) — Go daemon, process supervision, no WSL
 - [Launcher Architecture](launcher-architecture.md)
 - [System Requirements](system-requirements.md)
-- [Getting Started — Path A](getting-started.md#path-a-the-desktop-node-mass-market)
 
 ### Building the Coordinator (enterprise)
 - [Getting Started — Path B](getting-started.md#path-b-the-coordinator-enterprise--server)

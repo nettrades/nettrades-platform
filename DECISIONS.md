@@ -896,3 +896,50 @@ the runtime contract.
 
 Related issues: #17 (decouple control plane), #24 (move node/cluster state),
 #56 (licensing headers), #60 (Raft leader race).
+
+
+## ADR-030 — Go for the Node daemon; Python for the Coordinator control plane
+
+**Date:** 2026-12-12
+**Status:** Accepted
+
+### Context
+
+The Node must run as a native OS service on Windows (10/11), macOS, and Linux (Ubuntu, Jetson). It must supervise `llama-server`, collect heterogeneous GPU telemetry, manage WireGuard tunnels, and expose a localhost API for the Launcher. The current `nettrades-netsvc` contains WSL port forwarding that is no longer needed for a native Node. The Coordinator must run LangGraph, agent orchestration, and connectors—which are Python-only.
+
+### Decision
+
+The Go/Python boundary is fixed:
+
+- **Go (`nettrades-netsvc/`) — Node daemon.**
+  - Process supervision of `llama-server` (`os/exec`, context cancellation).
+  - GPU/VRAM telemetry (NVML for NVIDIA, `rocm-smi` for AMD, sysfs for Intel, IOKit for Apple).
+  - WireGuard management (kernel `wgctrl` on Linux, userspace `wireguard-go` on Windows/macOS).
+  - Localhost HTTP API for the Launcher.
+  - OS service registration (systemd, Windows Service, launchd).
+  - **Delete WSL port forwarding.** The native Node has no WSL/NAT dynamic IP problem.
+
+- **Python (`src/core/`) — Coordinator control plane.**
+  - LangGraph supervisor, failover routing, connectors (`odoo-proxy`, MCP), OpenBao, checkpointing, admin API.
+  - Runs in containers (Docker/Podman) on Linux/Windows/macOS/Edge.
+
+- **Electron (`launcher/`) — GUI.**
+  - Model catalog, first-run wizard, embedded chat.
+  - Spawns the Go daemon, not Python. Talks over `127.0.0.1` HTTP with a keychain token.
+
+### What Go must not do
+- Agent orchestration (LangGraph is Python).
+- Connector logic (odoo-proxy, MCP, SAP/Salesforce/n8n).
+- Admin console (nettrades-ui is browser-facing).
+- Fine-tuning (torch, unsloth, axolotl).
+
+### What Python must not do
+- Node process supervision (`subprocess.Popen` cannot cleanly manage `llama-server`; Go's `os/exec` can).
+- WireGuard tunnel management.
+- Node's local API or GPU telemetry.
+
+### Consequences
+- The Node installer bundles the Go daemon and `llama-server`. No Docker, no WSL.
+- The Coordinator continues to ship in containers with Python.
+- `AGENT-DECISION-CLASSES.md` adds `nettrades-netsvc/**` to Class 3. A change to the Go daemon has the same blast radius as a Coordinator change.
+- Build targets: `linux/amd64`, `linux/arm64` (Jetson), `darwin/arm64`, `windows/amd64`. Signed via `goreleaser`.

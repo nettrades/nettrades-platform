@@ -23,6 +23,16 @@ The NETTRADES Sovereign AI Platform. A distributed, self-hosted AI platform for 
 7. **`ENVIRONMENT.md`** — dev environment reference
 8. **`VERIFICATION.md`** — acceptance criteria
 
+### Go vs Python — the boundary
+
+This repository has two languages for two tiers:
+
+- **Go (`nettrades-netsvc/`) — the Node daemon.** Process supervision of `llama-server`, GPU/VRAM telemetry, WireGuard, localhost API for the Launcher, OS service registration. One static binary per platform. **No WSL port forwarding; the Node runs natively.**
+- **Python (`src/core/`) — the Coordinator control plane.** LangGraph, failover routing, connectors (`odoo-proxy`, MCP), OpenBao, admin API. Runs in containers on Ubuntu, Windows, macOS, and Edge (Jetson).
+
+Do not add Go to the Coordinator. Do not add Python to the Node daemon. The Launcher spawns the Go daemon; the Go daemon spawns `llama-server`. Python is not in the Node's runtime. See ADR-030.
+
+If you are working on `nettrades-netsvc/**`, that is a **Class 3** change — post a DECISION REQUEST before touching it.
 
 ## 2. Rules you must follow
 

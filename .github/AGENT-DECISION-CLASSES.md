@@ -32,6 +32,7 @@ Any of the following:
 | CI change | `.github/workflows/**` |
 | Dependency major bump | `requirements/*.in`, `launcher/package.json` major version |
 | Connector contract | `src/core/odoo_proxy/**`, `src/mcp/**` |
+| **Node daemon change** | **`nettrades-netsvc/**`** (Go daemon ships to millions of users) |
 
 Agent posts a `DECISION-REQUEST` using `.github/AGENT-ESCALATION.md` and stops.
 The PR cannot leave draft until a maintainer adds the `human:approved` label.
