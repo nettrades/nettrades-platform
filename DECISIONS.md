@@ -416,7 +416,7 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 
 ---
 
-## ADR-016 — Source-Available (`BUSL-1.1` → `Open RAIL-S`) plus commercial license, with ethical override and mandatory CLA
+## ADR-016 — Source-Available (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) plus commercial license, with ethical override and mandatory CLA
 
 **Date:** 2026-11-05
 **Revised:** 2026-11-27
@@ -424,21 +424,20 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 
 ### Decision
 
-- **Master License (`LICENSE.txt`):** All original code is licensed under **NETTRADES Source-Available License 1.0 (based on `BUSL-1.1`)**, strictly conditioned upon continuous compliance with `ETHICAL-STATEMENT.md` and prohibiting unauthorized AI model scraping/training.
+- **Master License (`LICENSE.txt`):** All original code is licensed under **NETTRADES Source-Available License 1.0**, strictly conditioned upon continuous compliance with `ETHICAL-STATEMENT.md` and prohibiting unauthorized AI model scraping/training.
 - **Free Additional Use Grant:** Production use is permitted free of charge for:
-  - Households, independent developers, and small businesses operating up to **1 Coordinator and 5 Nodes**.
+  - Households, independent developers, and small businesses operating up to **1 Coordinator and 25 Nodes/Computers**.
   - Accredited schools, colleges, universities, registered charities, non-profit research institutes, and public/non-profit hospitals (including NHS bodies) at **unlimited scale**.
   - Independent developers building and packaging AI agents for the official NETTRADES Marketplace.
-- **4-Year Transition (`Change License`):** Four years after each version's public release, it transitions to the **AI Pubs Open RAIL-S License v1.0** (incorporating `ETHICAL-STATEMENT.md` as mandatory Attachment A).
-- **Commercial License (`COMMERCIAL-LICENSE.md`):** Large enterprises (> 5 Nodes) and commercial hosted/SaaS providers require a paid Commercial EULA from **NETTRADES LIMITED**.
+- **Commercial License (`COMMERCIAL-LICENSE.md`):** Large enterprises (> 25 Nodes/Computers) and commercial hosted/SaaS providers require a paid Commercial EULA from **NETTRADES LIMITED**.
 - **Mandatory CLA:** Every contributor must sign `Contributor-License-Agreement.md` before any PR is merged.
-- **Patent Strategy:** Patent applications have been filed by **NETTRADES LIMITED**. Public `BUSL-1.1` / `Open RAIL-S` users receive only a narrow, revocable conditional patent license.
+- **Patent Strategy:** Patent applications have been filed by **NETTRADES LIMITED**. Users receive only a narrow, revocable conditional patent license.
 
 ### Consequences
 
 - `ETHICAL-STATEMENT.md` legally overrides all deployments.
 - Hospitals, universities, and SMEs can adopt NETTRADES without AGPL network-copyleft blockers.
-- Cloud giants cannot resell NETTRADES as a competing managed service for 4 years without a Commercial License.
+- Cloud giants cannot resell NETTRADES as a competing managed service
 - All IP ownership and CLA assignments are unified under **NETTRADES LIMITED**.
 
 ### Alternatives considered
@@ -897,3 +896,50 @@ the runtime contract.
 
 Related issues: #17 (decouple control plane), #24 (move node/cluster state),
 #56 (licensing headers), #60 (Raft leader race).
+
+
+## ADR-030 — Go for the Node daemon; Python for the Coordinator control plane
+
+**Date:** 2026-12-12
+**Status:** Accepted
+
+### Context
+
+The Node must run as a native OS service on Windows (10/11), macOS, and Linux (Ubuntu, Jetson). It must supervise `llama-server`, collect heterogeneous GPU telemetry, manage WireGuard tunnels, and expose a localhost API for the Launcher. The current `nettrades-netsvc` contains WSL port forwarding that is no longer needed for a native Node. The Coordinator must run LangGraph, agent orchestration, and connectors—which are Python-only.
+
+### Decision
+
+The Go/Python boundary is fixed:
+
+- **Go (`nettrades-netsvc/`) — Node daemon.**
+  - Process supervision of `llama-server` (`os/exec`, context cancellation).
+  - GPU/VRAM telemetry (NVML for NVIDIA, `rocm-smi` for AMD, sysfs for Intel, IOKit for Apple).
+  - WireGuard management (kernel `wgctrl` on Linux, userspace `wireguard-go` on Windows/macOS).
+  - Localhost HTTP API for the Launcher.
+  - OS service registration (systemd, Windows Service, launchd).
+  - **Delete WSL port forwarding.** The native Node has no WSL/NAT dynamic IP problem.
+
+- **Python (`src/core/`) — Coordinator control plane.**
+  - LangGraph supervisor, failover routing, connectors (`odoo-proxy`, MCP), OpenBao, checkpointing, admin API.
+  - Runs in containers (Docker/Podman) on Linux/Windows/macOS/Edge.
+
+- **Electron (`launcher/`) — GUI.**
+  - Model catalog, first-run wizard, embedded chat.
+  - Spawns the Go daemon, not Python. Talks over `127.0.0.1` HTTP with a keychain token.
+
+### What Go must not do
+- Agent orchestration (LangGraph is Python).
+- Connector logic (odoo-proxy, MCP, SAP/Salesforce/n8n).
+- Admin console (nettrades-ui is browser-facing).
+- Fine-tuning (torch, unsloth, axolotl).
+
+### What Python must not do
+- Node process supervision (`subprocess.Popen` cannot cleanly manage `llama-server`; Go's `os/exec` can).
+- WireGuard tunnel management.
+- Node's local API or GPU telemetry.
+
+### Consequences
+- The Node installer bundles the Go daemon and `llama-server`. No Docker, no WSL.
+- The Coordinator continues to ship in containers with Python.
+- `AGENT-DECISION-CLASSES.md` adds `nettrades-netsvc/**` to Class 3. A change to the Go daemon has the same blast radius as a Coordinator change.
+- Build targets: `linux/amd64`, `linux/arm64` (Jetson), `darwin/arm64`, `windows/amd64`. Signed via `goreleaser`.

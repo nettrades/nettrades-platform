@@ -1,7 +1,2 @@
 * text=auto eol=lf
-*.png binary
-*.jpg binary
-*.ico binary
-*.icns binary
-*.gguf binary
-*.bin binary
+*.md text working-tree-encoding=UTF-8

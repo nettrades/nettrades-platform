@@ -23,9 +23,9 @@
 #   - At least 32 GB RAM and 4 CPU cores recommended for CPU vLLM[reference:2]
 #   - gcc/g++ >= 12.3.0 recommended for CPU backend[reference:3]
 # =============================================================================
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.

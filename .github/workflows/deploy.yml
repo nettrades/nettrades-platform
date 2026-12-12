@@ -27,20 +27,12 @@
 # cryptographic authorization of the CLA terms, including generative AI disclosures
 # and the Foundation's defensive patent framework.
 #
-# ALTERNATIVE ENTERPRISE LICENSING:
-# Commercial developers, corporate entities, or sovereign institutions wishing to
-# exempt their infrastructure deployment from the copyleft source-disclosure
-# requirements of the AGPL-3.0 must purchase a paid Commercial Alternative license.
-# Closed-source commercial exploitation, custom multi-agent extensions, and premium
-# SLAs are governed strictly under the split-jurisdiction architecture of the
-# NETTRADES Foundation (administered via the laws of England & Wales or the Qatar
-# Financial Centre common law framework, depending on licensee domicile).
-#
-# For commercial licensing onboarding, corporate procurement, or KYC verifications:
-# - Licensing Portal: https://nettrades.org
-# - Legal & Compliance Division: legal@nettrades.org
-#
-# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
+# upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
+# THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
+# Distributed WITHOUT ANY WARRANTY.
 # =============================================================================
 #
 # PURPOSE:

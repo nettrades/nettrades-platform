@@ -1,10 +1,10 @@
-# DEVELOPER PERSPECTIVE — Component Diagram
+# DEVELOPER PERSPECTIVE â€” Component Diagram
 
 Purpose: Shows the high-level software components, their responsibilities, and how they communicate with each other.
 
 ---
 
-## DEVELOPER PERSPECTIVE — Component Diagram
+## DEVELOPER PERSPECTIVE â€” Component Diagram
 
 ```mermaid
 flowchart TB
@@ -15,7 +15,7 @@ flowchart TB
     end
 
     subgraph Orchestration["?? Orchestration Layer (LangGraph)"]
-        Supervisor["Supervisor Graph<br>????????????????<br>• classify()<br>• medical_screening()<br>• route()"]
+        Supervisor["Supervisor Graph<br>????????????????<br>â€¢ classify()<br>â€¢ medical_screening()<br>â€¢ route()"]
         
         subgraph Agents["Sub-Agents"]
             RecruitmentAgent["Recruitment Agent"]
@@ -40,14 +40,14 @@ flowchart TB
     end
 
     subgraph Data["?? Data Layer"]
-        PostgreSQL["PostgreSQL + pgvector<br>????????????????<br>• Business Data<br>• Vector Embeddings<br>• Checkpoints"]
-        Valkey["Valkey (Redis-compatible)<br>????????????????<br>• Session Cache<br>• Pub/Sub<br>• Rate Limiting"]
-        Longhorn["Longhorn<br>????????????????<br>• File Storage<br>• Model Weights<br>• Datasets"]
+        PostgreSQL["PostgreSQL + pgvector<br>????????????????<br>â€¢ Business Data<br>â€¢ Vector Embeddings<br>â€¢ Checkpoints"]
+        Valkey["Valkey (Redis-compatible)<br>????????????????<br>â€¢ Session Cache<br>â€¢ Pub/Sub<br>â€¢ Rate Limiting"]
+        Longhorn["Longhorn<br>????????????????<br>â€¢ File Storage<br>â€¢ Model Weights<br>â€¢ Datasets"]
     end
 
     subgraph Infrastructure["?? Infrastructure Layer"]
-        NVIDIAdynamo["NVIDIA Dynamo Manager<br>????????????????<br>• Inference Engine<br>• Token Metering<br>• Worker Pool"]
-        GPUNode["GPU Node Agent<br>????????????????<br>• WireGuard<br>• Node Registration<br>• Worker Management"]
+        NVIDIAdynamo["NVIDIA Dynamo Manager<br>????????????????<br>â€¢ Inference Engine<br>â€¢ Token Metering<br>â€¢ Worker Pool"]
+        GPUNode["GPU Node Agent<br>????????????????<br>â€¢ WireGuard<br>â€¢ Node Registration<br>â€¢ Worker Management"]
     end
 
     subgraph External["?? External Integrations"]

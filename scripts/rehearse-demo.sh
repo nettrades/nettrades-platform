@@ -19,9 +19,9 @@
 #   4. Passwordless SSH from V100 to amd@$AMD_HOST (for --auto failover tests)
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -29,13 +29,21 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-cd "$PROJECT_ROOT"
+cd "$PROJECT_ROOT" || { echo "ERROR: cannot cd to $PROJECT_ROOT" >&2; exit 1; }
 
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
 COMPOSE_FILE="$PROJECT_ROOT/deploy/docker/docker-compose.yaml"
 
-[[ -f "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing"; exit 1; }
-set -a; source "$ENV_FILE"; set +a
+[[ -f "$ENV_FILE" ]] || { echo "ERROR: $ENV_FILE missing" >&2; exit 1; }
+set -a
+# shellcheck source=/dev/null  # path is validated above; content is dynamic
+source "$ENV_FILE"
+set +a
+
+# Fast-fail on missing env vars so the user gets one clear error, not twelve
+# auth failures scattered across the claims.
+: "${LANGGRAPH_API_KEY:?LANGGRAPH_API_KEY not set (check $ENV_FILE)}"
+: "${DYNAMO_API_KEY:?DYNAMO_API_KEY not set (check $ENV_FILE)}"
 
 case "${LANGGRAPH_URL:-}" in
     "" | http://langgraph-server*) LANGGRAPH_URL="http://localhost:8000" ;;
@@ -122,8 +130,10 @@ curl -sf --max-time 5 -o /dev/null http://localhost:8000/health ; check "LangGra
 step "Node health (from /nodes)"
 RPC=$(healthy_count rpc_worker)
 DYN=$(healthy_count dynamo_worker)
-[[ "$RPC" -ge 1 ]]; check "rpc_worker healthy (got $RPC)" $?
-[[ "$DYN" -ge 1 ]]; check "dynamo_worker healthy (got $DYN)" $?
+rc=1; [[ "$RPC" -ge 1 ]] && rc=0
+check "rpc_worker healthy (got $RPC)" "$rc"
+rc=1; [[ "$DYN" -ge 1 ]] && rc=0
+check "dynamo_worker healthy (got $DYN)" "$rc"
 
 [[ "$FAIL" -gt 0 ]] && { banner "PRE-FLIGHT FAILED"; for r in "${RESULTS[@]}"; do echo "  $r"; done; exit 1; }
 
@@ -137,7 +147,8 @@ if [[ -z "$CLAIM" || "$CLAIM" == "1" ]]; then
         -H "Content-Type: application/json" \
         -d "{\"model\":\"$MODEL_NAME\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello in one short sentence.\"}],\"max_tokens\":128}")
     REPLY=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('choices') or [{}])[0].get('message',{}).get('content',''))" 2>/dev/null || echo "")
-    [[ -n "$REPLY" ]]; check "llama.cpp replied" $?
+    rc=1; [[ -n "$REPLY" ]] && rc=0
+    check "llama.cpp replied" "$rc"
     echo "  Reply: ${REPLY:0:120}"
 fi
 
@@ -152,7 +163,8 @@ if [[ -z "$CLAIM" || "$CLAIM" == "3" ]]; then
         -H "Authorization: Bearer $DYNAMO_API_KEY" \
         -d "{\"model\":\"$MODEL_NAME\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hello in one short sentence.\"}],\"max_tokens\":32}")
     REPLY=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print((d.get('choices') or [{}])[0].get('message',{}).get('content',''))" 2>/dev/null || echo "")
-    [[ -n "$REPLY" ]]; check "vLLM replied" $?
+    rc=1; [[ -n "$REPLY" ]] && rc=0
+    check "vLLM replied" "$rc"
     echo "  Reply: ${REPLY:0:120}"
 fi
 
@@ -175,18 +187,21 @@ if [[ -z "$CLAIM" || "$CLAIM" == "2" ]]; then
         [[ "$LISTENING" -ge 1 ]] && { echo "  master is listening on 8082"; break; }
         sleep 5
     done
-    [[ "$LISTENING" -ge 1 ]]; check "rpc-master listening on 8082" $?
+    rc=1; [[ "$LISTENING" -ge 1 ]] && rc=0
+    check "rpc-master listening on 8082" "$rc"
     [[ "$LISTENING" -lt 1 ]] && { echo "  Last master logs:"; docker logs llama-rpc-master --tail 20 2>&1 | sed 's/^/    /'; }
 
     step "POST /invoke with _force_track=rpc"
     RESP=$(invoke_chat "rehearse-rpc-$(date +%s)" "rpc" "Explain pipeline parallelism briefly.")
     TRACK=$(last_track)
-    [[ "$TRACK" == "rpc" ]]; check "routing went to rpc track" $?
+    rc=1; [[ "$TRACK" == "rpc" ]] && rc=0
+    check "routing went to rpc track" "$rc"
     echo "  Active track: $TRACK"
     [[ "$TRACK" != "rpc" ]] && echo "  Last event: $(last_event)"
 
     REPLY=$(echo "$RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('analysis') or d.get('response') or '')" 2>/dev/null || echo "")
-    [[ -n "$REPLY" && "$REPLY" != "(no response)" ]]; check "rpc reply non-empty" $?
+    rc=1; [[ -n "$REPLY" && "$REPLY" != "(no response)" ]] && rc=0
+    check "rpc reply non-empty" "$rc"
     echo "  Reply: ${REPLY:0:120}"
 fi
 
@@ -221,22 +236,27 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
         [[ "$(healthy_count rpc_worker)" == "0" ]] && { echo "  Unhealthy after $((i*5))s"; break; }
         sleep 5
     done
-    [[ "$(healthy_count rpc_worker)" == "0" ]]; check "AMD marked unhealthy" $?
+    rc=1; [[ "$(healthy_count rpc_worker)" == "0" ]] && rc=0
+    check "AMD marked unhealthy" "$rc"
 
     step "POST /invoke with _force_track=rpc (expect Tier 2 → dynamo)"
     RESP=$(invoke_chat "rehearse-tier2-$(date +%s)" "rpc" "Hello after AMD stop.")
     TRACK=$(last_track)
-    [[ "$TRACK" == "dynamo" ]]; check "Tier 2: routed to dynamo" $?
+    rc=1; [[ "$TRACK" == "dynamo" ]] && rc=0
+    check "Tier 2: routed to dynamo" "$rc"
     echo "  Active track: $TRACK"
     [[ "$TRACK" != "dynamo" ]] && echo "  Last event: $(last_event)"
 
     banner "CLAIM 4b — Tier 6 fail-loud (HTTP 503 + Retry-After: 30)"
 
     step "Disabling dynamo fallback in Odoo (allow_dynamo_fallback=false)"
-    docker compose -f "$COMPOSE_FILE" exec -T postgres \
+    if docker compose -f "$COMPOSE_FILE" exec -T postgres \
         psql -U odoo -d odoo -c \
-        "UPDATE gpu_cluster SET allow_dynamo_fallback=false WHERE id=1;" >/dev/null
-    pass "dynamo fallback disabled"
+        "UPDATE gpu_cluster SET allow_dynamo_fallback=false WHERE id=1;" >/dev/null 2>&1; then
+        pass "dynamo fallback disabled"
+    else
+        fail "could not disable dynamo fallback — Claim 4b will not test Tier 6"
+    fi
 
     step "POST /invoke with _force_track=rpc (expect 503)"
     HDRS=$(mktemp)
@@ -247,14 +267,20 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
     RETRY=$(grep -i '^retry-after:' "$HDRS" | tr -d '\r' | awk '{print $2}')
     rm -f "$HDRS"
     echo "  HTTP: $HTTP  Retry-After: ${RETRY:-<missing>}"
-    [[ "$HTTP" == "503" ]]; check "HTTP 503" $?
-    [[ "$RETRY" == "30" ]]; check "Retry-After: 30" $?
+    rc=1; [[ "$HTTP" == "503" ]] && rc=0
+    check "HTTP 503" "$rc"
+    rc=1; [[ "$RETRY" == "30" ]] && rc=0
+    check "Retry-After: 30" "$rc"
 
     step "Restoring dynamo fallback"
-    docker compose -f "$COMPOSE_FILE" exec -T postgres \
+    if docker compose -f "$COMPOSE_FILE" exec -T postgres \
         psql -U odoo -d odoo -c \
-        "UPDATE gpu_cluster SET allow_dynamo_fallback=true WHERE id=1;" >/dev/null
-    pass "dynamo fallback restored"
+        "UPDATE gpu_cluster SET allow_dynamo_fallback=true WHERE id=1;" >/dev/null 2>&1; then
+        pass "dynamo fallback restored"
+    else
+        fail "could not restore dynamo fallback — MANUAL FIX NEEDED:"
+        echo "  UPDATE gpu_cluster SET allow_dynamo_fallback=true WHERE id=1;"
+    fi
 
     banner "RECOVERY"
 
@@ -271,7 +297,8 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
         [[ "$(healthy_count rpc_worker)" -ge 1 ]] && { echo "  Healthy after $((i*5))s"; break; }
         sleep 5
     done
-    [[ "$(healthy_count rpc_worker)" -ge 1 ]]; check "AMD recovered" $?
+    rc=1; [[ "$(healthy_count rpc_worker)" -ge 1 ]] && rc=0
+    check "AMD recovered" "$rc"
 fi
 
 # -----------------------------------------------------------------------------

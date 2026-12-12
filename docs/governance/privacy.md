@@ -13,6 +13,7 @@ NETTRADES.AI is committed to protecting your privacy. We collect only the data n
 - How we store and protect your data
 - Your rights regarding your data
 
+We will not process your data for any purpose prohibited by the NETTRADES Ethical Use Statement, which legally overrides all other terms.
 ---
 
 ## Data We Collect
@@ -23,7 +24,7 @@ When you create an account, we collect:
 
 - **Email address** – used for login, notifications, and password recovery.
 - **Name** – to personalise your profile and communications.
-- **User type** – Company, Freelancer, Job Seeker, Researcher, or Expert.
+- **User type** – Company, Freelancer, Researcher or Expert.
 - **Password** – stored securely using industry-standard hashing.
 
 ### 2. Profile Data
@@ -101,9 +102,9 @@ For companies running the platform on their own infrastructure, data never leave
 |-----------|------------------|
 | Account data | Until account deletion |
 | Profile data | Until account deletion |
-| Session data | 30 days |
+| Session data | 90 days |
 | Usage logs | 90 days (anonymised after) |
-| Messages | 30 days after session ends |
+| Messages | 90 days after session ends |
 | Token transactions | 7 years (for audit) |
 
 ---
@@ -127,9 +128,8 @@ To exercise these rights, contact us at [privacy@nettrades.ai](mailto:privacy@ne
 
 For the public cloud version (`nettrades.ai`), the data controller is:
 
-**NETTRADES Ltd**
-[Registered Address]
-[Country]
+**NETTRADES Limited**
+United Kingdom
 
 For self-hosted instances, the organisation running the instance is the data controller.
 

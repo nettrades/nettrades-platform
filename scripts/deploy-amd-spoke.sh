@@ -31,9 +31,9 @@
 #   Safe to re-run. Use --skip-build on subsequent runs to save time.
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -105,7 +105,7 @@ if [[ ! -d "$PROJECT_ROOT/.git" ]]; then
     log_error "$PROJECT_ROOT is not a git repository."
     exit 1
 fi
-cd "$PROJECT_ROOT"
+cd "$PROJECT_ROOT" || { log_error "cannot cd to $PROJECT_ROOT"; exit 1; }
 log_info "Git branch: $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
 
 if [[ ! -x "$PROJECT_ROOT/scripts/install-spoke.sh" ]]; then

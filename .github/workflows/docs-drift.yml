@@ -1,0 +1,27 @@
+name: docs-drift
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - 'src/**'
+      - 'scripts/docs/**'
+      - 'src/core/requirements.txt'
+
+permissions:
+  contents: read
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install -r docs/requirements.txt -r src/core/requirements.txt
+      - name: Verify tools are on PATH
+        run: |
+          command -v python3
+          command -v openapi2markdown
+          python3 -c 'import psycopg; print("psycopg", psycopg.__version__)'
+      - run: bash ./scripts/docs/regenerate-api.sh --check
+      - run: mkdocs build -f docs/mkdocs.yaml

@@ -79,9 +79,9 @@
 # DESIGN TARGET: < 200 MB RAM, no Odoo/PG/LangGraph dependencies.
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -101,7 +101,7 @@ import sys
 import tempfile
 import threading
 import time
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -153,7 +153,9 @@ DEFAULT_MODEL_PATH = os.environ.get(
 # without sending a signal (e.g. a graceful-drain.sh helper).
 def _default_drain_paths() -> Tuple[str, str]:
     if sys.platform == "win32":
-        base = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "NETTRADES")
+        base = os.path.join(
+            os.environ.get("ProgramData", r"C:\ProgramData"), "NETTRADES"
+        )
         return (
             os.path.join(base, "drain.requested"),
             os.path.join(base, "drain.complete"),
@@ -169,9 +171,7 @@ _DEFAULT_DRAIN_REQUESTED, _DEFAULT_DRAIN_COMPLETE = _default_drain_paths()
 # Windows: the WMI AdapterRAM field is a 32-bit integer and saturates at
 # ~4 GB for any card of 4 GB or larger. The registry value below is the
 # only reliable source for VRAM on Windows.
-WIN_GPU_REG_PATH = (
-    r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
-)
+WIN_GPU_REG_PATH = r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
 
 # PCI vendor IDs used by the sysfs fallback on Linux.
 PCI_VENDOR_NVIDIA = "0x10de"
@@ -203,6 +203,7 @@ HSA_OVERRIDE_MAP = {
 # Data classes
 # =============================================================================
 
+
 @dataclass
 class CPUInfo:
     model: str = "unknown"
@@ -224,11 +225,12 @@ class CPUInfo:
 @dataclass
 class GPUInfo:
     """One physical GPU on this host."""
-    index: int                                  # 0-based, order of discovery
-    vendor: str                                 # nvidia | amd | intel | apple | unknown
+
+    index: int  # 0-based, order of discovery
+    vendor: str  # nvidia | amd | intel | apple | unknown
     model: str = "unknown"
-    memory_mb: int = 0                          # total VRAM in MB (0 = unknown)
-    compute_capability: Optional[str] = None    # CUDA compute cap, e.g. "8.9"
+    memory_mb: int = 0  # total VRAM in MB (0 = unknown)
+    compute_capability: Optional[str] = None  # CUDA compute cap, e.g. "8.9"
     driver_version: Optional[str] = None
     pci_id: Optional[str] = None
     is_integrated: bool = False
@@ -262,12 +264,13 @@ class GPUInfo:
 @dataclass
 class SystemProfile:
     """Full hardware profile sent to the hub at registration."""
+
     hostname: str
-    platform: str                               # linux | win32 | darwin
+    platform: str  # linux | win32 | darwin
     is_wsl: bool
     cpu: CPUInfo
     gpus: List[GPUInfo]
-    rpc_backends: List[str]                     # ["host:50052", "host:50053"]
+    rpc_backends: List[str]  # ["host:50052", "host:50053"]
     has_nvidia_smi: bool = False
     has_rocm: bool = False
     has_vulkan: bool = False
@@ -305,6 +308,7 @@ class SystemProfile:
 # =============================================================================
 # Platform helpers
 # =============================================================================
+
 
 def _is_windows() -> bool:
     return sys.platform == "win32"
@@ -354,8 +358,12 @@ def _run(cmd: List[str], timeout: int = 5, **kwargs) -> Optional[str]:
         )
         if result.returncode == 0:
             return result.stdout.strip()
-        logger.debug("command %s returned rc=%s: %s",
-                     " ".join(cmd), result.returncode, result.stderr.strip()[:200])
+        logger.debug(
+            "command %s returned rc=%s: %s",
+            " ".join(cmd),
+            result.returncode,
+            result.stderr.strip()[:200],
+        )
         return None
     except (subprocess.TimeoutExpired, FileNotFoundError, OSError) as e:
         logger.debug("command %s failed: %s", " ".join(cmd), e)
@@ -369,6 +377,7 @@ def _have(binary: str) -> bool:
 # =============================================================================
 # CPU detection
 # =============================================================================
+
 
 def detect_cpu() -> CPUInfo:
     """
@@ -397,7 +406,9 @@ def detect_cpu() -> CPUInfo:
         except (IOError, OSError):
             pass
     elif _is_darwin():
-        info.model = _run(["sysctl", "-n", "machdep.cpu.brand_string"]) or platform.processor()
+        info.model = (
+            _run(["sysctl", "-n", "machdep.cpu.brand_string"]) or platform.processor()
+        )
         if platform.machine().lower() in ("arm64", "aarch64"):
             info.has_neon = True
     elif _is_windows():
@@ -413,9 +424,9 @@ def detect_cpu() -> CPUInfo:
     # ---- architecture ----
     arch = platform.machine().lower()
     info.architecture = (
-        "x86_64" if arch in ("x86_64", "amd64")
-        else "arm64" if arch in ("aarch64", "arm64")
-        else arch
+        "x86_64"
+        if arch in ("x86_64", "amd64")
+        else "arm64" if arch in ("aarch64", "arm64") else arch
     )
 
     # ---- RAM ----
@@ -429,9 +440,10 @@ def detect_cpu() -> CPUInfo:
         elif _is_darwin():
             out = _run(["sysctl", "-n", "hw.memsize"])
             if out:
-                info.system_memory_gb = int(out) / (1024 ** 3)
+                info.system_memory_gb = int(out) / (1024**3)
         elif _is_windows():
             import ctypes
+
             class _MS(ctypes.Structure):
                 _fields_ = [
                     ("dwLength", ctypes.c_ulong),
@@ -444,10 +456,11 @@ def detect_cpu() -> CPUInfo:
                     ("ullAvailVirtual", ctypes.c_ulonglong),
                     ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
                 ]
+
             st = _MS()
             st.dwLength = ctypes.sizeof(st)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
-            info.system_memory_gb = st.ullTotalPhys / (1024 ** 3)
+            info.system_memory_gb = st.ullTotalPhys / (1024**3)
     except Exception as e:
         logger.debug("RAM detection failed: %s", e)
 
@@ -457,6 +470,7 @@ def detect_cpu() -> CPUInfo:
 # =============================================================================
 # GPU detection — per vendor
 # =============================================================================
+
 
 def _detect_nvidia_gpus() -> List[GPUInfo]:
     """
@@ -471,11 +485,14 @@ def _detect_nvidia_gpus() -> List[GPUInfo]:
     if not _have("nvidia-smi"):
         return []
 
-    out = _run([
-        "nvidia-smi",
-        "--query-gpu=index,name,memory.total,compute_cap,driver_version",
-        "--format=csv,noheader,nounits",
-    ], timeout=10)
+    out = _run(
+        [
+            "nvidia-smi",
+            "--query-gpu=index,name,memory.total,compute_cap,driver_version",
+            "--format=csv,noheader,nounits",
+        ],
+        timeout=10,
+    )
     if not out:
         return []
 
@@ -700,9 +717,7 @@ def _detect_amd_gpus_from_sysfs() -> List[GPUInfo]:
             pin_env_value=str(idx),
             pci_id=device_id,
             gfx_target=gfx,
-            hsa_override_gfx_version=(
-                HSA_OVERRIDE_MAP.get(gfx) if gfx else None
-            ),
+            hsa_override_gfx_version=(HSA_OVERRIDE_MAP.get(gfx) if gfx else None),
         )
         gpus.append(gpu)
 
@@ -782,16 +797,11 @@ def _query_amd_model_names_from_lspci() -> Dict[str, str]:
         if not any(tag in line for tag in ("VGA", "Display", "3D")):
             continue
         # Only interested in AMD.
-        if not any(
-            tag in line
-            for tag in ("AMD", "Radeon", "Advanced Micro", "ATI")
-        ):
+        if not any(tag in line for tag in ("AMD", "Radeon", "Advanced Micro", "ATI")):
             continue
 
         # The PCI device ID is inside the last [xxxx:xxxx] bracket.
-        pci_match = re.search(
-            r"\[([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\]", line
-        )
+        pci_match = re.search(r"\[([0-9a-fA-F]{4}):([0-9a-fA-F]{4})\]", line)
         if not pci_match:
             continue
         device_id = "0x" + pci_match.group(2).lower()
@@ -848,11 +858,7 @@ def _detect_amd_gpus_via_rocm_smi() -> List[GPUInfo]:
         rest = m.group(2).strip()
         card = cards.setdefault(idx, {})
 
-        if (
-            "Card series" in rest
-            or "Card model" in rest
-            or "Card SKU" in rest
-        ):
+        if "Card series" in rest or "Card model" in rest or "Card SKU" in rest:
             if "model" not in card:
                 value = rest.split(":", 1)[-1].strip()
                 card["model"] = value or "AMD GPU"
@@ -885,9 +891,7 @@ def _detect_amd_gpus_via_rocm_smi() -> List[GPUInfo]:
             pin_env_name="HIP_VISIBLE_DEVICES",
             pin_env_value=str(idx),
             gfx_target=gfx,
-            hsa_override_gfx_version=(
-                HSA_OVERRIDE_MAP.get(gfx) if gfx else None
-            ),
+            hsa_override_gfx_version=(HSA_OVERRIDE_MAP.get(gfx) if gfx else None),
         )
         gpus.append(gpu)
     return gpus
@@ -909,14 +913,16 @@ def _detect_intel_gpus() -> List[GPUInfo]:
             for line in out.split("\n"):
                 if "device name" in line.lower() or "Device Name" in line:
                     name = line.split(":", 1)[-1].strip().strip('"')
-                    gpus.append(GPUInfo(
-                        index=0,
-                        vendor="intel",
-                        model=name,
-                        vendor_device_index=device_idx,
-                        pin_env_name="ONEAPI_DEVICE_SELECTOR",
-                        pin_env_value=f"level_zero:{device_idx}",
-                    ))
+                    gpus.append(
+                        GPUInfo(
+                            index=0,
+                            vendor="intel",
+                            model=name,
+                            vendor_device_index=device_idx,
+                            pin_env_name="ONEAPI_DEVICE_SELECTOR",
+                            pin_env_value=f"level_zero:{device_idx}",
+                        )
+                    )
                     device_idx += 1
             if gpus:
                 return gpus
@@ -930,14 +936,16 @@ def _detect_intel_gpus() -> List[GPUInfo]:
                 if "intel" in block.lower():
                     m = re.search(r"Device Name\s+(.+)", block)
                     name = m.group(1).strip() if m else "Intel GPU"
-                    gpus.append(GPUInfo(
-                        index=0,
-                        vendor="intel",
-                        model=name,
-                        vendor_device_index=idx,
-                        pin_env_name="ONEAPI_DEVICE_SELECTOR",
-                        pin_env_value=f"level_zero:{idx}",
-                    ))
+                    gpus.append(
+                        GPUInfo(
+                            index=0,
+                            vendor="intel",
+                            model=name,
+                            vendor_device_index=idx,
+                            pin_env_name="ONEAPI_DEVICE_SELECTOR",
+                            pin_env_value=f"level_zero:{idx}",
+                        )
+                    )
                     idx += 1
     return gpus
 
@@ -953,15 +961,17 @@ def _detect_apple_gpus() -> List[GPUInfo]:
     chip = _run(["sysctl", "-n", "machdep.cpu.brand_string"]) or "Apple Silicon"
     mem_bytes = _run(["sysctl", "-n", "hw.memsize"])
     total_mb = int(int(mem_bytes) / (1024 * 1024)) if mem_bytes else 0
-    return [GPUInfo(
-        index=0,
-        vendor="apple",
-        model=chip,
-        memory_mb=total_mb,
-        is_integrated=True,
-        pin_env_name=None,
-        pin_env_value=None,
-    )]
+    return [
+        GPUInfo(
+            index=0,
+            vendor="apple",
+            model=chip,
+            memory_mb=total_mb,
+            is_integrated=True,
+            pin_env_name=None,
+            pin_env_value=None,
+        )
+    ]
 
 
 def _detect_gpus_from_sysfs(vendor_filter: Optional[str] = None) -> List[GPUInfo]:
@@ -983,6 +993,7 @@ def _detect_gpus_from_sysfs(vendor_filter: Optional[str] = None) -> List[GPUInfo
     gpus: List[GPUInfo] = []
     try:
         import glob
+
         cards = sorted(glob.glob("/sys/class/drm/card[0-9]*/device/vendor"))
         seen: set = set()
         for vendor_path in cards:
@@ -1112,12 +1123,16 @@ def _detect_windows_gpus() -> List[GPUInfo]:
             memory_mb=memory_mb,
             driver_version=entry.get("DriverVersion"),
             vendor_device_index=idx,
-            pin_env_name=("HIP_VISIBLE_DEVICES" if vendor == "amd"
-                          else "ONEAPI_DEVICE_SELECTOR" if vendor == "intel"
-                          else None),
-            pin_env_value=(str(idx) if vendor == "amd"
-                           else f"level_zero:{idx}" if vendor == "intel"
-                           else None),
+            pin_env_name=(
+                "HIP_VISIBLE_DEVICES"
+                if vendor == "amd"
+                else "ONEAPI_DEVICE_SELECTOR" if vendor == "intel" else None
+            ),
+            pin_env_value=(
+                str(idx)
+                if vendor == "amd"
+                else f"level_zero:{idx}" if vendor == "intel" else None
+            ),
         )
         gpus.append(gpu)
 
@@ -1159,6 +1174,7 @@ def _read_windows_vram_from_registry() -> int:
 # =============================================================================
 # Combined GPU detection
 # =============================================================================
+
 
 def detect_gpus() -> List[GPUInfo]:
     """
@@ -1204,6 +1220,7 @@ def _build_rpc_backends(gpus: List[GPUInfo], lan_ip: str) -> List[str]:
 # mDNS hub discovery
 # =============================================================================
 
+
 def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
     """
     Discover a NETTRADES hub on the local network via mDNS / DNS-SD.
@@ -1217,7 +1234,9 @@ def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
         try:
             result = subprocess.run(
                 ["avahi-browse", "-t", "-r", "-p", "_nettrades._tcp"],
-                capture_output=True, text=True, timeout=timeout,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
             )
             if result.returncode == 0 and result.stdout:
                 for line in result.stdout.split("\n"):
@@ -1236,7 +1255,8 @@ def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
     # ---- Strategy 2: zeroconf ----
     try:
         import socket as _socket
-        from zeroconf import Zeroconf, ServiceBrowser
+
+        from zeroconf import ServiceBrowser, Zeroconf
 
         discovered: List[str] = []
 
@@ -1251,8 +1271,11 @@ def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
                     except Exception:
                         pass
 
-            def remove_service(self, *a): pass
-            def update_service(self, *a): pass
+            def remove_service(self, *a):
+                pass
+
+            def update_service(self, *a):
+                pass
 
         zc = Zeroconf()
         try:
@@ -1277,8 +1300,10 @@ def discover_hub_via_mdns(timeout: int = 5) -> Optional[str]:
 # WireGuard (unchanged from prior version; used only when use_wireguard=true)
 # =============================================================================
 
-def choose_rpc_bind_host(use_wireguard: bool, lan_ip: str, wg_address: Optional[str],
-                         override: str = "") -> str:
+
+def choose_rpc_bind_host(
+    use_wireguard: bool, lan_ip: str, wg_address: Optional[str], override: str = ""
+) -> str:
     """Pick the address rpc-server binds to.  Never 0.0.0.0 unless forced.
 
     llama.cpp's rpc-server has no authentication or encryption, so it must only
@@ -1289,17 +1314,27 @@ def choose_rpc_bind_host(use_wireguard: bool, lan_ip: str, wg_address: Optional[
     Raises ValueError if the required address is missing or malformed.
     """
     import ipaddress
+
     if override:
         if override in ("0.0.0.0", "::"):
-            logger.warning("RPC_HOST=%s exposes the unauthenticated rpc-server on every "
-                           "interface; prefer the WireGuard or LAN address", override)
+            logger.warning(
+                "RPC_HOST=%s exposes the unauthenticated rpc-server on every "
+                "interface; prefer the WireGuard or LAN address",
+                override,
+            )
         return override
-    candidate = (wg_address or "").split("/")[0].strip() if use_wireguard else (lan_ip or "").strip()
+    candidate = (
+        (wg_address or "").split("/")[0].strip()
+        if use_wireguard
+        else (lan_ip or "").strip()
+    )
     try:
         return str(ipaddress.IPv4Address(candidate))
     except ValueError as e:
         what = "WireGuard address" if use_wireguard else "LAN address"
-        raise ValueError(f"cannot determine rpc-server bind {what}: {candidate!r}") from e
+        raise ValueError(
+            f"cannot determine rpc-server bind {what}: {candidate!r}"
+        ) from e
 
 
 def write_private_file(path: str, text: str) -> None:
@@ -1312,7 +1347,7 @@ def write_private_file(path: str, text: str) -> None:
     """
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=directory)   # mkstemp creates 0600
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=directory)  # mkstemp creates 0600
     try:
         with os.fdopen(fd, "w") as f:
             f.write(text)
@@ -1347,8 +1382,13 @@ def write_wg_config(config: Dict[str, Any], private_key: str) -> None:
 
 def wg_up() -> bool:
     try:
-        subprocess.run(["wg-quick", "up", WG_INTERFACE], check=True,
-                       capture_output=True, text=True, timeout=30)
+        subprocess.run(
+            ["wg-quick", "up", WG_INTERFACE],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
         return True
     except subprocess.CalledProcessError as e:
         return "already exists" in (e.stderr or "") or "already up" in (e.stderr or "")
@@ -1358,16 +1398,21 @@ def wg_up() -> bool:
 
 def wg_down() -> None:
     try:
-        subprocess.run(["wg-quick", "down", WG_INTERFACE],
-                       capture_output=True, text=True, timeout=30)
+        subprocess.run(
+            ["wg-quick", "down", WG_INTERFACE],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
     except Exception:
         pass
 
 
 def wg_is_up() -> bool:
     try:
-        r = subprocess.run(["wg", "show", WG_INTERFACE],
-                           capture_output=True, text=True, timeout=5)
+        r = subprocess.run(
+            ["wg", "show", WG_INTERFACE], capture_output=True, text=True, timeout=5
+        )
         return r.returncode == 0
     except Exception:
         return False
@@ -1383,6 +1428,7 @@ def wg_is_up() -> bool:
 # the others, because the hub's RPC master will reduce the topology and
 # continue with the survivors.
 # =============================================================================
+
 
 class RpcWorker:
     """One rpc-server process bound to one GPU (or to the CPU)."""
@@ -1443,11 +1489,18 @@ class RpcWorker:
             logger.error("failed to exec %s", RPC_SERVER_BIN)
             return False
 
-        gpu_label = (self.gpu.model if self.gpu else "CPU")
-        logger.info("rpc-server up: pid=%d port=%d device=%s%s",
-                    self.proc.pid, self.port, gpu_label,
-                    f" (HSA={self.gpu.hsa_override_gfx_version})"
-                    if self.gpu and self.gpu.hsa_override_gfx_version else "")
+        gpu_label = self.gpu.model if self.gpu else "CPU"
+        logger.info(
+            "rpc-server up: pid=%d port=%d device=%s%s",
+            self.proc.pid,
+            self.port,
+            gpu_label,
+            (
+                f" (HSA={self.gpu.hsa_override_gfx_version})"
+                if self.gpu and self.gpu.hsa_override_gfx_version
+                else ""
+            ),
+        )
 
         self._watchdog = threading.Thread(target=self._watch, daemon=True)
         self._watchdog.start()
@@ -1482,7 +1535,9 @@ class RpcWorker:
                 return
             rc = self.proc.poll()
             if rc is not None:
-                logger.warning("rpc-server on port %d exited rc=%s — restarting", self.port, rc)
+                logger.warning(
+                    "rpc-server on port %d exited rc=%s — restarting", self.port, rc
+                )
                 time.sleep(3)
                 self.start()
                 return
@@ -1546,6 +1601,7 @@ class MultiGpuRpcSupervisor:
         predictable at every fleet size.
         """
         import threading
+
         threads: List[threading.Thread] = []
         for w in self.workers:
             t = threading.Thread(
@@ -1580,11 +1636,15 @@ class MultiGpuRpcSupervisor:
 # Utility
 # =============================================================================
 
+
 def model_is_cached() -> bool:
     """Return True if the model file exists locally (this makes us a warm spare)."""
     try:
-        return bool(DEFAULT_MODEL_PATH) and os.path.isfile(DEFAULT_MODEL_PATH) \
-               and os.path.getsize(DEFAULT_MODEL_PATH) > 0
+        return (
+            bool(DEFAULT_MODEL_PATH)
+            and os.path.isfile(DEFAULT_MODEL_PATH)
+            and os.path.getsize(DEFAULT_MODEL_PATH) > 0
+        )
     except OSError:
         return False
 
@@ -1604,6 +1664,7 @@ def get_lan_ip() -> str:
         return socket.gethostbyname(socket.gethostname())
     except Exception:
         return "127.0.0.1"
+
 
 def _manifest_gpus_to_gpuinfo(manifest_gpus):
     """Convert manifest JSON gpus list to GPUInfo dataclasses.
@@ -1626,6 +1687,7 @@ def _manifest_gpus_to_gpuinfo(manifest_gpus):
         vendor tool reported.
     """
     from dataclasses import fields as _fields
+
     known = {f.name for f in _fields(GPUInfo)}
     field_map = {"hsa_override": "hsa_override_gfx_version"}
 
@@ -1656,23 +1718,31 @@ def _manifest_gpus_to_gpuinfo(manifest_gpus):
 # Spoke agent
 # =============================================================================
 
+
 class SpokeAgent:
     def __init__(self, config: Dict[str, Any]):
         self.config = config
         self.sub_hub_url = config["sub_hub_url"].rstrip("/")
-        self.langgraph_url = (config.get("langgraph_url") or
-                              os.environ.get("LANGGRAPH_URL", "")).rstrip("/")
+        self.langgraph_url = (
+            config.get("langgraph_url") or os.environ.get("LANGGRAPH_URL", "")
+        ).rstrip("/")
         self.node_name = config.get("node_name") or platform.node()
-        self.registration_token = (config.get("registration_token")
-                                   or os.environ.get("NETTRADES_REGISTRATION_TOKEN", ""))
+        self.registration_token = config.get("registration_token") or os.environ.get(
+            "NETTRADES_REGISTRATION_TOKEN", ""
+        )
         self.heartbeat_interval = int(config.get("heartbeat_interval", 10))
         self.inference_capability = config.get("inference_capability", "rpc_worker")
         self.use_wireguard = bool(config.get("use_wireguard", False))
-        if str(config.get("sub_hub_url", "")).startswith("http://") and not self.use_wireguard:
+        if (
+            str(config.get("sub_hub_url", "")).startswith("http://")
+            and not self.use_wireguard
+        ):
             logger.warning(
                 "registration and heartbeats send the registration token over plain HTTP "
                 "(%s). Anyone on this network can read it; use an https:// hub URL or "
-                "WireGuard mode on untrusted networks.", config.get("sub_hub_url"))
+                "WireGuard mode on untrusted networks.",
+                config.get("sub_hub_url"),
+            )
 
         # --- graceful drain configuration (2026-10-20) ---
         # shutdown_grace_seconds is how long the agent waits, after sending
@@ -1680,9 +1750,7 @@ class SpokeAgent:
         # strictly less than the systemd unit's TimeoutStopSec (or the
         # Windows preshutdown timeout) so the drain completes before the OS
         # kills the process.
-        self.shutdown_grace_seconds = int(
-            config.get("shutdown_grace_seconds", 30)
-        )
+        self.shutdown_grace_seconds = int(config.get("shutdown_grace_seconds", 30))
         self.drain_requested_file = (
             config.get("drain_requested_file") or _DEFAULT_DRAIN_REQUESTED
         )
@@ -1710,7 +1778,9 @@ class SpokeAgent:
                 self.gpus = _manifest_gpus_to_gpuinfo(manifest["gpus"])
                 logger.info("Loaded %d GPU(s) from manifest", len(self.gpus))
             except Exception as e:
-                logger.warning("Manifest read failed (%s); falling back to runtime detection", e)
+                logger.warning(
+                    "Manifest read failed (%s); falling back to runtime detection", e
+                )
                 self.cpu = detect_cpu()
                 self.gpus = detect_gpus()
         else:
@@ -1729,7 +1799,9 @@ class SpokeAgent:
         if _max_workers > 0 and len(self.gpus) > _max_workers:
             logger.warning(
                 "Capping RPC workers: %d of %d GPUs (RPC_MAX_WORKERS=%d)",
-                _max_workers, len(self.gpus), _max_workers,
+                _max_workers,
+                len(self.gpus),
+                _max_workers,
             )
             self.gpus = self.gpus[:_max_workers]
 
@@ -1737,9 +1809,7 @@ class SpokeAgent:
         # GPU. GPUs get base + index. This makes the port layout
         # configurable from install-spoke.sh without needing an
         # environment variable in the systemd unit.
-        self.rpc_port_base = int(
-            config.get("rpc_port", RPC_SERVER_PORT_BASE)
-        )
+        self.rpc_port_base = int(config.get("rpc_port", RPC_SERVER_PORT_BASE))
 
         # Re-stamp each GPU's rpc_port from the configured base.
         #
@@ -1773,14 +1843,26 @@ class SpokeAgent:
         # --- logging ---
         logger.info("Spoke agent initialised")
         logger.info("  node:            %s", self.node_name)
-        logger.info("  platform:        %s%s", sys.platform, " (WSL2)" if _is_wsl() else "")
-        logger.info("  cpu:             %s (%d cores)", self.cpu.model, self.cpu.logical_cores)
+        logger.info(
+            "  platform:        %s%s", sys.platform, " (WSL2)" if _is_wsl() else ""
+        )
+        logger.info(
+            "  cpu:             %s (%d cores)", self.cpu.model, self.cpu.logical_cores
+        )
         logger.info("  gpus:            %d", len(self.gpus))
         for g in self.gpus:
-            logger.info("    [%d] %s %s (%d MB)%s", g.index, g.vendor, g.model,
-                        g.memory_mb,
-                        f"  HSA_OVERRIDE={g.hsa_override_gfx_version}"
-                        if g.hsa_override_gfx_version else "")
+            logger.info(
+                "    [%d] %s %s (%d MB)%s",
+                g.index,
+                g.vendor,
+                g.model,
+                g.memory_mb,
+                (
+                    f"  HSA_OVERRIDE={g.hsa_override_gfx_version}"
+                    if g.hsa_override_gfx_version
+                    else ""
+                ),
+            )
         logger.info("  rpc_backends:    %s", ",".join(self.rpc_backends) or "(none)")
         logger.info("  rpc_port_base:   %d", self.rpc_port_base)
         logger.info("  sub_hub:         %s", self.sub_hub_url)
@@ -1794,7 +1876,9 @@ class SpokeAgent:
 
     def _save_config(self) -> None:
         try:
-            write_private_file(CONFIG_FILE, yaml.safe_dump(self.config, default_flow_style=False))
+            write_private_file(
+                CONFIG_FILE, yaml.safe_dump(self.config, default_flow_style=False)
+            )
         except Exception as e:
             logger.warning("could not persist config to %s: %s", CONFIG_FILE, e)
 
@@ -1809,6 +1893,7 @@ class SpokeAgent:
         if old_lg:
             try:
                 from urllib.parse import urlparse
+
                 parsed = urlparse(old_lg)
                 if parsed.hostname and parsed.hostname in old_lg:
                     new_lg = old_lg.replace(parsed.hostname, new_base.split("//", 1)[1])
@@ -1825,10 +1910,17 @@ class SpokeAgent:
 
     def _gen_wg_keypair(self) -> Optional[str]:
         try:
-            priv = subprocess.run(["wg", "genkey"], capture_output=True, text=True,
-                                  check=True, timeout=5).stdout.strip()
-            pub = subprocess.run(["wg", "pubkey"], input=priv, capture_output=True,
-                                 text=True, check=True, timeout=5).stdout.strip()
+            priv = subprocess.run(
+                ["wg", "genkey"], capture_output=True, text=True, check=True, timeout=5
+            ).stdout.strip()
+            pub = subprocess.run(
+                ["wg", "pubkey"],
+                input=priv,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+            ).stdout.strip()
             self.wg_public_key = pub
             return priv
         except Exception as e:
@@ -1849,17 +1941,19 @@ class SpokeAgent:
         # carry the port the corresponding rpc-server will listen on.
         gpus_payload = []
         for g in self.gpus:
-            gpus_payload.append({
-                "index": g.index,
-                "vendor": g.vendor,
-                "model": g.model,
-                "memory_mb": g.memory_mb,
-                "compute_capability": g.compute_capability,
-                "device_index": g.vendor_device_index,
-                "rpc_port": g.rpc_port,
-                "gfx_target": g.gfx_target,
-                "hsa_override_gfx_version": g.hsa_override_gfx_version,
-            })
+            gpus_payload.append(
+                {
+                    "index": g.index,
+                    "vendor": g.vendor,
+                    "model": g.model,
+                    "memory_mb": g.memory_mb,
+                    "compute_capability": g.compute_capability,
+                    "device_index": g.vendor_device_index,
+                    "rpc_port": g.rpc_port,
+                    "gfx_target": g.gfx_target,
+                    "hsa_override_gfx_version": g.hsa_override_gfx_version,
+                }
+            )
 
         compute_profile = {
             "ram_gb": self.cpu.system_memory_gb,
@@ -1905,13 +1999,17 @@ class SpokeAgent:
         try:
             r = requests.post(
                 f"{self.sub_hub_url}/api/v1/gpu/register",
-                json=payload, headers=_headers_odoo, timeout=15,
+                json=payload,
+                headers=_headers_odoo,
+                timeout=15,
             )
         except Exception as e:
             logger.error("registration HTTP error: %s", e)
             return False
         if r.status_code != 200:
-            logger.error("registration failed: HTTP %s — %s", r.status_code, r.text[:200])
+            logger.error(
+                "registration failed: HTTP %s — %s", r.status_code, r.text[:200]
+            )
             return False
         try:
             body = r.json()
@@ -1935,7 +2033,9 @@ class SpokeAgent:
 
         # NEW: Write the node_id to disk so `--drain-only` can find it
         try:
-            node_id_file = os.path.join(os.path.dirname(self.drain_requested_file), "node-id")
+            node_id_file = os.path.join(
+                os.path.dirname(self.drain_requested_file), "node-id"
+            )
             dir_name = os.path.dirname(node_id_file)
             if dir_name:
                 os.makedirs(dir_name, exist_ok=True)
@@ -1943,10 +2043,13 @@ class SpokeAgent:
                 f.write(str(self.node_id))
         except Exception as e:
             logger.warning("could not write node-id file: %s", e)
-        
-        logger.info("registered with hub: node_id=%s ip=%s backends=%s",
-                    self.node_id, result["node"].get("ip"),
-                    len(self.rpc_backends))
+
+        logger.info(
+            "registered with hub: node_id=%s ip=%s backends=%s",
+            self.node_id,
+            result["node"].get("ip"),
+            len(self.rpc_backends),
+        )
 
         # Option B (2026-11-16): persist the heartbeat secret that the
         # hub included in the registration response. The spoke uses this
@@ -2013,11 +2116,16 @@ class SpokeAgent:
         """
         stats = {"util": 0.0, "mem_util": 0.0, "temp": 0.0}
         if gpu.vendor == "nvidia" and _have("nvidia-smi"):
-            out = _run([
-                "nvidia-smi", "-i", str(gpu.vendor_device_index),
-                "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
-                "--format=csv,noheader,nounits",
-            ], timeout=5)
+            out = _run(
+                [
+                    "nvidia-smi",
+                    "-i",
+                    str(gpu.vendor_device_index),
+                    "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
+                    "--format=csv,noheader,nounits",
+                ],
+                timeout=5,
+            )
             if out:
                 p = [x.strip() for x in out.split(",")]
                 try:
@@ -2028,8 +2136,16 @@ class SpokeAgent:
                 except (ValueError, IndexError):
                     pass
         elif gpu.vendor == "amd" and _have("rocm-smi"):
-            out = _run(["rocm-smi", "-d", str(gpu.vendor_device_index),
-                        "--showuse", "--showtemp"], timeout=5)
+            out = _run(
+                [
+                    "rocm-smi",
+                    "-d",
+                    str(gpu.vendor_device_index),
+                    "--showuse",
+                    "--showtemp",
+                ],
+                timeout=5,
+            )
             if out:
                 m = re.search(r"GPU use \(%\): (\d+)", out)
                 if m:
@@ -2064,10 +2180,12 @@ class SpokeAgent:
         # Per-GPU stats
         gpu_stats = [self._gpu_utilisation_for(g) for g in self.gpus]
         # Average across GPUs (or zero if no GPUs).
-        avg_util = (sum(s["util"] for s in gpu_stats) / len(gpu_stats)
-                    if gpu_stats else 0.0)
-        avg_mem = (sum(s["mem_util"] for s in gpu_stats) / len(gpu_stats)
-                   if gpu_stats else 0.0)
+        avg_util = (
+            sum(s["util"] for s in gpu_stats) / len(gpu_stats) if gpu_stats else 0.0
+        )
+        avg_mem = (
+            sum(s["mem_util"] for s in gpu_stats) / len(gpu_stats) if gpu_stats else 0.0
+        )
 
         payload = {
             "node_id": self.node_id,
@@ -2104,12 +2222,11 @@ class SpokeAgent:
         #      secret here means the LangGraph heartbeat will 401 and the
         #      node will not become healthy. That is the desired behaviour
         #      — better to fail visibly than to silently appear healthy.
-        _heartbeat_secret = (
-            self.config.get("heartbeat_secret")
-            or os.getenv("LANGGRAPH_HEARTBEAT_SECRET", "")
+        _heartbeat_secret = self.config.get("heartbeat_secret") or os.getenv(
+            "LANGGRAPH_HEARTBEAT_SECRET", ""
         )
         _headers_odoo = {"Authorization": f"Bearer {self.registration_token}"}
-        _headers_lg   = {"Authorization": f"Bearer {_heartbeat_secret}"}
+        _headers_lg = {"Authorization": f"Bearer {_heartbeat_secret}"}
 
         if not _heartbeat_secret:
             logger.warning(
@@ -2124,8 +2241,12 @@ class SpokeAgent:
 
         # Odoo (durable record) — registration token
         try:
-            r = requests.post(f"{self.sub_hub_url}/api/v1/gpu/heartbeat",
-                              json=payload, headers=_headers_odoo, timeout=10)
+            r = requests.post(
+                f"{self.sub_hub_url}/api/v1/gpu/heartbeat",
+                json=payload,
+                headers=_headers_odoo,
+                timeout=10,
+            )
             ok = ok or (r.status_code == 200)
         except Exception as e:
             logger.debug("Odoo heartbeat failed: %s", e)
@@ -2133,12 +2254,17 @@ class SpokeAgent:
         # LangGraph (real-time signal) — heartbeat secret
         if self.langgraph_url:
             try:
-                r = requests.post(f"{self.langgraph_url}/nodes/heartbeat",
-                                  json=payload, headers=_headers_lg, timeout=10)
+                r = requests.post(
+                    f"{self.langgraph_url}/nodes/heartbeat",
+                    json=payload,
+                    headers=_headers_lg,
+                    timeout=10,
+                )
                 if r.status_code not in (200,):
                     logger.warning(
                         "LangGraph heartbeat rejected: HTTP %s — %s",
-                        r.status_code, r.text[:120],
+                        r.status_code,
+                        r.text[:120],
                     )
                 ok = ok or (r.status_code == 200)
             except Exception as e:
@@ -2147,13 +2273,18 @@ class SpokeAgent:
         # Fields only LangGraph understands. Sending them to Odoo is at best
         # ignored and at worst 422 if Odoo's validation tightens later.
         _odoo_payload = {
-            k: v for k, v in payload.items()
+            k: v
+            for k, v in payload.items()
             if k not in ("draining", "is_available", "rpc_workers")
         }
 
         try:
-            r = requests.post(f"{self.sub_hub_url}/api/v1/gpu/heartbeat",
-                              json=_odoo_payload, headers=_headers_odoo, timeout=10)
+            r = requests.post(
+                f"{self.sub_hub_url}/api/v1/gpu/heartbeat",
+                json=_odoo_payload,
+                headers=_headers_odoo,
+                timeout=10,
+            )
             ok = ok or (r.status_code == 200)
         except Exception as e:
             logger.debug("Odoo heartbeat failed: %s", e)
@@ -2162,12 +2293,17 @@ class SpokeAgent:
         # draining and is_available.
         if self.langgraph_url:
             try:
-                r = requests.post(f"{self.langgraph_url}/nodes/heartbeat",
-                                  json=payload, headers=_headers_lg, timeout=10)
+                r = requests.post(
+                    f"{self.langgraph_url}/nodes/heartbeat",
+                    json=payload,
+                    headers=_headers_lg,
+                    timeout=10,
+                )
                 if r.status_code not in (200,):
                     logger.warning(
                         "LangGraph heartbeat rejected: HTTP %s — %s",
-                        r.status_code, r.text[:120],
+                        r.status_code,
+                        r.text[:120],
                     )
                 ok = ok or (r.status_code == 200)
             except Exception as e:
@@ -2247,7 +2383,8 @@ class SpokeAgent:
         # short-circuit this wait. Today there is no such path.
         logger.info(
             "waiting %ds for in-flight generation to complete "
-            "(shutdown_grace_seconds)", grace
+            "(shutdown_grace_seconds)",
+            grace,
         )
         self._exit_event.wait(timeout=grace)
 
@@ -2300,15 +2437,15 @@ class SpokeAgent:
     def _watch_drain_file(self) -> None:
         """
         Poll for the drain trigger file. If it appears, trigger drain.
-    
+
         This is the Windows path: the NETTRADES Networking Service writes
         the trigger file on SERVICE_CONTROL_PRESHUTDOWN (see
         nettrades-netsvc/main.go), and this thread turns that into the
         same drain sequence that SIGTERM triggers on Linux.
-    
+
         On Linux, the file is optional. If no external process writes it,
         this thread simply sleeps. The primary Linux path is SIGTERM.
-    
+
         STALE-FILE HANDLING (2026-10-22):
         If the machine lost power during a previous shutdown, the trigger
         file may survive the reboot. We must NOT interpret that as a live
@@ -2319,11 +2456,11 @@ class SpokeAgent:
         path = self.drain_requested_file
         if not path:
             return
-    
+
         # Record the process start time. A trigger file older than this was
         # left behind by a previous run and must be ignored.
         process_start_ts = time.time()
-    
+
         # If a stale trigger exists from before we started, delete it. It is
         # not a live signal.
         try:
@@ -2333,12 +2470,13 @@ class SpokeAgent:
                     logger.warning(
                         "Ignoring stale drain trigger file %s "
                         "(written %.1fs before startup)",
-                        path, process_start_ts - mtime,
+                        path,
+                        process_start_ts - mtime,
                     )
                     os.remove(path)
         except OSError:
             pass
-    
+
         while self.running and not self._draining:
             try:
                 if os.path.isfile(path):
@@ -2385,8 +2523,9 @@ class SpokeAgent:
             return
 
         try:
-            bind_host = choose_rpc_bind_host(self.use_wireguard, self.lan_ip,
-                                             self.wg_address, RPC_HOST)
+            bind_host = choose_rpc_bind_host(
+                self.use_wireguard, self.lan_ip, self.wg_address, RPC_HOST
+            )
         except ValueError as exc:
             logger.error("%s; exiting", exc)
             if self.use_wireguard:
@@ -2434,6 +2573,7 @@ class SpokeAgent:
 # CLI
 # =============================================================================
 
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="NETTRADES Spoke Agent")
     parser.add_argument("--config", default=CONFIG_FILE)
@@ -2442,12 +2582,18 @@ def main() -> None:
     parser.add_argument("--node-name")
     parser.add_argument("--token")
     parser.add_argument("--use-wireguard", action="store_true", default=None)
-    parser.add_argument("--detect-only", action="store_true",
-                        help="Print detected hardware profile and exit")
-    parser.add_argument("--drain-only", action="store_true",
-                        help="Send one drain heartbeat to the hub and exit "
-                             "without starting RPC workers. Useful for "
-                             "external shutdown hooks.")
+    parser.add_argument(
+        "--detect-only",
+        action="store_true",
+        help="Print detected hardware profile and exit",
+    )
+    parser.add_argument(
+        "--drain-only",
+        action="store_true",
+        help="Send one drain heartbeat to the hub and exit "
+        "without starting RPC workers. Useful for "
+        "external shutdown hooks.",
+    )
     args = parser.parse_args()
 
     config: Dict[str, Any] = {}

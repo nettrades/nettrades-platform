@@ -1,25 +1,29 @@
 # Governance Documentation
 
-This section covers the project governance, contribution guidelines, roadmap, and licensing information.
+This section covers the project governance, contribution guidelines, roadmap, and licensing information .
 
 ---
 
 ## Overview
 
-NETTRADES.AI is an open-source project with a strong commitment to community, transparency, and sustainable development.
+NETTRADES is a **source-available** project with a strong commitment to ethics, community, transparency and sustainable development.
 
 | Aspect | Details |
 |--------|---------|
-| **License** | Dual-licensed (AGPL-3.0 + LGPL-3.0) |
+| **License** | LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial |  
 | **CLA** | Required for all contributions |
-| **Governance** | BDFL (Benevolent Dictator for Life) model |
-| **Roadmap** | Community-driven, updated quarterly |
+| **Governance** | Benevolent Dictator model |
+| **Roadmap** | Community-input, Benevolent Dictator decided; the issue tracker is the source of truth |
+
+The Issues could be found here: 
+
+https://github.com/nettrades/nettrades-platform/issues
 
 ---
 
 ## Quick Links
 
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](../../CONTRIBUTING.md)
 - [Roadmap →](roadmap.md)
 - [License Information →](../../license.txt)
 
@@ -34,24 +38,27 @@ We welcome contributions of all kinds:
 - **Testing** – Unit tests, integration tests, user testing
 - **Community** – Answering questions, moderating forums, evangelism
 
-[Full Contributing Guide →](contributing.md)
+[Full Contributing Guide →](../../CONTRIBUTING.md)
 
 ---
 
 ## Code of Conduct
 
-We follow the [Contributor Covenant Code of Conduct](https://www.contributor-covenant.org/version/2/0/code_of_conduct/). Please read it before participating in the community.
+We follow the [Contributor Covenant](https://www.contributor-covenant.org), version 2.0, available at [https://www.contributor-covenant.org/version/2/0/code_of_conduct.html](https://www.contributor-covenant.org/version/2/0/code_of_conduct.html).
 
 ---
 
 ## Security Policy
 
-If you discover a security vulnerability, please report it privately to `security@nettrades.ai`. Do not open a public issue.
+If you discover a [security](security.md) vulnerability, please report it privately to `security@nettrades.ai`. Do not open a public issue.
 
 ---
 
 ## Next Steps
 
-- [Contributing Guide →](contributing.md)
+- [Code of Conduct →](../../CODE_OF_CONDUCT.md)
+- [Privacy Policy →](privacy.md)
+- [Security Policy →](security.md)
+- [Contributing Guide →](../../CONTRIBUTING.md)
 - [Roadmap →](roadmap.md)
 - [License →](../../license.txt)

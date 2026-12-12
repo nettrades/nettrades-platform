@@ -22,29 +22,27 @@
 #
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
 
-import os
-import time
 import logging
+import os
 import threading
+import time
+from typing import Any, Dict
+
 import httpx
-from typing import Dict, Any
 
 _logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------
 # Global health status (updated by background thread)
 # -----------------------------------------------------------------------------
-_health_status = {
-    "gpu_healthy": False,
-    "last_checked": 0
-}
+_health_status = {"gpu_healthy": False, "last_checked": 0}
 _health_lock = threading.Lock()
 
 
@@ -61,9 +59,9 @@ def _health_check_loop():
             with httpx.Client(timeout=5.0) as client:
                 response = client.get(
                     f"{gpu_url}/models",
-                    headers={"Authorization": f"Bearer {gpu_api_key}"}
+                    headers={"Authorization": f"Bearer {gpu_api_key}"},
                 )
-                is_healthy = (response.status_code == 200)
+                is_healthy = response.status_code == 200
         except Exception as e:
             _logger.debug(f"Dynamo health check failed: {e}")
             is_healthy = False
@@ -75,6 +73,7 @@ def _health_check_loop():
         _logger.debug(f"Dynamo health status updated: {is_healthy}")
         time.sleep(30)
     pass
+
 
 # -----------------------------------------------------------------------------
 # Start the background thread when the module loads
@@ -114,7 +113,7 @@ def get_inference_backend() -> Dict[str, Any]:
                     f"{gpu_url}/models",
                     headers={"Authorization": f"Bearer {gpu_api_key}"},
                 )
-                is_gpu_healthy = (r.status_code == 200)
+                is_gpu_healthy = r.status_code == 200
         except Exception:
             is_gpu_healthy = False
         with _health_lock:
@@ -126,15 +125,16 @@ def get_inference_backend() -> Dict[str, Any]:
             "type": "gpu",
             "base_url": gpu_url,
             "api_key": gpu_api_key,
-            "model_name": os.getenv("MODEL_NAME", "Qwen2.5-1.5B-Instruct")
+            "model_name": os.getenv("MODEL_NAME", "Qwen2.5-1.5B-Instruct"),
         }
     else:
         return {
             "type": "cpu",
             "base_url": cpu_url,
             "api_key": cpu_api_key,
-            "model_name": "llama-cpp-model"
+            "model_name": "llama-cpp-model",
         }
+
 
 # -----------------------------------------------------------------------------
 # Public API: make_llm_for_track (per-invocation backend selection)
@@ -166,6 +166,7 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
             track the supervisor chose.
     """
     import os
+
     from langchain_openai import ChatOpenAI
 
     if track == "dynamo":

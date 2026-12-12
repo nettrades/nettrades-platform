@@ -54,23 +54,24 @@
 #   fix below is necessary but not sufficient.
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
 
-import os
 import json
 import logging
-from typing import Dict, Any, Optional
+import os
+from typing import Any, Dict, Optional
 
 # -----------------------------------------------------------------------------
 # Optional imports - fallback if aiohttp is not available
 # -----------------------------------------------------------------------------
 try:
     import aiohttp
+
     HAS_AIOHTTP = True
 except ImportError:
     HAS_AIOHTTP = False
@@ -129,7 +130,9 @@ class BridgeService:
         """
         Route a request through the bridge to determine the processing target.
         """
-        _logger.info(f"Bridge routing request for intent: {intent}, company: {company_id}")
+        _logger.info(
+            f"Bridge routing request for intent: {intent}, company: {company_id}"
+        )
 
         if not HAS_AIOHTTP:
             _logger.warning("aiohttp not available - bridge routing disabled")
@@ -153,16 +156,14 @@ class BridgeService:
                         result = await response.json()
                         _logger.info(f"Bridge responded with status: {response.status}")
 
-                        if result.get('status') == 'success':
-                            bridge_data = result.get('data', {})
-                            if bridge_data.get('source') != 'local':
+                        if result.get("status") == "success":
+                            bridge_data = result.get("data", {})
+                            if bridge_data.get("source") != "local":
                                 _logger.info(
                                     f"Bridge routed remotely for intent: {intent}"
                                 )
                                 return bridge_data
-                            _logger.info(
-                                f"Bridge routed locally for intent: {intent}"
-                            )
+                            _logger.info(f"Bridge routed locally for intent: {intent}")
                             return None
                     else:
                         # Include the response body in the log. Without it,
@@ -174,8 +175,10 @@ class BridgeService:
                             body_snippet = "<unreadable>"
                         _logger.warning(
                             "Bridge HTTP error: %s %s (url=%s, body=%r)",
-                            response.status, response.reason,
-                            self.bridge_url, body_snippet,
+                            response.status,
+                            response.reason,
+                            self.bridge_url,
+                            body_snippet,
                         )
                         return None
         except aiohttp.ClientError as e:
@@ -188,7 +191,9 @@ class BridgeService:
             _logger.warning(f"Bridge HTTP unexpected error: {e}")
             return None
 
-    async def get_config(self, company_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+    async def get_config(
+        self, company_id: Optional[int] = None
+    ) -> Optional[Dict[str, Any]]:
         """
         Get the effective bridge configuration for a company.
         """
@@ -210,7 +215,7 @@ class BridgeService:
                 ) as response:
                     if response.status == 200:
                         result = await response.json()
-                        return result.get('data', {})
+                        return result.get("data", {})
                     # Same diagnostic improvement as route_request.
                     try:
                         body_snippet = (await response.text())[:200]
@@ -218,8 +223,10 @@ class BridgeService:
                         body_snippet = "<unreadable>"
                     _logger.warning(
                         "Bridge config HTTP error: %s %s (url=%s, body=%r)",
-                        response.status, response.reason,
-                        config_url, body_snippet,
+                        response.status,
+                        response.reason,
+                        config_url,
+                        body_snippet,
                     )
                     return None
         except Exception as e:

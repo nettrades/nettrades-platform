@@ -38,9 +38,9 @@
 #   - All original deployment steps preserved for HUB mode.
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -107,8 +107,11 @@ fi
 # Source shared libraries
 # -----------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib/colors.sh
 source "$SCRIPT_DIR/lib/colors.sh"
+# shellcheck source=lib/logging.sh
 source "$SCRIPT_DIR/lib/logging.sh"
+# shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
 
 # -----------------------------------------------------------------------------
@@ -378,6 +381,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # Source .env to get runtime configuration
     # -------------------------------------------------------------------------
     set -a
+    # shellcheck source=/dev/null
     source "$ENV_FILE"
     set +a
 
@@ -481,7 +485,8 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
 
         # Only auto-detect if DOMAIN is empty or still a placeholder
         log_info "DOMAIN not configured or using default. Auto-detecting..."
-        local public_ip=$(curl -s ifconfig.me 2>/dev/null || echo "")
+        local public_ip
+        public_ip=$(curl -s ifconfig.me 2>/dev/null || echo "")
         if [[ -n "$public_ip" ]]; then
             DOMAIN="$public_ip"
             log_info "Using detected public IP: $DOMAIN"
@@ -881,7 +886,7 @@ EOF
     # -----------------------------------------------------------------------------
     # Start PostgreSQL and initialise the database (if empty)
     # -----------------------------------------------------------------------------
-    cd "$DEPLOY_DIR"
+    cd "$DEPLOY_DIR" || { log_error "cannot cd to $DEPLOY_DIR"; exit 1; }
     log_step "Starting PostgreSQL container and initialising database..."
 
     if command -v dos2unix &>/dev/null && grep -q $'\r' "$ENV_FILE" 2>/dev/null; then
@@ -892,6 +897,7 @@ EOF
     fi
 
     set -a
+    # shellcheck source=/dev/null
     source "$ENV_FILE"
     set +a
 
@@ -1696,15 +1702,14 @@ EOF
 
     if [[ -f "$SCRIPT_DIR/install-modules.sh" ]]; then
         log_step "Installing NETTRADES Odoo modules..."
-        ARGS=""
-        [[ "$FORCE" == true ]] && ARGS="$ARGS --force"
-        [[ "$UPGRADE" == true ]] && ARGS="$ARGS --upgrade"
-        [[ "$AUTO" == true ]] && ARGS="$ARGS --auto"
-        bash "$SCRIPT_DIR/install-modules.sh" $ARGS
+        INSTALL_ARGS=()
+        [[ "$FORCE"   == true ]] && INSTALL_ARGS+=("--force")
+        [[ "$UPGRADE" == true ]] && INSTALL_ARGS+=("--upgrade")
+        [[ "$AUTO"    == true ]] && INSTALL_ARGS+=("--auto")
+        bash "$SCRIPT_DIR/install-modules.sh" "${INSTALL_ARGS[@]}"
     else
         log_warning "install-modules.sh not found – skipping module installation"
     fi
-
 
     # -------------------------------------------------------------------------
     # Re-run configure-odoo-admin.sh AFTER install-modules.sh.
@@ -1743,7 +1748,6 @@ EOF
         # The values are the same ones written by the first pass, but
         # reading them again here keeps the block symmetric and makes
         # the second pass idempotent if the first was interrupted.
-        ADMIN_UID_2=$(grep '^ADMIN_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
         SERVICE_UID_2=$(grep '^NETTRADES_SERVICE_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
         SERVICE_PASSWORD_2=$(grep '^NETTRADES_SERVICE_PASSWORD=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
         SERVICE_API_KEY_2=$(grep '^NETTRADES_SERVICE_API_KEY=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')

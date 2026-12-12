@@ -3,9 +3,9 @@
 # FILE: scripts/configure-hub-for-spokes.sh
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -23,6 +23,7 @@ if [[ ! -f "$ENV_FILE" ]]; then
 fi
 
 set -a
+# shellcheck source=/dev/null  # path is dynamic; content provided by nettrades-setup.sh
 source "$ENV_FILE"
 set +a
 
@@ -88,7 +89,7 @@ else:
 
     Node = env['gpu.node'].sudo()
     dynamo_node = Node.search([('inference_capability', '=', 'dynamo_worker')], limit=1)
-    
+
     if dynamo_reachable:
         # The supervisor uses this to decide whether the model fits
         # before routing to Dynamo (Tier 2). It must be real VRAM,
@@ -177,6 +178,7 @@ else:
                 '[configure-hub-for-spokes] no dynamo_worker (endpoint unreachable)',
                 file=sys.stderr,
             )
+
 Token = env['gpu.registration.token'].sudo()
 plaintext = None
 try:
@@ -223,7 +225,7 @@ print('NETTRADES_TOKEN=%s' % plaintext)
 print('NETTRADES_CLUSTER_ID=%s' % cluster.id)
 PYEOF
 
-cd "$DEPLOY_DIR"
+cd "$DEPLOY_DIR" || { echo "ERROR: cannot cd to $DEPLOY_DIR" >&2; exit 1; }
 
 TOKEN_OUTPUT=$(docker compose exec -T \
     -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \

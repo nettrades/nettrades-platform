@@ -65,9 +65,9 @@
 #     block traffic to Dynamo / local / remote.
 # =============================================================================
 #
-# SPDX-License-Identifier: BUSL-1.1 OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
-# Licensed under LICENSE.txt (BUSL-1.1 -> Open RAIL-S) and strictly conditioned
+# Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
 # upon compliance with ETHICAL-STATEMENT.md. See also LEGAL/IP-AND-PATENTS.md.
 # THE FUTURE OF WORK is a registered trade mark in the United Kingdom (No. UK00004257743) of NETTRADES LIMITED.
 # Distributed WITHOUT ANY WARRANTY.
@@ -75,36 +75,38 @@
 import asyncio
 import json
 import logging
+import os
 import time
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
 
-from langgraph.graph import StateGraph, START
+import httpx
+from circuitbreaker import CircuitBreaker, CircuitBreakerError
 from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import START, StateGraph
 
-import httpx, os
-    
+# -----------------------------------------------------------------------------
+# Import resilience utilities (retry and circuit breaker)
+# -----------------------------------------------------------------------------
+from tenacity import (
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential,
+)
+
+from agents.action_agent import create_action_agent
+from agents.ask_someone_agent import create_ask_someone_agent
+from agents.freelance_agent import create_freelance_agent
+from agents.good_answer_agent import create_good_answer_agent
+from agents.gpu_management_agent import create_gpu_management_agent
+from agents.gpu_marketplace_agent import create_gpu_marketplace_agent
+from agents.lead_gen_agent import create_lead_gen_agent
+
 # -----------------------------------------------------------------------------
 # Import sub-agent creators
 # -----------------------------------------------------------------------------
 from agents.recruitment_agent import create_recruitment_agent
-from agents.freelance_agent import create_freelance_agent
-from agents.lead_gen_agent import create_lead_gen_agent
-from agents.gpu_management_agent import create_gpu_management_agent
 from agents.vision_agent import create_vision_agent
-from agents.action_agent import create_action_agent
-from agents.ask_someone_agent import create_ask_someone_agent
-from agents.good_answer_agent import create_good_answer_agent
-from agents.gpu_marketplace_agent import create_gpu_marketplace_agent
-
-# -----------------------------------------------------------------------------
-# Import LLM Factory for dynamic provider selection
-# -----------------------------------------------------------------------------
-from tools.llm_factory import get_llm
-
-# -----------------------------------------------------------------------------
-# Import inference backend detection (unified module)
-# -----------------------------------------------------------------------------
-from tools import get_inference_backend
 
 # -----------------------------------------------------------------------------
 # Import bridge integration (hub-and-spoke routing)
@@ -112,20 +114,24 @@ from tools import get_inference_backend
 from bridge_integration import BridgeService
 
 # -----------------------------------------------------------------------------
-# Import self-improving integration (continuous learning)
-# -----------------------------------------------------------------------------
-from self_improving_integration import SelfImprovingService, EpisodeData
-
-# -----------------------------------------------------------------------------
 # Import node health monitor (src/core/node_health.py)
 # -----------------------------------------------------------------------------
-from node_health import get_health_monitor, NodeHealth
+from node_health import NodeHealth, get_health_monitor
 
 # -----------------------------------------------------------------------------
-# Import resilience utilities (retry and circuit breaker)
+# Import self-improving integration (continuous learning)
 # -----------------------------------------------------------------------------
-from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
-from circuitbreaker import CircuitBreaker, CircuitBreakerError
+from self_improving_integration import EpisodeData, SelfImprovingService
+
+# -----------------------------------------------------------------------------
+# Import inference backend detection (unified module)
+# -----------------------------------------------------------------------------
+from tools import get_inference_backend
+
+# -----------------------------------------------------------------------------
+# Import LLM Factory for dynamic provider selection
+# -----------------------------------------------------------------------------
+from tools.llm_factory import get_llm
 
 # -----------------------------------------------------------------------------
 # Logging setup
@@ -137,8 +143,8 @@ _logger = logging.getLogger(__name__)
 MAX_FOLLOWUP_ROUNDS = 3
 
 # Default thresholds for hardware-aware routing.
-MODEL_SIZE_THRESHOLD_BYTES = 40 * 1024 * 1024 * 1024   # 40 GB
-VRAM_HEADROOM_FACTOR = 0.85                             # Reserve 15% VRAM
+MODEL_SIZE_THRESHOLD_BYTES = 40 * 1024 * 1024 * 1024  # 40 GB
+VRAM_HEADROOM_FACTOR = 0.85  # Reserve 15% VRAM
 
 # Timeout for the RPC pre-generation health check. Short so a hung
 # cluster cannot stall the routing decision.
@@ -150,6 +156,7 @@ RPC_PREFLIGHT_TIMEOUT = 5.0
 # =============================================================================
 class SupervisorCircuitBreaker(CircuitBreaker):
     """Custom circuit breaker for supervisor graph calls."""
+
     pass
 
 
@@ -174,6 +181,8 @@ _supervisor_breaker = SupervisorCircuitBreaker(
 )
 
 
+import threading
+
 # =============================================================================
 # ROUTING EVENT LOG (2026-10)
 # =============================================================================
@@ -197,7 +206,6 @@ _supervisor_breaker = SupervisorCircuitBreaker(
 # =============================================================================
 from collections import deque
 from datetime import datetime
-import threading
 
 _ROUTING_EVENTS: "deque[dict]" = deque(maxlen=200)
 _ROUTING_LOCK = threading.Lock()
@@ -206,12 +214,14 @@ _ROUTING_LOCK = threading.Lock()
 def record_routing_event(event: str, track: str = "", detail: str = "") -> None:
     """Append a routing event to the ring buffer. Thread-safe."""
     with _ROUTING_LOCK:
-        _ROUTING_EVENTS.append({
-            "ts": datetime.utcnow().isoformat() + "Z",
-            "event": event,
-            "track": track,
-            "detail": detail,
-        })
+        _ROUTING_EVENTS.append(
+            {
+                "ts": datetime.utcnow().isoformat() + "Z",
+                "event": event,
+                "track": track,
+                "detail": detail,
+            }
+        )
 
 
 def get_routing_events(limit: int = 100) -> list:
@@ -220,10 +230,12 @@ def get_routing_events(limit: int = 100) -> list:
         events = list(_ROUTING_EVENTS)
     return events[-limit:]
 
+
 def _return_pinned(track: str) -> str:
     # The "pinned" event was already recorded at the top of
     # _select_inference_track. We do not record a second one here.
     return track
+
 
 # -----------------------------------------------------------------------------
 # Helper: decide + record in one call.
@@ -246,20 +258,23 @@ def _decide(track: str, reason: str, hardware: Dict[str, Any]) -> str:
     )
     return track
 
+
 # =============================================================================
 # RESILIENT INVOCATION WRAPPER
 # =============================================================================
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
-    retry=retry_if_exception_type((
-        ConnectionError,
-        TimeoutError,
-        asyncio.TimeoutError,
-        httpx.ConnectError,
-        httpx.TimeoutException,
-        httpx.ReadError,
-    )),
+    retry=retry_if_exception_type(
+        (
+            ConnectionError,
+            TimeoutError,
+            asyncio.TimeoutError,
+            httpx.ConnectError,
+            httpx.TimeoutException,
+            httpx.ReadError,
+        )
+    ),
     reraise=True,
 )
 async def invoke_supervisor_with_retry(
@@ -284,6 +299,7 @@ async def invoke_supervisor_with_retry(
             is NOT retried by tenacity — it propagates immediately to the
             caller, which returns 503 + Retry-After to the client.
     """
+
     async def _invoke():
         return await supervisor.ainvoke(state, config=config)
 
@@ -291,7 +307,9 @@ async def invoke_supervisor_with_retry(
         result = await _supervisor_breaker.call_async(_invoke)
         return result
     except CircuitBreakerError:
-        _logger.error("Circuit breaker is open - supervisor invocation temporarily blocked.")
+        _logger.error(
+            "Circuit breaker is open - supervisor invocation temporarily blocked."
+        )
         raise
 
 
@@ -318,6 +336,7 @@ _logger.info("All sub-agents loaded successfully")
 # HARDWARE-AWARE ROUTING HELPERS
 # =============================================================================
 
+
 async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
     """
     Query the available hardware for a company.
@@ -332,17 +351,17 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
     """
 
     result = {
-        'dynamo_vram_mb': 0,
-        'rpc_vram_mb': 0,
-        'rpc_nodes': [],
-        'rpc_cluster_id': None,
-        'fallback_policy': {
-            'allow_dynamo_fallback': False,
-            'allow_rpc_partial_fallback': False,
-            'allow_marketplace_fallback': False,
-            'allow_external_api_fallback': False,
-            'external_api_provider': 'openai',
-            'external_api_model': 'gpt-4o',
+        "dynamo_vram_mb": 0,
+        "rpc_vram_mb": 0,
+        "rpc_nodes": [],
+        "rpc_cluster_id": None,
+        "fallback_policy": {
+            "allow_dynamo_fallback": False,
+            "allow_rpc_partial_fallback": False,
+            "allow_marketplace_fallback": False,
+            "allow_external_api_fallback": False,
+            "external_api_provider": "openai",
+            "external_api_model": "gpt-4o",
         },
     }
 
@@ -362,15 +381,18 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
                 "gpu.cluster",
                 "search_read",
                 [[("company_id", "=", company_id)]],
-                {"fields": [
-                    "id", "trust_mode",
-                    "allow_dynamo_fallback",
-                    "allow_rpc_partial_fallback",
-                    "allow_marketplace_fallback",
-                    "allow_external_api_fallback",
-                    "external_api_provider",
-                    "external_api_model",
-                ]},
+                {
+                    "fields": [
+                        "id",
+                        "trust_mode",
+                        "allow_dynamo_fallback",
+                        "allow_rpc_partial_fallback",
+                        "allow_marketplace_fallback",
+                        "allow_external_api_fallback",
+                        "external_api_provider",
+                        "external_api_model",
+                    ]
+                },
             ],
         },
         "id": 1,
@@ -379,8 +401,7 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
 
     try:
         async with httpx.AsyncClient(timeout=5) as client:
-            r = await client.post(f"{odoo_url}/jsonrpc", json=payload,
-                                  headers=headers)
+            r = await client.post(f"{odoo_url}/jsonrpc", json=payload, headers=headers)
             if r.status_code == 200:
                 clusters = r.json().get("result", [])
                 clusters = clusters or []
@@ -388,27 +409,39 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
                     if c.get("trust_mode") == "company_multi_gpu":
                         pass
                     else:
-                        if result['rpc_cluster_id'] is None:
-                            result['rpc_cluster_id'] = c["id"]
-                            result['fallback_policy'] = {
-                                'allow_dynamo_fallback': c.get('allow_dynamo_fallback', False),
-                                'allow_rpc_partial_fallback': c.get('allow_rpc_partial_fallback', False),
-                                'allow_marketplace_fallback': c.get('allow_marketplace_fallback', False),
-                                'allow_external_api_fallback': c.get('allow_external_api_fallback', False),
-                                'external_api_provider': c.get('external_api_provider', 'openai'),
-                                'external_api_model': c.get('external_api_model', 'gpt-4o'),
+                        if result["rpc_cluster_id"] is None:
+                            result["rpc_cluster_id"] = c["id"]
+                            result["fallback_policy"] = {
+                                "allow_dynamo_fallback": c.get(
+                                    "allow_dynamo_fallback", False
+                                ),
+                                "allow_rpc_partial_fallback": c.get(
+                                    "allow_rpc_partial_fallback", False
+                                ),
+                                "allow_marketplace_fallback": c.get(
+                                    "allow_marketplace_fallback", False
+                                ),
+                                "allow_external_api_fallback": c.get(
+                                    "allow_external_api_fallback", False
+                                ),
+                                "external_api_provider": c.get(
+                                    "external_api_provider", "openai"
+                                ),
+                                "external_api_model": c.get(
+                                    "external_api_model", "gpt-4o"
+                                ),
                             }
     except Exception as e:
         _logger.warning(f"Failed to query Odoo GPU clusters: {e}")
 
     monitor = get_health_monitor()
-    for node in monitor.get_healthy_nodes_by_role('rpc_worker'):
-        result['rpc_nodes'].append(node.node_id)
+    for node in monitor.get_healthy_nodes_by_role("rpc_worker"):
+        result["rpc_nodes"].append(node.node_id)
         if node.vram_total_mb > 0:
-            result['rpc_vram_mb'] += node.vram_total_mb
-    for node in monitor.get_healthy_nodes_by_role('dynamo_worker'):
+            result["rpc_vram_mb"] += node.vram_total_mb
+    for node in monitor.get_healthy_nodes_by_role("dynamo_worker"):
         if node.vram_total_mb > 0:
-            result['dynamo_vram_mb'] += node.vram_total_mb
+            result["dynamo_vram_mb"] += node.vram_total_mb
 
     # Fallback: if the health monitor does not know about any
     # dynamo_worker (e.g. the inventory refresh has not run yet), read
@@ -418,24 +451,32 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
     if result["dynamo_vram_mb"] == 0:
         try:
             dyn_payload = {
-                "jsonrpc": "2.0", "method": "call",
+                "jsonrpc": "2.0",
+                "method": "call",
                 "params": {
-                    "service": "object", "method": "execute_kw",
+                    "service": "object",
+                    "method": "execute_kw",
                     "args": [
                         os.getenv("ODOO_DB", "odoo"),
                         int(os.getenv("ODOO_USER", "1")),
                         os.getenv("ODOO_PASSWORD", "admin"),
-                        "gpu.node", "search_read",
-                        [[("inference_capability", "=", "dynamo_worker"),
-                          ("state", "=", "active")]],
+                        "gpu.node",
+                        "search_read",
+                        [
+                            [
+                                ("inference_capability", "=", "dynamo_worker"),
+                                ("state", "=", "active"),
+                            ]
+                        ],
                         {"fields": ["id", "gpus"]},
                     ],
                 },
                 "id": 1,
             }
             async with httpx.AsyncClient(timeout=5) as client:
-                r = await client.post(f"{odoo_url}/jsonrpc",
-                                      json=dyn_payload, headers=headers)
+                r = await client.post(
+                    f"{odoo_url}/jsonrpc", json=dyn_payload, headers=headers
+                )
                 if r.status_code == 200:
                     for n in r.json().get("result", []):
                         gpus = n.get("gpus") or []
@@ -451,6 +492,7 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
             _logger.warning(f"Dynamo worker direct lookup failed: {e}")
 
     return result
+
 
 def _model_fits_in_vram(model_size_bytes: int, available_vram_mb: int) -> bool:
     """Check whether a model fits in the available VRAM with headroom."""
@@ -471,6 +513,7 @@ class ClusterRecovering(Exception):
     and confuses users; the correct behaviour is to fail loudly and let
     the user retry once the cluster has recovered.
     """
+
     pass
 
 
@@ -512,6 +555,7 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                 reachable = False
                 try:
                     from rpc_scheduler import RPCScheduler
+
                     scheduler = RPCScheduler()
                     reachable = await asyncio.wait_for(
                         scheduler.pre_generation_check(cluster_id),
@@ -529,7 +573,9 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                     # failover policy is evaluated. If no policy permits an
                     # alternative, ClusterRecovering propagates to the client as a
                     # clean HTTP 503 rather than a raw 500 from the master.
-                    _logger.error(f"rpc_scheduler not importable: {e} — treating cluster as unreachable")
+                    _logger.error(
+                        f"rpc_scheduler not importable: {e} — treating cluster as unreachable"
+                    )
                     reachable = False
 
                 # Record the preflight outcome either way.
@@ -542,7 +588,7 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                 if not reachable:
                     # The pinned RPC cluster is unreachable.
                     # Evaluate the failover policy.
-                    policy = hardware.get('fallback_policy', {})
+                    policy = hardware.get("fallback_policy", {})
                     _logger.warning(
                         f"Pinned RPC cluster {cluster_id} unreachable. "
                         f"Policy: dynamo={policy.get('allow_dynamo_fallback')}, "
@@ -551,37 +597,49 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                         f"external={policy.get('allow_external_api_fallback')}"
                     )
 
-                    if policy.get('allow_dynamo_fallback') and hardware.get('dynamo_vram_mb', 0) > 0:
+                    if (
+                        policy.get("allow_dynamo_fallback")
+                        and hardware.get("dynamo_vram_mb", 0) > 0
+                    ):
                         _logger.info("Failover: routing to Dynamo cluster")
-                        record_routing_event("failover_tier2", "dynamo",
-                                             "RPC unreachable, hub fallback")
-                        return 'dynamo'
+                        record_routing_event(
+                            "failover_tier2", "dynamo", "RPC unreachable, hub fallback"
+                        )
+                        return "dynamo"
 
-                    if policy.get('allow_rpc_partial_fallback'):
+                    if policy.get("allow_rpc_partial_fallback"):
                         # Check if any RPC workers are still reachable
-                        if hardware.get('rpc_nodes'):
+                        if hardware.get("rpc_nodes"):
                             _logger.info("Failover: using partial RPC cluster")
-                            record_routing_event("failover_tier3", "rpc",
-                                                 "RPC partial rebuild")
-                            return 'rpc'
+                            record_routing_event(
+                                "failover_tier3", "rpc", "RPC partial rebuild"
+                            )
+                            return "rpc"
 
-                    if policy.get('allow_marketplace_fallback'):
+                    if policy.get("allow_marketplace_fallback"):
                         _logger.info("Failover: routing to GPU marketplace")
-                        record_routing_event("failover_tier4", "remote_marketplace",
-                                             "RPC unreachable, marketplace fallback")
-                        return 'remote_marketplace'
+                        record_routing_event(
+                            "failover_tier4",
+                            "remote_marketplace",
+                            "RPC unreachable, marketplace fallback",
+                        )
+                        return "remote_marketplace"
 
-                    if policy.get('allow_external_api_fallback'):
+                    if policy.get("allow_external_api_fallback"):
                         _logger.info(
                             f"Failover: routing to external API "
                             f"({policy.get('external_api_provider')})"
                         )
-                        record_routing_event("failover_tier5", "remote_external",
-                                             f"RPC unreachable, {policy.get('external_api_provider')}")
-                        return 'remote_external'
+                        record_routing_event(
+                            "failover_tier5",
+                            "remote_external",
+                            f"RPC unreachable, {policy.get('external_api_provider')}",
+                        )
+                        return "remote_external"
 
-                    record_routing_event("failover_tier6", "cluster_recovering",
-                                         "all fallbacks disabled")
+                    record_routing_event(
+                        "failover_tier6", "cluster_recovering", "all fallbacks disabled"
+                    )
                     raise ClusterRecovering(
                         "The distributed inference cluster is recovering "
                         "from a node failure, and no fallback policy is "
@@ -604,11 +662,11 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
     model_size = state.get("model_size_bytes", 0)
 
     # CHANGED: wrap every return with _decide.
-    if model_size and _model_fits_in_vram(model_size, hardware['dynamo_vram_mb']):
-        return _decide('dynamo', "model fits in dynamo VRAM", hardware)
+    if model_size and _model_fits_in_vram(model_size, hardware["dynamo_vram_mb"]):
+        return _decide("dynamo", "model fits in dynamo VRAM", hardware)
 
-    if model_size and _model_fits_in_vram(model_size, hardware['rpc_vram_mb']):
-        return _decide('rpc', "model fits in RPC VRAM", hardware)
+    if model_size and _model_fits_in_vram(model_size, hardware["rpc_vram_mb"]):
+        return _decide("rpc", "model fits in RPC VRAM", hardware)
 
     # Local llama.cpp is always part of the Docker Compose stack (the
     # llama-cpp service on port 8080). We cannot detect host GPU VRAM
@@ -624,11 +682,11 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
     #   - llama-cpp-only box: dynamo_vram is 0, rpc_vram is 0 → local
     #     fires and llama.cpp serves the request.
     # In all three cases the behaviour is what the operator expects.
-    return _decide('local', "no GPU track fits; falling back to llama.cpp", hardware)
-    
-    
+    return _decide("local", "no GPU track fits; falling back to llama.cpp", hardware)
+
+
 #    Previously it had
-#    
+#
 #        return pinned
 #
 #    model_size = state.get("model_size_bytes", 0)
@@ -655,7 +713,8 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
 #        f"rpc_vram={hardware['rpc_vram_mb']}MB "
 #        f"model_size={model_size}B",
 #    )
-#    return selected    
+#    return selected
+
 
 async def _on_rpc_node_failure(node: NodeHealth) -> None:
     """
@@ -663,9 +722,7 @@ async def _on_rpc_node_failure(node: NodeHealth) -> None:
     Rebuilds the cluster topology without the failed node and relaunches
     the master.
     """
-    _logger.warning(
-        f"RPC node {node.node_id} ({node.hostname}) failed — draining"
-    )
+    _logger.warning(f"RPC node {node.node_id} ({node.hostname}) failed — draining")
 
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
@@ -697,15 +754,14 @@ async def _on_rpc_node_failure(node: NodeHealth) -> None:
                 json=payload,
                 headers={"X-API-Key": api_key},
             )
-            clusters = (
-                r.json().get("result", []) if r.status_code == 200 else []
-            )
+            clusters = r.json().get("result", []) if r.status_code == 200 else []
         except Exception as e:
             _logger.error(f"Cluster lookup failed: {e}")
             return
 
     try:
         from rpc_scheduler import RPCScheduler
+
         scheduler = RPCScheduler()
         for c in clusters:
             try:
@@ -760,21 +816,21 @@ async def classify(state: dict) -> dict:
     user_msg = state.get("messages", [{}])[-1].get("content", "")
 
     import os
-    if 'model_size_bytes' not in state:
-        state['model_size_bytes'] = int(
-            os.getenv('MODEL_SIZE_BYTES', str(4 * 1024 * 1024 * 1024))
+
+    if "model_size_bytes" not in state:
+        state["model_size_bytes"] = int(
+            os.getenv("MODEL_SIZE_BYTES", str(4 * 1024 * 1024 * 1024))
         )
 
     # Check if an image was uploaded (from the chat UI via base64 encoding)
     has_image = bool(state.get("image_base64", ""))
-    
+
     # If an image is present, route directly to the vision agent without classification
     if has_image:
         state["intent"] = "vision"
         state["followup_count"] = 0
         _logger.info("Image detected - routing to vision agent")
         return state
-
 
     # -------------------------------------------------------------------------
     # Deterministic keyword override.
@@ -800,8 +856,10 @@ async def classify(state: dict) -> dict:
         (("ask someone", "ask_someone", "human expert"), "ask_someone"),
         (("good answer", "mark good", "upvote answer"), "good_answer"),
         (("gpu marketplace", "rent gpu", "book gpu", "buy gpu"), "gpu_marketplace"),
-        (("gpu cluster", "gpu node", "cluster status", "cluster health"),
-         "gpu_management"),
+        (
+            ("gpu cluster", "gpu node", "cluster status", "cluster health"),
+            "gpu_management",
+        ),
         (("odoo",), "gpu_management"),
         (("recruit", "hiring", "candidate"), "recruitment"),
         (("freelancer", "freelance project"), "freelance"),
@@ -813,12 +871,9 @@ async def classify(state: dict) -> dict:
             state["followup_count"] = 0
             state["screening_done"] = True
             _logger.info(
-                f"Keyword override: {override_intent} "
-                f"(matched one of {keywords})"
+                f"Keyword override: {override_intent} " f"(matched one of {keywords})"
             )
             return state
-
-
 
     # Retrieve the company-specific LLM using the LLMFactory.
     # The LLM is selected based on the company's configuration in Odoo.
@@ -851,9 +906,18 @@ async def classify(state: dict) -> dict:
     )
 
     _VALID_INTENTS_ORDERED = [
-        "gpu_marketplace", "gpu_management", "good_answer", "ask_someone",
-        "recruitment", "lead_gen", "freelance", "medical", "legal",
-        "vision", "action", "general",
+        "gpu_marketplace",
+        "gpu_management",
+        "good_answer",
+        "ask_someone",
+        "recruitment",
+        "lead_gen",
+        "freelance",
+        "medical",
+        "legal",
+        "vision",
+        "action",
+        "general",
     ]
 
     try:
@@ -954,10 +1018,7 @@ async def medical_screening(state: dict) -> dict:
         else:
             # More information is needed; ask a follow-up question
             # Append the assistant's follow-up message to the conversation
-            state["messages"].append({
-                "role": "assistant",
-                "content": answer
-            })
+            state["messages"].append({"role": "assistant", "content": answer})
             state["followup_count"] = followup_count + 1
             state["screening_done"] = False
             _logger.info(f"Medical screening follow-up {state['followup_count']}")
@@ -979,7 +1040,7 @@ async def bridge_route(state: dict) -> dict:
     """
     intent = state.get("intent", "general")
     company_id = state.get("company_id")
-    
+
     # --- Hardware-aware inference track selection ---
     try:
         hardware = await _get_available_hardware(company_id)
@@ -988,9 +1049,11 @@ async def bridge_route(state: dict) -> dict:
         # id recorded, remember it now so future turns can run the fail-loud
         # pre-generation check. Sessions started before the rpc_cluster_id
         # field existed will be upgraded on their next turn.
-        if (state.get("inference_track") == "rpc"
-                and not state.get("rpc_cluster_id")
-                and hardware.get("rpc_cluster_id")):
+        if (
+            state.get("inference_track") == "rpc"
+            and not state.get("rpc_cluster_id")
+            and hardware.get("rpc_cluster_id")
+        ):
             state["rpc_cluster_id"] = hardware["rpc_cluster_id"]
 
         track = await _select_inference_track(state, hardware)
@@ -1016,20 +1079,17 @@ async def bridge_route(state: dict) -> dict:
     except httpx.HTTPError as e:
         _logger.error(f"Hardware query failed: {e}")
         raise ClusterRecovering(
-            f"Cannot reach the control plane to verify inference "
-            f"capacity: {e}"
+            f"Cannot reach the control plane to verify inference " f"capacity: {e}"
         )
     except Exception as e:
-        _logger.warning(
-            f"Hardware-aware routing failed, defaulting to local: {e}"
-        )
+        _logger.warning(f"Hardware-aware routing failed, defaulting to local: {e}")
         state["inference_track"] = "local"
 
     # --- Hub-and-spoke routing via bridge ---
     bridge = BridgeService()
     try:
         bridge_result = await bridge.route_request(intent, state, company_id)
-        if bridge_result and bridge_result.get('source') != 'local':
+        if bridge_result and bridge_result.get("source") != "local":
             state["route_source"] = "remote"
             state["bridge_response"] = bridge_result
             _logger.info(f"Request routed remotely via bridge for intent: {intent}")
@@ -1043,6 +1103,7 @@ async def bridge_route(state: dict) -> dict:
         state["bridge_response"] = None
 
     return state
+
 
 # =============================================================================
 # NODE 4: ROUTE (Dispatch to Sub-Agent)
@@ -1061,7 +1122,7 @@ async def route(state: dict) -> dict:
 
     Additionally, it detects if the inference backend is a CPU fallback
        and notifies the user accordingly.
-       
+
     This node is the main dispatcher. It checks:
     1. If screening is complete (for medical/legal intents)
     2. If the bridge already handled the request (use bridge_response)
@@ -1104,10 +1165,7 @@ async def route(state: dict) -> dict:
                 "I'm using a smaller CPU-based model for now. This may affect the quality of responses. "
                 "If you need a more accurate answer, you can ask a human expert."
             )
-            state["messages"].append({
-                "role": "assistant",
-                "content": fallback_msg
-            })
+            state["messages"].append({"role": "assistant", "content": fallback_msg})
             state["fallback_notified"] = True
             state["fallback_used"] = True
             _logger.info("Fallback backend notification added to conversation.")
@@ -1194,9 +1252,9 @@ async def route(state: dict) -> dict:
                     except Exception as _e:
                         _logger.warning(f"Fallback LLM call failed: {_e}")
                         reply_text = f"Fallback Error: {_e}"
-                
+
                 state["analysis"] = reply_text
-                
+
                 # CRITICAL: Append to messages so the Web UI sees it
                 if "messages" not in state:
                     state["messages"] = []
@@ -1208,6 +1266,7 @@ async def route(state: dict) -> dict:
         state["analysis"] = f"An error occurred: {str(e)}"
 
     return state
+
 
 # =============================================================================
 # NODE 5: POST-PROCESS (Self-Improving Loop Integration)
@@ -1230,10 +1289,10 @@ async def post_process(state: dict) -> dict:
 
     Returns:
         dict: Updated state (unchanged, but episode is recorded asynchronously).
-        
+
     It also records which inference_track was used, so the loop can
     learn which track works best for which intent.
- 
+
     """
     # Only record local requests for self-improving
     # (remote requests are recorded at the hub)
@@ -1259,7 +1318,9 @@ async def post_process(state: dict) -> dict:
 
     # Optionally adjust quality down if fallback was used
     if state.get("fallback_used", False):
-        quality_score = min(quality_score, 0.6)  # cap quality to reflect lower model capability
+        quality_score = min(
+            quality_score, 0.6
+        )  # cap quality to reflect lower model capability
 
     # Refuse to record episodes for anonymous requests. They pollute the
     # training dataset under __system__ and are not useful training data.
@@ -1367,8 +1428,8 @@ async def post_process(state: dict) -> dict:
                 f"Episode recorded for self-improving loop "
                 f"(intent: {intent}, track: {state.get('inference_track')}, "
                 f"quality: {quality_score:.2f}, resolution: {resolution_status})"
-              #  f"(intent: {intent}, quality: {quality_score:.2f}, "
-              #  f"resolution: {resolution_status}, track: {track})"
+                #  f"(intent: {intent}, quality: {quality_score:.2f}, "
+                #  f"resolution: {resolution_status}, track: {track})"
             )
         else:
             _logger.warning("Failed to record episode for self-improving")
@@ -1443,7 +1504,7 @@ def build_supervisor_workflow():
         {
             "medical_screening": "medical_screening",
             "bridge_route": "bridge_route",
-        }
+        },
     )
 
     # bridge_route -> route
@@ -1451,7 +1512,7 @@ def build_supervisor_workflow():
 
     # route -> post_process
     workflow.add_edge("route", "post_process")
-    
+
     # post_process -> END
     workflow.add_edge("post_process", "__end__")
 
