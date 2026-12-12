@@ -60,8 +60,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - 🚀 Try It Now: try-it-now.md
-  - 📖 Getting Started: getting-started.md
+  - 📖 Getting Started: developer/getting-started.md
   - Handoff: developer/HANDOFF.md
   - Roadmap: developer/STRATEGIC-ROADMAP.md
   - Architecture:

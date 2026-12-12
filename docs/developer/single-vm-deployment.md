@@ -106,7 +106,7 @@ sudo ./scripts/nettrades-setup.sh all --force
 
 
 
-  LAYER 3: llama.cpp (CPU Fallback – Zero Dependency) 
+  LAYER 3: llama.cpp (CPU Fallback – Zero Dependency)
   * CPU inference with GGUF models                      
   * No GPU required                                    
   * Works immediately after deployment              
@@ -246,7 +246,7 @@ sudo ./scripts/nettrades-setup.sh all --force
 
 * [NVIDIA Dynamo Integration](nvidia-dynamo-integration.md) – Dynamo integration guide
 
-* [gVisor Integration](gvisor-integration.md) – Container isolation
+* [Security Policy](../governance/security.md) – Container isolation
 
 * [GPU Node Deployment](gpu-node-deployment.md) – Add GPU nodes
 

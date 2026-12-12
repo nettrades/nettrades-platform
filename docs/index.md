@@ -6,12 +6,11 @@ Welcome to the NETTRADES.AI documentation!
 
 | I want to... | Start here |
 |--------------|------------|
-| **Try the platform without installing anything** | [Try It Now →](try-it-now.md) |
-| **Get started (any role)** | [Getting Started →](getting-started.md) |
+| **Get started** | [Getting Started →](developer/getting-started.md) |
 | **Use the platform** (as a company, freelancer, or job-seeker) | [User Guide →](user/index.md) |
 | **Develop or deploy** | [Developer Guide →](developer/index.md) |
 | **Contribute to the project** | [Governance →](governance/index.md) |
-| **Understand key terms** | [Glossary →](appendix/glossary.md) |
+| **Understand key terms** | [Glossary →](developer/glossary.md) |
 
 ---
 
@@ -140,6 +139,6 @@ All communication is secured via WireGuard VPN, ensuring data never leaves the t
 
 ## Next Steps
 
-- [Getting Started](getting-started.md) – Choose your path
+- [Getting Started](developer/getting-started.md) – Choose your path
 - [User Guide](user/index.md) – Full user documentation
 - [Developer and Operations Guide](developer/index.md) – Build and extend

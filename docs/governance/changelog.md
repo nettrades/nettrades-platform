@@ -74,12 +74,12 @@ This page tracks notable changes to the NETTRADES.AI platform. All releases are 
 
 ## How to Contribute
 
-We welcome contributions! See our [Contributing Guide](contributing.md) for details.
+We welcome contributions! See our [Contributing Guide](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md) for details.
 
 ---
 
 ## Next Steps
 
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)
 - [Roadmap →](roadmap.md)
-- [License →](../../license.txt)
+- [License →](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt)

@@ -12,7 +12,7 @@ NETTRADES.AI is an autonomous enterprise platform that connects companies, freel
 
 ### Is my data safe?
 
-Yes. Your data is stored securely. For companies running the platform on their own infrastructure, data never leaves their control. For public users, we use industry-standard encryption and access controls. Read our [Privacy Policy](/governance/privacy) for more details.
+Yes. Your data is stored securely. For companies running the platform on their own infrastructure, data never leaves their control. For public users, we use industry-standard encryption and access controls. Read our [Privacy Policy](../governance/privacy.md) for more details.
 
 ### How do I create an account?
 
@@ -151,8 +151,8 @@ After a session, the client captures the payment. The platform deducts its fee a
 
 ### How do I get help?
 
-- Check the [User Documentation](/user/)
-- Browse the [FAQ](/user/faq) (this page)
+- Check the [User Documentation](index.md)
+- Browse the [FAQ](faq.md) (this page)
 - Contact support at [support@nettrades.ai](mailto:support@nettrades.ai)
 - Join our community on [Discord](https://discord.gg/nettrades)
 
@@ -160,7 +160,7 @@ After a session, the client captures the payment. The platform deducts its fee a
 
 ## Next Steps
 
-- [Getting Started](/user/getting-started)
-- [Job Matching](/user/job-matching)
-- [Ask Someone](/user/ask-someone)
-- [GPU Marketplace](/user/gpu-marketplace)
+- [Getting Started](getting-started.md)
+- [Job Matching](job-matching.md)
+- [Ask Someone](ask-someone.md)
+- [GPU Marketplace](gpu-marketplace.md)
