@@ -12,10 +12,14 @@
 
 version: 1
 
-# Raised from 3 to 5 on 2026-12-11 to accommodate the CI-only flake cluster
-# in test_openbao_init.py plus a signal-immune hang after test_openbao_static.
-# Revert to 3 once the underlying issue (#60) is fixed and entries expire.
-max_active: 5
+# max_active restored to 3 on 2026-12-12 after PR #72 (commit e10fc19)
+# landed the acquire_root retry. Three of the four test_openbao_init.py
+# entries were timing-sensitive failures (port collision, Raft leader
+# election race) that the retry loop now covers. The remaining entry
+# (test_put_stores_secrets_merges_and_leaves_no_root) is a genuine
+# assertion failure with a distinct root cause; it stays quarantined
+# with its existing expiry. See #60.
+max_active: 3
 max_duration_days: 14
 
 quarantine:
@@ -26,37 +30,7 @@ quarantine:
     expires: 2026-12-25
     reason: >-
       Passes locally in 38.20s with BAO_BIN=/usr/local/bin/bao. FAILS in CI
-      at 42% — assertion inside the test, not a hang. Most likely port
-      collision from the preceding test's bao server not being reaped (the
-      previous 14 openbao tests each spawn and kill a real server).
-
-  - test: "tests/test_openbao_init.py::test_put_rejects_bad_names_and_tenants[OK-a/b]"
-    owner: nettrades
-    issue: 60
-    since: 2026-12-11
-    expires: 2026-12-25
-    reason: >-
-      ERROR (not FAILED) in CI at 44% — the `ready` fixture's `ensure` call
-      fails before the test body runs. Same port-collision root cause.
-
-  - test: "tests/test_openbao_init.py::test_put_rejects_bad_names_and_tenants[-global]"
-    owner: nettrades
-    issue: 60
-    since: 2026-12-11
-    expires: 2026-12-25
-    reason: >-
-      Same as above — ERROR at 44%, `ready` fixture fails.
-
-      the next run; this entry is temporary until that run identifies it.
-  - test: tests/test_openbao_init.py::test_non_periodic_token_is_replaced_and_old_one_revoked
-    owner: nettrades
-    issue: 60
-    since: 2026-12-11
-    expires: 2026-12-25
-    reason: >-
-      ERROR in CI at 42% with "local node not active but active cluster node
-      not found" — the Raft leader election race. The test creates a token,
-      revokes the root, rewrites the token file, then calls `ensure`, which
-      fails because the Raft leader has not been elected yet under CI load.
-      Same root cause as the other quarantined OpenBao tests; this entry
-      replaces the test_prompt_injection.py entry, which now passes.
+      at 42% — assertion inside the test body, not a hang. This is NOT the
+      empty-ROOT_TOKEN flake fixed by PR #72; it needs its own investigation
+      before un-quarantine. The four port-collision and Raft-race entries
+      that PR #72 does fix were removed on 2026-12-12.
