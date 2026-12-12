@@ -212,10 +212,10 @@ NVIDIA Dynamo provides an OpenAI-compatible API.
 | Code	| Description |
 |--------|-------------|
 | 200	| 	Success |
-| 400	| 	Bad Request – Invalid input |
-| 401	| 	Unauthorised – Invalid API key |
-| 403	| 	Forbidden – Insufficient permissions |
-| 404	| 	Not Found – Resource does not exist |
-| 429	| 	Too Many Requests – Rate limit exceeded |
+| 400	| 	Bad Request â€“ Invalid input |
+| 401	| 	Unauthorised â€“ Invalid API key |
+| 403	| 	Forbidden â€“ Insufficient permissions |
+| 404	| 	Not Found â€“ Resource does not exist |
+| 429	| 	Too Many Requests â€“ Rate limit exceeded |
 | 500	| 	Internal Server Error |
-| 503	| 	Service Unavailable – Backend unavailable |
+| 503	| 	Service Unavailable â€“ Backend unavailable |

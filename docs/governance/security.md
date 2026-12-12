@@ -138,4 +138,4 @@ We currently do **not** offer a bug bounty program. However, we greatly apprecia
 
 - [Privacy Policy →](privacy.md)
 - [Code of Conduct →](code-of-conduct.md)
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)

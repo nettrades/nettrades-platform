@@ -47,7 +47,7 @@ sudo sh -c 'echo "deb [arch=amd64,arm64,armhf signed-by=/etc/apt/keyrings/packag
 rm -f packages.microsoft.gpg
 sudo apt update
 sudo apt install code
-
+```
 
 ## Installing Git
 
@@ -107,11 +107,11 @@ sudo apt install git -y
 
 * Select "Sign in with GitHub"
 
-* A browser window will open – log into GitHub
+* A browser window will open â€“ log into GitHub
 
 * Click "Authorize Visual Studio Code"
 
-* Return to VS Code – you should see your GitHub username
+* Return to VS Code â€“ you should see your GitHub username
 
 #### Method 2: Personal Access Token
 

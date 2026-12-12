@@ -154,4 +154,4 @@ If you have questions about this policy, contact:
 
 - [Code of Conduct →](code-of-conduct.md)
 - [Security Policy →](security.md)
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)

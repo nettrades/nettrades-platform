@@ -106,17 +106,17 @@ Navigate to Settings ? Technical ? Self-Improving AI ? Triggers.
 
 Cycle Lifecycle
 
-* Pending – Triggered but not yet started
+* Pending â€“ Triggered but not yet started
 
-* Running – Currently executing
+* Running â€“ Currently executing
 
-* Training – Fine-tuning in progress
+* Training â€“ Fine-tuning in progress
 
-* Deploying – Model being deployed
+* Deploying â€“ Model being deployed
 
-* Completed – Cycle successfully completed
+* Completed â€“ Cycle successfully completed
 
-* Failed – Cycle failed
+* Failed â€“ Cycle failed
 
 ## Pipeline Execution
 
@@ -188,6 +188,6 @@ Navigate to Settings ? Technical ? Self-Improving AI ? Dashboard to view:
 
 ## Next Steps
 
-[Bridge Module](bridge-module.md)
+[Odoo Connector](odoo-connector.md)
 
-[Architecture Overview](architecture.md)
+[Architecture Overview](Architecture.md)

@@ -1,6 +1,6 @@
 # "Ask Someone" Architecture
 
-The architecture uses Odoo’s bus module for real?time notifications and Valkey for session state storage. All matching and field inference is performed server?side, with the LangGraph agent optionally called for LLM?based classification.
+The architecture uses Odooâ€™s bus module for real?time notifications and Valkey for session state storage. All matching and field inference is performed server?side, with the LangGraph agent optionally called for LLM?based classification.
 
 ---
 

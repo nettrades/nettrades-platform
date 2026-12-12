@@ -191,12 +191,12 @@ Your dashboard gives you an overview of:
 
 | If you're... | Start here |
 |--------------|------------|
-| **A company** | [Job Matching Guide →](/user/job-matching) |
-| **A freelancer** | [Job Matching Guide →](/user/job-matching) |
-| **A job seeker** | [Job Matching Guide →](/user/job-matching) |
-| **An expert** | [Ask Someone Guide →](/user/ask-someone) |
-| **A GPU provider** | [GPU Marketplace Guide →](/user/gpu-marketplace) |
-| **A developer** | [Developer Documentation →](/developer/) |
+| **A company** | [Job Matching Guide →](job-matching.md) |
+| **A freelancer** | [Job Matching Guide →](job-matching.md) |
+| **A job seeker** | [Job Matching Guide →](job-matching.md) |
+| **An expert** | [Ask Someone Guide →](ask-someone.md) |
+| **A GPU provider** | [GPU Marketplace Guide →](gpu-marketplace.md) |
+| **A developer** | [Developer Documentation →](../developer/index.md) |
 
 ---
 

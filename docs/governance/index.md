@@ -19,9 +19,9 @@ NETTRADES.AI is an open-source project with a strong commitment to community, tr
 
 ## Quick Links
 
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)
 - [Roadmap →](roadmap.md)
-- [License Information →](../../license.txt)
+- [License Information →](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt)
 
 ---
 
@@ -34,7 +34,7 @@ We welcome contributions of all kinds:
 - **Testing** – Unit tests, integration tests, user testing
 - **Community** – Answering questions, moderating forums, evangelism
 
-[Full Contributing Guide →](contributing.md)
+[Full Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)
 
 ---
 
@@ -52,6 +52,6 @@ If you discover a security vulnerability, please report it privately to `securit
 
 ## Next Steps
 
-- [Contributing Guide →](contributing.md)
+- [Contributing Guide →](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md)
 - [Roadmap →](roadmap.md)
-- [License →](../../license.txt)
+- [License →](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt)
