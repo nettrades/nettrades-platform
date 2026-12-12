@@ -390,7 +390,7 @@ graph TB
 
 ## Next Steps
 
-[Bridge Architecture](bridge-architecture.md) – Understanding routing
+[Connector Architecture](connector-architecture.md) – Understanding routing
 
 [Building Agents](building-agents.md) – Using Dynamo in agents
 

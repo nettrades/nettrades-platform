@@ -188,6 +188,6 @@ Navigate to Settings ? Technical ? Self-Improving AI ? Dashboard to view:
 
 ## Next Steps
 
-[Bridge Module](bridge-module.md)
+[Odoo Connector](odoo-connector.md)
 
-[Architecture Overview](architecture.md)
+[Architecture Overview](Architecture.md)

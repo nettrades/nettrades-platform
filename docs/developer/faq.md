@@ -35,9 +35,9 @@ Follow the [Developer Getting Started Guide](getting-started.md). It covers ever
 - `src/` is AGPL-3.0 (copyleft).
 - `odoo-modules/` is LGPL-3.0.
 - Third-party dependencies retain their own licenses.
-- All contributors must sign a CLA. See the [License Information](../../LICENSE.txt) for details.
+- All contributors must sign a CLA. See the [License Information](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt) for details.
 
-See the [License Information](../../LICENSE.txt) for details.
+See the [License Information](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt) for details.
 
 ---
 

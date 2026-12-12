@@ -183,7 +183,7 @@ NETTRADES.AI can be deployed in two configurations:
 
 ## Environment Variables Reference
 
-A full list of environment variables is available in the [Appendix](/appendix/environment-variables).
+A full list of environment variables is available in [Environment Variables](environment-variables.md).
 
 | Variable | Purpose | Required |
 |----------|---------|----------|
