@@ -13,6 +13,7 @@ import stat
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -23,22 +24,28 @@ pytestmark = pytest.mark.skipif(not BAO, reason="no bao binary (set BAO_BIN)")
 SCRIPT = REPO / "scripts" / "init-openbao.sh"
 
 
-@pytest.fixture(scope="session", autouse=True)
-def _kill_orphan_bao_servers():
-    """Kill any bao server that outlived its test.
-
-    Under CI load some bao servers ignore SIGTERM, which leaves a child
-    process holding pytest's stdout pipe. Without this teardown, the
-    shell waits on the pipe long after pytest has exited.
-    """
-    yield
-    subprocess.run(["pkill", "-9", "-f", "bao server"], check=False)
-
-
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+def _terminate_process_group(proc, timeout=10):
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        # The group may have exited already; communicate still reaps the child.
+        pass
+
+    try:
+        return proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            # The process group exited between the timeout and escalation.
+            pass
+        return proc.communicate(timeout=timeout)
 
 
 class Vault:
@@ -86,9 +93,11 @@ cluster_addr = "http://127.0.0.1:{self.cport}"
         raise RuntimeError("bao server did not start")
 
     def stop(self):
-        if self.proc and self.proc.poll() is None:
-            os.killpg(self.proc.pid, signal.SIGTERM)
-            self.proc.wait(10)
+        proc = self.proc
+        if proc is None:
+            return
+        _terminate_process_group(proc)
+        self.proc = None
 
     def bao(self, *args, token=None, stdin=None):
         env = dict(self.env)
@@ -152,9 +161,11 @@ cluster_addr = "http://127.0.0.1:{self.cport}"
 @pytest.fixture()
 def vault(tmp_path):
     v = Vault(tmp_path)
-    v.start()
-    yield v
-    v.stop()
+    try:
+        v.start()
+        yield v
+    finally:
+        v.stop()
 
 
 @pytest.fixture()
@@ -166,6 +177,28 @@ def ready(vault):
 
 def mode(p):
     return stat.S_IMODE(os.stat(p).st_mode)
+
+
+def test_stop_escalates_to_sigkill_when_server_ignores_sigterm(tmp_path, monkeypatch):
+    vault = Vault(tmp_path)
+    proc = Mock()
+    proc.pid = 1234
+    proc.communicate.side_effect = [
+        subprocess.TimeoutExpired("bao", 10),
+        ("", None),
+    ]
+    vault.proc = proc
+    signals = []
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: signals.append((pid, sig)))
+
+    vault.stop()
+
+    assert signals == [
+        (proc.pid, signal.SIGTERM),
+        (proc.pid, signal.SIGKILL),
+    ]
+    assert proc.communicate.call_args_list == [call(timeout=10), call(timeout=10)]
+    assert vault.proc is None
 
 
 # ---- first run ---------------------------------------------------------------
@@ -458,9 +491,11 @@ def _run_sidecar(vault, seconds=8):
         text=True,
         start_new_session=True,
     )
-    time.sleep(seconds)
-    os.killpg(p.pid, signal.SIGTERM)
-    return p.communicate(timeout=10)[0]
+    try:
+        time.sleep(seconds)
+    finally:
+        output = _terminate_process_group(p)[0]
+    return output
 
 
 def test_sidecar_unseals_after_a_restart_and_renews_the_token(ready):
