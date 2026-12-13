@@ -78,14 +78,14 @@ jobs:
               }).toString().trim());
 
             const labels = pr.labels.map(l => l.name);
-            const applied = labels.filter(l => /^class:\d+$/.test(l))
-                                  .map(l => parseInt(l.slice(6)));
+            const applied = labels.filter(l => /^(Agent Workflow:|class:)\d+$/.test(l))
+                                  .map(l => parseInt(l.replace(/^(Agent Workflow:|class:)/, ''), 10));
             const declaredClass = applied.length ? Math.max(...applied) : null;
             const hasHumanApproved = labels.includes('human:approved');
 
             let autoApplied = false;
             if (declaredClass === null) {
-              const labelName = `class:${computedClass}`;
+              const labelName = `Agent Workflow:${computedClass}`;
               try {
                 await github.rest.issues.addLabels({
                   owner, repo, issue_number: prNumber, labels: [labelName],
@@ -99,6 +99,9 @@ jobs:
 
             const hasDecisionRequest = comments.some(c =>
               !c.body.includes(MARKER) && /^##\s+DECISION REQUEST/m.test(c.body || '')
+            );
+            const hasClarify = comments.some(c =>
+              !c.body.includes(MARKER) && /^##\s+CLARIFY/m.test(c.body || '')
             );
 
             const WATCHED = [
@@ -136,23 +139,51 @@ jobs:
             }
 
             function pickAction() {
+              if (computedClass === 4) {
+                return {
+                  heading: 'Agent Workflow 4 — human only',
+                  body: 'The agent must not change this path. A human must author the change; labels and approvals cannot override this restriction.',
+                  steps: [
+                    'Do not ask the agent to edit these files',
+                    'A human should make the change and open a PR through **Pull requests** > **New pull request**',
+                  ],
+                };
+              }
               if (!autoApplied && effectiveDeclared !== null && effectiveDeclared < computedClass) {
                 return {
-                  heading: 'Fix the class label',
-                  body: `This PR has \`class:${effectiveDeclared}\` but its files require \`class:${computedClass}\`.`,
+                  heading: 'Fix the Agent Workflow label',
+                  body: `This PR declares Agent Workflow ${effectiveDeclared} but its files require Agent Workflow ${computedClass}.`,
                   steps: [
-                    'Open the **Labels** picker (right sidebar)',
-                    `Remove \`class:${effectiveDeclared}\`, add \`class:${computedClass}\``,
+                    'In the PR right sidebar, open **Labels**',
+                    `Remove the current workflow label and add \`Agent Workflow:${computedClass}\``,
                   ],
+                };
+              }
+              if (effectiveDeclared === 2) {
+                if (hasClarify) {
+                  return {
+                    heading: 'Waiting for clarification',
+                    body: 'The agent is paused until a maintainer answers the CLARIFY request.',
+                    steps: ['Do not ask the agent to continue until the question is answered'],
+                  };
+                }
+                return {
+                  heading: 'Post a CLARIFY request',
+                  body: 'The agent must pause until the ambiguity is resolved.',
+                  steps: [
+                    'Copy the template below',
+                    'Open the PR **Conversation** tab > **Add a comment** and post it here; cross-post it on the linked issue',
+                  ],
+                  template: `## CLARIFY — Agent Workflow 2\n\n**Issue:** #${pr.number}\n**Question:** \n\n**Options:**\n1. \n2. \n\n**What I will do when answered:** \n**What is parked until then:** `,
                 };
               }
               if (computedClass >= 3 && !hasDecisionRequest) {
                 return {
                   heading: 'Post a DECISION REQUEST',
-                  body: 'This PR changes governance, CI, or critical code. A DECISION REQUEST documents why.',
+                  body: 'Agent Workflow 3 requires a maintainer decision before the agent proceeds.',
                   steps: [
                     'Copy the template below',
-                    'Post it as a **new comment** on this PR (do not edit this guide comment)',
+                    'Open the PR **Conversation** tab > **Add a comment** and post it here; cross-post it on the linked issue',
                     'Fill each `**field:**` — leave no field empty',
                   ],
                   template: '## DECISION REQUEST\n\n**What changes:** \n\n**Why:** \n\n**Risk:** \n\n**Reversibility:** \n\n**Requested action:** `human:approved`',
@@ -163,7 +194,7 @@ jobs:
                   heading: 'Waiting on maintainer approval',
                   body: 'A maintainer needs to read the DECISION REQUEST and approve this PR.',
                   steps: [
-                    '**Maintainer:** toggle **human:approved** in the Labels picker',
+                    '**Maintainer:** after reviewing the request, use the PR right sidebar > **Labels** and add `human:approved`',
                     'This comment updates automatically once approved',
                   ],
                 };
@@ -219,12 +250,12 @@ jobs:
               out += `### ${action.heading}\n\n${action.body}\n\n`;
               if (action.steps?.length) out += action.steps.map(s => `- ${s}`).join('\n') + '\n\n';
               if (action.template) {
-                out += '<details><summary>📋 Copy the DECISION REQUEST template</summary>\n\n';
+                out += '<details><summary>📋 Copy the request template</summary>\n\n';
                 out += '```markdown\n' + action.template + '\n```\n\n</details>\n\n';
               }
 
               out += '<details><summary>📊 Status</summary>\n\n';
-              out += `**Class:** \`${computedClass}\` (${autoApplied ? 'auto-applied' : effectiveDeclared ? 'applied' : 'missing'})\n\n`;
+              out += `**Agent Workflow:** \`Agent Workflow ${computedClass}\` (${autoApplied ? 'auto-applied' : effectiveDeclared !== null ? 'applied' : 'missing'})\n\n`;
               if (computedClass >= 3) {
                 out += `**Human approval:** ${hasHumanApproved ? '✅' : '❌'}\n\n`;
                 out += `**DECISION REQUEST:** ${hasDecisionRequest ? '✅' : '❌'}\n\n`;

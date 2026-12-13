@@ -8,10 +8,10 @@ the linked issue so the decision is findable later.
 
 ---
 
-## For CLARIFY (Class 2)
+## For CLARIFY (Agent Workflow 2)
 
 ```markdown
-## CLARIFY — Class 2
+## CLARIFY — Agent Workflow 2
 
 **Issue:** #NN
 **Question:** <one sentence>
@@ -26,10 +26,10 @@ the linked issue so the decision is findable later.
 
 ---
 
-## For DECISION REQUEST (Class 3)
+## For DECISION REQUEST (Agent Workflow 3)
 
 ```markdown
-## DECISION REQUEST — Class 3
+## DECISION REQUEST — Agent Workflow 3
 
 **Recognition:** <why this is a decision, one sentence>
 **Issue:** #NN
@@ -56,7 +56,7 @@ the linked issue so the decision is findable later.
 ## For BLOCKED (second failure of the same check)
 
 ````markdown
-## BLOCKED — Class <N>
+## BLOCKED — Agent Workflow <N>
 
 **Issue:** #NN
 **Check:** <name of the failing check>

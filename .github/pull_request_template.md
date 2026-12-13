@@ -14,8 +14,8 @@ or dig through logs.
 
 ## Governance
 
-- [ ] `class:N` label on the PR — **auto-applied, no action needed**
-- [ ] For class 3+: a `## DECISION REQUEST` comment on the PR
-- [ ] For class 3+: a maintainer has added `human:approved`
+- [ ] `Agent Workflow:N` label on the PR — **auto-applied, no action needed**
+- [ ] For Agent Workflow 3+: a `## DECISION REQUEST` comment on the PR
+- [ ] For Agent Workflow 3+: a maintainer has added `human:approved`
 
 > Any missing item will be shown in the PR Guide comment with the exact click path.

@@ -57,7 +57,7 @@ rules:
   - paths: ["LEGAL/**", "DECISIONS.md", "ETHICAL-STATEMENT.md"]
     domains: [none]
     class: 4
-    reason: "Class 4 — human must open the PR"
+    reason: "Agent Workflow 4 — human must author and open the PR"
 
 # Periodic full run: a scheduled workflow runs the full suite on main every
 # night, so a stale selector cannot hide a regression indefinitely.
