@@ -273,3 +273,7 @@ deploy/docker/node-exporter-textfile/*
 !deploy/docker/node-exporter-textfile/.gitkeep
 site/
 .venv-docs/
+
+# Ad-hoc helper scripts (not part of the project)
+tmp/
+tmp/:Zone.Identifier
