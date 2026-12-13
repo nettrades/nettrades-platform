@@ -32,7 +32,7 @@ This repository has two languages for two tiers:
 
 Do not add Go to the Coordinator. Do not add Python to the Node daemon. The Launcher spawns the Go daemon; the Go daemon spawns `llama-server`. Python is not in the Node's runtime. See ADR-030.
 
-If you are working on `nettrades-netsvc/**`, that is a **Class 3** change — post a DECISION REQUEST before touching it.
+If you are working on `nettrades-netsvc/**`, that is an **Agent Workflow 3** change — post a DECISION REQUEST before touching it.
 
 ## 2. Rules you must follow
 
@@ -1074,7 +1074,7 @@ check not apply."* That is not fixing a check. That is hiding a
 defect behind a green tick.
 
 If the check itself is wrong — the failure is not caused by the code
-being checked — the response is a Class 3 DECISION REQUEST, not a
+being checked — the response is an Agent Workflow 3 DECISION REQUEST, not a
 code change. Full list of forbidden weakening actions and the
 legitimate alternatives: `AGENTS.md` § "Green by weakening is not green."
 

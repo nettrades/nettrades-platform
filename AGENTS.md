@@ -10,19 +10,21 @@ architecture record. This file is the contract; those are the references.
 - Read the ADRs for the area you are touching. If the issue contradicts an ADR,
   STOP — the ADR wins.
 
-## Decision classes (full table: `.github/AGENT-DECISION-CLASSES.md`)
-- **Class 0/1** — proceed autonomously. Formatting, tests, one-file bug fix with
-  a failing-test-first proof, doc correction.
-- **Class 2** — STOP and post `CLARIFY`. Ambiguous issue, two valid approaches.
-- **Class 3** — STOP and post `DECISION-REQUEST`. New API endpoint, schema
-  migration, auth/secrets/network, CI change, dependency major bump.
-- **Class 4** — DO NOT TOUCH. `DECISIONS.md`, `LEGAL/`, `ETHICAL-STATEMENT.md`,
+## Agent Workflow levels (full table: `.github/AGENT-DECISION-WORKFLOW.md`)
+- **Agent Workflow 0/1** — proceed autonomously. Formatting, tests, one-file bug
+  fix with a failing-test-first proof, doc correction.
+- **Agent Workflow 2** — STOP and post `CLARIFY`. Ambiguous issue, two valid
+  approaches.
+- **Agent Workflow 3** — STOP and post `DECISION REQUEST`. New API endpoint,
+  schema migration, auth/secrets/network, CI change, dependency major bump.
+- **Agent Workflow 4** — DO NOT TOUCH. `DECISIONS.md`, `LEGAL/`,
+  `ETHICAL-STATEMENT.md`,
   removing a required check. The human opens the PR.
 
 ## Hard boundaries — never do these
 - Never add `Co-authored-by`, `Signed-off-by`, or `Assisted-by` trailers.
 - Never modify `DECISIONS.md`, `LEGAL/`, `ETHICAL-STATEMENT.md`.
-- Never modify `.github/workflows/` without a Class 3 decision request.
+- Never modify `.github/workflows/` without an Agent Workflow 3 decision request.
 - Never merge. Open the PR as **draft**; only the human merges.
 - Never use `--admin` to bypass a required check. If a check is red, report it.
 - Never claim "verified" before the command has run. Paste the output.
@@ -124,11 +126,11 @@ undermines every future PR that trusted the check.
 ### The only two legitimate responses to a failing check
 
 1. **Fix the code.** The check is correctly failing because the code is
-   wrong. This is Class 0/1. Fix the code.
+   wrong. This is Agent Workflow 0/1. Fix the code.
 
 2. **Fix the check, with a DECISION REQUEST.** The check itself is
    wrong — the failure is not caused by the code being checked. Post a
-   Class 3 DECISION REQUEST that explains: what the check requires,
+   Agent Workflow 3 DECISION REQUEST that explains: what the check requires,
    what the code actually does, why the two conflict, and what change
    to the check would fix it. The human approves the change in a
    separate PR *before* the code that triggered it merges.
@@ -172,7 +174,7 @@ The distinction is one question: **after the change, is the check
 stricter, or looser?**
 
 - Stricter, because the check was previously wrong and now it is right
-  → legitimate fix, Class 0/1.
+  → legitimate fix, Agent Workflow 0/1.
 - Looser, because the code cannot satisfy it and the check is going to
   be softened to hide that → weakening, refused.
 
@@ -192,7 +194,7 @@ Reply with the DECISION REQUEST:
 > stops meaning what it was designed to mean, and every future PR that
 > trusts it is now trusting something that no longer exists.
 >
-> If the check is genuinely wrong, I can post a Class 3 DECISION REQUEST
+> If the check is genuinely wrong, I can post an Agent Workflow 3 DECISION REQUEST
 > with the reasoning, and once you approve it, I'll fix the check itself
 > (not the code it was failing) in a separate PR.
 >
