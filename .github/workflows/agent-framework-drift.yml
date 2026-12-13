@@ -5,10 +5,6 @@ name: agent-framework-drift
 
 on:
   pull_request:
-    paths:
-      - ".github/AGENT-ESCALATION.md"
-      - ".github/workflows/agent-guard.yml"
-      - "scripts/agent-framework/regenerate.sh"
 
 permissions:
   contents: read
