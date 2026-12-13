@@ -7,7 +7,7 @@ This page defines key terms and acronyms used throughout the NETTRADES.AI platfo
 ## A
 
 ### AGPL-3.0
-**Affero General Public License version 3** – A strong copyleft open-source license. It requires that anyone who modifies the software and offers it as a network service (e.g., a cloud API) must release their modifications under the same license. This closes the "SaaS loophole" found in the standard GPL. In NETTRADES, the core `src/` code (orchestrator, agents, training scripts) is licensed under AGPL-3.0.
+**Affero General Public License version 3** – A strong copyleft open-source license. It requires that anyone who modifies the software and offers it as a network service (e.g., a cloud API) must release their modifications under the same license. This closes the "SaaS loophole" found in the standard GPL. In NETTRADES, the `src/` code is dual-licensed under `LicenseRef-NETTRADES-SourceAvailable-1.0` OR `LicenseRef-NETTRADES-Commercial` — AGPL-3.0 was considered but rejected because it prohibits the ethical-use restrictions required by [ETHICAL-STATEMENT.md](../../ETHICAL-STATEMENT.md). See [DECISIONS.md](../../DECISIONS.md) for the full rationale.
 
 ### Axolotl
 A multi-GPU fine-tuning framework that supports FSDP2, DeepSpeed, and sequence parallelism for fast, scalable training of large language models. It is used in NETTRADES for multi-GPU fine-tuning on company-internal trusted networks.
