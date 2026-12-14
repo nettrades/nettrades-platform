@@ -15,7 +15,6 @@ or dig through logs.
 ## Governance
 
 - [ ] `Agent Workflow:N` label on the PR — **auto-applied, no action needed**
-- [ ] For Agent Workflow 3+: a `## DECISION REQUEST` comment on the PR
 - [ ] For Agent Workflow 3+: a maintainer has added `human:approved`
 
 > Any missing item will be shown in the PR Guide comment with the exact click path.
