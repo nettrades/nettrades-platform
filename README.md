@@ -25,6 +25,12 @@ PURPOSE:
 <h1 align="center">NETTRADES Sovereign AI Platform</h1>
 
 <p align="center">
+  <a href="LICENSE.txt">
+    <img src="https://img.shields.io/badge/License-NETTRADES%20Source--Available%201.0-blue" alt="License: NETTRADES Source-Available 1.0">
+  </a>
+  <a href="COMMERCIAL-LICENSE.md">
+    <img src="https://img.shields.io/badge/License-Commercial-green" alt="Commercial License">
+  </a>
   <a href="https://github.com/nettrades/nettrades-platform/releases">
     <img src="https://img.shields.io/github/v/release/nettrades/nettrades-platform?sort=semver" alt="GitHub release (latest SemVer)">
   </a>
@@ -54,6 +60,7 @@ PURPOSE:
 <p align="center">
   <a href="LICENSE.txt"><strong>License: NETTRADES Source-Available 1.0</strong></a> •
   <a href="COMMERCIAL-LICENSE.md"><strong>Commercial License</strong></a> •
+  <a href="https://spdx.org/licenses/"><code>SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial</code></a> •
   <a href="LEGAL/IP-AND-PATENTS.md"><strong>Patent Notice</strong></a> •
   <a href="Contributor-License-Agreement.md"><strong>Contributor License Agreement</strong></a> •
   <a href="ETHICAL-STATEMENT.md"><strong>Ethical Statement</strong></a>
@@ -88,7 +95,7 @@ PURPOSE:
 
 
 
-Tiers
+## Tiers
 
 ### 1. NETTRADES Node (Mass Market / Node)
 A 60-second, zero-dependency desktop application.
@@ -120,6 +127,10 @@ The public marketplace and brokerage plane.
 - **Federation:** Coordinates multi-tenant routing across many Coordinators.
 - *Perfect for: anyone who wants to monetise GPU capacity or access expert
   and marketplace services.*
+
+---
+
+> **Odoo is optional.** The Node and Coordinator run fully without Odoo. Odoo is an opt-in connector via `odoo-proxy` or the MCP gateway. See [ADR-030](DECISIONS.md#adr-030) and [coordinator-minimal.md](docs/developer/coordinator-minimal.md).
 
 ---
 
@@ -419,7 +430,7 @@ Work on the dev-deployment1 branch not on the main branch
 |---------|----------------------|
 | **Data Sovereignty** | Your data never leaves your network. |
 | **Complete Control** | You own the infrastructure, the data, and the AI models. |
-| **No Vendor Lock-in** | Source-Available (NETTRADES Source-Available License 1.0). You can inspect the code and run it independently. |
+| **No Vendor Lock-in** | Dual-licensed: **NETTRADES Source-Available 1.0** (`LicenseRef-NETTRADES-SourceAvailable-1.0`) or **Commercial** (`LicenseRef-NETTRADES-Commercial`). Inspect the code and run it independently under the source-available terms. |
 | **Cost Predictability** | Flat licensing fee. No per-token charges. No cloud egress fees. |
 | **Enterprise Security** | WireGuard VPN, RBAC, audit logging, SSH hardening, fail2ban. |
 | **14-Year Track Record** | Founded 2012. Enterprise clients include AXA, Standard Bank, NHS, Capita etc. |
@@ -467,7 +478,7 @@ Admins can switch modes instantly from the Launcher dashboard. Changes take effe
 
 ## ⚖ Licensing
 
-NETTRADES wants AI to be used ethically and responsibly. Therefore, NETTRADES is licensed under the **Source-Available (NETTRADES Source-Available License 1.0)** (with third-party components governed by their respective upstream licenses in [OPEN-SOURCE-NOTICES.txt](OPEN-SOURCE-NOTICES.txt)):
+NETTRADES wants AI to be used ethically and responsibly. The platform is dual-licensed under the **NETTRADES Source-Available 1.0** (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) **or** the **NETTRADES Commercial License** (`SPDX-License-Identifier: LicenseRef-NETTRADES-Commercial`). Third-party components are governed by their respective upstream licenses in [OPEN-SOURCE-NOTICES.txt](OPEN-SOURCE-NOTICES.txt):
 
 - **Households, Developers & Small Companies:** **100% Free** to download, modify, and run in production (up to **1 Coordinator + 25 Nodes/computers**, under **$1M ARR / £800k** and **$2M funding / £1.6M**), including building and hosting your own end-user apps or agents (no raw GPU/inference resale).
 - **Schools, Colleges, Universities, Charities & Hospitals:** **100% Free** at unlimited scale (unlimited Coordinator and Nodes/computers).
@@ -1120,7 +1131,7 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 
 | Layer | Component | Technology | Version | License | Notes |
 |---------|-------------|-------------|---------|-------------|-------------|
-| `Business Logic` | ERP / CRM / HR | Odoo | 19 CE | LGPL-3 | Core business logic |
+| `Business Logic` | ERP / CRM / HR | Odoo (optional connector) | 19 CE | LGPL-3 | Optional. The Coordinator runs without it (ADR-030). |
 | `Job Queue` | Async processing | OCA queue_job | 19.0 | LGPL-3 | Background jobs |
 | `Payments` | Payment processing | Odoo & OCA payment_stripe | 19.0 | LGPL-3 | Payment integration |
 | `Database` | Primary database | PostgreSQL + pgvector | 17 | PostgreSQL | Vector embeddings |
@@ -1141,9 +1152,9 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 | `Git / CI` | Source control / CI | Forgejo | Latest | MIT | Self-hosted Git |
 | `GitOps` | Continuous delivery | Argo CD | Latest | Apache-2.0 | Declarative deployments |
 
- 
+> **Note:** The "License" column lists each third-party component's upstream license, **not** the NETTRADES platform's license. The platform itself is dual-licensed as described in the [Licensing](#-licensing) section. 
 
-The system currently uses hub, Coordinator, Node architecture with docker containers which scales well already. NVIDIA Dynamo is also being used. Kubernetes will also be used. 
+The system currently uses hub, Coordinator, Node architecture with docker containers which scales well already. NVIDIA Dynamo is also being used. Kubernetes may be used on the Hub in the future. 
 
 
 ### Partially Implemented
@@ -1271,7 +1282,7 @@ NETTRADES builds on the shoulders of many amazing open-source projects:
 #### INFERENCE ARCHITECTURE:
 * Primary: NVIDIA Dynamo (GPU-accelerated, distributed, includes vLLM)
 * Fallback: llama.cpp (CPU, zero-dependency)
-* Odoo provides governance and GPU resource management
+* **The Coordinator** provides governance and GPU resource management. **Odoo is an optional connector** — the Coordinator runs fully without it (ADR-030).
 
 ##### [Universal Enterprise AI Fabric (UEAF)](docs/developer/nvidia-dynamo-integration.md)
 
@@ -1340,7 +1351,7 @@ graph TB
         External["External LLM APIs (OpenAI, Anthropic)"]
     end
 
-    subgraph Core["Core Odoo 19 CE Layer"]
+    subgraph Core["Odoo Layer (Optional Connector)"]
         Odoo["Odoo 19 CE Instance"]
         Modules["Custom NETTRADES Modules"]
         Fairness["nettrades_fairness"]
@@ -2322,7 +2333,7 @@ graph TB
 | Step | From | To | Description |
 |---------|--------|---------|-------------|
 | 1 | User | Traefik | User request enters via browser, mobile, chat, VS Code, or API. |
-| 2 | Traefik | Odoo 19 CE | Traefik routes requests to Odoo with SSL termination. |
+| 2 | Traefik | Coordinator (LangGraph / FastAPI) | Traefik routes requests to the Coordinator with SSL termination. If Odoo is deployed as an optional connector, it is reached via `odoo-proxy`, not directly. |
 | 3 | Odoo | Custom Odoo Modules | Odoo processes business logic via custom modules. |
 | 4 | Odoo | OCA queue_job | Long-running tasks are queued. |
 | 5 | Odoo | OCA payment_stripe | Payment processing for expert consultations. |
