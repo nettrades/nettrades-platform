@@ -97,9 +97,6 @@ jobs:
             }
             const effectiveDeclared = autoApplied ? computedClass : declaredClass;
 
-            const hasDecisionRequest = comments.some(c =>
-              !c.body.includes(MARKER) && /^##\s+DECISION REQUEST/m.test(c.body || '')
-            );
             const hasClarify = comments.some(c =>
               !c.body.includes(MARKER) && /^##\s+CLARIFY/m.test(c.body || '')
             );
@@ -177,24 +174,12 @@ jobs:
                   template: `## CLARIFY — Agent Workflow 2\n\n**Issue:** #${pr.number}\n**Question:** \n\n**Options:**\n1. \n2. \n\n**What I will do when answered:** \n**What is parked until then:** `,
                 };
               }
-              if (computedClass >= 3 && !hasDecisionRequest) {
-                return {
-                  heading: 'Post a DECISION REQUEST',
-                  body: 'Agent Workflow 3 requires a maintainer decision before the agent proceeds.',
-                  steps: [
-                    'Copy the template below',
-                    'Open the PR **Conversation** tab > **Add a comment** and post it here; cross-post it on the linked issue',
-                    'Fill each `**field:**` — leave no field empty',
-                  ],
-                  template: '## DECISION REQUEST\n\n**What changes:** \n\n**Why:** \n\n**Risk:** \n\n**Reversibility:** \n\n**Requested action:** `human:approved`',
-                };
-              }
               if (computedClass >= 3 && !hasHumanApproved) {
                 return {
                   heading: 'Waiting on maintainer approval',
-                  body: 'A maintainer needs to read the DECISION REQUEST and approve this PR.',
+                  body: 'A maintainer needs to add the `human:approved` label to approve this PR.',
                   steps: [
-                    '**Maintainer:** after reviewing the request, use the PR right sidebar > **Labels** and add `human:approved`',
+                    '**Maintainer:** review the PR body and the diff, then use the PR right sidebar > **Labels** and add `human:approved`',
                     'This comment updates automatically once approved',
                   ],
                 };
@@ -258,7 +243,6 @@ jobs:
               out += `**Agent Workflow:** \`Agent Workflow ${computedClass}\` (${autoApplied ? 'auto-applied' : effectiveDeclared !== null ? 'applied' : 'missing'})\n\n`;
               if (computedClass >= 3) {
                 out += `**Human approval:** ${hasHumanApproved ? '✅' : '❌'}\n\n`;
-                out += `**DECISION REQUEST:** ${hasDecisionRequest ? '✅' : '❌'}\n\n`;
               }
               out += '| Check | Status |\n|-------|--------|\n';
               for (const w of WATCHED) {

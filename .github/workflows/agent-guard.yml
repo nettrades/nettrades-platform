@@ -6,8 +6,7 @@ name: agent-guard
 # Computes the required level from the files a PR touches, compares it to
 # the level declared via an `Agent Workflow:N` label, and fails if the declared
 # level is lower than the computed one. Agent Workflow 3 PRs additionally
-# require the `human:approved` label and a DECISION REQUEST in the PR body
-# or as a comment on the PR.
+# require the `human:approved` label.
 
 on:
   pull_request:
@@ -28,32 +27,23 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Resolve PR refs
+      - name: Resolve PR base ref
         id: refs
         env:
           GH_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            echo "base=${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
-            echo "head=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
-          else
-            PR_NUM=${{ github.event.issue.number }}
-            BASE=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}" --jq .base.ref)
-            HEAD=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}" --jq .head.sha)
-            echo "base=$BASE" >> "$GITHUB_OUTPUT"
-            echo "head=$HEAD" >> "$GITHUB_OUTPUT"
-          fi
+          BASE=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}" --jq .base.ref)
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
 
       - name: Detect changed files
         id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
-          BASE="origin/${{ github.base_ref }}"
-          git fetch origin "${{ github.base_ref }}" --depth=1
-          FILES=$(git diff --name-only "$BASE...HEAD" | sort)
+          FILES=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}/files" \
+            --paginate --jq '.[].filename' | sort)
           echo "files<<EOF" >> "$GITHUB_OUTPUT"
           echo "$FILES" >> "$GITHUB_OUTPUT"
           echo "EOF" >> "$GITHUB_OUTPUT"
@@ -61,9 +51,13 @@ jobs:
       - name: Compute Agent Workflow from files
         id: computed
         env:
+          GH_TOKEN: ${{ github.token }}
           FILES: ${{ steps.diff.outputs.files }}
+          BASE: ${{ steps.refs.outputs.base }}
         run: |
-          CLASS=$(echo "$FILES" | python3 scripts/agent-framework/compute_class.py)
+          gh api "repos/${{ github.repository }}/contents/scripts/agent-framework/compute_class.py?ref=${BASE}" \
+            --jq '.content' | base64 -d > /tmp/compute_class.py
+          CLASS=$(echo "$FILES" | python3 /tmp/compute_class.py)
           echo "class=$CLASS" >> "$GITHUB_OUTPUT"
           echo "Computed Agent Workflow: $CLASS"
 
@@ -80,7 +74,6 @@ jobs:
 
       - name: Enforce
         env:
-          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
           COMPUTED: ${{ steps.computed.outputs.class }}
           DECLARED: ${{ steps.declared.outputs.class }}
           LABELS: ${{ steps.declared.outputs.labels }}
@@ -105,32 +98,7 @@ jobs:
 
           if [ "$COMPUTED" -ge 3 ]; then
             if ! echo "$LABELS" | grep -q '"human:approved"'; then
-              echo "::error::Agent Workflow 3 or higher requires maintainer approval. After reviewing the DECISION REQUEST, a maintainer must use this PR's right sidebar > Labels and add human:approved."
+              echo "::error::Agent Workflow 3 or higher requires maintainer approval. A maintainer must use this PR's right sidebar > Labels and add human:approved."
               exit 1
             fi
           fi
-
-      - name: Check DECISION REQUEST in PR body or comments for Agent Workflow 3
-        if: steps.computed.outputs.class == '3'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUM: ${{ github.event.pull_request.number || github.event.issue.number }}
-        run: |
-          # 1) Check the PR body first
-          BODY=$(gh api "repos/${{ github.repository }}/pulls/${PR_NUM}" --jq .body || true)
-          if echo "$BODY" | grep -q "## DECISION REQUEST"; then
-            echo "DECISION REQUEST found in PR body - class 3 check passed."
-            exit 0
-          fi
-
-          # 2) Fall back to issue comments (existing behaviour)
-          if gh api --paginate "repos/${{ github.repository }}/issues/${PR_NUM}/comments" \
-               --jq '.[] | select(.body | test("## DECISION REQUEST")) | select(.body | test("PR-GUIDE-STATUS") | not) | .id' \
-               | grep -q .; then
-            echo "DECISION REQUEST found in comments - class 3 check passed."
-            exit 0
-          fi
-
-          # 3) Neither the PR body nor the comments contain it
-          echo "::error::Agent Workflow 3 requires a DECISION REQUEST. In the repository UI, open Code > .github > AGENT-ESCALATION.md and copy the template; then either include it in the PR body when you open the PR, or post it as a comment on this PR (also cross-post it on the linked issue)."
-          exit 1

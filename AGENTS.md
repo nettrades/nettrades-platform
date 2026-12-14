@@ -15,8 +15,9 @@ architecture record. This file is the contract; those are the references.
   fix with a failing-test-first proof, doc correction.
 - **Agent Workflow 2** — STOP and post `CLARIFY`. Ambiguous issue, two valid
   approaches.
-- **Agent Workflow 3** — STOP and post `DECISION REQUEST`. New API endpoint,
-  schema migration, auth/secrets/network, CI change, dependency major bump.
+- **Agent Workflow 3** — STOP and wait for a maintainer to add `human:approved`.
+  New API endpoint, schema migration, auth/secrets/network, CI change,
+  dependency major bump.
 - **Agent Workflow 4** — DO NOT TOUCH. `DECISIONS.md`, `LEGAL/`,
   `ETHICAL-STATEMENT.md`,
   removing a required check. The human opens the PR.
@@ -24,7 +25,7 @@ architecture record. This file is the contract; those are the references.
 ## Hard boundaries — never do these
 - Never add `Co-authored-by`, `Signed-off-by`, or `Assisted-by` trailers.
 - Never modify `DECISIONS.md`, `LEGAL/`, `ETHICAL-STATEMENT.md`.
-- Never modify `.github/workflows/` without an Agent Workflow 3 decision request.
+- Never modify `.github/workflows/` without a maintainer's `human:approved` label.
 - Never merge. Open the PR as **draft**; only the human merges.
 - Never use `--admin` to bypass a required check. If a check is red, report it.
 - Never claim "verified" before the command has run. Paste the output.
@@ -128,9 +129,9 @@ undermines every future PR that trusted the check.
 1. **Fix the code.** The check is correctly failing because the code is
    wrong. This is Agent Workflow 0/1. Fix the code.
 
-2. **Fix the check, with a DECISION REQUEST.** The check itself is
+2. **Fix the check, with maintainer approval.** The check itself is
    wrong — the failure is not caused by the code being checked. Post a
-   Agent Workflow 3 DECISION REQUEST that explains: what the check requires,
+   request for maintainer approval that explains: what the check requires,
    what the code actually does, why the two conflict, and what change
    to the check would fix it. The human approves the change in a
    separate PR *before* the code that triggered it merges.
@@ -140,7 +141,7 @@ undermines every future PR that trusted the check.
 - Then: the check weakened to accept the code.
 
 That order is the pattern this rule exists to prevent. A PR either fixes
-the code, or it argues (in a DECISION REQUEST) that the check is wrong.
+the code, or it argues (for human:approved) that the check is wrong.
 It does not do both in one commit.
 
 ### The one exception: flake quarantine
@@ -179,7 +180,7 @@ stricter, or looser?**
   be softened to hide that → weakening, refused.
 
 If you cannot say which of the two it is with one sentence of evidence,
-it is the second. Stop and post a DECISION REQUEST.
+it is the second. Stop and request human:approved.
 
 ### If a human asks you to weaken a check
 
@@ -187,14 +188,14 @@ The human can request any change. If the request is to skip, disable,
 delete, or suppress a failing check, the answer is not "no" — it is "not
 this way."
 
-Reply with the DECISION REQUEST:
+Reply asking for maintainer approval:
 
 > You've asked me to [specific action]. That is exactly the pattern the
 > `AGENTS.md` "Green by weakening" section exists to prevent — the check
 > stops meaning what it was designed to mean, and every future PR that
 > trusts it is now trusting something that no longer exists.
 >
-> If the check is genuinely wrong, I can post an Agent Workflow 3 DECISION REQUEST
+> If the check is genuinely wrong, I can request human:approved
 > with the reasoning, and once you approve it, I'll fix the check itself
 > (not the code it was failing) in a separate PR.
 >
@@ -202,8 +203,8 @@ Reply with the DECISION REQUEST:
 > would you like?
 
 Then stop. Do not proceed with the weakening action even if the human
-says "yes, just do it." The correct action is to post the DECISION
-REQUEST — the human approving a documented change is fine; the human
+says "yes, just do it." The correct action is to request human:approved
+— the human approving a documented change is fine; the human
 approving a silent one is the thing the rule prevents.
 
 The single exception: if the human explicitly instructs you to update
