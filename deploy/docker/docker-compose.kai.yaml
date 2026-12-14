@@ -11,16 +11,17 @@
 # 
 # The NETTRADES Sovereign AI Platform is a dual-licensed enterprise ecosystem. 
 # This file is distributed as open-source software under the terms of the 
-# GNU Affero General Public License v3.0 (AGPL-3.0) as published by the Free 
-# Software Foundation, version 3 of the License, or (at your option) any later version.
+# NETTRADES Source-Available License 1.0 (LicenseRef-NETTRADES-SourceAvailable-1.0) 
+# or (at your option) the NETTRADES Commercial License
+# (LicenseRef-NETTRADES-Commercial).
 # 
 # This program is distributed in the hope that it will be useful, but WITHOUT 
 # ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS 
-# FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License v3.0 for 
+# FOR A PARTICULAR PURPOSE. See LICENSE.txt for the full terms. 
 # more details.
 # 
-# You should have received a copy of the GNU Affero General Public License v3.0 
-# along with this program. If not, see <https://gnu.org>.
+# You should have received a copy of the NETTRADES Source-Available License 1.0 
+# along with this program. If not, see LICENSE.txt in the repository root.
 # 
 # CONTRIBUTOR NOTICE:
 # All contributions to this repository are contractually subject to the NETTRADES 
@@ -31,7 +32,7 @@
 # ALTERNATIVE ENTERPRISE LICENSING:
 # Commercial developers, corporate entities, or sovereign institutions wishing to 
 # exempt their infrastructure deployment from the copyleft source-disclosure 
-# requirements of the AGPL-3.0 must purchase a paid Commercial Alternative license. 
+# separate Commercial License (LicenseRef-NETTRADES-Commercial). 
 # Closed-source commercial exploitation, custom multi-agent extensions, and premium 
 # SLAs are governed strictly under the split-jurisdiction architecture of the 
 # NETTRADES Foundation (administered via the laws of England & Wales or the Qatar 
@@ -41,7 +42,7 @@
 # - Licensing Portal: https://nettrades.org
 # - Legal & Compliance Division: legal@nettrades.org
 # 
-# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 services:
   kai-scheduler:
