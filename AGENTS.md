@@ -32,10 +32,9 @@ architecture record. This file is the contract; those are the references.
 
 ## `--admin` usage
 
-`gh pr merge --admin` skips the required review. Since 2026-12-09, the
-`main-status-checks` ruleset has no bypass, so `--admin` no longer skips
-required status checks. Every other check must still pass before the
-merge will succeed.
+`gh pr merge --admin` bypasses the `main-review-protection` ruleset's
+required review. The `main-status-checks` ruleset has no bypass actors,
+so a red required status check **cannot** be merged, even with `--admin`.
 
 `--admin` is still permitted to skip the review requirement, and only
 the review requirement, because there is one maintainer.
@@ -54,6 +53,10 @@ will be skipped — the ruleset will refuse.
 - **2026-12-09**, PR #62: `agent-guard` and `Lint & Quality` both red.
   **Not justified.** Should have fixed the three bugs and pushed a
   fix commit, which is what PR #64 now does.
+- **2026-12-14**, PR #92: `agent-guard` red (missing `Agent Workflow:3` label),
+  merged via `--admin`. Not justified — should have added both labels
+  (Agent Workflow:3 + human:approved) and let the `labeled` event
+  re-trigger the guard to green before merging.
 
 ## Bounded retry
 The same required check may fail **twice**. On the second failure, STOP and post
