@@ -1,0 +1,281 @@
+// =============================================================================
+// FILE: nettrades-netsvc/internal/api/api.go
+// PURPOSE:
+//   The Node daemon's local HTTP API for the Launcher (issue #70, ADR-030).
+//
+//     GET  /health                 no auth; liveness only
+//     GET  /v1/gpus                GPU / VRAM telemetry
+//     GET  /v1/models              downloaded models (OpenAI list shape)
+//     POST /v1/models/download     start a model download (202 + job id)
+//     GET  /v1/models/download/{id}  download progress
+//     POST /v1/chat/completions    OpenAI-compatible, forwarded to llama-server
+//     POST /v1/shutdown            graceful stop of daemon and llama-server
+//
+//   Security:
+//     - Listen() refuses any address that is not a loopback IP, so the API can
+//       never be bound to 0.0.0.0 by mistake (README-AGENT rule 21).
+//     - Every /v1 route needs "Authorization: Bearer <token>" (constant-time
+//       compare). Default-deny: the token check wraps the whole mux and only
+//       /health is exempt (rule 19).
+//     - Requests with an Origin header are refused: the Launcher's main
+//       process does not send one, a web page in a browser does. Together with
+//       the Host check this blocks CSRF and DNS rebinding against localhost.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+
+package api
+
+import (
+	"bytes"
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
+)
+
+const maxChatBody = 64 << 20 // images are base64 inside the JSON
+
+// Engine is what the API needs from internal/engine (an interface so tests
+// can substitute a fake).
+type Engine interface {
+	Models() ([]engine.Model, error)
+	Current() string
+	Ensure(ctx context.Context, model string) (string, error)
+	Status() supervisor.Status
+}
+
+// Downloads is what the API needs from internal/models.
+type Downloads interface {
+	Start(ctx context.Context, rawURL, filename, sha256hex string) (models.Job, error)
+	Get(id string) (models.Job, bool)
+}
+
+type Deps struct {
+	Token     string
+	Version   string
+	Engine    Engine
+	Downloads Downloads
+	GPUs      func(ctx context.Context) gpu.Result
+	Shutdown  func() // called after /v1/shutdown has answered
+	// BaseCtx bounds background work started by requests (downloads).
+	BaseCtx context.Context
+}
+
+type Server struct{ d Deps }
+
+func New(d Deps) http.Handler {
+	if d.BaseCtx == nil {
+		d.BaseCtx = context.Background()
+	}
+	s := &Server{d: d}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", s.health)
+	mux.HandleFunc("GET /v1/gpus", s.gpus)
+	mux.HandleFunc("GET /v1/models", s.models)
+	mux.HandleFunc("POST /v1/models/download", s.download)
+	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
+	mux.HandleFunc("POST /v1/chat/completions", s.chat)
+	mux.HandleFunc("POST /v1/shutdown", s.shutdown)
+	return s.guard(mux)
+}
+
+// Listen binds addr, which must be a loopback IP literal (or "localhost").
+func Listen(addr string) (net.Listener, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, fmt.Errorf("api: bad listen address %q: %w", addr, err)
+	}
+	if host == "localhost" {
+		host = "127.0.0.1"
+		_, port, _ := net.SplitHostPort(addr)
+		addr = net.JoinHostPort(host, port)
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return nil, fmt.Errorf("api: refusing to listen on %q: only loopback addresses are allowed", host)
+	}
+	return net.Listen("tcp", addr)
+}
+
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != "" {
+			writeErr(w, http.StatusForbidden, "browser-originated requests are not allowed")
+			return
+		}
+		if !loopbackHost(r.Host) {
+			writeErr(w, http.StatusForbidden, "bad Host header")
+			return
+		}
+		if r.URL.Path != "/health" {
+			const p = "Bearer "
+			h := r.Header.Get("Authorization")
+			if !strings.HasPrefix(h, p) ||
+				subtle.ConstantTimeCompare([]byte(h[len(p):]), []byte(s.d.Token)) != 1 {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				writeErr(w, http.StatusUnauthorized, "missing or invalid token")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func loopbackHost(hostport string) bool {
+	h := hostport
+	if hh, _, err := net.SplitHostPort(hostport); err == nil {
+		h = hh
+	}
+	h = strings.Trim(h, "[]")
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ok", "version": s.d.Version,
+		"engine": s.d.Engine.Status(), "model": s.d.Engine.Current(),
+	})
+}
+
+func (s *Server) gpus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.d.GPUs(r.Context()))
+}
+
+func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
+	ms, err := s.d.Engine.Models()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	data := make([]map[string]any, 0, len(ms))
+	for _, m := range ms {
+		data = append(data, map[string]any{
+			"id": m.Name, "object": "model", "owned_by": "nettrades", "size_bytes": m.Size,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
+
+func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		URL      string `json:"url"`
+		Filename string `json:"filename"`
+		SHA256   string `json:"sha256"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	// Background ctx: the download must outlive this HTTP request.
+	job, err := s.d.Downloads.Start(s.d.BaseCtx, req.URL, req.Filename, req.SHA256)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, job)
+}
+
+func (s *Server) downloadStatus(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.d.Downloads.Get(r.PathValue("id"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no such download")
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxChatBody))
+	if err != nil {
+		var mbe *http.MaxBytesError
+		if errors.As(err, &mbe) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	var probe struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(body, &probe); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	model := probe.Model
+	if model == "" {
+		model = s.d.Engine.Current()
+	}
+	if model == "" {
+		writeErr(w, http.StatusConflict, "no model loaded: send a \"model\" from GET /v1/models")
+		return
+	}
+	base, err := s.d.Engine.Ensure(r.Context(), model)
+	switch {
+	case errors.Is(err, engine.ErrBadModelName):
+		writeErr(w, http.StatusBadRequest, "invalid model name")
+		return
+	case errors.Is(err, engine.ErrNoSuchModel):
+		// Never substitute another model: say it is missing.
+		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		return
+	case err != nil:
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	target, _ := url.Parse(base)
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.Body = io.NopCloser(bytes.NewReader(body))
+			pr.Out.ContentLength = int64(len(body))
+			// The upstream never sees the daemon token.
+			pr.Out.Header.Del("Authorization")
+		},
+		FlushInterval: -1, // stream SSE tokens as they arrive
+		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			writeErr(w, http.StatusBadGateway, "llama-server: "+err.Error())
+		},
+	}
+	rp.ServeHTTP(w, r)
+}
+
+func (s *Server) shutdown(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "shutting down"})
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
+	if s.d.Shutdown != nil {
+		go func() { time.Sleep(50 * time.Millisecond); s.d.Shutdown() }()
+	}
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]any{"error": map[string]any{"message": msg, "code": code}})
+}
