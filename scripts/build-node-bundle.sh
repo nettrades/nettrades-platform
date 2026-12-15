@@ -33,6 +33,9 @@ TARGET="${1:-}"
 VERSION="${2:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+# Windows runners and installs name the interpreter "python"; elsewhere "python3".
+PY="${PYTHON:-$(command -v python3 || command -v python || true)}"
+[[ -n "$PY" ]] || die "python3 not found"
 [[ "$VERSION" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || die "bad version string"
 
 lock_get() { # <target> <field>
@@ -74,7 +77,7 @@ build_one() {
         echo "$VERSION" > "$out/VERSION"
         echo "   $(find "$out" -mindepth 1 -maxdepth 1 | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
         if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
-            python3 "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
+            "$PY" "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
         fi
         return
     fi
@@ -103,7 +106,7 @@ build_one() {
 
     local tmp; tmp="$(mktemp -d)"
     if [[ "$file" == *.zip ]]; then
-        python3 -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$tmp"
+        "$PY" -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$tmp"
     else
         tar -xzf "$archive" -C "$tmp"
     fi
@@ -151,7 +154,7 @@ build_one() {
 
     # 5. Every library the bundle needs must be bundled or part of the OS.
     if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
-        python3 "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
+        "$PY" "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
     fi
 }
 
