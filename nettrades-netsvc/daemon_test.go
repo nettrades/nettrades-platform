@@ -248,6 +248,10 @@ func TestDaemonAPISmoke(t *testing.T) {
 	if _, err := http.Get(base + "/health"); err == nil {
 		t.Error("API still answering after shutdown")
 	}
+	// The engine key lived under <data dir>/run and is gone after shutdown.
+	if ents, err := os.ReadDir(filepath.Join(dir, "run")); err != nil || len(ents) != 0 {
+		t.Errorf("run dir must exist and be empty after shutdown: %v %v", ents, err)
+	}
 }
 
 func TestDaemonContextCancelStopsEverything(t *testing.T) {

@@ -86,8 +86,13 @@ type Config struct {
 	ModelsDir   string   // directory of .gguf files
 	ExtraArgs   []string // e.g. -ngl 99, --ctx-size; appended after ours
 	ReadyWithin time.Duration
-	Logf        func(string, ...any)
-	Super       supervisor.Config // template: timeouts
+	// RunDir holds per-run private files (the llama-server API key). The
+	// daemon sets it to <data dir>/run, which inherits the data directory's
+	// protection (0700 / the locked service ACL on Windows). Empty: the OS
+	// temp directory (tests).
+	RunDir string
+	Logf   func(string, ...any)
+	Super  supervisor.Config // template: timeouts
 }
 
 // Manager locking:
@@ -150,7 +155,12 @@ func (m *Manager) keyFile() (string, error) {
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp("", "nettrades-engine-") // 0700
+	if m.cfg.RunDir != "" {
+		if err := os.MkdirAll(m.cfg.RunDir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	dir, err := os.MkdirTemp(m.cfg.RunDir, "engine-") // 0700
 	if err != nil {
 		return "", err
 	}

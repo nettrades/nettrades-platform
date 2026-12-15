@@ -238,6 +238,7 @@ func runDaemon(ctx context.Context, o options) error {
 	eng := engine.New(engine.Config{
 		ServerBin: o.ServerBin, ModelsDir: modelsDir, ExtraArgs: llamaArgs,
 		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
+		RunDir: filepath.Join(o.DataDir, "run"),
 	})
 	dl := models.NewDownloader(modelsDir)
 
