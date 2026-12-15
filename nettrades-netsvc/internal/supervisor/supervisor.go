@@ -59,6 +59,9 @@ type Config struct {
 	StableAfter time.Duration // default 30s
 	MaxCrashes  int           // default 5
 	Logf        func(format string, a ...any)
+	// OnExit, if set, is called after every child exit; unexpected is
+	// false when the exit was caused by Stop/Swap/context cancellation.
+	OnExit func(err error, unexpected bool)
 }
 
 func (c *Config) defaults() {
@@ -230,6 +233,9 @@ func (s *Supervisor) loop(ctx context.Context, cfg Config, cur *running, done ch
 		s.pid = 0
 		s.mu.Unlock()
 
+		if cfg.OnExit != nil {
+			cfg.OnExit(err, ctx.Err() == nil)
+		}
 		if ctx.Err() != nil {
 			s.setState(StateStopped, 0)
 			cfg.Logf("supervisor: stopped (%s)", exitText(err))

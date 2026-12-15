@@ -33,13 +33,33 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 )
 
-// ModelNameRE is the only shape of model file name the daemon will touch. It
+// modelNameRE is the only shape of model file name the daemon will touch. It
 // has no path separators, so a name can never escape the models directory.
-var ModelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.gguf$`)
+// The extension is matched case-insensitively so "Model.GGUF" is listed and
+// usable on every OS (on case-insensitive filesystems the same file could
+// otherwise be visible under one spelling and refused under another).
+var modelNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.(?i:gguf)$`)
+
+// windowsReserved are device names Windows treats specially even with an
+// extension ("NUL.gguf" is the null device). Refused on every OS so a model
+// directory is portable.
+var windowsReserved = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true,
+	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true, "COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true, "LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true}
+
+// ValidModelName reports whether name is an acceptable model file name.
+func ValidModelName(name string) bool {
+	if !modelNameRE.MatchString(name) {
+		return false
+	}
+	base := strings.ToUpper(strings.SplitN(name, ".", 2)[0])
+	return !windowsReserved[base]
+}
 
 var (
 	ErrBadModelName = errors.New("engine: invalid model name")
 	ErrNoSuchModel  = errors.New("engine: model not found")
+	ErrClosed       = errors.New("engine: shutting down")
 )
 
 type Model struct {
@@ -53,15 +73,29 @@ type Config struct {
 	ExtraArgs   []string // e.g. -ngl 99, --ctx-size; appended after ours
 	ReadyWithin time.Duration
 	Logf        func(string, ...any)
-	Super       supervisor.Config // template: Stdout/Stderr/timeouts
+	Super       supervisor.Config // template: timeouts
 }
 
+// Manager locking:
+//   - opMu serialises Ensure (one load/swap at a time);
+//   - mu guards the fields below and is only ever held briefly, so Status()
+//     and Current() (used by /health) never wait for a model load;
+//   - Close() does NOT take opMu first: it marks the manager closed, cancels
+//     closeCtx (which aborts any waitReady in progress) and stops
+//     llama-server immediately, then waits for an in-flight Ensure to unwind.
 type Manager struct {
-	cfg Config
-	mu  sync.Mutex
-	sup *supervisor.Supervisor
-	cur string
-	url string
+	cfg  Config
+	opMu sync.Mutex
+
+	mu     sync.Mutex
+	sup    *supervisor.Supervisor
+	cur    string
+	url    string
+	closed bool
+
+	closeCtx context.Context
+	closeFn  context.CancelFunc
+	tail     *tailBuffer
 }
 
 func New(cfg Config) *Manager {
@@ -71,23 +105,29 @@ func New(cfg Config) *Manager {
 	if cfg.Logf == nil {
 		cfg.Logf = func(string, ...any) {}
 	}
-	return &Manager{cfg: cfg}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Manager{cfg: cfg, closeCtx: ctx, closeFn: cancel, tail: newTailBuffer(40)}
 }
+
+// ReadyWithin is how long a chat request may wait for a model to load. The
+// Launcher's chat timeout must be larger (see node-daemon.js).
+func (m *Manager) ReadyWithin() time.Duration { return m.cfg.ReadyWithin }
 
 // ModelPath validates name and returns its absolute path inside ModelsDir.
 func (m *Manager) ModelPath(name string) (string, error) {
-	if !ModelNameRE.MatchString(name) {
+	if !ValidModelName(name) {
 		return "", ErrBadModelName
 	}
 	p := filepath.Join(m.cfg.ModelsDir, name)
-	fi, err := os.Stat(p)
+	fi, err := os.Lstat(p)
 	if err != nil || !fi.Mode().IsRegular() {
 		return "", ErrNoSuchModel
 	}
 	return p, nil
 }
 
-// Models lists the .gguf files in ModelsDir, sorted by name.
+// Models lists the model files in ModelsDir, sorted by name. Symlinks and
+// partial downloads (*.part) are not listed.
 func (m *Manager) Models() ([]Model, error) {
 	ents, err := os.ReadDir(m.cfg.ModelsDir)
 	if os.IsNotExist(err) {
@@ -98,7 +138,7 @@ func (m *Manager) Models() ([]Model, error) {
 	}
 	out := []Model{}
 	for _, e := range ents {
-		if e.IsDir() || !ModelNameRE.MatchString(e.Name()) {
+		if e.IsDir() || !ValidModelName(e.Name()) {
 			continue
 		}
 		fi, err := e.Info()
@@ -120,26 +160,43 @@ func (m *Manager) Current() string {
 
 func (m *Manager) Status() supervisor.Status {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.sup == nil {
+	sup := m.sup
+	m.mu.Unlock()
+	if sup == nil {
 		return supervisor.Status{State: supervisor.StateStopped}
 	}
-	return m.sup.Status()
+	return sup.Status()
 }
 
 // Ensure makes sure `model` is loaded and ready and returns llama-server's
 // base URL. Calls are serialised: a second request for another model waits
-// for the swap rather than racing it.
+// for the swap rather than racing it. A swap ends any stream still being
+// served by the previous model (one model per Node at a time).
 func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	path, err := m.ModelPath(model)
 	if err != nil {
 		return "", err
 	}
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
+	// Abort the wait if either the request or the manager goes away.
+	wctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stop := context.AfterFunc(m.closeCtx, cancel)
+	defer stop()
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.sup != nil && m.cur == model && m.sup.Status().State == supervisor.StateRunning {
-		if err := waitReady(ctx, m.url, m.cfg.ReadyWithin); err == nil {
-			return m.url, nil
+	if m.closed {
+		m.mu.Unlock()
+		return "", ErrClosed
+	}
+	sup, cur, url := m.sup, m.cur, m.url
+	m.mu.Unlock()
+
+	if sup != nil && cur == model && sup.Status().State == supervisor.StateRunning {
+		if err := waitReady(wctx, url, m.cfg.ReadyWithin, sup); err == nil {
+			return url, nil
 		}
 	}
 	port, err := freePort()
@@ -153,36 +210,82 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 		"--alias", model,
 	}, m.cfg.ExtraArgs...)
 
-	if m.sup == nil {
+	if sup == nil {
 		sc := m.cfg.Super
 		sc.Path, sc.Args, sc.Logf = m.cfg.ServerBin, args, m.cfg.Logf
-		m.sup = supervisor.New(sc)
+		sc.Stdout, sc.Stderr = m.tail, m.tail
+		sc.OnExit = m.onExit
+		sup = supervisor.New(sc)
 		// The supervisor outlives this request: its context is Background,
 		// and Close() (daemon shutdown) is what stops it.
-		if err := m.sup.Start(context.Background()); err != nil {
-			m.sup, m.cur, m.url = nil, "", ""
+		if err := sup.Start(context.Background()); err != nil {
 			return "", err
 		}
-	} else if err := m.sup.Swap(context.Background(), args); err != nil {
+	} else if err := sup.Swap(context.Background(), args); err != nil {
+		m.mu.Lock()
 		m.cur, m.url = "", ""
+		m.mu.Unlock()
 		return "", err
 	}
-	m.cur, m.url = model, "http://127.0.0.1:"+strconv.Itoa(port)
-	if err := waitReady(ctx, m.url, m.cfg.ReadyWithin); err != nil {
+	newURL := "http://127.0.0.1:" + strconv.Itoa(port)
+	m.mu.Lock()
+	m.sup, m.cur, m.url = sup, model, newURL
+	closed := m.closed
+	m.mu.Unlock()
+	if closed { // Close() ran while we were starting: do not leave a child behind
+		_ = sup.Stop(context.Background())
+		return "", ErrClosed
+	}
+	if err := waitReady(wctx, newURL, m.cfg.ReadyWithin, sup); err != nil {
+		if m.closeCtx.Err() != nil {
+			return "", ErrClosed
+		}
 		return "", fmt.Errorf("llama-server did not become ready for %s: %w", model, err)
 	}
-	return m.url, nil
+	return newURL, nil
 }
 
-// Close stops llama-server and waits until it is gone.
+// onExit logs the last lines llama-server printed when it dies unexpectedly,
+// so a crash is diagnosable from the daemon log. Normal output is not logged
+// (it can be large); only this short tail, only on a crash.
+func (m *Manager) onExit(err error, unexpected bool) {
+	if !unexpected {
+		return
+	}
+	m.cfg.Logf("llama-server exited unexpectedly (%v); last output:\n%s", err, m.tail.String())
+}
+
+// Close stops llama-server, aborting any model load in progress, and waits
+// until it is gone (bounded by ctx).
 func (m *Manager) Close(ctx context.Context) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.sup == nil {
-		return nil
+	m.closed = true
+	sup := m.sup
+	m.mu.Unlock()
+	m.closeFn()
+
+	var err error
+	if sup != nil {
+		err = sup.Stop(ctx)
 	}
-	err := m.sup.Stop(ctx)
+	// Wait for an in-flight Ensure to notice; it may have started a child.
+	locked := make(chan struct{})
+	go func() { m.opMu.Lock(); close(locked) }()
+	select {
+	case <-locked:
+		defer m.opMu.Unlock()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	m.mu.Lock()
+	sup = m.sup
 	m.cur, m.url = "", ""
+	m.mu.Unlock()
+	if sup != nil {
+		if e := sup.Stop(ctx); err == nil {
+			err = e
+		}
+	}
 	return err
 }
 
@@ -196,8 +299,10 @@ func freePort() (int, error) {
 }
 
 // waitReady polls llama-server's /health until it answers 200. llama-server
-// answers 503 while the model is still loading.
-func waitReady(ctx context.Context, base string, within time.Duration) error {
+// answers 503 while the model is still loading. It gives up at once if the
+// supervisor has stopped restarting the child (a model that crashes on load
+// would otherwise keep a chat request waiting for the whole ReadyWithin).
+func waitReady(ctx context.Context, base string, within time.Duration, sup *supervisor.Supervisor) error {
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	cl := &http.Client{Timeout: 2 * time.Second}
@@ -214,10 +319,55 @@ func waitReady(ctx context.Context, base string, within time.Duration) error {
 		} else {
 			last = err
 		}
+		if st := sup.Status(); st.State == supervisor.StateFailed || st.State == supervisor.StateStopped {
+			return fmt.Errorf("llama-server is %s (last exit: %s)", st.State, st.LastExit)
+		}
 		select {
 		case <-ctx.Done():
 			return fmt.Errorf("%w (last: %v)", ctx.Err(), strings.TrimSpace(fmt.Sprint(last)))
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// tailBuffer keeps the last n lines written to it. It is the child's stdout
+// and stderr, so an unbounded log is never held in memory.
+type tailBuffer struct {
+	mu    sync.Mutex
+	n     int
+	lines []string
+	part  string
+}
+
+func newTailBuffer(n int) *tailBuffer { return &tailBuffer{n: n} }
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	s := t.part + string(p)
+	parts := strings.Split(s, "\n")
+	t.part = parts[len(parts)-1]
+	if len(t.part) > 4096 {
+		t.part = t.part[:4096]
+	}
+	for _, l := range parts[:len(parts)-1] {
+		if len(l) > 1024 {
+			l = l[:1024] + "..."
+		}
+		t.lines = append(t.lines, l)
+	}
+	if over := len(t.lines) - t.n; over > 0 {
+		t.lines = append([]string(nil), t.lines[over:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := strings.Join(t.lines, "\n")
+	if t.part != "" {
+		out += "\n" + t.part
+	}
+	return out
 }

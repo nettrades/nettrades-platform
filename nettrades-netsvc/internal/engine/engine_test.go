@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -20,6 +22,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/proctest"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 )
 
@@ -35,6 +38,7 @@ func TestHelperLlama(t *testing.T) {
 	host := fs.String("host", "", "")
 	port := fs.String("port", "", "")
 	fs.String("alias", "", "")
+	fs.String("ngl", "", "")
 	var args []string
 	for i, a := range os.Args {
 		if a == "--" {
@@ -43,7 +47,18 @@ func TestHelperLlama(t *testing.T) {
 	}
 	fs.Parse(args)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"status":"ok"}`) })
+	started := time.Now()
+	slow, _ := time.ParseDuration(os.Getenv("NT_FAKE_LOAD"))
+	if os.Getenv("NT_FAKE_CRASH") != "" {
+		os.Exit(7) // a model that crashes llama-server on load
+	}
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		if time.Since(started) < slow { // "loading model"
+			w.WriteHeader(503)
+			return
+		}
+		io.WriteString(w, `{"status":"ok"}`)
+	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization")})
@@ -59,7 +74,9 @@ func TestHelperLlama(t *testing.T) {
 	os.Exit(0)
 }
 
-func newManager(t *testing.T) (*engine.Manager, string) {
+func newManager(t *testing.T) (*engine.Manager, string) { return newManagerEnv(t) }
+
+func newManagerEnv(t *testing.T, env ...string) (*engine.Manager, string) {
 	dir := t.TempDir()
 	for _, n := range []string{"a.gguf", "b.gguf"} {
 		os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o644)
@@ -73,7 +90,7 @@ func newManager(t *testing.T) (*engine.Manager, string) {
 		ReadyWithin: 15 * time.Second,
 		Logf:        t.Logf,
 		Super: supervisor.Config{
-			Env:         append(os.Environ(), "NT_FAKE_LLAMA=1"),
+			Env:         append(append(os.Environ(), "NT_FAKE_LLAMA=1"), env...),
 			StopTimeout: time.Second,
 		},
 	})
@@ -101,7 +118,7 @@ func TestModelsListsOnlyGGUF(t *testing.T) {
 
 func TestModelPathRejectsEscapes(t *testing.T) {
 	m, _ := newManager(t)
-	for _, bad := range []string{"../a.gguf", "a/b.gguf", `..\a.gguf`, "a.bin", "", "/etc/passwd", ".gguf", "a.gguf\x00"} {
+	for _, bad := range []string{"../a.gguf", "a/b.gguf", `..\a.gguf`, "a.bin", "", "/etc/passwd", ".gguf", "a.gguf\x00", "NUL.gguf", "com1.gguf", "lpt9.GGUF"} {
 		if _, err := m.ModelPath(bad); err != engine.ErrBadModelName {
 			t.Errorf("%q: want ErrBadModelName, got %v", bad, err)
 		}
@@ -180,5 +197,162 @@ func TestEndToEndChatThroughAPI(t *testing.T) {
 	}
 	if b := ask("b.gguf"); !strings.Contains(b, `"model_file":"b.gguf"`) {
 		t.Errorf("b: %s", b)
+	}
+}
+
+func TestModelNameCaseInsensitiveExtension(t *testing.T) {
+	m, dir := newManager(t)
+	os.WriteFile(filepath.Join(dir, "Big.GGUF"), []byte("x"), 0o644)
+	ms, _ := m.Models()
+	found := false
+	for _, x := range ms {
+		found = found || x.Name == "Big.GGUF"
+	}
+	if !found {
+		t.Errorf("Models() must list Big.GGUF: %v", ms)
+	}
+	if _, err := m.ModelPath("Big.GGUF"); err != nil {
+		t.Errorf("a listed model must be usable: %v", err)
+	}
+	if !engine.ValidModelName("x.Gguf") || engine.ValidModelName("con.gguf") {
+		t.Error("ValidModelName case rules wrong")
+	}
+}
+
+func TestModelPathRefusesSymlink(t *testing.T) {
+	m, dir := newManager(t)
+	if err := os.Symlink("/etc/hostname", filepath.Join(dir, "link.gguf")); err != nil {
+		t.Skip("symlinks unavailable on this host")
+	}
+	if _, err := m.ModelPath("link.gguf"); err != engine.ErrNoSuchModel {
+		t.Errorf("a symlinked model must not be loaded: %v", err)
+	}
+}
+
+func TestStatusNotBlockedDuringSlowLoad(t *testing.T) {
+	m, _ := newManagerEnv(t, "NT_FAKE_LOAD=1500ms")
+	defer m.Close(context.Background())
+	done := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), "a.gguf"); done <- err }()
+	time.Sleep(300 * time.Millisecond) // the load is in progress now
+	start := time.Now()
+	for i := 0; i < 5; i++ {
+		_ = m.Status()
+		_ = m.Current()
+	}
+	if d := time.Since(start); d > 100*time.Millisecond {
+		t.Errorf("Status/Current blocked for %s during a model load (/health would hang)", d)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseAbortsLoadAndLeavesNoChild(t *testing.T) {
+	m, _ := newManagerEnv(t, "NT_FAKE_LOAD=1h") // never becomes ready
+	done := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), "a.gguf"); done <- err }()
+	deadline := time.Now().Add(5 * time.Second)
+	for m.Status().PID == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	pid := m.Status().PID
+	if pid == 0 {
+		t.Fatal("child never started")
+	}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != engine.ErrClosed {
+		t.Errorf("Ensure must return ErrClosed, got %v", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("Close took %s; it must not wait for ReadyWithin", d)
+	}
+	if proctest.Alive(pid) {
+		t.Errorf("llama-server %d still running after Close", pid)
+	}
+	if _, err := m.Ensure(context.Background(), "a.gguf"); err != engine.ErrClosed {
+		t.Errorf("Ensure after Close must be ErrClosed: %v", err)
+	}
+}
+
+func TestConcurrentEnsureIsSerialised(t *testing.T) {
+	m, _ := newManager(t)
+	defer m.Close(context.Background())
+	var wg sync.WaitGroup
+	errs := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		model := []string{"a.gguf", "b.gguf"}[i%2]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := m.Ensure(context.Background(), model)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Errorf("concurrent Ensure: %v", err)
+		}
+	}
+	st := m.Status()
+	if st.State != supervisor.StateRunning || st.PID == 0 {
+		t.Fatalf("one llama-server must be running: %+v", st)
+	}
+	cur := m.Current()
+	if cur != "a.gguf" && cur != "b.gguf" {
+		t.Errorf("current = %q", cur)
+	}
+	// Exactly one fake llama-server process may exist (this binary in helper mode).
+	if n := countHelpers(t); n != 1 {
+		t.Errorf("want exactly 1 llama-server process, found %d", n)
+	}
+}
+
+// countHelpers counts live child processes of this test running as the fake.
+func countHelpers(t *testing.T) int {
+	ents, err := os.ReadDir("/proc")
+	if err != nil {
+		t.Skip("no /proc on this OS")
+	}
+	n := 0
+	me := strconv.Itoa(os.Getpid())
+	for _, e := range ents {
+		stat, err := os.ReadFile(filepath.Join("/proc", e.Name(), "stat"))
+		if err != nil {
+			continue
+		}
+		f := strings.Fields(string(stat[strings.LastIndexByte(string(stat), ')')+1:]))
+		if len(f) < 2 || f[1] != me || f[0] == "Z" {
+			continue
+		}
+		env, _ := os.ReadFile(filepath.Join("/proc", e.Name(), "environ"))
+		if strings.Contains(string(env), "NT_FAKE_LLAMA=1") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestCrashingModelFailsFastInsteadOfWaiting(t *testing.T) {
+	m, _ := newManagerEnv(t, "NT_FAKE_CRASH=1")
+	defer m.Close(context.Background())
+	start := time.Now()
+	_, err := m.Ensure(context.Background(), "a.gguf")
+	if err == nil {
+		t.Fatal("a crashing llama-server must be an error")
+	}
+	// MaxCrashes(5) with backoff 0.5+1+2+4s is about 8s; ReadyWithin is 15s.
+	if d := time.Since(start); d > 12*time.Second {
+		t.Errorf("Ensure waited %s; it should stop once the supervisor gives up", d)
+	}
+	if !strings.Contains(err.Error(), "failed") {
+		t.Errorf("error should say the server failed: %v", err)
 	}
 }

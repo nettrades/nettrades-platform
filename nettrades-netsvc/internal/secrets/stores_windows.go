@@ -20,14 +20,6 @@ type DPAPI struct{ Path string }
 
 func (d DPAPI) Name() string { return "windows-dpapi" }
 
-func DefaultDPAPIPath() (string, error) {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		return "", fmt.Errorf("LOCALAPPDATA is not set")
-	}
-	return filepath.Join(base, "NETTRADES", "node-token.dpapi"), nil
-}
-
 func (d DPAPI) Get() (string, error) {
 	blob, err := os.ReadFile(d.Path)
 	if os.IsNotExist(err) {
@@ -37,18 +29,27 @@ func (d DPAPI) Get() (string, error) {
 		return "", err
 	}
 	if len(blob) == 0 {
-		return "", ErrNotFound
+		return "", ErrCorrupt
 	}
 	in := windows.DataBlob{Size: uint32(len(blob)), Data: &blob[0]}
 	var out windows.DataBlob
 	if err := windows.CryptUnprotectData(&in, nil, nil, 0, nil, 0, &out); err != nil {
-		return "", fmt.Errorf("CryptUnprotectData: %w", err)
+		// A blob from another user or machine cannot be decrypted: treat it
+		// as corrupt so LoadOrCreate replaces it.
+		return "", fmt.Errorf("%w: CryptUnprotectData: %v", ErrCorrupt, err)
 	}
 	defer windows.LocalFree(windows.Handle(unsafe.Pointer(out.Data)))
-	return string(unsafe.Slice(out.Data, out.Size)), nil
+	t := string(unsafe.Slice(out.Data, out.Size))
+	if !ValidToken(t) {
+		return "", ErrCorrupt
+	}
+	return t, nil
 }
 
 func (d DPAPI) Set(token string) error {
+	if !ValidToken(token) {
+		return ErrCorrupt
+	}
 	b := []byte(token)
 	in := windows.DataBlob{Size: uint32(len(b)), Data: &b[0]}
 	var out windows.DataBlob
@@ -59,13 +60,27 @@ func (d DPAPI) Set(token string) error {
 	if err := os.MkdirAll(filepath.Dir(d.Path), 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(d.Path, unsafe.Slice(out.Data, out.Size), 0o600)
+	// Same temp-then-rename discipline as FileStore.
+	tmp, err := os.CreateTemp(filepath.Dir(d.Path), ".token-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(unsafe.Slice(out.Data, out.Size)); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), d.Path)
 }
 
-func osStores() []Store {
-	p, err := DefaultDPAPIPath()
-	if err != nil {
+const goos = "windows"
+
+func osStores(l Locations) []Store {
+	if l.DPAPIFile == "" {
 		return nil
 	}
-	return []Store{DPAPI{Path: p}}
+	return []Store{DPAPI{Path: l.DPAPIFile}}
 }

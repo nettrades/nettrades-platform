@@ -10,6 +10,16 @@
 //     GET  /v1/models/download/{id}  download progress
 //     POST /v1/chat/completions    OpenAI-compatible, forwarded to llama-server
 //     POST /v1/shutdown            graceful stop of daemon and llama-server
+//     GET  /v1/wireguard           tunnel status
+//     POST /v1/wireguard/install   validate + write config, install, start
+//     POST /v1/wireguard/{start,stop,uninstall}
+//     anything else                404 JSON (after the token check)
+//
+//   WireGuard replaced the old Windows named-pipe channel (which never worked:
+//   Go cannot listen on \\.\pipe\ with net.Listen("unix", ...)). It is only
+//   available where the daemon has a WireGuard backend (Windows service today)
+//   and answers 501 elsewhere. Installing a tunnel needs Administrator rights,
+//   so it works when the daemon runs as the Windows service.
 //
 //   Security:
 //     - Listen() refuses any address that is not a loopback IP, so the API can
@@ -45,6 +55,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/wgconf"
 )
 
 const maxChatBody = 64 << 20 // images are base64 inside the JSON
@@ -60,8 +71,17 @@ type Engine interface {
 
 // Downloads is what the API needs from internal/models.
 type Downloads interface {
-	Start(ctx context.Context, rawURL, filename, sha256hex string) (models.Job, error)
+	Start(ctx context.Context, req models.Request) (models.Job, error)
 	Get(id string) (models.Job, bool)
+}
+
+// WireGuard is the tunnel backend. nil means "not available on this OS".
+type WireGuard interface {
+	Status() (any, error)
+	Install(cfg wgconf.Config) error
+	Start() error
+	Stop() error
+	Uninstall() error
 }
 
 type Deps struct {
@@ -70,7 +90,11 @@ type Deps struct {
 	Engine    Engine
 	Downloads Downloads
 	GPUs      func(ctx context.Context) gpu.Result
-	Shutdown  func() // called after /v1/shutdown has answered
+	WireGuard WireGuard
+	// HealthInfo is merged into GET /health (no secrets: e.g. token_backend,
+	// service mode, ready_within_seconds).
+	HealthInfo map[string]any
+	Shutdown   func() // called after /v1/shutdown has answered
 	// BaseCtx bounds background work started by requests (downloads).
 	BaseCtx context.Context
 }
@@ -90,6 +114,12 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
 	mux.HandleFunc("POST /v1/shutdown", s.shutdown)
+	mux.HandleFunc("GET /v1/wireguard", s.wgStatus)
+	mux.HandleFunc("POST /v1/wireguard/install", s.wgInstall)
+	mux.HandleFunc("POST /v1/wireguard/{action}", s.wgAction)
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeErr(w, http.StatusNotFound, "no such endpoint")
+	})
 	return s.guard(mux)
 }
 
@@ -149,10 +179,13 @@ func loopbackHost(hostport string) bool {
 }
 
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status": "ok", "version": s.d.Version,
-		"engine": s.d.Engine.Status(), "model": s.d.Engine.Current(),
-	})
+	out := map[string]any{}
+	for k, v := range s.d.HealthInfo {
+		out[k] = v
+	}
+	out["status"], out["version"] = "ok", s.d.Version
+	out["engine"], out["model"] = s.d.Engine.Status(), s.d.Engine.Current()
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) gpus(w http.ResponseWriter, r *http.Request) {
@@ -175,11 +208,7 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		URL      string `json:"url"`
-		Filename string `json:"filename"`
-		SHA256   string `json:"sha256"`
-	}
+	var req models.Request
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
@@ -187,7 +216,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Background ctx: the download must outlive this HTTP request.
-	job, err := s.d.Downloads.Start(s.d.BaseCtx, req.URL, req.Filename, req.SHA256)
+	job, err := s.d.Downloads.Start(s.d.BaseCtx, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -235,6 +264,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 		return
+	case errors.Is(err, engine.ErrClosed):
+		writeErr(w, http.StatusServiceUnavailable, "daemon is shutting down")
+		return
 	case errors.Is(err, engine.ErrNoSuchModel):
 		// Never substitute another model: say it is missing.
 		writeErr(w, http.StatusNotFound, "model not found: "+model)
@@ -268,6 +300,66 @@ func (s *Server) shutdown(w http.ResponseWriter, _ *http.Request) {
 	if s.d.Shutdown != nil {
 		go func() { time.Sleep(50 * time.Millisecond); s.d.Shutdown() }()
 	}
+}
+
+func (s *Server) wgStatus(w http.ResponseWriter, _ *http.Request) {
+	if s.d.WireGuard == nil {
+		writeErr(w, http.StatusNotImplemented, "WireGuard is not managed by the daemon on this OS")
+		return
+	}
+	st, err := s.d.WireGuard.Status()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) wgInstall(w http.ResponseWriter, r *http.Request) {
+	if s.d.WireGuard == nil {
+		writeErr(w, http.StatusNotImplemented, "WireGuard is not managed by the daemon on this OS")
+		return
+	}
+	var cfg wgconf.Config
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<14))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if err := cfg.Validate(); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.d.WireGuard.Install(cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
+}
+
+func (s *Server) wgAction(w http.ResponseWriter, r *http.Request) {
+	if s.d.WireGuard == nil {
+		writeErr(w, http.StatusNotImplemented, "WireGuard is not managed by the daemon on this OS")
+		return
+	}
+	var err error
+	switch r.PathValue("action") {
+	case "start":
+		err = s.d.WireGuard.Start()
+	case "stop":
+		err = s.d.WireGuard.Stop()
+	case "uninstall":
+		err = s.d.WireGuard.Uninstall()
+	default:
+		writeErr(w, http.StatusNotFound, "no such endpoint")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"success": true})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

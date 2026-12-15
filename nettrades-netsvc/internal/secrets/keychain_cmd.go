@@ -11,7 +11,7 @@ import (
 )
 
 // CmdRunner runs a command with optional stdin. Injected so tests do not
-// touch a real keychain.
+// touch a real keychain. Arguments are always an array; there is no shell.
 type CmdRunner func(ctx context.Context, stdin string, name string, args ...string) (stdout []byte, err error)
 
 func execRun(ctx context.Context, stdin string, name string, args ...string) ([]byte, error) {
@@ -25,6 +25,17 @@ func execRun(ctx context.Context, stdin string, name string, args ...string) ([]
 	c.Stdout = &out
 	err := c.Run()
 	return out.Bytes(), err
+}
+
+func checked(out []byte) (string, error) {
+	t := strings.TrimSpace(string(out))
+	if t == "" {
+		return "", ErrNotFound
+	}
+	if !ValidToken(t) {
+		return "", ErrCorrupt
+	}
+	return t, nil
 }
 
 // MacKeychain uses /usr/bin/security. `security add-generic-password` has no
@@ -47,10 +58,13 @@ func (m MacKeychain) Get() (string, error) {
 	if err != nil {
 		return "", ErrNotFound
 	}
-	return strings.TrimSpace(string(out)), nil
+	return checked(out)
 }
 
 func (m MacKeychain) Set(token string) error {
+	if !ValidToken(token) {
+		return ErrCorrupt
+	}
 	_, err := m.runner()(context.Background(), "", "security", "add-generic-password", "-U",
 		"-s", Service, "-a", Account, "-w", token)
 	if err != nil {
@@ -82,14 +96,13 @@ func (s SecretService) Get() (string, error) {
 		}
 		return "", ErrNotFound
 	}
-	t := strings.TrimSpace(string(out))
-	if t == "" {
-		return "", ErrNotFound
-	}
-	return t, nil
+	return checked(out)
 }
 
 func (s SecretService) Set(token string) error {
+	if !ValidToken(token) {
+		return ErrCorrupt
+	}
 	_, err := s.runner()(context.Background(), token, "secret-tool", "store",
 		"--label=NETTRADES Node API token", "service", Service, "account", Account)
 	if err != nil {

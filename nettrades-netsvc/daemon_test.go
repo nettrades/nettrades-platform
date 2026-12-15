@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/proctest"
 )
 
 // The daemon test spawns this test binary as a fake llama-server, the same
@@ -28,10 +29,27 @@ func TestMain(m *testing.M) {
 		host := fs.String("host", "", "")
 		port := fs.String("port", "", "")
 		fs.String("alias", "", "")
+		fs.String("ngl", "", "")
 		fs.Parse(os.Args[1:])
 		mux := http.NewServeMux()
 		mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"status":"ok"}`) })
-		mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, _ *http.Request) {
+		mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(filepath.Base(*model), "endless") {
+				// A generation that never finishes: stream until the
+				// connection or this process goes away.
+				w.Header().Set("Content-Type", "text/event-stream")
+				for {
+					if _, err := io.WriteString(w, "data: {\"t\":\"x\"}\n\n"); err != nil {
+						return
+					}
+					w.(http.Flusher).Flush()
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(50 * time.Millisecond):
+					}
+				}
+			}
 			json.NewEncoder(w).Encode(map[string]string{"model_file": filepath.Base(*model)})
 		})
 		srv := &http.Server{Addr: *host + ":" + *port, Handler: mux}
@@ -74,8 +92,8 @@ func TestParseRunArgsDefaults(t *testing.T) {
 	if o.Addr != "127.0.0.1:47800" || o.DataDir == "" || o.ServerBin == "" {
 		t.Errorf("%+v", o)
 	}
-	if strings.Join(o.LlamaArgs, " ") != "-ngl 99" {
-		t.Errorf("default llama args = %v", o.LlamaArgs)
+	if len(o.LlamaArgs) != 0 {
+		t.Errorf("no --llama-arg must leave the choice to GPU detection, got %v", o.LlamaArgs)
 	}
 	o, _ = parseRunArgs([]string{"--llama-arg=-c", "--llama-arg=4096"})
 	if strings.Join(o.LlamaArgs, " ") != "-c 4096" {
@@ -205,7 +223,7 @@ func TestDaemonAPISmoke(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("daemon did not exit after /v1/shutdown")
 	}
-	if p, err := os.FindProcess(pid); err == nil && p.Signal(syscall.Signal(0)) == nil {
+	if proctest.Alive(pid) {
 		t.Errorf("llama-server pid %d still alive after daemon exit", pid)
 	}
 	if _, err := http.Get(base + "/health"); err == nil {
@@ -237,4 +255,114 @@ func TestDaemonContextCancelStopsEverything(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("daemon did not stop on context cancel")
 	}
+}
+
+func TestLlamaArgsFollowGPUs(t *testing.T) {
+	cpu := gpu.Result{}
+	igpu := gpu.Result{GPUs: []gpu.Info{{Vendor: "intel", Unified: true, VRAMTotalMiB: -1}}}
+	dgpu := gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", VRAMTotalMiB: 16000}}}
+	mac := gpu.Result{GPUs: []gpu.Info{{Vendor: "apple", Unified: true, VRAMTotalMiB: 32768}}}
+	for _, c := range []struct {
+		r    gpu.Result
+		want string
+	}{{cpu, "-ngl 0"}, {igpu, "-ngl 0"}, {dgpu, "-ngl 99"}, {mac, "-ngl 99"}} {
+		if got := strings.Join(llamaArgsFor(nil, c.r), " "); got != c.want {
+			t.Errorf("%+v: got %q want %q", c.r.GPUs, got, c.want)
+		}
+	}
+	if got := strings.Join(llamaArgsFor([]string{"-ngl", "20"}, dgpu), " "); got != "-ngl 20" {
+		t.Errorf("--llama-arg must win, got %q", got)
+	}
+}
+
+func TestTokenFileWithLooseModeRefused(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tok")
+	os.WriteFile(p, []byte(strings.Repeat("a", 64)), 0o644)
+	err := runDaemon(context.Background(), options{
+		Addr: "127.0.0.1:0", DataDir: dir, TokenFile: p,
+		Providers: []gpu.Provider{fakeGPU{}}, Logf: t.Logf, Stdout: io.Discard,
+	})
+	if err == nil || !strings.Contains(err.Error(), "0600") {
+		t.Fatalf("a world-readable token file must be refused, got %v", err)
+	}
+}
+
+// A2: a shutdown while a never-ending stream is being proxied must finish
+// quickly and leave no llama-server behind.
+func TestShutdownDuringStreamIsBounded(t *testing.T) {
+	dir := t.TempDir()
+	tokFile := filepath.Join(dir, "tok")
+	out := &lockedBuf{}
+	done := make(chan error, 1)
+	go func() {
+		done <- runDaemon(context.Background(), options{
+			Addr: "127.0.0.1:0", DataDir: dir, TokenFile: tokFile, ServerBin: os.Args[0],
+			ExtraEnv: []string{"NT_FAKE_LLAMA=1"}, Providers: []gpu.Provider{fakeGPU{}},
+			Logf: t.Logf, Stdout: out,
+		})
+	}()
+	addr := waitListening(t, out)
+	os.WriteFile(filepath.Join(dir, "models", "endless.gguf"), []byte("x"), 0o644)
+	tokB, _ := os.ReadFile(tokFile)
+	tok := strings.TrimSpace(string(tokB))
+
+	req, _ := http.NewRequest("POST", "http://"+addr+"/v1/chat/completions",
+		strings.NewReader(`{"model":"endless.gguf","stream":true,"messages":[]}`))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	buf := make([]byte, 64)
+	if _, err := resp.Body.Read(buf); err != nil {
+		t.Fatalf("stream did not start: %v", err)
+	}
+	var h struct {
+		Engine struct{ PID int } `json:"engine"`
+	}
+	hr, _ := http.Get("http://" + addr + "/health")
+	json.NewDecoder(hr.Body).Decode(&h)
+	hr.Body.Close()
+
+	sreq, _ := http.NewRequest("POST", "http://"+addr+"/v1/shutdown", nil)
+	sreq.Header.Set("Authorization", "Bearer "+tok)
+	start := time.Now()
+	if r, err := http.DefaultClient.Do(sreq); err != nil || r.StatusCode != 202 {
+		t.Fatalf("shutdown: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("runDaemon: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("shutdown during a stream took more than 10s")
+	}
+	t.Logf("shutdown during stream took %s", time.Since(start))
+	if time.Since(start) > 8*time.Second {
+		t.Errorf("shutdown took %s", time.Since(start))
+	}
+	if h.Engine.PID == 0 || proctest.Alive(h.Engine.PID) {
+		t.Errorf("llama-server pid %d still alive (or unknown)", h.Engine.PID)
+	}
+	io.Copy(io.Discard, resp.Body) // the stream must have ended, not hang
+}
+
+func waitListening(t *testing.T, out *lockedBuf) string {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		sc := bufio.NewScanner(strings.NewReader(out.String()))
+		if sc.Scan() {
+			var ev map[string]string
+			if json.Unmarshal([]byte(sc.Text()), &ev) == nil && ev["event"] == "listening" {
+				return ev["addr"]
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("daemon never announced its address")
+	return ""
 }

@@ -27,6 +27,7 @@ import (
 	"context"
 	"os/exec"
 	"sort"
+	"sync"
 	"time"
 )
 
@@ -75,21 +76,45 @@ type Result struct {
 	Errors map[string]string `json:"errors,omitempty"`
 }
 
-// Detect queries every provider and merges the results. Order is stable
-// (vendor, then index) so the Launcher does not see devices reshuffle.
+// Detect queries every provider concurrently and merges the results. Order
+// is stable (vendor, then index) so the Launcher does not see devices
+// reshuffle. A provider that does not answer before ctx ends is reported in
+// Errors rather than blocking the response.
 func Detect(ctx context.Context, providers []Provider) Result {
-	res := Result{GPUs: []Info{}}
-	for _, p := range providers {
-		infos, err := p.Query(ctx)
-		if err != nil {
-			if res.Errors == nil {
-				res.Errors = map[string]string{}
-			}
-			res.Errors[p.Name()] = err.Error()
-			continue
-		}
-		res.GPUs = append(res.GPUs, infos...)
+	type answer struct {
+		name  string
+		infos []Info
+		err   error
 	}
+	ch := make(chan answer, len(providers))
+	for _, p := range providers {
+		go func(p Provider) {
+			infos, err := p.Query(ctx)
+			ch <- answer{p.Name(), infos, err}
+		}(p)
+	}
+	res := Result{GPUs: []Info{}}
+	pending := map[string]bool{}
+	for _, p := range providers {
+		pending[p.Name()] = true
+	}
+	for range providers {
+		select {
+		case a := <-ch:
+			delete(pending, a.name)
+			if a.err != nil {
+				res.addErr(a.name, a.err.Error())
+				continue
+			}
+			res.GPUs = append(res.GPUs, a.infos...)
+		case <-ctx.Done():
+			for n := range pending {
+				res.addErr(n, "timed out")
+			}
+			goto done
+		}
+	}
+done:
 	sort.SliceStable(res.GPUs, func(i, j int) bool {
 		if res.GPUs[i].Vendor != res.GPUs[j].Vendor {
 			return res.GPUs[i].Vendor < res.GPUs[j].Vendor
@@ -97,6 +122,59 @@ func Detect(ctx context.Context, providers []Provider) Result {
 		return res.GPUs[i].Index < res.GPUs[j].Index
 	})
 	return res
+}
+
+func (r *Result) addErr(name, msg string) {
+	if r.Errors == nil {
+		r.Errors = map[string]string{}
+	}
+	r.Errors[name] = msg
+}
+
+// HasOffloadGPU reports whether llama.cpp can usefully offload layers: a
+// discrete GPU with known VRAM, or Apple Silicon (Metal, unified memory).
+// An integrated Intel GPU with unknown VRAM does not count.
+func (r Result) HasOffloadGPU() bool {
+	for _, g := range r.GPUs {
+		if g.Vendor == "apple" {
+			return true
+		}
+		if !g.Unified && g.VRAMTotalMiB > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Cache serves GET /v1/gpus. Vendor tools are slow (nvidia-smi can take
+// hundreds of milliseconds), so one Detect result is reused for TTL and each
+// Detect is capped at Timeout. Concurrent callers share one Detect.
+type Cache struct {
+	Providers []Provider
+	TTL       time.Duration
+	Timeout   time.Duration
+	Now       func() time.Time
+
+	mu    sync.Mutex
+	at    time.Time
+	res   Result
+	valid bool
+}
+
+func (c *Cache) Get(ctx context.Context) Result {
+	now := time.Now
+	if c.Now != nil {
+		now = c.Now
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.valid && now().Sub(c.at) < c.TTL {
+		return c.res
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+	c.res, c.at, c.valid = Detect(ctx, c.Providers), now(), true
+	return c.res
 }
 
 // DefaultProviders is the production provider set for this OS.

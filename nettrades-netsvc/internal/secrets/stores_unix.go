@@ -4,8 +4,10 @@ package secrets
 
 import "runtime"
 
-func osStores() []Store {
-	if runtime.GOOS == "darwin" {
+const goos = runtime.GOOS
+
+func osStores(l Locations) []Store {
+	if l.Keychain == "macos-keychain" {
 		return []Store{MacKeychain{}}
 	}
 	return []Store{SecretService{}}

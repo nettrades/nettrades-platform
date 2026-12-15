@@ -13,6 +13,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/wgconf"
 )
 
 const tok = "test-token"
@@ -38,21 +39,44 @@ func (f *fakeEngine) Status() supervisor.Status {
 
 type fakeDL struct{ last models.Job }
 
-func (f *fakeDL) Start(_ context.Context, u, n, s string) (models.Job, error) {
-	if !strings.HasPrefix(u, "https://") {
+func (f *fakeDL) Start(_ context.Context, r models.Request) (models.Job, error) {
+	if !strings.HasPrefix(r.URL, "https://") {
 		return models.Job{}, io.ErrUnexpectedEOF
 	}
-	f.last = models.Job{ID: "j1", Filename: n, State: models.StateRunning}
+	f.last = models.Job{ID: "j1", Filename: r.Filename, State: models.StateRunning}
 	return f.last, nil
 }
+
+type fakeWG struct {
+	installed *wgconf.Config
+	calls     []string
+}
+
+func (f *fakeWG) Status() (any, error) {
+	f.calls = append(f.calls, "status")
+	return map[string]string{"state": "running"}, nil
+}
+func (f *fakeWG) Install(c wgconf.Config) error {
+	f.installed = &c
+	f.calls = append(f.calls, "install")
+	return nil
+}
+func (f *fakeWG) Start() error                     { f.calls = append(f.calls, "start"); return nil }
+func (f *fakeWG) Stop() error                      { f.calls = append(f.calls, "stop"); return nil }
+func (f *fakeWG) Uninstall() error                 { f.calls = append(f.calls, "uninstall"); return nil }
 func (f *fakeDL) Get(id string) (models.Job, bool) { return f.last, id == "j1" }
 
 func setup(t *testing.T, fe *fakeEngine, shut func()) (*httptest.Server, *fakeDL) {
+	return setupWG(t, fe, shut, nil)
+}
+
+func setupWG(t *testing.T, fe *fakeEngine, shut func(), wg WireGuard) (*httptest.Server, *fakeDL) {
 	dl := &fakeDL{}
 	h := New(Deps{
-		Token: tok, Version: "t", Engine: fe, Downloads: dl,
-		GPUs:     func(context.Context) gpu.Result { return gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "X"}}} },
-		Shutdown: shut,
+		Token: tok, Version: "t", Engine: fe, Downloads: dl, WireGuard: wg,
+		HealthInfo: map[string]any{"token_backend": "file"},
+		GPUs:       func(context.Context) gpu.Result { return gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "X"}}} },
+		Shutdown:   shut,
 	})
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
@@ -79,7 +103,7 @@ var authed = map[string]string{"Authorization": "Bearer " + tok}
 func TestHealthNeedsNoToken(t *testing.T) {
 	ts, _ := setup(t, &fakeEngine{}, nil)
 	r, b := do(t, "GET", ts.URL+"/health", "", nil)
-	if r.StatusCode != 200 || !strings.Contains(b, `"status":"ok"`) {
+	if r.StatusCode != 200 || !strings.Contains(b, `"status":"ok"`) || !strings.Contains(b, `"token_backend":"file"`) {
 		t.Fatal(r.StatusCode, b)
 	}
 }
@@ -194,7 +218,7 @@ func TestChatUsesCurrentModelWhenOmitted(t *testing.T) {
 
 func TestDownloadValidationAndStatus(t *testing.T) {
 	ts, _ := setup(t, &fakeEngine{}, nil)
-	r, b := do(t, "POST", ts.URL+"/v1/models/download", `{"url":"https://h/x.gguf","filename":"x.gguf"}`, authed)
+	r, b := do(t, "POST", ts.URL+"/v1/models/download", `{"url":"https://h/x.gguf","filename":"x.gguf","sha256":"","allow_unverified":true}`, authed)
 	if r.StatusCode != 202 || !strings.Contains(b, `"id":"j1"`) {
 		t.Fatal(r.StatusCode, b)
 	}
@@ -239,5 +263,77 @@ func TestListenRefusesNonLoopback(t *testing.T) {
 			t.Errorf("bound to %s", l.Addr())
 		}
 		l.Close()
+	}
+}
+
+func TestChatBodyTooLargeIs413(t *testing.T) {
+	ts, _ := setup(t, &fakeEngine{cur: "a.gguf"}, nil)
+	big := `{"model":"a.gguf","x":"` + strings.Repeat("a", maxChatBody) + `"}`
+	if r, b := do(t, "POST", ts.URL+"/v1/chat/completions", big, authed); r.StatusCode != 413 {
+		t.Errorf("want 413, got %d %s", r.StatusCode, b[:min(len(b), 100)])
+	}
+}
+
+func TestUnknownV1PathIs404JSONAfterAuth(t *testing.T) {
+	ts, _ := setup(t, &fakeEngine{}, nil)
+	r, b := do(t, "GET", ts.URL+"/v1/nope", "", authed)
+	if r.StatusCode != 404 || r.Header.Get("Content-Type") != "application/json" || !strings.Contains(b, `"error"`) {
+		t.Errorf("want JSON 404, got %d %q %s", r.StatusCode, r.Header.Get("Content-Type"), b)
+	}
+	if r, _ := do(t, "GET", ts.URL+"/v1/nope", "", nil); r.StatusCode != 401 {
+		t.Errorf("unknown paths must still require the token first, got %d", r.StatusCode)
+	}
+}
+
+func TestShuttingDownIs503(t *testing.T) {
+	fe := &fakeEngine{ensureErr: engine.ErrClosed}
+	ts, _ := setup(t, fe, nil)
+	if r, _ := do(t, "POST", ts.URL+"/v1/chat/completions", `{"model":"a.gguf"}`, authed); r.StatusCode != 503 {
+		t.Errorf("want 503, got %d", r.StatusCode)
+	}
+}
+
+const wgKey = "YWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWE="
+
+func TestWireGuardNotAvailableIs501(t *testing.T) {
+	ts, _ := setup(t, &fakeEngine{}, nil)
+	for _, rt := range [][2]string{{"GET", "/v1/wireguard"}, {"POST", "/v1/wireguard/start"}, {"POST", "/v1/wireguard/install"}} {
+		if r, _ := do(t, rt[0], ts.URL+rt[1], "{}", authed); r.StatusCode != 501 {
+			t.Errorf("%s %s: want 501, got %d", rt[0], rt[1], r.StatusCode)
+		}
+	}
+}
+
+func TestWireGuardRoutes(t *testing.T) {
+	wg := &fakeWG{}
+	ts, _ := setupWG(t, &fakeEngine{}, nil, wg)
+	if r, _ := do(t, "GET", ts.URL+"/v1/wireguard", "", nil); r.StatusCode != 401 {
+		t.Errorf("wireguard must need the token, got %d", r.StatusCode)
+	}
+	good := `{"private_key":"` + wgKey + `","peer_public_key":"` + wgKey + `","address":"10.8.0.2/32","allowed_ips":"10.8.0.0/24","endpoint":"vpn.example.com:51820"}`
+	if r, b := do(t, "POST", ts.URL+"/v1/wireguard/install", good, authed); r.StatusCode != 200 {
+		t.Fatalf("install: %d %s", r.StatusCode, b)
+	}
+	if wg.installed == nil || wg.installed.Endpoint != "vpn.example.com:51820" {
+		t.Errorf("config not passed through: %+v", wg.installed)
+	}
+	inj := strings.Replace(good, `10.8.0.2/32`, `10.8.0.2/32\nPostUp = calc.exe`, 1)
+	wg.installed = nil
+	if r, _ := do(t, "POST", ts.URL+"/v1/wireguard/install", inj, authed); r.StatusCode != 400 || wg.installed != nil {
+		t.Errorf("injected config must be refused before reaching the backend: %d", r.StatusCode)
+	}
+	if r, _ := do(t, "POST", ts.URL+"/v1/wireguard/install", `{"private_key":"x","extra":1}`, authed); r.StatusCode != 400 {
+		t.Errorf("unknown fields: %d", r.StatusCode)
+	}
+	for _, a := range []string{"start", "stop", "uninstall"} {
+		if r, _ := do(t, "POST", ts.URL+"/v1/wireguard/"+a, "", authed); r.StatusCode != 200 {
+			t.Errorf("%s: %d", a, r.StatusCode)
+		}
+	}
+	if r, _ := do(t, "POST", ts.URL+"/v1/wireguard/explode", "", authed); r.StatusCode != 404 {
+		t.Errorf("unknown action: %d", r.StatusCode)
+	}
+	if r, _ := do(t, "GET", ts.URL+"/v1/wireguard", "", authed); r.StatusCode != 200 {
+		t.Errorf("status: %d", r.StatusCode)
 	}
 }

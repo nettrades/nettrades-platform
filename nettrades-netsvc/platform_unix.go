@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/svcreg"
 )
 
@@ -121,3 +122,7 @@ func launchdService(cmd string, args []string) error {
 	}
 	return nil
 }
+
+// wireGuardBackend: the daemon does not manage WireGuard on Linux/macOS yet
+// (wgctrl / wireguard-go are a follow-up). The API answers 501.
+func wireGuardBackend(func(string, ...any)) api.WireGuard { return nil }

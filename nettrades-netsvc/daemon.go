@@ -32,6 +32,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
@@ -46,8 +47,10 @@ type options struct {
 	ServerBin string
 	TokenFile string // service mode: token lives in this file, not a keychain
 	LogFile   string
-	LlamaArgs []string
+	LlamaArgs []string // nil = choose from detected GPUs (llamaArgsFor)
 	Service   bool
+	// ReadyWithin bounds a model load (default 120s). Tests shorten it.
+	ReadyWithin time.Duration
 
 	// Logf is set by the caller; nil means log.Printf.
 	Logf func(string, ...any)
@@ -127,10 +130,7 @@ func parseRunArgs(args []string) (options, error) {
 	if o.ServerBin == "" {
 		o.ServerBin = defaultServerBin()
 	}
-	o.LlamaArgs = []string(llama)
-	if len(o.LlamaArgs) == 0 {
-		o.LlamaArgs = []string{"-ngl", "99"}
-	}
+	o.LlamaArgs = []string(llama) // empty: decided from the GPUs at startup
 	return o, nil
 }
 
@@ -141,13 +141,13 @@ func runCmd(args []string) int {
 		return 2
 	}
 	if o.LogFile != "" {
-		f, err := os.OpenFile(o.LogFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		w, err := logfile.Open(o.LogFile, 0, 0)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "run: log file:", err)
 			return 1
 		}
-		defer f.Close()
-		log.SetOutput(f)
+		defer w.Close()
+		log.SetOutput(w)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -161,10 +161,36 @@ func runCmd(args []string) int {
 // tokenStores picks where the API token lives.
 func tokenStores(o options) ([]secrets.Store, error) {
 	if o.TokenFile != "" {
+		if err := checkTokenFile(o.TokenFile); err != nil {
+			return nil, err
+		}
 		return []secrets.Store{secrets.FileStore{Path: o.TokenFile}}, nil
 	}
 	return secrets.Default()
 }
+
+// llamaArgsFor picks the default llama-server arguments when the user gave
+// none: offload every layer when there is a GPU llama.cpp can use, run on the
+// CPU otherwise. (-ngl 99 on a CPU-only machine is harmless with most builds
+// but misleading in logs, and on an integrated GPU with a Vulkan build it can
+// be slower than the CPU.) --llama-arg always wins.
+func llamaArgsFor(explicit []string, g gpu.Result) []string {
+	if len(explicit) > 0 {
+		return explicit
+	}
+	if g.HasOffloadGPU() {
+		return []string{"-ngl", "99"}
+	}
+	return []string{"-ngl", "0"}
+}
+
+// Shutdown budget. Must stay well under the service managers' stop timeouts
+// (systemd TimeoutStopSec=30, Windows preshutdown 30s).
+const (
+	engineStopBudget   = 15 * time.Second
+	httpDrainBudget    = 5 * time.Second
+	downloadStopBudget = 5 * time.Second
+)
 
 // runDaemon runs until ctx is cancelled or POST /v1/shutdown. It always stops
 // llama-server before returning.
@@ -181,11 +207,14 @@ func runDaemon(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
-	token, backend, err := secrets.LoadOrCreate(stores...)
+	tok, err := secrets.LoadOrCreate(stores...)
 	if err != nil {
 		return err
 	}
-	if backend == "file" && o.TokenFile == "" {
+	if tok.Replaced != "" {
+		logf("WARNING: the stored API token in %s was corrupt and has been replaced", tok.Replaced)
+	}
+	if tok.Backend == "file" && o.TokenFile == "" {
 		logf("WARNING: no OS keychain available; API token is stored in a 0600 file")
 	}
 
@@ -193,41 +222,56 @@ func runDaemon(ctx context.Context, o options) error {
 	if err := os.MkdirAll(modelsDir, 0o755); err != nil {
 		return err
 	}
-	scfg := supervisor.Config{StopTimeout: 10 * time.Second}
-	if len(o.ExtraEnv) > 0 {
-		scfg.Env = append(os.Environ(), o.ExtraEnv...)
-	}
-	eng := engine.New(engine.Config{
-		ServerBin: o.ServerBin, ModelsDir: modelsDir, ExtraArgs: o.LlamaArgs,
-		Logf: logf, Super: scfg,
-	})
-	dl := models.NewDownloader(modelsDir)
 
 	providers := o.Providers
 	if providers == nil {
 		providers = gpu.DefaultProviders()
 	}
+	gpus := &gpu.Cache{Providers: providers, TTL: 3 * time.Second, Timeout: 8 * time.Second}
+	llamaArgs := llamaArgsFor(o.LlamaArgs, gpus.Get(ctx))
+	logf("llama-server arguments: %v", llamaArgs)
+
+	scfg := supervisor.Config{StopTimeout: 10 * time.Second}
+	if len(o.ExtraEnv) > 0 {
+		scfg.Env = append(os.Environ(), o.ExtraEnv...)
+	}
+	eng := engine.New(engine.Config{
+		ServerBin: o.ServerBin, ModelsDir: modelsDir, ExtraArgs: llamaArgs,
+		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
+	})
+	dl := models.NewDownloader(modelsDir)
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	handler := api.New(api.Deps{
-		Token: token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		GPUs:     func(c context.Context) gpu.Result { return gpu.Detect(c, providers) },
+		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
+		GPUs:      gpus.Get,
+		WireGuard: wireGuardBackend(logf),
+		HealthInfo: map[string]any{
+			"token_backend":        tok.Backend,
+			"service":              o.Service,
+			"ready_within_seconds": int(eng.ReadyWithin() / time.Second),
+		},
 		Shutdown: cancel,
 	})
 	ln, err := api.Listen(o.Addr)
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// No WriteTimeout: chat responses are streamed (SSE) and can be long.
+	}
 	srvErr := make(chan error, 1)
 	go func() { srvErr <- srv.Serve(ln) }()
 
 	line, _ := json.Marshal(map[string]string{
-		"event": "listening", "addr": ln.Addr().String(), "token_backend": backend,
+		"event": "listening", "addr": ln.Addr().String(), "token_backend": tok.Backend,
 	})
 	fmt.Fprintln(out, string(line))
-	logf("nettrades-node %s listening on %s (token in %s)", Version, ln.Addr(), backend)
+	logf("nettrades-node %s listening on %s (token in %s)", Version, ln.Addr(), tok.Backend)
 
 	var result error
 	select {
@@ -237,17 +281,32 @@ func runDaemon(ctx context.Context, o options) error {
 			result = err
 		}
 	}
+	cancel() // also cancels BaseCtx, so downloads start unwinding now
 
-	// Orderly stop: no new requests, then llama-server, then wait for any
-	// download goroutines to notice the cancelled context.
-	shutCtx, done := context.WithTimeout(context.Background(), 20*time.Second)
-	defer done()
-	cancel()
-	_ = srv.Shutdown(shutCtx)
-	if err := eng.Close(shutCtx); err != nil && result == nil {
-		result = err
+	// Orderly stop, every step bounded:
+	//  1. stop accepting connections (Shutdown closes the listener at once)
+	//     and, in parallel,
+	//  2. stop llama-server, which ends any stream still being proxied, so
+	//     Shutdown is not left waiting for a 20-minute generation;
+	//  3. give in-flight requests httpDrainBudget, then force-close;
+	//  4. give downloads downloadStopBudget to remove their .part files.
+	drainCtx, drainDone := context.WithTimeout(context.Background(), httpDrainBudget)
+	defer drainDone()
+	httpDone := make(chan error, 1)
+	go func() { httpDone <- srv.Shutdown(drainCtx) }()
+
+	engCtx, engDone := context.WithTimeout(context.Background(), engineStopBudget)
+	defer engDone()
+	if err := eng.Close(engCtx); err != nil && result == nil {
+		result = fmt.Errorf("stopping llama-server: %w", err)
 	}
-	dl.Wait()
+	if err := <-httpDone; err != nil {
+		logf("HTTP drain incomplete (%v); closing remaining connections", err)
+		_ = srv.Close()
+	}
+	if !dl.WaitTimeout(downloadStopBudget) {
+		logf("downloads did not stop within %s", downloadStopBudget)
+	}
 	logf("nettrades-node stopped")
 	return result
 }

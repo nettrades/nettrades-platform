@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/proctest"
 )
 
 // TestHelperProcess is the child. The tests re-exec the test binary into it,
@@ -67,16 +69,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-func pidAlive(pid int) bool {
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		return true // best effort; Unix path below is the real check
-	}
-	return p.Signal(syscall.Signal(0)) == nil
-}
+// pidAlive is a real check on every OS (internal/proctest).
+func pidAlive(pid int) bool { return proctest.Alive(pid) }
 
 func TestStartAndGracefulStop(t *testing.T) {
 	s := New(cfg(t, "serve"))

@@ -12,8 +12,11 @@
 //     - runs the daemon when the SCM starts the service and stops it, with
 //       llama-server, on Stop / Shutdown / PreShutdown;
 //     - installs / removes / starts / stops the service ("NETTRADES Node");
-//     - keeps the WireGuard tunnel management (wireguard_windows.go) and the
-//       named-pipe command channel that drives it.
+//     - keeps the WireGuard tunnel management (wireguard_windows.go), now
+//       driven through the authenticated loopback API (/v1/wireguard/*,
+//       wireguard_api_windows.go). The old named-pipe channel was removed: it
+//       called net.Listen("unix", `\\.\pipe\...`), which Go does not support
+//       for Windows named pipes, so it never accepted a connection.
 //
 //   REMOVED (issue #70): the WSL2 port-forwarding loop and every Windows
 //   portproxy rule it managed, and the file-based drain handshake with the
@@ -27,8 +30,13 @@
 //
 //   TOKEN: the service runs as LocalSystem, whose DPAPI secrets the
 //   interactive user cannot read. In service mode the API token is therefore
-//   a file under C:\ProgramData\NETTRADES\node whose ACL is restricted to
-//   SYSTEM, Administrators and the user named by `install --grant-user`.
+//   a file under C:\ProgramData\NETTRADES\node. install locks that
+//   directory BEFORE any secret is written (token_acl_windows.go):
+//   owner Administrators, protected DACL = SYSTEM and Administrators full,
+//   the user named by `install --grant-user` read, nobody else; then it
+//   always writes a NEW token, so a file planted earlier by another user is
+//   never trusted. At service start the daemon re-checks the token file's
+//   owner and refuses to run if it is not SYSTEM or Administrators.
 //   (When the Launcher starts the daemon itself, as the user, the token is in
 //   DPAPI instead; see internal/secrets.)
 //
@@ -64,10 +72,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,8 +83,6 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/debug"
 	"golang.org/x/sys/windows/svc/mgr"
-
-	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
 )
 
 // -----------------------------------------------------------------------------
@@ -95,10 +99,6 @@ const (
 
 	// ServiceDescription is the description shown in services.msc.
 	ServiceDescription = "Runs the NETTRADES Node: supervises llama-server, reports GPU telemetry, serves the local Launcher API and manages the WireGuard tunnel."
-
-	// PipeName is the named pipe the Launcher connects to.
-	// The full path is \\.\pipe\NETTRADESNetSvc.
-	PipeName = "NETTRADESNetSvc"
 
 	// ServiceDataDir holds the service's models, logs and token file.
 	ServiceDataDir = `C:\ProgramData\NETTRADES\node`
@@ -134,7 +134,8 @@ type nettradesService struct {
 // actually be delivered by the SCM, the service must also be configured
 // with SERVICE_CONFIG_PRESHUTDOWN_INFO via ChangeServiceConfig2. That
 // is done at install time by installService(), which runs
-//   sc.exe config <service> preshutdown= 30000
+//
+//	sc.exe config <service> preshutdown= 30000
 func (s *nettradesService) Execute(
 	args []string,
 	r <-chan svc.ChangeRequest,
@@ -166,9 +167,6 @@ func (s *nettradesService) Execute(
 	// The daemon: supervisor + GPU telemetry + loopback API.
 	daemonDone := make(chan error, 1)
 	go func() { daemonDone <- runDaemon(ctx, opts) }()
-
-	// Start the named pipe server (WireGuard commands) in a goroutine.
-	go runPipeServer()
 
 	// Tell the SCM we are running.
 	changes <- svc.Status{State: svc.Running, Accepts: cmdsAccepted}
@@ -228,7 +226,9 @@ loop:
 // The CREATE_NO_WINDOW flag (0x08000000) is a Windows process-creation
 // constant. It is not exposed in the Go standard library's os/exec package
 // as a named constant, so we define it here. See:
-//   https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags
+//
+//	https://learn.microsoft.com/en-us/windows/win32/procthread/process-creation-flags
+//
 // -----------------------------------------------------------------------------
 func runHidden(name string, args ...string) error {
 	cmd := exec.Command(name, args...)
@@ -243,7 +243,6 @@ func runHidden(name string, args ...string) error {
 	}
 	return nil
 }
-
 
 // -----------------------------------------------------------------------------
 // Logging
@@ -268,199 +267,6 @@ func initLogging(path string) error {
 }
 
 // -----------------------------------------------------------------------------
-// Named pipe server
-// -----------------------------------------------------------------------------
-
-// PipeCommand is the JSON structure received from the Launcher.
-type PipeCommand struct {
-	Command             string `json:"command"`
-	PrivateKey          string `json:"private_key,omitempty"`
-	Address             string `json:"address,omitempty"`
-	DNS                 string `json:"dns,omitempty"`
-	PeerPublicKey       string `json:"peer_public_key,omitempty"`
-	PresharedKey        string `json:"preshared_key,omitempty"`
-	Endpoint            string `json:"endpoint,omitempty"`
-	AllowedIPs          string `json:"allowed_ips,omitempty"`
-	PersistentKeepalive int    `json:"persistent_keepalive,omitempty"`
-}
-
-// PipeResponse is the JSON structure sent back to the Launcher.
-type PipeResponse struct {
-	Success bool        `json:"success"`
-	Data    interface{} `json:"data,omitempty"`
-	Error   string      `json:"error,omitempty"`
-}
-
-// runPipeServer starts the named pipe server and accepts connections
-// from the Launcher in a loop.
-func runPipeServer() {
-	pipePath := `\\.\pipe\` + PipeName
-
-	for {
-		conn, err := net.Listen("unix", pipePath)
-		if err != nil {
-			logger.Printf("Could not listen on pipe: %v", err)
-			time.Sleep(5 * time.Second)
-			continue
-		}
-
-		// Accept one connection at a time.
-		for {
-			client, err := conn.Accept()
-			if err != nil {
-				logger.Printf("Pipe accept error: %v", err)
-				break
-			}
-
-			// Handle the connection in a goroutine.
-			go handlePipeConnection(client)
-		}
-
-		conn.Close()
-	}
-}
-
-// handlePipeConnection reads a JSON command from the pipe, dispatches
-// it to the appropriate handler, and writes the JSON response back.
-func handlePipeConnection(conn net.Conn) {
-	defer conn.Close()
-
-	// Set a read deadline so a hung client does not block the server.
-	conn.SetReadDeadline(time.Now().Add(30 * time.Second))
-
-	decoder := json.NewDecoder(conn)
-	var cmd PipeCommand
-	if err := decoder.Decode(&cmd); err != nil {
-		logger.Printf("Pipe decode error: %v", err)
-		return
-	}
-
-	resp := dispatchCommand(cmd)
-
-	encoder := json.NewEncoder(conn)
-	if err := encoder.Encode(resp); err != nil {
-		logger.Printf("Pipe encode error: %v", err)
-	}
-}
-
-// dispatchCommand routes a PipeCommand to the appropriate handler.
-func dispatchCommand(cmd PipeCommand) PipeResponse {
-	switch cmd.Command {
-	case "get-status":
-		return handleGetStatus()
-	case "wireguard-status":
-		return handleWireGuardStatus()
-	case "wireguard-install":
-		return handleWireGuardInstall(cmd)
-	case "wireguard-uninstall":
-		return handleWireGuardUninstall()
-	case "wireguard-start":
-		return handleWireGuardStart()
-	case "wireguard-stop":
-		return handleWireGuardStop()
-	default:
-		return PipeResponse{
-			Success: false,
-			Error:   fmt.Sprintf("unknown command: %s", cmd.Command),
-		}
-	}
-}
-// handleGetStatus returns the current service status.
-func handleGetStatus() PipeResponse {
-	return PipeResponse{
-		Success: true,
-		Data:    map[string]interface{}{"status": "running"},
-	}
-}
-
-// -----------------------------------------------------------------------------
-// WireGuard command handlers
-// -----------------------------------------------------------------------------
-
-// handleWireGuardStatus returns the current state of the tunnel service.
-func handleWireGuardStatus() PipeResponse {
-	wg, err := NewWireGuardManager()
-	if err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	st, err := wg.Status()
-	if err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	return PipeResponse{Success: true, Data: st}
-}
-
-// handleWireGuardInstall writes the config, installs the tunnel service,
-// and starts it. This is the main entry point for enabling WireGuard.
-func handleWireGuardInstall(cmd PipeCommand) PipeResponse {
-	wg, err := NewWireGuardManager()
-	if err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-
-	cfg := &WireGuardConfig{
-		PrivateKey:          cmd.PrivateKey,
-		Address:             cmd.Address,
-		DNS:                 cmd.DNS,
-		PublicKey:           cmd.PeerPublicKey,
-		PresharedKey:        cmd.PresharedKey,
-		Endpoint:            cmd.Endpoint,
-		AllowedIPs:          cmd.AllowedIPs,
-		PersistentKeepalive: cmd.PersistentKeepalive,
-	}
-
-	if err := wg.WriteConfig(cfg); err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-
-	if err := wg.Install(); err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-
-	if err := wg.Start(); err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-
-	return PipeResponse{Success: true}
-}
-
-// handleWireGuardUninstall stops and removes the tunnel service.
-func handleWireGuardUninstall() PipeResponse {
-	wg, err := NewWireGuardManager()
-	if err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	if err := wg.Uninstall(); err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	_ = wg.DeleteConfig()
-	return PipeResponse{Success: true}
-}
-
-// handleWireGuardStart starts the tunnel service.
-func handleWireGuardStart() PipeResponse {
-	wg, err := NewWireGuardManager()
-	if err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	if err := wg.Start(); err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	return PipeResponse{Success: true}
-}
-
-// handleWireGuardStop stops the tunnel service.
-func handleWireGuardStop() PipeResponse {
-	wg, err := NewWireGuardManager()
-	if err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	if err := wg.Stop(); err != nil {
-		return PipeResponse{Success: false, Error: err.Error()}
-	}
-	return PipeResponse{Success: true}
-}
-// -----------------------------------------------------------------------------
 // Service management (install / uninstall / start / stop)
 // -----------------------------------------------------------------------------
 
@@ -470,25 +276,25 @@ func handleWireGuardStop() PipeResponse {
 //
 // Two steps that are easy to miss:
 //
-//   1. mgr.Config does NOT have a preshutdown timeout field. The timeout
-//      is configured via ChangeServiceConfig2(SERVICE_CONFIG_PRESHUTDOWN_INFO).
-//      The simplest way to do this from Go is to shell out to `sc.exe`,
-//      which is what the Windows ecosystem expects.
+//  1. mgr.Config does NOT have a preshutdown timeout field. The timeout
+//     is configured via ChangeServiceConfig2(SERVICE_CONFIG_PRESHUTDOWN_INFO).
+//     The simplest way to do this from Go is to shell out to `sc.exe`,
+//     which is what the Windows ecosystem expects.
 //
-//   2. Even with the timeout configured, the SCM will only deliver
-//      SERVICE_CONTROL_PRESHUTDOWN if the service reports
-//      SERVICE_ACCEPT_PRESHUTDOWN in its status. That is handled in
-//      Execute() via the cmdsAccepted constant.
+//  2. Even with the timeout configured, the SCM will only deliver
+//     SERVICE_CONTROL_PRESHUTDOWN if the service reports
+//     SERVICE_ACCEPT_PRESHUTDOWN in its status. That is handled in
+//     Execute() via the cmdsAccepted constant.
 func installService(grantUser string) error {
 	exepath, err := os.Executable()
 	if err != nil {
 		return err
 	}
 
-	// Create the token now (before the service ever runs) so that its ACL is
-	// set before any secret is written to it.
+	// Lock the data directory and write a fresh token before the service
+	// ever runs (token_acl_windows.go).
 	tokenFile := filepath.Join(ServiceDataDir, "token")
-	if err := prepareTokenFile(tokenFile, grantUser); err != nil {
+	if err := prepareServiceToken(ServiceDataDir, tokenFile, grantUser); err != nil {
 		return fmt.Errorf("prepare token file: %w", err)
 	}
 
@@ -560,24 +366,6 @@ func installService(grantUser string) error {
 	}
 
 	return nil
-}
-
-// prepareTokenFile creates the service token if it does not exist and locks
-// its ACL to SYSTEM and Administrators (full) plus grantUser (read).
-func prepareTokenFile(path, grantUser string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if _, _, err := secrets.LoadOrCreate(secrets.FileStore{Path: path}); err != nil {
-		return err
-	}
-	args := []string{path, "/inheritance:r",
-		"/grant:r", "*S-1-5-18:(F)", // SYSTEM
-		"/grant:r", "*S-1-5-32-544:(F)"} // Administrators
-	if grantUser != "" {
-		args = append(args, "/grant:r", grantUser+":(R)")
-	}
-	return runHidden("icacls", args...)
 }
 
 // removeService removes the service from the SCM.

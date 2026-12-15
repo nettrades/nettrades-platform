@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 type fakeRunner map[string]struct {
@@ -133,5 +134,73 @@ func TestDetectMergesAndRecordsErrors(t *testing.T) {
 	}
 	if res.Errors["amd"] == "" {
 		t.Errorf("a failing provider must be reported, not hidden: %+v", res.Errors)
+	}
+}
+
+type slowProvider struct{ d time.Duration }
+
+func (slowProvider) Name() string { return "slow" }
+func (s slowProvider) Query(ctx context.Context) ([]Info, error) {
+	select {
+	case <-time.After(s.d):
+		return []Info{{Vendor: "amd"}}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type countProvider struct{ n *int }
+
+func (countProvider) Name() string { return "count" }
+func (c countProvider) Query(context.Context) ([]Info, error) {
+	*c.n++
+	return []Info{{Vendor: "nvidia", VRAMTotalMiB: 8000}}, nil
+}
+
+func TestDetectIsBoundedByContext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	r := fakeRunner{"nvidia-smi": {out: []byte("0, RTX, 8192, 8000, 1, 30, 1.0\n")}}
+	res := Detect(ctx, []Provider{slowProvider{time.Minute}, NewNvidia(r)})
+	if time.Since(start) > 2*time.Second {
+		t.Fatal("Detect waited for a hung provider")
+	}
+	if len(res.GPUs) != 1 || res.Errors["slow"] == "" {
+		t.Errorf("fast result kept, slow one reported: %+v", res)
+	}
+}
+
+func TestCacheReusesWithinTTL(t *testing.T) {
+	n := 0
+	now := time.Unix(1000, 0)
+	c := &Cache{Providers: []Provider{countProvider{&n}}, TTL: 5 * time.Second, Timeout: time.Second, Now: func() time.Time { return now }}
+	c.Get(context.Background())
+	c.Get(context.Background())
+	if n != 1 {
+		t.Errorf("want 1 detect within TTL, got %d", n)
+	}
+	now = now.Add(6 * time.Second)
+	c.Get(context.Background())
+	if n != 2 {
+		t.Errorf("want re-detect after TTL, got %d", n)
+	}
+}
+
+func TestHasOffloadGPU(t *testing.T) {
+	cases := []struct {
+		gpus []Info
+		want bool
+	}{
+		{nil, false},
+		{[]Info{{Vendor: "intel", Unified: true, VRAMTotalMiB: -1}}, false},
+		{[]Info{{Vendor: "nvidia", VRAMTotalMiB: 8192}}, true},
+		{[]Info{{Vendor: "amd", VRAMTotalMiB: -1}}, false},
+		{[]Info{{Vendor: "apple", Unified: true, VRAMTotalMiB: 65536}}, true},
+	}
+	for i, c := range cases {
+		if got := (Result{GPUs: c.gpus}).HasOffloadGPU(); got != c.want {
+			t.Errorf("case %d: got %v want %v", i, got, c.want)
+		}
 	}
 }
