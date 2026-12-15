@@ -1,0 +1,193 @@
+package supervisor
+
+import (
+	"context"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// TestHelperProcess is the child. The tests re-exec the test binary into it,
+// which is how os/exec itself is tested: no external program is needed.
+func TestHelperProcess(t *testing.T) {
+	mode := os.Getenv("NT_HELPER")
+	if mode == "" {
+		return
+	}
+	switch mode {
+	case "serve": // run until asked to stop, then exit 0 (a clean llama-server)
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGTERM, os.Interrupt)
+		<-c
+		os.Exit(0)
+	case "ignore": // ignores SIGTERM: must be killed after StopTimeout
+		signal.Ignore(syscall.SIGTERM, os.Interrupt)
+		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "crash":
+		os.Exit(3)
+	case "crash-once": // crash the first time, serve afterwards
+		marker := os.Getenv("NT_MARKER")
+		if _, err := os.Stat(marker); err != nil {
+			os.WriteFile(marker, []byte("x"), 0o644)
+			os.Exit(2)
+		}
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGTERM, os.Interrupt)
+		<-c
+		os.Exit(0)
+	}
+	os.Exit(0)
+}
+
+func cfg(t *testing.T, mode string, extra ...string) Config {
+	env := append(os.Environ(), "NT_HELPER="+mode)
+	env = append(env, extra...)
+	return Config{
+		Path: os.Args[0], Args: []string{"-test.run=TestHelperProcess"}, Env: env,
+		StopTimeout: 500 * time.Millisecond, MinBackoff: 10 * time.Millisecond,
+		MaxBackoff: 40 * time.Millisecond, StableAfter: time.Hour, MaxCrashes: 4,
+		Logf: t.Logf,
+	}
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func pidAlive(pid int) bool {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	if runtime.GOOS == "windows" {
+		return true // best effort; Unix path below is the real check
+	}
+	return p.Signal(syscall.Signal(0)) == nil
+}
+
+func TestStartAndGracefulStop(t *testing.T) {
+	s := New(cfg(t, "serve"))
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	if st.State != StateRunning || st.PID == 0 {
+		t.Fatalf("want running with a pid, got %+v", st)
+	}
+	if err := s.Start(context.Background()); err != ErrAlreadyRunning {
+		t.Errorf("second Start must be ErrAlreadyRunning, got %v", err)
+	}
+	pid := st.PID
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Status(); got.State != StateStopped || got.PID != 0 {
+		t.Errorf("after Stop want stopped/no pid, got %+v", got)
+	}
+	if pidAlive(pid) {
+		t.Errorf("child %d still alive after Stop (orphan)", pid)
+	}
+}
+
+func TestStartFailsForMissingBinary(t *testing.T) {
+	c := cfg(t, "serve")
+	c.Path = filepath.Join(t.TempDir(), "does-not-exist")
+	s := New(c)
+	if err := s.Start(context.Background()); err == nil {
+		t.Fatal("expected an error for a missing binary")
+	}
+	if s.Status().State != StateStopped {
+		t.Errorf("state must be stopped, got %+v", s.Status())
+	}
+}
+
+func TestRestartsAfterCrash(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "m")
+	s := New(cfg(t, "crash-once", "NT_MARKER="+marker))
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background())
+	waitFor(t, "restart after crash", func() bool {
+		st := s.Status()
+		return st.Restarts >= 1 && st.State == StateRunning && st.PID != 0
+	})
+	if s.Status().LastExit == "" {
+		t.Error("LastExit should record why the child died")
+	}
+}
+
+func TestGivesUpAfterMaxCrashes(t *testing.T) {
+	s := New(cfg(t, "crash"))
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "failed state", func() bool { return s.Status().State == StateFailed })
+	s.Wait() // the loop must have exited, not be spinning
+	if s.Status().Restarts < 1 {
+		t.Errorf("expected at least one restart before giving up: %+v", s.Status())
+	}
+}
+
+func TestStopKillsChildThatIgnoresSIGTERM(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("windows always kills; nothing to escalate") // platform fact, not a weakened check
+	}
+	s := New(cfg(t, "ignore"))
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	pid := s.Status().PID
+	time.Sleep(150 * time.Millisecond) // let the helper install its handler
+	start := time.Now()
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d < 400*time.Millisecond || d > 5*time.Second {
+		t.Errorf("expected stop to wait ~StopTimeout (500ms) before killing, took %s", d)
+	}
+	if pidAlive(pid) {
+		t.Error("child survived Stop")
+	}
+}
+
+func TestContextCancelStopsChild(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	s := New(cfg(t, "serve"))
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	waitFor(t, "stop on ctx cancel", func() bool { return s.Status().State == StateStopped })
+}
+
+func TestSwapReplacesArgs(t *testing.T) {
+	s := New(cfg(t, "serve"))
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background())
+	old := s.Status().PID
+	if err := s.Swap(context.Background(), []string{"-test.run=TestHelperProcess", "-test.v"}); err != nil {
+		t.Fatal(err)
+	}
+	st := s.Status()
+	if st.State != StateRunning || st.PID == old {
+		t.Errorf("swap must give a new running process: old=%d now=%+v", old, st)
+	}
+}
