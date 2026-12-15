@@ -6,7 +6,8 @@ import pathlib
 import unittest
 
 _spec = importlib.util.spec_from_file_location(
-    "compute_class", pathlib.Path(__file__).with_name("compute_class.py"))
+    "compute_class", pathlib.Path(__file__).with_name("compute_class.py")
+)
 cc = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cc)
 
@@ -21,13 +22,23 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("ETHICAL-STATEMENT.md"), 4)
 
     def test_node_daemon_is_class3(self):
-        for f in ["nettrades-netsvc/main.go", "nettrades-netsvc/internal/api/api.go",
-                  "nettrades-netsvc/go.mod", "nettrades-netsvc/internal/secrets/testdata/contract.json"]:
+        for f in [
+            "nettrades-netsvc/main.go",
+            "nettrades-netsvc/internal/api/api.go",
+            "nettrades-netsvc/go.mod",
+            "nettrades-netsvc/internal/secrets/testdata/contract.json",
+        ]:
             self.assertEqual(self.c(f), 3, f)
 
     def test_launcher_surface_is_class3(self):
-        for f in ["launcher/main.js", "launcher/preload.js", "launcher/node-daemon.js",
-                  "launcher/package.json", "launcher/package-lock.json", "launcher/node-runtime.lock.json"]:
+        for f in [
+            "launcher/main.js",
+            "launcher/preload.js",
+            "launcher/node-daemon.js",
+            "launcher/package.json",
+            "launcher/package-lock.json",
+            "launcher/node-runtime.lock.json",
+        ]:
             self.assertEqual(self.c(f), 3, f)
         self.assertEqual(self.c("launcher/styles.css"), 1)
         self.assertEqual(self.c("launcher/test/node-daemon.test.js"), 1)
@@ -35,8 +46,12 @@ class ComputeClassTest(unittest.TestCase):
     def test_node_build_and_install_tooling_is_class3(self):
         self.assertEqual(self.c("scripts/check-node-bundle.py"), 3)
         self.assertEqual(self.c("scripts/build-llama-arm64.sh"), 3)
-        for f in ["scripts/windows/install-netsvc.ps1", "scripts/windows/prepare-nsis-service.sh",
-                  "scripts/windows/fetch-wireguard-dlls.sh", "scripts/windows/build-wireguard-dlls.sh"]:
+        for f in [
+            "scripts/windows/install-netsvc.ps1",
+            "scripts/windows/prepare-nsis-service.sh",
+            "scripts/windows/fetch-wireguard-dlls.sh",
+            "scripts/windows/build-wireguard-dlls.sh",
+        ]:
             self.assertEqual(self.c(f), 3, f)
         # .deb afterInstall hook, run as root by dpkg.
         self.assertEqual(self.c("launcher/scripts/postinstall.sh"), 3)
@@ -48,8 +63,14 @@ class ComputeClassTest(unittest.TestCase):
         # Only the process/IPC/packaging surface is class 3; ^launcher/ is not
         # broadened in this change (modules.js, compose-gpu.js, index.html are
         # a separate decision).
-        for f in ["launcher/styles.css", "launcher/README.md", "launcher/test/node-daemon.test.js",
-                  "launcher/modules.js", "launcher/compose-gpu.js", "launcher/index.html"]:
+        for f in [
+            "launcher/styles.css",
+            "launcher/README.md",
+            "launcher/test/node-daemon.test.js",
+            "launcher/modules.js",
+            "launcher/compose-gpu.js",
+            "launcher/index.html",
+        ]:
             self.assertEqual(self.c(f), 1, f)
 
     def test_governance_is_class3(self):
