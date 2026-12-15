@@ -55,8 +55,7 @@ const fs = require('fs');
 const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
-const net = require('net');
-const SERVICE_PIPE = '\\\\.\\pipe\\NETTRADESNetSvc';
+const nodeDaemon = require('./node-daemon');
 
 // -----------------------------------------------------------------------------
 // Disable GPU acceleration to avoid rendering errors on WSL
@@ -230,20 +229,9 @@ function execPromise(cmd) {
 // It does not exist on Windows 10.  On Windows 10, WSL2 is locked into NAT mode.
 // -----------------------------------------------------------------------------
 
-function sendServiceCommand(command, params = {}) {
-    return new Promise((resolve) => {
-        const client = net.connect(SERVICE_PIPE, () => {
-            client.write(JSON.stringify({ command, ...params }) + '\n');
-        });
-        let data = '';
-        client.on('data', (chunk) => { data += chunk.toString(); });
-        client.on('end', () => {
-            try { resolve(JSON.parse(data.trim())); }
-            catch (e) { resolve({ status: 'error', error: e.message }); }
-        });
-        client.on('error', () => resolve({ status: 'unavailable' }));
-    });
-}
+// (sendServiceCommand and the \\.\pipe\NETTRADESNetSvc client were removed
+// with issue #70: the Go side never accepted pipe connections. WireGuard is now
+// driven through the daemon's authenticated /v1/wireguard/* API below.)
 
 // -----------------------------------------------------------------------------
 // Tenant Types and Runtime Configuration
@@ -378,6 +366,12 @@ app.whenReady().then(() => {
 
     // Check for virtual environment
     checkVirtualEnvironment();
+
+    // Start the Node daemon (first run spawns it; later runs reuse a running one).
+    // A missing binary is normal in a dev checkout and is not fatal.
+    if (process.env.NETTRADES_NO_NODE_DAEMON !== '1') {
+        startNodeDaemon().catch((e) => logInfo(`Node daemon not started: ${e.message}`));
+    }
 
     // Start auto-updater
     setupAutoUpdater();
@@ -890,23 +884,143 @@ registerSafe('run-quick-setup', async (event) => {
 
 
 // ──────────────────────────────────────────────────────────────────────────
-// For the NETTRADES Networking Service for WSL Port Forwarding
+// NETTRADES Node daemon (issue #70, ADR-030)
+//
+// The Launcher spawns the Go daemon; the daemon spawns llama-server. The
+// renderer never sees the API token: every call goes through these handlers,
+// which hold the NodeClient in the main process. See node-daemon.js.
+// WireGuard (formerly the netsvc named pipe) is part of the same API.
 // ──────────────────────────────────────────────────────────────────────────
 
-registerSafe('netsvc-get-status', async () => {
-    return await sendServiceCommand('get-status');
+let nodeHandle = null; // { client, child, addr, tokenSource, health } once the daemon is up
+let nodeStarting = null;
+let nodeQuitting = false;
+let nodeLastError = null; // shown in the dashboard, not only in the log
+
+function startNodeDaemon() {
+    if (nodeHandle) return Promise.resolve(nodeHandle);
+    if (nodeStarting) return nodeStarting;
+    const bin = nodeDaemon.daemonBinary({ resourcesPath: process.resourcesPath });
+    nodeStarting = nodeDaemon.ensureDaemon({
+        bin,
+        spawnOpts: { onLog: (l) => logInfo(`[node] ${l}`) },
+    }).then((h) => {
+        nodeHandle = h;
+        nodeLastError = null;
+        logInfo(`Node daemon ready on ${h.addr} (${h.child ? 'spawned by Launcher' : 'already running'}, token from ${h.tokenSource})`);
+        if (h.child) h.child.on('exit', () => { nodeHandle = null; });
+        return h;
+    }).catch((e) => {
+        nodeLastError = e.message;
+        throw e;
+    }).finally(() => { nodeStarting = null; });
+    return nodeStarting;
+}
+
+async function stopNodeDaemon() {
+    const h = nodeHandle;
+    nodeHandle = null;
+    // Only stop a daemon this Launcher started; an installed OS service keeps running.
+    if (!h || !h.child) return;
+    const exited = new Promise((resolve) => h.child.once('exit', resolve));
+    try { await h.client.shutdown(); } catch (_) { /* fall through to kill */ }
+    const t = setTimeout(() => { try { h.child.kill(); } catch (_) { } }, 30000);
+    await exited;
+    clearTimeout(t);
+}
+
+async function nodeCall(fn) {
+    try {
+        const h = await startNodeDaemon();
+        const r = await fn(h.client);
+        if (r.status === 401) {
+            // The token changed (service reinstalled, keychain reset): re-select once.
+            nodeHandle = null;
+            const h2 = await startNodeDaemon();
+            const r2 = await fn(h2.client);
+            return { success: r2.status >= 200 && r2.status < 300, status: r2.status, data: r2.json };
+        }
+        return { success: r.status >= 200 && r.status < 300, status: r.status, data: r.json };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+}
+
+// Status for the dashboard: never throws, always says why when it is down.
+registerSafe('node-status', async () => {
+    const r = await nodeCall((c) => c.health());
+    const h = nodeHandle;
+    const tokenBackend = r.data && r.data.token_backend;
+    return {
+        ...r,
+        error: r.error || nodeLastError || undefined,
+        spawnedByLauncher: !!(h && h.child),
+        service: !!(r.data && r.data.service),
+        tokenSource: h ? h.tokenSource : undefined,
+        // The installed service is a different version from the bundle this
+        // Launcher ships (e.g. after a Launcher auto-update): offer "Update".
+        updateAvailable: nodeDaemon.serviceUpdateAvailable(r.data,
+            nodeDaemon.bundledVersion(nodeDaemon.daemonBinary({ resourcesPath: process.resourcesPath }))),
+        // A plaintext token outside service mode means no keychain was found.
+        tokenWarning: tokenBackend === 'file' && !(r.data && r.data.service)
+            ? 'No OS keychain was available, so the Node API token is stored in a private file (mode 0600). Install a keyring (e.g. gnome-keyring) for stronger protection.'
+            : undefined,
+    };
+});
+registerSafe('node-start', async () => nodeCall((c) => c.health()));
+registerSafe('node-gpus', async () => nodeCall((c) => c.gpus()));
+registerSafe('node-models', async () => nodeCall((c) => c.models()));
+registerSafe('node-model-download', async (_, req) => {
+    if (!req || typeof req.url !== 'string' || typeof req.filename !== 'string') {
+        return { success: false, error: 'url and filename are required' };
+    }
+    const sha = typeof req.sha256 === 'string' ? req.sha256 : '';
+    // allow_unverified must be an explicit user choice in the UI, never a default.
+    return nodeCall((c) => c.download(req.url, req.filename, sha, req.allowUnverified === true));
+});
+registerSafe('node-model-download-status', async (_, id) => {
+    if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return { success: false, error: 'invalid download id' };
+    return nodeCall((c) => c.downloadStatus(id));
+});
+registerSafe('node-chat', async (_, body) => {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { success: false, error: 'chat body must be an object' };
+    return nodeCall((c) => c.chat(body));
 });
 
-registerSafe('netsvc-repair', async () => {
-    return await sendServiceCommand('repair');
+// WireGuard through the daemon (501 = not managed on this OS).
+registerSafe('node-wireguard-status', async () => nodeCall((c) => c.wireguardStatus()));
+registerSafe('node-wireguard-install', async (_, cfg) => {
+    if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return { success: false, error: 'config must be an object' };
+    return nodeCall((c) => c.wireguardInstall(cfg)); // validated by the daemon (internal/wgconf)
+});
+registerSafe('node-wireguard-action', async (_, action) => {
+    if (!['start', 'stop', 'uninstall'].includes(action)) return { success: false, error: 'invalid action' };
+    return nodeCall((c) => c.wireguardAction(action));
 });
 
-registerSafe('netsvc-wireguard-start', async (_, config) => {
-    return await sendServiceCommand('wireguard-start', { config });
+// "Install service": run the Node at login/boot without the Launcher.
+// Linux/macOS: per-user unit, no prompt. Windows: one UAC prompt.
+registerSafe('node-install-service', async () => {
+    try {
+        // A daemon this Launcher spawned holds the port; stop it so the
+        // service can take over.
+        await stopNodeDaemon();
+        const bin = nodeDaemon.daemonBinary({ resourcesPath: process.resourcesPath });
+        const r = await nodeDaemon.installService({ bin });
+        logInfo(`[node] install service exited ${r.code}: ${r.output.trim()}`);
+        nodeHandle = null;
+        const st = await nodeCall((c) => c.health());
+        return { success: r.code === 0 && st.success, code: r.code, output: r.output, error: r.code === 0 ? st.error : r.output.trim() };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
 });
 
-registerSafe('netsvc-wireguard-stop', async () => {
-    return await sendServiceCommand('wireguard-stop');
+app.on('before-quit', (e) => {
+    if (nodeQuitting || !nodeHandle || !nodeHandle.child) return;
+    nodeQuitting = true;
+    e.preventDefault();
+    stopNodeDaemon().finally(() => app.quit());
 });
 
 // =============================================================================

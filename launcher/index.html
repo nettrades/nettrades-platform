@@ -1781,13 +1781,7 @@
         // The service runs as LocalSystem, starts at boot, and maintains
         // netsh portproxy rules for the ports listed in the Go service's
         // PortsToForward constant (8069, 8000, 3002).
-        window.repairNetSvc = async function() {
-            const result = await window.api.netsvcRepair();
-            showToast(
-                result.success ? '✅ Repaired.' : `❌ ${result.error}`,
-                result.success ? 'success' : 'error'
-            );
-        };
+        // (repairNetSvc() was removed with the WSL port-forwarding service, issue #70.)
 
         // ─── DOM Ready ───
         document.addEventListener('DOMContentLoaded', async () => {
@@ -2250,74 +2244,80 @@
                 container.appendChild(banner);
             }
 
-            // ─── NETTRADES Networking Service Status (Windows only) ───
+            // ─── NETTRADES Node status (all platforms) ───
             //
-            // This panel shows the state of the NETTRADES Networking Service,
-            // a Go-based Windows service that maintains the WSL2 port
-            // forwarding rules and (when enabled) manages WireGuard tunnels.
+            // History: this panel used to show the Windows-only "NETTRADES
+            // Networking Service", which kept WSL2 port-forwarding rules
+            // alive (WSL2 NAT mode, no mirrored networking on Windows 10) and
+            // was queried over a named pipe. Issue #70 removed WSL from the
+            // Node: the same Go binary is now the native Node daemon on
+            // Windows, macOS and Linux, and the panel shows the daemon.
             //
-            // The panel is created here, inside views.dashboard(), so that
-            // `container` (declared above) is in scope. The onclick handler
-            // `repairNetSvc()` is defined globally at the top of the script
-            // so it is available regardless of which tab is active.
-            //
-            // Part of the code for the NETTRADES Networking Service, a
-            // Go-based Windows service using the official Go extended
-            // standard library golang.org/x/sys/windows/svc for NETTRADES
-            // WSL Port Forwarding.
-            //
-            // The problem it solves:
-            // WSL2 runs in NAT mode. The WSL distro has a different IP
-            // address on a private virtual subnet that only the Windows
-            // host can route to. The Windows host's vEthernet (WSL) adapter
-            // is the only thing that can reach WSL. Other machines cannot
-            // reach it directly — that is why ping works from the LAN but
-            // TCP to WSL does not. After WSL restarts (e.g., after
-            // `wsl --shutdown`) the WSL IP changes.
-            //
-            // Windows 10 does not support mirrored networking mode.
-            // networkingMode=mirrored — the single-line fix that makes WSL2
-            // share the Windows host's IP — is only available on Windows 11
-            // 22H2 and later. It does not exist on Windows 10. On Windows
-            // 10, WSL2 is locked into NAT mode.
-            if (state.platform && state.platform.os === 'win32') {
-                const netsvcPanel = document.createElement('div');
-                netsvcPanel.className = 'card';
-                netsvcPanel.style.marginBottom = '20px';
-                netsvcPanel.innerHTML = `
-                    <div style="display:flex;justify-content:space-between;align-items:center;">
+            // Everything dynamic is written with textContent (never
+            // innerHTML) because error text can come from the daemon.
+            {
+                const nodePanel = document.createElement('div');
+                nodePanel.className = 'card';
+                nodePanel.style.marginBottom = '20px';
+                nodePanel.innerHTML = `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
                         <div>
-                            <h4>⚙️ NETTRADES Networking Service</h4>
-                            <p id="netsvc-status" style="font-size:13px;color:#8a9bb5;">Checking...</p>
+                            <h4>⚙️ NETTRADES Node</h4>
+                            <p id="node-status" style="font-size:13px;color:#8a9bb5;">Checking...</p>
                         </div>
-                        <button class="btn-secondary" onclick="repairNetSvc()">Repair</button>
+                        <button class="btn-secondary" id="node-install-service" style="display:none;">Run at startup</button>
                     </div>
-                    <div id="netsvc-detail" style="font-size:12px;color:#6a7f9a;"></div>
+                    <div id="node-detail" style="font-size:12px;color:#6a7f9a;"></div>
+                    <div id="node-warning" style="font-size:12px;color:#ffbd2e;margin-top:6px;"></div>
                 `;
-                container.appendChild(netsvcPanel);
+                container.appendChild(nodePanel);
 
-                // Query the service status via the named pipe and update
-                // the panel. If the pipe is unavailable (service not
-                // installed or not running), show a warning.
-                window.api.netsvcGetStatus().then((s) => {
-                    const el = document.getElementById('netsvc-status');
-                    const detail = document.getElementById('netsvc-detail');
+                const setText = (id, text, color) => {
+                    const el = document.getElementById(id);
                     if (!el) return;
-                    if (s.status === 'running') {
-                        el.innerHTML = '✅ Service running — port forwarding active.';
-                        el.style.color = '#28c840';
-                        if (detail) detail.textContent = `WSL IP: ${s.wsl_ip || 'unknown'}`;
+                    el.textContent = text || '';
+                    if (color) el.style.color = color;
+                };
+                const refreshNode = () => window.api.nodeStatus().then((s) => {
+                    const btn = document.getElementById('node-install-service');
+                    if (s.success && s.data) {
+                        const eng = s.data.engine || {};
+                        setText('node-status', `✅ Running (v${s.data.version || '?'})` + (s.data.model ? ` — model ${s.data.model}` : ' — no model loaded'), '#28c840');
+                        setText('node-detail', s.service ? 'Runs as a background service.' :
+                            (s.spawnedByLauncher ? 'Started by the Launcher; stops when the Launcher closes.' : 'Running.') +
+                            (eng.state === 'failed' ? ` The inference engine stopped after repeated crashes (${eng.last_exit || ''}).` : ''));
+                        if (btn) {
+                            // Same idempotent install: copies the new bundle and restarts the service.
+                            btn.textContent = s.updateAvailable ? 'Update service' : 'Run at startup';
+                            btn.style.display = (s.service && !s.updateAvailable) ? 'none' : '';
+                        }
                     } else {
-                        el.innerHTML = '⚠️ Service not running. Distributed inference may be affected.';
-                        el.style.color = '#ffbd2e';
-                        if (detail) detail.textContent = s.error || '';
+                        setText('node-status', '⚠️ The Node is not running.', '#ffbd2e');
+                        setText('node-detail', s.error || 'Unknown error.');
+                        if (btn) btn.style.display = '';
                     }
-                }).catch(() => {
-                    const el = document.getElementById('netsvc-status');
-                    if (el) {
-                        el.innerHTML = '⚠️ Could not reach the NETTRADES Networking Service.';
-                        el.style.color = '#ffbd2e';
+                    // The daemon checks at startup that the inference engine can run
+                    // on this OS; show its explanation instead of a silent crash loop.
+                    const ec = s.data && s.data.engine_check;
+                    const engineProblem = ec && ec.done && !ec.ok ? ec.error : '';
+                    setText('node-warning', [engineProblem, s.tokenWarning].filter(Boolean).join(' '));
+                }).catch((e) => {
+                    setText('node-status', '⚠️ Could not reach the NETTRADES Node.', '#ffbd2e');
+                    setText('node-detail', String(e && e.message || e));
+                });
+                refreshNode();
+
+                const btn = document.getElementById('node-install-service');
+                if (btn) btn.addEventListener('click', async () => {
+                    btn.disabled = true;
+                    setText('node-detail', state.platform && state.platform.os === 'win32'
+                        ? 'Installing… Windows will ask for administrator permission.' : 'Installing…');
+                    const r = await window.api.nodeInstallService();
+                    btn.disabled = false;
+                    if (!r.success) {
+                        setText('node-warning', 'Could not install the service: ' + (r.error || 'unknown error'));
                     }
+                    refreshNode();
                 });
             }
 

@@ -273,3 +273,10 @@ deploy/docker/node-exporter-textfile/*
 !deploy/docker/node-exporter-textfile/.gitkeep
 site/
 .venv-docs/
+
+# Node daemon build outputs (issue #70): never commit binaries or the
+# per-platform bundles; scripts/build-node-bundle.sh regenerates them.
+/nettrades-netsvc/nettrades-netsvc
+/nettrades-netsvc/*.exe
+/launcher/resources/node/
+/.cache/llama/

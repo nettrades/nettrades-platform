@@ -63,3 +63,124 @@ Joined Node (enrolled with a Coordinator): the Coordinator's policy selects the 
 ## Build and release
 - `goreleaser` cross-compiles for `linux/amd64`, `linux/arm64` (Jetson), `darwin/arm64`, `windows/amd64`.
 - Signed binaries published to GitHub Releases.
+## Current implementation notes (issue #70, December 2026)
+
+The sections above describe the target design. This section records what the
+code in `nettrades-netsvc/` and `launcher/` does **today**, so nobody relies
+on a capability that does not exist yet. Where the two disagree, this section
+is correct for the current code.
+
+### Names and locations
+
+| Item | Today |
+|---|---|
+| Daemon binary | `nettrades-netsvc` (`.exe` on Windows). The rename to `nettrades-node` is not done; installer scripts still use the old name. |
+| Windows service | SCM name `NETTRADESNetSvc` (kept for the installer scripts), display name "NETTRADES Node". |
+| Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\Node` (Windows service). Not `~/.nettrades/bin`. |
+| Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
+| SQLite `node.db` | **Not implemented.** The daemon keeps no database. |
+| API address | `127.0.0.1:47800` by default (`--addr`, loopback only; non-loopback is refused at startup). |
+
+### API
+
+`GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
+`POST /v1/models/download`, `GET /v1/models/download/{id}`,
+`POST /v1/chat/completions` (OpenAI-compatible, streamed through),
+`POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
+`POST /v1/wireguard/{start,stop,uninstall}`. Every `/v1` route needs
+`Authorization: Bearer <token>`; requests with an `Origin` header or a
+non-loopback `Host` are refused.
+
+### Token
+
+64 hex characters from `crypto/rand`. Stored in the macOS Keychain, the
+Linux Secret Service (`secret-tool`; install `libsecret-tools`), or Windows
+DPAPI (`%LOCALAPPDATA%\NETTRADES\node-token.dpapi`). Without a keychain it
+falls back to a 0600 file and the Launcher shows a warning. The Windows
+service, which runs as LocalSystem, uses `C:\ProgramData\NETTRADES\node\token`
+in a directory locked to SYSTEM, Administrators and the `--grant-user`
+account. The locations are one contract shared by Go and the Launcher
+(`nettrades-netsvc/internal/secrets/testdata/contract.json`).
+
+### GPU telemetry
+
+Uses the vendor tools rather than NVML/IOKit bindings, so the daemon stays a
+static, cgo-free binary: `nvidia-smi`, `rocm-smi --json`, sysfs for Intel,
+`system_profiler` for Apple. Results are cached for 3 s, and each detection is
+capped at 8 s. A value of `-1` means unknown (for example free VRAM on Apple
+unified memory). **VRAM-based admission control is not implemented yet**: the
+daemon does not refuse a model that will not fit.
+
+### Engine
+
+One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
+Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per Node,
+bound to `127.0.0.1` on a random port. The model is chosen per request; a
+different model swaps the process (ending any stream from the previous one).
+A missing model is an error and is never substituted. `-ngl 99` is used when
+a discrete GPU or Apple Silicon is detected, `-ngl 0` otherwise; `--llama-arg`
+overrides both.
+
+### Model downloads
+
+HTTPS only. A SHA-256 is required unless the request sets `allow_unverified`
+(the Launcher must ask the user first). Connections to loopback, private,
+link-local, CGNAT and reserved addresses are refused at dial time, for
+redirects too. Environment proxies are not used. Partial files are removed on
+failure.
+
+### WireGuard
+
+Managed by the daemon **only on Windows**, and only when the daemon runs as
+the service (installing a tunnel needs Administrator rights). Elsewhere the
+API answers 501. Linux `wgctrl` and macOS `wireguard-go` are not implemented.
+The configuration, including the private key, is supplied by the caller and
+validated field by field. The design above says "WireGuard private key
+generated on the Node" — that is **not** how it works today.
+
+### Service install and update
+
+The Launcher's "Run at startup" button (or `nettrades-netsvc install`) copies
+the bundle to the stable location above and registers:
+
+- **Linux:** a systemd **user** unit. It stops at logout unless
+  `loginctl enable-linger <user>` is set.
+- **macOS:** a LaunchAgent (runs while logged in).
+- **Windows:** a service (one UAC prompt).
+
+Re-running install updates in place: it stops the service, swaps the
+directory and restarts. The Launcher offers "Update service" when the
+installed version differs from the bundled one. The Windows installer also
+removes the old WSL `portproxy` and firewall rules.
+
+### Supported platforms (measured, December 2026)
+
+| Bundle | Engine | Runs on | How it was checked |
+|---|---|---|---|
+| `linux-x64` | upstream llama.cpp Vulkan build | glibc 2.34+ with OpenSSL 3: Ubuntu 22.04+, Debian 12, RHEL 9, Fedora | Loaded and chatted with Ubuntu 22.04's and 24.04's own C/C++ libraries; refuses with a clear message on Ubuntu 20.04 (glibc 2.31) |
+| `linux-arm64` | **built from source** (`scripts/build-llama-arm64.sh`: GCC 12 against an Ubuntu 22.04 sysroot of pinned packages; needs at most glibc 2.34 / GLIBCXX_3.4.30; no OpenSSL, no web UI), CPU only, CPU variants armv8.0–armv8.6 | glibc 2.35+: Ubuntu 22.04+ including Jetson JetPack 6 (Raspberry Pi OS 64-bit bookworm has glibc 2.36, so it should work; not tested) | Real daemon + engine chatted under QEMU with Ubuntu 22.04's and with 24.04's own libraries. The upstream arm64 binary needs glibc 2.38 and does not load on 22.04 |
+| `mac-arm64` | upstream Metal build | macOS 13.3+ on Apple Silicon | Static check of load commands only; never executed |
+| `win-x64` | upstream Vulkan build + app-local Visual C++ runtime | Windows 10/11 x64 | Static check of import tables only; never executed (Wine cannot run in the test sandbox) |
+
+The daemon itself is a static Go binary and has no C library dependency.
+`llama-server` only listens on 127.0.0.1, requires a random per-run API key
+that only the daemon holds (`--api-key-file`, kept under `<data dir>/run`),
+and runs with `--no-ui`.
+`scripts/check-node-bundle.py` enforces these floors at build time, and the
+daemon's engine preflight (`engine_check` in `GET /health`) explains in plain
+words when an engine cannot start on a machine.
+
+### Not done yet
+
+The following are not implemented:
+
+- Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
+  files must be signed with the app.
+- The `nettrades-node` rename.
+- The SQLite store.
+- VRAM admission.
+- WireGuard on Linux and macOS.
+- Streaming chat to the Launcher UI (IPC returns complete responses).
+- An Intel macOS bundle (`mac-x64`).
+- A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
+- `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
