@@ -20,3 +20,20 @@ func TestExplainEngineFailure(t *testing.T) {
 		}
 	}
 }
+
+type exitErr int
+
+func (e exitErr) Error() string { return "exit status" }
+func (e exitErr) ExitCode() int { return int(e) }
+
+func TestExplainWindowsMissingDLL(t *testing.T) {
+	// Windows reports a missing DLL only through the exit code 0xC0000135.
+	got := explainEngineFailure(`C:\\Program Files\\NETTRADES\\Node\\llama-server.exe`, "", exitErr(int(int32(-1073741515))))
+	if !strings.Contains(got, "STATUS_DLL_NOT_FOUND") || !strings.Contains(got, "vcruntime140.dll") {
+		t.Errorf("got %q", got)
+	}
+	got = explainEngineFailure("x", "", exitErr(0xC0000135))
+	if !strings.Contains(got, "STATUS_DLL_NOT_FOUND") {
+		t.Errorf("unsigned form: %q", got)
+	}
+}

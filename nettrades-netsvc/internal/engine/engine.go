@@ -178,6 +178,14 @@ func explainEngineFailure(bin, out string, err error) string {
 		detail = err.Error()
 	}
 	hint := ""
+	var ec interface{ ExitCode() int }
+	if errors.As(err, &ec) && uint32(ec.ExitCode()) == statusDLLNotFound {
+		// Windows starts the process, finds a DLL missing and exits with
+		// STATUS_DLL_NOT_FOUND without printing anything.
+		return fmt.Sprintf("%s does not start: a required DLL is missing (STATUS_DLL_NOT_FOUND). "+
+			"The Node bundle must include the Microsoft Visual C++ runtime (msvcp140.dll, vcruntime140.dll, "+
+			"vcruntime140_1.dll); reinstall the NETTRADES Launcher or install the Visual C++ Redistributable.", filepath.Base(bin))
+	}
 	switch {
 	case strings.Contains(detail, "GLIBC_") || strings.Contains(detail, "GLIBCXX_") || strings.Contains(detail, "CXXABI_"):
 		need := "a newer C/C++ runtime"
@@ -194,6 +202,9 @@ func explainEngineFailure(bin, out string, err error) string {
 	}
 	return fmt.Sprintf("%s does not start: %s.%s", filepath.Base(bin), detail, hint)
 }
+
+// statusDLLNotFound is the Windows NTSTATUS 0xC0000135.
+const statusDLLNotFound = 0xC0000135
 
 var glibcRE = regexp.MustCompile(`GLIBC_([0-9]+\.[0-9]+)`)
 

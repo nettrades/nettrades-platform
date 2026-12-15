@@ -95,7 +95,32 @@ build_one() {
         -o -name '*.dll' -o -name 'LICENSE*' \) -print0 | xargs -0 -I{} cp -P {} "$out/")
     rm -rf "$tmp"
 
-    # 3. WireGuard (Windows only; optional)
+    # 3. Windows: the Microsoft Visual C++ runtime, app-local. The upstream
+    #    llama.cpp DLLs import msvcp140/vcruntime140/vcruntime140_1, which a
+    #    clean Windows 10/11 does not have (found by check-node-bundle.py).
+    #    Microsoft permits app-local deployment of these redistributable DLLs.
+    #    Source: $VCRT_DIR, or the Visual Studio redist folder on a Windows
+    #    build machine. A release bundle without them is refused.
+    if [[ "$goos" == windows ]]; then
+        local vcrt="${VCRT_DIR:-}"
+        if [[ -z "$vcrt" ]] && command -v vswhere.exe >/dev/null 2>&1; then
+            local vs; vs="$(vswhere.exe -latest -products '*' -property installationPath | tr -d '\r')"
+            vcrt="$(ls -d "$vs"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT 2>/dev/null | sort | tail -1)"
+        fi
+        local missing=0
+        for d in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
+            if [[ -n "$vcrt" && -f "$vcrt/$d" ]]; then cp "$vcrt/$d" "$out/"; else missing=1; fi
+        done
+        if (( missing )); then
+            if [[ "${NODE_BUNDLE_DEV:-}" == 1 ]]; then
+                echo "WARN: Visual C++ runtime not bundled (NODE_BUNDLE_DEV=1): llama-server.exe will not start on a clean Windows"
+            else
+                die "Visual C++ runtime DLLs not found: set VCRT_DIR to a folder with msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll (VS ...\\VC\\Redist\\MSVC\\<ver>\\x64\\Microsoft.VC143.CRT), or NODE_BUNDLE_DEV=1 for a dev build"
+            fi
+        fi
+    fi
+
+    # 4. WireGuard (Windows only; optional)
     if [[ "$goos" == windows ]]; then
         for d in wireguard.dll tunnel.dll; do
             if [[ -f "$ROOT/nettrades-netsvc/amd64/$d" ]]; then cp "$ROOT/nettrades-netsvc/amd64/$d" "$out/"
@@ -104,6 +129,11 @@ build_one() {
     fi
     echo "$VERSION" > "$out/VERSION"
     echo "   $(ls "$out" | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
+
+    # 5. Every library the bundle needs must be bundled or part of the OS.
+    if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
+        python3 "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
+    fi
 }
 
 [[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all> [version]"
