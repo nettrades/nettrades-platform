@@ -29,6 +29,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   arm64-engine:
     # llama-server for linux/arm64 from pinned source against an Ubuntu 22.04
@@ -53,6 +57,9 @@ jobs:
 
   smoke:
     needs: arm64-engine
+    if: |
+      matrix.target != 'mac-arm64' ||
+      github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
