@@ -61,7 +61,7 @@ jobs:
           - { os: ubuntu-22.04,     target: linux-x64 }
           - { os: ubuntu-24.04-arm, target: linux-arm64 }
           - { os: ubuntu-22.04-arm, target: linux-arm64 }
-          - { os: macos-14,         target: mac-arm64 }
+          - { os: macos-15,         target: mac-arm64 }
           - { os: windows-latest,   target: win-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
