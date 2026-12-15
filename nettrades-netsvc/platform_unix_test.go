@@ -3,12 +3,15 @@
 package main
 
 import (
+	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/install"
 )
 
@@ -45,5 +48,20 @@ func TestStableInstallCopiesBundleAndPointsUnitAtCopy(t *testing.T) {
 	}
 	if v := install.InstalledVersion(bin); v != Version {
 		t.Errorf("VERSION = %q want %q", v, Version)
+	}
+}
+
+// Unix only: on Windows checkTokenFile verifies the owner SID instead
+// (token_acl_windows.go), which a test process cannot satisfy.
+func TestTokenFileWithLooseModeRefused(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "tok")
+	os.WriteFile(p, []byte(strings.Repeat("a", 64)), 0o644)
+	err := runDaemon(context.Background(), options{
+		Addr: "127.0.0.1:0", DataDir: dir, TokenFile: p,
+		Providers: []gpu.Provider{fakeGPU{}}, Logf: t.Logf, Stdout: io.Discard,
+	})
+	if err == nil || !strings.Contains(err.Error(), "0600") {
+		t.Fatalf("a world-readable token file must be refused, got %v", err)
 	}
 }

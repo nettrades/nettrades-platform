@@ -275,19 +275,6 @@ func TestLlamaArgsFollowGPUs(t *testing.T) {
 	}
 }
 
-func TestTokenFileWithLooseModeRefused(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "tok")
-	os.WriteFile(p, []byte(strings.Repeat("a", 64)), 0o644)
-	err := runDaemon(context.Background(), options{
-		Addr: "127.0.0.1:0", DataDir: dir, TokenFile: p,
-		Providers: []gpu.Provider{fakeGPU{}}, Logf: t.Logf, Stdout: io.Discard,
-	})
-	if err == nil || !strings.Contains(err.Error(), "0600") {
-		t.Fatalf("a world-readable token file must be refused, got %v", err)
-	}
-}
-
 // A2: a shutdown while a never-ending stream is being proxied must finish
 // quickly and leave no llama-server behind.
 func TestShutdownDuringStreamIsBounded(t *testing.T) {

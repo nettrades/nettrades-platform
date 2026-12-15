@@ -309,19 +309,21 @@ func TestConcurrentEnsureIsSerialised(t *testing.T) {
 	if cur != "a.gguf" && cur != "b.gguf" {
 		t.Errorf("current = %q", cur)
 	}
-	// Exactly one fake llama-server process may exist (this binary in helper mode).
-	if n := countHelpers(t); n != 1 {
+	// Exactly one fake llama-server process may exist (this binary in helper
+	// mode). Counting needs /proc; elsewhere the supervisor state above is
+	// the check.
+	if n, ok := countHelpers(); ok && n != 1 {
 		t.Errorf("want exactly 1 llama-server process, found %d", n)
 	}
 }
 
 // countHelpers counts live child processes of this test running as the fake.
-func countHelpers(t *testing.T) int {
+// ok is false where /proc does not exist.
+func countHelpers() (n int, ok bool) {
 	ents, err := os.ReadDir("/proc")
 	if err != nil {
-		t.Skip("no /proc on this OS")
+		return 0, false
 	}
-	n := 0
 	me := strconv.Itoa(os.Getpid())
 	for _, e := range ents {
 		stat, err := os.ReadFile(filepath.Join("/proc", e.Name(), "stat"))
@@ -337,7 +339,7 @@ func countHelpers(t *testing.T) int {
 			n++
 		}
 	}
-	return n
+	return n, true
 }
 
 func TestCrashingModelFailsFastInsteadOfWaiting(t *testing.T) {
