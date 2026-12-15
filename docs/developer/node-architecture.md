@@ -63,3 +63,106 @@ Joined Node (enrolled with a Coordinator): the Coordinator's policy selects the 
 ## Build and release
 - `goreleaser` cross-compiles for `linux/amd64`, `linux/arm64` (Jetson), `darwin/arm64`, `windows/amd64`.
 - Signed binaries published to GitHub Releases.
+## Current implementation notes (issue #70, December 2026)
+
+The sections above describe the target design. This section records what the
+code in `nettrades-netsvc/` and `launcher/` does **today**, so nobody relies
+on a capability that does not exist yet. Where the two disagree, this section
+is correct for the current code.
+
+### Names and locations
+
+| Item | Today |
+|---|---|
+| Daemon binary | `nettrades-netsvc` (`.exe` on Windows). The rename to `nettrades-node` is not done; installer scripts still use the old name. |
+| Windows service | SCM name `NETTRADESNetSvc` (kept for the installer scripts), display name "NETTRADES Node". |
+| Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\Node` (Windows service). Not `~/.nettrades/bin`. |
+| Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
+| SQLite `node.db` | **Not implemented.** The daemon keeps no database. |
+| API address | `127.0.0.1:47800` by default (`--addr`, loopback only; non-loopback is refused at startup). |
+
+### API
+
+`GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
+`POST /v1/models/download`, `GET /v1/models/download/{id}`,
+`POST /v1/chat/completions` (OpenAI-compatible, streamed through),
+`POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
+`POST /v1/wireguard/{start,stop,uninstall}`. Every `/v1` route needs
+`Authorization: Bearer <token>`; requests with an `Origin` header or a
+non-loopback `Host` are refused.
+
+### Token
+
+64 hex characters from `crypto/rand`. Stored in the macOS Keychain, the
+Linux Secret Service (`secret-tool`; install `libsecret-tools`), or Windows
+DPAPI (`%LOCALAPPDATA%\NETTRADES\node-token.dpapi`). Without a keychain it
+falls back to a 0600 file and the Launcher shows a warning. The Windows
+service, which runs as LocalSystem, uses `C:\ProgramData\NETTRADES\node\token`
+in a directory locked to SYSTEM, Administrators and the `--grant-user`
+account. The locations are one contract shared by Go and the Launcher
+(`nettrades-netsvc/internal/secrets/testdata/contract.json`).
+
+### GPU telemetry
+
+Uses the vendor tools rather than NVML/IOKit bindings, so the daemon stays a
+static, cgo-free binary: `nvidia-smi`, `rocm-smi --json`, sysfs for Intel,
+`system_profiler` for Apple. Results are cached for 3 s, and each detection is
+capped at 8 s. A value of `-1` means unknown (for example free VRAM on Apple
+unified memory). **VRAM-based admission control is not implemented yet**: the
+daemon does not refuse a model that will not fit.
+
+### Engine
+
+One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
+Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per Node,
+bound to `127.0.0.1` on a random port. The model is chosen per request; a
+different model swaps the process (ending any stream from the previous one).
+A missing model is an error and is never substituted. `-ngl 99` is used when
+a discrete GPU or Apple Silicon is detected, `-ngl 0` otherwise; `--llama-arg`
+overrides both.
+
+### Model downloads
+
+HTTPS only. A SHA-256 is required unless the request sets `allow_unverified`
+(the Launcher must ask the user first). Connections to loopback, private,
+link-local, CGNAT and reserved addresses are refused at dial time, for
+redirects too. Environment proxies are not used. Partial files are removed on
+failure.
+
+### WireGuard
+
+Managed by the daemon **only on Windows**, and only when the daemon runs as
+the service (installing a tunnel needs Administrator rights). Elsewhere the
+API answers 501. Linux `wgctrl` and macOS `wireguard-go` are not implemented.
+The configuration, including the private key, is supplied by the caller and
+validated field by field. The design above says "WireGuard private key
+generated on the Node" — that is **not** how it works today.
+
+### Service install and update
+
+The Launcher's "Run at startup" button (or `nettrades-netsvc install`) copies
+the bundle to the stable location above and registers:
+
+- **Linux:** a systemd **user** unit. It stops at logout unless
+  `loginctl enable-linger <user>` is set.
+- **macOS:** a LaunchAgent (runs while logged in).
+- **Windows:** a service (one UAC prompt).
+
+Re-running install updates in place: it stops the service, swaps the
+directory and restarts. The Launcher offers "Update service" when the
+installed version differs from the bundled one. The Windows installer also
+removes the old WSL `portproxy` and firewall rules.
+
+### Not done yet
+
+The following are not implemented:
+
+- Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
+  files must be signed with the app.
+- The `nettrades-node` rename.
+- The SQLite store.
+- VRAM admission.
+- WireGuard on Linux and macOS.
+- Streaming chat to the Launcher UI (IPC returns complete responses).
+- An Intel macOS bundle (`mac-x64`).
+- `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
