@@ -1,0 +1,129 @@
+# =============================================================================
+# node-bundles: build the Node bundle for every platform and run it on REAL
+# hardware (issue #70). Each job builds the bundle the Launcher would ship,
+# checks that every library it needs is bundled or part of a clean OS
+# (scripts/check-node-bundle.py), then runs scripts/node-smoke.js: the
+# Launcher's own client spawns the daemon, which supervises the real
+# llama-server, with the real OS keychain (DPAPI on Windows, Keychain on
+# macOS). Windows also installs the service and checks the token ACL.
+#
+# Ubuntu 22.04 runners are deliberate: they are the oldest supported Linux
+# (and the Jetson JetPack 6 base); the upstream arm64 engine fails there.
+# =============================================================================
+name: node-bundles
+
+on:
+  pull_request:
+    paths:
+      - "nettrades-netsvc/**"
+      - "launcher/node-daemon.js"
+      - "launcher/node-runtime.lock.json"
+      - "scripts/build-node-bundle.sh"
+      - "scripts/build-llama-arm64.sh"
+      - "scripts/check-node-bundle.py"
+      - "scripts/node-smoke.js"
+      - "scripts/make-test-gguf.py"
+      - ".github/workflows/node-bundles.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  arm64-engine:
+    # llama-server for linux/arm64 from pinned source against an Ubuntu 22.04
+    # sysroot (scripts/build-llama-arm64.sh explains why).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y g++-12-aarch64-linux-gnu binutils-aarch64-linux-gnu ninja-build cmake
+      - name: Build
+        run: scripts/build-llama-arm64.sh "$RUNNER_TEMP/llama-arm64"
+      - name: Pack (keeps the .so symlink chain)
+        run: tar -C "$RUNNER_TEMP/llama-arm64" -czf llama-arm64.tgz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llama-arm64
+          path: llama-arm64.tgz
+
+  smoke:
+    needs: arm64-engine
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     target: linux-x64 }
+          - { os: ubuntu-22.04,     target: linux-x64 }
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: ubuntu-22.04-arm, target: linux-arm64 }
+          - { os: macos-14,         target: mac-arm64 }
+          - { os: windows-latest,   target: win-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nettrades-netsvc/go.mod
+          cache-dependency-path: nettrades-netsvc/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python tools
+        run: python -m pip install pefile macholib gguf numpy
+      - name: arm64 engine
+        if: matrix.target == 'linux-arm64'
+        uses: actions/download-artifact@v4
+        with:
+          name: llama-arm64
+      - name: Unpack arm64 engine
+        if: matrix.target == 'linux-arm64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/llama-arm64" && tar -C "$RUNNER_TEMP/llama-arm64" -xzf llama-arm64.tgz
+          echo "LLAMA_ARM64_BUILD=$RUNNER_TEMP/llama-arm64" >> "$GITHUB_ENV"
+      - name: vswhere on PATH (the Windows bundle ships the Visual C++ runtime)
+        if: runner.os == 'Windows'
+        run: echo "/c/Program Files (x86)/Microsoft Visual Studio/Installer" >> "$GITHUB_PATH"
+      - name: Build bundle (includes check-node-bundle.py)
+        run: scripts/build-node-bundle.sh ${{ matrix.target }} "ci-${GITHUB_SHA::8}"
+      - name: Test model
+        run: python scripts/make-test-gguf.py "$RUNNER_TEMP/smoke.gguf"
+      - name: Smoke test (Launcher client -> daemon -> llama-server)
+        run: node scripts/node-smoke.js launcher/resources/node/${{ matrix.target }} "$RUNNER_TEMP/smoke.gguf"
+
+      # ---- Windows service: install, check ACL, reuse from the client, uninstall
+      - name: Install Windows service
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & launcher/resources/node/win-x64/nettrades-netsvc.exe install --grant-user "$env:USERDOMAIN\$env:USERNAME"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-Service NETTRADESNetSvc | Format-List Name,DisplayName,Status,StartType
+      - name: Token ACL (SYSTEM, Administrators, the granted user only)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $acl = icacls C:\ProgramData\NETTRADES\node\token
+          $acl
+          if ($acl -match 'Everyone|BUILTIN\\Users|Authenticated Users') { Write-Error "token ACL too open"; exit 1 }
+          (Get-Acl C:\ProgramData\NETTRADES\node\token).Owner
+      - name: Smoke test against the running service
+        if: runner.os == 'Windows'
+        run: node scripts/node-smoke.js --service launcher/resources/node/win-x64
+      - name: Uninstall Windows service
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & launcher/resources/node/win-x64/nettrades-netsvc.exe uninstall
+          if (Get-Service NETTRADESNetSvc -ErrorAction SilentlyContinue) { Write-Error "service still installed"; exit 1 }
