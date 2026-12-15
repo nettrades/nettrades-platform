@@ -19,8 +19,8 @@
 //       for Windows named pipes, so it never accepted a connection.
 //
 //   REMOVED (issue #70): the WSL2 port-forwarding loop and every Windows
-//   portproxy rule it managed, and the file-based drain handshake with the
-//   Python spoke agent. The Node runs natively, so there is
+//   port-forwarding rule it managed, and the file-based drain handshake with
+//   the Python spoke agent. The Node runs natively, so there is
 //   no WSL NAT address to chase, and no Python process exists on a Node to
 //   drain. PreShutdown now simply stops the daemon and llama-server cleanly.
 //
