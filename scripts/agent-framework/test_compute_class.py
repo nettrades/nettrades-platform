@@ -32,6 +32,26 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("launcher/styles.css"), 1)
         self.assertEqual(self.c("launcher/test/node-daemon.test.js"), 1)
 
+    def test_node_build_and_install_tooling_is_class3(self):
+        self.assertEqual(self.c("scripts/check-node-bundle.py"), 3)
+        self.assertEqual(self.c("scripts/build-llama-arm64.sh"), 3)
+        for f in ["scripts/windows/install-netsvc.ps1", "scripts/windows/prepare-nsis-service.sh",
+                  "scripts/windows/fetch-wireguard-dlls.sh", "scripts/windows/build-wireguard-dlls.sh"]:
+            self.assertEqual(self.c(f), 3, f)
+        # .deb afterInstall hook, run as root by dpkg.
+        self.assertEqual(self.c("launcher/scripts/postinstall.sh"), 3)
+        # Exact-name rules: similarly named files are not swept in.
+        self.assertEqual(self.c("scripts/build-node-bundle.sh.bak"), 1)
+        self.assertEqual(self.c("scripts/check-node-bundle.py.orig"), 1)
+
+    def test_launcher_class1_exceptions_remain(self):
+        # Only the process/IPC/packaging surface is class 3; ^launcher/ is not
+        # broadened in this change (modules.js, compose-gpu.js, index.html are
+        # a separate decision).
+        for f in ["launcher/styles.css", "launcher/README.md", "launcher/test/node-daemon.test.js",
+                  "launcher/modules.js", "launcher/compose-gpu.js", "launcher/index.html"]:
+            self.assertEqual(self.c(f), 1, f)
+
     def test_governance_is_class3(self):
         self.assertEqual(self.c("scripts/agent-framework/compute_class.py"), 3)
         self.assertEqual(self.c(".github/AGENT-DECISION-WORKFLOW.md"), 3)
@@ -43,7 +63,10 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("src/core/tests/test_x.py"), 1)
         self.assertEqual(self.c("docs/developer/node-architecture.md"), 0)
         self.assertEqual(self.c("README.md", "AGENTS.md"), 0)
-        self.assertEqual(self.c("scripts/build-node-bundle.sh"), 1)
+        # Was class 1; the bundle builder decides what ships to every Node.
+        self.assertEqual(self.c("scripts/build-node-bundle.sh"), 3)
+        # Read-only health check (header: "without changing state"): stays class 1.
+        self.assertEqual(self.c("scripts/verify-deployment.sh"), 1)
         self.assertEqual(self.c(), 1)
 
 

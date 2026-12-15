@@ -38,6 +38,19 @@ CLASS3 = [
     re.compile(r"^launcher/(main|preload|node-daemon)\.js$"),
     re.compile(r"^launcher/package(-lock)?\.json$"),
     re.compile(r"^launcher/node-runtime\.lock\.json$"),
+    # What ships to every Node: the bundle builder picks the pinned
+    # llama.cpp binary, the checker gates each bundle's libraries, and the
+    # arm64 engine is built from source.
+    re.compile(r"^scripts/build-node-bundle\.sh$"),
+    re.compile(r"^scripts/check-node-bundle\.py$"),
+    re.compile(r"^scripts/build-llama-arm64\.sh$"),
+    # Windows installer tooling: install-netsvc.ps1 sets the service token
+    # ACL and removes firewall rules; the others fetch/build the WireGuard
+    # DLLs and prepare the NSIS service payload.
+    re.compile(r"^scripts/windows/"),
+    # The .deb afterInstall hook (launcher/scripts/postinstall.sh) runs as
+    # root under dpkg on every Linux install.
+    re.compile(r"^launcher/scripts/"),
     # The guard's own classifier and the agent-governance documents: a change
     # here changes what every later PR is allowed to do.
     re.compile(r"^scripts/agent-framework/"),
