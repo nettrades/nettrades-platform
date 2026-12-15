@@ -83,6 +83,14 @@ jobs:
           node --check main.js
           node --test test/compose-gpu.test.js
 
+  agent-framework:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Classifier tests (agent-guard computes PR classes with this script)
+        run: python3 -m unittest scripts/agent-framework/test_compute_class.py
+
   netsvc:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
