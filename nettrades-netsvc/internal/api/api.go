@@ -94,7 +94,10 @@ type Deps struct {
 	// HealthInfo is merged into GET /health (no secrets: e.g. token_backend,
 	// service mode, ready_within_seconds).
 	HealthInfo map[string]any
-	Shutdown   func() // called after /v1/shutdown has answered
+	// HealthDynamic, if set, is called per request and merged too (e.g. the
+	// engine preflight result, which arrives after startup).
+	HealthDynamic func() map[string]any
+	Shutdown      func() // called after /v1/shutdown has answered
 	// BaseCtx bounds background work started by requests (downloads).
 	BaseCtx context.Context
 }
@@ -183,6 +186,11 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	for k, v := range s.d.HealthInfo {
 		out[k] = v
 	}
+	if s.d.HealthDynamic != nil {
+		for k, v := range s.d.HealthDynamic() {
+			out[k] = v
+		}
+	}
 	out["status"], out["version"] = "ok", s.d.Version
 	out["engine"], out["model"] = s.d.Engine.Status(), s.d.Engine.Current()
 	writeJSON(w, http.StatusOK, out)
@@ -263,6 +271,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
+		return
+	case errors.Is(err, engine.ErrEngineUnusable):
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	case errors.Is(err, engine.ErrClosed):
 		writeErr(w, http.StatusServiceUnavailable, "daemon is shutting down")

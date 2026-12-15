@@ -2296,7 +2296,11 @@
                         setText('node-detail', s.error || 'Unknown error.');
                         if (btn) btn.style.display = '';
                     }
-                    setText('node-warning', s.tokenWarning || '');
+                    // The daemon checks at startup that the inference engine can run
+                    // on this OS; show its explanation instead of a silent crash loop.
+                    const ec = s.data && s.data.engine_check;
+                    const engineProblem = ec && ec.done && !ec.ok ? ec.error : '';
+                    setText('node-warning', [engineProblem, s.tokenWarning].filter(Boolean).join(' '));
                 }).catch((e) => {
                     setText('node-status', '⚠️ Could not reach the NETTRADES Node.', '#ffbd2e');
                     setText('node-detail', String(e && e.message || e));

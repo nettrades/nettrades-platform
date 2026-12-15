@@ -22,6 +22,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -60,7 +61,18 @@ var (
 	ErrBadModelName = errors.New("engine: invalid model name")
 	ErrNoSuchModel  = errors.New("engine: model not found")
 	ErrClosed       = errors.New("engine: shutting down")
+	// ErrEngineUnusable means llama-server cannot run on this machine at
+	// all (missing shared library, too-old C library, wrong architecture).
+	ErrEngineUnusable = errors.New("engine: llama-server cannot run on this machine")
 )
+
+// Check is the result of the startup preflight (llama-server --version).
+type Check struct {
+	Done    bool   `json:"done"`
+	OK      bool   `json:"ok"`
+	Version string `json:"version,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
 
 type Model struct {
 	Name string `json:"name"`
@@ -96,6 +108,8 @@ type Manager struct {
 	closeCtx context.Context
 	closeFn  context.CancelFunc
 	tail     *tailBuffer
+
+	check Check // guarded by mu
 }
 
 func New(cfg Config) *Manager {
@@ -107,6 +121,84 @@ func New(cfg Config) *Manager {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{cfg: cfg, closeCtx: ctx, closeFn: cancel, tail: newTailBuffer(40)}
+}
+
+// Preflight runs `llama-server --version` once and records whether the
+// engine can start on this machine at all. Without it, a missing library or
+// a C library that is too old (for example an Ubuntu 24.04 build on a Jetson
+// running Ubuntu 22.04) only shows up as a crash loop on the first chat.
+func (m *Manager) Preflight(ctx context.Context) Check {
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, m.cfg.ServerBin, "--version")
+	if m.cfg.Super.Env != nil {
+		cmd.Env = m.cfg.Super.Env
+	}
+	out, err := cmd.CombinedOutput()
+	c := Check{Done: true, OK: err == nil}
+	text := strings.TrimSpace(string(out))
+	if err == nil {
+		for _, l := range strings.Split(text, "\n") {
+			if strings.HasPrefix(l, "version:") {
+				c.Version = strings.TrimSpace(strings.TrimPrefix(l, "version:"))
+			}
+		}
+	} else {
+		c.Error = explainEngineFailure(m.cfg.ServerBin, text, err)
+		m.cfg.Logf("engine preflight FAILED: %s", c.Error)
+	}
+	m.mu.Lock()
+	m.check = c
+	m.mu.Unlock()
+	return c
+}
+
+// Check returns the preflight result (Done=false until Preflight has run).
+func (m *Manager) Check() Check {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.check
+}
+
+// explainEngineFailure turns a loader error into one actionable sentence.
+func explainEngineFailure(bin, out string, err error) string {
+	var detail string
+	for _, l := range strings.Split(out, "\n") {
+		if strings.Contains(l, "not found") || strings.Contains(l, "cannot open shared object") ||
+			strings.Contains(l, "error while loading") || strings.Contains(l, "Exec format error") {
+			detail = strings.TrimSpace(l)
+			break
+		}
+	}
+	if detail == "" {
+		detail = strings.TrimSpace(lastLine(out))
+	}
+	if detail == "" {
+		detail = err.Error()
+	}
+	hint := ""
+	switch {
+	case strings.Contains(detail, "GLIBC_") || strings.Contains(detail, "GLIBCXX_") || strings.Contains(detail, "CXXABI_"):
+		need := "a newer C/C++ runtime"
+		if m := glibcRE.FindStringSubmatch(detail); m != nil {
+			need = "glibc " + m[1]
+		}
+		hint = " The bundled inference engine needs " + need + ", which this operating system does not have" +
+			" (Ubuntu 22.04 has glibc 2.35, Ubuntu 24.04 has 2.39). Update the operating system, or report this so a compatible engine build can be shipped."
+	case strings.Contains(detail, ".so"):
+		hint = " A system library the inference engine needs is missing; install it with the package manager."
+	}
+	if len(detail) > 400 {
+		detail = detail[:400] + "..."
+	}
+	return fmt.Sprintf("%s does not start: %s.%s", filepath.Base(bin), detail, hint)
+}
+
+var glibcRE = regexp.MustCompile(`GLIBC_([0-9]+\.[0-9]+)`)
+
+func lastLine(s string) string {
+	ls := strings.Split(strings.TrimSpace(s), "\n")
+	return ls[len(ls)-1]
 }
 
 // ReadyWithin is how long a chat request may wait for a model to load. The
@@ -176,6 +268,9 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	path, err := m.ModelPath(model)
 	if err != nil {
 		return "", err
+	}
+	if c := m.Check(); c.Done && !c.OK {
+		return "", fmt.Errorf("%w: %s", ErrEngineUnusable, c.Error)
 	}
 	m.opMu.Lock()
 	defer m.opMu.Unlock()

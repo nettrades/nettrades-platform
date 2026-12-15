@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -30,6 +31,10 @@ func TestMain(m *testing.M) {
 		port := fs.String("port", "", "")
 		fs.String("alias", "", "")
 		fs.String("ngl", "", "")
+		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			fmt.Fprintln(os.Stderr, "version: 1.1.1-fake (build 1)")
+			os.Exit(0)
+		}
 		fs.Parse(os.Args[1:])
 		mux := http.NewServeMux()
 		mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, `{"status":"ok"}`) })
@@ -179,6 +184,18 @@ func TestDaemonAPISmoke(t *testing.T) {
 
 	if c, b := get("/health", "GET", "", false); c != 200 || !strings.Contains(b, `"status":"ok"`) {
 		t.Fatalf("health: %d %s", c, b)
+	}
+	// The engine preflight runs in the background and lands in /health.
+	checkDeadline := time.Now().Add(10 * time.Second)
+	for {
+		_, b := get("/health", "GET", "", false)
+		if strings.Contains(b, `"engine_check":{"done":true,"ok":true,"version":"1.1.1-fake (build 1)"}`) {
+			break
+		}
+		if time.Now().After(checkDeadline) {
+			t.Fatalf("engine_check never reported ok: %s", b)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if c, _ := get("/v1/gpus", "GET", "", false); c != 401 {
 		t.Errorf("gpus without token: %d", c)

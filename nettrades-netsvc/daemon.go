@@ -252,8 +252,12 @@ func runDaemon(ctx context.Context, o options) error {
 			"service":              o.Service,
 			"ready_within_seconds": int(eng.ReadyWithin() / time.Second),
 		},
-		Shutdown: cancel,
+		HealthDynamic: func() map[string]any { return map[string]any{"engine_check": eng.Check()} },
+		Shutdown:      cancel,
 	})
+	// Preflight in the background so the "listening" line is not delayed
+	// (a first-run antivirus scan or an emulator can make it slow).
+	go eng.Preflight(runCtx)
 	ln, err := api.Listen(o.Addr)
 	if err != nil {
 		return err

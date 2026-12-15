@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -44,6 +45,15 @@ func TestHelperLlama(t *testing.T) {
 		if a == "--" {
 			args = os.Args[i+1:]
 		}
+	}
+	if os.Getenv("NT_FAKE_BROKEN") != "" {
+		// What the real loader printed for the Ubuntu 24.04 arm64 build on Ubuntu 22.04.
+		fmt.Fprintln(os.Stderr, "llama-server: /lib/aarch64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by libllama-server-impl.so)")
+		os.Exit(127)
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		fmt.Fprintln(os.Stderr, "version: 1.1.1-fake (build 1)")
+		os.Exit(0)
 	}
 	fs.Parse(args)
 	mux := http.NewServeMux()
@@ -356,5 +366,33 @@ func TestCrashingModelFailsFastInsteadOfWaiting(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "failed") {
 		t.Errorf("error should say the server failed: %v", err)
+	}
+}
+
+func TestPreflightOK(t *testing.T) {
+	m, _ := newManager(t)
+	c := m.Preflight(context.Background())
+	if !c.Done || !c.OK || c.Version != "1.1.1-fake (build 1)" {
+		t.Fatalf("%+v", c)
+	}
+}
+
+func TestBrokenEngineIsReportedNotCrashLooped(t *testing.T) {
+	m, _ := newManagerEnv(t, "NT_FAKE_BROKEN=1")
+	defer m.Close(context.Background())
+	if c := m.Check(); c.Done {
+		t.Fatal("Check must be not-done before Preflight runs")
+	}
+	c := m.Preflight(context.Background())
+	if c.OK || !strings.Contains(c.Error, "GLIBC_2.38") || !strings.Contains(c.Error, "needs glibc 2.38") {
+		t.Fatalf("preflight must explain the loader failure: %+v", c)
+	}
+	start := time.Now()
+	_, err := m.Ensure(context.Background(), "a.gguf")
+	if !errors.Is(err, engine.ErrEngineUnusable) || time.Since(start) > time.Second {
+		t.Errorf("Ensure must fail at once with ErrEngineUnusable, got %v after %s", err, time.Since(start))
+	}
+	if m.Status().PID != 0 {
+		t.Error("no llama-server must have been started")
 	}
 }
