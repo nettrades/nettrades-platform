@@ -368,15 +368,8 @@ contextBridge.exposeInMainWorld('api', {
     installModules: (modules) => ipcRenderer.invoke('install-modules', modules),
 
     // ──────────────────────────────────────────────────────────────────────────
-    // NETTRADES Networking Service (WireGuard; the WSL port forwarding was removed)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    netsvcGetStatus: () => ipcRenderer.invoke('netsvc-get-status'),
-    netsvcWireGuardStart: (config) => ipcRenderer.invoke('netsvc-wireguard-start', config),
-    netsvcWireGuardStop: () => ipcRenderer.invoke('netsvc-wireguard-stop'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // NETTRADES Node daemon (issue #70). The API token stays in the main process.
+    // NETTRADES Node daemon (issue #70). The API token stays in the main
+    // process. WireGuard replaced the old netsvc named-pipe calls.
     // ──────────────────────────────────────────────────────────────────────────
 
     nodeStart: () => ipcRenderer.invoke('node-start'),
@@ -386,6 +379,10 @@ contextBridge.exposeInMainWorld('api', {
     nodeModelDownload: (req) => ipcRenderer.invoke('node-model-download', req),
     nodeModelDownloadStatus: (id) => ipcRenderer.invoke('node-model-download-status', id),
     nodeChat: (body) => ipcRenderer.invoke('node-chat', body),
+    nodeWireGuardStatus: () => ipcRenderer.invoke('node-wireguard-status'),
+    nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
+    nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),
+    nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
 
     // ──────────────────────────────────────────────────────────────────────────
     // WSL Installation Helpers (NEW 2026-10-22)
