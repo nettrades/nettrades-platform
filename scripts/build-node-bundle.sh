@@ -59,6 +59,25 @@ build_one() {
     esac
     local out="$OUT_ROOT/$target"
     local file sha base
+    if node -e 'process.exit(require(process.argv[1]).llama_cpp.assets[process.argv[2]].build ? 0 : 1)' "$LOCK" "$target"; then
+        # Engine built from pinned source (linux-arm64, see the lock file note).
+        echo "== $target (engine from source)"
+        rm -rf "$out" && mkdir -p "$out"
+        (cd "$ROOT/nettrades-netsvc" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+            go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-netsvc$exe" .)
+        if [[ -n "${LLAMA_ARM64_BUILD:-}" ]]; then
+            # Reuse an output of scripts/build-llama-arm64.sh (CI caching).
+            cp -P "$LLAMA_ARM64_BUILD"/* "$out/"
+        else
+            "$ROOT/scripts/build-llama-arm64.sh" "$out"
+        fi
+        echo "$VERSION" > "$out/VERSION"
+        echo "   $(find "$out" -mindepth 1 -maxdepth 1 | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
+        if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
+            python3 "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
+        fi
+        return
+    fi
     file="$(lock_get "$target" file)" || die "no lock entry for $target"
     sha="$(lock_get "$target" sha256)"
     base="$(lock_get "$target" base)"
@@ -105,7 +124,7 @@ build_one() {
         local vcrt="${VCRT_DIR:-}"
         if [[ -z "$vcrt" ]] && command -v vswhere.exe >/dev/null 2>&1; then
             local vs; vs="$(vswhere.exe -latest -products '*' -property installationPath | tr -d '\r')"
-            vcrt="$(ls -d "$vs"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT 2>/dev/null | sort | tail -1)"
+            vcrt="$(find "$vs/VC/Redist/MSVC" -maxdepth 3 -type d -path '*/x64/Microsoft.VC*.CRT' 2>/dev/null | sort | tail -1)"
         fi
         local missing=0
         for d in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
@@ -128,7 +147,7 @@ build_one() {
         done
     fi
     echo "$VERSION" > "$out/VERSION"
-    echo "   $(ls "$out" | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
+    echo "   $(find "$out" -mindepth 1 -maxdepth 1 | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
 
     # 5. Every library the bundle needs must be bundled or part of the OS.
     if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then

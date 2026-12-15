@@ -4,10 +4,75 @@
     "tag": "b13047",
     "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13047/",
     "assets": {
-      "linux-x64":   { "file": "llama-b13047-bin-ubuntu-vulkan-x64.tar.gz", "sha256": "f165d9ec87f0669d84c2b6dbda8bf03d1f327db87d9b7716f3f71c57043578b2", "note": "Vulkan: NVIDIA, AMD and Intel GPUs without CUDA/ROCm installed; falls back to CPU" },
-      "linux-arm64": { "file": "llama-b13047-bin-ubuntu-arm64.tar.gz",      "sha256": "ce741e5642c4208b35a83de83a63601f9a406efa9203ed35469850d02dfb85df", "note": "CPU" },
-      "mac-arm64":   { "file": "llama-b13047-bin-macos-arm64.tar.gz",       "sha256": "9a60e6c44ff8d720f115aae2d1a6fe3f285d17d00a7cb509420e9988a79cd259", "note": "Metal" },
-      "win-x64":     { "file": "llama-b13047-bin-win-vulkan-x64.zip",       "sha256": "c9612fcf6c8ef4f7c641c3c4a1da34e0b96291f1c90bd972e61b312e74eb023d", "note": "Vulkan; falls back to CPU" }
+      "linux-x64": {
+        "file": "llama-b13047-bin-ubuntu-vulkan-x64.tar.gz",
+        "sha256": "f165d9ec87f0669d84c2b6dbda8bf03d1f327db87d9b7716f3f71c57043578b2",
+        "note": "Vulkan: NVIDIA, AMD and Intel GPUs without CUDA/ROCm installed; falls back to CPU; needs glibc 2.34 and OpenSSL 3 (Ubuntu 22.04+, Debian 12, RHEL 9)"
+      },
+      "linux-arm64": {
+        "build": {
+          "tag": "b13047",
+          "commit": "bfc7585f888b552474a0e9a5a5be441ed2b378e4",
+          "compiler": "aarch64-linux-gnu-g++-12",
+          "sysroot": {
+            "base": "http://ports.ubuntu.com/ubuntu-ports/",
+            "release": "Ubuntu 22.04 (jammy)",
+            "debs": [
+              {
+                "path": "pool/main/g/glibc/libc6-dev_2.35-0ubuntu3_arm64.deb",
+                "sha256": "2f254d6e843e413d549f407362885171c285f08383bb7e9392da855810ff78fd"
+              },
+              {
+                "path": "pool/main/g/glibc/libc6_2.35-0ubuntu3_arm64.deb",
+                "sha256": "b1206b51690a810efc701e1d311e0ac5fd9a9f0f8e216585362512d805d261af"
+              },
+              {
+                "path": "pool/main/libx/libxcrypt/libcrypt-dev_4.4.27-1_arm64.deb",
+                "sha256": "17805b64d386655edca4aafbf01e6b89bd3b9a35cde7a31da964dd766ad9c5b6"
+              },
+              {
+                "path": "pool/main/libx/libxcrypt/libcrypt1_4.4.27-1_arm64.deb",
+                "sha256": "fb5f8d59de95bbb118a635e83e2a92077e13c6d297980dae3119df057bf88111"
+              },
+              {
+                "path": "pool/main/g/gcc-12/libgcc-12-dev_12-20220319-1ubuntu1_arm64.deb",
+                "sha256": "b5986099684bd4a35b5156cb730bdc11960dfc3e330236623ee7436acddadb48"
+              },
+              {
+                "path": "pool/main/g/gcc-12/libgcc-s1_12-20220319-1ubuntu1_arm64.deb",
+                "sha256": "b6e9a39b0ef3302053734e3a5e52ef12151566bb42d625feab7a502b3071c13b"
+              },
+              {
+                "path": "pool/main/g/gcc-12/libgomp1_12-20220319-1ubuntu1_arm64.deb",
+                "sha256": "c1719335234ccdef7558e97b37b1f6baf069911ce2f26d2789336051a7c929cd"
+              },
+              {
+                "path": "pool/universe/g/gcc-12/libstdc++-12-dev_12-20220319-1ubuntu1_arm64.deb",
+                "sha256": "7f0617bf8cf0475861c5e59193337026f29b51246d3b0d927c67918a5cd8c05f"
+              },
+              {
+                "path": "pool/main/g/gcc-12/libstdc++6_12-20220319-1ubuntu1_arm64.deb",
+                "sha256": "d9903f1cf4e3c0a74e0bd2f7c65e673c104833cfaaab370d3f2114ffd06728f3"
+              },
+              {
+                "path": "pool/main/l/linux/linux-libc-dev_5.15.0-25.25_arm64.deb",
+                "sha256": "ffbdfcd181d87b92c108cb49ca20e152c0688825b5a1aac9ecbc63391b348aeb"
+              }
+            ]
+          }
+        },
+        "note": "Built from source by scripts/build-llama-arm64.sh against an Ubuntu 22.04 sysroot (glibc 2.35, libstdc++ from GCC 12), so it runs on Ubuntu 22.04+ and Jetson JetPack 6. The upstream llama-b13047-bin-ubuntu-arm64.tar.gz (sha256 ce741e5642c4208b35a83de83a63601f9a406efa9203ed35469850d02dfb85df) needs glibc 2.38 and does not load there. CPU only."
+      },
+      "mac-arm64": {
+        "file": "llama-b13047-bin-macos-arm64.tar.gz",
+        "sha256": "9a60e6c44ff8d720f115aae2d1a6fe3f285d17d00a7cb509420e9988a79cd259",
+        "note": "Metal; macOS 13.3+ on Apple Silicon"
+      },
+      "win-x64": {
+        "file": "llama-b13047-bin-win-vulkan-x64.zip",
+        "sha256": "c9612fcf6c8ef4f7c641c3c4a1da34e0b96291f1c90bd972e61b312e74eb023d",
+        "note": "Vulkan; falls back to CPU; needs the Visual C++ runtime, shipped app-local by build-node-bundle.sh"
+      }
     }
   }
 }
