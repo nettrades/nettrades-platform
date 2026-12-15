@@ -81,7 +81,9 @@ jobs:
         working-directory: launcher
         run: |
           node --check main.js
-          node --test test/compose-gpu.test.js
+          node --check preload.js
+          node --check node-daemon.js
+          node --test test/*.test.js
 
   agent-framework:
     runs-on: ubuntu-24.04
@@ -108,3 +110,35 @@ jobs:
         run: |
           go vet ./...
           go build ./...
+      # Issue #70: the daemon is cross-platform. Every release target must
+      # vet and build, and the static (cgo-free) build must work.
+      - name: Vet and build every release target
+        working-directory: nettrades-netsvc
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for t in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
+            echo "== $t"
+            GOOS="${t%/*}" GOARCH="${t#*/}" go vet ./...
+            GOOS="${t%/*}" GOARCH="${t#*/}" go build ./...
+          done
+      - name: Unit, supervision, API and end-to-end tests
+        working-directory: nettrades-netsvc
+        run: go test -race -count=1 ./...
+
+  # The Windows-only code (service host, DPAPI, token ACLs, WireGuard
+  # adapter) is compiled on Linux above but only executed here. This job has
+  # never run before this PR; a failure is a real Windows bug to fix, not a
+  # reason to relax the job.
+  netsvc-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nettrades-netsvc/go.mod
+          cache-dependency-path: nettrades-netsvc/go.sum
+      - name: go test (Windows)
+        working-directory: nettrades-netsvc
+        run: go test -count=1 ./...
