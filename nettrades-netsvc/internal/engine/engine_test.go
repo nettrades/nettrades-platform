@@ -71,7 +71,8 @@ func TestHelperLlama(t *testing.T) {
 	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization")})
+		cwd, _ := os.Getwd()
+		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization"), "cwd": cwd})
 	})
 	srv := &http.Server{Addr: *host + ":" + *port, Handler: mux}
 	go func() {
@@ -204,6 +205,11 @@ func TestEndToEndChatThroughAPI(t *testing.T) {
 	}
 	if b := ask("a.gguf"); !strings.Contains(b, `"model_file":"a.gguf"`) || !strings.Contains(b, `"auth":""`) {
 		t.Errorf("a: %s", b)
+	}
+	// llama-server must run in its own directory (backend plugin search path).
+	wantCwd, _ := json.Marshal(filepath.Dir(os.Args[0]))
+	if b := ask("a.gguf"); !strings.Contains(b, `"cwd":`+string(wantCwd)) {
+		t.Errorf("llama-server working directory must be its bundle dir %s: %s", wantCwd, b)
 	}
 	if b := ask("b.gguf"); !strings.Contains(b, `"model_file":"b.gguf"`) {
 		t.Errorf("b: %s", b)

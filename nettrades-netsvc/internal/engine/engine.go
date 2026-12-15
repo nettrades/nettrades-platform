@@ -131,6 +131,7 @@ func (m *Manager) Preflight(ctx context.Context) Check {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, m.cfg.ServerBin, "--version")
+	cmd.Dir = filepath.Dir(m.cfg.ServerBin)
 	if m.cfg.Super.Env != nil {
 		cmd.Env = m.cfg.Super.Env
 	}
@@ -308,6 +309,11 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	if sup == nil {
 		sc := m.cfg.Super
 		sc.Path, sc.Args, sc.Logf = m.cfg.ServerBin, args, m.cfg.Logf
+		// llama.cpp loads its backend plugins (libggml-*.so/.dll) from its
+		// executable directory AND the current directory. Pin the current
+		// directory to the bundle so a library dropped in whatever directory
+		// the daemon was started from is never loaded into the engine.
+		sc.Dir = filepath.Dir(m.cfg.ServerBin)
 		sc.Stdout, sc.Stderr = m.tail, m.tail
 		sc.OnExit = m.onExit
 		sup = supervisor.New(sc)

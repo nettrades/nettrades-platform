@@ -51,6 +51,7 @@ type Config struct {
 	Path        string
 	Args        []string
 	Env         []string // nil = inherit
+	Dir         string   // working directory; "" = inherit
 	Stdout      io.Writer
 	Stderr      io.Writer
 	StopTimeout time.Duration // default 10s
@@ -207,6 +208,7 @@ type running struct {
 func (s *Supervisor) spawn(ctx context.Context, cfg Config) (*running, error) {
 	cmd := exec.CommandContext(ctx, cfg.Path, cfg.Args...)
 	cmd.Env = cfg.Env
+	cmd.Dir = cfg.Dir
 	cmd.Stdout, cmd.Stderr = cfg.Stdout, cfg.Stderr
 	// Graceful first: ctx cancellation sends the terminate signal, and
 	// WaitDelay turns into a hard kill if the child ignores it.
