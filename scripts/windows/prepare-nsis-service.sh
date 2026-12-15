@@ -130,7 +130,7 @@ SERVICE_EXE="$SERVICE_DST/nettrades-netsvc.exe"
 need_build=true
 if [[ -f "$SERVICE_EXE" && "$FORCE" != "true" ]]; then
     # If the exe is newer than every .go source file, skip the rebuild.
-    newest_go=$(find "$SERVICE_SRC" -maxdepth 1 -name '*.go' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || echo 0)
+    newest_go=$(find "$SERVICE_SRC" \( -name '*.go' -o -name go.mod -o -name go.sum \) -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || echo 0)
     exe_mtime=$(stat -c '%Y' "$SERVICE_EXE" 2>/dev/null || echo 0)
     if [[ -n "$newest_go" && "$newest_go" != "0" ]] && \
        [[ "$(printf '%.0f' "$newest_go")" -le "$exe_mtime" ]]; then

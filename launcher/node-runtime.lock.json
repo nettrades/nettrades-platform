@@ -1,0 +1,13 @@
+{
+  "_comment": "Pinned llama.cpp release bundled with the Node (issue #70). scripts/build-node-bundle.sh downloads each archive and refuses it unless the SHA-256 matches. To upgrade: change tag and every sha256 together in one PR, and cross-check the digests against the GitHub release page.",
+  "llama_cpp": {
+    "tag": "b13047",
+    "base_url": "https://github.com/ggml-org/llama.cpp/releases/download/b13047/",
+    "assets": {
+      "linux-x64":   { "file": "llama-b13047-bin-ubuntu-vulkan-x64.tar.gz", "sha256": "f165d9ec87f0669d84c2b6dbda8bf03d1f327db87d9b7716f3f71c57043578b2", "note": "Vulkan: NVIDIA, AMD and Intel GPUs without CUDA/ROCm installed; falls back to CPU" },
+      "linux-arm64": { "file": "llama-b13047-bin-ubuntu-arm64.tar.gz",      "sha256": "ce741e5642c4208b35a83de83a63601f9a406efa9203ed35469850d02dfb85df", "note": "CPU" },
+      "mac-arm64":   { "file": "llama-b13047-bin-macos-arm64.tar.gz",       "sha256": "9a60e6c44ff8d720f115aae2d1a6fe3f285d17d00a7cb509420e9988a79cd259", "note": "Metal" },
+      "win-x64":     { "file": "llama-b13047-bin-win-vulkan-x64.zip",       "sha256": "c9612fcf6c8ef4f7c641c3c4a1da34e0b96291f1c90bd972e61b312e74eb023d", "note": "Vulkan; falls back to CPU" }
+    }
+  }
+}

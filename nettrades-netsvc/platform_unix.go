@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/install"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/svcreg"
 )
 
@@ -38,11 +39,48 @@ func serviceCmd(cmd string, args []string) int {
 		fmt.Fprintf(os.Stderr, "%s failed: %v\n", cmd, err)
 		return 1
 	}
-	fmt.Printf("service %sed.\n", cmd)
+	fmt.Printf("service %s complete.\n", cmd)
 	return 0
 }
 
-func runArgs(extra []string) []string { return append([]string{"run"}, extra...) }
+// stableInstall stops nothing itself; it copies the bundle (the directory
+// holding this executable: daemon, llama-server, libraries) to the stable
+// per-user location and returns the ExecStart command for the unit.
+func stableInstall(extra []string) (exe string, args []string, err error) {
+	self, err := os.Executable()
+	if err != nil {
+		return "", nil, err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return "", nil, err
+	}
+	home, _ := os.UserHomeDir()
+	bin, err := install.BinDir(runtime.GOOS, home, os.Getenv("XDG_DATA_HOME"), "")
+	if err != nil {
+		return "", nil, err
+	}
+	if err := install.Bundle(filepath.Dir(self), bin, Version); err != nil {
+		return "", nil, fmt.Errorf("copy bundle to %s: %w", bin, err)
+	}
+	exe = filepath.Join(bin, filepath.Base(self))
+	args = []string{"run"}
+	if ls := filepath.Join(bin, "llama-server"); fileExists(ls) {
+		args = append(args, "--server-bin", ls)
+	}
+	return exe, append(args, extra...), nil
+}
+
+func fileExists(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+func removeStableInstall() {
+	home, _ := os.UserHomeDir()
+	if bin, err := install.BinDir(runtime.GOOS, home, os.Getenv("XDG_DATA_HOME"), ""); err == nil {
+		_ = os.RemoveAll(bin) // models and other data are kept
+	}
+}
 
 func systemdService(cmd string, args []string) error {
 	home, err := os.UserHomeDir()
@@ -51,18 +89,21 @@ func systemdService(cmd string, args []string) error {
 	}
 	dir := filepath.Join(home, ".config", "systemd", "user")
 	unit := filepath.Join(dir, svcreg.SystemdUnitName)
+	// Stop a running copy first: its files are about to be replaced.
+	_ = exec.Command("systemctl", "--user", "stop", svcreg.SystemdUnitName).Run()
 	if cmd == "uninstall" {
-		_ = exec.Command("systemctl", "--user", "disable", "--now", svcreg.SystemdUnitName).Run()
+		_ = exec.Command("systemctl", "--user", "disable", svcreg.SystemdUnitName).Run()
 		if err := os.Remove(unit); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		removeStableInstall()
 		return exec.Command("systemctl", "--user", "daemon-reload").Run()
 	}
-	exe, err := os.Executable()
+	exe, runArgs, err := stableInstall(args)
 	if err != nil {
 		return err
 	}
-	text, err := svcreg.SystemdUnit(exe, runArgs(args))
+	text, err := svcreg.SystemdUnit(exe, runArgs)
 	if err != nil {
 		return err
 	}
@@ -72,11 +113,13 @@ func systemdService(cmd string, args []string) error {
 	if err := os.WriteFile(unit, []byte(text), 0o644); err != nil {
 		return err
 	}
-	for _, a := range [][]string{{"daemon-reload"}, {"enable", "--now", svcreg.SystemdUnitName}} {
+	for _, a := range [][]string{{"daemon-reload"}, {"enable", svcreg.SystemdUnitName}, {"restart", svcreg.SystemdUnitName}} {
 		if out, err := exec.Command("systemctl", append([]string{"--user"}, a...)...).CombinedOutput(); err != nil {
 			return fmt.Errorf("systemctl --user %v: %v: %s", a, err, out)
 		}
 	}
+	fmt.Println("Installed " + exe + " as the systemd user unit " + svcreg.SystemdUnitName + ".")
+	fmt.Println("Note: user units stop when you log out. For an always-on Node run: loginctl enable-linger " + os.Getenv("USER"))
 	return nil
 }
 
@@ -94,19 +137,23 @@ func launchdService(cmd string, args []string) error {
 	}
 	domain := "gui/" + u.Uid
 	plist := filepath.Join(home, "Library", "LaunchAgents", svcreg.LaunchdFile)
+	_ = exec.Command("launchctl", "bootout", domain+"/"+svcreg.LaunchdLabel).Run() // ignore: may not be loaded
 	if cmd == "uninstall" {
-		_ = exec.Command("launchctl", "bootout", domain+"/"+svcreg.LaunchdLabel).Run()
 		if err := os.Remove(plist); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		removeStableInstall()
 		return nil
 	}
-	exe, err := os.Executable()
+	exe, runArgs, err := stableInstall(args)
 	if err != nil {
 		return err
 	}
-	logPath := filepath.Join(home, "Library", "Logs", "NETTRADES-node.log")
-	text, err := svcreg.LaunchdPlist(exe, runArgs(args), logPath)
+	logPath := filepath.Join(home, "Library", "Logs", "NETTRADES", "node.log")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		return err
+	}
+	text, err := svcreg.LaunchdPlist(exe, runArgs, logPath)
 	if err != nil {
 		return err
 	}
@@ -116,10 +163,10 @@ func launchdService(cmd string, args []string) error {
 	if err := os.WriteFile(plist, []byte(text), 0o644); err != nil {
 		return err
 	}
-	_ = exec.Command("launchctl", "bootout", domain+"/"+svcreg.LaunchdLabel).Run() // ignore: may not be loaded
 	if out, err := exec.Command("launchctl", "bootstrap", domain, plist).CombinedOutput(); err != nil {
 		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
 	}
+	fmt.Println("Installed " + exe + " as the LaunchAgent " + svcreg.LaunchdLabel + ".")
 	return nil
 }
 

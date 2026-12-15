@@ -1,0 +1,49 @@
+//go:build !windows
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/install"
+)
+
+// install must copy the running bundle to the stable per-user location and
+// point the unit at that copy, never at the Launcher's (AppImage/updater)
+// directory.
+func TestStableInstallCopiesBundleAndPointsUnitAtCopy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
+	self, _ := os.Executable()
+	self, _ = filepath.EvalSymlinks(self)
+	// Simulate a bundled llama-server next to the daemon.
+	ls := filepath.Join(filepath.Dir(self), "llama-server")
+	if err := os.WriteFile(ls, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(ls)
+
+	exe, args, err := stableInstall([]string{"--addr", "127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, _ := install.BinDir(runtime.GOOS, home, "", "")
+	if !strings.HasPrefix(exe, bin+string(filepath.Separator)) {
+		t.Errorf("unit must run the stable copy %s, got %s", bin, exe)
+	}
+	if fi, err := os.Stat(exe); err != nil || fi.Mode().Perm()&0o100 == 0 {
+		t.Errorf("stable executable missing or not executable: %v", err)
+	}
+	want := []string{"run", "--server-bin", filepath.Join(bin, "llama-server"), "--addr", "127.0.0.1:1"}
+	if strings.Join(args, "|") != strings.Join(want, "|") {
+		t.Errorf("args = %v\nwant   %v", args, want)
+	}
+	if v := install.InstalledVersion(bin); v != Version {
+		t.Errorf("VERSION = %q want %q", v, Version)
+	}
+}

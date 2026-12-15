@@ -1,6 +1,16 @@
 # =============================================================================
 # FILE: scripts/windows/install-netsvc.ps1
-# PURPOSE: Register (or update) the NETTRADES Networking Service.
+# PURPOSE: Register (or update) the NETTRADES Node service (issue #70).
+#
+# UPDATE (issue #70): nettrades-netsvc.exe is now the native Node daemon. Its
+# `install` command copies the bundle to %ProgramFiles%\NETTRADES\Node, locks
+# C:\ProgramData\NETTRADES\node, writes a fresh API token readable by
+# -GrantUser, and creates or updates the service in place (idempotent).
+# This script additionally removes the portproxy and firewall rules the old
+# WSL port-forwarding service left behind (migration only: the daemon itself
+# contains no netsh logic any more).
+#
+# HISTORY (the original purpose, kept for context):
 # Part of the code for the NETTRADES Networking Service, a Go-based Windows service using the official 
 # Go extended standard library golang.org/x/sys/windows/svc for NETTRADES WSL Port Forwarding
 # Launcher's NSIS installer registers the service during installation. The deployment scripts call 
@@ -22,44 +32,45 @@
 
 param(
     [string]$ServiceExe = "$PSScriptRoot\nettrades-netsvc.exe",
-    [string]$ServiceName = "NETTRADESNetSvc"
+    [string]$ServiceName = "NETTRADESNetSvc",
+    # The interactive user whose Launcher must read the service API token,
+    # e.g. "ACME\ada". Defaults to the user who launched this script.
+    [string]$GrantUser = "$env:USERDOMAIN\$env:USERNAME"
 )
 
 $isAdmin = ([Security.Principal.WindowsPrincipal] `
     [Security.Principal.WindowsIdentity]::GetCurrent()
 ).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-
 if (-not $isAdmin) {
     Write-Error "Must run as Administrator."
     exit 1
 }
 
-# Stop and remove any existing service.
-$existing = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
-if ($existing) {
-    Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue
-    sc.exe delete $ServiceName | Out-Null
-    Start-Sleep -Seconds 2
+if ($GrantUser -notmatch '^[A-Za-z0-9._ -]{1,64}(\\[A-Za-z0-9._ -]{1,64})?$') {
+    Write-Error "GrantUser must look like DOMAIN\user."
+    exit 1
 }
 
-# Register the service using the binary's built-in install command.
-& $ServiceExe install
+# --- Migration: remove what the old WSL port-forwarding service created. ---
+# Only rules for its ports (8069, 8000, 3002) that forward into a WSL NAT
+# address (172.16.0.0/12) are removed, so unrelated portproxy rules survive.
+$legacyPorts = @('8069', '8000', '3002')
+$lines = netsh interface portproxy show v4tov4 2>$null
+foreach ($line in $lines) {
+    $f = ($line -split '\s+') | Where-Object { $_ -ne '' }
+    if ($f.Count -ge 4 -and $legacyPorts -contains $f[1] -and $f[2] -match '^172\.(1[6-9]|2[0-9]|3[01])\.') {
+        netsh interface portproxy delete v4tov4 listenport=$($f[1]) listenaddress=$($f[0]) | Out-Null
+        Write-Host "Removed legacy WSL port forwarding $($f[0]):$($f[1]) -> $($f[2])"
+    }
+}
+Get-NetFirewallRule -DisplayName 'NETTRADES WSL Bridge *' -ErrorAction SilentlyContinue |
+    Remove-NetFirewallRule -ErrorAction SilentlyContinue
+
+# --- Install or update the service (idempotent; stops it first). ---
+& $ServiceExe install --grant-user $GrantUser
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Service installation failed."
     exit 1
 }
 
-# Ensure the preshutdown timeout is set even on reinstall. The Go
-# service's installService() sets this on a fresh install via
-# ChangeServiceConfig2, but returns early when the service already
-# exists — which means a re-install over an older service loses
-# PRESHUTDOWN delivery. Re-applying sc.exe config here is idempotent
-# and ensures the graceful drain works across upgrades.
-sc.exe config $ServiceName preshutdown= 60000 | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Warning "Failed to configure preshutdown timeout. Graceful drain on Windows shutdown will not work, but service will start normally."
-}
-
-# Start the service.
-Start-Service -Name $ServiceName
-Write-Host "NETTRADESNetSvc installed and started."
+Write-Host "NETTRADES Node service ($ServiceName) installed and started."

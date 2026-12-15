@@ -12,6 +12,24 @@
 //   Launcher, running as the same user, can read it. A system-wide unit would
 //   run as another account whose keychain the user cannot read.
 //
+//   HARDENING (systemd): only directives that work in a user unit without
+//   user namespaces are used. The namespace-based ones (ProtectSystem,
+//   ProtectHome, PrivateTmp, ProtectKernel*, ProtectControlGroups,
+//   PrivateDevices) imply PrivateUsers=yes in a user unit: supplementary
+//   groups are unmapped, so a user in the render/video group loses access to
+//   /dev/kfd and /dev/dri and ROCm/Vulkan inference breaks; and Ubuntu 24.04
+//   (the reference OS) restricts unprivileged user namespaces, so the unit
+//   could fail to start at all. MemoryDenyWriteExecute is not set because GPU
+//   drivers JIT-compile kernels.
+//
+//   USER UNITS AND LOGOUT: a systemd user unit stops when the user's last
+//   session ends unless lingering is enabled (`loginctl enable-linger`).
+//   install prints that hint; an always-on headless Node should enable it.
+//
+//   LAUNCHD: ProcessType=Interactive tells macOS not to apply App Nap / CPU
+//   throttling, which would slow token generation; the agent only runs while
+//   the user is logged in.
+//
 //   The renderers are pure functions so they are unit-tested on any OS. Every
 //   argument is validated: a path or flag containing a newline, a NUL or a
 //   control character is refused, because it could inject extra directives
@@ -78,8 +96,25 @@ Type=simple
 ExecStart=` + strings.Join(words, " ") + `
 Restart=on-failure
 RestartSec=5
-# Give llama-server time to stop cleanly before systemd sends SIGKILL.
+# The daemon stops llama-server itself (SIGTERM, then kill after 10s).
+# mixed: SIGTERM to the daemon only, SIGKILL to anything left after the timeout.
+KillMode=mixed
 TimeoutStopSec=30
+UMask=0077
+
+# Hardening that works in a user unit without user namespaces.
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+# Deliberately NOT set (see internal/svcreg header):
+#   ProtectSystem/ProtectHome/PrivateTmp/ProtectKernelTunables/
+#   ProtectControlGroups/PrivateDevices - in a user unit they imply
+#   PrivateUsers=yes, which unmaps the render/video groups needed for
+#   /dev/kfd and /dev/dri (AMD/Intel GPUs), and Ubuntu 24.04 restricts the
+#   unprivileged user namespaces they need.
+#   MemoryDenyWriteExecute - GPU drivers JIT-compile kernels.
 
 [Install]
 WantedBy=default.target

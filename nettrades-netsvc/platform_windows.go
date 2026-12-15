@@ -10,6 +10,8 @@ import (
 
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/install"
 )
 
 // platformMain handles the two Windows-only entry points that must be
@@ -72,7 +74,11 @@ func serviceCmd(cmd string, args []string) int {
 			fmt.Fprintf(os.Stderr, "Install failed: %v\n", err)
 			return 1
 		}
-		fmt.Println("Service installed.")
+		if err := startService(); err != nil {
+			fmt.Fprintf(os.Stderr, "Installed, but start failed: %v\n", err)
+			return 1
+		}
+		fmt.Println("Service installed and started.")
 	case "uninstall":
 		if err := stopService(); err != nil {
 			fmt.Fprintf(os.Stderr, "Stop failed: %v\n", err)
@@ -80,6 +86,10 @@ func serviceCmd(cmd string, args []string) int {
 		if err := removeService(); err != nil {
 			fmt.Fprintf(os.Stderr, "Uninstall failed: %v\n", err)
 			return 1
+		}
+		// Remove the installed binaries; models and the data directory stay.
+		if bin, err := install.BinDir("windows", "", "", os.Getenv("ProgramFiles")); err == nil {
+			_ = os.RemoveAll(bin)
 		}
 		fmt.Println("Service uninstalled.")
 	}

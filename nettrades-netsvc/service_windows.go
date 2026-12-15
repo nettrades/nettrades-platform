@@ -83,6 +83,8 @@ import (
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/debug"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/install"
 )
 
 // -----------------------------------------------------------------------------
@@ -286,9 +288,33 @@ func initLogging(path string) error {
 //     SERVICE_ACCEPT_PRESHUTDOWN in its status. That is handled in
 //     Execute() via the cmdsAccepted constant.
 func installService(grantUser string) error {
-	exepath, err := os.Executable()
+	self, err := os.Executable()
 	if err != nil {
 		return err
+	}
+
+	// Stop an existing service first: its files are about to be replaced.
+	_ = stopService()
+
+	// Copy the bundle (daemon, llama-server + DLLs, WireGuard DLLs) to
+	// %ProgramFiles%\NETTRADES\Node so the service never runs from the
+	// Launcher's per-user app folder, which the Launcher's updater replaces
+	// (internal/install).
+	bin, err := install.BinDir("windows", "", "", os.Getenv("ProgramFiles"))
+	if err != nil {
+		return err
+	}
+	if err := install.Bundle(filepath.Dir(self), bin, Version); err != nil {
+		return fmt.Errorf("copy bundle to %s: %w", bin, err)
+	}
+	exepath := filepath.Join(bin, filepath.Base(self))
+	serviceArgs := []string{"run", "--service",
+		"--data-dir", ServiceDataDir,
+		"--token-file", filepath.Join(ServiceDataDir, "token"),
+		"--log-file", filepath.Join(ServiceDataDir, "node.log"),
+	}
+	if ls := filepath.Join(bin, "llama-server.exe"); fileExistsWin(ls) {
+		serviceArgs = append(serviceArgs, "--server-bin", ls)
 	}
 
 	// Lock the data directory and write a fresh token before the service
@@ -304,29 +330,37 @@ func installService(grantUser string) error {
 	}
 	defer m.Disconnect()
 
-	// Check if the service already exists.
-	s, err := m.OpenService(ServiceName)
-	if err == nil {
-		s.Close()
-		return fmt.Errorf("service %s already exists", ServiceName)
-	}
-
-	// Create the service. The arguments are appended to the binary path by
-	// the SCM; Execute() parses them with parseRunArgs.
-	s, err = m.CreateService(ServiceName, exepath, mgr.Config{
-		DisplayName:      ServiceDisplayName,
-		Description:      ServiceDescription,
-		StartType:        mgr.StartAutomatic,
-		ErrorControl:     mgr.ErrorNormal,
-		ServiceStartName: "LocalSystem",
-	},
-		"run", "--service",
-		"--data-dir", ServiceDataDir,
-		"--token-file", tokenFile,
-		"--log-file", filepath.Join(ServiceDataDir, "node.log"),
-	)
-	if err != nil {
-		return err
+	// Install is idempotent: an existing service (an older version, or the
+	// legacy WSL port-forwarding service of the same name) is re-pointed at
+	// the new binary and arguments instead of failing.
+	var s *mgr.Service
+	if existing, err := m.OpenService(ServiceName); err == nil {
+		s = existing
+		cfg, err := s.Config()
+		if err != nil {
+			s.Close()
+			return err
+		}
+		cfg.BinaryPathName = commandLine(exepath, serviceArgs)
+		cfg.DisplayName, cfg.Description = ServiceDisplayName, ServiceDescription
+		cfg.StartType, cfg.ServiceStartName = mgr.StartAutomatic, "LocalSystem"
+		if err := s.UpdateConfig(cfg); err != nil {
+			s.Close()
+			return fmt.Errorf("update existing service: %w", err)
+		}
+	} else {
+		// The arguments are appended to the binary path by the SCM;
+		// Execute() parses them with parseRunArgs.
+		s, err = m.CreateService(ServiceName, exepath, mgr.Config{
+			DisplayName:      ServiceDisplayName,
+			Description:      ServiceDescription,
+			StartType:        mgr.StartAutomatic,
+			ErrorControl:     mgr.ErrorNormal,
+			ServiceStartName: "LocalSystem",
+		}, serviceArgs...)
+		if err != nil {
+			return err
+		}
 	}
 	defer s.Close()
 
@@ -366,6 +400,20 @@ func installService(grantUser string) error {
 	}
 
 	return nil
+}
+
+// commandLine quotes exe and args the way CreateService does.
+func commandLine(exe string, args []string) string {
+	out := syscall.EscapeArg(exe)
+	for _, a := range args {
+		out += " " + syscall.EscapeArg(a)
+	}
+	return out
+}
+
+func fileExistsWin(p string) bool {
+	fi, err := os.Stat(p)
+	return err == nil && fi.Mode().IsRegular()
 }
 
 // removeService removes the service from the SCM.

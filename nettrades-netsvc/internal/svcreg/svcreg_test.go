@@ -15,9 +15,24 @@ func TestSystemdUnit(t *testing.T) {
 	if !strings.Contains(u, want) {
 		t.Errorf("ExecStart wrong:\n%s", u)
 	}
-	for _, must := range []string{"[Unit]", "[Service]", "[Install]", "Restart=on-failure", "WantedBy=default.target", "TimeoutStopSec=30"} {
+	for _, must := range []string{"[Unit]", "[Service]", "[Install]", "Restart=on-failure", "WantedBy=default.target", "TimeoutStopSec=30",
+		"KillMode=mixed", "UMask=0077", "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes"} {
 		if !strings.Contains(u, must) {
 			t.Errorf("missing %q", must)
+		}
+	}
+}
+
+func TestNoNamespaceDirectives(t *testing.T) {
+	u, _ := SystemdUnit("/bin/x", nil)
+	for _, l := range strings.Split(u, "\n") {
+		if strings.HasPrefix(l, "#") {
+			continue
+		}
+		for _, bad := range []string{"PrivateUsers=", "ProtectHome=", "ProtectSystem=", "PrivateTmp=", "PrivateDevices=", "MemoryDenyWriteExecute="} {
+			if strings.HasPrefix(l, bad) {
+				t.Errorf("%s breaks GPU access in a user unit (see svcreg header)", l)
+			}
 		}
 	}
 }
