@@ -1781,13 +1781,7 @@
         // The service runs as LocalSystem, starts at boot, and maintains
         // netsh portproxy rules for the ports listed in the Go service's
         // PortsToForward constant (8069, 8000, 3002).
-        window.repairNetSvc = async function() {
-            const result = await window.api.netsvcRepair();
-            showToast(
-                result.success ? '✅ Repaired.' : `❌ ${result.error}`,
-                result.success ? 'success' : 'error'
-            );
-        };
+        // (repairNetSvc() was removed with the WSL port-forwarding service, issue #70.)
 
         // ─── DOM Ready ───
         document.addEventListener('DOMContentLoaded', async () => {
@@ -2258,8 +2252,8 @@
             //
             // The panel is created here, inside views.dashboard(), so that
             // `container` (declared above) is in scope. The onclick handler
-            // `repairNetSvc()` is defined globally at the top of the script
-            // so it is available regardless of which tab is active.
+            // (The Repair button and repairNetSvc() were removed with the WSL
+            // port forwarding, issue #70.)
             //
             // Part of the code for the NETTRADES Networking Service, a
             // Go-based Windows service using the official Go extended
@@ -2287,10 +2281,9 @@
                 netsvcPanel.innerHTML = `
                     <div style="display:flex;justify-content:space-between;align-items:center;">
                         <div>
-                            <h4>⚙️ NETTRADES Networking Service</h4>
+                            <h4>⚙️ NETTRADES Node Service</h4>
                             <p id="netsvc-status" style="font-size:13px;color:#8a9bb5;">Checking...</p>
                         </div>
-                        <button class="btn-secondary" onclick="repairNetSvc()">Repair</button>
                     </div>
                     <div id="netsvc-detail" style="font-size:12px;color:#6a7f9a;"></div>
                 `;
@@ -2304,18 +2297,18 @@
                     const detail = document.getElementById('netsvc-detail');
                     if (!el) return;
                     if (s.status === 'running') {
-                        el.innerHTML = '✅ Service running — port forwarding active.';
+                        el.innerHTML = '✅ Service running.';
                         el.style.color = '#28c840';
-                        if (detail) detail.textContent = `WSL IP: ${s.wsl_ip || 'unknown'}`;
+                        if (detail) detail.textContent = '';
                     } else {
-                        el.innerHTML = '⚠️ Service not running. Distributed inference may be affected.';
+                        el.innerHTML = '⚠️ Service not running. WireGuard connectivity may be affected.';
                         el.style.color = '#ffbd2e';
                         if (detail) detail.textContent = s.error || '';
                     }
                 }).catch(() => {
                     const el = document.getElementById('netsvc-status');
                     if (el) {
-                        el.innerHTML = '⚠️ Could not reach the NETTRADES Networking Service.';
+                        el.innerHTML = '⚠️ Could not reach the NETTRADES Node service.';
                         el.style.color = '#ffbd2e';
                     }
                 });

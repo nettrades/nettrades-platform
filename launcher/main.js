@@ -56,6 +56,7 @@ const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
 const net = require('net');
+const nodeDaemon = require('./node-daemon');
 const SERVICE_PIPE = '\\\\.\\pipe\\NETTRADESNetSvc';
 
 // -----------------------------------------------------------------------------
@@ -378,6 +379,12 @@ app.whenReady().then(() => {
 
     // Check for virtual environment
     checkVirtualEnvironment();
+
+    // Start the Node daemon (first run spawns it; later runs reuse a running one).
+    // A missing binary is normal in a dev checkout and is not fatal.
+    if (process.env.NETTRADES_NO_NODE_DAEMON !== '1') {
+        startNodeDaemon().catch((e) => logInfo(`Node daemon not started: ${e.message}`));
+    }
 
     // Start auto-updater
     setupAutoUpdater();
@@ -890,15 +897,14 @@ registerSafe('run-quick-setup', async (event) => {
 
 
 // ──────────────────────────────────────────────────────────────────────────
-// For the NETTRADES Networking Service for WSL Port Forwarding
+// NETTRADES Networking Service (WireGuard, Windows only).
+// The WSL port-forwarding "repair" command was removed with the WSL
+// reconciler (issue #70): the Node runs natively, so there is nothing to
+// repair.
 // ──────────────────────────────────────────────────────────────────────────
 
 registerSafe('netsvc-get-status', async () => {
     return await sendServiceCommand('get-status');
-});
-
-registerSafe('netsvc-repair', async () => {
-    return await sendServiceCommand('repair');
 });
 
 registerSafe('netsvc-wireguard-start', async (_, config) => {
@@ -907,6 +913,82 @@ registerSafe('netsvc-wireguard-start', async (_, config) => {
 
 registerSafe('netsvc-wireguard-stop', async () => {
     return await sendServiceCommand('wireguard-stop');
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// NETTRADES Node daemon (issue #70, ADR-030)
+//
+// The Launcher spawns the Go daemon; the daemon spawns llama-server. The
+// renderer never sees the API token: every call goes through these handlers,
+// which hold the NodeClient in the main process. See node-daemon.js.
+// ──────────────────────────────────────────────────────────────────────────
+
+let nodeHandle = null; // { client, child, addr } once the daemon is up
+let nodeStarting = null;
+let nodeQuitting = false;
+
+function startNodeDaemon() {
+    if (nodeHandle) return Promise.resolve(nodeHandle);
+    if (nodeStarting) return nodeStarting;
+    const bin = nodeDaemon.daemonBinary({ resourcesPath: process.resourcesPath });
+    nodeStarting = nodeDaemon.ensureDaemon({
+        bin,
+        spawnOpts: { onLog: (l) => logInfo(`[node] ${l}`) },
+    }).then((h) => {
+        nodeHandle = h;
+        logInfo(`Node daemon ready on ${h.addr} (${h.child ? 'spawned by Launcher' : 'already running'})`);
+        if (h.child) h.child.on('exit', () => { nodeHandle = null; });
+        return h;
+    }).finally(() => { nodeStarting = null; });
+    return nodeStarting;
+}
+
+async function stopNodeDaemon() {
+    const h = nodeHandle;
+    nodeHandle = null;
+    // Only stop a daemon this Launcher started; an installed OS service keeps running.
+    if (!h || !h.child) return;
+    const exited = new Promise((resolve) => h.child.once('exit', resolve));
+    try { await h.client.shutdown(); } catch (_) { /* fall through to kill */ }
+    const t = setTimeout(() => { try { h.child.kill(); } catch (_) { } }, 15000);
+    await exited;
+    clearTimeout(t);
+}
+
+async function nodeCall(fn) {
+    try {
+        const h = await startNodeDaemon();
+        const r = await fn(h.client);
+        return { success: r.status >= 200 && r.status < 300, status: r.status, data: r.json };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+}
+
+registerSafe('node-start', async () => nodeCall((c) => c.health()));
+registerSafe('node-status', async () => nodeCall((c) => c.health()));
+registerSafe('node-gpus', async () => nodeCall((c) => c.gpus()));
+registerSafe('node-models', async () => nodeCall((c) => c.models()));
+registerSafe('node-model-download', async (_, req) => {
+    if (!req || typeof req.url !== 'string' || typeof req.filename !== 'string') {
+        return { success: false, error: 'url and filename are required' };
+    }
+    return nodeCall((c) => c.download(req.url, req.filename, req.sha256));
+});
+registerSafe('node-model-download-status', async (_, id) => {
+    if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return { success: false, error: 'invalid download id' };
+    return nodeCall((c) => c.downloadStatus(id));
+});
+registerSafe('node-chat', async (_, body) => {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { success: false, error: 'chat body must be an object' };
+    return nodeCall((c) => c.chat(body));
+});
+
+app.on('before-quit', (e) => {
+    if (nodeQuitting || !nodeHandle || !nodeHandle.child) return;
+    nodeQuitting = true;
+    e.preventDefault();
+    stopNodeDaemon().finally(() => app.quit());
 });
 
 // =============================================================================
