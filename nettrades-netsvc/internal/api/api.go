@@ -67,6 +67,7 @@ type Engine interface {
 	Current() string
 	Ensure(ctx context.Context, model string) (string, error)
 	Status() supervisor.Status
+	UpstreamKey() string // bearer token llama-server requires
 }
 
 // Downloads is what the API needs from internal/models.
@@ -292,8 +293,11 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			pr.SetURL(target)
 			pr.Out.Body = io.NopCloser(bytes.NewReader(body))
 			pr.Out.ContentLength = int64(len(body))
-			// The upstream never sees the daemon token.
+			// The upstream never sees the daemon token; it gets its own key.
 			pr.Out.Header.Del("Authorization")
+			if k := s.d.Engine.UpstreamKey(); k != "" {
+				pr.Out.Header.Set("Authorization", "Bearer "+k)
+			}
 		},
 		FlushInterval: -1, // stream SSE tokens as they arrive
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {

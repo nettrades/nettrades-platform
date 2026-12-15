@@ -17,6 +17,8 @@ package engine
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -110,6 +112,13 @@ type Manager struct {
 	tail     *tailBuffer
 
 	check Check // guarded by mu
+
+	// llama-server API key: random per daemon run, handed to llama-server in
+	// a 0600 file inside a private 0700 directory (never on its command line,
+	// where `ps` would show it). Without it any local process could use the
+	// engine's loopback port directly and bypass the daemon's token.
+	upstreamKey string
+	keyDir      string
 }
 
 func New(cfg Config) *Manager {
@@ -121,6 +130,38 @@ func New(cfg Config) *Manager {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{cfg: cfg, closeCtx: ctx, closeFn: cancel, tail: newTailBuffer(40)}
+}
+
+// UpstreamKey is the bearer token the API proxy must send to llama-server.
+func (m *Manager) UpstreamKey() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.upstreamKey
+}
+
+// keyFile creates (once) the private key file and returns its path.
+func (m *Manager) keyFile() (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.keyDir != "" {
+		return filepath.Join(m.keyDir, "api-key"), nil
+	}
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "nettrades-engine-") // 0700
+	if err != nil {
+		return "", err
+	}
+	key := hex.EncodeToString(b)
+	p := filepath.Join(dir, "api-key")
+	if err := os.WriteFile(p, []byte(key+"\n"), 0o600); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	m.keyDir, m.upstreamKey = dir, key
+	return p, nil
 }
 
 // Preflight runs `llama-server --version` once and records whether the
@@ -310,11 +351,19 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	keyPath, err := m.keyFile()
+	if err != nil {
+		return "", fmt.Errorf("engine API key: %w", err)
+	}
 	args := append([]string{
 		"--model", path,
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 		"--alias", model,
+		"--api-key-file", keyPath,
+		// The daemon is the only client; llama.cpp's built-in web chat would
+		// otherwise be served on the engine port.
+		"--no-ui",
 	}, m.cfg.ExtraArgs...)
 
 	if sup == nil {
@@ -398,6 +447,12 @@ func (m *Manager) Close(ctx context.Context) error {
 			err = e
 		}
 	}
+	m.mu.Lock()
+	if m.keyDir != "" {
+		os.RemoveAll(m.keyDir)
+		m.keyDir = ""
+	}
+	m.mu.Unlock()
 	return err
 }
 

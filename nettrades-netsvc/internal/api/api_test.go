@@ -33,6 +33,8 @@ func (f *fakeEngine) Ensure(_ context.Context, m string) (string, error) {
 	f.asked = m
 	return f.upstream, f.ensureErr
 }
+func (f *fakeEngine) UpstreamKey() string { return "upstream-key" }
+
 func (f *fakeEngine) Status() supervisor.Status {
 	return supervisor.Status{State: supervisor.StateRunning}
 }
@@ -181,8 +183,8 @@ func TestChatForwardsBodyAndStripsToken(t *testing.T) {
 	if gotBody.Load() != body {
 		t.Errorf("upstream body = %v", gotBody.Load())
 	}
-	if gotAuth.Load() != "" {
-		t.Errorf("daemon token leaked to llama-server: %v", gotAuth.Load())
+	if gotAuth.Load() != "Bearer upstream-key" {
+		t.Errorf("llama-server must get its own key, never the daemon token: %v", gotAuth.Load())
 	}
 }
 

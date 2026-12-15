@@ -31,6 +31,8 @@ func TestMain(m *testing.M) {
 		port := fs.String("port", "", "")
 		fs.String("alias", "", "")
 		fs.String("ngl", "", "")
+		fs.String("api-key-file", "", "")
+		fs.Bool("no-ui", false, "")
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
 			fmt.Fprintln(os.Stderr, "version: 1.1.1-fake (build 1)")
 			os.Exit(0)

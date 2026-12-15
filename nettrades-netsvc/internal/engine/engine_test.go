@@ -40,6 +40,8 @@ func TestHelperLlama(t *testing.T) {
 	port := fs.String("port", "", "")
 	fs.String("alias", "", "")
 	fs.String("ngl", "", "")
+	keyFile := fs.String("api-key-file", "", "")
+	fs.Bool("no-ui", false, "")
 	var args []string
 	for i, a := range os.Args {
 		if a == "--" {
@@ -74,7 +76,20 @@ func TestHelperLlama(t *testing.T) {
 		cwd, _ := os.Getwd()
 		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization"), "cwd": cwd})
 	})
-	srv := &http.Server{Addr: *host + ":" + *port, Handler: mux}
+	// Like llama-server: with --api-key-file every route but /health needs the key.
+	var handler http.Handler = mux
+	if *keyFile != "" {
+		kb, _ := os.ReadFile(*keyFile)
+		key := strings.TrimSpace(string(kb))
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/health" && r.Header.Get("Authorization") != "Bearer "+key {
+				w.WriteHeader(401)
+				return
+			}
+			mux.ServeHTTP(w, r)
+		})
+	}
+	srv := &http.Server{Addr: *host + ":" + *port, Handler: handler}
 	go func() {
 		c := make(chan os.Signal, 1)
 		signal.Notify(c, syscall.SIGTERM, os.Interrupt)
@@ -203,8 +218,12 @@ func TestEndToEndChatThroughAPI(t *testing.T) {
 		}
 		return string(b)
 	}
-	if b := ask("a.gguf"); !strings.Contains(b, `"model_file":"a.gguf"`) || !strings.Contains(b, `"auth":""`) {
+	if b := ask("a.gguf"); !strings.Contains(b, `"model_file":"a.gguf"`) {
 		t.Errorf("a: %s", b)
+	}
+	// The proxy sends llama-server its own key, never the daemon token.
+	if k := m.UpstreamKey(); len(k) != 64 || !strings.Contains(ask("a.gguf"), `"auth":"Bearer `+k+`"`) {
+		t.Errorf("upstream must receive the engine key %q", k)
 	}
 	// llama-server must run in its own directory (backend plugin search path).
 	wantCwd, _ := json.Marshal(filepath.Dir(os.Args[0]))
@@ -401,4 +420,67 @@ func TestBrokenEngineIsReportedNotCrashLooped(t *testing.T) {
 	if m.Status().PID != 0 {
 		t.Error("no llama-server must have been started")
 	}
+}
+
+// Anything other than the daemon talking to llama-server's loopback port
+// directly must be refused (the daemon token would otherwise be bypassable).
+func TestEnginePortRequiresItsKey(t *testing.T) {
+	m, _ := newManager(t)
+	defer m.Close(context.Background())
+	base, err := m.Ensure(context.Background(), "a.gguf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, auth := range []string{"", "Bearer nope", "Bearer " + strings.Repeat("0", 64)} {
+		req, _ := http.NewRequest("POST", base+"/v1/chat/completions", strings.NewReader("{}"))
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 401 {
+			t.Errorf("direct request with %q: want 401, got %d", auth, resp.StatusCode)
+		}
+	}
+	if resp, err := http.Get(base + "/health"); err != nil || resp.StatusCode != 200 {
+		t.Errorf("/health stays public: %v", err)
+	}
+	// The key never appears on llama-server's command line.
+	if b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", m.Status().PID)); err == nil {
+		if strings.Contains(string(b), m.UpstreamKey()) {
+			t.Error("engine key visible in the process command line")
+		}
+		if !strings.Contains(string(b), "--api-key-file") || !strings.Contains(string(b), "--no-ui") {
+			t.Errorf("expected --api-key-file and --no-ui in %q", b)
+		}
+	}
+	keyDir := filepath.Dir(strings.SplitN(argAfter(t, m.Status().PID, "--api-key-file"), "\x00", 2)[0])
+	if keyDir != "." {
+		if fi, err := os.Stat(keyDir); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Errorf("key dir %s must be 0700: %v", keyDir, err)
+		}
+	}
+	m.Close(context.Background())
+	if keyDir != "." {
+		if _, err := os.Stat(keyDir); !os.IsNotExist(err) {
+			t.Error("key directory must be removed on Close")
+		}
+	}
+}
+
+func argAfter(t *testing.T, pid int, flag string) string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return ""
+	}
+	parts := strings.Split(string(b), "\x00")
+	for i, p := range parts {
+		if p == flag && i+1 < len(parts) {
+			return parts[i+1]
+		}
+	}
+	return ""
 }
