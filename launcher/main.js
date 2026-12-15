@@ -957,6 +957,10 @@ registerSafe('node-status', async () => {
         spawnedByLauncher: !!(h && h.child),
         service: !!(r.data && r.data.service),
         tokenSource: h ? h.tokenSource : undefined,
+        // The installed service is a different version from the bundle this
+        // Launcher ships (e.g. after a Launcher auto-update): offer "Update".
+        updateAvailable: nodeDaemon.serviceUpdateAvailable(r.data,
+            nodeDaemon.bundledVersion(nodeDaemon.daemonBinary({ resourcesPath: process.resourcesPath }))),
         // A plaintext token outside service mode means no keychain was found.
         tokenWarning: tokenBackend === 'file' && !(r.data && r.data.service)
             ? 'No OS keychain was available, so the Node API token is stored in a private file (mode 0600). Install a keyring (e.g. gnome-keyring) for stronger protection.'

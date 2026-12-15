@@ -62,6 +62,21 @@ function daemonBinary({ platform = process.platform, resourcesPath = process.res
     return null;
 }
 
+/** VERSION of the bundle shipped with this Launcher ('' if unknown). */
+function bundledVersion(bin, { readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
+    if (!bin) return '';
+    try { return String(readFile(path.join(path.dirname(bin), 'VERSION'))).trim(); } catch (_) { return ''; }
+}
+
+/**
+ * Whether the running daemon is an installed service older (or newer) than
+ * the bundle this Launcher ships. A daemon the Launcher spawned itself is
+ * always the bundled one, so no update applies.
+ */
+function serviceUpdateAvailable(health, bundled) {
+    return !!(health && health.service === true && bundled && health.version && health.version !== bundled);
+}
+
 // ---------------------------------------------------------------------------
 // Addresses (127.0.0.1, localhost or [::1] only)
 // ---------------------------------------------------------------------------
@@ -392,7 +407,7 @@ function runCapture(cmd, args, opts = {}) {
 module.exports = {
     DEFAULT_ADDR, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, DPAPI_SCRIPT, ELEVATE_SCRIPT,
     SHORT_TIMEOUT_MS, CHAT_TIMEOUT_MS,
-    daemonBinary, parseAddr, tokenLocations, readTokenCandidates, readToken, request,
+    daemonBinary, bundledVersion, serviceUpdateAvailable, parseAddr, tokenLocations, readTokenCandidates, readToken, request,
     chatTimeoutFor, NodeClient, waitHealthy, selectToken, startDaemon, ensureDaemon,
     winQuoteArg, installService,
 };

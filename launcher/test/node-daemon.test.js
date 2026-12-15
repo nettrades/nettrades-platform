@@ -310,3 +310,13 @@ test('node-daemon.js and preload.js never use a shell or exec() on a string', ()
     assert.ok(!/node-token|daemon-api-token|readToken|nodeToken|apiToken|readTokenCandidates/.test(pre.replace(/\/\/.*$/gm, '')),
         'preload must not expose the daemon API token');
 });
+
+test('service update is offered only for an installed service with a different version', () => {
+    assert.strictEqual(nd.bundledVersion('/r/node/nettrades-netsvc', { readFile: (p) => { assert.strictEqual(p, path.join('/r/node', 'VERSION')); return '1.2.0\n'; } }), '1.2.0');
+    assert.strictEqual(nd.bundledVersion(null), '');
+    assert.strictEqual(nd.bundledVersion('/x/b', { readFile: () => { throw new Error('none'); } }), '');
+    assert.strictEqual(nd.serviceUpdateAvailable({ service: true, version: '1.1.0' }, '1.2.0'), true);
+    assert.strictEqual(nd.serviceUpdateAvailable({ service: true, version: '1.2.0' }, '1.2.0'), false);
+    assert.strictEqual(nd.serviceUpdateAvailable({ service: false, version: '1.1.0' }, '1.2.0'), false);
+    assert.strictEqual(nd.serviceUpdateAvailable({ service: true, version: '1.1.0' }, ''), false);
+});

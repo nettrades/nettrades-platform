@@ -2286,7 +2286,11 @@
                         setText('node-detail', s.service ? 'Runs as a background service.' :
                             (s.spawnedByLauncher ? 'Started by the Launcher; stops when the Launcher closes.' : 'Running.') +
                             (eng.state === 'failed' ? ` The inference engine stopped after repeated crashes (${eng.last_exit || ''}).` : ''));
-                        if (btn) btn.style.display = s.service ? 'none' : '';
+                        if (btn) {
+                            // Same idempotent install: copies the new bundle and restarts the service.
+                            btn.textContent = s.updateAvailable ? 'Update service' : 'Run at startup';
+                            btn.style.display = (s.service && !s.updateAvailable) ? 'none' : '';
+                        }
                     } else {
                         setText('node-status', '⚠️ The Node is not running.', '#ffbd2e');
                         setText('node-detail', s.error || 'Unknown error.');
