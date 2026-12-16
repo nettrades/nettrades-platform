@@ -20,8 +20,9 @@ studios build on a game engine.
 
 That means it must be:
 
-- **easy to install and update**: a signed installer, auto-update, no
-  terminal (ADR-025, ADR-026);
+- **easy to install and update**: a signed installer, no terminal, and
+  updates that are **automatic on every tier with no data migration work**
+  for the user (ADR-025, ADR-026, ADR-041);
 - **easy to connect**: to business systems through `odoo-proxy` and MCP
   (ADR-021, ADR-027), and to other software through stable public APIs and
   SDKs (ADR-032);
@@ -122,6 +123,13 @@ Every PR and agent session must keep these:
 8. **The baseline passes:** `verify-deployment.sh` reports `FAIL: 0`.
 9. **OpenBao keeps `cluster_address = "0.0.0.0:8201"`** in the Compose file
    (Raft).
+10. **Every upgrade is automatic and reversible** (ADR-041):
+    - schema changes ship as forward-only migrations;
+    - release N's schema works with release N−1's code (expand, then
+      contract);
+    - nothing is dropped or renamed in the release that stops using it;
+    - no release needs a manual step or a required upgrade stop;
+    - every public interface and protocol respects the version-skew window.
 
 ## 5. Where we are (December 2026)
 
@@ -194,10 +202,18 @@ adjusts them. Milestones can overlap only where marked.
   today (ADR-035).
 - Docs:
   - one roadmap (this file);
-  - ADR-031–040 accepted or rejected;
+  - ADR-031–041 accepted or rejected;
   - `README` licensing fixed (#18);
   - `odoo-connector.md` fixed (#19).
 - Launcher UI uses HUB / Coordinator / NODE (ADR-031, step 1).
+- **Upgrade foundations** (ADR-041), so no later release strands existing
+  installations:
+  - a Coordinator migration runner, with `init-infra.sql` as migration
+    `0001`, applied automatically before services start;
+  - this replaces the first-boot-only `docker-entrypoint-initdb.d` path and
+    the missing `migrate-phase1-databases.sh`;
+  - a CI job that upgrades a database seeded by the previous release;
+  - atomic writes and a schema version for the NODE's `config.json`.
 
 **Exit:**
 
@@ -212,7 +228,15 @@ private model in under five minutes, and it keeps itself up to date.
 - **Signed installers and updates:**
   - Windows OV signing and macOS notarisation, with `forceCodeSigning` (#10,
     ADR-026);
-  - an auto-update tested from the previous release on all three OSes.
+  - an auto-update tested from the previous release on all three OSes;
+  - silent updates: install at the next quit or restart, with no "Restart
+    Now / Later" prompt; a non-blocking notice only for a security release
+    still pending after 24 hours (ADR-041);
+  - staged rollout through `stagingPercentage`, paused on update-failure
+    reports;
+  - an installed NODE service updates itself with the Launcher instead of
+    only offering to;
+  - Linux: an apt repository, so `.deb` installations update too.
 - **Engines:**
   - CUDA on NVIDIA and Metal on Apple, with MLX as a second Apple engine;
   - Vulkan and CPU elsewhere;
@@ -239,7 +263,8 @@ private model in under five minutes, and it keeps itself up to date.
   → model found, fit shown, downloaded → streamed answer, under five minutes,
   no terminal.
 - An oversized model is refused.
-- Updating from N-1 works on all three.
+- Updating from each supported earlier release works on all three, silently,
+  with chats, settings and models intact.
 
 ### M2 — Coordinator without Odoo (Q1–Q2 2027; may overlap M1)
 
@@ -254,11 +279,22 @@ and a NODE joins it in two minutes.
   same contract as the NODE (ADR-032), and observability tables.
 - **NODE enrolment:** single-use enrolment token, then a per-NODE credential in
   the keychain (ADR-034).
+- **Coordinator updater** (ADR-041, closes #11, #14, #15):
+  - a signed host service (Go), installed under `/opt/nettrades`;
+  - it reads a signed release manifest of digest-pinned images and applies
+    updates in a maintenance window;
+  - each update: snapshot, then migrations, then a health gate, then an
+    automatic rollback on failure;
+  - admins can defer or pin a version, and an offline bundle covers
+    air-gapped sites.
+- **Version skew:** NODEs up to 3 minor versions older than their
+  Coordinator keep working. The Coordinator caches and serves NODE updates,
+  and controls their ring and window.
+- **The move out of Odoo is a migration** (ADR-041 2h): automatic,
+  idempotent and resumable; it reads Odoo and never writes to it.
 - **Operations:**
-  - `upgrade` with migrations and rollback (#11, #15);
   - `status`/`doctor` (#12);
-  - scheduled, restore-tested backups (#13);
-  - install root decided (#14).
+  - scheduled, restore-tested backups (#13).
 
 **Exit:**
 
@@ -266,6 +302,9 @@ and a NODE joins it in two minutes.
   `POST /invoke` succeed, and demo claims 2 and 4 pass.
 - A NODE joins from the Launcher in under two minutes.
 - An upgrade followed by a rollback leaves the data intact.
+- A Coordinator installed from each earlier supported release upgrades
+  itself overnight with no human action (CI matrix). Cutting the power
+  mid-upgrade leaves the previous version working.
 
 ### M3 — Enterprise Coordinator (Q2–Q3 2027)
 
@@ -486,7 +525,9 @@ Agents must not do these:
 | Deprecation window | ADR-032 | 12 months and 2 minor releases (matches MCP's policy) |
 | Agents API shape | ADR-032 | NETTRADES shape, with a LangGraph-compatible adapter |
 | RPO/RTO targets | ADR-036 | 24 h / 4 h single host; 15 min / 30 min HA |
-| Install root and upgrade mechanism | #14, #15 | `/opt/nettrades`, images by digest |
+| Install root and upgrade mechanism | #14, #15, ADR-041 | `/opt/nettrades`, digest-pinned images applied by the Coordinator updater |
+| Default maintenance window and deferral limits | ADR-041 | 02:00–04:00 local; defer up to 30 days, 7 for security releases |
+| Version-skew window | ADR-041 | NODE up to 3 minor versions behind its Coordinator; federated Coordinators N±1 |
 | Payments provider and first countries | ADR-037 | — |
 | ISO 27001 or SOC 2 first | ADR-038 | ISO 27001 first (UK, EU and Gulf markets) |
 | HA PostgreSQL tooling | ADR-036 | `pg_auto_failover`; Patroni as the alternative |
