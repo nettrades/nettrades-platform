@@ -5153,12 +5153,37 @@
         }
 
         // ─── Open App ───
+        // The saved server URL may carry a port (the default is
+        // http://localhost:8090), a path, or no scheme; keep its scheme and
+        // host and put the app's port on it. null if it cannot be used.
+        function appUrl(serverUrl, port) {
+            let s = String(serverUrl ?? '').trim();
+            if (!s || !Number.isInteger(port)) return null;
+            if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `http://${s}`;
+            let u;
+            try {
+                u = new URL(s);
+            } catch {
+                return null;
+            }
+            if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+            if (!u.hostname || u.username || u.password) return null;
+            return `${u.protocol}//${u.host.replace(/:\d+$/, '')}:${port}/`;
+        }
+
         function openApp(appName) {
-            window.api.getServerUrl().then((serverUrl) => {
-                const ports = { odoo: 8069, grafana: 3001, llama: 8080, dynamo: 8001, langgraph: 8000, ui: 3002 };
-                const url = `${serverUrl}:${ports[appName]}`;
-                window.api.openExternal(url);
-            });
+            const ports = { odoo: 8069, grafana: 3001, llama: 8080, dynamo: 8001, langgraph: 8000, ui: 3002 };
+            window.api.getServerUrl().then(async (serverUrl) => {
+                const url = appUrl(serverUrl, ports[appName]);
+                if (!url) {
+                    showToast(`Cannot open ${appName}: the server URL in Settings is not a valid http(s) address.`, 'error');
+                    return;
+                }
+                const result = await window.api.openExternal(url);
+                if (result && result.success === false) {
+                    showToast(`Cannot open ${url}: ${result.error}`, 'error');
+                }
+            }).catch((e) => showToast(`Cannot open ${appName}: ${e.message}`, 'error'));
         }
 
         // ─── Refresh Functions ───
