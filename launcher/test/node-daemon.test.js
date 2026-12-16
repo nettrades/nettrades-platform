@@ -195,8 +195,11 @@ test('startDaemon spawns with an argument array, no shell, and resolves on the l
     const logs = [];
     const p = nd.startDaemon({ bin: '/opt/nettrades-netsvc', addr: '127.0.0.1:0', extraArgs: ['--data-dir', '/d d'], spawn, onLog: (l) => logs.push(l) });
     const { child, args, opts } = calls[0];
-    assert.deepStrictEqual(args, ['run', '--addr', '127.0.0.1:0', '--data-dir', '/d d']);
+    assert.deepStrictEqual(args, ['run', '--exit-with-parent', '--addr', '127.0.0.1:0', '--data-dir', '/d d']);
     assert.ok(!opts.shell, 'must not use a shell');
+    // stdin must be a pipe the Launcher holds open: its closing is how the
+    // daemon learns that the Launcher has gone (crash, kill -9).
+    assert.deepStrictEqual(opts.stdio, ['pipe', 'pipe', 'pipe']);
     child.stdout.emit('data', Buffer.from('starting up\n{"event":"listening","addr":"127.0.0.1:5555","token_backend":"secret-service"}\n'));
     const r = await p;
     assert.strictEqual(r.addr, '127.0.0.1:5555');
