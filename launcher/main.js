@@ -62,6 +62,7 @@ const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
+const ipcValidate = require('./ipc-validate');
 const { makeChangeLogger } = require('./log-throttle');
 
 // -----------------------------------------------------------------------------
@@ -478,6 +479,51 @@ function saveProxyUrlToConfig(url, backend) {
 }
 
 // -----------------------------------------------------------------------------
+// The Launcher sends API keys and the Odoo password to the hub and server
+// URLs, so the renderer may not silently point them at another machine
+// (security review H3, ADR-022). Loopback URLs are accepted as they are.
+// A change to a remote host is confirmed by the user in a native dialog,
+// which a script in the page cannot answer; plain http to a remote host is
+// allowed (a LAN Node often has no certificate) but the dialog says that
+// keys will travel unencrypted. Returns { url } or { error }.
+// -----------------------------------------------------------------------------
+async function approveServiceUrl(label, currentUrl, nextUrl) {
+    const checked = ipcValidate.checkServiceUrl(nextUrl);
+    if (checked.error) return { error: `${label}: ${checked.error}` };
+    if (!ipcValidate.needsConfirmation(currentUrl, checked.url)) return { url: checked.url };
+    const detail = [
+        `New: ${checked.url}`,
+        currentUrl ? `Current: ${currentUrl}` : null,
+        '',
+        'The Launcher will send its API keys and passwords to this server.',
+        checked.plaintext
+            ? 'This address uses http://, so they will travel unencrypted. Use it only on a network you trust.'
+            : null,
+    ].filter((l) => l !== null).join('\n');
+    const options = {
+        type: 'warning',
+        buttons: ['Cancel', 'Use this server'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+        title: 'Confirm server change',
+        message: `Change the ${label} to another machine?`,
+        detail,
+    };
+    const parent = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    const { response } = parent
+        ? await dialog.showMessageBox(parent, options)
+        : await dialog.showMessageBox(options);
+    if (response !== 1) {
+        logInfo(`${label} change to ${checked.origin} cancelled by the user`);
+        return { error: `${label} not changed.` };
+    }
+    return { url: checked.url };
+}
+
+const HUB_URL_LABELS = { dynamo_url: 'Dynamo URL', langgraph_url: 'LangGraph URL', odoo_url: 'Odoo URL' };
+
+// -----------------------------------------------------------------------------
 // Hub-level configuration: the Launcher can be pointed at a different hub
 // (e.g. the Blackwell or a Contabo stand-in) without rebuilding. The values
 // are stored alongside proxyUrl/enterpriseBackend in the same config file.
@@ -502,13 +548,23 @@ function loadHubConfig() {
 
 registerSafe('get-hub-config', () => loadHubConfig());
 
-registerSafe('save-hub-config', (_evt, hub) => {
+registerSafe('save-hub-config', async (_evt, hub) => {
     try {
+        if (!hub || typeof hub !== 'object') return { success: false, error: 'No hub configuration provided' };
+        const current = loadHubConfig();
+        const updates = {};
+        for (const [key, value] of Object.entries(hub)) {
+            if (!(key in HUB_URL_LABELS)) return { success: false, error: `Unknown hub setting: ${key}` };
+            if (value === undefined || value === null || value === '') continue;
+            const approved = await approveServiceUrl(HUB_URL_LABELS[key], current[key], value);
+            if (approved.error) return { success: false, error: approved.error };
+            updates[key] = approved.url;
+        }
         const configPath = path.join(app.getPath('userData'), 'config.json');
         const existing = fs.existsSync(configPath)
             ? JSON.parse(fs.readFileSync(configPath, 'utf8'))
             : {};
-        existing.hub = { ...DEFAULT_HUB_CONFIG, ...(existing.hub || {}), ...hub };
+        existing.hub = { ...DEFAULT_HUB_CONFIG, ...(existing.hub || {}), ...updates };
         fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
         logInfo(`saved hub config: ${JSON.stringify(existing.hub)}`);
         return { success: true, hub: existing.hub };
@@ -861,13 +917,13 @@ registerSafe('get-server-url', () => {
     return PROXY_URL;
 });
 
-registerSafe('save-server-url', (event, url) => {
-    if (url) {
-        PROXY_URL = url;
-        saveProxyUrlToConfig(url, ENTERPRISE_BACKEND);
-        return { success: true };
-    }
-    return { success: false, error: 'No URL provided' };
+registerSafe('save-server-url', async (event, url) => {
+    if (!url) return { success: false, error: 'No URL provided' };
+    const approved = await approveServiceUrl('server URL', PROXY_URL, url);
+    if (approved.error) return { success: false, error: approved.error };
+    PROXY_URL = approved.url;
+    saveProxyUrlToConfig(PROXY_URL, ENTERPRISE_BACKEND);
+    return { success: true };
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1371,7 +1427,9 @@ registerSafe('run-install', async (event, options) => {
 
     // Update proxy URL if provided
     if (proxyUrl) {
-        PROXY_URL = proxyUrl;
+        const approved = await approveServiceUrl('server URL', PROXY_URL, proxyUrl);
+        if (approved.error) return { success: false, error: approved.error };
+        PROXY_URL = approved.url;
         saveProxyUrlToConfig(PROXY_URL, ENTERPRISE_BACKEND);
     }
 
@@ -1402,11 +1460,7 @@ registerSafe('run-install', async (event, options) => {
         if (fs.existsSync(ENV_FILE)) {
             envContent = fs.readFileSync(ENV_FILE, 'utf8');
         }
-        if (envContent.match(/^ENTERPRISE_BACKEND=/m)) {
-            envContent = envContent.replace(/^ENTERPRISE_BACKEND=\w+/m, `ENTERPRISE_BACKEND=${ENTERPRISE_BACKEND}`);
-        } else {
-            envContent += `\nENTERPRISE_BACKEND=${ENTERPRISE_BACKEND}\n`;
-        }
+        envContent = ipcValidate.setEnvValue(envContent, 'ENTERPRISE_BACKEND', ENTERPRISE_BACKEND);
         fs.writeFileSync(ENV_FILE, envContent, 'utf8');
         logInfo(`Enterprise backend set to: ${ENTERPRISE_BACKEND}`);
     } catch (error) {
@@ -1425,7 +1479,7 @@ registerSafe('run-install', async (event, options) => {
             args.push(`--phases=${safePhases.join(',')}`);
         } else if (profile && profile !== 'custom') {
             if (!/^[a-z0-9-]+$/i.test(profile)) {
-                return { success: false, error: `Invalid profile: ${profile}` };
+                return resolve({ success: false, error: `Invalid profile: ${profile}` });
             }
             args.push(profile);
         } else {
@@ -1444,7 +1498,7 @@ registerSafe('run-install', async (event, options) => {
         if (withCuvs) args.push('--with-cuvs');
         if (domain) {
             if (!/^[A-Za-z0-9.-]+$/.test(domain)) {
-                return { success: false, error: `Invalid domain: ${domain}` };
+                return resolve({ success: false, error: `Invalid domain: ${domain}` });
             }
             args.push(`--domain=${domain}`);
         }
@@ -1704,23 +1758,9 @@ async function _setTenantConfig(config) {
             content = fs.readFileSync(ENV_FILE, 'utf8');
         }
 
-        if (content.match(/^TENANT_TYPE=/m)) {
-            content = content.replace(/^TENANT_TYPE=\w+/m, `TENANT_TYPE=${tenantType}`);
-        } else {
-            content += `\nTENANT_TYPE=${tenantType}\n`;
-        }
-
-        if (content.match(/^TENANT_NAME=/m)) {
-            content = content.replace(/^TENANT_NAME=.+/m, `TENANT_NAME=${tenantName || 'default'}`);
-        } else {
-            content += `TENANT_NAME=${tenantName || 'default'}\n`;
-        }
-
-        if (backend && content.match(/^ENTERPRISE_BACKEND=/m)) {
-            content = content.replace(/^ENTERPRISE_BACKEND=\w+/m, `ENTERPRISE_BACKEND=${backend}`);
-        } else if (backend) {
-            content += `ENTERPRISE_BACKEND=${backend}\n`;
-        }
+        content = ipcValidate.setEnvValue(content, 'TENANT_TYPE', tenantType);
+        content = ipcValidate.setEnvValue(content, 'TENANT_NAME', tenantName || 'default');
+        if (backend) content = ipcValidate.setEnvValue(content, 'ENTERPRISE_BACKEND', backend);
 
         const runtime = RUNTIME_CONFIG[tenantType];
         const runtimeVars = [
@@ -1730,11 +1770,7 @@ async function _setTenantConfig(config) {
         ];
 
         for (const { key, value } of runtimeVars) {
-            if (content.match(new RegExp(`^${key}=`))) {
-                content = content.replace(new RegExp(`^${key}=.*`, 'm'), `${key}=${value}`);
-            } else {
-                content += `${key}=${value}\n`;
-            }
+            content = ipcValidate.setEnvValue(content, key, value);
         }
 
         fs.writeFileSync(ENV_FILE, content, 'utf8');
@@ -2064,7 +2100,13 @@ registerSafe('import-model', async (event, modelPath) => {
 
 registerSafe('delete-model', async (event, modelPath) => {
     try {
-        fs.rmSync(modelPath, { recursive: true, force: true });
+        // Only a file or folder inside the models folder, symlinks resolved.
+        const real = ipcValidate.realPathInside(modelPath, MODELS_DIR);
+        if (!real) {
+            logError(`Refused to delete a path outside the models folder: ${String(modelPath).slice(0, 200)}`);
+            return { success: false, error: 'Only models inside the models folder can be deleted.' };
+        }
+        fs.rmSync(real, { recursive: true, force: true });
         logSuccess(`Model deleted: ${modelPath}`);
         return { success: true };
     } catch (error) {
@@ -2076,9 +2118,13 @@ registerSafe('delete-model', async (event, modelPath) => {
 registerSafe('load-model', async (event, modelPath) => {
     // Update the .env file to use this model
     try {
+        const real = ipcValidate.realPathInside(modelPath, MODELS_DIR);
+        const modelName = real ? path.basename(modelPath) : '';
+        if (!real || !ipcValidate.isSafeModelName(modelName)) {
+            return { success: false, error: 'Choose a model from the models folder (letters, digits, ".", "_" and "-" only).' };
+        }
         let envContent = fs.readFileSync(ENV_FILE, 'utf8');
-        const modelName = path.basename(modelPath);
-        envContent = envContent.replace(/^MODEL_NAME=.*$/m, `MODEL_NAME=${modelName}`);
+        envContent = ipcValidate.setEnvValue(envContent, 'MODEL_NAME', modelName);
         fs.writeFileSync(ENV_FILE, envContent);
         logSuccess(`Model loaded: ${modelName}`);
         return { success: true, model: modelName };
@@ -3744,9 +3790,10 @@ registerSafe('get-credentials', async () => {
 });
 
 registerSafe('get-credential-value', async (event, key) => {
+    if (!ipcValidate.isSafeCredentialKey(key)) return { success: false, error: 'Invalid credential name' };
     const serverUrl = await getServerUrlInternal();
     try {
-        const response = await fetch(`${serverUrl}:8069/api/secrets/${key}`, {
+        const response = await fetch(`${serverUrl}:8069/api/secrets/${encodeURIComponent(key)}`, {
             headers: { 'Authorization': `Bearer ${await getOdooAuthToken()}` }
         });
         if (response.ok) {
@@ -3761,9 +3808,11 @@ registerSafe('get-credential-value', async (event, key) => {
 });
 
 registerSafe('rotate-credential', async (event, key, newValue) => {
+    if (!ipcValidate.isSafeCredentialKey(key)) return { success: false, error: 'Invalid credential name' };
+    if (typeof newValue !== 'string' || !newValue) return { success: false, error: 'No new value provided' };
     const serverUrl = await getServerUrlInternal();
     try {
-        const response = await fetch(`${serverUrl}:8069/api/secrets/${key}/rotate`, {
+        const response = await fetch(`${serverUrl}:8069/api/secrets/${encodeURIComponent(key)}/rotate`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
