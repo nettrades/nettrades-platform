@@ -32,6 +32,32 @@
 #   2026-11-06: FIXED projector filename for audar-asr. The correct file is
 #               mmproj-Audar-ASR-V1-Flash.gguf (no -BF16 suffix). The old
 #               name caused a 404 on every download attempt.
+#   2026-12-15: FIXED three download defects in download_with_retries:
+#               - TLS certificates are verified again (wget ran with
+#                 --no-check-certificate, so any certificate was accepted);
+#               - curl no longer aborts after 120 s in total (--max-time
+#                 killed every download longer than two minutes, i.e. any
+#                 model over ~1 GB on an ordinary line); a transfer is now
+#                 abandoned only when it stalls (< 1 KiB/s for 120 s);
+#               - the download goes to <file>.part and is renamed only when
+#                 the tool reports success, so an interrupted download is
+#                 never mistaken for a complete model on the next run.
+#               curl also fails on HTTP errors (--fail) instead of saving
+#               the error page as the model.
+#   2026-12-16: FIXED the HF (directory) format:
+#               - --dir may be the models folder itself (the Launcher passes
+#                 it): the model now goes into <dir>/<model>. Before, the
+#                 models folder WAS the target, and a method that finished
+#                 without config.json ran rm -rf on it, deleting every model;
+#               - every method downloads into <target>.part, the only thing
+#                 removed on failure; an incomplete earlier directory is
+#                 moved aside, never deleted;
+#               - modelscope / huggingface_hub go into a private venv
+#                 ($TOOLS_VENV): no system pip (refused by PEP 668 on
+#                 Ubuntu 24.04), no sudo (no password prompt behind the
+#                 Launcher), no --break-system-packages;
+#               - git clone needs git-lfs and the result is checked for LFS
+#                 pointer files instead of weights.
 # =============================================================================
 
 set -euo pipefail
@@ -122,53 +148,24 @@ case "$MODEL_NAME" in
 esac
 
 # -----------------------------------------------------------------------------
-# Helper: Ensure `hf` CLI is available
+# Helper: a private Python environment for the HF download tools
 # -----------------------------------------------------------------------------
-ensure_hf_cli() {
-    if command -v hf &>/dev/null; then
-        return 0
-    fi
-    echo "The 'hf' command (from huggingface-hub) is not available."
-    echo "Attempting to install it via pipx..."
-    if ! command -v pipx &>/dev/null; then
-        echo "pipx is not installed. Installing pipx..."
-        if command -v apt &>/dev/null; then
-            sudo apt update && sudo apt install -y pipx
-            pipx ensurepath
-        else
-            echo "ERROR: pipx could not be installed automatically."
-            echo "Please install pipx manually, then run:"
-            echo "  pipx install huggingface-hub"
-            echo "  export PATH=\"\$HOME/.local/bin:\$PATH\""
-            exit 1
+# Ubuntu 24.04 / Debian 12 refuse "pip install" into the system Python
+# (PEP 668, "externally-managed-environment"), and this script also runs from
+# the Launcher, where there is no terminal to answer a sudo password prompt.
+# So the tools (modelscope, huggingface_hub) go into a venv of their own, as
+# the user, with no sudo and no --break-system-packages.
+TOOLS_VENV="${NETTRADES_TOOLS_VENV:-${XDG_CACHE_HOME:-$HOME/.cache}/nettrades/model-tools-venv}"
+tools_venv() { # <pip requirement>...: make sure the private venv has these
+    if [[ ! -x "$TOOLS_VENV/bin/python" ]]; then
+        echo "Creating a private Python environment for the download tools: $TOOLS_VENV"
+        if ! python3 -m venv "$TOOLS_VENV"; then
+            echo "ERROR: could not create it. On Ubuntu/Debian: sudo apt install python3-venv"
+            rm -rf "$TOOLS_VENV"
+            return 1
         fi
     fi
-    echo "Installing huggingface-hub via pipx..."
-    pipx install huggingface-hub || {
-        echo "ERROR: pipx install failed. Trying fallback with pip..."
-        pip install --break-system-packages huggingface-hub || {
-            echo "ERROR: Could not install huggingface-hub. Please install it manually."
-            exit 1
-        }
-    }
-    export PATH="$HOME/.local/bin:$PATH"
-    if ! command -v hf &>/dev/null; then
-        echo "ERROR: 'hf' command still not found. Please add ~/.local/bin to your PATH."
-        exit 1
-    fi
-    echo "'hf' command is now available."
-}
-
-# -----------------------------------------------------------------------------
-# Helper: Check if git is available
-# -----------------------------------------------------------------------------
-ensure_git() {
-    if ! command -v git &>/dev/null; then
-        echo "ERROR: git is not installed. Please install git first."
-        echo "  Ubuntu/Debian: sudo apt install git"
-        echo "  macOS: brew install git"
-        exit 1
-    fi
+    "$TOOLS_VENV/bin/python" -m pip install -q --disable-pip-version-check "$@"
 }
 
 # -----------------------------------------------------------------------------
@@ -177,18 +174,27 @@ ensure_git() {
 download_with_retries() {
     local url="$1"
     local output="$2"
+    local part="${output}.part"
     local max_retries=5
     local retry_delay=10
     local attempt=1
 
     while [ $attempt -le $max_retries ]; do
         echo "Download attempt $attempt/$max_retries..."
+        rm -f "$part"
+        # Both tools verify TLS certificates (never --no-check-certificate) and
+        # give up only on a stalled transfer, never on total time. The file is
+        # written to $part and renamed only on success.
         if command -v wget &>/dev/null; then
-            if wget --tries=1 --timeout=120 --no-check-certificate -O "$output" "$url" --progress=dot:giga; then
+            # --timeout is per network operation (connect, read), not total.
+            if wget --tries=1 --timeout=120 -O "$part" "$url" --progress=dot:giga; then
+                mv -f "$part" "$output"
                 return 0
             fi
         elif command -v curl &>/dev/null; then
-            if curl -L --retry 1 --max-time 120 -o "$output" "$url" --progress-bar; then
+            if curl -L --fail --retry 1 --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
+                    -o "$part" "$url" --progress-bar; then
+                mv -f "$part" "$output"
                 return 0
             fi
         else
@@ -196,7 +202,7 @@ download_with_retries() {
             return 1
         fi
         echo "Download failed. Removing partial file..."
-        rm -f "$output"
+        rm -f "$part"
         if [ $attempt -lt $max_retries ]; then
             echo "Retrying in $retry_delay seconds..."
             sleep $retry_delay
@@ -333,83 +339,114 @@ if [[ "$FORMAT" == "gguf" ]]; then
 # HF format (directory)
 # =============================================================================
 elif [[ "$FORMAT" == "hf" ]]; then
+    # One directory per model. --dir is either that directory
+    # (phase-deploy.sh passes <models>/deepseek-7b) or the models folder itself
+    # (the Launcher passes its models folder): then the model goes into
+    # <dir>/<model>. The models folder itself is never written to as a model,
+    # and never removed: every attempt downloads into <target>.part, which is
+    # the only thing deleted when an attempt fails.
     if [[ -z "$OUTPUT_DIR" ]]; then
         OUTPUT_DIR="./${HF_REPO##*/}"
+    elif [[ "$(basename "$OUTPUT_DIR")" != "$MODEL_NAME" && "$(basename "$OUTPUT_DIR")" != "${HF_REPO##*/}" ]]; then
+        OUTPUT_DIR="$OUTPUT_DIR/$MODEL_NAME"
     fi
-    mkdir -p "$OUTPUT_DIR"
+    PART="${OUTPUT_DIR}.part"
+    mkdir -p "$(dirname "$OUTPUT_DIR")"
 
     if [[ -f "$OUTPUT_DIR/config.json" ]]; then
         echo "HF model already exists at $OUTPUT_DIR – skipping download."
         exit 0
     fi
-
-    # METHOD 1: Git clone from ModelScope
-    if [[ -n "${HF_MODELSCOPE_URL:-}" ]]; then
-        echo "Downloading Hugging Face format model from ModelScope (git clone)..."
-        echo "Source: $HF_MODELSCOPE_URL"
-        echo "Target: $OUTPUT_DIR"
-        ensure_git
-        if git clone "$HF_MODELSCOPE_URL" "$OUTPUT_DIR" 2>/dev/null; then
-            if [[ -f "$OUTPUT_DIR/config.json" ]]; then
-                echo "HF model downloaded successfully from ModelScope (git clone)."
-                exit 0
-            else
-                echo "WARNING: Git clone succeeded but config.json not found. Removing partial directory..."
-                rm -rf "$OUTPUT_DIR"
-            fi
-        fi
+    # An earlier attempt left an incomplete directory (no config.json): keep
+    # it, but out of the way (a clone needs an empty target).
+    if [[ -d "$OUTPUT_DIR" && -n "$(ls -A "$OUTPUT_DIR" 2>/dev/null)" ]]; then
+        ASIDE="${OUTPUT_DIR}.incomplete-$(date +%Y%m%d-%H%M%S)"
+        echo "WARNING: $OUTPUT_DIR has no config.json (an incomplete earlier download)."
+        echo "         Moving it to $ASIDE; delete it once the new download works."
+        mv "$OUTPUT_DIR" "$ASIDE"
     fi
+    echo "Target: $OUTPUT_DIR"
 
-    # METHOD 2: modelscope SDK download (fallback)
+    # finish_hf <method>: $PART holds a complete model -> move it into place.
+    finish_hf() {
+        if [[ ! -f "$PART/config.json" ]]; then
+            echo "WARNING: $1 finished but config.json is missing."
+            return 1
+        fi
+        # Git LFS pointer files instead of weights (cloned without git-lfs).
+        if grep -rlI --include='*.safetensors' --include='*.bin' 'git-lfs.github.com/spec' "$PART" >/dev/null 2>&1; then
+            echo "WARNING: $1 left Git LFS pointer files instead of the weights."
+            return 1
+        fi
+        rmdir "$OUTPUT_DIR" 2>/dev/null || true   # only if it is an empty directory
+        mv "$PART" "$OUTPUT_DIR"
+        echo "HF model downloaded successfully via $1: $OUTPUT_DIR"
+    }
+
+    # METHOD 1: Git clone from ModelScope (needs git-lfs for the weights)
     if [[ -n "${HF_MODELSCOPE_URL:-}" ]]; then
-        echo "ModelScope git clone failed. Trying modelscope SDK..."
-        if ! python3 -c "import modelscope" 2>/dev/null; then
-            echo "Installing modelscope SDK..."
-            pip install modelscope -q
-        fi
-        if python3 -c "from modelscope import snapshot_download; snapshot_download('$HF_REPO', cache_dir='$OUTPUT_DIR', local_dir='$OUTPUT_DIR')" 2>/dev/null; then
-            if [[ -f "$OUTPUT_DIR/config.json" ]]; then
-                echo "HF model downloaded successfully via modelscope SDK."
+        if command -v git &>/dev/null && git lfs version &>/dev/null; then
+            echo "Downloading Hugging Face format model from ModelScope (git clone)..."
+            echo "Source: $HF_MODELSCOPE_URL"
+            rm -rf "$PART"
+            if GIT_TERMINAL_PROMPT=0 git clone --depth 1 "$HF_MODELSCOPE_URL" "$PART" && finish_hf "ModelScope (git clone)"; then
                 exit 0
-            else
-                echo "WARNING: modelscope SDK download completed but config.json not found."
-                rm -rf "$OUTPUT_DIR"
             fi
-        fi
-    fi
-
-    # METHOD 3: Hugging Face CLI
-    echo "Trying Hugging Face CLI (no auth required for public models)..."
-    ensure_hf_cli
-    if hf download "$HF_REPO" --local-dir "$OUTPUT_DIR" 2>/dev/null; then
-        if [[ -f "$OUTPUT_DIR/config.json" ]]; then
-            echo "HF model downloaded successfully via Hugging Face CLI."
-            exit 0
+            rm -rf "$PART"
         else
-            echo "WARNING: Hugging Face CLI download completed but config.json not found."
-            rm -rf "$OUTPUT_DIR"
+            echo "NOTE: skipping git clone: it needs git and git-lfs (Ubuntu/Debian: sudo apt install git git-lfs)."
         fi
     fi
 
-    # METHOD 4: Custom mirror
+    # METHOD 2: modelscope SDK (private venv)
+    if [[ -n "${HF_MODELSCOPE_URL:-}" ]]; then
+        echo "Trying the modelscope SDK..."
+        if tools_venv modelscope; then
+            rm -rf "$PART"
+            if "$TOOLS_VENV/bin/python" -c 'import sys
+from modelscope import snapshot_download
+snapshot_download(sys.argv[1], cache_dir=sys.argv[2], local_dir=sys.argv[2])' "$HF_REPO" "$PART" \
+                && finish_hf "modelscope SDK"; then
+                exit 0
+            fi
+            rm -rf "$PART"
+        fi
+    fi
+
+    # METHOD 3: Hugging Face CLI (no auth required for public models): the
+    # installed "hf" if there is one, else huggingface_hub in the private venv.
+    echo "Trying Hugging Face CLI..."
+    HF_BIN="$(command -v hf || true)"
+    if [[ -z "$HF_BIN" ]] && tools_venv 'huggingface_hub>=0.34'; then
+        HF_BIN="$TOOLS_VENV/bin/hf"
+    fi
+    if [[ -n "$HF_BIN" && -x "$HF_BIN" ]]; then
+        rm -rf "$PART"
+        if "$HF_BIN" download "$HF_REPO" --local-dir "$PART" && finish_hf "Hugging Face CLI"; then
+            exit 0
+        fi
+        rm -rf "$PART"
+    fi
+
+    # METHOD 4: Custom mirror (a .tar.gz of the model directory)
     if [[ -n "${HF_MODEL_MIRROR:-}" ]]; then
         echo "Trying custom mirror: $HF_MODEL_MIRROR"
-        if curl -L "$HF_MODEL_MIRROR" -o /tmp/model.tar.gz; then
-            tar -xzf /tmp/model.tar.gz -C "$OUTPUT_DIR" --strip-components=1
-            if [[ -f "$OUTPUT_DIR/config.json" ]]; then
-                echo "HF model downloaded successfully from custom mirror."
-                exit 0
-            else
-                echo "WARNING: Custom mirror download completed but config.json not found."
-                rm -rf "$OUTPUT_DIR"
-            fi
+        TARBALL="$(mktemp)"
+        rm -rf "$PART" && mkdir -p "$PART"
+        if curl -L --fail "$HF_MODEL_MIRROR" -o "$TARBALL" \
+            && tar -xzf "$TARBALL" -C "$PART" --strip-components=1 \
+            && finish_hf "custom mirror"; then
+            rm -f "$TARBALL"
+            exit 0
         fi
+        rm -f "$TARBALL"
+        rm -rf "$PART"
     fi
 
     echo "ERROR: All download methods failed. Please manually place the HF model in $OUTPUT_DIR"
     echo "You can download it from: https://huggingface.co/$HF_REPO"
+    if [[ -n "${ASIDE:-}" ]]; then echo "The earlier incomplete download is in $ASIDE"; fi
     exit 1
-
 else
     echo "ERROR: Unknown format '$FORMAT'. Use 'gguf' or 'hf'."
     exit 1
