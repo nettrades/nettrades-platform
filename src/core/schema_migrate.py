@@ -79,18 +79,26 @@ def load_migrations(folder: Path) -> list[Migration]:
             continue  # README.md, editor and OS side files
         m = FILE_RE.match(p.name)
         if not m:
-            raise MigrationError(f"bad migration file name {p.name!r}: expected NNNN_name.sql")
+            raise MigrationError(
+                f"bad migration file name {p.name!r}: expected NNNN_name.sql"
+            )
         version = int(m.group(1))
         if version in found:
-            raise MigrationError(f"two migrations numbered {version:04d}: {found[version].path.name}, {p.name}")
+            raise MigrationError(
+                f"two migrations numbered {version:04d}: {found[version].path.name}, {p.name}"
+            )
         found[version] = Migration(version, m.group(2), p, checksum(p.read_bytes()))
     versions = sorted(found)
     if versions != list(range(1, len(versions) + 1)):
-        raise MigrationError(f"migrations must be numbered 0001, 0002, ... with no gaps; found {versions}")
+        raise MigrationError(
+            f"migrations must be numbered 0001, 0002, ... with no gaps; found {versions}"
+        )
     return [found[v] for v in versions]
 
 
-def plan(migrations: list[Migration], applied: dict[int, str]) -> tuple[list[Migration], list[int]]:
+def plan(
+    migrations: list[Migration], applied: dict[int, str]
+) -> tuple[list[Migration], list[int]]:
     """Return (pending migrations, versions applied but unknown to this release).
 
     `applied` maps version -> recorded checksum. Raises MigrationError when an
@@ -104,20 +112,24 @@ def plan(migrations: list[Migration], applied: dict[int, str]) -> tuple[list[Mig
             raise MigrationError(
                 f"migration {v:04d}_{m.name} was changed after it was applied "
                 f"(recorded sha256 {recorded[:12]}, file {m.checksum[:12]}); "
-                "shipped migrations must never be edited: add a new one instead")
+                "shipped migrations must never be edited: add a new one instead"
+            )
     ahead = sorted(v for v in applied if v not in known)
     pending = [m for m in migrations if m.version not in applied]
     if ahead and pending:
         raise MigrationError(
             f"database has migrations {ahead} that this release does not know, "
-            f"and is missing {[m.version for m in pending]}: refusing to apply out of order")
+            f"and is missing {[m.version for m in pending]}: refusing to apply out of order"
+        )
     return pending, ahead
 
 
 # --- database side -----------------------------------------------------------
 
+
 def _connect(dsn: str, **kw):
     import psycopg  # deferred so the pure functions above import without it
+
     return psycopg.connect(dsn, **kw)
 
 
@@ -154,7 +166,8 @@ def applied_versions(conn, create: bool = True) -> dict[int, str]:
         " version    integer PRIMARY KEY,"
         " name       text NOT NULL,"
         " checksum   text NOT NULL,"
-        " applied_at timestamptz NOT NULL DEFAULT now())")
+        " applied_at timestamptz NOT NULL DEFAULT now())"
+    )
     rows = conn.execute(f"SELECT version, checksum FROM {TABLE}").fetchall()
     return {int(v): c for v, c in rows}
 
@@ -172,18 +185,23 @@ def migrate(dsn: str, folder: Path, status_only: bool = False, log=print) -> int
             pending, ahead = plan(migrations, applied)
             current = max(applied, default=0)
             if ahead:
-                log(f"[schema-migrate] database is at {current:04d}, ahead of this release "
-                    f"({len(migrations):04d}): running the previous release after a rollback")
+                log(
+                    f"[schema-migrate] database is at {current:04d}, ahead of this release "
+                    f"({len(migrations):04d}): running the previous release after a rollback"
+                )
             if status_only:
-                log(f"[schema-migrate] database at {current:04d}; "
-                    f"{len(pending)} pending: {[f'{m.version:04d}_{m.name}' for m in pending]}")
+                log(
+                    f"[schema-migrate] database at {current:04d}; "
+                    f"{len(pending)} pending: {[f'{m.version:04d}_{m.name}' for m in pending]}"
+                )
                 return 0
             for m in pending:
                 with conn.transaction():
                     conn.execute(m.sql())
                     conn.execute(
                         f"INSERT INTO {TABLE} (version, name, checksum) VALUES (%s, %s, %s)",
-                        (m.version, m.name, m.checksum))
+                        (m.version, m.name, m.checksum),
+                    )
                 log(f"[schema-migrate] applied {m.version:04d}_{m.name}")
             if not pending:
                 log(f"[schema-migrate] up to date at {current:04d}")
@@ -193,9 +211,15 @@ def migrate(dsn: str, folder: Path, status_only: bool = False, log=print) -> int
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Apply NETTRADES database migrations (ADR-041).")
-    ap.add_argument("--dir", required=True, type=Path, help="folder of NNNN_name.sql files")
-    ap.add_argument("--status", action="store_true", help="report the state; change nothing")
+    ap = argparse.ArgumentParser(
+        description="Apply NETTRADES database migrations (ADR-041)."
+    )
+    ap.add_argument(
+        "--dir", required=True, type=Path, help="folder of NNNN_name.sql files"
+    )
+    ap.add_argument(
+        "--status", action="store_true", help="report the state; change nothing"
+    )
     args = ap.parse_args(argv)
     dsn = os.environ.get("MIGRATIONS_DATABASE_URL", "")
     if not dsn:
