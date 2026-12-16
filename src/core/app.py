@@ -115,8 +115,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-# /health and /metrics must always be reachable by the container orchestrator
-PUBLIC_PATHS = {"/health", "/metrics"}
+# /health, /ready and /metrics must always be reachable by the container
+# orchestrator. Keep in step with middleware/auth.py _public_paths().
+PUBLIC_PATHS = {"/health", "/ready", "/metrics"}
 
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
     auth_bypassed,

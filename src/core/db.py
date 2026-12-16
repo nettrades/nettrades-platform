@@ -17,7 +17,11 @@
 #   requests queued behind each other and a broken connection broke them all.
 #
 #   Environment:
-#     INFRA_DATABASE_URL, CHECKPOINT_DATABASE_URL   connection strings
+#     INFRA_DATABASE_URL, CHECKPOINT_DATABASE_URL   connection strings,
+#                                    REQUIRED: there is no default (a built-in
+#                                    URL would carry a guessable password)
+#     NETTRADES_DB_CHECK_TIMEOUT     seconds /ready waits per database
+#                                    (default 5)
 #     NETTRADES_DB_POOL_MAX          connections per pool (default 10)
 #     NETTRADES_DB_CONNECT_TIMEOUT   seconds to wait at startup (default 30);
 #                                    startup fails loudly after that
@@ -36,9 +40,29 @@ from psycopg_pool import AsyncConnectionPool
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_INFRA_URL = "postgresql://odoo:password@postgres:5432/nettrades_infra"
-DEFAULT_CHECKPOINT_URL = "postgresql://odoo:password@postgres:5432/checkpoints"
-CHECK_TIMEOUT_SECONDS = 2.0
+DEFAULT_CHECK_TIMEOUT = 5.0
+
+
+def _required_url(name: str) -> str:
+    """The connection string in `name`, or a clear error if it is unset."""
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise RuntimeError(
+            f"{name} is not set: the control plane needs it to reach its database "
+            "(docker-compose.yaml sets it from POSTGRES_PASSWORD)"
+        )
+    return value
+
+
+def check_timeout() -> float:
+    """Seconds /ready waits for each database (NETTRADES_DB_CHECK_TIMEOUT)."""
+    try:
+        value = float(
+            os.environ.get("NETTRADES_DB_CHECK_TIMEOUT", DEFAULT_CHECK_TIMEOUT)
+        )
+    except ValueError:
+        return DEFAULT_CHECK_TIMEOUT
+    return value if value > 0 else DEFAULT_CHECK_TIMEOUT
 
 
 @dataclass
@@ -63,10 +87,12 @@ async def open_pools() -> Pools:
     Raises if a database cannot be reached within NETTRADES_DB_CONNECT_TIMEOUT:
     the control plane must not serve without its state (fail loud, ADR-007).
     """
+    infra_url = _required_url("INFRA_DATABASE_URL")
+    checkpoint_url = _required_url("CHECKPOINT_DATABASE_URL")
     max_size = _int_env("NETTRADES_DB_POOL_MAX", 10)
     timeout = float(_int_env("NETTRADES_DB_CONNECT_TIMEOUT", 30))
     infra = AsyncConnectionPool(
-        os.environ.get("INFRA_DATABASE_URL", DEFAULT_INFRA_URL),
+        infra_url,
         min_size=1,
         max_size=max_size,
         open=False,
@@ -76,7 +102,7 @@ async def open_pools() -> Pools:
     # CREATE INDEX CONCURRENTLY), dict rows, and no prepared statements when
     # it shares connections from a pool.
     checkpoints = AsyncConnectionPool(
-        os.environ.get("CHECKPOINT_DATABASE_URL", DEFAULT_CHECKPOINT_URL),
+        checkpoint_url,
         min_size=1,
         max_size=max_size,
         open=False,
@@ -109,7 +135,7 @@ async def _check(pool: AsyncConnectionPool) -> bool:
             await conn.execute("SELECT 1")
 
     try:
-        await asyncio.wait_for(probe(), timeout=CHECK_TIMEOUT_SECONDS)
+        await asyncio.wait_for(probe(), timeout=check_timeout())
         return True
     except Exception as e:  # reported as "unavailable"; detail only in the log
         logger.warning("Database check failed for %s: %s", pool.name, type(e).__name__)

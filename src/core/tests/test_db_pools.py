@@ -119,3 +119,45 @@ def test_container_healthcheck_uses_readiness():
         "services"
     ]["langgraph-server"]
     assert "http://localhost:8000/ready" in svc["healthcheck"]["test"]
+
+
+# --- review follow-ups (16 Dec 2026) -----------------------------------------
+
+
+def test_no_default_credentials_in_source():
+    # A fallback "odoo:password@postgres" URL would connect with a guessable
+    # password whenever the environment forgot to set the real one.
+    src = (REPO / "src/core/db.py").read_text()
+    assert "password@" not in src
+
+
+def test_missing_database_urls_fail_loudly_and_name_the_variable(monkeypatch):
+    import asyncio
+
+    import db
+
+    for name in ("INFRA_DATABASE_URL", "CHECKPOINT_DATABASE_URL"):
+        monkeypatch.setenv("INFRA_DATABASE_URL", "postgresql://u@h/nettrades_infra")
+        monkeypatch.setenv("CHECKPOINT_DATABASE_URL", "postgresql://u@h/checkpoints")
+        monkeypatch.delenv(name)
+        with pytest.raises(RuntimeError, match=name):
+            asyncio.run(db.open_pools())
+
+
+def test_readiness_timeout_is_configurable(monkeypatch):
+    import db
+
+    monkeypatch.setenv("NETTRADES_DB_CHECK_TIMEOUT", "7")
+    assert db.check_timeout() == 7.0
+    monkeypatch.setenv("NETTRADES_DB_CHECK_TIMEOUT", "nonsense")
+    assert db.check_timeout() == db.DEFAULT_CHECK_TIMEOUT
+    monkeypatch.delenv("NETTRADES_DB_CHECK_TIMEOUT")
+    assert db.check_timeout() == db.DEFAULT_CHECK_TIMEOUT
+
+
+def test_ready_is_public_in_both_auth_layers():
+    import app as app_module
+    from middleware.auth import _public_paths
+
+    assert "/ready" in _public_paths()
+    assert "/ready" in app_module.PUBLIC_PATHS
