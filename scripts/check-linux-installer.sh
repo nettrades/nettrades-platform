@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# =============================================================================
+# FILE: scripts/check-linux-installer.sh
+# PURPOSE:
+#   Check the Linux installers the Launcher build produced (issue #99):
+#   the AppImage and the .deb in <dist> must each carry the Node bundle
+#   (daemon, llama-server, VERSION) under resources/node, the app code
+#   (node-daemon.js, updater.js) in app.asar, and the auto-update feed
+#   (app-update.yml). The .deb must keep electron-builder's default
+#   post-install script (chrome-sandbox mode + AppArmor profile, without
+#   which Electron does not start on Ubuntu 24.04).
+#
+# USAGE:
+#   scripts/check-linux-installer.sh launcher/dist
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+set -euo pipefail
+
+DIST="$(realpath "${1:?usage: $0 <dist dir>}")"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fail=0
+die() { echo "ERROR: $*" >&2; exit 1; }
+bad() { echo "FAIL: $*" >&2; fail=1; }
+ok() { echo "ok: $*"; }
+
+shopt -s nullglob
+appimages=("$DIST"/*.AppImage)
+debs=("$DIST"/*.deb)
+(( ${#appimages[@]} == 1 )) || die "expected exactly one .AppImage in $DIST, found ${#appimages[@]}"
+(( ${#debs[@]} == 1 )) || die "expected exactly one .deb in $DIST, found ${#debs[@]}"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+asar_list() { (cd "$ROOT/launcher" && npx --no-install asar list "$1"); }
+
+check_resources() { # <label> <resources dir>
+    local label="$1" res="$2" f
+    for f in node/nettrades-netsvc node/llama-server; do
+        if [[ -f "$res/$f" && -x "$res/$f" ]]; then ok "$label: $f"; else bad "$label: $f missing or not executable"; fi
+    done
+    if [[ -s "$res/node/VERSION" ]]; then ok "$label: node/VERSION = $(cat "$res/node/VERSION")"; else bad "$label: node/VERSION missing"; fi
+    if [[ -f "$res/app-update.yml" ]]; then ok "$label: app-update.yml"; else bad "$label: app-update.yml missing (no auto-update feed)"; fi
+    local listing; listing="$(asar_list "$res/app.asar")"
+    for f in /main.js /node-daemon.js /updater.js; do
+        if grep -qx "$f" <<<"$listing"; then ok "$label: app.asar$f"; else bad "$label: app.asar$f missing"; fi
+    done
+}
+
+# AppImage: extract without FUSE.
+(cd "$work" && "${appimages[0]}" --appimage-extract >/dev/null) || die "cannot extract ${appimages[0]}"
+check_resources AppImage "$work/squashfs-root/resources"
+if [[ -e "$work/squashfs-root/resources/package-type" ]]; then
+    bad "AppImage: resources/package-type present (electron-updater would treat it as a system package)"
+else
+    ok "AppImage: no package-type marker (AppImage updater)"
+fi
+
+# .deb
+mkdir -p "$work/deb" "$work/ctl"
+dpkg-deb -x "${debs[0]}" "$work/deb"
+dpkg-deb -e "${debs[0]}" "$work/ctl"
+opt=("$work"/deb/opt/*)
+(( ${#opt[@]} == 1 )) || die ".deb: expected one directory under /opt"
+check_resources .deb "${opt[0]}/resources"
+if [[ "$(cat "${opt[0]}/resources/package-type" 2>/dev/null)" == deb ]]; then ok ".deb: package-type = deb"; else bad ".deb: package-type marker missing"; fi
+if grep -q "chrome-sandbox" "$work/ctl/postinst" && grep -q "apparmor" "$work/ctl/postinst"; then
+    ok ".deb: postinst sets up chrome-sandbox and the AppArmor profile"
+else
+    bad ".deb: postinst does not set up chrome-sandbox/AppArmor (Electron will not start on Ubuntu 24.04)"
+fi
+
+(( fail == 0 )) || die "Linux installer check failed"
+echo "Linux installers OK: ${appimages[0]##*/}, ${debs[0]##*/}"

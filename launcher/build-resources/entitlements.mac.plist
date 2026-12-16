@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS hardened-runtime entitlements for the NETTRADES Launcher (issue #99).
+  Used for the app and, through entitlementsInherit, for every nested
+  executable: Electron helpers, the Node daemon (nettrades-netsvc) and
+  llama-server in Contents/Resources/node.
+
+  allow-jit / allow-unsigned-executable-memory: required by Electron's V8.
+  Deliberately NOT disable-library-validation: when the app is signed with a
+    Developer ID, electron-builder signs every nested Mach-O (including the
+    llama.cpp dylibs next to llama-server) with the same Team ID, so library
+    validation passes without weakening it. Add it only with evidence that a
+    signed build needs it.
+  Nothing else: no sandbox exceptions, no camera, microphone or files.
+-->
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+</dict>
+</plist>
