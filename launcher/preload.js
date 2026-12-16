@@ -29,7 +29,7 @@
 //   - WSL install helpers (NEW 2026-10-22)
 // =============================================================================
 
-const { contextBridge, ipcRenderer, shell } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 // -----------------------------------------------------------------------------
 // Expose safe API to renderer
@@ -337,7 +337,8 @@ contextBridge.exposeInMainWorld('api', {
     // Utilities
     // ──────────────────────────────────────────────────────────────────────────
 
-    openExternal: (url) => shell.openExternal(url),
+    // shell is not available in a sandboxed preload; main checks the URL.
+    openExternal: (url) => ipcRenderer.invoke('open-external', url),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Window Controls (channel names match ipcMain.on in main.js)

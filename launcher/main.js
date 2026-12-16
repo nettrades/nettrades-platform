@@ -60,6 +60,7 @@ const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
 const emergencyAccess = require('./emergency-access');
+const { isSafeExternalUrl } = require('./external-url');
 const { makeChangeLogger } = require('./log-throttle');
 
 // -----------------------------------------------------------------------------
@@ -339,7 +340,11 @@ function createWindow() {
 
     // Open external links in default browser
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-        shell.openExternal(url);
+        if (isSafeExternalUrl(url)) {
+            shell.openExternal(url);
+        } else {
+            logError(`Refused to open external URL: ${String(url).slice(0, 200)}`);
+        }
         return { action: 'deny' };
     });
 
@@ -3566,8 +3571,13 @@ registerSafe('install-wine', async (event) => {
 // Utilities
 // ─────────────────────────────────────────────────────────────────────────────
 
-registerSafe('open-external', (event, url) => {
-    shell.openExternal(url);
+registerSafe('open-external', async (event, url) => {
+    if (!isSafeExternalUrl(url)) {
+        logError(`Refused to open external URL: ${String(url).slice(0, 200)}`);
+        return { success: false, error: 'Only http and https links can be opened.' };
+    }
+    await shell.openExternal(url);
+    return { success: true };
 });
 
 registerSafe('show-dialog', async (event, options) => {
