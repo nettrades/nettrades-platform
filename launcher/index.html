@@ -1725,7 +1725,9 @@
             jobs: [],
             containers: [],
             messages: [],
-            selectedModel: 'deepseek-7b',
+            // '' until fillChatModels() picks one: 'node:<file>.gguf' (this
+            // computer's Node) or 'coordinator' (the Coordinator's agent).
+            selectedModel: '',
             temperature: 0.7,
             isLoading: false,
             setupProgress: 0,
@@ -2261,7 +2263,7 @@
             const stats = [
 			    { label: 'Active Track', value: state.activeTrack || '—', icon: '🎯', colored: true },
 			    { label: 'GPUs Available', value: state.gpuNodes.filter(n => n.status === 'available').length, icon: '🎮' },
-			    { label: 'Models Installed', value: state.models.length, icon: '🧠', id: 'dashboard-model-count' },
+			    { label: 'Models Installed', value: state.models.length + (state.nodeModelCount || 0), icon: '🧠', id: 'dashboard-model-count' },
 			    { label: 'Network Nodes', value: state.nodes.length, icon: '🖥️', id: 'dashboard-node-count' },
 			    { label: 'Active Jobs', value: state.jobs.filter(j => j.status === 'running').length, icon: '⚡' },
             ];
@@ -2652,6 +2654,42 @@
             }
         }
         // ─── Chat ───
+        // The chat model list: the models on this computer's Node (A1), then
+        // the Coordinator's agent. Default: the model the Node has loaded,
+        // else the first local model, else the Coordinator. Options are built
+        // with textContent (model names come from the file system).
+        async function fillChatModels(select) {
+            // Draw the last known list at once (the view is redrawn after
+            // every message), then refresh it from the Node.
+            if (state.chatModelList) drawChatModels(select, state.chatModelList);
+            let r;
+            try { r = await window.api.nodeModelAdmission(); } catch (e) { r = { success: false, models: [] }; }
+            state.chatModelList = r;
+            if (select.isConnected) drawChatModels(select, r);
+        }
+
+        function drawChatModels(select, r) {
+            const local = (r && r.success && Array.isArray(r.models)) ? r.models : [];
+            select.textContent = '';
+            for (const m of local) {
+                const o = document.createElement('option');
+                o.value = `node:${m.id}`;
+                o.textContent = `💻 ${m.id}${r.loaded === m.id ? ' (loaded)' : ''}${m.badge === 'red' ? ' (too large)' : ''}`;
+                select.appendChild(o);
+            }
+            const coord = document.createElement('option');
+            coord.value = 'coordinator';
+            coord.textContent = '🤖 Coordinator agent';
+            select.appendChild(coord);
+            const values = [...select.options].map((o) => o.value);
+            if (!values.includes(state.selectedModel)) {
+                state.selectedModel = (r && r.loaded && values.includes(`node:${r.loaded}`))
+                    ? `node:${r.loaded}`
+                    : (local.length ? `node:${local[0].id}` : 'coordinator');
+            }
+            select.value = state.selectedModel;
+        }
+
         views.chat = function() {
             const container = document.createElement('div');
             container.className = 'chat-container';
@@ -2661,9 +2699,7 @@
             controls.innerHTML = `
                 <label>Model:</label>
                 <select id="chat-model">
-                    <!-- Dynamically populated, with Fanar as the default for the Qatar Demo -->
-                    <option value="fanar-9b">Fanar 1-9B (Sovereign Qatari Model)</option>
-                    <option value="agent-default">🤖 Agent (Default)</option>
+                    <option value="">Loading models…</option>
                 </select>
                 <label>Temperature:</label>
                 <input type="range" min="0" max="1" step="0.1" value="0.7" id="chat-temp">
@@ -2671,6 +2707,8 @@
                 <button class="btn btn-secondary" onclick="clearChat()">Clear</button>
             `;
             container.appendChild(controls);
+            // Fill the model list now (from the last known list, then the Node).
+            fillChatModels(controls.querySelector('#chat-model'));
 
             const messages = document.createElement('div');
             messages.className = 'chat-messages';
@@ -2764,20 +2802,20 @@
 		    // Models on this computer's Node, with a VRAM badge each (issue #28).
 		    container.appendChild(renderNodeModelsSection());
 
+		    // Models in the Coordinator's Docker stack folder (dynamo-data/models).
+		    // Shown only when that folder has models: on a standalone Node the
+		    // models are the ones "On this computer" above (A3).
 		    const list = document.createElement('div');
 		    list.className = 'model-list';
 		    list.id = 'model-list';
+		    if (state.models.length > 0) {
+		        const dockerTitle = document.createElement('h3');
+		        dockerTitle.style.margin = '20px 0 12px';
+		        dockerTitle.textContent = '🐳 In the Docker stack (dynamo-data/models)';
+		        list.appendChild(dockerTitle);
+		    }
 		    if (state.models.length === 0) {
-		        list.innerHTML = `
-		            <div class="empty-state">
-		                <div class="icon">📦</div>
-		                <h3>No models installed</h3>
-		                <p>Click <strong>Upload Model</strong> to import a GGUF file or a HuggingFace model directory.</p>
-		                <p style="font-size:12px;color:#6a6a7a;margin-top:8px;">
-		                    Models are stored in the <code>dynamo-data/models</code> directory shared with the inference containers.
-		                </p>
-		            </div>
-		        `;
+		        // nothing: see "On this computer" above
 		    } else {
 		        state.models.forEach(model => {
 		            const item = document.createElement('div');
@@ -5282,9 +5320,20 @@
         async function refreshModels() {
             try {
                 const models = await window.api.listModels();
-                state.models = models || [];
-                safeSetText('model-count', state.models.length);
-                safeSetText('dashboard-model-count', state.models.length);
+                state.models = Array.isArray(models) ? models : [];
+                // Count this computer's Node models too (A3); the Docker
+                // folder alone said 0 next to a loaded Node model. Not
+                // awaited: the Node may still be starting, and start-up must
+                // not wait for it.
+                const showCounts = () => {
+                    safeSetText('model-count', state.models.length + (state.nodeModelCount || 0));
+                    safeSetText('dashboard-model-count', state.models.length + (state.nodeModelCount || 0));
+                };
+                showCounts();
+                window.api.nodeModels().then((n) => {
+                    state.nodeModelCount = (n && n.success && n.data && Array.isArray(n.data.data)) ? n.data.data.length : 0;
+                    showCounts();
+                }).catch(() => { /* the Node is not running: its count stays as it was */ });
                 if (state.currentView === 'models') {
                     const container = document.getElementById('tab-models');
                     if (container) {
@@ -5570,6 +5619,47 @@
 		    // Preserve thread_id across turns — session affinity for the RPC track
 		    if (!state.threadId) {
 		        state.threadId = (crypto.randomUUID && crypto.randomUUID()) || `t-${Date.now()}`;
+		    }
+
+		    // A model on this computer: the Node daemon's OpenAI-compatible chat,
+		    // behind the Launcher's VRAM admission check (A1).
+		    if ((state.selectedModel || '').startsWith('node:')) {
+		        const model = state.selectedModel.slice('node:'.length);
+		        try {
+		            const r = await window.api.nodeChat({
+		                model,
+		                temperature: Number.isFinite(state.temperature) ? state.temperature : 0.7,
+		                messages: state.messages.filter(m => (m.role === 'user' || m.role === 'assistant') && !m.isError)
+		                    .map(m => ({ role: m.role, content: m.content })),
+		            });
+		            const reply = r && r.success && r.data && Array.isArray(r.data.choices) && r.data.choices[0]
+		                && r.data.choices[0].message ? r.data.choices[0].message.content : null;
+		            if (typeof reply === 'string') {
+		                state.messages.push({
+		                    role: 'assistant',
+		                    content: reply || '(empty response)',
+		                    time: new Date().toLocaleTimeString(),
+		                    meta: { track: 'this computer', intent: model },
+		                });
+		            } else {
+		                const why = (r && (r.error || (r.data && r.data.error && (r.data.error.message || r.data.error))))
+		                    || (r && r.status ? `HTTP ${r.status}` : 'no answer');
+		                state.messages.push({
+		                    role: 'assistant',
+		                    content: `❌ The model on this computer did not answer: ${typeof why === 'string' ? why : JSON.stringify(why)}`,
+		                    time: new Date().toLocaleTimeString(),
+		                    isError: true,
+		                });
+		            }
+		        } catch (e) {
+		            state.messages.push({ role: 'assistant', content: `❌ Error: ${e.message || e}`, time: new Date().toLocaleTimeString(), isError: true });
+		        } finally {
+		            state.isLoading = false;
+		            if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
+		            const msgContainer = document.getElementById('chat-messages');
+		            if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
+		        }
+		        return;
 		    }
 
 		    try {
