@@ -715,6 +715,7 @@ services:
       - "0.0.0.0"
       - "--port"
       - "8080"
+      - "--metrics"   # /metrics for Prometheus (internal network only)
       - "-ngl"
       - "${LLAMA_N_GPU_LAYERS:-0}"
     # deploy: block removed — it lives in docker-compose.gpu.yaml

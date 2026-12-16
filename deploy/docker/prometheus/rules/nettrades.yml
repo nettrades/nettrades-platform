@@ -1,0 +1,49 @@
+groups:
+  - name: nettrades-critical
+    interval: 30s
+    rules:
+      - alert: FilesystemReadOnly
+        expr: node_filesystem_readonly{mountpoint="/"} == 1
+        for: 30s
+        labels: { severity: critical, team: infra }
+        annotations:
+          summary: "Root filesystem is READ-ONLY on {{ $labels.instance }}"
+          description: "Writes are failing. Check dmesg for ext4 errors. Data-loss event."
+
+      - alert: DiskAlmostFull
+        expr: (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) < 0.10
+        for: 5m
+        labels: { severity: warning, team: infra }
+        annotations:
+          summary: "Root filesystem < 10% free"
+          description: "{{ $value | humanizePercentage }} free on {{ $labels.instance }}"
+
+      - alert: BackupTooOld
+        expr: (time() - nettrades_backup_last_success_timestamp) > 86400
+        for: 1h
+        labels: { severity: critical, team: infra }
+        annotations:
+          summary: "No successful off-host backup in 24 hours"
+          description: "Last successful backup was {{ $value | humanizeDuration }} ago."
+
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical, team: infra }
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "pg_up=0. Investigate immediately."
+
+      - alert: PostgresRestart
+        expr: increase(pg_postmaster_start_time_seconds[15m]) > 0
+        labels: { severity: warning, team: infra }
+        annotations:
+          summary: "PostgreSQL restarted in the last 15 minutes"
+          description: "Check logs for the cause."
+      - alert: TargetDown
+        expr: up == 0
+        for: 5m
+        labels: { severity: critical, team: infra }
+        annotations:
+          summary: "{{ $labels.job }} is not answering Prometheus"
+          description: "Scrape of {{ $labels.instance }} has failed for 5 minutes: the service is down, or its /metrics endpoint is."
