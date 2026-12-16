@@ -949,7 +949,7 @@ The Go/Python boundary is fixed:
 ## ADR-031 — Names: HUB, Coordinator, NODE
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1038,7 +1038,7 @@ returns only the compatibility wrappers.
 ## ADR-032 — The platform contract: versioned public APIs, SDKs and a deprecation policy
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1172,7 +1172,7 @@ interfaces.
 ## ADR-033 — NODE engines, LM Studio parity, and where the NODE goes further
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1332,7 +1332,7 @@ The parity checklist in the roadmap is fully ticked.
 ## ADR-034 — Enterprise identity: SSO, SCIM, roles and OAuth on the Coordinator
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1442,7 +1442,7 @@ A Coordinator is connected to Entra ID and to Keycloak.
 ## ADR-035 — Release integrity, vulnerability handling and the Cyber Resilience Act
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1577,7 +1577,7 @@ In addition:
 ## ADR-036 — Coordinator operations: install tiers, high availability, recovery and air-gap
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1695,7 +1695,7 @@ Operational commitments for every tier:
 ## ADR-037 — The HUB and its marketplaces
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1822,7 +1822,7 @@ Escrow-style holds therefore need legal advice in each target jurisdiction.
 ## ADR-038 — Compliance, audit and data governance
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -1958,7 +1958,7 @@ rewriting the whole log, so the external checkpoints matter.
 ## ADR-039 — Focus: what is core and what is parked
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -2029,7 +2029,7 @@ listed in the roadmap with the milestone that unparks it.
 ## ADR-040 — Federation: one Coordinator per network, peering within an organisation, the HUB as optional broker
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
@@ -2297,7 +2297,7 @@ Coordinator A (EU) and Coordinator B (KSA), in one organisation:
 ## ADR-041 — Upgrades are automatic and need no data migration work: NODE, Coordinator and HUB
 
 **Date:** 2026-12-16
-**Status:** **Proposed**
+**Status:** **Accepted**
 
 ### Context
 
