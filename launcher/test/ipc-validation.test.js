@@ -75,10 +75,14 @@ test('checkServiceUrl allows http(s) only, and flags plain http to a remote host
     for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'ftp://x', 'http://', 'not a url', 'http://u:p@host', '', null]) {
         assert.ok(v.checkServiceUrl(bad).error, JSON.stringify(bad));
     }
+    // N1 (fix verification, 16 Dec 2026): a NAME is never trusted as this
+    // computer without resolving it, not even "localhost"; only IP literals
+    // are. approveServiceUrl() resolves the name with classifyHost().
     assert.deepStrictEqual(
         [v.checkServiceUrl('http://localhost:8000').loopback, v.checkServiceUrl('http://localhost:8000').plaintext],
-        [true, false],
+        [false, true],
     );
+    assert.strictEqual(v.checkServiceUrl('http://evil.localhost:48888').loopback, false);
     assert.strictEqual(v.checkServiceUrl('http://127.0.0.1:8069').loopback, true);
     assert.strictEqual(v.checkServiceUrl('http://[::1]:8000').loopback, true);
     const lan = v.checkServiceUrl('http://192.168.1.10:8000');
@@ -88,7 +92,10 @@ test('checkServiceUrl allows http(s) only, and flags plain http to a remote host
 });
 
 test('needsConfirmation: only a change to another machine needs the user', () => {
-    assert.strictEqual(v.needsConfirmation('http://localhost:8090', 'http://localhost:8080'), false);
+    assert.strictEqual(v.needsConfirmation('http://127.0.0.1:8090', 'http://127.0.0.1:8080'), false);
+    // A name is not proven local until it is resolved (approveServiceUrl
+    // returns before this when classifyHost says loopback).
+    assert.strictEqual(v.needsConfirmation('http://localhost:8090', 'http://evil.localhost:8080'), true);
     assert.strictEqual(v.needsConfirmation('https://hub.example.org', 'https://hub.example.org/v1'), false);
     assert.strictEqual(v.needsConfirmation('http://localhost:8000', 'https://evil.example'), true);
     assert.strictEqual(v.needsConfirmation('https://hub.example.org', 'https://evil.example'), true);
@@ -110,6 +117,7 @@ test('classifyAddress tells this computer, the local network and the internet ap
 
 test('classifyHost resolves names; any public address makes the host public', async () => {
     const dns = {
+        localhost: [{ address: '127.0.0.1' }, { address: '::1' }], // resolved like any name (N1)
         'node.local': [{ address: '192.168.1.20' }],
         'hub.example.org': [{ address: '203.0.113.7' }],
         'split.example': [{ address: '10.0.0.2' }, { address: '203.0.113.8' }],
@@ -169,4 +177,18 @@ test('run-install resolves when the profile or domain is invalid (L4)', () => {
     const body = handlerBody('run-install');
     const promise = body.slice(body.indexOf('new Promise('));
     assert.doesNotMatch(promise, /return \{ success: false/, 'a bare return inside the Promise never resolves it');
+});
+
+
+test('N1: *.localhost and localhost are resolved, not trusted by name', async () => {
+    const to = (...ips) => async () => ips.map((address) => ({ address }));
+    assert.notStrictEqual(await v.classifyHost('evil.localhost', to('192.0.2.2')), 'loopback');
+    assert.strictEqual(await v.classifyHost('evil.localhost', to('192.0.2.2')), 'public');
+    assert.strictEqual(await v.classifyHost('localhost', to('127.0.0.1', '::1')), 'loopback');
+    assert.strictEqual(await v.classifyHost('localhost', to('10.0.0.5')), 'private');
+    assert.strictEqual(await v.classifyHost('app.localhost', to('127.0.0.1')), 'loopback');
+    assert.strictEqual(v.isLoopbackHost('localhost'), false);
+    assert.strictEqual(v.isLoopbackHost('evil.localhost'), false);
+    assert.strictEqual(v.isLoopbackHost('127.0.0.1'), true);
+    assert.strictEqual(v.isLoopbackHost('[::1]'), true);
 });

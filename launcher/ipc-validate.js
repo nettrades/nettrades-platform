@@ -45,9 +45,13 @@ function isSafeCredentialKey(key) {
     return typeof key === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(key);
 }
 
+// True only for loopback IP literals (127.0.0.0/8, ::1). A NAME, even
+// "localhost" or "*.localhost", is never trusted without resolving it: many
+// resolvers send *.localhost to DNS, which can answer with any address
+// (security fix verification N1). Use classifyHost() for names.
 function isLoopbackHost(hostname) {
     const h = String(hostname).toLowerCase().replace(/^\[|\]$/g, '');
-    return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
+    return h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
 }
 
 function ipv4ToInt(ip) {
@@ -90,7 +94,8 @@ function classifyAddress(address) {
 async function classifyHost(hostname, lookup = require('dns').promises.lookup) {
     const h = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '');
     if (!h) return 'unresolved';
-    if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback';
+    // No special case for "localhost" names (N1): they are resolved like any
+    // other name and count as loopback only if every address is loopback.
     if (net.isIP(h)) return classifyAddress(h);
     let addresses;
     try {
