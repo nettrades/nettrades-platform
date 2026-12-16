@@ -410,6 +410,8 @@ contextBridge.exposeInMainWorld('api', {
     onUpdateStatus: (callback) => {
         ipcRenderer.on('update-status', (event, data) => callback(data));
     },
+    getUpdateStatus: () => ipcRenderer.invoke('get-update-status'),
+    installUpdateNow: () => ipcRenderer.invoke('install-update-now'),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Cluster topology & relaunch (NEW 2026-10)
