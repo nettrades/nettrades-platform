@@ -1098,6 +1098,14 @@ may change without notice.
 4. **Module API.** The manifest, lifecycle, scopes and signing of modules
    (ADR-023), so third parties can extend a NODE or Coordinator without
    forking it.
+5. **Review API.** The expert loop (ADR-039) as a public interface:
+   - rate an answer;
+   - request an expert review of an answer, or ask a human;
+   - submit a review (approve, correct or answer);
+   - list an organisation's reviewed items, and export them for its own
+     use.
+
+   Applications built on NETTRADES can then feed the same loop.
 
 Rules for public interfaces:
 
@@ -1768,15 +1776,27 @@ Escrow-style holds therefore need legal advice in each target jurisdiction.
    - unverified.
 
    Reputation, measured throughput and uptime are recorded per provider.
-5. **Expert marketplace:**
-   - experts are identity-verified;
-   - each engagement has a contract covering scope, confidentiality and
-     liability;
-   - the expert sees only what the requesting user explicitly shares, and
-     each share is audited (ADR-038).
+5. **Expert marketplace** (stage D of the expert loop, ADR-039):
+   - experts are identity-verified, with conflict-of-interest checks and
+     per-field reputation;
+   - each engagement has a contract covering scope, confidentiality,
+     liability, pay, and a licence to use the expert's answer for training
+     the asking organisation's models;
+   - the expert sees only content whose data class allows it, or that the
+     requesting user explicitly shares for that question. Each share is
+     audited (ADR-038), and sovereign-class content never leaves;
+   - the expert's answer returns to the asking organisation's Coordinator
+     and enters its loop like an internal review;
+   - engagement terms follow the labour law of the expert's country.
+     Misclassification and unpaid time are known legal risks in
+     expert-data work.
 6. **The Odoo marketplace modules are frozen as prototypes.** They get no new
-   features. Their useful logic (pricing, reputation, token economics) is
-   ported to the HUB when the HUB is built (roadmap M6).
+   features. Their logic is ported, split by where it belongs:
+   - **to the HUB** (roadmap M6): payments, escrow, pricing, token economics
+     and the expert and GPU directories;
+   - **to the Coordinator** (roadmap M3 and M4, ADR-039): review,
+     reputation, datasets and training. These hold an organisation's own
+     data, so they stay with it.
 
 ### Consequences
 
@@ -1878,7 +1898,9 @@ rewriting the whole log, so the external checkpoints matter.
 1. **Audit log:**
    - **What it records:** identity (ADR-034), administration, policy, secret
      access, NODE enrolment, agent runs, tool calls that change external
-     systems, and **every request forwarded to another Coordinator** (with
+     systems, expert reviews, training-dataset builds, training jobs, model
+     promotions and rollbacks (ADR-039), and **every request forwarded to
+     another Coordinator** (with
      the peer, both jurisdictions, the data class and the policy rule that
      allowed it). These forwarding records are the organisation's evidence
      for cross-border transfer compliance (ADR-040).
@@ -1898,7 +1920,10 @@ rewriting the whole log, so the external checkpoints matter.
 2. **Data governance on the Coordinator:**
    - data classification (ADR-037);
    - retention and deletion per data type;
-   - per-subject export and erasure of personal data;
+   - per-subject export and erasure of personal data. Erasure also removes
+     the subject's items from future training datasets (ADR-039);
+   - training data: consent and objection flags per item, and a redaction
+     step before an item enters a dataset;
    - the data-residency switches in ADR-036.
 3. **AI governance:**
    - **Every agent run records** the model and version, the prompt-template
@@ -1906,6 +1931,11 @@ rewriting the whole log, so the external checkpoints matter.
      approvals, so a decision can be explained afterwards.
    - **Human approval:** high-impact tools require an approval step,
      configurable per tool.
+   - **Model lineage:** every fine-tuned model version records its base
+     model and licence, its training dataset, its evaluation results, the
+     training compute used, and who promoted it (ADR-039). This answers the
+     AI Act question of whether a modification made the organisation a
+     model provider.
    - **AI Act mapping:** a published document maps these features to Article
      26 deployer duties (ready before 2 December 2027) and to UK GDPR's
      automated-decision-making rules.
@@ -1955,74 +1985,229 @@ rewriting the whole log, so the external checkpoints matter.
 
 ---
 
-## ADR-039 — Focus: what is core and what is parked
+## ADR-039 — Focus: the core path, the expert loop, and what is parked
 
-**Date:** 2026-12-16
+**Date:** 2026-12-16 (revised 2026-12-16)
 **Status:** **Accepted**
+
+> **Revision note.** The first version parked self-improvement, data
+> collection and fine-tuning until M4, and put "Ask Someone" with the other
+> marketplaces in M6. That misread the product. The loop **AI answer →
+> expert review → better model** is what sets NETTRADES apart, so it is now
+> core and delivered in stages. The recruitment, freelance and
+> lead-generation agents are kept for rework, not archived.
 
 ### Context
 
-The repository spans a lot: the NODE, the Coordinator, 13 Odoo modules,
-nine sub-agents and several pipelines. The agents in `src/core/agents/` are
-action (robotics), vision, recruitment, freelance, lead generation, GPU
-management, GPU marketplace, Ask Someone and Good Answer. `src/core/tools/`
-holds ROS 2 and IoT tools. The pipelines cover self-improvement, data
-collection and fine-tuning, plus fairness tooling.
+**What NETTRADES is.** A sovereign alternative to Claude and ChatGPT,
+running on the organisation's own hardware, with Autonomous Enterprise
+Platform features (agents, connectors, governance).
 
-Mass adoption depends on one path being excellent:
+**What sets it apart: the expert loop.**
+1. A user can ask for an expert to review an AI answer, or hand the
+   question to a human.
+2. Experts' corrections and answers become training data.
+3. The organisation's model improves from them.
 
-**install → first answer → join a Coordinator → connect a business system →
-automate a workflow.**
+Closed assistants don't learn from an organisation's own experts on its own
+hardware. Frontier labs do buy exactly this kind of expert human data, for
+post-training and evaluation, from marketplaces such as Mercor, Surge AI and
+Scale AI's Outlier. NETTRADES gives each organisation the same loop for its
+own model, privately.
 
-Breadth spread across a small team slows that path. Every extra component also
-carries dependencies, alerts and Agent Workflow review.
+**What exists.** Working prototypes, all inside Odoo:
+
+| Module | What it holds |
+|---|---|
+| `nettrades_ask_someone` | Expert sessions, expert agreements, Stripe escrow |
+| `nettrades_good_answer` | Voting, per-field reputation, qualified professionals, `ft.*` datasets and training jobs |
+| `nettrades_self_improving` | Loop orchestration, triggers, training pipeline |
+| `nettrades_data_collection` | Episodes, feedback, annotations, edge cases |
+
+There are also matching agents in `src/core/agents/`, and the
+`self-improving` service, which uses `unsloth/unsloth:latest`.
+
+**Problems with the prototypes:**
+- They live in Odoo, contrary to ADR-020 and ADR-037, and they inherit
+  Odoo's upgrade burden (ADR-017, ADR-041).
+- There's no evaluation gate before a trained model is used.
+- There's no consent or deletion model for training data.
+- The training image is unpinned.
+
+**The rest of the repository** spans the NODE, the Coordinator, 13 Odoo
+modules, the sub-agents in `src/core/agents/` (robotics, vision,
+recruitment, freelance, lead generation, GPU management, GPU marketplace,
+Ask Someone, Good Answer), ROS 2 and IoT tools, and fairness tooling.
+
+**Adoption still depends on one path being excellent:** install → first
+answer → join a Coordinator → connect a business system → automate a
+workflow.
 
 ### Decision
 
-**Core** (worked on now, in roadmap order):
+**1. Core** (worked on now, in roadmap order):
 - the NODE and the Coordinator;
 - the public contract (ADR-032);
 - identity and security;
 - the connector layer (`odoo-proxy` and MCP), with ADR-029's transaction
   rules;
-- the agent building blocks the contract exposes: tools, approvals, runs and
-  retrieval;
-- operations and release integrity.
+- the agent building blocks the contract exposes: tools, approvals, runs
+  and retrieval;
+- operations and release integrity;
+- **the expert loop**, in the four stages below.
 
-**Parked** (kept in the repository, not extended, not in the default install,
-security fixes only), until the roadmap milestone named against each:
+**2. The expert loop.** Built on the Coordinator, in its own database with
+automatic migrations (ADR-041), not in Odoo. The Odoo modules are frozen as
+reference prototypes, and their data model is ported.
 
-| Capability | Code | Unparked after |
+| Stage | What | Where | Milestone |
+|---|---|---|---|
+| **A. Review** | Any answer can be rated. "Ask an expert" routes a question, or an AI answer, to reviewers in the organisation (a `reviewer` role, ADR-034), who approve, correct or answer it. Per-field reputation, as in Good Answer. | Coordinator | M3 |
+| **B. Learn** | Reviewed items become training data: expert answers become supervised examples, and corrected AI answers become preference pairs (the AI's answer versus the expert's). The organisation's model is fine-tuned as LoRA adapters on its own GPUs, using a training image pinned by digest. | Coordinator + NODEs | M4 |
+| **C. Prove, then promote** | A new adapter goes live only if it passes an evaluation gate (point 3). It rolls out in stages, and rolling back to the previous adapter is one action. | Coordinator | M4 |
+| **D. Outside experts** | The paid expert marketplace (Ask Someone) on the HUB (ADR-037). Its rules are point 5. | HUB | M6 |
+
+**Rules for every stage:**
+- **The record kept for each item:**
+  - the conversation reference;
+  - the model and version;
+  - the prompt;
+  - the AI answer;
+  - the expert's verdict, and their correction or answer;
+  - the reviewer;
+  - the data class (ADR-037);
+  - consent flags.
+
+  It's written to the audit log (ADR-038).
+- **Models never change silently** (ADR-007). A fine-tuned model is a new,
+  named version (for example `acme-assistant@v3`). Users and routing select
+  versions explicitly; promotion and rollback are audited.
+- **Sovereign by default.** An organisation's loop data trains only that
+  organisation's models, on its own Coordinator. Within an organisation it
+  may cross Coordinators only as federation allows (ADR-040).
+- **Pooling across organisations** (to improve a NETTRADES base model) is
+  opt-in, contractual and de-identified. It never includes sovereign-class
+  data (`network`, `organisation`) without explicit consent for that use.
+
+**3. The evaluation gate** (stage C). A fine-tune can quietly lose general
+ability while it learns the new task. So a candidate adapter is promoted
+only if:
+- **provenance:** it was trained on the recorded base model (checksum), and
+  the base model's licence allows the intended use (point 4);
+- **improvement:** it beats the current version on the organisation's
+  held-out expert set;
+- **no regression:** it holds a fixed general suite (retention) within a
+  set tolerance;
+- **realistic:** both measures are taken at the precision actually deployed
+  (quantization changes the result).
+
+Failing any check blocks promotion and records why.
+
+**4. Data rights and law.** NETTRADES can't decide what's lawful for a
+customer. It provides the controls and the evidence:
+- **GDPR.** Training on conversations that contain personal data needs a
+  legal basis. EDPB Opinion 28/2024 accepts legitimate interest, subject to
+  the necessity and balancing tests and the right to object. It also says a
+  model trained on personal data isn't automatically anonymous. The platform
+  therefore provides:
+  - per-item consent and an objection flag;
+  - a redaction step before data enters a dataset;
+  - deletion that propagates (a deleted item is excluded from the next
+    dataset, and adapters are retrained on a schedule);
+  - an audit trail.
+- **EU AI Act.** Under the Commission's July 2025 guidelines, fine-tuning a
+  general-purpose model makes the organisation its "provider" only when the
+  fine-tune uses more than a third of the original model's training compute.
+  LoRA fine-tunes are normally far below that, so the organisation usually
+  stays a deployer. Every training job records its compute so this can be
+  shown.
+- **Base-model licences.** A fine-tune inherits its base model's licence.
+  For example, Llama requires derivative names to start with "Llama", and
+  Qwen's licence varies by checkpoint. Each adapter records its base model
+  and licence, and the platform blocks a use the licence forbids, such as
+  distribution outside the organisation.
+- **Experts' contributions.** Expert agreements grant a licence to use their
+  answers for training, credit them through reputation, and set pay.
+
+**5. Outside experts on the HUB** (stage D, with ADR-037):
+- **What experts can see:** only content whose data class allows it, or that
+  the asker explicitly shares for that question. Sovereign-class content
+  never leaves.
+- **Expert checks:** vetting, conflict-of-interest checks and per-field
+  reputation.
+- **Payments** go through a licensed provider, with escrow.
+- **Fair, lawful engagement.** This is a known legal risk in this market:
+  contractors have sued expert-data platforms over misclassification and
+  unpaid time.
+
+**6. Parked** (kept in the repository, not extended, not in the default
+install, security fixes only):
+
+| Capability | Code | Plan |
 |---|---|---|
-| Robotics, vision and IoT | `agents/action_agent.py`, `agents/vision_agent.py`, `tools/ros2_tools.py`, `tools/iot_tools.py` | M4 |
-| Recruitment, freelance and lead generation | `agents/recruitment_agent.py`, `agents/freelance_agent.py`, `agents/lead_gen_agent.py` | M4 |
-| Self-improvement, data collection, fine-tuning | `nettrades_self_improving`, `nettrades_data_collection`, the `ft.*` models, the `self-improving` service | M4 |
+| Robotics, vision and IoT | `agents/action_agent.py`, `agents/vision_agent.py`, `tools/ros2_tools.py`, `tools/iot_tools.py` | Unpark after M4, as modules |
+| Recruitment, freelance and lead generation | `agents/recruitment_agent.py`, `agents/freelance_agent.py`, `agents/lead_gen_agent.py` | **To be reworked for the new vision** (the maintainer decides how). Candidate uses: expert vetting and onboarding (recruitment), expert engagements (freelance), and finding experts and customers (lead generation). Not subject to the twelve-month rule. |
 | Fairness | `nettrades_fairness` | M3, as part of AI governance (ADR-038) |
-| Marketplaces in Odoo | `nettrades_gpu_admin` marketplace models, `nettrades_ask_someone` | frozen; ported to the HUB in M6 (ADR-037) |
+| Odoo prototypes of the loop and the marketplace | `nettrades_ask_someone`, `nettrades_good_answer`, `nettrades_self_improving`, `nettrades_data_collection`, `nettrades_gpu_admin` marketplace models | Frozen as reference. Their data model is ported to the Coordinator (stages A to C) and the HUB (stage D and the GPU marketplace). |
 
 A parked capability comes back as a **module** (ADR-023) built on the public
 contract (ADR-032), not as core code.
 
 ### Consequences
 
-- Effort concentrates on the adoption path.
-- Parked code still costs maintenance (dependency alerts). Anything parked for
-  twelve months without a plan to unpark it is moved to `archive/` or deleted.
-- The default Coordinator install gets smaller. For example, the `unsloth`
-  fine-tuning image (currently `unsloth/unsloth:latest`) leaves the default
-  stack.
+- **The differentiator is on the roadmap**, staged so each stage is usable
+  alone: review is useful before any fine-tuning exists.
+- **The loop's data leaves Odoo early**, like the rest of the platform's
+  data, so it upgrades automatically (ADR-041).
+- **Fine-tuning needs GPU capacity**, so the loop drives Coordinator GPU
+  scheduling. Training jobs are queued work with lower priority than live
+  inference.
+- **Parked code still costs maintenance** (dependency alerts). Anything
+  parked for twelve months **without a plan** is moved to `archive/` or
+  deleted. The items in point 6 have plans.
+- **The default install gets smaller.** The `unsloth` image leaves the
+  default stack until stage B brings training back with a pinned image.
 
 ### Alternatives considered
 
-- **Developing everything in parallel.** Rejected: nothing reaches production
+- **Keep the loop in Odoo.** Rejected: ADR-020 and ADR-037, and the Odoo
+  upgrade burden.
+- **Train one shared model on all customers' data.** Rejected: it breaks
+  sovereignty and consent. Pooling is opt-in only (point 2).
+- **Continuous online learning without a gate.** Rejected: regressions and
+  forgetting would reach users silently, against ADR-007.
+- **Only buy expert data from vendors.** Rejected as the only source: it
+  doesn't capture an organisation's own experts or knowledge. It can
+  complement the loop for base-model work.
+- **Develop everything in parallel.** Rejected: nothing reaches production
   quality.
-- **Deleting parked code now.** Rejected: some of it holds ideas worth porting
-  to modules.
+- **Delete parked code now.** Rejected: it holds working ideas, and the old
+  agents will be reworked.
 
-### Exit criterion
+### Exit criteria
 
-The default install contains only core components. Each parked component is
-listed in the roadmap with the milestone that unparks it.
+- **The default install** contains only core components. Each parked item is
+  listed in the roadmap with its plan.
+- **Stage A:** on a Coordinator with Odoo stopped, a user asks for review, a
+  reviewer in the organisation corrects the answer, and the item is stored
+  with consent flags and appears in the audit log.
+- **Stage B:** a dataset build produces supervised examples and preference
+  pairs. An item marked deleted or objected-to is absent from the build, and
+  personal data is redacted (tested).
+- **Stage C:**
+  - the gate **blocks** a deliberately degraded adapter;
+  - it **promotes** a better one to a named new version, in stages;
+  - one action rolls back to the previous version.
+- **Stage D:** ADR-037's exit criterion.
+
+### References
+
+- EDPB Opinion 28/2024 on AI models: https://edpb.europa.eu/system/files/2024-12/edpb_opinion_202428_ai-models_en.pdf
+- Commission guidelines for general-purpose AI providers (July 2025; downstream modifiers, one-third compute): https://digital-strategy.ec.europa.eu/en/faqs/guidelines-obligations-gpai-providers, https://cms.law/en/swe/legal-updates/general-purpose-ai-models-obligations-and-roles-for-providers-and-downstream-modifiers-under-the-eu-ai-act
+- Direct Preference Optimization, survey: https://arxiv.org/pdf/2503.11701; preference data from expert feedback (code-repair example): https://arxiv.org/html/2511.01043v1
+- Forgetting in LoRA fine-tuning, and gating updates (preprints): https://arxiv.org/pdf/2603.02224, https://www.arxiv.org/pdf/2510.16089, https://arxiv.org/pdf/2611.10684; quantization and forgetting: https://arxiv.org/pdf/2512.18934
+- Expert human-data market (secondary): https://techcrunch.com/2025/10/29/how-ai-labs-use-mercor-to-get-the-data-companies-wont-share/, https://research.contrary.com/report/surge-ai, https://www.herohunt.ai/blog/mercor-vs-surge-vs-scale-ai-2026-buyer-guide/
+- Base-model licence terms (secondary; read the licence of each checkpoint): https://www.softwareseni.com/llama-mistral-deepseek-and-qwen-licence-terms-compared-for-commercial-use/, https://huggingface.co/Qwen/Qwen2.5-72B-Instruct/discussions/18
 
 ---
 
