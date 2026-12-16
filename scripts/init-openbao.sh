@@ -278,6 +278,24 @@ put_secret() {  # NAME [TENANT]; value on stdin
     release_root
 }
 
+# wait_active: after unseal, a single-node Raft server answers reads but
+# refuses every write with "local node not active but active cluster node not
+# found" until it has elected itself leader (issue #60): milliseconds on an
+# idle machine, seconds under load. Poll until `bao status -format=json`
+# reports "is_self": true, i.e. this node is the active leader (or HA is off),
+# before writing. The JSON has no "ha_mode" field; that is only in the text
+# output. Default budget: 120 x 0.25 s = 30 s.
+wait_active() {
+    local tries="${OPENBAO_ACTIVE_TRIES:-120}" interval="${OPENBAO_ACTIVE_POLL_INTERVAL:-0.25}" state=""
+    for _ in $(seq 1 "$tries"); do
+        state="$(bao bao status -format=json 2>/dev/null \
+            | json '"active" if (not d.get("ha_enabled") or d.get("is_self")) else "standby"' 2>/dev/null || true)"
+        [[ "$state" == active ]] && return 0
+        sleep "$interval"
+    done
+    die "OpenBao is unsealed but did not become the active node (${state:-no status}); writes would fail. Check: bao status"
+}
+
 # -----------------------------------------------------------------------------
 # ensure: wait, initialise on first run, unseal, repair the tokens
 # -----------------------------------------------------------------------------
@@ -310,9 +328,14 @@ ensure() {
         write_secret_file "$UNSEAL_FILE" "$UNSEAL_KEY"
         log "unsealing"
         bao bao operator unseal "$UNSEAL_KEY" >/dev/null
+        wait_active
         log "mounting kv v2 at secret/"
-        bao env BAO_TOKEN="$root" bao secrets enable -path=secret -version=2 kv >/dev/null 2>&1 || \
+        local out
+        if ! out="$(bao env BAO_TOKEN="$root" bao secrets enable -path=secret -version=2 kv 2>&1)"; then
+            # Only "already mounted" is harmless; anything else is a real failure.
+            grep -q "path is already in use" <<<"$out" || die "mounting kv v2 at secret/ failed: $out"
             warn "kv mount already existed"
+        fi
         log "writing nettrades-read policy"
         printf '%s\n' "$POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-read - >/dev/null
         log "writing nettrades-recover policy (for generate-root on 2.7.3+)"
@@ -333,6 +356,9 @@ ensure() {
         log "unsealing"
         bao bao operator unseal "$(cat "$UNSEAL_FILE")" >/dev/null
     fi
+    # rotate_token below writes; wait for the election after any unseal,
+    # including one the openbao-unseal sidecar has just done.
+    wait_active
 
     [[ -f "$TOKEN_FILE" ]] || die "vault is open but $TOKEN_FILE is missing (run: $0 rotate-token)"
     if ! token_is_periodic "$(cat "$TOKEN_FILE")"; then
