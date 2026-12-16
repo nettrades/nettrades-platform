@@ -171,7 +171,7 @@ When you see a helpful answer (AI-generated or human):
 1. Click the **Good Answer** button.
 2. The answerer's reputation increases.
 3. If you're a qualified professional, your vote carries more weight.
-4. Votes on AI answers feed into the fine-tuning pipeline – you're helping improve the AI!
+4. Votes on AI answers feed into the fine-tuning pipeline – you're helping improve your organisation's AI model (it goes live only after passing an evaluation gate).
 
 ---
 

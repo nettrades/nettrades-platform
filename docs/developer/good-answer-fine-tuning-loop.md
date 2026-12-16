@@ -1,5 +1,20 @@
 # Good Answer -> Fine-Tuning Loop
 
+> **Status (ADR-039).** This page describes the **Odoo prototype** of the
+> expert loop (`nettrades_self_improving`, `nettrades_data_collection`,
+> `nettrades_good_answer`, `nettrades_ask_someone`). The loop is **core** to
+> NETTRADES, but the prototype is **frozen as reference**. It is being
+> rebuilt on the Coordinator, outside Odoo:
+> - **M3:** review;
+> - **M4:** datasets, LoRA fine-tuning and an **evaluation gate**;
+> - **M6:** outside experts through the HUB.
+>
+> Under the new design, a fine-tuned model is promoted only after passing
+> the evaluation gate, as a new named version that can be rolled back, and
+> an organisation's data trains only its own models unless it opts in. See
+> ADR-039 in `DECISIONS.md` and §10a of
+> [architecture.md](architecture.md#10a-the-expert-loop-adr-039).
+
 This document provides a comprehensive overview of the NETTRADES.AI platform architecture.
 
 ---

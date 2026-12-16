@@ -67,6 +67,23 @@ A tool for defining and running multi-container Docker applications. NETTRADES u
 
 ## E
 
+
+### Evaluation gate
+
+The check a fine-tuned model must pass before it is used (ADR-039):
+- trained on the recorded base model, whose licence allows the use;
+- better on the organisation's held-out expert set;
+- no regression on a general suite;
+- measured at the precision actually deployed.
+
+### Expert loop
+
+NETTRADES' core differentiator (ADR-039). AI answers are reviewed by experts
+(internal reviewers, or outside experts through the HUB). The reviews become
+the organisation's training and evaluation data, and its model improves
+through the evaluation gate. Stages: A review (M3), B learn and C prove (M4),
+D outside experts (M6).
+
 ### eBPF
 **Extended Berkeley Packet Filter** – A technology that allows running sandboxed programs in the Linux kernel. Cilium uses eBPF for high-performance networking and security policies.
 

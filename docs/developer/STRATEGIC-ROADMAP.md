@@ -80,8 +80,23 @@ three Coordinators, one per network. Each schedules only its own NODEs.
   Sovereign, auditable, self-hosted AI is becoming a requirement, not a
   preference.
 
+**What NETTRADES is:** a sovereign alternative to Claude and ChatGPT, on the
+organisation's own hardware, with Autonomous Enterprise Platform features.
+
+**What sets it apart most: the expert loop** (ADR-039).
+1. Any AI answer can be sent to an expert to review, or the question handed
+   to a human.
+2. The experts' corrections and answers become the organisation's own
+   training and evaluation data.
+3. Its model improves, but only after passing an evaluation gate.
+
+Frontier labs buy this kind of expert data from Mercor, Surge AI and
+Scale's Outlier. NETTRADES gives every organisation the same loop for its
+own model, privately. Review is valuable even before any fine-tuning: it is
+quality assurance and an evaluation set.
+
 SSO and GPU pooling on their own no longer set NETTRADES apart. The
-combination does: a **self-hosted** control plane; fail-loud routing that
+combination does: the expert loop; a **self-hosted** control plane; fail-loud routing that
 never substitutes a smaller model; VRAM refusal; tamper-evident audit;
 connectors to business systems with transaction safety (ADR-029); data
 classification that keeps sovereign work on the organisation's own hardware
@@ -97,9 +112,12 @@ simplicity, and a public contract that makes it a platform to build on.
    for SSO, roles, budgets, audit, pooled GPUs and fail-loud routing.
 3. **Federation (the multinational):** a Coordinator per country or site,
    sharing capacity under the company's own residency rules (ADR-040).
-4. **Platform (the moat):** versioned APIs, SDKs, MCP and modules let
+4. **The expert loop (the differentiator):** the organisation's experts
+   review answers, and the model learns from them, gated and versioned
+   (ADR-039).
+5. **Platform (the moat):** versioned APIs, SDKs, MCP and modules let
    customers and partners build on NETTRADES (ADR-032).
-5. **HUB (the network):** marketplaces for GPU capacity and experts, and an
+6. **HUB (the network):** marketplaces for GPU capacity and experts, and an
    optional broker for federation, without breaking sovereignty (ADR-037,
    ADR-040).
 
@@ -330,6 +348,15 @@ production without a single point of failure.
 - **External penetration test** before the release.
 - **Windows signing without an exportable key:** Azure Artifact Signing, or
   an HSM-held OV certificate (ADR-035).
+- **Expert loop, stage A: review** (ADR-039). Built on the Coordinator, in
+  its own tables (with automatic migrations), not in Odoo:
+  - rate any answer;
+  - "Ask an expert": route an answer or question to the organisation's
+    reviewers (`reviewer` role);
+  - approve, correct or answer;
+  - per-field reputation (ported from Good Answer);
+  - every item stored with model version, data class and consent flags,
+    and audited.
 
 **Exit:**
 
@@ -339,6 +366,8 @@ production without a single point of failure.
 - Killing any one host in the HA tier fails only in-flight requests.
 - The weekly restore test meets the RTO.
 - The penetration test has no open high finding.
+- With Odoo stopped, a reviewer corrects an AI answer, and the item is
+  stored with consent flags and appears in the audit log.
 
 ### M4 — The platform contract (Q3 2027; may start during M3)
 
@@ -359,12 +388,27 @@ source.
   three required CI tests.
 - **Agent building blocks:** human-approval steps, a tool registry, knowledge
   retrieval (RAG) on the Coordinator.
+- **Review API** (ADR-032): rate, request a review, submit a review, export.
+- **Expert loop, stages B and C: learn, then prove** (ADR-039):
+  - datasets from reviews: expert answers become supervised examples, and
+    corrected AI answers become preference pairs;
+  - redaction, and consent, objection and deletion honoured in every build;
+  - LoRA fine-tuning on the organisation's own GPUs, with a training image
+    pinned by digest, as low-priority queued work;
+  - the evaluation gate: provenance and licence; better on the
+    organisation's held-out expert set; no regression on a general suite;
+    measured at deployed precision;
+  - named model versions, staged promotion, one-action rollback, and
+    lineage recorded (ADR-038).
 
 **Exit:**
 
 - An external developer builds an agent that uses inference, an Odoo tool, an
   MCP tool and a human approval, with only the SDK and the docs.
 - CI blocks an unannounced breaking change to any public interface.
+- The gate blocks a deliberately degraded adapter and promotes a better one
+  to a new named version. Rollback is one action, and a deleted item is
+  absent from the next dataset.
 
 ### M5 — Federation between Coordinators (Q4 2027)
 
@@ -416,13 +460,17 @@ the HUB without giving up sovereignty.
   - provider trust tiers;
   - measured throughput and reputation;
   - payments through a licensed provider.
-- **Expert marketplace ("Ask Someone"):**
-  - verified experts;
-  - contracts;
-  - explicit sharing.
+- **Expert marketplace ("Ask Someone"), stage D of the expert loop**
+  (ADR-037, ADR-039):
+  - verified experts, with conflict checks and per-field reputation;
+  - contracts covering pay and a training licence;
+  - escrow through the payments provider;
+  - experts see only what the data class or an explicit share allows;
+  - answers return to the asking organisation's loop.
 - **Model and module catalogue** for signed modules (ADR-023).
-- **Port the Odoo prototypes:** pricing, reputation and token economics move
-  from the Odoo modules to the HUB.
+- **Port the Odoo prototypes:** payments, escrow, pricing, token economics
+  and directories move to the HUB. Review, reputation and training moved to
+  the Coordinator in M3 and M4.
 
 **Exit:** ADR-037's exit criterion.
 
@@ -475,16 +523,18 @@ Re-check before making marketing claims.
 
 ## 8. Parked (ADR-039)
 
-Not extended until the named milestone is met; security fixes only. Each
-returns as a module (ADR-023) on the public contract (ADR-032).
+Not extended until their plan starts; security fixes only. Each returns as a
+module (ADR-023) on the public contract (ADR-032).
 
-| Capability | Unparked after |
+| Capability | Plan |
 |---|---|
-| Robotics and vision agents, ROS 2 tools | M4 |
-| Recruitment, freelance and lead-generation agents | M4 |
-| Self-improving loop, data collection, fine-tuning | M4 |
+| Robotics and vision agents, ROS 2 tools | unpark after M4 |
+| Recruitment, freelance and lead-generation agents | **to be reworked for the new vision** (maintainer decides how); not subject to the twelve-month archive rule |
 | Fairness module | M3 (as part of AI governance, ADR-038) |
-| Odoo marketplace modules (frozen) | ported in M6 |
+| Odoo prototypes of the expert loop and the marketplaces (`nettrades_ask_someone`, `nettrades_good_answer`, `nettrades_self_improving`, `nettrades_data_collection`, `nettrades_gpu_admin` marketplace) | frozen as reference; ported to the Coordinator (M3–M4) and the HUB (M6) |
+
+The expert loop itself (review, learning, the evaluation gate) is **core**,
+not parked: see M3, M4 and M6.
 
 ## 9. Forbidden refactors
 
@@ -501,7 +551,11 @@ Agents must not do these:
 7. **Change a public interface outside the ADR-032 deprecation policy.**
 8. **Rename identifiers, scripts or services as part of an unrelated change**
    (ADR-031).
-9. **Build marketplace features in Odoo** (ADR-037).
+9. **Build marketplace or expert-loop features in Odoo** (ADR-037, ADR-039).
+10. **Delete or archive the recruitment, freelance or lead-generation agents**
+    (ADR-039: they are to be reworked).
+11. **Promote a fine-tuned model without the evaluation gate**, or replace a
+    model version in place (ADR-007, ADR-039).
 
 ## 10. Instructions for AI agents
 
@@ -535,4 +589,7 @@ Agents must not do these:
 | Federation default for new organisations | ADR-040 | brokered via the nettrades.ai HUB; direct peering and a self-hosted broker documented |
 | Federation in the Enterprise edition only | ADR-040 | — |
 | Amend ADR-006 ("one per network") and ADR-028 (`organisation_id` above `tenant_id`) | ADR-031, ADR-040 | amend both |
+| Pooling reviewed data across organisations to improve a NETTRADES base model | ADR-039 | opt-in only, contractual, de-identified; never sovereign-class data without explicit consent |
+| How to rework the recruitment, freelance and lead-generation agents | ADR-039 | candidates: expert vetting and onboarding, expert engagements, finding experts and customers |
+| First base models for organisation fine-tunes | ADR-039 | permissively licensed checkpoints (for example Apache-2.0), so adapters carry no naming or attribution duties |
 | Milestone dates | §6 | as written |

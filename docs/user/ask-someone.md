@@ -5,6 +5,17 @@ This guide covers how to request help from verified professionals and how to bec
 
 ---
 
+> **Availability.** Ask Someone is part of the NETTRADES expert loop
+> (ADR-039). Today it runs as a prototype in the Odoo module
+> `nettrades_ask_someone`. In the roadmap:
+> - **M3:** asking your own organisation's experts (reviewers) to check an
+>   AI answer;
+> - **M6:** paid outside experts through the nettrades.ai HUB.
+>
+> In both, experts see only what you choose to share or what your
+> organisation's data rules allow. Their answers help improve your
+> organisation's own model.
+
 ## Overview
 
 **"Ask Someone"** is a real-time expert help marketplace. When you need a second opinion, specialised knowledge, or human verification, you can request help from a verified professional.

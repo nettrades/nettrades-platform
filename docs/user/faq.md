@@ -119,7 +119,7 @@ Contact support at [support@nettrades.ai](mailto:support@nettrades.ai) to reques
 
 ### What is a "Good Answer" vote?
 
-When you see a helpful answer (AI-generated or human), you can click **Good Answer**. This increases the answerer's reputation and helps improve the AI through fine-tuning.
+When you see a helpful answer (AI-generated or human), you can click **Good Answer**. This increases the answerer's reputation and helps improve your organisation's own AI model through fine-tuning. An improved model is used only after it passes an evaluation gate, and your data is not used for other organisations' models unless your organisation opts in (ADR-039).
 
 ### How is reputation calculated?
 
