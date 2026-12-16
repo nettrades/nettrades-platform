@@ -604,6 +604,15 @@ function checkForUpdatesSafe() {
 
 function checkVirtualEnvironment() {
     const venvActivate = path.join(VENV_DIR, 'bin', 'activate');
+    if (!fs.existsSync(venvActivate) && app.isPackaged) {
+        // An installed Launcher looks for .venv inside its own (read-only)
+        // resources folder, where it can never exist. Only the Docker/dev
+        // features use it, and they check for it when used. The Node
+        // (models, chat) does not need it, so do not greet every user of the
+        // installer with a modal telling them to run a deployment script.
+        logInfo(`No Python virtual environment at ${VENV_DIR}: only the Docker/dev features need it (./scripts/nettrades-setup.sh dev from a checkout).`);
+        return;
+    }
     if (!fs.existsSync(venvActivate)) {
         logError(`Virtual environment not found at ${VENV_DIR}`);
         logInfo('Please run Phase 1 first: ./scripts/nettrades-setup.sh dev');
