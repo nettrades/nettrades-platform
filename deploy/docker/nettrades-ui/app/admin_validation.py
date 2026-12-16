@@ -55,7 +55,9 @@ def resolve_backup_path(base_dir, user_path):
         raise ValueError("Invalid backup path")
     base = os.path.realpath(base_dir)
     candidate = os.path.realpath(os.path.join(base, user_path))
-    if os.path.dirname(candidate) != base:
+    # startswith on the resolved path is the containment check; the dirname
+    # test then also refuses anything in a subdirectory.
+    if not candidate.startswith(base + os.sep) or os.path.dirname(candidate) != base:
         raise ValueError("Backup must be inside the backups directory")
     if not _BACKUP_NAME.match(os.path.basename(candidate)):
         raise ValueError("Not a NETTRADES backup archive")
