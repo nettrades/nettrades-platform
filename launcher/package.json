@@ -60,6 +60,7 @@
       "window-guard.js",
       "emergency-access.js",
       "external-url.js",
+      "ipc-validate.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",

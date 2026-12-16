@@ -5764,11 +5764,15 @@
             } catch (e) { /* config not present yet */ }
         });
 
-        window.saveSettings = function() {
+        window.saveSettings = async function() {
             const url = document.getElementById('settings-server-url')?.value.trim() || 'http://localhost';
-            window.api.saveServerUrl(url);
-            state.proxyUrl = url;
-            showToast('Settings saved', 'success');
+            const result = await window.api.saveServerUrl(url);
+            if (result && result.success) {
+                state.proxyUrl = url;
+                showToast('Settings saved', 'success');
+            } else {
+                showToast(`Settings not saved: ${result?.error || 'unknown error'}`, 'error');
+            }
         };
 
         window.saveEnterpriseBackend = function() {
