@@ -74,6 +74,7 @@ import json
 # =============================================================================
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import List, Optional
@@ -84,6 +85,7 @@ from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
 import db
+import node_store
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
 
@@ -200,13 +202,17 @@ _HEARTBEAT_API_KEY = os.getenv("LANGGRAPH_HEARTBEAT_SECRET") or os.getenv(
 # =============================================================================
 # LOAD NODE INVENTORY INTO THE HEALTH MONITOR
 # =============================================================================
-async def _load_node_inventory_into_monitor():
+async def _copy_odoo_inventory(pool) -> Optional[int]:
     """
-    Read the GPU node inventory from Odoo and register each node with the
-    health monitor.
+    Copy the GPU node inventory from Odoo (gpu.node) into nettrades_infra
+    (node_store.upsert_inventory). READ-ONLY for Odoo: nothing is written
+    back. Returns the number of nodes copied, or None when Odoo could not be
+    read (the Coordinator then keeps the nodes it already has; issue #24).
 
-    Called once at startup, and then once every 60 seconds by
-    _node_inventory_loop().
+    NODEs still register through Odoo until NODE enrolment moves to the
+    Coordinator (roadmap M2). Odoo is being removed from the Coordinator:
+    this copy is switched off with NETTRADES_ODOO_NODE_IMPORT=off (or
+    USE_ODOO_PROXY=false), and deleted with the last Odoo dependency.
 
     Field names are deliberately minimal. `gpu.node` has `id`, `hostname`,
     `endpoint`, `gpus`, `compute_profile`, and `inference_capability`.
@@ -219,12 +225,11 @@ async def _load_node_inventory_into_monitor():
         import aiohttp
     except ImportError:
         logger.warning(
-            "aiohttp not installed — cannot load node inventory. "
-            "The health monitor will start with zero registered nodes."
+            "aiohttp not installed — cannot copy the node inventory from Odoo. "
+            "The health monitor uses the nodes saved in nettrades_infra."
         )
-        return
+        return None
 
-    monitor = get_health_monitor()
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
     odoo_db = os.getenv("ODOO_DB", "odoo")
@@ -271,12 +276,13 @@ async def _load_node_inventory_into_monitor():
             ) as resp:
                 if resp.status != 200:
                     logger.warning(f"Node inventory fetch failed: HTTP {resp.status}")
-                    return
+                    return None
                 body = await resp.json()
                 if "error" in body:
                     logger.error("Node inventory RPC failed: %s", body["error"])
-                    return
+                    return None
                 nodes = body.get("result", [])
+                copied = []
                 for n in nodes:
                     # Canonical key: the Odoo record id as a string.
                     # This is the same key the heartbeat endpoint uses.
@@ -354,20 +360,93 @@ async def _load_node_inventory_into_monitor():
                         except Exception as _e:
                             logger.warning("Hub manifest read failed: %s", _e)
 
-                    monitor.register_node(
-                        node_id=node_key,
-                        hostname=n.get("hostname", "unknown"),
-                        role=role,
-                        endpoint=n.get("endpoint") or "",
-                        vram_total_mb=total_vram_mb,
-                        gpu_count=len(gpus),
-                        model_cached=model_cached,
-                        rpc_backends=rpc_backends,  # <-- Add this
+                    copied.append(
+                        {
+                            "node_key": node_key,
+                            "hostname": n.get("hostname", "unknown"),
+                            "role": role,
+                            "endpoint": n.get("endpoint") or "",
+                            "wg_ip": n.get("wireguard_ip") or "",
+                            "gpus": gpus,
+                            "vram_total_mb": total_vram_mb,
+                            "gpu_count": len(gpus),
+                            "model_cached": model_cached,
+                            "rpc_backends": rpc_backends,
+                        }
                     )
 
-                logger.info(f"Registered {len(nodes)} nodes with the health monitor")
+        count = await node_store.upsert_inventory(pool, copied)
+        logger.info(f"Copied {count} nodes from Odoo into nettrades_infra")
+        return count
     except Exception as e:
-        logger.warning(f"Could not load node inventory: {e}")
+        logger.warning(f"Could not copy the node inventory from Odoo: {e}")
+        return None
+
+
+async def _load_node_inventory_into_monitor(pool=None):
+    """
+    Fill the health monitor from nettrades_infra, the Coordinator's own
+    record of its nodes (issue #24). Odoo's inventory is copied in first
+    when Odoo answers; with Odoo stopped, the saved nodes are used as they
+    are, so the control plane keeps routing.
+
+    Called once at startup, and then once every 60 seconds by
+    _node_inventory_loop().
+    """
+    pool = pool if pool is not None else _infra_pool()
+    if pool is None:
+        logger.warning("No nettrades_infra pool: node inventory not loaded")
+        return
+    if _odoo_node_import_enabled():
+        copied = await _copy_odoo_inventory(pool)
+        # Log a lost Odoo once, not every minute.
+        global _odoo_copy_ok
+        if copied is None and _odoo_copy_ok:
+            logger.warning(
+                "Odoo node inventory unavailable: using the nodes saved in nettrades_infra"
+            )
+        _odoo_copy_ok = copied is not None
+    try:
+        rows = await node_store.load_active(pool)
+    except Exception as e:
+        logger.error("Could not read nodes from nettrades_infra: %s", e)
+        return
+    monitor = get_health_monitor()
+    for r in rows:
+        monitor.register_node(
+            node_id=r["node_key"],
+            hostname=r["hostname"] or r["node_key"],
+            role=r["role"],
+            endpoint=r["endpoint"] or "",
+            vram_total_mb=r["vram_total_mb"],
+            gpu_count=r["gpu_count"],
+            model_cached=r["model_cached"],
+            rpc_backends=r["rpc_backends"] or [],
+        )
+    logger.info(
+        f"Registered {len(rows)} nodes from nettrades_infra with the health monitor"
+    )
+
+
+_odoo_copy_ok = True
+
+
+def _odoo_node_import_enabled() -> bool:
+    """Whether to copy gpu.node from Odoo (transitional; Odoo is leaving)."""
+    if os.getenv("NETTRADES_ODOO_NODE_IMPORT", "on").strip().lower() in (
+        "off",
+        "false",
+        "0",
+        "no",
+    ):
+        return False
+    return os.getenv("USE_ODOO_PROXY", "true").strip().lower() != "false"
+
+
+def _infra_pool():
+    """The nettrades_infra pool opened by the lifespan, or None before it."""
+    pools = getattr(app.state, "db", None)
+    return pools.infra if pools is not None else None
 
 
 # =============================================================================
@@ -612,6 +691,9 @@ async def get_node_health(node_id: str):
 # supervisor agent in LangGraph on the hub will see the node as "unhealthy"
 # during the 30-second grace period and will not sending it  new requests.
 # =============================================================================
+_heartbeat_throttle = node_store.HeartbeatThrottle()
+
+
 class _HeartbeatRequest(BaseModel):
     node_id: int
     vram_total_mb: int = 0
@@ -701,6 +783,40 @@ async def node_heartbeat(
         rpc_backends=req.rpc_backends,
         draining=req.draining,  # NEW: Pass the draining flag
     )
+
+    # Save it in nettrades_infra (issue #24), throttled: the first heartbeat,
+    # any change, and otherwise at most one a minute per node. A database
+    # failure never refuses a heartbeat: the node is alive in memory either
+    # way; the failure is logged and /ready reports the database.
+    sig = node_store.HeartbeatThrottle.signature(
+        req.vram_total_mb,
+        req.gpu_count,
+        req.model_cached,
+        req.rpc_backends,
+        req.draining,
+    )
+    now = time.monotonic()
+    pool = _infra_pool()
+    if pool is not None and _heartbeat_throttle.due(node_key, now, sig):
+        try:
+            await node_store.record_heartbeat(
+                pool,
+                node_key,
+                vram_total_mb=req.vram_total_mb,
+                gpu_count=req.gpu_count,
+                model_cached=req.model_cached,
+                rpc_backends=req.rpc_backends,
+                draining=req.draining,
+                metrics={
+                    "gpu_utilization": req.gpu_utilization,
+                    "memory_utilization": req.memory_utilization,
+                    "temperature": req.temperature,
+                    "per_gpu_vram_mb": req.per_gpu_vram_mb,
+                },
+            )
+            _heartbeat_throttle.saved(node_key, now, sig)
+        except Exception as e:
+            logger.error("Could not save the heartbeat of node %s: %s", node_key, e)
 
     return {"status": "ok", "node_id": req.node_id}
 
