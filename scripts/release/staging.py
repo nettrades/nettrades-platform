@@ -123,12 +123,17 @@ def main(argv: list[str] | None = None) -> int:
             pct = parse_percentage(args.percentage)
         else:
             published, now = _iso(args.published_at), datetime.now(timezone.utc)
+        # Read and validate every feed first, then write: one bad file must
+        # not leave the others half-updated.
+        plan = []
         for f in args.feeds:
             text = f.read_text()
             cur = get_staging(text)
             new = pct if args.cmd == "set" else next_percentage(cur, published, now)
-            if new != cur:
-                f.write_text(set_staging(text, new))
+            plan.append((f, cur, new, set_staging(text, new) if new != cur else None))
+        for f, cur, new, updated in plan:
+            if updated is not None:
+                f.write_text(updated)
             print(
                 f"{f.name}: {cur}% -> {new}%"
                 if new != cur

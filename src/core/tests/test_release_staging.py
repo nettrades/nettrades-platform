@@ -152,3 +152,15 @@ def test_inputs_never_interpolated_into_shell(name):
     # they must arrive through env: instead.
     for r in runs(load(name)):
         assert not re.search(r"\$\{\{\s*(inputs|github\.event)\.", r), r
+
+
+def test_a_bad_feed_changes_no_feed(tmp_path):
+    # Review follow-up: validate every feed before writing any, so one bad
+    # file cannot leave the others half-updated.
+    good, bad = tmp_path / "latest.yml", tmp_path / "latest-mac.yml"
+    good.write_text(FEED)
+    bad.write_text("not: a feed\n")
+    assert staging.main(["set", "10", str(good), str(bad)]) == 1
+    assert good.read_text() == FEED
+    assert staging.main(["set", "10", str(good)]) == 0
+    assert staging.get_staging(good.read_text()) == 10
