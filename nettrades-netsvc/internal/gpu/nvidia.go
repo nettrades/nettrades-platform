@@ -64,7 +64,7 @@ func ParseNvidiaSMI(b []byte) ([]Info, error) {
 			Vendor: "nvidia", Index: idx, Name: strings.TrimSpace(f[1]),
 			VRAMTotalMiB: total,
 			VRAMFreeMiB:  mustOrNA(f[3]),
-			UtilPercent:  int(mustOrNA(f[4])),
+			UtilPercent:  percent(mustOrNA(f[4])),
 			TempC:        float64(mustOrNA(f[5])),
 			Driver:       strings.TrimSpace(f[6]),
 		})
@@ -78,6 +78,16 @@ func atoiOrNA(s string) (int64, error) {
 		return -1, nil
 	}
 	return strconv.ParseInt(s, 10, 64)
+}
+
+// percent narrows a parsed utilisation to int. Anything outside 0..100
+// (including the -1 used for "not reported") is reported as -1, so a
+// malformed tool output can never overflow the conversion.
+func percent(v int64) int {
+	if v < 0 || v > 100 {
+		return -1
+	}
+	return int(v)
 }
 
 func mustOrNA(s string) int64 {
