@@ -13,6 +13,7 @@
 'use strict';
 
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 
 // The real path of `target` if it is strictly inside `parent` (never the
@@ -49,10 +50,66 @@ function isLoopbackHost(hostname) {
     return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
 }
 
+function ipv4ToInt(ip) {
+    return ip.split('.').reduce((n, part) => (n << 8) + Number(part), 0) >>> 0;
+}
+
+function inV4(ip, base, bits) {
+    const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+    return (ipv4ToInt(ip) & mask) === (ipv4ToInt(base) & mask);
+}
+
+// Where an IP address is: 'loopback' (this computer), 'private' (a local
+// network: RFC 1918, link-local, CGNAT/VPN ranges, IPv6 ULA and link-local)
+// or 'public'. Anything that is not an IP address is 'public'.
+function classifyAddress(address) {
+    let ip = String(address ?? '').toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
+    const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (mapped) ip = mapped[1];
+    const kind = net.isIP(ip);
+    if (kind === 4) {
+        if (inV4(ip, '127.0.0.0', 8)) return 'loopback';
+        if (inV4(ip, '10.0.0.0', 8) || inV4(ip, '172.16.0.0', 12) || inV4(ip, '192.168.0.0', 16)
+            || inV4(ip, '169.254.0.0', 16) || inV4(ip, '100.64.0.0', 10)) return 'private';
+        return 'public';
+    }
+    if (kind === 6) {
+        if (ip === '::1') return 'loopback';
+        const first = parseInt(ip.split(':')[0] || '0', 16);
+        if ((first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80) return 'private';
+        return 'public';
+    }
+    return 'public';
+}
+
+// Where a host is, for deciding whether plain http is acceptable. IP
+// literals are classified directly; names are looked up with `lookup`
+// (dns.promises.lookup by default) and the widest scope of all their
+// addresses wins, so a name with any public address counts as public.
+// A name that does not resolve is 'unresolved'.
+async function classifyHost(hostname, lookup = require('dns').promises.lookup) {
+    const h = String(hostname ?? '').toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h) return 'unresolved';
+    if (h === 'localhost' || h.endsWith('.localhost')) return 'loopback';
+    if (net.isIP(h)) return classifyAddress(h);
+    let addresses;
+    try {
+        addresses = await lookup(h, { all: true });
+    } catch {
+        return 'unresolved';
+    }
+    if (!Array.isArray(addresses) || addresses.length === 0) return 'unresolved';
+    const scopes = addresses.map((a) => classifyAddress(a.address));
+    if (scopes.includes('public')) return 'public';
+    if (scopes.includes('private')) return 'private';
+    return 'loopback';
+}
+
 // Parse a service URL the Launcher sends API keys or passwords to.
-// http and https only, a host, no user:password@. Plain http is allowed
-// (a Node on a LAN often has no certificate); callers warn about it for a
-// remote host. Returns { url, loopback, plaintext } or { error }.
+// http and https only, a host, no user:password@. Whether plain http is
+// acceptable depends on where the host is (see classifyHost and
+// approveServiceUrl in main.js). Returns { url, origin, hostname, loopback,
+// plaintext } or { error }.
 function checkServiceUrl(value) {
     if (typeof value !== 'string' || !value.trim() || value.length > 2048) {
         return { error: 'A URL is required.' };
@@ -69,7 +126,7 @@ function checkServiceUrl(value) {
     if (!u.hostname) return { error: 'The URL has no host.' };
     if (u.username || u.password) return { error: 'The URL must not contain a user name or password.' };
     const loopback = isLoopbackHost(u.hostname);
-    return { url: value.trim(), origin: u.origin, loopback, plaintext: u.protocol === 'http:' && !loopback };
+    return { url: value.trim(), origin: u.origin, hostname: u.hostname, loopback, plaintext: u.protocol === 'http:' && !loopback };
 }
 
 // Whether saving `next` in place of `current` needs the user to confirm in
@@ -100,6 +157,8 @@ module.exports = {
     isSafeModelName,
     isSafeCredentialKey,
     isLoopbackHost,
+    classifyAddress,
+    classifyHost,
     checkServiceUrl,
     needsConfirmation,
     setEnvValue,

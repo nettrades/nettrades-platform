@@ -95,6 +95,48 @@ test('needsConfirmation: only a change to another machine needs the user', () =>
     assert.strictEqual(v.needsConfirmation(undefined, 'http://192.168.1.10'), true);
 });
 
+test('classifyAddress tells this computer, the local network and the internet apart', () => {
+    const cases = {
+        loopback: ['127.0.0.1', '127.8.9.10', '::1', '[::1]', '::ffff:127.0.0.1'],
+        private: ['10.0.0.5', '172.16.0.1', '172.31.255.254', '192.168.1.10', '169.254.1.1', '100.64.0.1',
+            '100.127.255.254', 'fd12:3456::1', 'fc00::1', 'fe80::1', 'fe80::1%eth0', '::ffff:192.168.1.10'],
+        public: ['8.8.8.8', '172.15.255.255', '172.32.0.1', '192.169.0.1', '100.63.255.255', '100.128.0.1',
+            '11.0.0.1', '2606:4700::1111', '::ffff:8.8.8.8', 'not-an-ip', '', null],
+    };
+    for (const [scope, list] of Object.entries(cases)) {
+        for (const ip of list) assert.strictEqual(v.classifyAddress(ip), scope, String(ip));
+    }
+});
+
+test('classifyHost resolves names; any public address makes the host public', async () => {
+    const dns = {
+        'node.local': [{ address: '192.168.1.20' }],
+        'hub.example.org': [{ address: '203.0.113.7' }],
+        'split.example': [{ address: '10.0.0.2' }, { address: '203.0.113.8' }],
+        'me.example': [{ address: '127.0.0.1' }],
+    };
+    const lookup = async (h) => {
+        if (!dns[h]) throw new Error('ENOTFOUND');
+        return dns[h];
+    };
+    assert.strictEqual(await v.classifyHost('localhost', lookup), 'loopback');
+    assert.strictEqual(await v.classifyHost('[::1]', lookup), 'loopback');
+    assert.strictEqual(await v.classifyHost('192.168.1.10', lookup), 'private');
+    assert.strictEqual(await v.classifyHost('node.local', lookup), 'private');
+    assert.strictEqual(await v.classifyHost('hub.example.org', lookup), 'public');
+    assert.strictEqual(await v.classifyHost('split.example', lookup), 'public');
+    assert.strictEqual(await v.classifyHost('me.example', lookup), 'loopback');
+    assert.strictEqual(await v.classifyHost('missing.example', lookup), 'unresolved');
+    assert.strictEqual(await v.classifyHost('', lookup), 'unresolved');
+});
+
+test('approveServiceUrl refuses plain http to a host that is not local', () => {
+    const start = mainSrc.indexOf('async function approveServiceUrl(');
+    const body = mainSrc.slice(start, mainSrc.indexOf('\n}\n', start));
+    assert.match(body, /classifyHost\(/);
+    assert.match(body, /checked\.plaintext && scope !== 'private'/);
+});
+
 test('setEnvValue replaces or appends one line and refuses line breaks', () => {
     assert.strictEqual(v.setEnvValue('A=1\nMODEL_NAME=old\nB=2\n', 'MODEL_NAME', 'new.gguf'), 'A=1\nMODEL_NAME=new.gguf\nB=2\n');
     assert.strictEqual(v.setEnvValue('A=1', 'X', 'y'), 'A=1\nX=y\n');
