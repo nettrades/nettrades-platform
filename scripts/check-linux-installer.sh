@@ -23,11 +23,20 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 bad() { echo "FAIL: $*" >&2; fail=1; }
 ok() { echo "ok: $*"; }
 
+# Only this build's artefacts (build.artifactName in launcher/package.json).
+# Older builds may have left differently named files in dist/ (for example
+# "NETTRADES Launcher-1.0.0.AppImage" from before #99); they are ignored.
+VERSION="$(node -p 'require(process.argv[1]).version' "$ROOT/launcher/package.json")"
 shopt -s nullglob
-appimages=("$DIST"/*.AppImage)
-debs=("$DIST"/*.deb)
-(( ${#appimages[@]} == 1 )) || die "expected exactly one .AppImage in $DIST, found ${#appimages[@]}"
-(( ${#debs[@]} == 1 )) || die "expected exactly one .deb in $DIST, found ${#debs[@]}"
+appimages=("$DIST"/NETTRADES-Launcher-"$VERSION"-linux-*.AppImage)
+debs=("$DIST"/NETTRADES-Launcher-"$VERSION"-linux-*.deb)
+others=()
+for f in "$DIST"/*.AppImage "$DIST"/*.deb; do
+    [[ " ${appimages[*]} ${debs[*]} " == *" $f "* ]] || others+=("${f##*/}")
+done
+if (( ${#others[@]} )); then echo "note: ignoring other installers in $DIST: ${others[*]}"; fi
+(( ${#appimages[@]} == 1 )) || die "expected one NETTRADES-Launcher-$VERSION-linux-*.AppImage in $DIST, found ${#appimages[@]} (build with: npm --prefix launcher run build:linux)"
+(( ${#debs[@]} == 1 )) || die "expected one NETTRADES-Launcher-$VERSION-linux-*.deb in $DIST, found ${#debs[@]}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
