@@ -83,6 +83,8 @@ jobs:
           node --check main.js
           node --check preload.js
           node --check node-daemon.js
+          node --check updater.js
+          node --check build-scripts/verify-node-bundle.js
           node --test test/*.test.js
 
   agent-framework:

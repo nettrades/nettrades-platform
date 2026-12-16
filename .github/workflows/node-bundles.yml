@@ -23,6 +23,12 @@ on:
       - "scripts/check-node-bundle.py"
       - "scripts/node-smoke.js"
       - "scripts/make-test-gguf.py"
+      - "scripts/check-linux-installer.sh"
+      - "launcher/package.json"
+      - "launcher/package-lock.json"
+      - "launcher/updater.js"
+      - "launcher/build-scripts/**"
+      - "launcher/build-resources/**"
       - ".github/workflows/node-bundles.yml"
   workflow_dispatch:
 
@@ -134,3 +140,34 @@ jobs:
         run: |
           & launcher/resources/node/win-x64/nettrades-netsvc.exe uninstall
           if (Get-Service NETTRADESNetSvc -ErrorAction SilentlyContinue) { Write-Error "service still installed"; exit 1 }
+
+  # ---- The Launcher installer (issue #99): AppImage and .deb built with
+  # electron-builder carry the bundle. The afterPack hook
+  # (launcher/build-scripts/verify-node-bundle.js) fails the build if the
+  # bundle is missing or for the wrong CPU; check-linux-installer.sh then
+  # opens both installers and checks what a user would get.
+  package-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nettrades-netsvc/go.mod
+          cache-dependency-path: nettrades-netsvc/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python tools
+        run: python -m pip install pefile macholib
+      - name: Install Launcher dependencies
+        run: npm --prefix launcher ci
+      - name: Build AppImage and .deb (builds the linux-x64 bundle first)
+        run: npm --prefix launcher run build:linux
+      - name: Check the installers
+        run: scripts/check-linux-installer.sh launcher/dist
