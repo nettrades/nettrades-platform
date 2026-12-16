@@ -383,6 +383,11 @@ contextBridge.exposeInMainWorld('api', {
     nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
     nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
+    // VRAM admission (issue #28): badges, a checked "Start", and the override.
+    nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),
+    nodeLoadModel: (model) => ipcRenderer.invoke('node-load-model', model),
+    nodeAdmissionSettingsGet: () => ipcRenderer.invoke('node-admission-settings-get'),
+    nodeAdmissionSettingsSet: (settings) => ipcRenderer.invoke('node-admission-settings-set', settings),
 
     // ──────────────────────────────────────────────────────────────────────────
     // WSL Installation Helpers (NEW 2026-10-22)

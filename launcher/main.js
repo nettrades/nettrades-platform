@@ -57,6 +57,7 @@ const https = require('https');
 const crypto = require('crypto');
 const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
+const vramAdmission = require('./vram-admission');
 
 // -----------------------------------------------------------------------------
 // Disable GPU acceleration to avoid rendering errors on WSL
@@ -1021,7 +1022,110 @@ registerSafe('node-model-download-status', async (_, id) => {
 });
 registerSafe('node-chat', async (_, body) => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return { success: false, error: 'chat body must be an object' };
+    // A chat naming a model the daemon has not loaded makes it load that
+    // model: run the VRAM admission check first (issue #28).
+    if (typeof body.model === 'string' && body.model) {
+        const refused = await nodeAdmissionGate(body.model);
+        if (refused) return refused;
+    }
     return nodeCall((c) => c.chat(body));
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// VRAM admission (issue #28). See vram-admission.js for the rules. Only a
+// measured shortfall refuses; any telemetry failure allows (fail-open).
+// The override ("Allow models that may not fit") is an explicit user
+// setting, stored in <userData>/config.json, off by default.
+// ──────────────────────────────────────────────────────────────────────────
+
+// Same rule as the daemon (nettrades-netsvc/internal/engine modelNameRE).
+const NODE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.[gG][gG][uU][fF]$/;
+
+function nodeAdmissionOverride() {
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        if (!fs.existsSync(configPath)) return false;
+        return JSON.parse(fs.readFileSync(configPath, 'utf8')).nodeAllowOversizedModels === true;
+    } catch (e) {
+        logError(`Reading the model-size override failed (treated as off): ${e.message}`);
+        return false;
+    }
+}
+
+// Returns null to go ahead, or the IPC result that refuses the load.
+async function nodeAdmissionGate(model) {
+    let r;
+    try {
+        const h = await startNodeDaemon();
+        r = await vramAdmission.evaluate(h.client, model, {
+            override: nodeAdmissionOverride(),
+            totalRamBytes: os.totalmem(),
+            log: (l) => logInfo(`[node] ${l}`),
+        });
+    } catch (e) {
+        // Fail-open: evaluate() does not throw, but the daemon may not start.
+        // The chat itself will then report that error.
+        logInfo(`[node] VRAM admission skipped for ${model}: ${e.message}`);
+        return null;
+    }
+    if (r.decision === 'refuse') {
+        logInfo(`[node] refused to load ${model}: ${r.message}`);
+        return { success: false, status: 409, error: r.message, admission: r };
+    }
+    return null;
+}
+
+// Badges for the Models tab: every downloaded model, green / amber / red.
+registerSafe('node-model-admission', async () => {
+    try {
+        const h = await startNodeDaemon();
+        const override = nodeAdmissionOverride();
+        const r = await vramAdmission.evaluateAll(h.client, {
+            override, totalRamBytes: os.totalmem(), log: (l) => logInfo(`[node] ${l}`),
+        });
+        return { success: r.ok, error: r.error, models: r.models, budget: r.budget, gpuError: r.gpuError, loaded: r.loaded, override };
+    } catch (e) {
+        return { success: false, error: e.message, models: [] };
+    }
+});
+
+// "Start" on a model card: check, then load it with a 1-token chat (the
+// daemon loads a model on the first chat that names it).
+registerSafe('node-load-model', async (_, model) => {
+    if (typeof model !== 'string' || !NODE_MODEL_RE.test(model)) return { success: false, error: 'invalid model name' };
+    const refused = await nodeAdmissionGate(model);
+    if (refused) return refused;
+    const r = await nodeCall((c) => c.chat({ model, messages: [{ role: 'user', content: 'Hi' }], max_tokens: 1 }));
+    // Show the daemon's reason (e.g. "llama-server did not become ready")
+    // rather than a bare failure. The daemon answers {"error":{"message","code"}}.
+    if (!r.success && !r.error) r.error = nodeErrorMessage(r);
+    return r;
+});
+
+function nodeErrorMessage(r) {
+    const e = r && r.data && r.data.error;
+    if (e && typeof e.message === 'string' && e.message) return e.message;
+    if (typeof e === 'string' && e) return e;
+    return `HTTP ${r && r.status}`;
+}
+
+registerSafe('node-admission-settings-get', async () => ({ success: true, allowOversizedModels: nodeAdmissionOverride() }));
+
+registerSafe('node-admission-settings-set', async (_, settings) => {
+    if (!settings || typeof settings.allowOversizedModels !== 'boolean') {
+        return { success: false, error: 'allowOversizedModels must be true or false' };
+    }
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        const existing = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+        existing.nodeAllowOversizedModels = settings.allowOversizedModels;
+        fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
+        logInfo(`Model-size override ("Allow models that may not fit") set to ${settings.allowOversizedModels}`);
+        return { success: true, allowOversizedModels: settings.allowOversizedModels };
+    } catch (e) {
+        logError(`Saving the model-size override failed: ${e.message}`);
+        return { success: false, error: e.message };
+    }
 });
 
 // WireGuard through the daemon (501 = not managed on this OS).
