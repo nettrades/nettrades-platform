@@ -639,8 +639,13 @@ function startNodeDiscovery() {
     try {
         const bonjour = require('bonjour')();
 
+        // The name this Launcher announces itself under (published below).
+        // Discovery sees our own announcement too; it is not another node.
+        const ownServiceName = `NETTRADES-${crypto.randomBytes(4).toString('hex')}`;
+
         // Discover NETTRADES nodes
         bonjour.find({ type: 'nettrades' }, (service) => {
+            if (service.name === ownServiceName) return;
             const nodeId = `${service.name}-${service.host}`;
             if (!discoveredNodes.has(nodeId)) {
                 discoveredNodes.set(nodeId, {
@@ -668,7 +673,7 @@ function startNodeDiscovery() {
         // Also broadcast our own service
         const serverIP = getServerIP();
         bonjour.publish({
-            name: `NETTRADES-${crypto.randomBytes(4).toString('hex')}`,
+            name: ownServiceName,
             type: 'nettrades',
             port: 3002,
             host: serverIP,
