@@ -314,6 +314,10 @@ function generateSafePassword() {
 // Create the main window
 // -----------------------------------------------------------------------------
 
+// Same file electron-builder uses for the Linux packages; also copied into the
+// app by package.json build.files.
+const WINDOW_ICON = path.join(__dirname, 'build-resources', 'icon.png');
+
 function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1400,
@@ -325,7 +329,11 @@ function createWindow() {
             contextIsolation: true,
             preload: path.join(__dirname, 'preload.js'),
         },
-        icon: path.join(__dirname, 'build', 'icon.png'),
+        // Linux window/taskbar icon. Windows and macOS take it from the
+        // executable. Only set when the file exists: no icon is in the repo
+        // yet (build-resources/README.md), and a missing path just leaves the
+        // default icon while hiding the mistake.
+        ...(fs.existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
         title: 'NETTRADES Launcher',
         backgroundColor: '#0a0a0f',
         show: false,

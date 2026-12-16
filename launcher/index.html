@@ -1721,6 +1721,11 @@
         };
 
         // ─── Safe DOM Helpers ───
+        // "1.2.0" -> "v1.2.0"; a dev build's git describe ("f2d74f2",
+        // "327adbe", "dev") is shown as it is, not as "vf2d74f2".
+        // Tested in test/version-label.test.js.
+        function versionLabel(v) { v = String(v || '').trim(); return !v ? '?' : /^\d+\.\d+/.test(v) ? `v${v}` : v; }
+
         function safeSetText(id, value) {
             const el = document.getElementById(id);
             if (el) el.textContent = value;
@@ -1793,7 +1798,7 @@
                 state.backend = platform.backend || 'odoo';
                 state.deploymentMode = platform.deploymentMode || 'hub';
                 state.version = platform.version || '1.0.0';
-                document.getElementById('app-version').textContent = `v${state.version}`;
+                document.getElementById('app-version').textContent = versionLabel(state.version);
                 updateBackendIndicator(state.backend);
                 updateDeploymentModeBadge(state.deploymentMode);
                 const _settingsUrlInput = document.getElementById('settings-server-url');
@@ -2282,7 +2287,7 @@
                     const btn = document.getElementById('node-install-service');
                     if (s.success && s.data) {
                         const eng = s.data.engine || {};
-                        setText('node-status', `✅ Running (v${s.data.version || '?'})` + (s.data.model ? ` — model ${s.data.model}` : ' — no model loaded'), '#28c840');
+                        setText('node-status', `✅ Running (${versionLabel(s.data.version)})` + (s.data.model ? ` — model ${s.data.model}` : ' — no model loaded'), '#28c840');
                         setText('node-detail', s.service ? 'Runs as a background service.' :
                             (s.spawnedByLauncher ? 'Started by the Launcher; stops when the Launcher closes.' : 'Running.') +
                             (eng.state === 'failed' ? ` The inference engine stopped after repeated crashes (${eng.last_exit || ''}).` : ''));
