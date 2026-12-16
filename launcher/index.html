@@ -196,6 +196,7 @@
         .btn-outline:hover { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.3); }
         .btn-lg { padding: 14px 32px; font-size: 16px; border-radius: 12px; }
         .btn-block { width: 100%; justify-content: center; }
+        .catalog-download { justify-content: center; } /* flex:1 buttons in the model catalogue */
 
         .card {
             background: rgba(255, 255, 255, 0.04);
@@ -2513,7 +2514,7 @@
                             Stop the AMD spoke manually, then click this button to send a pinned RPC request.
                             The platform should either fall back to Dynamo (Tier 2) or fail loudly with HTTP 503 (Tier 6).
                         </p>
-                        <button class="btn btn-danger" id="btn-demo-trigger-failover" style="width:100%;">🚨 Trigger Failover</button>
+                        <button class="btn btn-danger btn-block" id="btn-demo-trigger-failover">🚨 Trigger Failover</button>
                         <div id="demo-failover-result" style="margin-top:12px;font-size:13px;"></div>
                     </div>
                 </div>
@@ -2888,8 +2889,7 @@
                 info.append(name, meta, msg);
                 const btn = document.createElement('button');
                 const blocked = m.decision === 'refuse';
-                btn.className = blocked ? 'btn btn-secondary' : 'btn btn-primary';
-                btn.style.width = '100%';
+                btn.className = blocked ? 'btn btn-secondary btn-block' : 'btn btn-primary btn-block';
                 btn.textContent = blocked ? '⛔ Too large' : '▶️ Start';
                 btn.title = blocked ? 'Enable Settings › "Allow models that may not fit" to start it anyway' : '';
                 btn.addEventListener('click', () => startNodeModel(m.id, btn));
@@ -4456,7 +4456,7 @@
                             <h4>${n.name || 'GPU Node'}</h4>
                             <p style="font-size:13px;color:#8a9bb5;">${n.gpu_model || 'Unknown'} • ${n.vram_gb || '?'} GB</p>
                             <p style="font-size:16px;font-weight:600;color:#00d4ff;">$${n.price_per_hour || '0'}/hr</p>
-                            <button class="btn btn-primary" style="margin-top:8px;width:100%;" onclick="bookGPU('${n.id}')">Rent Now</button>
+                            <button class="btn btn-primary btn-block" style="margin-top:8px;" onclick="bookGPU('${n.id}')">Rent Now</button>
                         </div>
                     `).join('')}
                     ${state.gpuNodes.filter(n => n.status === 'available').length === 0 ? '<div class="empty-state" style="grid-column:1/-1;"><p>No GPU nodes available for booking.</p></div>' : ''}
@@ -4558,7 +4558,7 @@
                         <div class="card" style="padding:16px;">
                             <h4 style="font-size:14px;">${m.name}</h4>
                             <p style="font-size:12px;color:${m.status === 'installed' ? '#00d4ff' : '#6a7f9a'};margin-top:4px;">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</p>
-                            ${m.status === 'installed' ? '' : `<button class="btn btn-primary" style="margin-top:8px;width:100%;font-size:12px;padding:4px;">Install</button>`}
+                            ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;">Install</button>`}
                         </div>
                     `).join('')}
                 </div>
@@ -5420,7 +5420,7 @@
                         <span class="module-status ${m.status}">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</span>
                     </div>
                     <div class="module-desc">${m.desc}</div>
-                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary" style="margin-top:8px;width:100%;font-size:12px;padding:4px;" onclick="installModule('${m.id}')">Install</button>`}
+                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;" onclick="installModule('${m.id}')">Install</button>`}
                 </div>
             `).join('');
             document.getElementById('module-badge').textContent = modules.filter(m => m.status === 'installed').length;
