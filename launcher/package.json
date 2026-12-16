@@ -15,15 +15,18 @@
     "bundle:node": "bash ../scripts/build-node-bundle.sh all",
     "prebuild:win": "bash ../scripts/windows/prepare-nsis-service.sh && bash ../scripts/build-node-bundle.sh win-x64",
     "prebuild:mac": "bash ../scripts/build-node-bundle.sh mac-arm64",
-    "prebuild:linux": "bash ../scripts/build-node-bundle.sh linux-x64 && bash ../scripts/build-node-bundle.sh linux-arm64",
-    "build:win": "electron-builder --win --publish never",
-    "build:mac": "electron-builder --mac --publish never",
-    "build:linux": "electron-builder --linux --publish never",
+    "prebuild:linux": "bash ../scripts/build-node-bundle.sh linux-x64",
+    "prebuild:linux-arm64": "bash ../scripts/build-node-bundle.sh linux-arm64",
+    "build:win": "electron-builder --win --x64 --publish never",
+    "build:mac": "electron-builder --mac --arm64 --publish never",
+    "build:linux": "electron-builder --linux --x64 --publish never",
+    "build:linux-arm64": "electron-builder --linux --arm64 --publish never",
     "prebuild:all": "bash ../scripts/windows/prepare-nsis-service.sh && bash ../scripts/build-node-bundle.sh all",
     "build:all": "electron-builder -mwl --publish never",
     "prerelease": "bash ../scripts/windows/prepare-nsis-service.sh && bash ../scripts/build-node-bundle.sh all",
     "release": "electron-builder -mwl --publish always",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "electron": "^37.2.3",
@@ -38,8 +41,10 @@
   "build": {
     "appId": "ai.nettrades.launcher",
     "productName": "NETTRADES Launcher",
+    "artifactName": "NETTRADES-Launcher-${version}-${os}-${arch}.${ext}",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "build-resources"
     },
     "files": [
       "main.js",
@@ -48,8 +53,10 @@
       "modules.js",
       "compose-gpu.js",
       "node-daemon.js",
+      "updater.js",
       "build/**/*"
     ],
+    "afterPack": "build-scripts/verify-node-bundle.js",
     "extraResources": [
       {
         "from": "resources/node/${os}-${arch}",
@@ -79,15 +86,14 @@
         "provider": "github",
         "owner": "nettrades",
         "repo": "nettrades-platform",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ],
     "win": {
       "target": [
         "nsis",
         "portable"
-      ],
-      "icon": "build/icon.ico"
+      ]
     },
     "nsis": {
       "oneClick": false,
@@ -96,24 +102,38 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "NETTRADES Launcher",
-      "installerIcon": "build/icon.ico",
-      "uninstallerIcon": "build/icon.ico",
-      "license": "../LICENSE.txt"
+      "license": "../LICENSE.txt",
+      "artifactName": "NETTRADES-Launcher-Setup-${version}-${arch}.${ext}"
     },
     "portable": {
       "artifactName": "NETTRADES-Launcher-portable.exe"
     },
     "mac": {
-      "target": "dmg",
-      "icon": "build/icon.icns",
-      "category": "public.app-category.developer-tools"
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build-resources/entitlements.mac.plist",
+      "entitlementsInherit": "build-resources/entitlements.mac.plist"
     },
     "linux": {
       "target": [
         "AppImage",
         "deb"
       ],
-      "icon": "build/icon.png",
       "category": "Development",
       "desktop": {
         "entry": {
@@ -124,7 +144,6 @@
       "maintainer": "NETTRADES Team <support@nettrades.ai>"
     },
     "deb": {
-      "afterInstall": "scripts/postinstall.sh",
       "depends": [
         "bash"
       ],

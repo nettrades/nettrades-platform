@@ -23,6 +23,12 @@ on:
       - "scripts/check-node-bundle.py"
       - "scripts/node-smoke.js"
       - "scripts/make-test-gguf.py"
+      - "scripts/check-linux-installer.sh"
+      - "launcher/package.json"
+      - "launcher/package-lock.json"
+      - "launcher/updater.js"
+      - "launcher/build-scripts/**"
+      - "launcher/build-resources/**"
       - ".github/workflows/node-bundles.yml"
   workflow_dispatch:
 
@@ -57,9 +63,6 @@ jobs:
 
   smoke:
     needs: arm64-engine
-    if: |
-      matrix.target != 'mac-arm64' ||
-      github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +71,6 @@ jobs:
           - { os: ubuntu-22.04,     target: linux-x64 }
           - { os: ubuntu-24.04-arm, target: linux-arm64 }
           - { os: ubuntu-22.04-arm, target: linux-arm64 }
-          - { os: macos-15,         target: mac-arm64 }
           - { os: windows-latest,   target: win-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -134,3 +136,68 @@ jobs:
         run: |
           & launcher/resources/node/win-x64/nettrades-netsvc.exe uninstall
           if (Get-Service NETTRADESNetSvc -ErrorAction SilentlyContinue) { Write-Error "service still installed"; exit 1 }
+
+  # macOS runners queue for a long time, so the mac-arm64 smoke test does not
+  # run on pull requests (this workflow's other trigger is workflow_dispatch;
+  # it has no push trigger). It is a separate job because a job-level
+  # `if:` cannot see `matrix` (it is evaluated before the matrix expands), so
+  # a matrix-entry condition on `smoke` never skipped anything. Same steps as
+  # `smoke`, minus the Linux-arm64 and Windows-only ones.
+  smoke-macos:
+    if: github.event_name != 'pull_request'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nettrades-netsvc/go.mod
+          cache-dependency-path: nettrades-netsvc/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python tools
+        run: python -m pip install pefile macholib gguf numpy
+      - name: Build bundle (includes check-node-bundle.py)
+        run: scripts/build-node-bundle.sh mac-arm64 "ci-${GITHUB_SHA::8}"
+      - name: Test model
+        run: python scripts/make-test-gguf.py "$RUNNER_TEMP/smoke.gguf"
+      - name: Smoke test (Launcher client -> daemon -> llama-server)
+        run: node scripts/node-smoke.js launcher/resources/node/mac-arm64 "$RUNNER_TEMP/smoke.gguf"
+
+  # ---- The Launcher installer (issue #99): AppImage and .deb built with
+  # electron-builder carry the bundle. The afterPack hook
+  # (launcher/build-scripts/verify-node-bundle.js) fails the build if the
+  # bundle is missing or for the wrong CPU; check-linux-installer.sh then
+  # opens both installers and checks what a user would get.
+  package-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nettrades-netsvc/go.mod
+          cache-dependency-path: nettrades-netsvc/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python tools
+        run: python -m pip install pefile macholib
+      - name: Install Launcher dependencies
+        run: npm --prefix launcher ci
+      - name: Build AppImage and .deb (builds the linux-x64 bundle first)
+        run: npm --prefix launcher run build:linux
+      - name: Check the installers
+        run: scripts/check-linux-installer.sh launcher/dist

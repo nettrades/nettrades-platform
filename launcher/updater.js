@@ -1,0 +1,69 @@
+// =============================================================================
+// FILE: launcher/updater.js
+// PURPOSE:
+//   Decide whether the Launcher can update itself (issue #99).
+//
+//   electron-updater reads its feed from app-update.yml, which
+//   electron-builder writes from `build.publish` in package.json (GitHub
+//   Releases of nettrades/nettrades-platform). It only works for some ways of
+//   installing the Launcher:
+//
+//     Windows NSIS installer   yes
+//     Windows portable .exe    no  (nothing to update in place)
+//     macOS .dmg (+ .zip feed) yes, but only when the app is Developer-ID
+//                              signed; an unsigned build reports an error
+//     Linux AppImage           yes (needs $APPIMAGE, set by the AppImage runtime)
+//     Linux .deb               no  (the package manager owns /opt; a newer
+//                              .deb or apt updates it)
+//     dev run (`electron .`)   no
+//
+//   The bundled Node daemon and llama-server (resources/node) are part of the
+//   app, so a Launcher update also updates them. An installed Node service is
+//   a separate copy; node-daemon.js `serviceUpdateAvailable` offers to update
+//   it after a Launcher update.
+//
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// =============================================================================
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const FIRST_CHECK_DELAY_MS = 5000;
+
+/**
+ * The Linux package type electron-builder records in <resources>/package-type
+ * ("deb", "rpm", "pacman"), or null when there is none (AppImage, other OSes).
+ */
+function packageType(resourcesPath, { readFile = (p) => fs.readFileSync(p, 'utf8') } = {}) {
+    if (!resourcesPath) return null;
+    try {
+        const t = readFile(path.join(resourcesPath, 'package-type')).trim();
+        return /^[a-z]{1,16}$/.test(t) ? t : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+/**
+ * Returns { enabled: true } or { enabled: false, reason } for this install.
+ * Pure apart from reading <resources>/package-type, so it is unit-tested.
+ */
+function updateSupport({ isPackaged, platform = process.platform, env = process.env,
+    resourcesPath = process.resourcesPath, readFile } = {}) {
+    const off = (reason) => ({ enabled: false, reason });
+    if (!isPackaged) return off('development run (the app is not packaged)');
+    if (env.NETTRADES_DISABLE_AUTO_UPDATE === '1') return off('disabled by NETTRADES_DISABLE_AUTO_UPDATE=1');
+    if (platform === 'win32' && env.PORTABLE_EXECUTABLE_DIR) {
+        return off('portable build: download the new version from the releases page');
+    }
+    if (platform === 'linux') {
+        const t = packageType(resourcesPath, { readFile });
+        if (t) return off(`installed from a .${t} package: update it with the package manager or a newer .${t}`);
+        if (!env.APPIMAGE) return off('not running from an AppImage');
+    }
+    return { enabled: true };
+}
+
+module.exports = { updateSupport, packageType, CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS };

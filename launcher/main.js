@@ -56,6 +56,7 @@ const os = require('os');
 const https = require('https');
 const crypto = require('crypto');
 const nodeDaemon = require('./node-daemon');
+const updater = require('./updater');
 
 // -----------------------------------------------------------------------------
 // Disable GPU acceleration to avoid rendering errors on WSL
@@ -373,17 +374,17 @@ app.whenReady().then(() => {
         startNodeDaemon().catch((e) => logInfo(`Node daemon not started: ${e.message}`));
     }
 
-    // Start auto-updater
-    setupAutoUpdater();
+    // Start auto-updater (off for dev runs, portable, .deb: see updater.js)
+    const autoUpdateOn = setupAutoUpdater();
 
     // Start node discovery
     startNodeDiscovery();
     loadProxyUrlFromConfig();
 
     // Check for updates on startup
-    setTimeout(() => {
-        autoUpdater.checkForUpdates();
-    }, 5000);
+    if (autoUpdateOn) {
+        setTimeout(checkForUpdatesSafe, updater.FIRST_CHECK_DELAY_MS);
+    }
 });
 
 app.on('window-all-closed', () => {
@@ -511,12 +512,27 @@ registerSafe('backup-run-remote', async () => {
 // Auto-Updater
 // -----------------------------------------------------------------------------
 
+// The feed is app-update.yml, which electron-builder writes from
+// build.publish in package.json (GitHub Releases). Only published releases
+// are offered: CI uploads to a draft, a maintainer publishes it (issue #99).
+// Returns false when this install cannot update itself (updater.js says why).
 function setupAutoUpdater() {
-    autoUpdater.setFeedURL({
-        provider: 'github',
-        repo: 'nettrades-platform',
-        owner: 'nettrades',
+    const support = updater.updateSupport({
+        isPackaged: app.isPackaged,
+        platform: process.platform,
+        env: process.env,
+        resourcesPath: process.resourcesPath,
     });
+    if (!support.enabled) {
+        logInfo(`Auto-update off: ${support.reason}`);
+        return false;
+    }
+    autoUpdater.logger = {
+        info: (m) => logInfo(`[updater] ${m}`),
+        warn: (m) => logInfo(`[updater] ${m}`),
+        error: (m) => logError(`[updater] ${m}`),
+        debug: () => { },
+    };
 
     autoUpdater.on('checking-for-update', () => {
         mainWindow?.webContents.send('update-status', { status: 'checking' });
@@ -552,7 +568,14 @@ function setupAutoUpdater() {
             buttons: ['Restart Now', 'Later'],
         }).then((result) => {
             if (result.response === 0) {
-                autoUpdater.quitAndInstall();
+                // Stop the Node daemon this Launcher spawned first: on Windows
+                // the installer cannot replace nettrades-netsvc.exe or
+                // llama-server.exe while they run. An installed service is a
+                // separate copy and keeps running.
+                nodeQuitting = true;
+                stopNodeDaemon()
+                    .catch((e) => logError(`Stopping the Node daemon before the update failed: ${e.message}`))
+                    .finally(() => autoUpdater.quitAndInstall());
             }
         });
     });
@@ -565,9 +588,14 @@ function setupAutoUpdater() {
     });
 
     // Check for updates every 6 hours
-    setInterval(() => {
-        autoUpdater.checkForUpdates();
-    }, 21600000);
+    setInterval(checkForUpdatesSafe, updater.CHECK_INTERVAL_MS);
+    return true;
+}
+
+// checkForUpdates() rejects on network errors; the 'error' event already
+// reports them, so only log here instead of leaving an unhandled rejection.
+function checkForUpdatesSafe() {
+    autoUpdater.checkForUpdates().catch((e) => logError(`Update check failed: ${e.message}`));
 }
 
 // -----------------------------------------------------------------------------
@@ -576,6 +604,15 @@ function setupAutoUpdater() {
 
 function checkVirtualEnvironment() {
     const venvActivate = path.join(VENV_DIR, 'bin', 'activate');
+    if (!fs.existsSync(venvActivate) && app.isPackaged) {
+        // An installed Launcher looks for .venv inside its own (read-only)
+        // resources folder, where it can never exist. Only the Docker/dev
+        // features use it, and they check for it when used. The Node
+        // (models, chat) does not need it, so do not greet every user of the
+        // installer with a modal telling them to run a deployment script.
+        logInfo(`No Python virtual environment at ${VENV_DIR}: only the Docker/dev features need it (./scripts/nettrades-setup.sh dev from a checkout).`);
+        return;
+    }
     if (!fs.existsSync(venvActivate)) {
         logError(`Virtual environment not found at ${VENV_DIR}`);
         logInfo('Please run Phase 1 first: ./scripts/nettrades-setup.sh dev');
