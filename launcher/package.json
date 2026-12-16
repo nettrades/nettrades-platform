@@ -29,12 +29,12 @@
     "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
-    "electron": "^37.2.3",
+    "electron": "^45.7.0",
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
     "sudo-prompt": "^9.2.1",
-    "electron-updater": "^6.3.9",
+    "electron-updater": "^6.8.12",
     "bonjour": "^3.5.0",
     "axios": "^1.7.2"
   },
@@ -159,6 +159,11 @@
         "docker.io",
         "docker-compose"
       ]
+    }
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
     }
   }
 }
