@@ -2812,27 +2812,33 @@
 		        const dockerTitle = document.createElement('h3');
 		        dockerTitle.style.margin = '20px 0 12px';
 		        dockerTitle.textContent = '🐳 In the Docker stack (dynamo-data/models)';
+		        dockerTitle.style.gridColumn = '1 / -1';
 		        list.appendChild(dockerTitle);
+		        list.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
 		    }
 		    if (state.models.length === 0) {
 		        // nothing: see "On this computer" above
 		    } else {
 		        state.models.forEach(model => {
+		            // Files in the Docker folder are downloaded: listModels() sets
+		            // no status, so the label and the button share this default.
+		            const status = model.status || 'downloaded';
 		            const item = document.createElement('div');
-		            item.className = 'model-item';
+		            item.className = 'card model-item';
+		            item.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;justify-content:space-between;';
 		            item.innerHTML = `
 		                <div class="model-info">
 		                    <h4>${escapeHtml(model.name)}</h4>
 		                    <div class="meta">
 		                        <span class="tag">${escapeHtml(model.type || 'gguf')}</span>
 		                        <span>${model.size ? (model.size / 1024 / 1024 / 1024).toFixed(2) + ' GB' : 'Unknown'}</span>
-		                        <span>${escapeHtml(model.status || 'downloaded')}</span>
+		                        <span>${escapeHtml(status)}</span>
 		                    </div>
 		                </div>
 		                <div>
-		                    ${model.status === 'downloaded'
-		                        ? '<button class="btn btn-secondary" disabled>✅ Downloaded</button>'
-		                        : model.status === 'downloading'
+		                    ${status === 'downloaded'
+		                        ? '<button class="btn btn-secondary btn-block" disabled>✅ Downloaded</button>'
+		                        : status === 'downloading'
 		                            ? '<button class="btn btn-secondary" disabled>⏳ Downloading...</button>'
 		                            : `<button class="btn btn-primary" onclick="downloadModel(${jsArg(model.name)}, ${jsArg(model.type || 'gguf')})">⬇️ Download</button>`
 		                    }
