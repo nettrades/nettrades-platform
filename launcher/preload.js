@@ -388,6 +388,9 @@ contextBridge.exposeInMainWorld('api', {
     nodeLoadModel: (model) => ipcRenderer.invoke('node-load-model', model),
     nodeAdmissionSettingsGet: () => ipcRenderer.invoke('node-admission-settings-get'),
     nodeAdmissionSettingsSet: (settings) => ipcRenderer.invoke('node-admission-settings-set', settings),
+    // Model catalogue: the renderer sends an id, never a URL.
+    nodeCatalog: () => ipcRenderer.invoke('node-catalog'),
+    nodeCatalogDownload: (id, sourceId) => ipcRenderer.invoke('node-catalog-download', id, sourceId),
 
     // ──────────────────────────────────────────────────────────────────────────
     // WSL Installation Helpers (NEW 2026-10-22)
