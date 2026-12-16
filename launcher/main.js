@@ -59,6 +59,7 @@ const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
+const { makeChangeLogger } = require('./log-throttle');
 
 // -----------------------------------------------------------------------------
 // Disable GPU acceleration to avoid rendering errors on WSL
@@ -3055,6 +3056,9 @@ function getLangGraphApiKey() {
 // ─── Plain async helpers (extracted from the ipcMain.handle wrappers) ───
 // -----------------------------------------------------------------------------
 
+// The Demo tab polls these every 5 s; log a failure once, not on every poll.
+const pollLog = makeChangeLogger({ logError: (m) => logError(m), logInfo: (m) => logInfo(m) });
+
 async function fetchHealthNodes() {
     try {
         const resp = await fetch(`${getLangGraphUrl()}/nodes`, {
@@ -3063,9 +3067,10 @@ async function fetchHealthNodes() {
         });
         if (!resp.ok) return { success: false, error: `HTTP ${resp.status}`, nodes: [] };
         const data = await resp.json();
+        pollLog.ok('fetchHealthNodes');
         return { success: true, nodes: data.nodes || [] };
     } catch (e) {
-        logError(`fetchHealthNodes failed: ${e.message}`);
+        pollLog.fail('fetchHealthNodes', e.message);
         return { success: false, error: e.message, nodes: [] };
     }
 }
@@ -3091,9 +3096,10 @@ async function fetchClusterState(clusterId = 1) {
         });
         if (!resp.ok) return { success: false, error: `HTTP ${resp.status}` };
         const data = await resp.json();
+        pollLog.ok('fetchClusterState');
         return { success: true, data };
     } catch (e) {
-        logError(`fetchClusterState failed: ${e.message}`);
+        pollLog.fail('fetchClusterState', e.message);
         return { success: false, error: e.message };
     }
 }

@@ -52,6 +52,7 @@
       "index.html",
       "modules.js",
       "compose-gpu.js",
+      "log-throttle.js",
       "node-daemon.js",
       "updater.js",
       "vram-admission.js",
