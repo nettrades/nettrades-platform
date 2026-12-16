@@ -22,7 +22,7 @@ The platform started as an Odoo-centric sovereign AI stack. That was the wrong l
 
 **The product strategy is therefore: Node first, Coordinator second, Odoo third.**
 - **Node** is a standalone desktop application that installs like LM Studio: signed installer, auto-update, no Docker, no WSL, no repo clone, SQLite + OS keychain, bundled inference binary.
-- **Coordinator** is the governance/control plane. It runs on any Node; it does not require Odoo or PostgreSQL for a single-user deployment.
+- **Coordinator** is the governance/control plane for a team or network. It can run on the same computer as a Node. It needs PostgreSQL and its identity service (ADR-034), not Odoo. A single user runs a Node on its own (ADR-025).
 - **Odoo** is an optional connector. `odoo-proxy` remains the low-latency transport for Odoo; MCP is the standard connector for SAP, Salesforce, and n8n.
 
 Everything below is consistent with that strategy. ADRs that are not have been marked superseded.
@@ -1337,9 +1337,10 @@ The parity checklist in the roadmap is fully ticked.
 
 ---
 
-## ADR-034 — Enterprise identity: SSO, SCIM, roles and OAuth on the Coordinator
+## ADR-034 — Enterprise identity: Keycloak, brokered SSO, SCIM, roles and OAuth on the Coordinator
 
 **Date:** 2026-12-16
+**Revised:** 2026-12-16 (identity service chosen: Keycloak, with the customer's identity provider brokered behind it)
 **Status:** **Accepted**
 
 ### Context
@@ -1348,8 +1349,11 @@ Phase 3 (issue #29) plans `nettrades_users`, `nettrades_tenants` and
 row-level security, so the Coordinator stops borrowing Odoo's `res.users`.
 None of this exists yet:
 - `deploy/docker/init-infra.sql` has no user or tenant tables;
-- the admin console decides who is an administrator with `is_admin = uid <= 2`
-  (`deploy/docker/nettrades-ui/app/admin.py`);
+- the admin console signs users in by relaying their Odoo password to
+  `/web/session/authenticate`, and decides who is an administrator with
+  `is_admin = uid <= 2` (`deploy/docker/nettrades-ui/app/admin.py`);
+- the Launcher reads `ODOO_ADMIN_PASSWORD` from `.env`, falls back to
+  `admin`, and sends it to the Coordinator (`launcher/main.js`);
 - nothing in the repository implements OIDC, SAML or SCIM.
 
 Enterprise buyers ask about identity first. The two most common vendor
@@ -1358,90 +1362,333 @@ security questionnaires (VSA and Shared Assessments SIG) are reported to ask:
 - how quickly a deprovisioned user loses access.
 
 That report comes from vendor sources, so verify it against the current
-questionnaires. LM Studio's Enterprise tier already lists SSO with Okta, Google
-Workspace and other SAML/OIDC providers, so SSO is table stakes, not a
-differentiator.
+questionnaires. LM Studio's Enterprise tier already lists SSO with Okta,
+Google Workspace and other SAML/OIDC providers, so SSO is table stakes.
 
-The MCP server (ADR-032) needs an OAuth authorization server. MCP 2026-07-28
-requires OAuth with issuer validation and favours Client ID Metadata
-Documents.
+Most organisations already have an identity provider, usually Microsoft
+Entra ID or Google Workspace. Users expect to sign in with it.
+
+The MCP server (ADR-032) needs an OAuth 2.1 authorization server. MCP
+2026-07-28 requires:
+- Protected Resource Metadata (RFC 9728) naming the authorization server;
+- PKCE, resource indicators (RFC 8707) and issuer validation (RFC 9207).
+
+It prefers Client ID Metadata Documents (CIMD) for client registration, and
+deprecates Dynamic Client Registration (RFC 7591), which stays for backward
+compatibility.
+
+**The customer's identity provider cannot be that authorization server on its
+own:**
+- Entra ID publishes no RFC 7591 registration endpoint. Its CIMD support is a
+  public preview, not recommended for production.
+- Google has neither.
+- Claude, ChatGPT and VS Code therefore cannot register themselves with a
+  customer's Entra or Google. Something in the middle has to issue the
+  tokens.
 
 ### Decision
 
-- **Local accounts** remain for small installs and break-glass access. New
-  passwords use argon2id. `pbkdf2_sha512` hashes from Odoo are accepted for
-  migrated users and rehashed on next login.
-- **OIDC** single sign-on comes first (Microsoft Entra ID, Google Workspace,
-  Okta, Keycloak). **SAML 2.0** follows for organisations that require it.
-- **SCIM 2.0** (RFC 7643 schema, RFC 7644 protocol) creates, updates and
-  deactivates users and group memberships from the identity provider.
-  Deactivation revokes sessions, API keys and MCP tokens immediately.
-- **The Coordinator is the OAuth authorization server** for its own APIs and
-  its MCP server. It issues short-lived access tokens bound to a user or
-  service identity, and supports Client ID Metadata Documents for MCP
-  clients. With SSO configured, users authenticate at the identity provider,
-  and the Coordinator issues the tokens.
-- **Roles** are fixed and documented at first: owner, admin, operator,
-  developer, member, auditor. Each maps to scopes on the public APIs
-  (ADR-032), and every route declares its scope. Custom roles come later. The
-  `uid <= 2` rule is removed.
-- **Step-up authentication** is required for secrets, key rotation, user
-  management and NODE enrolment, as ADR-013 already requires for the admin
-  console.
+**1. Identity service: Keycloak.**
+- The Coordinator runs one Keycloak (Apache-2.0, CNCF) as its identity
+  service, from the official container image, which carries its own Java
+  runtime. Nothing is installed on the host, and a NODE never runs Keycloak.
+- **Coordinator:** one realm, single tenant (ADR-028). One Coordinator per
+  network (ADR-040).
+- **HUB:** a Keycloak cluster, one realm, with an Organization per customer
+  company. Each Organization can link its own identity provider; users are
+  routed to it by email domain.
+- **Configuration only.** No Keycloak extensions (SPIs), custom providers or
+  authorization services. Login-page styling is allowed. The updater applies
+  all configuration through Keycloak's Admin API, from one adapter module.
+- Keycloak keeps its data in its own database and role on the Coordinator's
+  PostgreSQL, without superuser rights. Its backups contain password hashes
+  and signing keys, and are encrypted (ADR-014).
+
+**2. Customer identity providers sit behind Keycloak ("brokering"). This is
+the default and, at first, the only supported mode.**
+- Supported:
+  - OpenID Connect: Entra ID, Google Workspace, Okta, Ping, Auth0 or any
+    OIDC provider;
+  - on-premises Active Directory or LDAP, through Keycloak's LDAP
+    federation;
+  - local accounts for organisations without an identity provider;
+  - SAML 2.0 later, for organisations that require it.
+- An organisation may use several at once. The Coordinator administrator
+  connects them in the setup wizard or the settings screen.
+- **Required controls:**
+  - **Pin the tenant.** Entra uses the tenant-specific issuer
+    (`login.microsoftonline.com/<tenant-id>/v2.0`), never `/common` or
+    `/organizations`, and the `tid` claim is checked. Google Workspace checks
+    the `hd` claim.
+  - **Identify users by the provider's permanent ID** (`oid` with `tid`, or
+    `sub`), never by email. Email is never trusted for linking; this blocks
+    the "nOAuth" takeover.
+  - **Only invited or synchronised users get an account.** A first login
+    through the provider never creates an account for a stranger.
+  - **Link an existing local account only after email verification** of
+    that account ("verify existing account by email"), never automatically.
+  - **SAML, when added:** IdP-initiated login stays off, and signed
+    assertions are required.
+- **Direct mode** (the customer's provider replacing Keycloak) is not
+  supported at first. It may be added later for organisations whose policy
+  requires it, Okta first, with:
+  - an automatic capability check of the provider's metadata;
+  - a validation profile per provider;
+  - a break-glass account;
+  - a daily health check.
+
+**3. Local accounts.**
+- For small organisations and for break-glass access:
+  - passwords hashed with Argon2id (Keycloak's default since version 25), at
+    or above OWASP's minimums;
+  - a password policy; brute-force protection on;
+  - TOTP; passkeys, with password and TOTP kept as fallback while Keycloak
+    marks passkeys as preview.
+- **Break-glass:** every Coordinator keeps at least one local administrator
+  that does not depend on the customer's identity provider. Its credentials
+  are in OpenBao, and every use is audited.
+- Odoo password hashes are not imported.
+
+**4. Keycloak is the OAuth 2.1 authorization server for the Coordinator's
+APIs and its MCP server.**
+- The MCP server publishes Protected Resource Metadata naming Keycloak.
+- **Client registration:**
+  - CIMD on;
+  - Dynamic Client Registration off, and Keycloak's native
+    `/clients-registrations/default` endpoint disabled;
+  - CIMD documents are fetched only from a list of trusted domains, through
+    an outbound proxy that blocks private and loopback addresses (Keycloak's
+    CIMD fetching has had SSRF issues);
+  - redirect URIs must match the client's published document exactly;
+  - a consent screen always names the client's domain;
+  - clients that cannot use CIMD are pre-registered by an administrator.
+- **Audience:** every token names exactly one resource. Keycloak's
+  `resource-indicators` feature is used when it is supported; until then, an
+  audience mapper per client scope. Each service rejects tokens whose audience
+  is not its own.
+- **Phase 2:** Enterprise-Managed Authorization (ID-JAG; RFC 7523 JWT grant).
+  - The customer's administrator approves AI clients once in their own
+    identity provider.
+  - It is turned on for a provider when that provider and Keycloak both
+    support it as stable. Okta supports it today; Keycloak accepts it
+    experimentally since 26.7.
+
+**5. Tokens and sessions.**
+- Services validate Keycloak tokens offline against cached signing keys.
+  Chats, API calls and NODE traffic never call Keycloak per request.
+- Access tokens live at most 5 minutes. Refresh tokens rotate.
+- **No token passthrough:** a service never forwards a user's token to
+  another system. The Connector Gateway uses its own credentials for each
+  connector and checks the user's permissions in NETTRADES' tables.
+- **The Launcher signs users in as a native app (RFC 8252):**
+  - in the system browser, never an embedded window;
+  - with a loopback redirect and PKCE;
+  - as a public client with no secret;
+  - with tokens in the OS keychain (ADR-022).
+
+  It never reads Coordinator `.env` files and never holds a shared
+  administrator credential.
+- **A Keycloak restart or upgrade** delays new sign-ins and token refreshes.
+  Clients that cannot refresh within the access-token lifetime sign in
+  again. Running work is not affected.
+
+**6. Provisioning and deprovisioning.**
+- Users enter by invitation, or by synchronisation from the customer's
+  system:
+  - **Microsoft Graph delta connector first.** Users and groups, with read
+    permissions only (`User.Read.All`, `GroupMember.Read.All`), certificate
+    authentication, and a periodic full reconcile, because delta does not
+    report every membership change.
+  - **SCIM 2.0** (RFC 7643, RFC 7644) later, for Okta and others. It must be
+    tested against Entra and Okta, which deactivate with `PATCH active=false`
+    and shape PATCH requests differently.
+  - **Odoo user import** through the Odoo connector (ADR-021, ADR-027). It imports
+    names, emails and groups, and sends single-use, expiring invitations.
+    Passwords are never imported. Odoo groups never grant a NETTRADES
+    administrator role without approval by a NETTRADES administrator.
+- **Deprovisioning** (from Graph, SCIM or an administrator) immediately ends
+  the user's Keycloak sessions and refresh tokens, revokes their API keys and
+  MCP tokens, and takes full effect within one access-token lifetime.
+
+**7. Authorisation stays in NETTRADES' own tables.**
+- Roles are fixed and documented at first: owner, admin, operator, developer,
+  reviewer (ADR-039), member, auditor. Each maps to scopes on the public APIs
+  (ADR-032), and every route declares its scope. Custom roles come later.
+- Users are keyed by NETTRADES' own `user_id`. A mapping table
+  (`issuer`, `subject`) → `user_id` links them to identities. Keycloak's IDs
+  are never used as keys.
+- Only standard claims are used (`sub`, `email`, `name`, `groups`, `tid`).
+- The `uid <= 2` rule and the Odoo password relay are removed.
+
+**8. Step-up authentication** is required for secrets, key rotation, user
+management and NODE enrolment, as ADR-013 already requires for the admin
+console.
+
+**9. NODE and machine identities do not use Keycloak.**
 - **NODE enrolment:**
   - An admin or operator issues a short-lived, single-use enrolment token,
     bound to the `tenant_id` (ADR-028).
-  - The NODE exchanges it for its own credential, kept in the NODE's keychain
-    (ADR-022).
-  - Each credential can be revoked on its own.
-- **Audit:** every identity event (login, failure, role change, provisioning,
-  token issue, key creation) is written to the audit log (ADR-038).
-- **Across Coordinators** (ADR-040): users stay in their home Coordinator. No
-  user database is replicated. When a request is forwarded to a peer
-  Coordinator:
-  1. the home Coordinator issues a short-lived signed assertion of the user
-     and their scopes, following the OAuth identity-chaining pattern (token
-     exchange, RFC 8693, then a JWT grant, RFC 7523);
-  2. the peer exchanges the assertion for its own short-lived token and
-     applies its own policy.
+  - The NODE generates a key pair. The private key stays in the OS keychain
+    (ADR-022), or the TPM or Secure Enclave where available.
+  - The Coordinator records the public key and assigns the `node_id`. Every
+    NODE request is signed with that key, or sent over mutually
+    authenticated TLS. The Coordinator takes the `node_id` from the
+    credential, never from the request body.
+  - The Coordinator decides the addresses it routes to (for example RPC
+    workers). A NODE cannot choose them.
+  - Each NODE credential can be revoked on its own. No credential is shared
+    between NODEs.
+- **Services:**
+  - Coordinator-to-HUB traffic uses Keycloak service accounts authenticated
+    with signed keys (`private_key_jwt`), not shared secrets.
+  - API keys for scripts and CI are platform-issued, hashed at rest, scoped
+    and revocable.
 
-  Deprovisioning at home takes effect across the federation at the next token
-  expiry, at most 5 minutes.
+**10. Odoo is a relying party, never an identity provider.** Odoo signs in
+through the Coordinator's Keycloak with Odoo's `auth_oauth` or OCA
+`auth_oidc`:
+- as a confidential client with PKCE;
+- matching users on `sub`;
+- keeping one local Odoo administrator for emergencies.
+
+**11. Hardening and upgrades** (ADR-035, ADR-041):
+- The Keycloak image is pinned by version and digest. Security releases are
+  applied within days through the updater; feature upgrades follow the
+  normal staged rollout.
+- Keycloak's database is snapshotted before every minor or major upgrade,
+  because Keycloak cannot roll back its schema. A failed upgrade restores the
+  snapshot.
+- The admin console runs on its own hostname that is not exposed. The
+  `master` realm is for administration only.
+- The bootstrap administrator is generated at install, stored in OpenBao, and
+  replaced by a permanent administrator; the temporary one is then deleted.
+- The container has a memory limit (Keycloak sizes its heap from it).
+
+**12. Exit plan: Keycloak must stay replaceable.**
+- Rules 1 ("configuration only, one adapter module"), 7 ("own `user_id`,
+  mapping table, standard claims, authorisation in our tables") and 5
+  ("offline validation of standard tokens") are what keep it replaceable.
+- Users sign in at a fixed address that NETTRADES controls
+  (`id.<coordinator-domain>`). Passkeys and links therefore survive a change
+  of identity product.
+- Replacing Keycloak means:
+  - writing a new adapter;
+  - exporting and importing users, identity-provider settings and client
+    registrations;
+  - running both in parallel during the changeover.
+
+  Users sign in once more; local-account users may need to reset a password
+  or re-enrol a passkey.
+
+**13. Audit:** every identity event is written to the audit log (ADR-038):
+login, failure, role change, provisioning, token issue, key creation,
+break-glass use, and change of identity-provider settings.
+
+**14. Across Coordinators** (ADR-040): users stay in their home Coordinator.
+No user database is replicated. When a request is forwarded to a peer
+Coordinator:
+1. the home Coordinator issues a short-lived signed assertion of the user and
+   their scopes, following the OAuth identity-chaining pattern (token
+   exchange, RFC 8693, then a JWT grant, RFC 7523);
+2. the peer exchanges the assertion for its own short-lived token and applies
+   its own policy.
+
+Deprovisioning at home takes effect across the federation at the next token
+expiry, at most 5 minutes.
 
 ### Consequences
 
 - The Coordinator can pass the identity section of an enterprise security
   review, and can answer "how fast does a removed user lose access" with a
   number.
+- Users sign in with their own Microsoft, Google or Okta account, with their
+  own MFA, passkeys and conditional-access rules. NETTRADES never sees their
+  passwords.
+- AI clients can sign in for every customer, whatever identity provider the
+  customer uses.
 - Odoo's user table stops being an identity source, completing ADR-020 for
   `person`.
-- Identity is security-critical code. Every change is Agent Workflow 3, with
-  tests for each flow, including deactivation and token revocation.
+- **Cost:**
+  - Keycloak needs memory: about 0.6 GB idle in third-party tests, sized at
+    1,250 MB with caches. The container limit is 1–2 GB. It also starts more
+    slowly than the other services (reported 30–60 seconds).
+  - This raises the Coordinator's minimum memory (ADR-036). A single user
+    runs only a NODE (ADR-025) and is not affected.
+- Keycloak's security releases are frequent: 26.7.1 alone fixed 12 CVEs.
+  Patching within days is an operational commitment.
+- CIMD in Keycloak is experimental. Its configuration is reviewed at every
+  Keycloak upgrade.
+- Identity is security-critical. Every change is Agent Workflow 3, with tests
+  for each flow, including deprovisioning, token revocation, tenant pinning
+  and audience checks.
 
 ### Alternatives considered
 
-- **Delegating identity to Odoo.** Rejected by ADR-020 and ADR-011.
-- **Bundling Keycloak as the only identity system.** Rejected as the default:
-  it's heavy for a single-team Coordinator. It remains a supported OIDC
-  provider.
-- **A hosted identity service run by NETTRADES.** Rejected: a Coordinator must
-  work with no NETTRADES cloud (ADR-028).
+- **Built-in accounts, with the Coordinator as its own OAuth server** (Authlib
+  or django-oauth-toolkit). Rejected:
+  - NETTRADES would own the password store, the OAuth server, CIMD,
+    resource indicators, consent and token lifecycle;
+  - Authlib has no built-in CIMD, Protected Resource Metadata or resource
+    indicators;
+  - self-built SAML has a poor record (GitLab CVE-2024-45409; pysaml2
+    signature wrapping through 7.5.5).
+- **The customer's identity provider as the only authorization server
+  ("direct mode").** Rejected as the default, because Entra and Google cannot
+  register AI clients. Possible later as an advanced option (Decision 2).
+- **Dex.** Rejected: no CIMD or Dynamic Client Registration; its SAML
+  connector is marked unmaintained; local users are for testing only.
+- **authentik** (Python). Not chosen now:
+  - no CIMD (request open), and client registration needs a bearer token;
+  - several 2026 authentication bypasses, one rated 9.8;
+  - in one test, slower logins and more memory than Keycloak.
+
+  It is the main candidate if Keycloak has to be replaced.
+- **Zitadel.** Not chosen: AGPL; CIMD not merged; an October 2026 cluster of
+  authentication bypasses. It is the lightest in memory.
+- **Ory Hydra and Kratos.** Not chosen: CIMD is only in the paid Enterprise
+  edition; organisations, SAML and SCIM need the Ory Enterprise License.
+- **Odoo as identity provider.** Rejected:
+  - Odoo Community cannot be one without a paid third-party module (OPL-1),
+    bought again for every Odoo version;
+  - that would reproduce the upgrade burden this platform is leaving behind
+    (ADR-020, ADR-011).
+- **A hosted identity service run by NETTRADES.** Rejected: a Coordinator
+  must work with no NETTRADES cloud (ADR-028).
 
 ### Exit criterion
 
-A Coordinator is connected to Entra ID and to Keycloak.
-- Users sign in with SSO.
-- A user removed in the identity provider loses access within one SCIM sync
-  interval, including API keys and MCP tokens.
-- An MCP client authorizes through the Coordinator.
+A Coordinator is connected to Entra ID, to Google Workspace, and to local
+accounts.
+- Users sign in through Keycloak with each of them. A user from another Entra
+  tenant is refused (tested).
+- A user removed in Entra loses access within one access-token lifetime after
+  the next sync, including API keys and MCP tokens (tested).
+- An MCP client (Claude Code or VS Code) authorizes through Keycloak with
+  CIMD. A token for another audience is refused (tested).
+- The Launcher signs in through the system browser. No administrator
+  credential exists on the NODE.
 - Every role is enforced on every public route (tested).
 - The audit log records each event.
+- A Keycloak upgrade runs through the updater with a snapshot, and a forced
+  failure restores it.
 
 ### References
 
 - RFC 7643 (SCIM core schema) and RFC 7644 (SCIM protocol): https://www.rfc-editor.org/rfc/rfc7644
-- MCP 2026-07-28 authorization changes: https://modelcontextprotocol.io/specification/2026-07-28/changelog
-- MCP 2025-11-25 authorization (Client ID Metadata Documents): https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization
+- RFC 8252 (OAuth 2.0 for native apps): https://www.rfc-editor.org/rfc/rfc8252
+- RFC 9728 (OAuth 2.0 Protected Resource Metadata): https://datatracker.ietf.org/doc/html/rfc9728
+- MCP 2026-07-28 authorization: https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/index
+- MCP security best practices (token passthrough): https://modelcontextprotocol.io/docs/latest/tutorials/security/security_best_practices
+- MCP Enterprise-Managed Authorization: https://modelcontextprotocol.io/extensions/auth/enterprise-managed-authorization
+- Keycloak as MCP authorization server: https://www.keycloak.org/securing-apps/mcp-authz-server
+- Keycloak identity assertion JWT grant: https://www.keycloak.org/securing-apps/identity-assertion-jwt-authorization-grant
+- Keycloak in containers (memory): https://www.keycloak.org/server/containers
+- Keycloak bootstrap admin: https://www.keycloak.org/server/bootstrap-admin-recovery
+- Keycloak SSRF issues in CIMD: https://github.com/keycloak/keycloak/issues/50529, https://github.com/keycloak/keycloak/issues/53812
+- Entra without Dynamic Client Registration: https://techcommunity.microsoft.com/blog/azuredevcommunityblog/building-mcp-servers-with-entra-id-and-pre-authorized-clients/4508453
+- Entra: migrate off email claims (nOAuth): https://learn.microsoft.com/en-us/entra/identity-platform/migrate-off-email-claim-authorization
+- Microsoft Graph delta query: https://learn.microsoft.com/en-us/graph/delta-query-overview
+- Identity provider comparison (third-party test; verify): https://computingforgeeks.com/keycloak-vs-authentik-vs-zitadel-vs-authelia/
 - LM Studio Enterprise SSO: https://lmstudio.ai/enterprise
 - Security-questionnaire identity items (vendor source; verify): https://ssojet.com/blog/sso-scim-security-questionnaire-answers
 
