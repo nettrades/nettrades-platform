@@ -5,9 +5,26 @@
 # PURPOSE:
 #   Creates a complete backup of the NETTRADES platform.
 #   Backs up:
-#     - PostgreSQL databases (Odoo + LangGraph checkpoints)
-#     - Docker volumes (Odoo data, Grafana, Prometheus, etc.)
-#     - Configuration files (.env, custom Odoo modules)
+#     - PostgreSQL: every database, as one consistent pg_dumpall
+#     - Docker volumes of this Compose project (OpenBao, Odoo filestore,
+#       Grafana, ...), found by their Compose labels. The Postgres volume
+#       is not copied: the dump is its consistent copy.
+#     - Bind-mounted data (odoo-data, dynamo-data except models)
+#     - Configuration (.env, custom Odoo modules, docker-compose.yaml)
+#
+#   NOT backed up: model files (deploy/docker/dynamo-data/models). They are
+#   large and can be downloaded again (ADR-041). The backup records which
+#   models existed (config/models-manifest.tsv), and restore.sh keeps the
+#   models that are on disk and lists the missing ones.
+#
+#   The backup is written as one .tar.gz, readable only by its owner (it
+#   contains .env). It refuses to start without enough free space, and a
+#   failed step fails the backup instead of reporting success.
+#
+# ENVIRONMENT:
+#   NETTRADES_BACKUP_RESERVE_BYTES  free space to leave on the disk after
+#                                   the backup (default 2 GiB)
+#   NETTRADES_BACKUP_RETENTION_DAYS local backups to keep, in days (30)
 #
 # USAGE:
 #   ./backup.sh [--output-dir /path/to/backups] [--remote] [--auto]
@@ -29,6 +46,7 @@
 # =============================================================================
 
 set -euo pipefail
+umask 077   # the backup contains .env and every database
 
 # -----------------------------------------------------------------------------
 # Source shared libraries
@@ -40,6 +58,12 @@ cd "$PROJECT_ROOT"
 source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
+source "$SCRIPT_DIR/lib/backup-common.sh"
+
+COMPOSE_FILE="deploy/docker/docker-compose.yaml"
+PG_VOLUME_KEY="${NETTRADES_PG_VOLUME_KEY:-postgres_data}"
+RESERVE_BYTES="${NETTRADES_BACKUP_RESERVE_BYTES:-2147483648}"
+RETENTION_DAYS="${NETTRADES_BACKUP_RETENTION_DAYS:-30}"
 
 # -----------------------------------------------------------------------------
 # Parse arguments
@@ -106,8 +130,59 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_NAME="nettrades-backup-$TIMESTAMP"
 BACKUP_PATH="$BACKUP_DIR/$BACKUP_NAME"
 
+# Leftovers of an interrupted run are never valid backups.
+find "$BACKUP_DIR" -maxdepth 1 -name 'nettrades-backup-*.tar.gz.partial' -delete 2>/dev/null || true
+
+PROJECT="$(compose_project)"
+if [[ -z "$PROJECT" ]]; then
+    log_error "Cannot read the Compose project from $COMPOSE_FILE"
+    exit 1
+fi
+
+# -----------------------------------------------------------------------------
+# Free space: the backup needs room for its folder AND its archive. Running
+# out of space half-way through left a truncated archive and, on WSL, a
+# read-only Ubuntu disk.
+# -----------------------------------------------------------------------------
+log_step "Checking free space..."
+estimate=0
+pg_bytes=$(docker_compose -f "$COMPOSE_FILE" exec -T postgres psql -U odoo -d postgres -tAc \
+    "SELECT COALESCE(sum(pg_database_size(datname)),0) FROM pg_database" 2>/dev/null | tr -dc '0-9' || true)
+estimate=$(( estimate + ${pg_bytes:-0} ))
+for key in $(compose_volume_keys); do
+    [[ "$key" == "$PG_VOLUME_KEY" ]] && continue
+    vol=$(volume_for_key "$PROJECT" "$key")
+    [[ -z "$vol" ]] && continue
+    b=$(docker_cmd run --rm -v "$vol:/data:ro" alpine du -sb /data 2>/dev/null | cut -f1 || true)
+    estimate=$(( estimate + ${b:-0} ))
+done
+for binddir in odoo-data dynamo-data; do
+    [[ -d "deploy/docker/$binddir" ]] || continue
+    b=$(du -sb --exclude=models "deploy/docker/$binddir" 2>/dev/null | cut -f1 || true)
+    estimate=$(( estimate + ${b:-0} ))
+done
+needed=$(( 2 * estimate + RESERVE_BYTES ))
+free_bytes() { df -PB1 "$1" 2>/dev/null | awk 'NR==2{print $4}'; }
+avail=$(free_bytes "$BACKUP_DIR"); avail=${avail:-0}
+human() { numfmt --to=iec "$1" 2>/dev/null || echo "$1 bytes"; }
+if (( avail < needed )); then
+    log_error "Not enough free space in $BACKUP_DIR: need $(human "$needed"), have $(human "$avail")."
+    exit 1
+fi
+# WSL: Ubuntu's disk is a file on a Windows drive that grows as it fills,
+# so that drive's free space is the real limit.
+if [[ "$(detect_wsl)" == true && -d /mnt/c ]]; then
+    winfree=$(free_bytes /mnt/c); winfree=${winfree:-0}
+    if (( winfree > 0 && winfree < needed )); then
+        log_error "Not enough free space on Windows drive C: (WSL's disk grows there): need $(human "$needed"), have $(human "$winfree")."
+        exit 1
+    fi
+fi
+log_success "Free space OK: need about $(human "$needed"), have $(human "$avail")"
+
 log_info "Creating backup: $BACKUP_NAME"
 mkdir -p "$BACKUP_PATH"
+echo 2 > "$BACKUP_PATH/format"   # restore.sh reads this
 
 # -----------------------------------------------------------------------------
 # 1. Backup PostgreSQL using pg_dumpall
@@ -115,16 +190,15 @@ mkdir -p "$BACKUP_PATH"
 log_step "Backing up PostgreSQL..."
 mkdir -p "$BACKUP_PATH/postgres"
 
-if docker_compose -f deploy/docker/docker-compose.yaml ps postgres &>/dev/null; then
-    if docker_compose -f deploy/docker/docker-compose.yaml exec -T postgres pg_dumpall -U odoo > "$BACKUP_PATH/postgres/dumpall.sql" 2>/dev/null \
-        && [[ -s "$BACKUP_PATH/postgres/dumpall.sql" ]]; then
-        log_success "PostgreSQL backup complete ($(du -h "$BACKUP_PATH/postgres/dumpall.sql" | cut -f1))"
-    else
-        log_warning "PostgreSQL backup may be incomplete. Check the dump file."
-    fi
+# A backup without the databases is not a backup: fail, so the
+# BackupTooOld alert fires, instead of reporting success.
+if docker_compose -f "$COMPOSE_FILE" exec -T postgres pg_dumpall -U odoo > "$BACKUP_PATH/postgres/dumpall.sql" \
+    && [[ -s "$BACKUP_PATH/postgres/dumpall.sql" ]]; then
+    log_success "PostgreSQL backup complete ($(du -h "$BACKUP_PATH/postgres/dumpall.sql" | cut -f1))"
 else
-    log_warning "PostgreSQL container not running. Skipping database backup."
-    echo "PostgreSQL container not running" > "$BACKUP_PATH/postgres/ERROR.txt"
+    log_error "PostgreSQL dump failed (is the postgres service running?). No backup was made."
+    rm -rf "$BACKUP_PATH"
+    exit 1
 fi
 
 # -----------------------------------------------------------------------------
@@ -133,22 +207,29 @@ fi
 log_step "Backing up Docker volumes..."
 mkdir -p "$BACKUP_PATH/volumes"
 
-# Get all volumes used by the stack
-VOLUMES=$(docker_compose -f deploy/docker/docker-compose.yaml config --volumes 2>/dev/null | sort -u)
-
-if [[ -z "$VOLUMES" ]]; then
-    log_warning "No Docker volumes found. Skipping volume backup."
-else
-    for vol in $VOLUMES; do
-        log_info "  Backing up volume: $vol"
-        # Use a temporary container to tar the volume
-        if docker run --rm -v "$vol:/data:ro" -v "$BACKUP_PATH/volumes:/backup" alpine tar czf "/backup/$vol.tar.gz" -C /data . 2>/dev/null; then
-            log_success "    Volume $vol backed up ($(du -h "$BACKUP_PATH/volumes/$vol.tar.gz" | cut -f1))"
-        else
-            log_warning "    Failed to back up volume: $vol"
-        fi
-    done
-fi
+# Each volume is stored under its Compose KEY and found by its Compose
+# labels: Docker names it "<project>_<key>", so using the bare key made
+# Docker create, and back up, a new empty volume instead.
+for key in $(compose_volume_keys); do
+    if [[ "$key" == "$PG_VOLUME_KEY" ]]; then
+        log_info "  $key: in the PostgreSQL dump (a live copy of its files would be inconsistent)"
+        continue
+    fi
+    vol=$(volume_for_key "$PROJECT" "$key")
+    if [[ -z "$vol" ]]; then
+        log_info "  $key: no volume yet (service never started), skipped"
+        continue
+    fi
+    # tar runs in a container (root can read every file) and writes to
+    # stdout, so the archive belongs to this user and keeps umask 077.
+    if docker_cmd run --rm -v "$vol:/data:ro" alpine tar czf - -C /data . > "$BACKUP_PATH/volumes/$key.tar.gz"; then
+        log_success "  Volume $vol backed up as $key ($(du -h "$BACKUP_PATH/volumes/$key.tar.gz" | cut -f1))"
+    else
+        log_error "  Failed to back up volume $vol. No backup was made."
+        rm -rf "$BACKUP_PATH"
+        exit 1
+    fi
+done
 
 # -----------------------------------------------------------------------------
 # 3. Backup configuration files
@@ -156,14 +237,22 @@ fi
 log_step "Backing up configuration files..."
 mkdir -p "$BACKUP_PATH/config"
 
-# Back up bind-mounted data
+# Bind-mounted data, archived from inside the directory ("./..."; format 2).
+# Model files are excluded and listed in models-manifest.tsv instead.
 for binddir in odoo-data dynamo-data; do
     if [[ -d "deploy/docker/$binddir" ]]; then
-        tar czf "$BACKUP_PATH/config/bind-${binddir}.tar.gz" \
-            -C deploy/docker "$binddir" 2>/dev/null
-        log_success "  $binddir (bind mount) backed up"
+        if docker_cmd run --rm -v "$PROJECT_ROOT/deploy/docker/$binddir:/data:ro" alpine \
+            tar czf - -C /data --exclude=./models . > "$BACKUP_PATH/config/bind-${binddir}.tar.gz"; then
+            log_success "  $binddir (bind mount) backed up"
+        else
+            log_error "  Failed to back up $binddir. No backup was made."
+            rm -rf "$BACKUP_PATH"
+            exit 1
+        fi
     fi
 done
+write_models_manifest "deploy/docker/$MODELS_SUBDIR" "$BACKUP_PATH/config/models-manifest.tsv"
+log_info "  Models not backed up (downloadable again); $(wc -l < "$BACKUP_PATH/config/models-manifest.tsv") listed in models-manifest.tsv"
 
 # Backup .env file
 if [[ -f "deploy/docker/.env" ]]; then
@@ -206,6 +295,8 @@ OS: $(detect_os)
 Backup Tool: $0
 Project Root: $PROJECT_ROOT
 Backup Size: $(du -sh "$BACKUP_PATH" | cut -f1)
+Format: 2 (volumes by Compose key; models listed, not included)
+Compose project: $PROJECT
 
 Docker Version: $(docker --version 2>/dev/null || echo "N/A")
 Docker Compose Version: $(docker_compose version 2>/dev/null || echo "N/A")
@@ -246,12 +337,18 @@ fi
 # -----------------------------------------------------------------------------
 log_step "Compressing backup..."
 cd "$BACKUP_DIR"
-if tar czf "$BACKUP_NAME.tar.gz" "$BACKUP_NAME" 2>/dev/null; then
+# Written as .partial and renamed only once it is complete and verified, so
+# a *.tar.gz is always a whole backup.
+if tar czf "$BACKUP_NAME.tar.gz.partial" "$BACKUP_NAME" \
+    && gzip -t "$BACKUP_NAME.tar.gz.partial" \
+    && mv "$BACKUP_NAME.tar.gz.partial" "$BACKUP_NAME.tar.gz"; then
     rm -rf "$BACKUP_NAME"
     FINAL_SIZE=$(du -h "$BACKUP_NAME.tar.gz" | cut -f1)
     log_success "Backup compressed: $BACKUP_NAME.tar.gz ($FINAL_SIZE)"
 else
-    log_error "Failed to compress backup"
+    rm -f "$BACKUP_NAME.tar.gz.partial"
+    rm -rf "$BACKUP_NAME"
+    log_error "Failed to compress the backup. No backup was made."
     exit 1
 fi
 
@@ -327,14 +424,13 @@ fi
 # 9. Rotate old local backups (keep last 30 days)
 # -----------------------------------------------------------------------------
 log_step "Rotating old backups..."
-OLD_BACKUPS=$(find "$BACKUP_DIR" -name "nettrades-backup-*.tar.gz" -mtime +30 2>/dev/null)
-if [[ -n "$OLD_BACKUPS" ]]; then
-    echo "$OLD_BACKUPS" | while read -r old; do
-        rm -f "$old"
-        log_info "  Removed old backup: $(basename "$old")"
-    done
-fi
-log_success "Backup rotation complete (kept last 30 days)"
+# Archives, leftover folders of failed runs, and pre-restore safety dumps.
+find "$BACKUP_DIR" -maxdepth 1 \( -name "nettrades-backup-*" -o -name "pre-restore-*.sql.gz" \) \
+    -mtime +"$RETENTION_DAYS" -print0 2>/dev/null | while IFS= read -r -d '' old; do
+    rm -rf -- "$old"
+    log_info "  Removed old backup: $(basename "$old")"
+done
+log_success "Backup rotation complete (kept last $RETENTION_DAYS days)"
 
 # -----------------------------------------------------------------------------
 # 10. Display summary

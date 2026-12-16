@@ -1,0 +1,46 @@
+#!/bin/bash
+# =============================================================================
+# FILE: scripts/lib/backup-common.sh
+# PURPOSE:
+#   Helpers shared by backup.sh and restore.sh.
+#
+#   Compose names a volume "<project>_<key>" (for example
+#   docker_postgres_data). Backups store each volume under its KEY
+#   (postgres_data.tar.gz), and both scripts resolve the key to the real
+#   volume through the labels Compose puts on it. The earlier scripts used
+#   the bare key as the volume name, which made Docker create and back up an
+#   empty volume of that name instead of the platform's data.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+
+# The Compose project name (honours COMPOSE_PROJECT_NAME and `name:`).
+compose_project() {
+    docker_compose -f "$COMPOSE_FILE" config 2>/dev/null | sed -n 's/^name: //p' | head -1
+}
+
+# Volume keys declared in the Compose file, one per line.
+compose_volume_keys() {
+    docker_compose -f "$COMPOSE_FILE" config --volumes 2>/dev/null | sort -u
+}
+
+# The real Docker volume for KEY in PROJECT, or nothing if it does not exist.
+volume_for_key() {
+    local project="$1" key="$2"
+    docker_cmd volume ls -q \
+        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.volume=$key" | head -1
+}
+
+# Model files are never backed up: they are large and can be downloaded
+# again (ADR-041). The backup records which ones existed instead.
+export MODELS_SUBDIR="dynamo-data/models"
+
+# Write "<bytes>\t<path relative to models/>" for every model file.
+write_models_manifest() {
+    local models_dir="$1" out="$2"
+    if [[ -d "$models_dir" ]]; then
+        (cd "$models_dir" && find . -type f -printf '%s\t%P\n' | sort -k2) > "$out"
+    else
+        : > "$out"
+    fi
+}
