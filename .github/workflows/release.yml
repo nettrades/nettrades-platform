@@ -5,18 +5,18 @@
 # =============================================================================
 #
 # Copyright (c) 2026 NETTRADES FOUNDATION. All rights reserved.
-# 
+#
 # This file is part of the NETTRADES Sovereign AI Platform.
-# 
-# This program is distributed in the hope that it will be useful, but WITHOUT 
-# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS 
-# 
+#
+# This program is distributed in the hope that it will be useful, but WITHOUT
+# ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+#
 # CONTRIBUTOR NOTICE:
-# All contributions to this repository are contractually subject to the NETTRADES 
-# Contributor License Agreement (CLA). Any submission or pull request implies 
-# cryptographic authorization of the CLA terms, including generative AI disclosures 
+# All contributions to this repository are contractually subject to the NETTRADES
+# Contributor License Agreement (CLA). Any submission or pull request implies
+# cryptographic authorization of the CLA terms, including generative AI disclosures
 # and the NETTRADES Limited defensive patent framework.
-# 
+#
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). Patent Pending. All rights reserved.
 # Licensed under LICENSE.txt (NETTRADES Source-Available License 1.0) and strictly conditioned
@@ -26,17 +26,29 @@
 # =============================================================================
 #
 # PURPOSE:
-#   This workflow automatically builds and publishes Electron installers for
-#   Windows, macOS, and Linux whenever a new version tag (v*) is pushed.
+#   Builds the NETTRADES Launcher installers (issue #99, ADR-026) with the
+#   Node bundle inside, and uploads them to a DRAFT GitHub Release. Nothing
+#   reaches users until a maintainer reviews the draft and presses
+#   "Publish release": electron-updater only offers published releases.
 #
-#   The workflow:
-#     1. Builds the Electron installer for each platform
-#     2. Uploads the installers as artifacts
-#     3. Attaches them to the GitHub Release
+#     linux-x64    AppImage + .deb      (ubuntu-22.04: oldest supported glibc)
+#     linux-arm64  AppImage + .deb      (engine built from pinned source)
+#     mac-arm64    .dmg + .zip          (.zip is the auto-update payload)
+#     win-x64      NSIS installer + portable .exe
+#
+# SIGNING (ADR-026: a release build fails if signing is skipped):
+#   Windows  CSC_LINK (base64 .pfx or https URL), CSC_KEY_PASSWORD
+#   macOS    CSC_LINK, CSC_KEY_PASSWORD (Developer ID Application .p12),
+#            APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID (notarisation)
+#   Set them as repository secrets. Until they exist the Windows and macOS
+#   jobs fail on purpose (forceCodeSigning); Linux installers are unsigned
+#   (electron-builder has no AppImage signing).
 #
 # USAGE:
-#   git tag -a v1.0.0 -m "Release v1.0.0"
-#   git push --tags
+#   1. Set "version" in launcher/package.json, merge.
+#   2. git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z
+#      (or run this workflow by hand from the Actions tab)
+#   3. Review the draft release, then publish it.
 # =============================================================================
 
 name: Build and Release Installers
@@ -45,52 +57,151 @@ on:
   push:
     tags:
       - 'v*'  # Triggers on tags like v1.0.0, v2.1.3, etc.
+  workflow_dispatch:
 
-env:
-  DOCKER_BUILDKIT: 1
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build Installer
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-
+  # One draft per version, created before the matrix so parallel uploads
+  # do not each create their own.
+  draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '18'
-          cache: 'npm'
-          cache-dependency-path: installer/package-lock.json
-
-      - name: Install dependencies
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
         run: |
-          cd installer
-          npm ci
-
-      - name: Build installer
-        run: |
-          cd installer
-          npm run build
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: installer-${{ matrix.os }}
-          path: installer/dist/
-
-      - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@v1
-        with:
-          files: |
-            installer/dist/*.exe
-            installer/dist/*.dmg
-            installer/dist/*.AppImage
-            installer/dist/*.deb
+          tag="v$(node -p 'require("./launcher/package.json").version')"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match launcher/package.json version ($tag)"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Create the draft release (if it does not exist)
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"
+            if [[ "$draft" != true ]]; then
+              echo "::error::release $TAG is already published; bump launcher/package.json version"
+              exit 1
+            fi
+            echo "draft $TAG exists"
+          else
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "NETTRADES Launcher $TAG" \
+              --notes "Draft created by the release workflow. Review the installers, then publish."
+          fi
+
+  arm64-engine:
+    # llama-server for linux/arm64 from pinned source (see node-bundles.yml).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Toolchain
+        run: sudo apt-get update && sudo apt-get install -y g++-12-aarch64-linux-gnu binutils-aarch64-linux-gnu ninja-build cmake
+      - name: Build
+        run: scripts/build-llama-arm64.sh "$RUNNER_TEMP/llama-arm64"
+      - name: Pack (keeps the .so symlink chain)
+        run: tar -C "$RUNNER_TEMP/llama-arm64" -czf llama-arm64.tgz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: llama-arm64
+          path: llama-arm64.tgz
+
+  build:
+    name: Installer (${{ matrix.target }})
+    needs: [draft, arm64-engine]
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04,     target: linux-x64,   builder: "--linux --x64",   sign: "" }
+          - { os: ubuntu-22.04-arm, target: linux-arm64, builder: "--linux --arm64", sign: "" }
+          - { os: macos-15,         target: mac-arm64,   builder: "--mac --arm64",   sign: "-c.forceCodeSigning=true -c.mac.notarize=true" }
+          - { os: windows-latest,   target: win-x64,     builder: "--win --x64",     sign: "-c.forceCodeSigning=true" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: nettrades-netsvc/go.mod
+          cache-dependency-path: nettrades-netsvc/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python tools
+        run: python -m pip install pefile macholib
+      - name: arm64 engine
+        if: matrix.target == 'linux-arm64'
+        uses: actions/download-artifact@v4
+        with:
+          name: llama-arm64
+      - name: Unpack arm64 engine
+        if: matrix.target == 'linux-arm64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/llama-arm64" && tar -C "$RUNNER_TEMP/llama-arm64" -xzf llama-arm64.tgz
+          echo "LLAMA_ARM64_BUILD=$RUNNER_TEMP/llama-arm64" >> "$GITHUB_ENV"
+      - name: vswhere on PATH (the Windows bundle ships the Visual C++ runtime)
+        if: runner.os == 'Windows'
+        run: echo "/c/Program Files (x86)/Microsoft Visual Studio/Installer" >> "$GITHUB_PATH"
+      - name: Build the Node bundle (includes check-node-bundle.py)
+        run: scripts/build-node-bundle.sh ${{ matrix.target }} "${{ needs.draft.outputs.tag }}"
+      - name: Install Launcher dependencies
+        run: npm --prefix launcher ci
+      - name: Build installers and upload them to the draft release
+        working-directory: launcher
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          SIGN_ARGS: ${{ matrix.sign }}
+          BUILDER_ARGS: ${{ matrix.builder }}
+        run: |
+          read -ra builder <<<"$BUILDER_ARGS"
+          read -ra sign <<<"$SIGN_ARGS"
+          npx --no-install electron-builder "${builder[@]}" "${sign[@]}" --publish always
+      - name: Check the Linux installers
+        if: runner.os == 'Linux'
+        run: scripts/check-linux-installer.sh launcher/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.target }}
+          path: |
+            launcher/dist/*.exe
+            launcher/dist/*.dmg
+            launcher/dist/*.zip
+            launcher/dist/*.AppImage
+            launcher/dist/*.deb
+            launcher/dist/*.yml
+            launcher/dist/*.blockmap
+          if-no-files-found: error
