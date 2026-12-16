@@ -117,10 +117,10 @@ else
 fi
 
 step "Containers running"
-docker compose -f "$COMPOSE_FILE" ps postgres --format json | grep -q '"Health":"healthy"'; check "postgres healthy" $?
-docker compose -f "$COMPOSE_FILE" ps odoo     --format json | grep -q '"State":"running"' ; check "odoo up" $?
-docker compose -f "$COMPOSE_FILE" ps langgraph-server --format json | grep -q '"State":"running"' ; check "langgraph up" $?
-docker ps --filter name=vllm-demo --format '{{.Status}}' | grep -q 'Up' ; check "vllm-demo up" $?
+grep -q '"Health":"healthy"' < <(docker compose -f "$COMPOSE_FILE" ps postgres --format json); check "postgres healthy" $?
+grep -q '"State":"running"' < <(docker compose -f "$COMPOSE_FILE" ps odoo     --format json) ; check "odoo up" $?
+grep -q '"State":"running"' < <(docker compose -f "$COMPOSE_FILE" ps langgraph-server --format json) ; check "langgraph up" $?
+grep -q 'Up' < <(docker ps --filter name=vllm-demo --format '{{.Status}}') ; check "vllm-demo up" $?
 
 step "Endpoints"
 curl -sf --max-time 5 -o /dev/null http://localhost:8080/health ; check "llama.cpp 8080" $?

@@ -1,0 +1,3 @@
+# Follow `source` lines so sourced libraries are analysed with the scripts that use them.
+external-sources=true
+source-path=SCRIPTDIR

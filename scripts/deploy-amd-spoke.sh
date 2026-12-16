@@ -255,7 +255,7 @@ if command -v rocminfo >/dev/null 2>&1; then
 fi
 
 # Registration log
-if journalctl -u nettrades-spoke -n 200 --no-pager 2>/dev/null | grep -q "registered with hub"; then
+if grep -q "registered with hub" < <(journalctl -u nettrades-spoke -n 200 --no-pager 2>/dev/null); then
     NODE_ID=$(journalctl -u nettrades-spoke -n 200 --no-pager 2>/dev/null | grep "registered with hub" | tail -1 | grep -oE 'node_id=[0-9]+' | cut -d= -f2)
     echo -e "  ${GREEN}OK${NC}   Spoke registered with hub (node_id=$NODE_ID)"
 else

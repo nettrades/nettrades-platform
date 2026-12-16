@@ -59,7 +59,7 @@ fi
 # -----------------------------------------------------------------------------
 compose_service_exists() {
     local service_name="$1"
-    if docker_compose ps -q "$service_name" 2>/dev/null | grep -q .; then
+    if grep -q . < <(docker_compose ps -q "$service_name" 2>/dev/null); then
         return 0
     else
         return 1
@@ -72,7 +72,7 @@ compose_service_exists() {
 DEPLOYMENT_TYPE="unknown"
 
 if docker_compose version &>/dev/null && [[ -f "$PROJECT_ROOT/deploy/docker/docker-compose.yaml" ]]; then
-    if docker_compose -f "$PROJECT_ROOT/deploy/docker/docker-compose.yaml" ps --services 2>/dev/null | grep -q prometheus; then
+    if grep -q prometheus < <(docker_compose -f "$PROJECT_ROOT/deploy/docker/docker-compose.yaml" ps --services 2>/dev/null); then
         DEPLOYMENT_TYPE="docker"
         log_info "Detected Docker Compose deployment"
     fi

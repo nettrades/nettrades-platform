@@ -23,6 +23,7 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
+# shellcheck source=/dev/null
 source .env
 
 # Required variables (UPDATED: MCP_API_KEY → PROXY_API_KEY)

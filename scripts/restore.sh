@@ -167,7 +167,7 @@ if [[ "$AUTO" != true ]]; then
     echo "Backup file: $BACKUP_FILE"
     echo "Size: $(du -h "$BACKUP_FILE" | cut -f1)"
     echo ""
-    read -p "Type 'YES' to continue: " confirm
+    read -r -p "Type 'YES' to continue: " confirm
     if [[ "$confirm" != "YES" ]]; then
         log_info "Restore cancelled."
         [[ -n "$RESTORE_TMP" ]] && rm -rf "$RESTORE_TMP"
@@ -250,8 +250,7 @@ if [[ -d "$BACKUP_PATH/volumes" ]]; then
         for vol_file in $VOLUME_BACKUPS; do
             vol_name=$(basename "$vol_file" .tar.gz)
             log_info "  Restoring volume: $vol_name"
-            docker run --rm -v "$vol_name:/data" -v "$BACKUP_PATH/volumes:/backup" alpine tar xzf "/backup/$vol_name.tar.gz" -C /data 2>/dev/null
-            if [[ $? -eq 0 ]]; then
+            if docker run --rm -v "$vol_name:/data" -v "$BACKUP_PATH/volumes:/backup" alpine tar xzf "/backup/$vol_name.tar.gz" -C /data 2>/dev/null; then
                 log_success "    Volume $vol_name restored"
             else
                 log_warning "    Failed to restore volume: $vol_name"

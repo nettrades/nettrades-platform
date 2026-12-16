@@ -198,6 +198,7 @@ fi
 # OS check
 # -----------------------------------------------------------------------------
 [[ -f /etc/os-release ]] || { log_error "/etc/os-release not found."; exit 1; }
+# shellcheck source=/dev/null
 source /etc/os-release
 case "${ID:-}" in
     ubuntu|debian) : ;;
@@ -324,7 +325,7 @@ if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
 fi
 # Fall back to lspci / sysfs if nvidia-smi is absent but the card is there.
 if [[ "$HAS_NVIDIA" == "false" ]]; then
-    if lspci 2>/dev/null | grep -qiE "VGA.*NVIDIA|3D.*NVIDIA"; then
+    if grep -qiE "VGA.*NVIDIA|3D.*NVIDIA" < <(lspci 2>/dev/null); then
         HAS_NVIDIA=true
         log_warning "NVIDIA GPU found via lspci but nvidia-smi is missing."
         log_info "    Install the NVIDIA driver before expecting GPU inference to work."
@@ -344,7 +345,7 @@ fi
 if command -v rocminfo >/dev/null 2>&1 && rocminfo >/dev/null 2>&1; then
     HAS_AMD=true
     log_success "AMD GPU(s) detected via rocminfo"
-elif lspci 2>/dev/null | grep -qiE "VGA.*(AMD|Radeon)|Display.*(AMD|Radeon)"; then
+elif grep -qiE "VGA.*(AMD|Radeon)|Display.*(AMD|Radeon)" < <(lspci 2>/dev/null); then
     HAS_AMD=true
     log_warning "AMD GPU found via lspci but ROCm is not installed."
     log_info "    The installer will install ROCm now."
@@ -362,7 +363,7 @@ fi
 if command -v xpu-smi >/dev/null 2>&1 && xpu-smi discovery >/dev/null 2>&1; then
     HAS_INTEL=true
     log_success "Intel GPU(s) detected via xpu-smi"
-elif lspci 2>/dev/null | grep -qiE "VGA.*Intel|Display.*Intel"; then
+elif grep -qiE "VGA.*Intel|Display.*Intel" < <(lspci 2>/dev/null); then
     HAS_INTEL=true
     log_info "Intel GPU found via lspci"
 fi
@@ -424,6 +425,7 @@ if [[ "$HAS_AMD" == "true" ]] && ! command -v hipcc >/dev/null 2>&1; then
     log_info "Installing ROCm HIP toolkit..."
 
     # Determine the OS codename for the ROCm repo.
+    # shellcheck source=/dev/null
     CODENAME=$(. /etc/os-release && echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-jammy}}")
 
     mkdir -p /etc/apt/keyrings
@@ -485,6 +487,7 @@ if [[ "$HAS_INTEL" == "true" ]] && ! command -v icpx >/dev/null 2>&1; then
         log_warning "Intel oneAPI install failed; Intel backend skipped."
         HAS_INTEL=false
     }
+    # shellcheck source=/dev/null
     [[ -f /opt/intel/oneapi/setvars.sh ]] && source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1 || true
 fi
 
@@ -582,9 +585,11 @@ log_step "Step 5: Installing Python dependencies"
 
 python3 -m pip install --break-system-packages --quiet requests pyyaml
 # zeroconf is optional (avahi is the primary path); failure is not fatal.
-python3 -m pip install --break-system-packages --quiet zeroconf 2>/dev/null \
-    && log_success "requests, pyyaml, zeroconf installed" \
-    || log_success "requests, pyyaml installed (zeroconf optional, skipped)"
+if python3 -m pip install --break-system-packages --quiet zeroconf 2>/dev/null; then
+    log_success "requests, pyyaml, zeroconf installed"
+else
+    log_success "requests, pyyaml installed (zeroconf optional, skipped)"
+fi
 
 # =============================================================================
 # Step 6 — Spoke agent + config
@@ -679,7 +684,7 @@ LimitNOFILE=65535
 # ------------------------------------
 # On stop/shutdown, systemd sends SIGTERM. The spoke agent's SIGTERM
 # handler starts a graceful drain: it notifies the hub (draining=true
-# heartbeat), waits `shutdown_grace_seconds` (default 30), stops its
+# heartbeat), waits shutdown_grace_seconds (default 30), stops its
 # RPC workers, then exits.
 #
 
@@ -711,9 +716,12 @@ log_success "nettrades-spoke.service started"
 # Step 8 — Post-install summary
 # =============================================================================
 sleep 3
-systemctl is-active --quiet nettrades-spoke.service \
-    && log_success "Spoke agent running" \
-    || { log_warning "Spoke agent not active — check logs:"; log_info "  journalctl -u nettrades-spoke -n 50"; }
+if systemctl is-active --quiet nettrades-spoke.service; then
+    log_success "Spoke agent running"
+else
+    log_warning "Spoke agent not active — check logs:"
+    log_info "  journalctl -u nettrades-spoke -n 50"
+fi
 
 echo ""
 echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════════════${NC}"

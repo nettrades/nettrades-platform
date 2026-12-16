@@ -177,8 +177,10 @@ ensure_server_config() {
     local server_conf="$WG_CONFIG_DIR/$WG_INTERFACE.conf"
     if [[ ! -f "$server_conf" ]]; then
         log_info "Creating default WireGuard server configuration..."
-        local private_key=$(cat "$WG_CONFIG_DIR/privatekey")
-        local public_key=$(cat "$WG_CONFIG_DIR/publickey")
+        local private_key
+        private_key=$(cat "$WG_CONFIG_DIR/privatekey")
+        local public_key
+        public_key=$(cat "$WG_CONFIG_DIR/publickey")
         cat > "$server_conf" << EOF
 [Interface]
 Address = ${WG_SUBNET%.*}.1/24
@@ -215,7 +217,8 @@ get_server_public_key() {
         cat "$WG_CONFIG_DIR/publickey"
     else
         # Fallback: extract from config (should not happen after ensure_server_config)
-        local private_key=$(grep -oP 'PrivateKey = \K.*' "$WG_CONFIG_DIR/$WG_INTERFACE.conf" 2>/dev/null | head -1)
+        local private_key
+        private_key=$(grep -oP 'PrivateKey = \K.*' "$WG_CONFIG_DIR/$WG_INTERFACE.conf" 2>/dev/null | head -1) || true
         if [[ -n "$private_key" ]]; then
             echo "$private_key" | wg pubkey 2>/dev/null
         else
@@ -226,10 +229,12 @@ get_server_public_key() {
 
 # Get the server's endpoint (IP:port)
 get_server_endpoint() {
-    local endpoint=$(grep -oP 'Endpoint = \K.*' "$WG_CONFIG_DIR/$WG_INTERFACE.conf" 2>/dev/null | head -1)
+    local endpoint
+    endpoint=$(grep -oP 'Endpoint = \K.*' "$WG_CONFIG_DIR/$WG_INTERFACE.conf" 2>/dev/null | head -1) || true
     if [[ -z "$endpoint" ]]; then
         # Fallback: use the server's public IP and the configured port
-        local public_ip=$(curl -s ifconfig.me 2>/dev/null || echo "auto")
+        local public_ip
+        public_ip=$(curl -s ifconfig.me 2>/dev/null || echo "auto")
         endpoint="${public_ip}:${WG_PORT}"
     fi
     echo "$endpoint"
@@ -237,11 +242,13 @@ get_server_endpoint() {
 
 # Get the next available IP address in the subnet
 get_next_ip() {
-    local used_ips=$(grep -oP 'AllowedIPs = \K[0-9.]+' "$WG_CONFIG_DIR/$WG_INTERFACE.conf" 2>/dev/null || echo "")
+    local used_ips
+    used_ips=$(grep -oP 'AllowedIPs = \K[0-9.]+' "$WG_CONFIG_DIR/$WG_INTERFACE.conf" 2>/dev/null || echo "")
     local last_ip=$WG_SUBNET_START
 
     for ip in $used_ips; do
-        local num=$(echo "$ip" | cut -d. -f4)
+        local num
+        num=$(echo "$ip" | cut -d. -f4)
         if [[ -n "$num" ]] && [[ "$num" -ge "$last_ip" ]] && [[ "$num" -lt "$WG_SUBNET_END" ]]; then
             last_ip=$((num + 1))
         fi
@@ -274,7 +281,8 @@ add_tenant_isolation_rules() {
     local client_name="$1"
     local client_subnet="$2"
 
-    local existing_subnets=$(grep -E "=[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+" "$TENANT_NETWORKS_FILE" 2>/dev/null | \
+    local existing_subnets
+    existing_subnets=$(grep -E "=[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/[0-9]+" "$TENANT_NETWORKS_FILE" 2>/dev/null | \
         cut -d= -f2 | sort -u || echo "")
 
     # Block traffic from new subnet to all existing subnets
@@ -299,8 +307,8 @@ remove_tenant_isolation_rules() {
     client_subnet=$(grep "^${client_name}=" "$TENANT_NETWORKS_FILE" 2>/dev/null | cut -d= -f2 || echo "")
     [[ -z "$client_subnet" ]] && return
 
-    local other_subnet other_name
-    while IFS='=' read -r other_name other_subnet; do
+    local other_subnet
+    while IFS='=' read -r _ other_subnet; do
         [[ -z "$other_subnet" || "$other_subnet" == "$client_subnet" ]] && continue
         iptables -D FORWARD -s "$client_subnet" -d "$other_subnet" -j DROP 2>/dev/null || true
         iptables -D FORWARD -s "$other_subnet" -d "$client_subnet" -j DROP 2>/dev/null || true
@@ -312,7 +320,8 @@ remove_tenant_isolation_rules() {
 # Verify isolation between tenants
 verify_tenant_isolation() {
     log_info "Verifying tenant isolation..."
-    local rules=$(iptables -L FORWARD -n 2>/dev/null | grep -c "10\.[0-9]\+\.[0-9]\+\.0/24")
+    local rules
+    rules=$(iptables -L FORWARD -n 2>/dev/null | grep -c "10\.[0-9]\+\.[0-9]\+\.0/24") || true
     if [[ "$rules" -gt 0 ]]; then
         log_success "Found $rules tenant isolation rules"
     else
@@ -344,8 +353,10 @@ add_peer() {
     fi
 
     # Generate keys
-    local private_key=$(gen_private_key)
-    local public_key=$(gen_public_key "$private_key")
+    local private_key
+    private_key=$(gen_private_key)
+    local public_key
+    public_key=$(gen_public_key "$private_key")
 
     if [[ -z "$private_key" ]] || [[ -z "$public_key" ]]; then
         log_error "Failed to generate WireGuard keys"
@@ -425,7 +436,8 @@ remove_peer() {
     fi
 
     # Get the public key from the stored configuration
-    local public_key=$(grep -oP 'PublicKey = \K.*' "$peer_file" 2>/dev/null || echo "")
+    local public_key
+    public_key=$(grep -oP 'PublicKey = \K.*' "$peer_file" 2>/dev/null || echo "")
 
     if [[ -z "$public_key" ]]; then
         log_error "Could not find public key for peer '$client_name'"
@@ -478,11 +490,19 @@ list_peers() {
 
         for peer in "$WG_PEERS_DIR"/*.conf; do
             if [[ -f "$peer" ]]; then
-                local name=$(basename "$peer" .conf)
-                local ip=$(grep -oP 'AllowedIPs = \K[0-9.]+' "$peer" 2>/dev/null || echo "unknown")
-                local subnet=$(grep -oP '# Tenant Subnet: \K[0-9./]+' "$peer" 2>/dev/null || echo "unknown")
-                local pubkey=$(grep -oP 'PublicKey = \K.*' "$peer" 2>/dev/null || echo "unknown")
-                local status=$(wg show "$WG_INTERFACE" 2>/dev/null | grep -q "$pubkey" && echo "active" || echo "inactive")
+                local name
+                name=$(basename "$peer" .conf)
+                local ip
+                ip=$(grep -oP 'AllowedIPs = \K[0-9.]+' "$peer" 2>/dev/null || echo "unknown")
+                local subnet
+                subnet=$(grep -oP '# Tenant Subnet: \K[0-9./]+' "$peer" 2>/dev/null || echo "unknown")
+                local pubkey
+                pubkey=$(grep -oP 'PublicKey = \K.*' "$peer" 2>/dev/null || echo "unknown")
+                local status="inactive"
+                # -F: WireGuard keys contain '+' and '/', which grep would read as regex.
+                if grep -qF -- "$pubkey" < <(wg show "$WG_INTERFACE" 2>/dev/null); then
+                    status="active"
+                fi
                 printf "%-20s %-18s %-22s %-45s %-10s\n" "$name" "$ip" "$subnet" "$pubkey" "$status"
             fi
         done
@@ -506,8 +526,10 @@ generate_client_config() {
     ensure_server_config
     ensure_directories
 
-    local server_public_key=$(get_server_public_key)
-    local server_endpoint=$(get_server_endpoint)
+    local server_public_key
+    server_public_key=$(get_server_public_key)
+    local server_endpoint
+    server_endpoint=$(get_server_endpoint)
 
     if [[ -z "$server_public_key" ]]; then
         log_warning "Server public key not found. Client config will have placeholder."
@@ -563,7 +585,8 @@ backup_configs() {
     ensure_server_config
     ensure_directories
 
-    local backup_file="$BACKUP_DIR/wireguard-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
+    local backup_file
+    backup_file="$BACKUP_DIR/wireguard-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
 
     if [[ -d "$WG_CONFIG_DIR" ]]; then
         tar -czf "$backup_file" -C / etc/wireguard/ 2>/dev/null || {
@@ -671,9 +694,12 @@ main() {
                 log_error "Peer '$client_name' not found"
                 exit 1
             fi
-            local public_key=$(grep -oP 'PublicKey = \K.*' "$peer_file" 2>/dev/null || echo "")
-            local client_ip=$(grep -oP 'AllowedIPs = \K[0-9.]+' "$peer_file" 2>/dev/null || echo "")
-            local private_key=$(gen_private_key)
+            local public_key
+            public_key=$(grep -oP 'PublicKey = \K.*' "$peer_file" 2>/dev/null || echo "")
+            local client_ip
+            client_ip=$(grep -oP 'AllowedIPs = \K[0-9.]+' "$peer_file" 2>/dev/null || echo "")
+            local private_key
+            private_key=$(gen_private_key)
             generate_client_config "$client_name" "$private_key" "$client_ip" "$public_key"
             ;;
         qr)

@@ -56,7 +56,7 @@ cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
 # ─── Milestone 1: Core containers up ────────────────────────────────────────
 section "Milestone 1: Core containers up and healthy"
 for svc in postgres odoo langgraph-server odoo-proxy nettrades-ui valkey llama-cpp; do
-    if docker compose ps "$svc" --format json 2>/dev/null | grep -q '"State":"running"'; then
+    if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
         pass "$svc container is running"
     elif [[ "$svc" == "odoo-proxy" ]]; then
         warn "$svc not running (optional for base platform)"
@@ -210,13 +210,13 @@ fi
 cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
 section "Milestone 9: OpenBao secret store (ADR-020)"
 
-if docker compose ps openbao --format json 2>/dev/null | grep -q '"State":"running"'; then
+if grep -q '"State":"running"' < <(docker compose ps openbao --format json 2>/dev/null); then
     pass "openbao container is running"
 else
     fail "openbao container is not running"
 fi
 
-if docker compose exec -T openbao bao status 2>&1 | grep -q "Sealed[[:space:]]*false"; then
+if grep -q "Sealed[[:space:]]*false" < <(docker compose exec -T openbao bao status 2>&1); then
     pass "OpenBao is unsealed"
 else
     fail "OpenBao is sealed (or unreachable)"
@@ -244,7 +244,7 @@ else
 fi
 
 for svc in langgraph-server self-improving; do
-    if docker compose ps "$svc" --format json 2>/dev/null | grep -q '"State":"running"'; then
+    if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
         if docker compose exec -T "$svc" sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
             fail "$svc can see the unseal key (anyone with it can mint a root token)"
         else
@@ -253,7 +253,7 @@ for svc in langgraph-server self-improving; do
     fi
 done
 
-if docker compose ps openbao-unseal --format json 2>/dev/null | grep -q '"State":"running"'; then
+if grep -q '"State":"running"' < <(docker compose ps openbao-unseal --format json 2>/dev/null); then
     pass "openbao-unseal sidecar is running"
 else
     fail "openbao-unseal sidecar is not running (vault will re-seal on restart)"

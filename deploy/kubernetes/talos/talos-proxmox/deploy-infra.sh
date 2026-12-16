@@ -44,7 +44,8 @@ done
 
 echo "=== Step 4: Set Talos endpoints and bootstrap ==="
 FIRST_CP=$(echo "$CONTROL_PLANE_IPS" | head -1)
-talosctl config endpoint $CONTROL_PLANE_IPS
+mapfile -t CP_IPS <<<"$CONTROL_PLANE_IPS"
+talosctl config endpoint "${CP_IPS[@]}"
 talosctl config nodes "$FIRST_CP"
 talosctl bootstrap
 
@@ -54,7 +55,8 @@ talosctl health --nodes "$FIRST_CP"
 
 echo "=== Step 6: Retrieve kubeconfig ==="
 talosctl kubeconfig kubeconfig --force
-export KUBECONFIG=$(pwd)/kubeconfig
+KUBECONFIG=$(pwd)/kubeconfig
+export KUBECONFIG
 
 echo "=== Step 7: Install Cilium CNI ==="
 helm repo add cilium https://helm.cilium.io/

@@ -92,7 +92,7 @@ install_docker() {
             log_info "Please install Docker Desktop for macOS from https://www.docker.com/products/docker-desktop"
             log_info "After installation, ensure Docker is running and the CLI is in PATH."
             if [[ "$AUTO" != true ]]; then
-                read -p "Press Enter after Docker is installed and running..."
+                read -r -p "Press Enter after Docker is installed and running..."
             fi
             ;;
         *)
@@ -119,7 +119,8 @@ install_docker_compose() {
                 sudo install -m 0755 -d /etc/apt/keyrings
                 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
                 sudo chmod a+r /etc/apt/keyrings/docker.asc
-                echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+                # shellcheck source=/dev/null
+                echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
                 sudo apt-get update -qq
             fi
             sudo apt-get install -y docker-compose-plugin
@@ -141,7 +142,8 @@ install_docker_compose() {
 # -----------------------------------------------------------------------------
 install_python() {
     if command -v python3 &>/dev/null; then
-        local py_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+        local py_version
+        py_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') || true
         if [[ "$(printf '%s\n' "3.10" "$py_version" | sort -V | head -n1)" != "3.10" ]]; then
             log_error "Python $py_version detected. Need 3.10+."
             # Attempt to install Python 3.12 on macOS
@@ -151,7 +153,8 @@ install_python() {
                     brew install python@3.12
                     export PATH="/usr/local/opt/python@3.12/bin:$PATH"
                     # Re-check version after installation
-                    local new_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
+                    local new_version
+                    new_version=$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")') || true
                     if [[ "$(printf '%s\n' "3.10" "$new_version" | sort -V | head -n1)" != "3.10" ]]; then
                         log_error "Python $new_version still detected after installation. Please install Python 3.12 manually."
                         exit 1
@@ -311,7 +314,7 @@ if ! type detect_gpu_vendor &>/dev/null; then
             echo "amd"
         elif command -v clinfo &>/dev/null && clinfo &>/dev/null; then
             # Check if Intel GPU
-            if clinfo 2>/dev/null | grep -qi "intel"; then
+            if grep -qi "intel" < <(clinfo 2>/dev/null); then
                 echo "intel"
             else
                 echo "other"
@@ -445,7 +448,7 @@ esac
 log_step "Configuring firewall..."
 if command -v ufw &>/dev/null; then
     # Enable UFW if not active
-    if ! ufw status | grep -q "active"; then
+    if ! grep -q "active" < <(ufw status); then
         log_info "Enabling UFW firewall..."
         sudo ufw --force enable
     else
@@ -467,7 +470,7 @@ fi
 # Ensure port 80 is open for Let's Encrypt challenge (already present)
 log_step "Ensuring port 80 is open for Let's Encrypt challenge..."
 if command -v ufw &>/dev/null; then
-    if ! ufw status | grep -q "80/tcp"; then
+    if ! grep -q "80/tcp" < <(ufw status); then
         log_warning "Port 80 not allowed in UFW. Adding..."
         sudo ufw allow 80/tcp
     else
@@ -480,7 +483,7 @@ fi
 # -----------------------------------------------------------------------------
 log_step "Ensuring port 80 is open for Let's Encrypt challenge..."
 if command -v ufw &>/dev/null; then
-    if ! ufw status | grep -q "80/tcp"; then
+    if ! grep -q "80/tcp" < <(ufw status); then
         log_warning "Port 80 not allowed in UFW. Adding..."
         sudo ufw allow 80/tcp
     else
@@ -489,7 +492,7 @@ if command -v ufw &>/dev/null; then
 fi
 # Also check if something else is blocking (like iptables)
 if command -v iptables &>/dev/null; then
-    if ! sudo iptables -L INPUT -n 2>/dev/null | grep -q "dpt:80"; then
+    if ! grep -q "dpt:80" < <(sudo iptables -L INPUT -n 2>/dev/null); then
         sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
         log_success "Added iptables rule for port 80"
     fi
@@ -674,7 +677,7 @@ if systemctl is-active --quiet ssh-rescue.service; then
     log_success "Rescue SSH server started on port 2222 (password auth allowed) and enabled at boot"
 else
     log_warning "Failed to start rescue SSH server via systemd. Trying to start manually..."
-    sudo $SSHD_PATH -f /etc/ssh/sshd_config_rescue -D &
+    sudo "$SSHD_PATH" -f /etc/ssh/sshd_config_rescue -D &
     sleep 2
     if pgrep -f "sshd.*rescue" > /dev/null; then
         log_success "Rescue SSH server started manually on port 2222"
@@ -756,7 +759,7 @@ esac
 
 # Check if WireGuard kernel module is available
 WG_MODULE_AVAILABLE=false
-if modprobe wireguard 2>/dev/null || lsmod | grep -q wireguard || [[ -d "/sys/module/wireguard" ]]; then
+if modprobe wireguard 2>/dev/null || grep -q wireguard < <(lsmod) || [[ -d "/sys/module/wireguard" ]]; then
     WG_MODULE_AVAILABLE=true
     log_info "WireGuard kernel module available"
 else
@@ -1016,7 +1019,7 @@ log_step "Verifying SSH access (to prevent lockout)..."
 
 # Test SSH from localhost using password (rescue port)
 # if ssh -o ConnectTimeout=5 -o PasswordAuthentication=yes -o BatchMode=no -p 2222 localhost "echo OK" 2>/dev/null | grep -q OK; then
-if ss -ltn | grep -q ':2222 '; then
+if grep -q ':2222 ' < <(ss -ltn); then
     log_success "Rescue SSH port (2222) is listening"
 else
     log_error "Rescue SSH port is not listening — reverting"
@@ -1026,7 +1029,7 @@ else
 fi
 
 # Test SSH using key from localhost (main port)
-if ssh -o ConnectTimeout=5 -o PasswordAuthentication=no -p 22 localhost "echo OK" 2>/dev/null | grep -q OK; then
+if grep -q OK < <(ssh -o ConnectTimeout=5 -o PasswordAuthentication=no -p 22 localhost "echo OK" 2>/dev/null); then
 # if ss -ltn | grep -q ':22 '; then
     log_success "Main SSH port (22) is accessible with key auth"
 else

@@ -36,12 +36,12 @@ docker build \
     "$SCRIPT_DIR"
 
 # Verify every output exists.
-for path in $(grep -E '^\s+- /' "$SCRIPT_DIR/manifest.yaml" | awk '{print $2}'); do
+while read -r path; do
     echo "Verifying $path exists in image..."
-    docker run --rm --entrypoint sh "$TAG" -c "test -e $path" || {
+    docker run --rm --entrypoint sh "$TAG" -c "test -e $path" </dev/null || {
         echo "FAILED: $path not found in image"
         exit 1
     }
-done
+done < <(grep -E '^\s+- /' "$SCRIPT_DIR/manifest.yaml" | awk '{print $2}')
 
 echo "Build complete: $TAG"

@@ -63,7 +63,7 @@ if [[ -f ".env" ]]; then
 fi
 
 # ─── Guard: ensure the stack is up ────────────────────────────────────────
-if ! docker compose ps postgres --format json 2>/dev/null | grep -q '"State":"running"'; then
+if ! grep -q '"State":"running"' < <(docker compose ps postgres --format json 2>/dev/null); then
     echo "⛔ postgres is not running." >&2
     echo "   For a fresh install, use ./scripts/destroy-rebuild.sh" >&2
     exit 1
