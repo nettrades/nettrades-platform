@@ -50,13 +50,24 @@ const TOKEN_RE = /^[0-9a-f]{64}$/;
 // Binary location
 // ---------------------------------------------------------------------------
 
-/** Path of the daemon binary: env override, packaged (resources/node), or dev build. */
-function daemonBinary({ platform = process.platform, resourcesPath = process.resourcesPath,
+// electron-builder's ${os} names, as used by scripts/build-node-bundle.sh.
+const BUNDLE_OS = { linux: 'linux', darwin: 'mac', win32: 'win' };
+
+/**
+ * Path of the daemon binary, first that exists:
+ *  1. NETTRADES_NODE_BIN;
+ *  2. packaged app: <resources>/node/;
+ *  3. `npm start` after scripts/build-node-bundle.sh:
+ *     launcher/resources/node/<os>-<arch>/ (has llama-server next to it);
+ *  4. a bare `go build` in nettrades-netsvc/ (no llama-server).
+ */
+function daemonBinary({ platform = process.platform, arch = process.arch, resourcesPath = process.resourcesPath,
     env = process.env, exists = fs.existsSync, dirname = __dirname } = {}) {
     const exe = platform === 'win32' ? 'nettrades-netsvc.exe' : 'nettrades-netsvc';
     const candidates = [];
     if (env.NETTRADES_NODE_BIN) candidates.push(env.NETTRADES_NODE_BIN);
     if (resourcesPath) candidates.push(path.join(resourcesPath, 'node', exe));
+    if (BUNDLE_OS[platform]) candidates.push(path.join(dirname, 'resources', 'node', `${BUNDLE_OS[platform]}-${arch}`, exe));
     candidates.push(path.join(dirname, '..', 'nettrades-netsvc', exe));
     for (const c of candidates) if (exists(c)) return c;
     return null;

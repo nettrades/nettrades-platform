@@ -22,6 +22,24 @@ test('daemonBinary prefers env override, then packaged resources, then the dev b
     assert.match(nd.daemonBinary({ platform: 'win32', env: {}, resourcesPath: 'C:\\res', dirname: 'C:\\repo', exists: () => true }), /nettrades-netsvc\.exe$/);
 });
 
+test('daemonBinary finds the dev bundle from build-node-bundle.sh before a bare go build', () => {
+    const exists = (set) => (p) => set.includes(p);
+    const dev = path.join('/repo/launcher', '..', 'nettrades-netsvc', 'nettrades-netsvc');
+    const pkg = path.join('/res', 'node', 'nettrades-netsvc');
+    const bundle = (dir, exe = 'nettrades-netsvc') => path.join('/repo/launcher', 'resources', 'node', dir, exe);
+    const o = { env: {}, dirname: '/repo/launcher' };
+    // npm start: Electron's own resources folder has no node/ in it.
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'x64', resourcesPath: '/electron/resources', exists: exists([bundle('linux-x64'), dev]) }), bundle('linux-x64'));
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'arm64', resourcesPath: undefined, exists: exists([bundle('linux-arm64')]) }), bundle('linux-arm64'));
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'darwin', arch: 'arm64', resourcesPath: undefined, exists: exists([bundle('mac-arm64')]) }), bundle('mac-arm64'));
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'win32', arch: 'x64', resourcesPath: undefined, exists: exists([bundle('win-x64', 'nettrades-netsvc.exe')]) }), bundle('win-x64', 'nettrades-netsvc.exe'));
+    // Only the bundle for this machine's os/arch counts.
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'x64', resourcesPath: undefined, exists: exists([bundle('linux-arm64'), dev]) }), dev);
+    // The packaged app still wins, and the env override wins over everything.
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'x64', resourcesPath: '/res', exists: exists([pkg, bundle('linux-x64')]) }), pkg);
+    assert.strictEqual(nd.daemonBinary({ ...o, env: { NETTRADES_NODE_BIN: '/x/bin' }, platform: 'linux', arch: 'x64', resourcesPath: '/res', exists: exists(['/x/bin', bundle('linux-x64')]) }), '/x/bin');
+});
+
 // ---- A7: addresses ----
 test('parseAddr accepts IPv4/IPv6 loopback and localhost, refuses everything else', () => {
     assert.deepStrictEqual(nd.parseAddr('127.0.0.1:47800'), { host: '127.0.0.1', port: 47800 });
