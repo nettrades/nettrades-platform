@@ -59,6 +59,7 @@
       "model-catalog.js",
       "window-guard.js",
       "emergency-access.js",
+      "external-url.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",
