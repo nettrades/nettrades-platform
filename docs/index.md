@@ -26,7 +26,7 @@ Organisations can decide to keep everything local or decide which types of reque
 - **🎮 NVIDIA Dynamo** – Production-grade distributed inference with vLLM and llama.cpp fallback
 - **🤖 Agentic AI** – LangGraph-based multi-agent system for autonomous enterprise operations
 - **💰 Distributed GPU Marketplace** – Companies and freelancers can share idle GPUs to run inference and fine-tuning, earning tokens
-- **📊 Self-Improving AI** – "Good Answer" voting system feeds a fine-tuning pipeline (Unsloth/Axolotl) that continuously improves field-specific models
+- **📊 Self-Improving AI (the expert loop)** – experts review AI answers ("Ask Someone", "Good Answer"); their corrections fine-tune your organisation's own models, and a new version goes live only after passing an evaluation gate (ADR-039; prototype today, rebuilt on the Coordinator in M3–M4)
 - **🙋 Expert Marketplace ("Ask Someone")** – Users can request paid help from verified professionals with Stripe escrow
 - **⚖️ Fairness & Bias Detection** – AI responses are evaluated for rationality and bias, with configurable thresholds and automated filtering
 - **🔒 Secure & Sovereign** – WireGuard VPN, gVisor isolation, and full on-premise deployment options
@@ -40,7 +40,7 @@ Organisations can decide to keep everything local or decide which types of reque
 |---------|-------------|
 | **🤖 AI Agents** | LangGraph-based recruitment, freelancing, lead generation, GPU management, vision, and action agents |
 | **🎮 GPU Marketplace** | Share idle GPUs or rent capacity for inference and fine-tuning |
-| **🧠 Self-Improving AI** | "Good Answer" voting system with automated fine-tuning via Unsloth/Axolotl |
+| **🧠 Self-Improving AI** | Expert review and "Good Answer" voting feed fine-tuning of your own models, promoted only through an evaluation gate (ADR-039) |
 | **🙋 Expert Help** | "Ask Someone" – real-time expert consultations with Stripe escrow |
 | **⚖️ Fairness & Bias** | LLM-as-Judge rationality and bias evaluation with automated filtering |
 | **🔒 Secure & Sovereign** | WireGuard VPN, gVisor isolation, and full on-premise deployment options |

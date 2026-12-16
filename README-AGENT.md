@@ -983,9 +983,9 @@ The pivot has left **artifacts of the old direction** in the tree:
 
 * `nettrades_good_answer` — answer quality scoring. Still relevant.
 
-* `nettrades_data_collection` — training data collection. Central.
+* `nettrades_data_collection` — training data collection. Frozen prototype of the expert loop (ADR-039): read it for the data model; build new loop features on the Coordinator, not here.
 
-* `nettrades_self_improving` — training pipeline. Central.
+* `nettrades_self_improving` — training pipeline. Frozen prototype of the expert loop (ADR-039): the loop is core, but it is rebuilt on the Coordinator with an evaluation gate (M3–M4). Do not extend this module.
 
 * `nettrades_gpu_admin` — GPU management. Relevant for local inference.
 

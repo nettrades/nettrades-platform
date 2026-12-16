@@ -1,5 +1,11 @@
 ## Solution Architecture (Logical)
 
+> **Status.** This diagram shows the Odoo-centred prototype architecture.
+> The current target design is in [architecture.md](architecture.md):
+> - platform data moves to the Coordinator (ADR-020, ADR-041);
+> - the expert loop is rebuilt there with an evaluation gate (ADR-039, §10a);
+> - the marketplaces move to the HUB (ADR-037).
+
 ```mermaid
 flowchart TB
     subgraph Presentation["🖥️ Presentation Layer"]

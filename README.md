@@ -462,7 +462,7 @@ Admins can switch modes instantly from the Launcher dashboard. Changes take effe
 | **🔌 [Configurable Hub-and-Spoke Routing - coming soon](docs/developer/connector-architecture.md)** | The **nettrades_bridge** module routes requests between local and remote brains based on intent, company policy and GPU capacity if configured to do so. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
-| **🧠️ Model fine tuning** - coming soon | Fine-tune models on your data using Unsloth or Axolotl. |
+| **🧠️ Expert loop and fine tuning** - coming soon | Your experts review AI answers (Ask Someone, Good Answer); their corrections fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
 | **🖥️ [GPU Marketplace - coming soon](docs/developer/distributed-gpu-network-trusted-vs-untrusted.md)** | Distributed GPU sharing. Based on company policy and set in the configuration screens|
 
 
@@ -1742,6 +1742,25 @@ graph TB
 ### Self-Improving AI Loop
 
 The platform continuously learns from user interactions and improves its models. This closed-loop system is the engine of NETTRADES’ self-improvement capability.
+
+> **The expert loop is core to NETTRADES** (ADR-039).
+> 1. An AI answer can be reviewed by an expert, or the question handed to a
+>    human (Ask Someone).
+> 2. The experts' corrections and answers become your organisation's own
+>    training and evaluation data.
+> 3. Your model improves, but only after passing an **evaluation gate**: it
+>    must beat the current version on your experts' held-out answers without
+>    regressing elsewhere.
+>
+> Each improvement is a new named model version that can be rolled back.
+> Your data trains only your models unless you opt in. The diagram below
+> shows the current **Odoo prototype**. The loop is being rebuilt on the
+> Coordinator:
+> - **M3:** review;
+> - **M4:** fine-tuning and the evaluation gate;
+> - **M6:** outside experts through the HUB.
+>
+> See [docs/developer/architecture.md §10a](docs/developer/architecture.md#10a-the-expert-loop-adr-039).
 
 ```mermaid
 

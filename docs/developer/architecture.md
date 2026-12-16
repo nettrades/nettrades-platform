@@ -617,6 +617,55 @@ If all three live in odoo, swapping the ERP is a migration. If they live in thre
 
 * Verify with test-swap-erp.sh.
 
+## 10a. The expert loop (ADR-039)
+
+The loop that sets NETTRADES apart:
+1. an AI answer goes to an expert to review (or the question goes to a
+   human);
+2. the experts' corrections and answers become the organisation's own
+   training and evaluation data;
+3. its model improves, but only through an evaluation gate.
+
+It runs on the **Coordinator**, in its own tables (applied by the
+`infra-migrate` service, ADR-041), never in Odoo. Outside, paid experts come
+through the **HUB** (stage D).
+
+```mermaid
+flowchart LR
+    U[User] -->|asks| M[Model version<br/>acme-assistant@v3]
+    M -->|answer| U
+    U -->|rate / Ask an expert| R[Review queue<br/>Coordinator]
+    R --> E1[Internal reviewer<br/>role: reviewer]
+    R -.->|stage D, if data class allows| E2[Outside expert<br/>HUB marketplace]
+    E1 -->|approve / correct / answer| I[(Reviewed items<br/>Coordinator DB)]
+    E2 -->|answer returns| I
+    I -->|redact, consent, deletions| D[Dataset build<br/>SFT examples + preference pairs]
+    D --> T[LoRA fine-tune<br/>org GPUs, low priority]
+    T --> G{Evaluation gate<br/>provenance and licence<br/>better on expert set<br/>no regression<br/>deployed precision}
+    G -->|pass| P[New named version<br/>acme-assistant@v4<br/>staged promotion]
+    G -->|fail| X[Blocked, reason recorded]
+    P -->|rollback in one action| M
+    I -.->|audit| A[(Audit log, ADR-038)]
+    P -.->|lineage| A
+```
+
+| Stage | Component | Milestone |
+|---|---|---|
+| A. Review | Review queue, `reviewer` role (ADR-034), per-field reputation, Review API (ADR-032) | M3 |
+| B. Learn | Dataset builder (redaction, consent, deletion); LoRA training jobs on the organisation's GPUs | M4 |
+| C. Prove, then promote | Evaluation gate; named versions; staged promotion; rollback; lineage | M4 |
+| D. Outside experts | HUB expert marketplace: vetting, contracts with a training licence, escrow (ADR-037) | M6 |
+
+**Rules:**
+- **Sovereign by default.** An organisation's loop data trains only its own
+  models. Pooling across organisations is opt-in.
+- **Models never change in place** (ADR-007): every fine-tune is a new named
+  version.
+- **What exists today:** the Odoo modules `nettrades_ask_someone`,
+  `nettrades_good_answer`, `nettrades_self_improving` and
+  `nettrades_data_collection`, and `self_improving_integration.py`. They are
+  **frozen prototypes**; their data model is being ported.
+
 ## 11. Diagram 9 — Future federation (post-demo roadmap)
 
 The future state is multi-tenant, federated, with a marketplace. This diagram shows the shape; nothing in it exists today.
@@ -853,6 +902,9 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | External API adapters (OpenAI, Anthropic) | FUTURE-STATE.md Phase 3 | allow_external_api_fallback exists; no adapter |
 | Salesforce / SAP / Oracle connectors | FUTURE-STATE.md Phase 3 | ConnectorRegistry exists; only Odoo is wired |
 | Multi-tenant Odoo | FUTURE-STATE.md Phase 4 | Not started |
+| Expert loop stage A: review queue, `reviewer` role, Review API | ADR-039, roadmap M3 | Prototype in Odoo (`nettrades_ask_someone`, `nettrades_good_answer`); Coordinator version not started |
+| Expert loop stages B–C: datasets, LoRA fine-tuning, evaluation gate, versioned promotion | ADR-039, roadmap M4 | Prototype in Odoo (`nettrades_self_improving`, `nettrades_data_collection`, `ft.*` models) with no evaluation gate |
+| Expert marketplace on the HUB (stage D) | ADR-037, ADR-039, roadmap M6 | Prototype in Odoo with Stripe escrow; HUB not started |
 | SOC 2 / ISO 27001 / GDPR certifications | FUTURE-STATE.md Phase 5 | Not started |
 
 ## 15. Demo wording — what to say and what not to say
