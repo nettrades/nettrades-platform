@@ -172,7 +172,7 @@ MODEL_CHECK="$MODELS_BASE/deepseek-7b"
 if [[ -d "$MODEL_CHECK" ]]; then
     echo ""
     echo "  Model directory: $MODEL_CHECK"
-    ls -lh "$MODEL_CHECK"/*.safetensors 2>/dev/null | awk '{print "    " $9 "  " $5}'
+    find "$MODEL_CHECK" -maxdepth 1 -name '*.safetensors' -printf '    %p  %s bytes\n' 2>/dev/null
     echo ""
 
     # Sanity check: any file under 1 MB is still a pointer

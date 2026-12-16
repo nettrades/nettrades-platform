@@ -70,9 +70,7 @@ run_test() {
     print_test "$test_name"
 
     # Run curl and capture both status and response
-    response=$(curl -s -w "\n%{http_code}" --max-time 10 "${curl_command[@]}" 2>/dev/null)
-
-    if [ $? -eq 0 ]; then
+    if response=$(curl -s -w "\n%{http_code}" --max-time 10 "${curl_command[@]}" 2>/dev/null); then
         # Extract status code and response body
         status_code=$(echo "$response" | tail -n1)
         response_body=$(echo "$response" | sed '$d')
@@ -134,7 +132,7 @@ run_test "Initialize - Get Session ID" "200" \
 print_header "SESSION TESTING"
 echo -e "${YELLOW}🔧 Extracting session ID for authenticated tests...${NC}"
 
-session_response=$(curl -s -D /tmp/mcp_headers.txt --max-time 10 \
+curl -s -o /dev/null -D /tmp/mcp_headers.txt --max-time 10 \
     -X POST "$BASE_URL" \
     -H "Content-Type: application/json" \
     -H "Accept: application/json" \
@@ -146,7 +144,7 @@ session_response=$(curl -s -D /tmp/mcp_headers.txt --max-time 10 \
             "protocolVersion": "2025-06-18",
             "clientInfo": {"name": "test-session", "version": "1.0.0"}
         }
-    }' 2>/dev/null)
+    }' 2>/dev/null
 
 # Extract session ID from response headers
 SESSION_ID=$(grep -i "mcp-session-id" /tmp/mcp_headers.txt | cut -d: -f2 | tr -d ' \r\n' 2>/dev/null)

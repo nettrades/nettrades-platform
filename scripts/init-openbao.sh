@@ -211,9 +211,10 @@ acquire_root() {
         local init
         if ! init="$(gen_root "$recover" -- -init -format=json)"; then
             [[ $attempt -lt 3 ]] && { sleep 1; continue; }
-            [[ -n "$recover" ]] \
-                && die "generate-root -init failed after 3 attempts (recovery token expired? rotate-recover)" \
-                || die "generate-root -init failed after 3 attempts and $RECOVER_FILE is missing"
+            if [[ -n "$recover" ]]; then
+                die "generate-root -init failed after 3 attempts (recovery token expired? rotate-recover)"
+            fi
+            die "generate-root -init failed after 3 attempts and $RECOVER_FILE is missing"
         fi
         nonce="$(echo "$init" | json 'd["nonce"]')"
         otp="$(echo "$init" | json 'd["otp"]')"

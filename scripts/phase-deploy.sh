@@ -93,7 +93,7 @@ export WITH_WINDOWS_LAUNCHER
 # -----------------------------------------------------------------------------
 # Network setup (needed for both hub and spoke)
 # -----------------------------------------------------------------------------
-if ! docker network ls --format '{{.Name}}' | grep -q "^web$"; then
+if ! grep -q "^web$" < <(docker network ls --format '{{.Name}}'); then
     docker network create web
 fi
 
@@ -155,7 +155,7 @@ detect_environment() {
     fi
 
     # ---- Check if Odoo is installed locally (on the host) ----
-    if command -v odoo &>/dev/null || ps aux | grep -v grep | grep -q "odoo"; then
+    if command -v odoo &>/dev/null || pgrep -f odoo >/dev/null; then
         has_odoo=true
         log_info "Odoo detected locally (process)"
     fi
@@ -193,7 +193,7 @@ detect_environment() {
     # ---- Check if NETTRADES tables exist ----
     if [[ "$has_odoo" == true ]] && command -v psql &>/dev/null; then
         # Try to connect to the database (may need password)
-        if PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -t -c "SELECT 1 FROM information_schema.tables WHERE table_name='nettrades_users'" 2>/dev/null | grep -q 1; then
+        if grep -q 1 < <(PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -t -c "SELECT 1 FROM information_schema.tables WHERE table_name='nettrades_users'" 2>/dev/null); then
             has_nettrades=true
             log_info "NETTRADES tables detected in Odoo database"
         fi
@@ -201,7 +201,7 @@ detect_environment() {
 
     # ---- Check for sub-hub on the network (mDNS) ----
     if command -v avahi-browse &>/dev/null; then
-        if avahi-browse -t _nettrades._tcp -r 2>/dev/null | grep -q "NETTRADES"; then
+        if grep -q "NETTRADES" < <(avahi-browse -t _nettrades._tcp -r 2>/dev/null); then
             sub_hub_found=true
             log_info "NETTRADES sub-hub found on the network"
         fi
@@ -296,7 +296,7 @@ if [[ "$DEPLOYMENT_MODE" == "addon" ]]; then
     ADDONS_PATH="$ODOO_PATH/addons"
     if [[ -d "$ADDONS_PATH" ]]; then
         log_step "Copying NETTRADES modules to Odoo addons..."
-        cp -r "$PROJECT_ROOT/odoo-modules/nettrades_"* "$ADDONS_PATH/"
+        cp -R "$PROJECT_ROOT/odoo-modules/nettrades_"* "$ADDONS_PATH/"
         log_success "Modules copied"
     else
         log_error "Odoo addons path not found: $ADDONS_PATH"
@@ -309,6 +309,7 @@ if [[ "$DEPLOYMENT_MODE" == "addon" ]]; then
     if [[ -f "$DEPLOY_DIR/init-db.sql" ]]; then
         # Try to run SQL directly (requires password from .env)
         if [[ -f "$DEPLOY_DIR/.env" ]]; then
+            # shellcheck source=/dev/null
             source "$DEPLOY_DIR/.env"
             PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -f "$DEPLOY_DIR/init-db.sql" 2>/dev/null || {
                 log_warning "Could not execute SQL directly. Trying via Odoo module installation..."
@@ -390,6 +391,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     VENV_DIR="${VENV_DIR:-$PROJECT_ROOT/.venv}"
     if [ -f "$VENV_DIR/bin/activate" ]; then
+        # shellcheck source=/dev/null
         source "$VENV_DIR/bin/activate"
         log_info "Activated Python virtual environment: $VENV_DIR"
     else
@@ -503,7 +505,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
             USE_LETSENCRYPT=false
         else
             if command -v dig &>/dev/null; then
-                if dig +short "$DOMAIN" | grep -q .; then
+                if grep -q . < <(dig +short "$DOMAIN"); then
                     log_success "Domain $DOMAIN resolves to an IP address."
                     USE_LETSENCRYPT=true
                 else
@@ -539,11 +541,13 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
             # mismatch error that is very hard to diagnose.
             if [[ -d "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}/.git" ]]; then
                 log_info "Resolving Git LFS objects for HF model..."
-                ( cd "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}" \
+                if ( cd "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}" \
                   && git lfs install >/dev/null 2>&1 \
-                  && git lfs pull ) \
-                    && log_success "Git LFS pull complete" \
-                    || log_warning "git lfs pull failed — model may be incomplete"
+                  && git lfs pull ); then
+                    log_success "Git LFS pull complete"
+                else
+                    log_warning "git lfs pull failed — model may be incomplete"
+                fi
             fi
         else
             log_warning "HF model download failed. Dynamo worker will not start."
@@ -906,7 +910,7 @@ EOF
     check_postgres_password() {
         local pg_container
         pg_container=$(docker compose ps -q postgres 2>/dev/null)
-        if [[ -n "$pg_container" ]] && docker inspect -f '{{.State.Running}}' "$pg_container" 2>/dev/null | grep -q true; then
+        if [[ -n "$pg_container" ]] && grep -q true < <(docker inspect -f '{{.State.Running}}' "$pg_container" 2>/dev/null); then
             local actual_pass
             actual_pass=$(docker exec "$pg_container" env | grep POSTGRES_PASSWORD | cut -d= -f2)
             # TRIM whitespace and newlines
@@ -933,7 +937,7 @@ EOF
     POSTGRES_PRESERVED=false
     PG_CONTAINER=$(docker compose -f "$COMPOSE_FILE" ps -q postgres 2>/dev/null)
     if [[ -n "$PG_CONTAINER" ]]; then
-        if docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null | grep -q true; then
+        if grep -q true < <(docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null); then
             CURRENT_PG_PASS=$(docker exec "$PG_CONTAINER" env | grep POSTGRES_PASSWORD | cut -d= -f2)
             # TRIM whitespace and newlines
             CURRENT_PG_PASS=$(echo -n "$CURRENT_PG_PASS" | tr -d '\n\r')
@@ -1168,7 +1172,7 @@ EOF
         fi
 
         if [[ "$REMOVE_VOLUME" == true ]] && [[ "$RESET_DATA" != true ]]; then
-            if docker volume ls -q | grep -q "dynamo_data"; then
+            if grep -q "dynamo_data" < <(docker volume ls -q); then
                 docker volume rm dynamo_data 2>/dev/null || true
                 log_info "Removed dynamo_data volume"
             else
@@ -1196,7 +1200,7 @@ EOF
     }
 
     DB_INITIALISED=false
-    if docker compose exec -T postgres psql -U odoo -d odoo -c "\dt" 2>/dev/null | grep -q "ir_module_module"; then
+    if grep -q "ir_module_module" < <(docker compose exec -T postgres psql -U odoo -d odoo -c "\dt" 2>/dev/null); then
         DB_INITIALISED=true
     fi
 
@@ -1356,7 +1360,7 @@ EOF
 
         log_info "Waiting for LangGraph to become ready..."
         while [[ $attempt -le $max_retries ]]; do
-            if curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health 2>/dev/null | grep -q "200"; then
+            if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health 2>/dev/null); then
                 langgraph_ready=true
                 log_success "LangGraph is healthy"
                 break
@@ -1379,7 +1383,7 @@ EOF
         log_info "Waiting for NETTRADES UI to become ready..."
         local ui_ready=false
         for i in {1..60}; do
-            if curl -s -o /dev/null -w "%{http_code}" http://localhost:3002/ 2>/dev/null | grep -q "200"; then
+            if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:3002/ 2>/dev/null); then
                 ui_ready=true
                 log_success "NETTRADES UI is ready"
                 break
@@ -1395,7 +1399,7 @@ EOF
         if [[ "${WITH_GROVE:-false}" == "true" ]]; then
             log_info "Checking Grove health..."
             for i in {1..30}; do
-                if curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/health 2>/dev/null | grep -q "200"; then
+                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/health 2>/dev/null); then
                     log_success "Grove is healthy"
                     break
                 fi
@@ -1406,7 +1410,7 @@ EOF
         if [[ "${WITH_KAI:-false}" == "true" ]]; then
             log_info "Checking KAI Scheduler health..."
             for i in {1..30}; do
-                if curl -s -o /dev/null -w "%{http_code}" http://localhost:9091/health 2>/dev/null | grep -q "200"; then
+                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:9091/health 2>/dev/null); then
                     log_success "KAI Scheduler is healthy"
                     break
                 fi
@@ -1430,7 +1434,7 @@ EOF
     # -----------------------------------------------------------------------------
     log_step "Waiting for Dynamo to be ready..."
     for i in {1..60}; do
-        if curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models | grep -q "200"; then
+        if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models); then
             log_success "Dynamo is ready"
             break
         fi
@@ -1452,8 +1456,8 @@ EOF
     log_step "Waiting for Dynamo to be ready..."
     DYNAMO_HEALTHY=false
     for i in {1..30}; do
-        if curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
-            -H "Authorization: Bearer $DYNAMO_API_KEY" | grep -q "200"; then
+        if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
+            -H "Authorization: Bearer $DYNAMO_API_KEY"); then
             DYNAMO_HEALTHY=true
             log_success "Dynamo is ready"
             break
@@ -1465,13 +1469,13 @@ EOF
         log_warning "Dynamo is not responding. Will use llama.cpp fallback."
     else
         MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
-        if echo "$MODEL_LIST" | grep -q '"data":\[\]'; then
+        if grep -q '"data":\[\]' <<<"$MODEL_LIST"; then
             log_warning "Dynamo has no models registered."
             log_info "Restarting Dynamo to pick up model files..."
             docker compose restart dynamo
             sleep 10
             MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
-            if echo "$MODEL_LIST" | grep -q '"data":\[\]'; then
+            if grep -q '"data":\[\]' <<<"$MODEL_LIST"; then
                 log_warning "Dynamo still has no models. Falling back to llama.cpp."
                 DYNAMO_HEALTHY=false
             else
@@ -1518,10 +1522,10 @@ EOF
 
     # After restarting LangGraph, re-check Dynamo and update .env if needed
     log_step "Re-verifying inference backend after LangGraph restart..."
-    if curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
-           -H "Authorization: Bearer $DYNAMO_API_KEY" | grep -q "200"; then
+    if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
+           -H "Authorization: Bearer $DYNAMO_API_KEY"); then
         MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
-        if echo "$MODEL_LIST" | grep -q '"data":\[\]'; then
+        if grep -q '"data":\[\]' <<<"$MODEL_LIST"; then
             log_warning "Dynamo has no models after restart – forcing llama.cpp fallback"
             DYNAMO_HEALTHY=false
             LLM_BASE_URL="http://llama-cpp:8080/v1"
@@ -1685,7 +1689,7 @@ EOF
 
     log_info "Waiting for Odoo to be ready..."
     for i in {1..30}; do
-        if curl -s -o /dev/null -w "%{http_code}" http://localhost:8069 | grep -q "200\|302"; then
+        if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8069); then
             log_success "Odoo is ready"
             break
         fi
@@ -1863,13 +1867,13 @@ EOF
     log_step "Verifying service health..."
     sleep 10
 
-    if curl -s -o /dev/null -w "%{http_code}" http://localhost:8069 | grep -q "200\|302"; then
+    if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8069); then
         log_success "Odoo is healthy"
     else
         log_warning "Odoo health check failed – please check logs"
     fi
 
-    if curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health | grep -q "200"; then
+    if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health); then
         log_success "LangGraph is healthy"
     else
         log_warning "LangGraph health check failed – please check logs"
@@ -1883,7 +1887,7 @@ EOF
 
     log_step "Waiting for LangGraph Server to be ready..."
     for i in {1..30}; do
-        if curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health | grep -q "200"; then
+        if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health); then
             log_success "LangGraph Server is ready"
             break
         fi
@@ -1943,7 +1947,7 @@ EOF
                 return 0
             fi
 
-            if docker compose logs traefik 2>/dev/null | grep -q "acme: error"; then
+            if grep -q "acme: error" < <(docker compose logs traefik 2>/dev/null); then
                 log_error "ACME error detected. Check Traefik logs for details."
                 log_info "Common issues: domain not resolving, port 80 blocked, rate limiting."
                 log_info "You may need to accept the self-signed certificate in your browser for now."

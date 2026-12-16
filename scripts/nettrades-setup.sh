@@ -201,7 +201,7 @@ fi
 # =============================================================================
 if [ "$PLATFORM" = "wsl" ]; then
     # Check if any files in the project are owned by root
-    if find "$PROJECT_ROOT" -maxdepth 1 -user root 2>/dev/null | grep -q .; then
+    if grep -q . < <(find "$PROJECT_ROOT" -maxdepth 1 -user root 2>/dev/null); then
         log_info "Some project files are owned by root. Fixing permissions..."
         sudo chown -R "$(whoami):$(whoami)" "$PROJECT_ROOT"
         log_success "Permissions fixed."
@@ -215,7 +215,7 @@ if [ "$PLATFORM" = "wsl" ]; then
 
     # Ensure docker.sock is accessible (add user to docker group)
 
-    if ! groups | grep -q docker; then
+    if ! grep -q docker < <(groups); then
         log_info "Adding user to docker group..."
         # Ensure the docker group exists
         if ! getent group docker >/dev/null; then
@@ -232,8 +232,8 @@ fi
 # On native Linux with a GPU, ensure the current user can access it.
 # =============================================================================
 if [[ "$PLATFORM" != "wsl" && "$OS" == "linux" ]]; then
-    if lspci 2>/dev/null | grep -qiE "VGA.*(AMD|Radeon)|Display.*(AMD|Radeon)"; then
-        if ! groups "$(whoami)" | grep -q render; then
+    if grep -qiE "VGA.*(AMD|Radeon)|Display.*(AMD|Radeon)" < <(lspci 2>/dev/null); then
+        if ! grep -qw render < <(groups "$(whoami)"); then
             log_info "Adding $(whoami) to the render and video groups (AMD GPU access)"
             sudo usermod -a -G render,video "$(whoami)" || true
         fi
@@ -251,6 +251,7 @@ read_feature_flags
 # -----------------------------------------------------------------------------
 if [ -f "$PROJECT_ROOT/deploy/docker/.env" ]; then
     set -a          # automatically export all sourced variables
+    # shellcheck source=/dev/null
     # shellcheck source=/dev/null
     source "$PROJECT_ROOT/deploy/docker/.env"
     set +a
@@ -513,7 +514,7 @@ install_gvisor() {
     # ======================================================================
 
     # Check if runsc is already installed and registered with Docker
-    if command -v runsc &>/dev/null && "${DOCKER_CMD[*]}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
+    if command -v runsc &>/dev/null && grep -q runsc < <("${DOCKER_CMD[@]}" info --format '{{json .Runtimes}}' 2>/dev/null); then
         log_success "gVisor already installed and configured."
         return 0
     fi
@@ -632,11 +633,13 @@ configure_docker_runsc() {
     local attempt=0
     while [ $attempt -lt $max_attempts ]; do
         # Use DOCKER_CMD here to avoid permission issues if the user's shell hasn't updated its groups yet
-        if "${DOCKER_CMD[*]}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
+        if grep -q runsc < <("${DOCKER_CMD[@]}" info --format '{{json .Runtimes}}' 2>/dev/null); then
             log_success "gVisor (runsc) is now registered as a Docker runtime."
-            "${DOCKER_CMD[*]}" run --rm --runtime=runsc hello-world &>/dev/null && \
-                log_success "Test succeeded." || \
+            if "${DOCKER_CMD[@]}" run --rm --runtime=runsc hello-world &>/dev/null; then
+                log_success "Test succeeded."
+            else
                 log_warning "Test failed, but runtime is registered."
+            fi
             return 0
         fi
         attempt=$((attempt + 1))
@@ -664,8 +667,8 @@ install_uv() {
     # Ensure uv is in PATH for the current session (default install location is ~/.local/bin)
     export PATH="$HOME/.local/bin:$PATH"
     # Also add to .bashrc for future sessions
-    if ! grep -q 'export PATH="$HOME/.local/bin:$PATH"' ~/.bashrc 2>/dev/null; then
-        echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+    if ! grep -qF "export PATH=\"\$HOME/.local/bin:\$PATH\"" ~/.bashrc 2>/dev/null; then
+        echo "export PATH=\"\$HOME/.local/bin:\$PATH\"" >> ~/.bashrc
     fi
     # Verify installation
     if command -v uv &>/dev/null; then
@@ -716,6 +719,7 @@ setup_dev_environment() {
         exit 1
     fi
 
+    # shellcheck source=/dev/null
     source "$VENV_DIR/bin/activate"
     log_success "Virtual environment activated"
 
@@ -769,7 +773,7 @@ setup_dev_environment() {
         log_info "macOS detected – skipping gVisor verification."
     else
         # Use DOCKER_CMD to ensure permission bypass works if the shell hasn't refreshed
-        if "${DOCKER_CMD[*]}" info --format '{{json .Runtimes}}' 2>/dev/null | grep -q runsc; then
+        if grep -q runsc < <("${DOCKER_CMD[@]}" info --format '{{json .Runtimes}}' 2>/dev/null); then
             log_success "Docker runtime 'runsc' is available."
         else
             log_error "Docker runtime 'runsc' is NOT available. Please check /etc/docker/daemon.json"
@@ -978,7 +982,7 @@ EOF
             log_warning "Homebrew not found. Installing Homebrew..."
             /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
             # Add Homebrew to PATH for this session
-            echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zshrc
+            echo "eval \"\$(/opt/homebrew/bin/brew shellenv)\"" >> ~/.zshrc
             eval "$(/opt/homebrew/bin/brew shellenv)"
         fi
         if ! command -v docker &>/dev/null; then
@@ -1222,6 +1226,7 @@ if [[ "${VALIDATE_CONFIG:-false}" == "true" ]]; then
     if [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then
         log_success ".env file found"
         # Check for critical variables
+        # shellcheck source=/dev/null
         source "$PROJECT_ROOT/deploy/docker/.env"
         if [[ -z "${DOMAIN:-}" ]] || [[ "$DOMAIN" == "changeit" ]]; then
             log_error "DOMAIN is not properly configured in .env"

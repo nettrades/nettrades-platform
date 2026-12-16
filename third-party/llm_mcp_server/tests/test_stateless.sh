@@ -68,9 +68,7 @@ run_test() {
 
     print_test "$test_name"
 
-    response=$(curl -s -w "\n%{http_code}" --max-time 10 "${curl_command[@]}" 2>/dev/null)
-
-    if [ $? -eq 0 ]; then
+    if response=$(curl -s -w "\n%{http_code}" --max-time 10 "${curl_command[@]}" 2>/dev/null); then
         status_code=$(echo "$response" | tail -n1)
         response_body=$(echo "$response" | sed '$d')
 

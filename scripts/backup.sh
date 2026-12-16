@@ -116,8 +116,8 @@ log_step "Backing up PostgreSQL..."
 mkdir -p "$BACKUP_PATH/postgres"
 
 if docker_compose -f deploy/docker/docker-compose.yaml ps postgres &>/dev/null; then
-    docker_compose -f deploy/docker/docker-compose.yaml exec -T postgres pg_dumpall -U odoo > "$BACKUP_PATH/postgres/dumpall.sql" 2>/dev/null
-    if [[ $? -eq 0 ]] && [[ -s "$BACKUP_PATH/postgres/dumpall.sql" ]]; then
+    if docker_compose -f deploy/docker/docker-compose.yaml exec -T postgres pg_dumpall -U odoo > "$BACKUP_PATH/postgres/dumpall.sql" 2>/dev/null \
+        && [[ -s "$BACKUP_PATH/postgres/dumpall.sql" ]]; then
         log_success "PostgreSQL backup complete ($(du -h "$BACKUP_PATH/postgres/dumpall.sql" | cut -f1))"
     else
         log_warning "PostgreSQL backup may be incomplete. Check the dump file."
@@ -246,8 +246,7 @@ fi
 # -----------------------------------------------------------------------------
 log_step "Compressing backup..."
 cd "$BACKUP_DIR"
-tar czf "$BACKUP_NAME.tar.gz" "$BACKUP_NAME" 2>/dev/null
-if [[ $? -eq 0 ]]; then
+if tar czf "$BACKUP_NAME.tar.gz" "$BACKUP_NAME" 2>/dev/null; then
     rm -rf "$BACKUP_NAME"
     FINAL_SIZE=$(du -h "$BACKUP_NAME.tar.gz" | cut -f1)
     log_success "Backup compressed: $BACKUP_NAME.tar.gz ($FINAL_SIZE)"

@@ -156,6 +156,7 @@ if [ ! -f "$VENV_DIR/bin/activate" ]; then
     log_error "Virtual environment activation file not found at $VENV_DIR/bin/activate"
     exit 1
 fi
+# shellcheck source=/dev/null
 source "$VENV_DIR/bin/activate"
 log_success "Virtual environment activated"
 
@@ -194,7 +195,7 @@ if [[ -f "$ENV_FILE" ]]; then
         echo -e "${RED}WARNING: You are about to OVERWRITE all existing secrets in .env.${NC}"
         echo -e "${RED}This will break all running services (Odoo, LangGraph, Nvidia Dynamo, etc.).${NC}"
         echo -e "${YELLOW}Do you have a backup of your current .env file? (y/N)${NC}"
-        read -p "> " backup_confirm
+        read -r -p "> " backup_confirm
         if [[ ! "$backup_confirm" =~ ^[Yy]$ ]]; then
             log_error "Aborting. Please back up your current .env and try again."
             exit 1
@@ -202,7 +203,7 @@ if [[ -f "$ENV_FILE" ]]; then
 
         echo ""
         echo -e "${YELLOW}Proceed with regeneration? This action CANNOT be undone. (type 'YES' to confirm)${NC}"
-        read -p "> " final_confirm
+        read -r -p "> " final_confirm
         # Case-insensitive check
         if [[ "${final_confirm^^}" != "YES" ]]; then
             log_info "Aborted."
@@ -266,9 +267,9 @@ read_password_with_retry() {
     local max_attempts=5
 
     while [ $attempts -lt $max_attempts ]; do
-        read -s -p "$prompt" password1
+        read -r -s -p "$prompt" password1
         echo
-        read -s -p "Confirm password: " password2
+        read -r -s -p "Confirm password: " password2
         echo
 
         # Trim any whitespace/newlines
@@ -413,7 +414,8 @@ configure_domain_email() {
     # Detect primary IP address
     detect_ip() {
         # Use hostname -I as primary (more reliable on WSL)
-        local ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+        local ip
+        ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
         # If that fails, try ip route
         if [[ -z "$ip" || "$ip" =~ ^[0-9]+$ ]]; then
             ip=$(ip -4 route get 1 2>/dev/null | awk '{print $NF;exit}')
@@ -529,7 +531,8 @@ log_success ".env generated with secure secrets"
 # -----------------------------------------------------------------------------
 sync_secrets_to_odoo() {
     if curl -s --connect-timeout 2 http://localhost:8069 >/dev/null 2>&1; then  
-        local secrets=$(cat "$ENV_FILE" | grep -v '^#' | grep '=' | sed 's/^ *//;s/ *$//')
+        local secrets
+        secrets=$(cat "$ENV_FILE" | grep -v '^#' | grep '=' | sed 's/^ *//;s/ *$//') || true
         local odoo_url="http://localhost:8069"
 
         # Use Odoo's XML-RPC to sync secrets

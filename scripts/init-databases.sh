@@ -61,7 +61,7 @@ done
 [[ -f "$COMPOSE_FILE" ]]  || { log_error "Compose file not found: $COMPOSE_FILE"; exit 1; }
 cd "$DEPLOY_DIR"
 
-if ! docker compose ps postgres 2>/dev/null | grep -q "Up"; then
+if ! grep -q "Up" < <(docker compose ps postgres 2>/dev/null); then
     log_error "postgres is not running. Start it first:"
     log_error "  cd $DEPLOY_DIR && docker compose up -d postgres"
     exit 1
@@ -195,9 +195,11 @@ table_count=$(docker exec "$PG_CONTAINER" psql -U odoo -d nettrades_infra -tAc \
 log_success "nettrades_infra contains $table_count tables"
 
 expected=10
-[[ "$table_count" == "$expected" ]] \
-    && log_success "All $expected expected tables present" \
-    || log_warn "Expected $expected tables, found $table_count — inspect with: docker exec $PG_CONTAINER psql -U odoo -d nettrades_infra -c '\dt'"
+if [[ "$table_count" == "$expected" ]]; then
+    log_success "All $expected expected tables present"
+else
+    log_warn "Expected $expected tables, found $table_count — inspect with: docker exec $PG_CONTAINER psql -U odoo -d nettrades_infra -c '\dt'"
+fi
 
 echo
 log_success "Phase 1a complete."

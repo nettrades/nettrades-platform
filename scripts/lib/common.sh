@@ -98,7 +98,7 @@ mark_phase_complete() {
     local phase="$1"
     local marker
     marker=$(get_phase_marker "$phase")
-    echo "$(date -Iseconds)" > "$marker"
+    date -Iseconds > "$marker"
     log_success "Phase $phase completed"
 }
 
@@ -121,7 +121,7 @@ confirm_force_production() {
         echo ""
         echo "This action CANNOT be undone."
         echo ""
-        read -p "Type 'YES' to continue: " CONFIRM
+        read -r -p "Type 'YES' to continue: " CONFIRM
         if [[ "$CONFIRM" != "YES" ]]; then
             echo "Aborted."
             exit 1
@@ -377,8 +377,10 @@ generate_wireguard_client() {
     local server_endpoint="$3"
     local client_ip="$4"
 
-    local client_priv=$(wg genkey)
-    local client_pub=$(echo "$client_priv" | wg pubkey)
+    local client_priv
+    client_priv=$(wg genkey)
+    local client_pub
+    client_pub=$(echo "$client_priv" | wg pubkey)
 
     cat << EOF
 [Interface]
@@ -406,7 +408,7 @@ pull_with_retry() {
     local delay=2
 
     echo "Pulling Docker image: $image"
-    while [ $attempt -le $max_attempts ]; do
+    while [ "$attempt" -le "$max_attempts" ]; do
         if docker pull "$image" 2>/dev/null; then
             echo "Successfully pulled $image"
             return 0
@@ -502,20 +504,25 @@ get_gpu_details() {
     
     case "$vendor" in
         nvidia)
-            local model=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
-            local memory=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader | head -1 | tr -d ' MiB')
-            local compute=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)
+            local model
+            model=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1) || true
+            local memory
+            memory=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader | head -1 | tr -d ' MiB') || true
+            local compute
+            compute=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1) || true
             details+=",\"model\":\"$model\",\"memory_mb\":$memory,\"compute_capability\":\"$compute\""
             ;;
         amd)
             if command -v rocminfo &>/dev/null; then
-                local model=$(rocminfo 2>/dev/null | grep "Name:" | head -1 | cut -d: -f2 | sed 's/^ //')
+                local model
+                model=$(rocminfo 2>/dev/null | grep "Name:" | head -1 | cut -d: -f2 | sed 's/^ //') || true
                 details+=",\"model\":\"$model\""
             fi
             ;;
         intel)
             if command -v clinfo &>/dev/null; then
-                local model=$(clinfo 2>/dev/null | grep "Device Name" | head -1 | cut -d: -f2 | sed 's/^ //')
+                local model
+                model=$(clinfo 2>/dev/null | grep "Device Name" | head -1 | cut -d: -f2 | sed 's/^ //') || true
                 details+=",\"model\":\"$model\""
             fi
             ;;
@@ -582,6 +589,7 @@ read_feature_flags() {
     if [[ -f "$env_file" ]]; then
         # Source only the FEATURE_* variables
         set -a
+        # shellcheck source=/dev/null
         source "$env_file"
         set +a
     fi
@@ -620,7 +628,7 @@ install_pip_tools() {
 # Generate lock files from requirements.in files
 generate_lock_files() {
     log_step "Generating lock files..."
-    cd "$PROJECT_ROOT/requirements"
+    cd "$PROJECT_ROOT/requirements" || return 1
     if [[ -f "requirements.in" ]]; then
         if command -v pip-compile &>/dev/null; then
             pip-compile requirements.in -o requirements-lock.txt --generate-hashes
@@ -640,7 +648,7 @@ generate_lock_files() {
 # Install dependencies based on environment
 install_dependencies() {
     local env="${1:-development}"
-    cd "$PROJECT_ROOT"
+    cd "$PROJECT_ROOT" || return 1
     if [[ "$env" == "production" ]]; then
         if [[ -f "requirements-lock.txt" ]]; then
             log_info "Installing from locked requirements (production)..."
@@ -673,20 +681,27 @@ install_dependencies() {
 check_emergency_access() {
     local login="$1"
     local password="$2"
-    local result=$(docker compose exec -T postgres psql -U odoo -d odoo -t -c "
-        SELECT COUNT(*) FROM nettrades_emergency_users 
-        WHERE login='$login' 
-        AND password_hash = crypt('$password', password_hash)
-        AND valid_until > NOW();
-    " 2>/dev/null | tr -d ' ')
-    
+    local result
+    # login and password go in as psql variables (:'login' quotes and escapes
+    # them), never pasted into the SQL text. psql only expands variables in
+    # SQL read from stdin, not in -c.
+    result=$(docker compose exec -T postgres psql -U odoo -d odoo -t -X \
+        -v login="$login" -v password="$password" 2>/dev/null <<'SQL' | tr -d ' '
+SELECT COUNT(*) FROM nettrades_emergency_users
+WHERE login = :'login'
+AND password_hash = crypt(:'password', password_hash)
+AND valid_until > NOW();
+SQL
+    ) || true
+
     if [[ "$result" == "1" ]]; then
         # Update last_used timestamp
-        docker compose exec -T postgres psql -U odoo -d odoo -c "
-            UPDATE nettrades_emergency_users 
-            SET last_used = NOW() 
-            WHERE login='$login';
-        " 2>/dev/null
+        docker compose exec -T postgres psql -U odoo -d odoo -X \
+            -v login="$login" 2>/dev/null <<'SQL'
+UPDATE nettrades_emergency_users
+SET last_used = NOW()
+WHERE login = :'login';
+SQL
         return 0
     fi
     return 1

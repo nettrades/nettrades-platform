@@ -208,6 +208,7 @@ echo ""
 CURRENT_STEP_DESC="Load environment"
 step "Load environment variables"
 set -a
+# shellcheck source=/dev/null
 if ! source "$ENV_FILE" </dev/null; then
     log_error "Failed to source $ENV_FILE"
     exit 1
@@ -215,6 +216,7 @@ fi
 log_success "Loaded $ENV_FILE"
 
 if [ -f "$COMMON_SH" ]; then
+    # shellcheck source=lib/common.sh
     if ! source "$COMMON_SH" </dev/null; then
         log_warning "Failed to source common.sh (continuing anyway)"
     else
@@ -224,6 +226,7 @@ if [ -f "$COMMON_SH" ]; then
                 log_warning "read_feature_flags() timed out or failed; continuing with defaults"
             else
                 # Source again in this shell to pick up the exported vars
+                # shellcheck source=lib/common.sh
                 source "$COMMON_SH" </dev/null 2>/dev/null || true
             fi
         fi
@@ -241,6 +244,7 @@ step "Activate Python virtual environment (optional)"
 VENV_DIR="${VENV_DIR:-$PROJECT_ROOT/.venv}"
 if [ -f "$VENV_DIR/bin/activate" ]; then
     # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     source "$VENV_DIR/bin/activate"
     log_success "Activated venv: $VENV_DIR"
 else
@@ -265,7 +269,7 @@ fi
 CURRENT_STEP_DESC="Check Odoo container"
 step "Verify Odoo container is running"
 CONTAINER_LIST=$(timeout 10 docker ps --format '{{.Names}}' </dev/null 2>/dev/null || echo "")
-if echo "$CONTAINER_LIST" | grep -q odoo; then
+if grep -q odoo <<<"$CONTAINER_LIST"; then
     log_success "Odoo container is running"
     log_info "Containers: $(echo "$CONTAINER_LIST" | tr '\n' ' ')"
 else

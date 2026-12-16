@@ -294,7 +294,7 @@ log_info "Preparing Odoo addons in $TARGET..."
 # -----------------------------------------------------------------------------
 if [[ -d "$ODOO_MODULES" ]]; then
     log_info "Copying from odoo-modules/"
-    cp -r "$ODOO_MODULES"/* "$TARGET/" 2>/dev/null || true
+    cp -R "$ODOO_MODULES"/* "$TARGET/" 2>/dev/null || true
 else
     log_warning "odoo-modules directory not found at $ODOO_MODULES"
 fi
@@ -308,7 +308,7 @@ if [[ -d "$THIRD_PARTY" ]]; then
         if [[ -d "$module" ]] && [[ "$(basename "$module")" != "odoo" ]]; then
             module_name="$(basename "$module")"
             if [[ ! -d "$TARGET/$module_name" ]]; then
-                cp -r "$module" "$TARGET/"
+                cp -R "$module" "$TARGET/"
                 log_info "  - Copied $module_name"
             else
                 log_info "  - Skipped $module_name (already exists)"
@@ -358,7 +358,7 @@ XML_INDEX=0
 while IFS= read -r -d '' f; do
     XML_INDEX=$((XML_INDEX + 1))
     if ! python3 -c "import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])" "$f" 2>>"$XML_ERRORS_LOG"; then
-        log_error "  ✗ Invalid XML: ${f#$TARGET/}"
+        log_error "  ✗ Invalid XML: ${f#"$TARGET"/}"
         XML_ERRORS=$((XML_ERRORS + 1))
     fi
     # Print a progress dot every 25 files
@@ -390,7 +390,7 @@ PY_INDEX=0
 while IFS= read -r -d '' f; do
     PY_INDEX=$((PY_INDEX + 1))
     if ! python3 -m py_compile "$f" 2>>"$PY_ERRORS_LOG"; then
-        log_error "  ✗ Syntax error: ${f#$TARGET/}"
+        log_error "  ✗ Syntax error: ${f#"$TARGET"/}"
         PY_ERRORS=$((PY_ERRORS + 1))
     fi
     if [ $((PY_INDEX % 25)) -eq 0 ]; then
@@ -444,7 +444,7 @@ sys.exit(1)
 )
 if [ -n "$ATTRS_FILES" ]; then
     log_warning "Files still using deprecated attrs=/states= syntax (will migrate later):"
-    echo "$ATTRS_FILES" | sed "s|$TARGET/|    |"
+    echo "${ATTRS_FILES//"$TARGET"\//    }"
 fi
 
 # -----------------------------------------------------------------------------
@@ -477,7 +477,7 @@ ENCODING_ERRORS_THIRD=0
 while IFS= read -r -d '' f; do
     if ! iconv -f UTF-8 -t UTF-8 "$f" >/dev/null 2>&1; then
         # Determine ownership by path prefix.
-        rel="${f#$TARGET/}"
+        rel="${f#"$TARGET"/}"
         case "$rel" in
             nettrades_*)
                 log_error "  ✗ Not valid UTF-8 (project-owned): $rel"

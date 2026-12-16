@@ -42,14 +42,16 @@ detect_nvlink_present() {
 }
 
 select_inference_backend() {
-    local vendor=$(detect_gpu_vendor)
+    local vendor
+    vendor=$(detect_gpu_vendor)
     
     if [[ "$vendor" != "nvidia" ]]; then
         echo "llamacpp"
         return
     fi
 
-    local cap=$(detect_nvidia_compute_cap)
+    local cap
+    cap=$(detect_nvidia_compute_cap) || true
     local major="${cap%%.*}"
 
     # Volta (V100) -> vLLM (1Cat-vLLM fork)

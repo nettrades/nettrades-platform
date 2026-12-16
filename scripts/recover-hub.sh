@@ -105,16 +105,14 @@ fi
 log "Checking core stack (postgres, valkey, odoo)..."
 
 # Bring up postgres first — odoo depends on its health.
-if ! docker compose ps postgres --format json 2>/dev/null | grep -q '"Health":"healthy"'; then
+if ! grep -q '"Health":"healthy"' < <(docker compose ps postgres --format json 2>/dev/null); then
     log "Starting postgres..."
     docker compose up -d postgres
     for i in $(seq 1 30); do
-        docker compose ps postgres --format json 2>/dev/null \
-            | grep -q '"Health":"healthy"' && break
+        grep -q '"Health":"healthy"' < <(docker compose ps postgres --format json 2>/dev/null) && break
         sleep 2
     done
-    docker compose ps postgres --format json 2>/dev/null \
-        | grep -q '"Health":"healthy"' \
+    grep -q '"Health":"healthy"' < <(docker compose ps postgres --format json 2>/dev/null) \
         || err "postgres did not become healthy within 60s — check: docker compose logs postgres --tail 40"
 fi
 ok "postgres healthy"

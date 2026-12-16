@@ -27,6 +27,7 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 
 set -a
+# shellcheck source=/dev/null
 source "$PROJECT_ROOT/deploy/docker/.env"
 set +a
 
@@ -36,6 +37,7 @@ set +a
 # -----------------------------------------------------------------------------
 VENV_DIR="${VENV_DIR:-$PROJECT_ROOT/.venv}"
 if [ -f "$VENV_DIR/bin/activate" ]; then
+    # shellcheck source=/dev/null
     source "$VENV_DIR/bin/activate"
     log_info "Activated Python virtual environment: $VENV_DIR"
 else
@@ -82,11 +84,11 @@ fi
 log_step "Installing Odoo modules..."
 
 if [[ -f "$SCRIPT_DIR/install-modules.sh" ]]; then
-    ARGS=""
-    [[ "$FORCE" == true ]] && ARGS="$ARGS --force"
-    [[ "$UPGRADE" == true ]] && ARGS="$ARGS --upgrade"
-    [[ "$AUTO" == true ]] && ARGS="$ARGS --auto"
-    bash "$SCRIPT_DIR/install-modules.sh" $ARGS
+    INSTALL_ARGS=()
+    [[ "$FORCE" == true ]] && INSTALL_ARGS+=(--force)
+    [[ "$UPGRADE" == true ]] && INSTALL_ARGS+=(--upgrade)
+    [[ "$AUTO" == true ]] && INSTALL_ARGS+=(--auto)
+    bash "$SCRIPT_DIR/install-modules.sh" "${INSTALL_ARGS[@]}"
 else
     log_error "install-modules.sh not found at $SCRIPT_DIR"
     exit 1

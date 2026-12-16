@@ -1,3 +1,4 @@
+#!/bin/bash
 # FILE: src/scripts/fsdp2_multi_node_training/fsdp2_multi_node.sh
 export NCCL_SOCKET_IFNAME=wg0
 export NCCL_DEBUG=INFO

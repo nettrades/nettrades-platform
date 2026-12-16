@@ -61,9 +61,6 @@ K8S_CONTEXT=""
 DOCKER_COMPOSE_FILE="$PLATFORM_DIR/deploy/docker/docker-compose.yaml"
 DOCKER_COMPOSE_OVERRIDE="$PLATFORM_DIR/deploy/docker/docker-compose.override.yml"
 K8S_ODOO_DEPLOYMENT="deploy/kubernetes/apps/frontend/odoo-deployment.yaml"
-K8S_LANGGRAPH_DEPLOYMENT="deploy/kubernetes/apps/frontend/langgraph-deployment.yaml"
-K8S_DYNAMO_DEPLOYMENT="deploy/kubernetes/apps/frontend/dynamo-deployment.yaml"          # Replaced gpustack
-K8S_SELF_IMPROVING_DEPLOYMENT="deploy/kubernetes/apps/frontend/self-improving-deployment.yaml"
 
 # Scale values
 ODOO_WORKERS=${ODOO_WORKERS:-2}

@@ -81,7 +81,7 @@ fi
 echo -e "Found ${YELLOW}$FILE_COUNT${NC} files with CRLF line endings."
 
 if [[ "$DRY_RUN" == true ]]; then
-    for f in "${CRLF_FILES[@]}"; do echo "  ${f#$PROJECT_ROOT/}"; done
+    for f in "${CRLF_FILES[@]}"; do echo "  ${f#"$PROJECT_ROOT"/}"; done
     exit 0
 fi
 
@@ -92,7 +92,7 @@ fi
 
 for file in "${CRLF_FILES[@]}"; do
     dos2unix "$file" > /dev/null 2>&1
-    echo -e "  ${GREEN}Converted:${NC} ${file#$PROJECT_ROOT/}"
+    echo -e "  ${GREEN}Converted:${NC} ${file#"$PROJECT_ROOT"/}"
 done
 
 echo -e "\n${GREEN}✅ Successfully converted $FILE_COUNT files to Unix (LF) format.${NC}"
