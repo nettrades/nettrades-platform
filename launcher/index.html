@@ -416,6 +416,7 @@
             border-radius: 0 0 12px 12px;
         }
 
+        .chat-input-container input,
         .chat-input-container textarea {
             flex: 1;
             background: rgba(255, 255, 255, 0.05);
@@ -432,7 +433,9 @@
             transition: border-color 0.3s;
         }
 
+        .chat-input-container input:focus,
         .chat-input-container textarea:focus { border-color: #4a8aff; }
+        .chat-input-container input::placeholder,
         .chat-input-container textarea::placeholder { color: #4a4a5a; }
         .chat-input-container button {
             padding: 10px 24px;
@@ -2123,6 +2126,7 @@
                 goodAnswer: 'good-answer',
                 training: 'training',
                 gpuMarketplace: 'marketplace',
+                demo: 'demo',
             };
             for (const [key, tab] of Object.entries(map)) {
                 const item = document.querySelector(`.nav-item[data-tab="${tab}"]`);
@@ -2673,7 +2677,7 @@
             container.appendChild(messages);
 
             const inputArea = document.createElement('div');
-            inputArea.className = 'chat-input';
+            inputArea.className = 'chat-input-container';
             inputArea.innerHTML = `
                 <input type="text" id="chat-input" placeholder="Type your message..." ${state.isLoading ? 'disabled' : ''}>
                 <button onclick="sendMessage()" ${state.isLoading ? 'disabled' : ''}>Send</button>
@@ -3183,11 +3187,11 @@
                         <span style="font-size:13px;color:#8a9bb5;">0 nodes</span>
                     </div>
                     <div class="card" style="padding:20px;color:#6a7f9a;">
-                        No spokes registered yet. On the AMD rig, run:
+                        No spokes registered yet. On the machine that will join, run:
                         <pre style="margin-top:8px;background:#0a0a0f;padding:8px;border-radius:4px;font-size:11px;color:#4a8aff;">sudo ./scripts/install-spoke.sh \\
-            --hub-host=192.168.1.212 \\
+            --hub-host=&lt;coordinator-address&gt; \\
             --token=&lt;token-from-configure-hub-for-spokes&gt; \\
-            --node-name=amd-mining-rig \\
+            --node-name=&lt;this-machine-name&gt; \\
             --inference-capability=rpc_worker \\
             --no-wireguard</pre>
                     </div>
@@ -3929,7 +3933,9 @@
 		    try {
 		        const cluster = await window.api.getClusterState(1);
 		        const el = document.getElementById('routing-policy');
-		        if (el && cluster.success) {
+		        if (el && !cluster.success) {
+		            el.innerHTML = `<p style="color:#6a7f9a;">The failover policy needs a Coordinator (${escapeHtml(cluster.error || 'not reachable')}).</p>`;
+		        } else if (el) {
 		            const c = cluster.data.cluster;
 		            const policy = [
 		                { tier: 1, name: 'Warm Spare',           enabled: true,  note: 'Automatic when a spare is available' },
@@ -3971,6 +3977,8 @@
 		        }
 		    } catch (e) {
 		        console.error('Failed to load policy:', e);
+		        const el = document.getElementById('routing-policy');
+		        if (el) el.innerHTML = `<p style="color:#6a7f9a;">Could not load the failover policy.</p>`;
 		    }
 
 		    // Events timeline
@@ -4341,7 +4349,7 @@
                         <p>Build your Sovereign AI Infrastructure using your spare GPU capacity.</p>
                         <p style="margin-top:8px;">🔒 Your data never leaves your network.</p>
                         <p>🚀 Deploy in minutes, not months.</p>
-                        <p>🌐 Fully open-source, no vendor lock-in.</p>
+                        <p>📜 Source-available: you can read and audit the code.</p>
                     </div>
                     <div style="margin-top:24px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
                         <button class="btn btn-secondary" onclick="window.api.openExternal('https://github.com/nettrades/nettrades-platform')">GitHub</button>
@@ -5678,15 +5686,14 @@
         window.askQuestion = function() {
             const input = document.getElementById('ask-question');
             if (!input || !input.value.trim()) return;
-            showToast(`Question submitted: ${input.value}`, 'success');
-            input.value = '';
+            // Not wired to a backend yet: say so, and keep the text.
+            showToast('Ask Someone is not available yet: it needs a Coordinator. Your question was not sent.', 'warning');
         };
 
         window.markGoodAnswer = function() {
             const input = document.getElementById('good-answer-input');
             if (!input || !input.value.trim()) return;
-            showToast('⭐ Marked as good answer!', 'success');
-            input.value = '';
+            showToast('Good Answer is not available yet: it needs a Coordinator. Nothing was saved.', 'warning');
         };
 
         window.createBackup = async function() {
@@ -5753,7 +5760,7 @@
         };
 
         window.viewCredentials = function() {
-            showToast('🔑 Credentials are stored in .env file. Please check the file directly for security.', 'info');
+            showToast('🔑 Credentials are not shown here. On a Coordinator they are in deploy/docker/.env on that server; this computer\'s Node token is kept by the Node service.', 'info');
         };
 
         window.regenerateCredentials = function() {
