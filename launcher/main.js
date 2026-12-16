@@ -2578,6 +2578,19 @@ registerSafe('restart-container', async (event, containerId) => {
         : { success: false, error: result.output };
 });
 
+// Containers page: Start All / Stop All / Restart All. The preload exposed
+// these channels but nothing handled them ("No handler registered").
+// Fixed argument lists, no shell.
+async function _composeAll(args) {
+    const result = await _spawnDockerCompose(args);
+    return result.code === 0
+        ? { success: true, output: result.output }
+        : { success: false, error: result.output };
+}
+registerSafe('start-all-containers', () => _composeAll(['up', '-d']));
+registerSafe('stop-all-containers', () => _composeAll(['stop']));
+registerSafe('restart-all-containers', () => _composeAll(['restart']));
+
 registerSafe('container-logs', async (event, containerId, lines = 100) => {
     if (!_validateContainerId(containerId)) {
         return { success: false, error: `Invalid container id: ${containerId}` };
