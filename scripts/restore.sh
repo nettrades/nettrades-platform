@@ -3,11 +3,29 @@
 # FILE: scripts/restore.sh
 # =============================================================================
 # PURPOSE:
-#   Restores the NETTRADES platform from a backup created by backup.sh.
+#   Restores the NETTRADES platform from a backup created by backup.sh, and
+#   checks that it comes back up.
+#
+#   - PostgreSQL is restored into a NEW, empty cluster: the current
+#     database is first saved as pre-restore-<time>.sql.gz next to the
+#     backup, then its volume is removed and re-created. Loading a dump into
+#     the existing databases mixed old and new rows. Any error other than
+#     "already exists" fails the restore.
+#   - Docker volumes are matched to this Compose project by their labels,
+#     emptied and refilled. A volume that is empty in the backup (older
+#     backups copied empty look-alike volumes) is left as it is.
+#   - Model files on disk are kept as they are. Models listed in the
+#     backup but missing on disk are reported, to download again.
+#   - .env is restored (passwords must match the restored databases; the
+#     current one is kept as .env.pre-restore-<time>). The code
+#     (docker-compose.yaml, Odoo modules) is NOT rolled back to the
+#     backup's copy unless --restore-code is given.
 #
 # USAGE:
 #   ./restore.sh /path/to/backup.tar.gz [--auto]
 #   ./restore.sh --from-remote [--snapshot=<id>] [--auto]
+#   Add --restore-code to also restore docker-compose.yaml and the Odoo
+#   modules from the backup.
 #
 # NEW (2026-11):
 #   --from-remote       Download the latest snapshot from BACKUP_REPOSITORY
@@ -23,6 +41,7 @@
 # =============================================================================
 
 set -euo pipefail
+umask 077
 
 # -----------------------------------------------------------------------------
 # Source shared libraries
@@ -34,6 +53,10 @@ cd "$PROJECT_ROOT"
 source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
+source "$SCRIPT_DIR/lib/backup-common.sh"
+
+COMPOSE_FILE="deploy/docker/docker-compose.yaml"
+PG_VOLUME_KEY="${NETTRADES_PG_VOLUME_KEY:-postgres_data}"
 
 # -----------------------------------------------------------------------------
 # Parse arguments
@@ -43,6 +66,7 @@ BACKUP_FILE=""
 FROM_REMOTE=false          # NEW
 SNAPSHOT_ID=""             # NEW
 RESTORE_TMP=""             # NEW
+RESTORE_CODE=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -52,6 +76,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --from-remote)     # NEW
             FROM_REMOTE=true
+            shift
+            ;;
+        --restore-code)
+            RESTORE_CODE=true
             shift
             ;;
         --snapshot=*)      # NEW
@@ -64,6 +92,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --auto             Non-interactive mode"
             echo "  --from-remote      Download from BACKUP_REPOSITORY via restic"
             echo "  --snapshot=<id>    With --from-remote, restore a specific snapshot"
+            echo "  --restore-code     Also restore docker-compose.yaml and Odoo modules"
             exit 0
             ;;
         -*)
@@ -176,147 +205,205 @@ if [[ "$AUTO" != true ]]; then
 fi
 
 # -----------------------------------------------------------------------------
-# Stop services
+# Extract and check the backup BEFORE touching anything
 # -----------------------------------------------------------------------------
-log_step "Stopping services..."
-if docker_compose -f deploy/docker/docker-compose.yaml ps &>/dev/null; then
-    docker_compose -f deploy/docker/docker-compose.yaml down
-    log_success "Services stopped"
-else
-    log_warning "Docker Compose stack not running"
-fi
-
-# -----------------------------------------------------------------------------
-# Extract backup
-# -----------------------------------------------------------------------------
-log_step "Extracting backup..."
 TEMP_DIR=$(mktemp -d)
-tar xzf "$BACKUP_FILE" -C "$TEMP_DIR" 2>/dev/null
+cleanup() { rm -rf "$TEMP_DIR"; [[ -n "$RESTORE_TMP" ]] && rm -rf "$RESTORE_TMP"; return 0; }
+trap cleanup EXIT
 
-# Find the extracted backup directory
+log_step "Extracting backup..."
+if ! tar xzf "$BACKUP_FILE" -C "$TEMP_DIR"; then
+    log_error "The backup archive is damaged or incomplete: $BACKUP_FILE"
+    exit 1
+fi
 BACKUP_PATH=$(find "$TEMP_DIR" -maxdepth 1 -type d -name "nettrades-backup-*" | head -1)
 if [[ -z "$BACKUP_PATH" ]]; then
     log_error "Invalid backup format: could not find backup directory"
-    rm -rf "$TEMP_DIR"
-    [[ -n "$RESTORE_TMP" ]] && rm -rf "$RESTORE_TMP"
     exit 1
 fi
+FORMAT=$(cat "$BACKUP_PATH/format" 2>/dev/null || echo 1)
+DUMP="$BACKUP_PATH/postgres/dumpall.sql"
+if [[ ! -s "$DUMP" ]] || ! grep -q "PostgreSQL database cluster dump" "$DUMP"; then
+    log_error "The backup has no usable PostgreSQL dump. Nothing was changed."
+    exit 1
+fi
+[[ -f "$BACKUP_PATH/metadata.txt" ]] && { log_info "Backup metadata:"; head -12 "$BACKUP_PATH/metadata.txt"; }
+log_success "Backup extracted (format $FORMAT)"
 
-log_success "Backup extracted to: $BACKUP_PATH"
+PROJECT="$(compose_project)"
+if [[ -z "$PROJECT" ]]; then
+    log_error "Cannot read the Compose project from $COMPOSE_FILE"
+    exit 1
+fi
+STAMP=$(date +%Y%m%d_%H%M%S)
+SAFETY_DIR="$(cd "$(dirname "$BACKUP_FILE")" && pwd)"
+[[ -n "$RESTORE_TMP" ]] && SAFETY_DIR="$HOME/.nettrades/backups" && mkdir -p "$SAFETY_DIR"
 
 # -----------------------------------------------------------------------------
-# Validate backup contents
+# Safety copy of the current state
 # -----------------------------------------------------------------------------
-log_step "Validating backup contents..."
-
-if [[ ! -d "$BACKUP_PATH/postgres" ]]; then
-    log_warning "PostgreSQL backup directory not found"
-fi
-if [[ ! -d "$BACKUP_PATH/volumes" ]]; then
-    log_warning "Volumes directory not found"
-fi
-if [[ ! -f "$BACKUP_PATH/metadata.txt" ]]; then
-    log_warning "Metadata file not found"
+log_step "Saving the current database before replacing it..."
+SAFETY_DUMP="$SAFETY_DIR/pre-restore-$STAMP.sql.gz"
+if docker_compose -f "$COMPOSE_FILE" up -d --wait postgres >/dev/null 2>&1 \
+    && docker_compose -f "$COMPOSE_FILE" exec -T postgres pg_dumpall -U odoo | gzip > "$SAFETY_DUMP" \
+    && gzip -t "$SAFETY_DUMP" && [[ $(zcat "$SAFETY_DUMP" | head -c 1 | wc -c) -gt 0 ]]; then
+    log_success "Current database saved to $SAFETY_DUMP"
 else
-    log_info "Backup metadata:"
-    head -10 "$BACKUP_PATH/metadata.txt"
+    rm -f "$SAFETY_DUMP"
+    log_warning "Could not save the current database (it may be the damage being repaired)."
+    if [[ "$AUTO" != true ]]; then
+        read -r -p "Restore anyway, without a safety copy? Type 'YES': " c
+        [[ "$c" == "YES" ]] || { log_info "Restore cancelled. Nothing was changed."; exit 0; }
+    fi
+fi
+if [[ -f "$BACKUP_PATH/config/.env" && -f deploy/docker/.env ]]; then
+    cp deploy/docker/.env "deploy/docker/.env.pre-restore-$STAMP"
 fi
 
 # -----------------------------------------------------------------------------
-# Restore PostgreSQL
+# Stop services
 # -----------------------------------------------------------------------------
-if [[ -f "$BACKUP_PATH/postgres/dumpall.sql" ]]; then
-    log_step "Restoring PostgreSQL..."
-    docker_compose -f deploy/docker/docker-compose.yaml up -d postgres
-    sleep 10  # Wait for PostgreSQL to start
+log_step "Stopping services..."
+docker_compose -f "$COMPOSE_FILE" down
+log_success "Services stopped"
 
-    if docker_compose -f deploy/docker/docker-compose.yaml exec -T postgres psql -U odoo < "$BACKUP_PATH/postgres/dumpall.sql" 2>/dev/null; then
-        log_success "PostgreSQL restored"
-    else
-        log_error "Failed to restore PostgreSQL"
-        exit 1
-    fi
-else
-    log_warning "No PostgreSQL dump found. Skipping database restore."
+# -----------------------------------------------------------------------------
+# Configuration (.env first: the restored databases need its passwords)
+# -----------------------------------------------------------------------------
+log_step "Restoring configuration..."
+if [[ -f "$BACKUP_PATH/config/.env" ]]; then
+    cp "$BACKUP_PATH/config/.env" deploy/docker/.env
+    chmod 600 deploy/docker/.env
+    log_success "  .env restored (previous one: .env.pre-restore-$STAMP)"
 fi
-
-# -----------------------------------------------------------------------------
-# Restore Docker volumes
-# -----------------------------------------------------------------------------
-if [[ -d "$BACKUP_PATH/volumes" ]]; then
-    log_step "Restoring Docker volumes..."
-    VOLUME_BACKUPS=$(find "$BACKUP_PATH/volumes" -name "*.tar.gz" 2>/dev/null)
-    if [[ -n "$VOLUME_BACKUPS" ]]; then
-        for vol_file in $VOLUME_BACKUPS; do
-            vol_name=$(basename "$vol_file" .tar.gz)
-            log_info "  Restoring volume: $vol_name"
-            if docker run --rm -v "$vol_name:/data" -v "$BACKUP_PATH/volumes:/backup" alpine tar xzf "/backup/$vol_name.tar.gz" -C /data 2>/dev/null; then
-                log_success "    Volume $vol_name restored"
-            else
-                log_warning "    Failed to restore volume: $vol_name"
-            fi
-        done
-    else
-        log_warning "No volume backups found"
-    fi
-fi
-
-# -----------------------------------------------------------------------------
-# Restore configuration files
-# -----------------------------------------------------------------------------
-if [[ -d "$BACKUP_PATH/config" ]]; then
-    log_step "Restoring configuration files..."
-
-    # Restore .env
-    if [[ -f "$BACKUP_PATH/config/.env" ]]; then
-        cp "$BACKUP_PATH/config/.env" deploy/docker/.env
-        log_success "  .env restored"
-    fi
-
-    # Restore docker-compose.yaml
+if [[ "$RESTORE_CODE" == true ]]; then
     if [[ -f "$BACKUP_PATH/config/docker-compose.yaml" ]]; then
-        cp "$BACKUP_PATH/config/docker-compose.yaml" deploy/docker/docker-compose.yaml
+        cp "$BACKUP_PATH/config/docker-compose.yaml" "$COMPOSE_FILE"
         log_success "  docker-compose.yaml restored"
     fi
-
-    # Restore Odoo modules
     if [[ -f "$BACKUP_PATH/config/odoo-modules.tar.gz" ]]; then
-        tar xzf "$BACKUP_PATH/config/odoo-modules.tar.gz" -C . 2>/dev/null
+        tar xzf "$BACKUP_PATH/config/odoo-modules.tar.gz" -C .
         log_success "  Odoo modules restored"
     fi
-
     if [[ -f "$BACKUP_PATH/config/docker-odoo-modules.tar.gz" ]]; then
-        tar xzf "$BACKUP_PATH/config/docker-odoo-modules.tar.gz" -C deploy/docker 2>/dev/null
+        tar xzf "$BACKUP_PATH/config/docker-odoo-modules.tar.gz" -C .
         log_success "  Docker Odoo modules restored"
     fi
+else
+    log_info "  Kept the current docker-compose.yaml and Odoo modules (code is not rolled back; --restore-code restores the backup's copies)"
 fi
 
 # -----------------------------------------------------------------------------
-# Start services
+# Docker volumes
+# -----------------------------------------------------------------------------
+log_step "Restoring Docker volumes..."
+shopt -s nullglob
+for vol_file in "$BACKUP_PATH"/volumes/*.tar.gz; do
+    key=$(basename "$vol_file" .tar.gz)
+    if [[ "$key" == "$PG_VOLUME_KEY" ]]; then
+        continue  # restored from the dump below
+    fi
+    if ! grep -qv '^\./$' < <(tar tzf "$vol_file"); then
+        log_warning "  $key is empty in this backup: current contents kept"
+        continue
+    fi
+    vol=$(volume_for_key "$PROJECT" "$key")
+    if [[ -z "$vol" ]]; then
+        vol="${PROJECT}_${key}"
+        docker_cmd volume create --label "com.docker.compose.project=$PROJECT" \
+            --label "com.docker.compose.volume=$key" "$vol" >/dev/null
+    fi
+    if docker_cmd run --rm -i -v "$vol:/data" alpine sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$vol_file"; then
+        log_success "  $vol restored"
+    else
+        log_error "  Failed to restore volume $vol"
+        exit 1
+    fi
+done
+
+# -----------------------------------------------------------------------------
+# Bind-mounted data. Model files on disk are never overwritten.
+# -----------------------------------------------------------------------------
+log_step "Restoring bind-mounted data..."
+for binddir in odoo-data dynamo-data; do
+    arc="$BACKUP_PATH/config/bind-${binddir}.tar.gz"
+    [[ -f "$arc" ]] || continue
+    mkdir -p "deploy/docker/$binddir"
+    if [[ "$binddir" == dynamo-data ]]; then
+        # Only adds files that are missing: existing models stay as they are.
+        if [[ "$FORMAT" == 2 ]]; then
+            tar xzf "$arc" -C "deploy/docker/$binddir" --skip-old-files
+        else
+            tar xzf "$arc" -C deploy/docker --skip-old-files   # old backups: "dynamo-data/..." paths, models included
+        fi
+        log_success "  $binddir: missing files added, existing models kept"
+    else
+        if [[ "$FORMAT" == 2 ]]; then
+            docker_cmd run --rm -i -v "$PROJECT_ROOT/deploy/docker/$binddir:/data" alpine \
+                sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$arc"
+        else
+            docker_cmd run --rm -i -v "$PROJECT_ROOT/deploy/docker:/data" alpine \
+                sh -c "find /data/$binddir -mindepth 1 -delete && tar xzf - -C /data" < "$arc"
+        fi
+        log_success "  $binddir restored"
+    fi
+done
+
+# -----------------------------------------------------------------------------
+# PostgreSQL, into a new empty cluster
+# -----------------------------------------------------------------------------
+log_step "Restoring PostgreSQL..."
+pgvol=$(volume_for_key "$PROJECT" "$PG_VOLUME_KEY")
+if [[ -n "$pgvol" ]]; then
+    docker_cmd volume rm "$pgvol" >/dev/null
+fi
+docker_compose -f "$COMPOSE_FILE" up -d --wait postgres
+ERRLOG="$TEMP_DIR/psql-errors.log"
+docker_compose -f "$COMPOSE_FILE" exec -T postgres psql -U odoo -d postgres -q -v ON_ERROR_STOP=0 \
+    < "$DUMP" > /dev/null 2> "$ERRLOG" || true
+# A new cluster already has the superuser role and the databases its init
+# scripts create: "already exists" for those is expected. Anything else is not.
+UNEXPECTED=$(grep "ERROR:" "$ERRLOG" | grep -vE 'ERROR:  (role|database) "[^"]+" already exists' || true)
+if [[ -n "$UNEXPECTED" ]]; then
+    log_error "PostgreSQL restore reported errors:"
+    echo "$UNEXPECTED" | head -20
+    log_error "The previous database is in $SAFETY_DUMP"
+    exit 1
+fi
+log_success "PostgreSQL restored"
+
+# -----------------------------------------------------------------------------
+# Start and check
 # -----------------------------------------------------------------------------
 log_step "Starting services..."
-docker_compose -f deploy/docker/docker-compose.yaml up -d
-log_success "Services started"
+if ! docker_compose -f "$COMPOSE_FILE" up -d --wait --wait-timeout 300; then
+    log_error "Some services did not start or are unhealthy after the restore:"
+    docker_compose -f "$COMPOSE_FILE" ps -a --format '  {{.Service}}: {{.State}} {{.Status}}'
+    exit 1
+fi
+docker_compose -f "$COMPOSE_FILE" ps --format '  {{.Service}}: {{.Status}}'
+log_success "All services are running"
 
 # -----------------------------------------------------------------------------
-# Verify services
+# Models: kept as they are; report the ones the backup listed that are gone
 # -----------------------------------------------------------------------------
-log_step "Verifying services..."
-sleep 10
-
-if docker_compose -f deploy/docker/docker-compose.yaml ps &>/dev/null; then
-    docker_compose -f deploy/docker/docker-compose.yaml ps
-    log_success "Services running"
-else
-    log_warning "Some services may not be running. Check with: docker_compose ps"
+MANIFEST="$BACKUP_PATH/config/models-manifest.tsv"
+if [[ -f "$MANIFEST" ]]; then
+    missing=0
+    while IFS=$'\t' read -r bytes rel; do
+        [[ -n "$rel" ]] || continue
+        if [[ ! -e "deploy/docker/$MODELS_SUBDIR/$rel" ]]; then
+            (( missing == 0 )) && log_warning "Model files listed in the backup but missing on disk (download them again):"
+            echo "    $rel ($(numfmt --to=iec "$bytes" 2>/dev/null || echo "$bytes bytes"))"
+            missing=$(( missing + 1 ))
+        fi
+    done < "$MANIFEST"
+    (( missing == 0 )) && log_success "All $(wc -l < "$MANIFEST") model files from the backup are on disk"
 fi
 
 # -----------------------------------------------------------------------------
 # Clean up
 # -----------------------------------------------------------------------------
-rm -rf "$TEMP_DIR"
-[[ -n "$RESTORE_TMP" ]] && rm -rf "$RESTORE_TMP"
-
 echo ""
 echo "============================================================"
 echo " Restore Complete!"
