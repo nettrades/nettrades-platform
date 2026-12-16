@@ -253,6 +253,8 @@ class NodeClient {
         return this._r('POST', '/v1/wireguard/' + action, undefined, 60000);
     }
     shutdown() { return this._r('POST', '/v1/shutdown'); }
+    // Stop the loaded model and free its memory; the daemon keeps running.
+    unloadModel() { return this._r('POST', '/v1/models/unload'); }
 }
 
 /** Poll /health until it answers 200 or the deadline passes. */

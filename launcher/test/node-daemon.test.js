@@ -341,3 +341,16 @@ test('service update is offered only for an installed service with a different v
     assert.strictEqual(nd.serviceUpdateAvailable({ service: false, version: '1.1.0' }, '1.2.0'), false);
     assert.strictEqual(nd.serviceUpdateAvailable({ service: true, version: '1.1.0' }, ''), false);
 });
+
+test('unloadModel posts to /v1/models/unload with the token (retest A4)', async () => {
+    const seen = [];
+    const { srv, addr } = await fakeDaemon((req, res) => {
+        seen.push(`${req.method} ${req.url} ${req.headers.authorization}`);
+        res.end('{"unloaded":"a.gguf"}');
+    });
+    try {
+        const r = await new nd.NodeClient(addr, 'T').unloadModel();
+        assert.deepStrictEqual(seen, ['POST /v1/models/unload Bearer T']);
+        assert.strictEqual(r.json.unloaded, 'a.gguf');
+    } finally { srv.close(); }
+});

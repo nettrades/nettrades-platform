@@ -2965,11 +2965,19 @@
                 msg.textContent = m.message;
                 info.append(name, meta, msg);
                 const btn = document.createElement('button');
-                const blocked = m.decision === 'refuse';
-                btn.className = blocked ? 'btn btn-secondary btn-block' : 'btn btn-primary btn-block';
-                btn.textContent = blocked ? '⛔ Too large' : '▶️ Start';
-                btn.title = blocked ? 'Enable Settings › "Allow models that may not fit" to start it anyway' : '';
-                btn.addEventListener('click', () => startNodeModel(m.id, btn));
+                if (r.loaded === m.id) {
+                    // The loaded model: stop it to free its memory (A4).
+                    btn.className = 'btn btn-secondary btn-block';
+                    btn.textContent = '⏹ Stop';
+                    btn.title = 'Unload this model and free its memory. The next chat loads a model again.';
+                    btn.addEventListener('click', () => stopNodeModel(m.id, btn));
+                } else {
+                    const blocked = m.decision === 'refuse';
+                    btn.className = blocked ? 'btn btn-secondary btn-block' : 'btn btn-primary btn-block';
+                    btn.textContent = blocked ? '⛔ Too large' : '▶️ Start';
+                    btn.title = blocked ? 'Enable Settings › "Allow models that may not fit" to start it anyway' : '';
+                    btn.addEventListener('click', () => startNodeModel(m.id, btn));
+                }
                 item.append(info, btn);
                 body.appendChild(item);
             }
@@ -3118,6 +3126,20 @@
             }
             // Re-render both lists from the daemon's view.
             if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
+        }
+
+        async function stopNodeModel(id, btn) {
+            btn.disabled = true;
+            btn.textContent = '⏳ Stopping…';
+            try {
+                const r = await window.api.nodeUnloadModel();
+                if (r.success) showToast(`⏹ ${id} stopped; its memory is free`, 'success');
+                else showToast(`❌ ${r.error || 'Could not stop the model'}`, 'error', 10000);
+            } catch (e) {
+                showToast(`❌ ${e.message}`, 'error', 10000);
+            } finally {
+                refreshNodeModels();
+            }
         }
 
         async function startNodeModel(id, btn) {

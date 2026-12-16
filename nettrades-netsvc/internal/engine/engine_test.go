@@ -484,3 +484,38 @@ func argAfter(t *testing.T, pid int, flag string) string {
 	}
 	return ""
 }
+
+// Unload (Launcher retest A4): stop the loaded model and free its memory;
+// the daemon keeps running and the next request loads a model again.
+func TestUnloadStopsTheEngineAndTheNextChatReloads(t *testing.T) {
+	m, _ := newManager(t)
+	ctx := context.Background()
+	defer m.Close(ctx)
+
+	if name, err := m.Unload(ctx); err != nil || name != "" {
+		t.Fatalf("unload with nothing loaded: %q %v", name, err)
+	}
+	if _, err := m.Ensure(ctx, "a.gguf"); err != nil {
+		t.Fatal(err)
+	}
+	pid := m.Status().PID
+	name, err := m.Unload(ctx)
+	if err != nil || name != "a.gguf" {
+		t.Fatalf("unload: %q %v", name, err)
+	}
+	if m.Current() != "" || m.Status().State != supervisor.StateStopped {
+		t.Errorf("after unload: current %q, status %+v", m.Current(), m.Status())
+	}
+	if proctest.Alive(pid) {
+		t.Errorf("llama-server (pid %d) still running after unload", pid)
+	}
+	if _, err := m.Ensure(ctx, "a.gguf"); err != nil || m.Current() != "a.gguf" {
+		t.Fatalf("the next request must load the model again: %v", err)
+	}
+	if err := m.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Unload(ctx); err != engine.ErrClosed {
+		t.Errorf("unload after Close: %v", err)
+	}
+}

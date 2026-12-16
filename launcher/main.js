@@ -1275,6 +1275,15 @@ registerSafe('node-load-model', async (_, model) => {
     return r;
 });
 
+// Stop the loaded model (Launcher retest A4). With no daemon running there is
+// nothing loaded: answer without starting one just to unload.
+registerSafe('node-unload-model', async () => {
+    if (!nodeHandle) return { success: true, data: { unloaded: null } };
+    const r = await nodeCall((c) => c.unloadModel());
+    if (!r.success && !r.error) r.error = nodeErrorMessage(r);
+    return r;
+});
+
 // ──────────────────────────────────────────────────────────────────────────
 // Model catalogue → Node download. The renderer sends only a catalogue id;
 // the URL, file name and SHA-256 come from model-catalog.js. The daemon does
