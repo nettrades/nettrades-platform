@@ -57,6 +57,7 @@
       "updater.js",
       "vram-admission.js",
       "model-catalog.js",
+      "emergency-access.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",

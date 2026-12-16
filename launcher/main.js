@@ -59,6 +59,7 @@ const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
+const emergencyAccess = require('./emergency-access');
 const { makeChangeLogger } = require('./log-throttle');
 
 // -----------------------------------------------------------------------------
@@ -297,18 +298,6 @@ function logSuccess(message) {
     if (mainWindow) {
         mainWindow.webContents.send('log-output', { type: 'success', message: logMessage });
     }
-}
-
-// -----------------------------------------------------------------------------
-// Helper: generate safe password (alphanumeric)
-// -----------------------------------------------------------------------------
-function generateSafePassword() {
-    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    let password = '';
-    for (let i = 0; i < 24; i++) {
-        password += chars.charAt(Math.floor(Math.random() * chars.length));
-    }
-    return password;
 }
 
 // -----------------------------------------------------------------------------
@@ -3824,29 +3813,29 @@ async function getServerUrlInternal() {
 // =============================================================================
 // EMERGENCY ACCESS (SQL injection fix)
 // =============================================================================
-// SECURITY: psql -c with interpolated user input is SQL injection. The
-// replacement uses psql -v (psql's own variable substitution) and a
-// strict login validator. No user-supplied string reaches psql unquoted.
+// SECURITY: no user-supplied string is pasted into SQL. Create and revoke
+// send their SQL on stdin with psql variables (see emergency-access.js):
+// psql does not expand :'var' inside -c, so those statements used to fail
+// with a syntax error every time.
 // =============================================================================
 
-function _validateEmergencyLogin(login) {
-    return typeof login === 'string' && /^[a-z][a-z0-9_.-]{0,31}$/.test(login);
-}
-
-function _psql(args, env) {
+// input: optional psql script written to stdin.
+function _psql(args, input) {
     return new Promise((resolve) => {
         const proc = spawn('docker', [
             'compose', '-f', COMPOSE_FILE, 'exec', '-T', 'postgres',
             'psql', '-U', 'odoo', '-d', 'odoo', ...args,
         ], {
             cwd: path.dirname(COMPOSE_FILE),
-            env: { ...process.env, ...(env || {}) },
             shell: false,
         });
         let output = '';
         proc.stdout.on('data', d => { output += d.toString(); });
         proc.stderr.on('data', d => { output += d.toString(); });
+        proc.on('error', err => resolve({ code: -1, output: err.message }));
         proc.on('close', code => resolve({ code, output }));
+        proc.stdin.on('error', () => {});
+        proc.stdin.end(input || '');
     });
 }
 
@@ -3871,36 +3860,22 @@ registerSafe('list-emergency-users', async () => {
 });
 
 registerSafe('revoke-emergency-user', async (event, login) => {
-    if (!_validateEmergencyLogin(login)) {
+    if (!emergencyAccess.validateLogin(login)) {
         return { success: false, error: `Invalid login: ${login}` };
     }
-    // psql -v :'login' quotes and escapes the variable inside psql.
-    const result = await _psql([
-        '-v', `login=${login}`,
-        '-c', "DELETE FROM nettrades_emergency_users WHERE login = :'login';",
-    ], { login });
+    const result = await _psql(['-X', '-q'], emergencyAccess.revokeScript(login));
     return result.code === 0
         ? { success: true }
         : { success: false, error: result.output };
 });
 
 registerSafe('create-emergency-user', async (event, duration) => {
-    const password = generateSafePassword();
-    const hours = parseInt(duration, 10) || 4;
+    const password = emergencyAccess.generatePassword();
+    const hours = emergencyAccess.clampHours(duration);
     const validUntil = new Date(Date.now() + hours * 3600000)
         .toISOString().replace('T', ' ').slice(0, 19);
 
-    const result = await _psql([
-        '-v', `pw=${password}`,
-        '-v', `valid=${validUntil}`,
-        '-c', [
-            "INSERT INTO nettrades_emergency_users (login, password_hash, valid_until)",
-            "VALUES ('emergency', crypt(:'pw', gen_salt('bf')), :'valid')",
-            "ON CONFLICT (login) DO UPDATE SET",
-            "  password_hash = crypt(:'pw', gen_salt('bf')),",
-            "  valid_until = :'valid';",
-        ].join(' '),
-    ], { pw: password, valid: validUntil });
+    const result = await _psql(['-X', '-q'], emergencyAccess.createScript(password, validUntil));
     return result.code === 0
         ? { success: true, password, validUntil }
         : { success: false, error: result.output };
