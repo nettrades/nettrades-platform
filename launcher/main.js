@@ -48,7 +48,7 @@
 // =============================================================================
 
 const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
-const { coordinatorUrl } = require('./coordinator-url');
+const { coordinatorUrl, seg } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn, exec, execFile, execSync } = require('child_process');
@@ -3005,7 +3005,7 @@ registerSafe('agent-status', async (event, agentId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/agents/', agentId, '/status'));
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/agents/', seg(agentId), '/status'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3041,7 +3041,7 @@ registerSafe('cancel-task', async (event, taskId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/', taskId, '/cancel'), { method: 'POST' });
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/', seg(taskId), '/cancel'), { method: 'POST' });
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3057,7 +3057,7 @@ registerSafe('retry-task', async (event, taskId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/', taskId, '/retry'), { method: 'POST' });
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/', seg(taskId), '/retry'), { method: 'POST' });
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3605,7 +3605,7 @@ registerSafe('get-logs', async (event, options) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/logs/', service, '?lines=', lines));
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/logs/', seg(service), '?lines=', seg(lines)));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3657,7 +3657,7 @@ registerSafe('mark-notification-read', async (event, notificationId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/notifications/', notificationId, '/read'), { method: 'POST' });
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/notifications/', seg(notificationId), '/read'), { method: 'POST' });
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };

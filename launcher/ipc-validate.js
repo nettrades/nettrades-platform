@@ -51,7 +51,9 @@ function isSafeCredentialKey(key) {
 // (security fix verification N1). Use classifyHost() for names.
 function isLoopbackHost(hostname) {
     const h = String(hostname).toLowerCase().replace(/^\[|\]$/g, '');
-    return h === '::1' || /^127(\.\d{1,3}){3}$/.test(h);
+    // net.isIP rejects out-of-range or zero-padded octets (127.999.999.999,
+    // 127.000.000.001), which the old regex accepted.
+    return h === '::1' || (net.isIP(h) === 4 && inV4(h, '127.0.0.0', 8));
 }
 
 function ipv4ToInt(ip) {
