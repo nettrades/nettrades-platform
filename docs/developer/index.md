@@ -45,6 +45,7 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 
 ### Building connectors
 - [Connector Architecture](connector-architecture.md) — **read this first**
+- [Odoo exit plan](odoo-exit-plan.md): core functionality leaves Odoo; Odoo becomes a connected system through the Connector Gateway
 - [Odoo Connector](odoo-connector.md) — `odoo-proxy` deep dive (fast path)
 - **MCP Gateway** — SAP / Salesforce / n8n, opt-in Odoo. *(Documentation is a Phase 4 deliverable; see [Connector Architecture](connector-architecture.md) for the current state.)*
 - [Building Odoo Modules](building-odoo-modules.md) — optional connector

@@ -1,0 +1,287 @@
+# Odoo exit plan
+
+**Status:** proposed, for the maintainer's review (16 December 2026).
+**Scope:** the Coordinator first, then the HUB. The NODE never used Odoo.
+
+## 1. Decision in one paragraph
+
+NETTRADES' core functionality leaves Odoo and is rebuilt natively in the
+platform: Coordinator services with their own databases and automatic
+migrations (ADR-041), and HUB services.
+
+Odoo becomes **one of the business systems NETTRADES connects to**, alongside
+SAP, Salesforce and others. It's reached through a **Connector Gateway** that
+gives every connector the same transaction control and error handling
+(ADR-029).
+
+NETTRADES also offers Odoo **Community** users a way to run AI agents locally
+against their own Odoo (§8).
+
+The platform isn't live and has no users or data. So the exit needs **no data
+migration and no period of running both side by side**: features are rebuilt
+and the Odoo code is removed.
+
+## 2. Why
+
+1. **Scale.** NETTRADES is meant for millions of users. Odoo is a monolithic
+   ERP with one database per tenant and worker processes per request. It's
+   the wrong engine for a platform's control plane.
+2. **Upgrades.** Each Odoo major version needs a migration of modules and
+   data, which is the opposite of ADR-041's automatic upgrades. The platform
+   was pinned to Odoo 19 for that reason (ADR-017).
+3. **Odoo's own direction:**
+   - Odoo 19 deprecated the XML-RPC and JSON-RPC external APIs in favour of
+     JSON-2, which is part of Community too. Removal of the old object API
+     was postponed from Odoo 20 to Odoo 22.
+   - Odoo 20's built-in MCP server ships in the Enterprise `ai_mcp` add-on,
+     with no Community equivalent.
+   - Odoo 20's AI features run on Odoo's paid cloud credits, and a third-party
+     source says Odoo 20 removed the bring-your-own-key option.
+
+   Building NETTRADES' core inside a product heading that way adds
+   dependency, not capability.
+4. **Performance.** The 2026-11 pilot found MCP to Odoo measurably slower per
+   tool call than a pooled JSON-2 client (`connector-architecture.md`). That
+   is why `odoo-proxy` exists, and the Connector Gateway keeps that direct
+   path.
+
+## 3. Starting point (code survey of `main`, 16 Dec 2026)
+
+### 3.1 The 13 NETTRADES Odoo modules (`odoo-modules/`, about 24,000 lines)
+
+| Module | Lines | What it does today | Where it goes |
+|---|---|---|---|
+| `nettrades_gpu_admin` | 6,422 | `gpu.node`, `gpu.cluster`, subnets, **NODE registration** (`/api/v1/gpu/register`, `gpu.registration.token`), network scan, install/remove node, fine-tune admin routes, pricing, credits, token economics, sharing schedule, model routing policy (`multimodal.config`, `inference.model.policy`) | **Coordinator:** NODE enrolment and registry (#24, ADR-034), clusters (#24 part 2). **HUB:** pricing, credits, token economics, sharing (ADR-037, M6). Network scan and install/remove routes are dropped, because NODEs enrol themselves. Model routing policy moves to the Coordinator. |
+| `nettrades_bridge` | 3,921 | Hub-and-spoke routing, rate-limit cache, usage and audit logs, discovery routes | **Dropped.** Routing is the Coordinator's (ADR-007). The control plane's `bridge_integration.py` already points at routes that don't exist. Usage logs go to `nettrades_infra` and audit to ADR-038. |
+| `nettrades_core` | 3,594 | Companies and users, **secrets API** (`/api/secrets`), skills, fields, reputation, expert profiles, good answers, sandbox policy | **Coordinator:** identity (ADR-034), secrets through OpenBao (ADR-022), sandbox policy. **Expert loop (ADR-039):** fields, skills, reputation and qualified professionals. Projects, experience and reviews are dropped (ADR-018 marked them for deletion). |
+| `nettrades_fairness` | 2,390 | Fairness audits, flags, metrics | **Coordinator, M3**, as part of AI governance (ADR-038, ADR-039) |
+| `nettrades_data_collection` | 1,910 | Episodes, feedback, annotations, edge cases | **Coordinator:** expert loop stages A–B (ADR-039, M3–M4) |
+| `nettrades_self_improving` | 1,837 | Loop orchestration, triggers, training pipeline | **Coordinator:** expert loop stages B–C (M4), behind the evaluation gate |
+| `nettrades_good_answer` | 1,443 | Votes, per-field reputation, `ft.*` datasets and jobs | **Coordinator:** expert loop stages A–B |
+| `nettrades_llm_config` | 1,073 | LLM provider settings per company (Apexive `llm.provider`) | **Coordinator:** provider config with keys in OpenBao (#25) |
+| `nettrades_ask_someone` | 803 | Expert sessions, agreements, Stripe escrow | **Coordinator:** internal review (ADR-039 A). **HUB:** paid outside experts and escrow (ADR-037, M6) |
+| `nettrades_wireguard` | 594 | WireGuard peers (`/wireguard` routes in the control plane store them in Odoo) | **Coordinator:** a peers table plus the existing routes (ADR-009) |
+| `nettrades_onboarding` | 328 | CV parsing, profile wizard | **Parked** with the recruitment agents, to be reworked (ADR-039) |
+| `nettrades_notifications` | 47 | User notifications | **Coordinator:** a notifications table (small) |
+| `nettrades_queue` | 18 | `queue_job` dependency | **Dropped:** the control plane's own jobs and outbox (ADR-029) |
+
+**`third-party/`** (1.5 GB on disk) holds only Odoo add-ons: the Apexive
+`llm_*` suite, `queue_job*`, `website_sale_marketplace`, `base_import_async`
+and `web_json_editor`. **All of it goes with Odoo.** None of it is used by the
+control plane.
+
+### 3.2 Odoo dependencies outside the modules
+
+| Where | What depends on Odoo | Replacement |
+|---|---|---|
+| `src/core/app.py` | node inventory (`gpu.node`, `gpu.cluster`) | `nettrades_infra` (#158 part 1, #24 part 2) |
+| `src/core/supervisor.py`, `rpc_scheduler.py` | clusters, layer assignment, failover policy, warm spares | `nettrades_rpc_cluster` and a policy table (#24 part 2) |
+| `src/core/tools/llm_factory.py` | `nettrades.llm.company.config`, `gpu.cluster` utilisation | provider config (#25); utilisation from the health monitor |
+| `src/core/routes/wireguard.py` | `nettrades.wireguard` peers | a Coordinator table |
+| `src/core/bridge_integration.py` | `/api/bridge/route` (doesn't exist on the proxy) | **delete** |
+| `src/core/tools/odoo_tools.py` | generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | **Connector tools** through the Connector Gateway (§6). Odoo stays reachable as a customer system. |
+| `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; vision drops the bridge call |
+| `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | Coordinator routing policy (ADR-007, ADR-037 data classes) |
+| `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | Coordinator identity (ADR-034) |
+| `nettrades-ui` (`admin.py`, `main.py`) | **user login through Odoo** (`/web/session/authenticate`), admin from Odoo groups; calls `/api/gpu/nodes` and `/api/bridge/discovery/peers` on the proxy, which don't exist | **Coordinator identity** (users, roles, sessions; OIDC later, ADR-034); node and peer data from the Coordinator API |
+| Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. `install-modules` and the Odoo password are removed (closes M1). |
+| Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `nettrades-ui`, `langgraph-server` and `redirector` depend on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
+| Scripts (30 files) | Odoo install, module install, admin setup, backups of the Odoo database and filestore, health checks | removed or simplified; `verify-deployment.sh` drops its Odoo checks |
+| CI (`ci-cd.yml`, `tests.yml`, `deploy.yml`) | Odoo module checks, `audit-views.py` | removed or moved with the Odoo code (§7) |
+| Docs (72 files) and ADRs | Odoo as part of the platform | updated (§9) |
+
+### 3.3 What already points the right way
+
+- ADR-005, ADR-011, ADR-020 and ADR-028 already say NETTRADES owns its
+  entities and Odoo is a connector.
+- `nettrades_infra` with automatic migrations (#141) and connection pools
+  (#148) is where the rebuilt state lives.
+- Node state has started moving (#158).
+
+## 4. What stays: Odoo as a connected business system
+
+Customers can keep using Odoo (ERP, CRM, HR, inventory, accounting and the
+rest), as they can use SAP or Salesforce. NETTRADES agents read and write
+those systems through the **Connector Gateway**, with:
+
+- **Transaction control** (ADR-029): idempotency keys on every write, a
+  transactional outbox, sagas with compensation, and the three required CI
+  tests (serialization failure, lock timeout, a repeated idempotency key);
+- **A uniform error model:** the same error codes, "safe to retry" flag and
+  `Retry-After` for every system;
+- **Tenant mapping** (ADR-028: external refs, never Odoo ids as NETTRADES
+  ids);
+- **Allow-lists** of models and methods per connector (security finding
+  C7.3: the proxy checks only `execute_kw` today);
+- **Audit** of every write (ADR-038).
+
+## 5. Rebuilt natively: order of work
+
+The order follows dependencies. Each line is one PR, or a few small ones.
+
+| # | What | Replaces | Milestone |
+|---|---|---|---|
+| 1 | **ADR: Odoo exit and the Connector Gateway** (§9), with amendments | — | now |
+| 2 | **NODE enrolment and registry** on the Coordinator: single-use join token, per-NODE credential, `spoke-agent.py` enrols with the Coordinator | `gpu.registration.token`, `/api/v1/gpu/register`, the shared heartbeat secret (C7.4), the Odoo copy in #158 | M2 |
+| 3 | **Clusters and failover policy** in `nettrades_infra` | `gpu.cluster` in `supervisor.py`, `rpc_scheduler.py`, `llm_factory.py` | M2 (#24 part 2) |
+| 4 | **Identity:** Coordinator users, roles and sessions for `nettrades-ui` and the admin console; admin from a role, not `uid <= 2` (M3) | Odoo login and groups | M2, minimal; OIDC/SCIM in M3 (ADR-034) |
+| 5 | **Secrets and provider config** in OpenBao through Coordinator APIs; the Launcher credentials view uses them | Odoo `/api/secrets`, `nettrades.llm.company.config` | M2 (#25) |
+| 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` | M2 |
+| 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard` | M2 |
+| 8 | **Notifications** in a Coordinator table | `user.notification` | M2 |
+| 9 | **Connector Gateway** (§6): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
+| 10 | **Agent tools** use the gateway (`crm`, `partner` and other tools become connector tools) | `odoo_tools.py`, direct-Odoo fallbacks (C7.1) | M4 |
+| 11 | **Remove Odoo from the stack:** Compose, scripts, CI, Launcher Odoo features, `third-party/` | — | M2 exit |
+| 12 | **Expert loop and fairness** rebuilt per ADR-039 | the Odoo prototypes | M3–M4 |
+| 13 | **HUB:** marketplaces, credits, pricing and escrow (ADR-037) | the Odoo marketplace prototypes | M6 |
+| 14 | **Odoo Community offering** (§8) | — | after #9 |
+
+**Exit criterion for the Coordinator** (end of M2):
+- `docker compose config --services` lists neither `odoo` nor `self-improving`;
+- `git grep -il odoo src/core` finds only the Odoo adapter tests and docs strings;
+- a fresh install enrols a NODE, logs a user in, routes a chat and runs
+  `verify-deployment.sh` with `FAIL: 0`, with no Odoo anywhere.
+
+## 6. The Connector Gateway: where it lives and what it's called
+
+### 6.1 Today
+
+`src/core/odoo_proxy/` is three things in one folder, inside the control
+plane's source tree:
+1. **Odoo access:** `/jsonrpc` and `/json/2/...` passthrough;
+2. **Platform functions that don't belong there:** the routing mode
+   (`mode.py`) and an Odoo login (`auth.py`);
+3. **Connectors for other systems:** `connectors/sap.py` (a stub),
+   `salesforce.py` (implemented and tested), `registry.py`. **No runtime code
+   uses the registry**: the service only forwards to Odoo.
+
+The name says "Odoo" while the folder already holds SAP and Salesforce.
+
+### 6.2 Recommendation: a top-level `nettrades-connectors/`
+
+```
+nettrades-connectors/
+  README.md
+  Dockerfile              # the connector-gateway image
+  pyproject.toml          # its own dependencies and version
+  gateway/                # FastAPI service: auth, allow-lists, error model,
+                          # idempotency, outbox, sagas (ADR-029), audit
+  adapters/
+    odoo/                 # JSON-2 (Odoo 19+), JSON-RPC (Odoo <= 18, until 22)
+    salesforce/           # REST; Salesforce hosted MCP as an option
+    sap/                  # OData; MCP servers (for example AWS for SAP) as an option
+    mcp/                  # generic MCP client for the long tail (n8n, …)
+  tests/                  # including the three ADR-029 tests per adapter
+```
+
+**Why top level:**
+- **It's a separately deployable component**, like `launcher/` and
+  `nettrades-netsvc/` already are: its own image, dependencies, release
+  cadence and tests.
+- **The boundary is enforced by layout.** The control plane talks to it over
+  HTTP only and can't import it; ADR-029's boundary becomes a folder boundary.
+- **Review and risk rules can target it** (Agent Workflow class,
+  `CODEOWNERS`), since connectors touch customers' systems of record.
+- **It can be found:** a contributor adding a connector doesn't have to know
+  it's nested under the control plane.
+- **Research on monorepo layouts** recommends shallow trees with deployables
+  at a predictable level.
+
+This repository already follows "one deployable, one top-level folder" for
+`launcher/` and `nettrades-netsvc/`.
+
+**Names:**
+- **Folder:** `nettrades-connectors`, matching `nettrades-netsvc`.
+- **Service and container:** `connector-gateway`, not `odoo-proxy`. Vendor
+  names belong only to adapters (`adapters/odoo`), never to platform
+  services.
+- **A connector** is an adapter to one external system. **The gateway** is
+  the service that hosts the connectors and enforces the shared rules.
+- **Don't confuse the gateway with the NETTRADES MCP server** (ADR-032):
+  there NETTRADES *is* the server for outside agents. The gateway is where
+  NETTRADES is the *client* of outside systems. Separate names, separate
+  folders.
+
+**What moves out of the proxy:** `mode.py` goes to the Coordinator (step 6);
+`auth.py`'s Odoo login is removed (step 4).
+
+**Not now:** renaming `src/core` (the control plane) to `coordinator/` would
+also read better, but per ADR-031 renames are their own PRs. List it as a
+later step.
+
+## 7. Where the Odoo code goes
+
+- **The 13 modules and `third-party/`** leave this repository. They move to
+  an archive (`archive/odoo-prototypes/`, or better a separate read-only
+  repository) so their data models remain available as reference for the
+  rebuilds in §5. With no users, nothing runs them.
+- **`scripts/audit-views.py`** and its open PRs (#35, #143) check Odoo views,
+  so they move with the modules. Closing or moving those PRs is the
+  maintainer's call; #143 comes from an outside contributor.
+- **The vision for an Odoo add-on** lives in its own repository (§8). It's a
+  new, thin add-on, not the old modules.
+
+## 8. The Odoo Community offering: local AI agents for Odoo users
+
+**The gap:** Odoo 20's MCP server is Enterprise-only, and Odoo's AI features
+are tied to Odoo's cloud credits. Odoo Community users, and anyone who wants
+their data to stay on their own hardware, have no supported way to run AI
+agents locally against their Odoo.
+
+**The offering:**
+- **A thin Odoo Community add-on**, for example `nettrades_ai`, for Odoo 19
+  and 20 Community:
+  - a chat panel and agent actions inside Odoo;
+  - it calls the customer's NETTRADES NODE or Coordinator;
+  - it holds no AI logic and no platform data.
+- **NETTRADES reaches back** into that Odoo through the Connector Gateway's
+  Odoo adapter (JSON-2), under ADR-029's transaction rules.
+- **Everything runs locally:** models on the NODE or Coordinator, nothing
+  sent to anyone's cloud unless the customer opts in (ADR-037, ADR-039).
+- **A hoster channel:** Odoo hosting partners can offer it to Community
+  customers as a sovereign alternative to Odoo's cloud AI.
+
+**Decisions it needs:**
+- **The add-on's licence:** add-ons on the Odoo Apps store are commonly LGPL-3
+  or OPL-1. A thin client can be permissive or LGPL without exposing
+  platform code.
+- **Where it's published:** the Odoo Apps store, OCA, or both.
+- **The minimum Odoo version:** 19, because JSON-2 is in Community.
+
+## 9. Decisions and ADR changes
+
+**New ADR (proposed number ADR-043; ADR-042 is reserved for Agent Studio):**
+*"Odoo exit: core functionality in the platform; Odoo through the Connector
+Gateway".* It records §1–§8.
+
+**Amendments for the maintainer** (`DECISIONS.md` is human-only):
+
+| ADR | Change |
+|---|---|
+| ADR-001 | Superseded: business entities live in the platform, not Odoo |
+| ADR-012 | The version-aware Odoo connector becomes the gateway's Odoo adapter: JSON-2 first, JSON-RPC until Odoo 22 |
+| ADR-017 | Superseded: no platform dependency on any Odoo version; the adapter supports the versions customers run |
+| ADR-021, ADR-027 | `odoo-proxy` becomes the `connector-gateway`; the Odoo direct path stays (performance); MCP for the long tail |
+| ADR-018 | The deletions it lists are covered by §7 |
+| ADR-036, ADR-041 | Remove the Odoo service from install tiers, backups and upgrades |
+
+**Open decisions:**
+
+| Decision | Proposed default |
+|---|---|
+| Gateway name | `connector-gateway` service in `nettrades-connectors/` |
+| Where the old modules go | a separate read-only repository |
+| First release identity | local Coordinator accounts with roles; OIDC and SCIM in M3 |
+| Odoo add-on name, licence and store | `nettrades_ai`, LGPL-3, Odoo Apps store and OCA |
+| PRs #35 and #143 (`audit-views.py`) | close or move with the Odoo code |
+
+## 10. Sources
+
+- Odoo external JSON-2 API; XML-RPC and JSON-RPC deprecated from 19.0, removal postponed to Odoo 22: https://www.cybrosys.com/blog/how-to-migrate-xml-rpc-and-json-rpc-integrations-to-json-2-in-odoo-20, https://iventureteam.com/blog/odoo-json-2-api-migration-move-xml-rpc-integrations-to-odoo-20/, https://www.apideck.com/blog/how-to-integrate-with-the-odoo-api
+- Odoo 20 MCP server documentation: https://www.odoo.com/documentation/20.0/applications/productivity/ai/mcp_server.html; Enterprise-only according to third parties: https://odxproxy.io/blog/odoo-20-mcp-server, https://saint-jean.co/en/blog/odoo-ai-features-and-agents
+- Odoo 20 AI and IAP credits (third party): https://iventureteam.com/blog/odoo-20-ai-features-and-iap-credits-monthly-cost-breakdown/
+- Community MCP options for Odoo: https://pypi.org/project/odoo-addon-ai-oca-mcp/, https://github.com/yfelico/safe-odoo-mcp
+- Salesforce hosted MCP servers, GA April 2026: https://developer.salesforce.com/blogs/2026/04/salesforce-hosted-mcp-servers-are-now-generally-available
+- AWS for SAP MCP server, GA May 2026: https://aws.amazon.com/about-aws/whats-new/2026/05/aws-sap-mcp-amazon-bedrock/
+- Monorepo layout practice: https://alexdjalali.github.io/posts/the-ideal-repository-structure, https://nx.dev/docs/kb/folder-structure
+- In this repository: `docs/developer/connector-architecture.md` (the MCP-to-Odoo latency pilot), ADR-005, ADR-011, ADR-017, ADR-020, ADR-021, ADR-027, ADR-028, ADR-029, ADR-034, ADR-037, ADR-039, ADR-041; security reviews C7.1–C7.6 and M1.
