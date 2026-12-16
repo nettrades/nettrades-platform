@@ -157,15 +157,17 @@ function admit({ model, sizeBytes, gpuResult, gpuError, loaded = '', loadedSizeB
     out.badge = badge;
 
     const where = budget.kind === 'cpu' ? 'system RAM' : budget.kind === 'unified' ? 'unified memory' : 'GPU memory';
+    // CPU mode compares with TOTAL system RAM (see memoryBudget), so do not call it "free".
+    const avail = budget.kind === 'cpu' ? `${gb(free)} GB system RAM (total)` : `${gb(free)} GB free ${where}`;
     if (loaded && loaded === model) {
         return { ...out, decision: 'allow', message: 'Already loaded.' };
     }
     if (badge === 'green') {
-        return { ...out, decision: 'allow', message: `Fits: needs ~${gb(est.requiredMiB)} GB of ${gb(free)} GB free ${where}.` };
+        return { ...out, decision: 'allow', message: `Fits: needs ~${gb(est.requiredMiB)} GB of ${avail}.` };
     }
     if (badge === 'amber') {
         return { ...out, decision: 'warn',
-            message: `Fits only with a reduced context: needs ~${gb(est.requiredMiB)} GB at the default context; ${gb(free)} GB free ${where}.` + (budget.note ? ` (${budget.note})` : '') };
+            message: `Fits only with a reduced context: needs ~${gb(est.requiredMiB)} GB at the default context; ${avail}.` + (budget.note ? ` (${budget.note})` : '') };
     }
     // red
     if (!budget.measured || budget.kind === 'cpu') {
@@ -216,6 +218,29 @@ async function evaluateAll(client, { override = false, totalRamBytes = 0, log = 
 // crash-looping (engine.state "backoff"/"failed"), so a model only counts as
 // loaded while the engine is "running". Otherwise a failed oversized model
 // would be waved through as "Already loaded" and credited as free memory.
+/**
+ * Badges for catalogue entries ({ id, filename, approx_size_bytes }) before
+ * or after download, from one round of /health, /v1/gpus, /v1/models.
+ * A downloaded entry uses its real size; others use approx_size_bytes.
+ * Never throws; telemetry failures give badge "unknown" (fail-open).
+ */
+async function evaluateCatalog(client, entries, { override = false, totalRamBytes = 0, log = () => { } } = {}) {
+    const [h, g, m] = await Promise.all([settle(client.health()), settle(client.gpus()), settle(client.models())]);
+    const list = m.ok && m.value && m.value.status === 200 && m.value.json && Array.isArray(m.value.json.data) ? m.value.json.data : [];
+    const gpuError = gpuErrorOf(g);
+    if (gpuError) log(`VRAM admission: ${gpuError}; catalogue badges not checked`);
+    const loaded = healthModel(h);
+    const sizeOf = (id) => { const e = list.find((x) => x && x.id === id); return e ? e.size_bytes : undefined; };
+    return (entries || []).map((e) => {
+        const real = sizeOf(e.filename);
+        const r = admit({ model: e.filename, sizeBytes: real !== undefined ? real : e.approx_size_bytes,
+            gpuResult: gpuError ? null : g.value.json, gpuError, loaded,
+            loadedSizeBytes: loaded ? sizeOf(loaded) : undefined, override, totalRamBytes });
+        return { id: e.id, downloaded: real !== undefined, size_bytes: real !== undefined ? real : e.approx_size_bytes,
+            approximate: real === undefined, ...r };
+    });
+}
+
 function healthModel(h) {
     const j = h.ok && h.value && h.value.status === 200 ? h.value.json : null;
     if (!j || typeof j.model !== 'string' || !j.engine || j.engine.state !== 'running') return '';
@@ -245,5 +270,5 @@ function decideFrom({ model, h, g, m, override, totalRamBytes, log }) {
 
 module.exports = {
     MIB, HEADROOM_MIB, MIN_CONTEXT_MIB, UNIFIED_BUDGET_FRACTION,
-    estimate, offloadGpus, memoryBudget, admit, refusalMessage, evaluate, evaluateAll, gb,
+    estimate, offloadGpus, memoryBudget, admit, refusalMessage, evaluate, evaluateAll, evaluateCatalog, gb,
 };

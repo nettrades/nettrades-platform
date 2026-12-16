@@ -2765,26 +2765,20 @@
 		    }
 		    container.appendChild(list);
 
-		    // Available models (download from ModelScope mirror)
+		    // Available models: the catalogue in model-catalog.js. "Download to this
+		    // computer" goes through the Node daemon (verified download, issue #28
+		    // badges); "Docker stack" runs scripts/download-model.sh as before.
 		    const available = document.createElement('div');
-		    available.innerHTML = `
-		        <h3 style="margin:20px 0 12px;">📥 Available for download</h3>
-		        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
-		            ${[
-		                { name: 'DeepSeek-R1-Distill-Qwen-1.5B', type: 'gguf', size: '1.04 GB' },
-		                { name: 'deepseek-7b', type: 'hf', size: '14.19 GB' },
-		                { name: 'deepseek-r1-distill-qwen-7b-q4_k_m', type: 'gguf', size: '4.36 GB' },
-		            ].map(m => `
-		                <div class="card" style="padding:16px;">
-		                    <h4 style="font-size:14px;">${escapeHtml(m.name)}</h4>
-		                    <p style="font-size:12px;color:#6a7f9a;margin:4px 0 12px;">${m.type} • ${m.size}</p>
-		                    <button class="btn-primary" style="width:100%;"
-		                            onclick="downloadModel('${escapeForInlineHandler(m.name)}', '${m.type}')">Download</button>
-		                </div>
-		            `).join('')}
-		        </div>
-		    `;
+		    const availTitle = document.createElement('h3');
+		    availTitle.style.margin = '20px 0 12px';
+		    availTitle.textContent = '📥 Available for download';
+		    const availBody = document.createElement('div');
+		    availBody.id = 'node-catalog-body';
+		    availBody.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
+		    availBody.textContent = 'Loading catalogue…';
+		    available.append(availTitle, availBody);
 		    container.appendChild(available);
+		    setTimeout(() => refreshCatalog(), 0);
 
 		    // Bind Upload button AFTER appending (so the button exists in the DOM)
 		    setTimeout(() => {
@@ -2902,6 +2896,151 @@
                 item.append(info, btn);
                 body.appendChild(item);
             }
+        }
+
+        // ─── Model catalogue (download to this computer / Docker stack) ───
+        // Running Node downloads survive re-rendering the tab: id -> job id.
+        const nodeDownloads = {};
+
+        function gbText(bytes) { return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'; }
+
+        async function refreshCatalog() {
+            const body = document.getElementById('node-catalog-body');
+            if (!body || !window.api.nodeCatalog) return;
+            let r;
+            try { r = await window.api.nodeCatalog(); } catch (e) { r = { success: false, error: e.message }; }
+            body.textContent = '';
+            if (!r.success) { body.textContent = `Catalogue unavailable: ${r.error || 'unknown error'}`; return; }
+            for (const e of r.entries) body.appendChild(catalogCard(e, r.dockerAvailable));
+            for (const e of r.dockerOnly || []) body.appendChild(catalogCard({ ...e, dockerOnly: true }, r.dockerAvailable));
+        }
+
+        function catalogCard(e, dockerAvailable) {
+            const card = document.createElement('div');
+            card.className = 'card catalog-item';
+            card.dataset.id = e.id;
+            card.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;justify-content:space-between;';
+            const title = document.createElement('h4');
+            title.style.cssText = 'font-size:14px;margin:0;';
+            title.textContent = e.quant ? `${e.name} · ${e.quant}` : e.name;
+            const meta = document.createElement('div');
+            meta.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:#8a9bb5;';
+            const size = document.createElement('span');
+            size.textContent = (e.approximate !== false ? '~' : '') + gbText(e.size_bytes || e.approx_size_bytes);
+            meta.appendChild(size);
+            if (!e.dockerOnly) {
+                const badge = NODE_BADGES[e.badge] || NODE_BADGES.unknown;
+                const pill = document.createElement('span');
+                pill.className = 'tag node-vram-badge';
+                pill.dataset.badge = e.badge || 'unknown';
+                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
+                pill.textContent = badge.text;
+                const ver = document.createElement('span');
+                ver.className = 'catalog-verified';
+                ver.textContent = e.verified ? '🔒 checksum pinned' : '⚠️ checksum not pinned';
+                meta.append(pill, ver);
+            } else {
+                const fmt = document.createElement('span');
+                fmt.textContent = 'Docker stack only (vLLM format)';
+                meta.appendChild(fmt);
+            }
+            const msg = document.createElement('div');
+            msg.className = 'catalog-message';
+            msg.style.cssText = 'font-size:12px;color:#b0b0c0;line-height:1.4;';
+            msg.textContent = e.dockerOnly ? '' : (e.message || '');
+            const actions = document.createElement('div');
+            actions.style.cssText = 'display:flex;gap:8px;';
+            if (!e.dockerOnly) {
+                if (e.downloaded) {
+                    const done = document.createElement('button');
+                    done.className = 'btn-primary catalog-download';
+                    done.style.flex = '1';
+                    done.textContent = '✅ On this computer';
+                    done.disabled = true;
+                    actions.appendChild(done);
+                } else if (nodeDownloads[e.id]) {
+                    // A download started before this re-render: keep showing its progress.
+                    const prog = document.createElement('button');
+                    prog.className = 'btn-primary catalog-download';
+                    prog.style.flex = '1';
+                    actions.appendChild(prog);
+                    pollNodeDownload(e, prog, nodeDownloads[e.id]);
+                } else {
+                    // One button per source; the user chooses where to download from.
+                    const group = [];
+                    for (const src of e.sources || []) {
+                        const btn = document.createElement('button');
+                        btn.className = 'btn-primary catalog-download';
+                        btn.dataset.source = src.id;
+                        btn.style.flex = '1';
+                        btn.textContent = `⬇️ ${src.label}`;
+                        btn.title = `Download to this computer from ${src.label}`;
+                        btn.addEventListener('click', () => downloadToNode(e, src, btn, group));
+                        group.push(btn);
+                        actions.appendChild(btn);
+                    }
+                }
+            }
+            if (e.docker && dockerAvailable) {
+                const d = document.createElement('button');
+                d.className = 'btn-secondary catalog-docker';
+                d.textContent = '🐳 Docker stack';
+                d.title = 'Download into the Docker stack models folder (scripts/download-model.sh)';
+                d.addEventListener('click', async () => {
+                    d.disabled = true; d.textContent = '⏳ Downloading…';
+                    try { await window.downloadModel(e.docker.model, e.docker.format); }
+                    finally { d.disabled = false; d.textContent = '🐳 Docker stack'; }
+                });
+                actions.appendChild(d);
+            }
+            card.append(title, meta, msg, actions);
+            return card;
+        }
+
+        async function downloadToNode(e, src, btn, group) {
+            const label = btn.textContent;
+            group.forEach((b) => { b.disabled = true; });
+            btn.textContent = '⏳ Starting…';
+            let r;
+            try { r = await window.api.nodeCatalogDownload(e.id, src.id); } catch (err) { r = { success: false, error: err.message }; }
+            if (!r.success) {
+                group.forEach((b) => { b.disabled = false; });
+                btn.textContent = label;
+                if (!r.cancelled) showToast(`❌ Download from ${src.label} failed: ${r.error}`, 'error', 10000);
+                return;
+            }
+            nodeDownloads[e.id] = r.data.id;
+            group.filter((b) => b !== btn).forEach((b) => b.remove());
+            pollNodeDownload(e, btn, r.data.id);
+        }
+
+        async function pollNodeDownload(e, btn, jobId) {
+            btn.disabled = true;
+            for (;;) {
+                let r;
+                try { r = await window.api.nodeModelDownloadStatus(jobId); } catch (err) { r = { success: false, error: err.message }; }
+                const j = r && r.data;
+                if (!r.success || !j) {
+                    delete nodeDownloads[e.id];
+                    showToast(`❌ Lost track of the ${e.name} download: ${r.error || (j && j.error && j.error.message) || 'unknown'}`, 'error', 10000);
+                    break;
+                }
+                if (j.state === 'done') {
+                    delete nodeDownloads[e.id];
+                    showToast(`✅ ${e.name} downloaded to this computer`, 'success', 6000);
+                    break;
+                }
+                if (j.state === 'failed') {
+                    delete nodeDownloads[e.id];
+                    showToast(`❌ ${e.name} download failed: ${j.error || 'unknown error'}`, 'error', 12000);
+                    break;
+                }
+                const pct = j.total_bytes > 0 ? ` ${Math.floor(100 * j.downloaded_bytes / j.total_bytes)}%` : ` ${gbText(j.downloaded_bytes)}`;
+                if (document.body.contains(btn)) btn.textContent = `⏳ Downloading…${pct}`;
+                await new Promise((res) => setTimeout(res, 1000));
+            }
+            // Re-render both lists from the daemon's view.
+            if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
         }
 
         async function startNodeModel(id, btn) {
@@ -5392,11 +5531,14 @@
         window.downloadModel = async function(name, type) {
             try {
                 const result = await window.api.downloadModel({ model: name, format: type });
+                // The IPC call resolves when the script has finished.
                 if (result.success) {
-                    showToast(`✅ Download started for ${name}`, 'success');
+                    showToast(`✅ ${name} downloaded for the Docker stack`, 'success');
                     await refreshModels();
                 } else {
-                    showToast(`❌ Download failed: ${result.error}`, 'error');
+                    // The script prints its whole log; the reason is at the end.
+                    const tail = String(result.error || '').trim().split('\n').slice(-3).join(' ');
+                    showToast(`❌ Download failed: ${tail}`, 'error', 12000);
                 }
             } catch (error) { showToast(`❌ Error: ${error.message}`, 'error'); }
         };

@@ -110,6 +110,7 @@ test('CPU only (no offload GPU): system RAM, never refused', () => {
     assert.deepStrictEqual([r.decision, r.badge, r.budget.kind], ['warn', 'red', 'cpu']);
     const ok = va.admit({ model: 'a.gguf', sizeBytes: 2 * GiB, gpuResult: result(), totalRamBytes: 16 * GiB });
     assert.deepStrictEqual([ok.decision, ok.badge, ok.budget.kind], ['allow', 'green', 'cpu']);
+    assert.strictEqual(ok.message, 'Fits: needs ~3.0 GB of 16.0 GB system RAM (total).', 'CPU mode compares with total RAM: never call it "free"');
 });
 
 test('no GPU listed but a vendor tool failed: unknown, allowed', () => {

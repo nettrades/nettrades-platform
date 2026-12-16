@@ -55,6 +55,7 @@
       "node-daemon.js",
       "updater.js",
       "vram-admission.js",
+      "model-catalog.js",
       "build/**/*"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",

@@ -58,6 +58,7 @@ const crypto = require('crypto');
 const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
+const modelCatalog = require('./model-catalog');
 
 // -----------------------------------------------------------------------------
 // Disable GPU acceleration to avoid rendering errors on WSL
@@ -1099,6 +1100,61 @@ registerSafe('node-load-model', async (_, model) => {
     // Show the daemon's reason (e.g. "llama-server did not become ready")
     // rather than a bare failure. The daemon answers {"error":{"message","code"}}.
     if (!r.success && !r.error) r.error = nodeErrorMessage(r);
+    return r;
+});
+
+// ──────────────────────────────────────────────────────────────────────────
+// Model catalogue → Node download. The renderer sends only a catalogue id;
+// the URL, file name and SHA-256 come from model-catalog.js. The daemon does
+// the download (https only, no private targets, .part + rename, SHA-256
+// check). Without a pinned SHA-256 the user must confirm in a native dialog
+// (the renderer cannot set allow_unverified on its own).
+// ──────────────────────────────────────────────────────────────────────────
+
+registerSafe('node-catalog', async () => {
+    const dockerScript = path.join(PROJECT_ROOT, 'scripts', 'download-model.sh');
+    const dockerAvailable = process.platform !== 'win32' && fs.existsSync(dockerScript);
+    const base = modelCatalog.CATALOG.map((e) => ({ id: e.id, name: e.name, quant: e.quant, filename: e.filename,
+        verified: !!e.sha256, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
+        sources: e.sources.map((s) => ({ id: s.id, label: s.label })) }));
+    const dockerOnly = modelCatalog.DOCKER_ONLY.map((e) => ({ id: e.id, name: e.name, approx_size_bytes: e.approx_size_bytes, docker: e.docker }));
+    try {
+        const h = await startNodeDaemon();
+        const evals = await vramAdmission.evaluateCatalog(h.client, modelCatalog.CATALOG, {
+            override: nodeAdmissionOverride(), totalRamBytes: os.totalmem(), log: (l) => logInfo(`[node] ${l}`),
+        });
+        const byId = new Map(evals.map((x) => [x.id, x]));
+        return { success: true, entries: base.map((e) => ({ ...e, ...byId.get(e.id) })), dockerOnly, dockerAvailable };
+    } catch (e) {
+        // No daemon: still show the catalogue, unchecked.
+        return { success: true, nodeError: e.message, entries: base.map((x) => ({ ...x, badge: 'unknown', downloaded: false,
+            message: `The Node is not running (${e.message}).` })), dockerOnly, dockerAvailable };
+    }
+});
+
+registerSafe('node-catalog-download', async (_, id, sourceId) => {
+    const entry = typeof id === 'string' ? modelCatalog.byId(id) : null;
+    if (!entry) return { success: false, error: 'unknown catalogue model' };
+    const source = modelCatalog.sourceOf(id, sourceId);
+    if (!source) return { success: false, error: 'unknown download source' };
+    let allowUnverified = false;
+    if (!entry.sha256) {
+        const choice = await dialog.showMessageBox(mainWindow || undefined, {
+            type: 'warning',
+            buttons: ['Cancel', 'Download anyway'],
+            defaultId: 0,
+            cancelId: 0,
+            title: 'Unverified download',
+            message: `${entry.name} has no pinned checksum.`,
+            detail: `The file cannot be checked against a known SHA-256 after it downloads, so a corrupted or altered file would not be detected.\n\nSource: ${source.label} (${source.url})`,
+        });
+        if (choice.response !== 1) return { success: false, cancelled: true, error: 'Download cancelled' };
+        allowUnverified = true;
+        logInfo(`[node] user confirmed an unverified download of ${entry.filename}`);
+    }
+    const r = await nodeCall((c) => c.download(source.url, entry.filename, entry.sha256 || '', allowUnverified));
+    if (!r.success && !r.error) r.error = nodeErrorMessage(r);
+    if (r.success) logInfo(`[node] download ${r.data && r.data.id} started: ${entry.filename} from ${source.label} (${source.url})`);
     return r;
 });
 
