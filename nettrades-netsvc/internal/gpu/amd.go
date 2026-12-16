@@ -78,9 +78,7 @@ func ParseRocmSMI(b []byte) ([]Info, error) {
 				in.VRAMFreeMiB = (total - used) / (1 << 20)
 			}
 		}
-		if u := toInt(find(m, "GPU use (%)")); u >= 0 {
-			in.UtilPercent = int(u)
-		}
+		in.UtilPercent = percent(toInt(find(m, "GPU use (%)")))
 		if t, err := strconv.ParseFloat(str(find(m, "Temperature (Sensor edge) (C)", "Temperature (Sensor junction) (C)")), 64); err == nil {
 			in.TempC = t
 		}

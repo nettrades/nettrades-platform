@@ -41,6 +41,23 @@ func TestParseNvidiaSMI(t *testing.T) {
 	}
 }
 
+func TestUtilPercentOutOfRangeIsUnknown(t *testing.T) {
+	got, err := ParseNvidiaSMI([]byte("0, A, 100, 50, 9223372036854775807, 40, 1\n1, B, 100, 50, 101, 40, 1\n2, C, 100, 50, 100, 40, 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0].UtilPercent != -1 || got[1].UtilPercent != -1 || got[2].UtilPercent != 100 {
+		t.Errorf("nvidia: want -1, -1, 100, got %d, %d, %d", got[0].UtilPercent, got[1].UtilPercent, got[2].UtilPercent)
+	}
+	amd, err := ParseRocmSMI([]byte(`{"card0": {"Card Series": "X", "GPU use (%)": "4294967296"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if amd[0].UtilPercent != -1 {
+		t.Errorf("amd: want -1 for an out-of-range value, got %d", amd[0].UtilPercent)
+	}
+}
+
 func TestParseNvidiaSMIRejectsGarbage(t *testing.T) {
 	if _, err := ParseNvidiaSMI([]byte("0, only, three")); err == nil {
 		t.Error("short row must be an error")
