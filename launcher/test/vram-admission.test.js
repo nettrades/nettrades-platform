@@ -152,10 +152,13 @@ test('telemetry failure or unknown size: allow (fail-open)', () => {
 
 // ---- evaluate(): the real client against a fake daemon ----
 function fakeDaemon(routes) {
+    // A Map, not routes[req.url]: a request path must never select an
+    // inherited property such as "constructor" (CodeQL js/unvalidated-dynamic-method-call).
+    const table = new Map(Object.entries(routes));
     return new Promise((resolve) => {
         const srv = http.createServer((req, res) => {
-            const h = routes[req.url];
-            if (!h) { res.statusCode = 404; return res.end('{}'); }
+            const h = table.get(req.url);
+            if (typeof h !== 'function') { res.statusCode = 404; return res.end('{}'); }
             h(req, res);
         });
         srv.listen(0, '127.0.0.1', () => resolve({ srv, addr: '127.0.0.1:' + srv.address().port }));
