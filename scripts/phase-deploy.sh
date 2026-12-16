@@ -1245,8 +1245,9 @@ EOF
     enable_pgcrypto || true
 
     # Phase 1a — apply the operational-state schema (ADR-002, ADR-003).
-    # Creates `nettrades_infra` and `checkpoints` if missing, applies
-    # init-infra.sql to the former. Idempotent — safe on every deploy.
+    # Creates `nettrades_infra` and `checkpoints` if missing, applies the
+    # baseline schema (migration 0001) to the former. Idempotent — safe on
+    # every deploy. Later migrations run in the infra-migrate service.
     log_step "Applying Phase 1a database schema..."
     if [[ -f "$SCRIPT_DIR/init-databases.sh" ]]; then
         bash "$SCRIPT_DIR/init-databases.sh" || \

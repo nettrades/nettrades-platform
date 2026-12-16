@@ -4,7 +4,8 @@
 # =============================================================================
 # PURPOSE:
 #   It ensures odoo, nettrades_infra, and checkpoints exist, applies pgcrypto 
-#   and vector, and loads init-infra.sql.
+#   and vector, and loads the baseline schema (migration 0001). Later
+#   migrations are applied by the infra-migrate Compose service (ADR-041).
 #   Database Initialization of the three-database split (ADR-001, ADR-002, ADR-003).
 #   Creates and initialises the two additional databases. Does NOT change
 #   any code that currently reads/writes to `odoo` — the running stack is
@@ -34,7 +35,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"
-INIT_INFRA="$DEPLOY_DIR/init-infra.sql"
+INIT_INFRA="$DEPLOY_DIR/migrations/nettrades_infra/0001_baseline.sql"
 
 # GPU detection is handled by phase-deploy.sh; this script only needs COMPOSE_FILE.
 
@@ -182,23 +183,24 @@ else
     log_info "checkpoints already exists"
 fi
 
-[[ -f "$INIT_INFRA" ]] || { log_error "init-infra.sql not found: $INIT_INFRA"; exit 1; }
+[[ -f "$INIT_INFRA" ]] || { log_error "baseline schema not found: $INIT_INFRA"; exit 1; }
 
-log_info "Applying init-infra.sql to nettrades_infra..."
+log_info "Applying the baseline schema (migration 0001) to nettrades_infra..."
 docker exec -i "$PG_CONTAINER" psql -U odoo -d nettrades_infra \
     -v ON_ERROR_STOP=1 < "$INIT_INFRA" >/dev/null
-log_success "init-infra.sql applied"
+log_success "baseline schema applied"
 
 table_count=$(docker exec "$PG_CONTAINER" psql -U odoo -d nettrades_infra -tAc \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';" \
     | tr -d '[:space:]')
 log_success "nettrades_infra contains $table_count tables"
 
+# At least: later migrations and nettrades_schema_migrations add tables.
 expected=10
-if [[ "$table_count" == "$expected" ]]; then
-    log_success "All $expected expected tables present"
+if [[ "$table_count" =~ ^[0-9]+$ ]] && (( table_count >= expected )); then
+    log_success "At least $expected tables present"
 else
-    log_warn "Expected $expected tables, found $table_count — inspect with: docker exec $PG_CONTAINER psql -U odoo -d nettrades_infra -c '\dt'"
+    log_warn "Expected at least $expected tables, found $table_count — inspect with: docker exec $PG_CONTAINER psql -U odoo -d nettrades_infra -c '\dt'"
 fi
 
 echo

@@ -820,7 +820,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | `scripts/phase-scale.sh` (with `COMPOSE_ARGS` fix) | git log | `bash -n` OK |
 | WSL sub-hub fully stopped | `docker ps -a` empty | — |
 | OpenBao (Coordinator secrets, ADR-022) | `docker-compose.yaml`, `scripts/init-openbao.sh` | `verify-deployment.sh` |
-| `db: nettrades_infra` (core tables, ADR-002) | `deploy/docker/init-infra.sql` | `verify-deployment.sh` Milestone 2 |
+| `db: nettrades_infra` (core tables, ADR-002) | `deploy/docker/migrations/nettrades_infra/` (applied by the `infra-migrate` service) | `verify-deployment.sh` Milestone 2 |
 | `db: checkpoints` (ADR-003) | `app.py` checkpointer DSN | `verify-deployment.sh` Milestone 2 |
 | `db: odoo` (business entities, GPU registry, LLM config) | Odoo container | `verify-deployment.sh` |
 

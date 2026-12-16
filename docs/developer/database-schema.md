@@ -77,7 +77,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | :--- | :--- |
 | Purpose | Node registry, agent execution log, tenant isolation, saga state |
 | Access | `src/core/` via async `psycopg_pool` |
-| Migrations | `deploy/postgres/init-infra.sql` |
+| Migrations | `deploy/docker/migrations/nettrades_infra/NNNN_*.sql`, applied automatically by `src/core/schema_migrate.py` (the `infra-migrate` service) on every start; rules in `deploy/docker/migrations/README.md` (ADR-041) |
 | Backup | Nightly `pg_dump`, retained 30 days |
 
 ### Core tables (shipped as of Phase 1)
