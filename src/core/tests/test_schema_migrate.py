@@ -219,11 +219,16 @@ def tables(dsn):
 
 
 def test_fresh_install_creates_database_and_applies_the_baseline(dsn):
-    assert sm.migrate(dsn, INFRA, log=lambda *_: None) == 1
+    # Exactly the migrations in the repository folder (it grows: 0002, ...).
+    shipped = sm.load_migrations(INFRA)
+    assert sm.migrate(dsn, INFRA, log=lambda *_: None) == len(shipped)
     t = tables(dsn)
     assert {"nettrades_rpc_node", "nettrades_admin_audit", sm.TABLE} <= t
     assert len(t - {sm.TABLE}) >= 10
-    assert q(dsn, f"SELECT version, name FROM {sm.TABLE}") == [(1, "baseline")]
+    assert q(dsn, f"SELECT version, name FROM {sm.TABLE} ORDER BY version") == [
+        (m.version, m.name) for m in shipped
+    ]
+    assert shipped[0].name == "baseline"
     assert sm.migrate(dsn, INFRA, log=lambda *_: None) == 0  # idempotent
 
 
@@ -237,7 +242,8 @@ def test_existing_installation_adopts_the_baseline_and_keeps_its_data(dsn):
         c.execute(
             "INSERT INTO nettrades_rpc_cluster (odoo_cluster_id, name) VALUES (1, 'kept')"
         )
-    assert sm.migrate(dsn, INFRA, log=lambda *_: None) == 1
+    # The baseline is adopted (re-run, idempotent) and every later migration applied.
+    assert sm.migrate(dsn, INFRA, log=lambda *_: None) == len(sm.load_migrations(INFRA))
     assert q(dsn, "SELECT name FROM nettrades_rpc_cluster") == [("kept",)]
 
 
