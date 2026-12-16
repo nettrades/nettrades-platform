@@ -2,7 +2,10 @@
 # FILE: src/core/routes/health.py
 """Health check endpoint."""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+import db
 
 router = APIRouter(tags=["health"])
 
@@ -10,9 +13,28 @@ router = APIRouter(tags=["health"])
 @router.get("/health")
 async def health_check():
     """
-    Liveness and readiness probe for container orchestration.
+    Liveness probe: the process is up and answering. Always 200.
 
-    This endpoint returns a simple status to indicate that the service is
-    running and ready to accept requests.
+    Use /ready to know whether it can serve (its databases answer).
     """
     return {"status": "ok", "service": "langgraph"}
+
+
+@router.get("/ready")
+async def readiness_check(request: Request):
+    """
+    Readiness probe: both of the control plane's own databases answer
+    (nettrades_infra and checkpoints, issue #23). Odoo is not required.
+    503 when either is unavailable. The endpoint is public, so it reports
+    only "ok" or "unavailable" per database, never connection details.
+    """
+    databases = await db.check_pools(getattr(request.app.state, "db", None))
+    ok = all(v == "ok" for v in databases.values())
+    return JSONResponse(
+        status_code=200 if ok else 503,
+        content={
+            "status": "ok" if ok else "degraded",
+            "service": "langgraph",
+            "databases": databases,
+        },
+    )

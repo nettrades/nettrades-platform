@@ -258,10 +258,9 @@ Validation Error
 
 Health Check
 
-Liveness and readiness probe for container orchestration.
+Liveness probe: the process is up and answering. Always 200.
 
-This endpoint returns a simple status to indicate that the service is
-running and ready to accept requests.
+Use /ready to know whether it can serve (its databases answer).
 
 
 
@@ -503,6 +502,32 @@ Validation Error
 
 
 [HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /ready
+
+Readiness Check
+
+Readiness probe: both of the control plane's own databases answer
+(nettrades_infra and checkpoints, issue #23). Odoo is not required.
+503 when either is unavailable. The endpoint is public, so it reports
+only "ok" or "unavailable" per database, never connection details.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
 
 
 
