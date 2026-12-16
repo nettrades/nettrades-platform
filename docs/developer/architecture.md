@@ -1,6 +1,6 @@
 ## `docs/developer/architecture.md`
 
-# NETTRADES Architecture —  Authoritative Reference
+# NETTRADES Architecture — Authoritative Reference
 
 **Status:** This is the canonical architecture document. It supersedes `ARCHITECTURE-AND-PLAN.md` and any `architecture.txt` / `Target Architecture.txt` files in the repository.
 
@@ -19,7 +19,7 @@ Read this document **first**, then the current handoff. Then the specific file n
 1. **This document** — the target shape, the current shape, and what the diagrams mean.
 2. **`HANDOFF-YYYY-MM-DD.md`** at the repository root — the most recent session's summary, current state, and specific next actions.
 3. **`docs/developer/CURRENT-STATE.md`** — the honest inventory of what exists today.
-4. **`docs/developer/TRANSITIONS.md`** — the checklist for the current transition (T1 = Current?Demo).
+4. **`docs/developer/TRANSITIONS.md`** — the checklist for the current transition (T1 = Current→Demo).
 5. **`docs/developer/FAILOVER-HIERARCHY.md`** — the detailed semantics of the six failover tiers, when you are touching `supervisor.py`, `rpc_scheduler.py`, or `node_health.py`.
 6. **`docs/developer/ROLES.md`** — the deployment roles and their installers, when you are deploying a machine.
 7. **`docs/developer/FUTURE-STATE.md`** — the roadmap beyond the demo, when you have completed the demo and are starting the next phase.
@@ -213,7 +213,7 @@ flowchart TB
     SUB_GOOD["good_answer_agent"]
     SUB_LLM["Company LLM<br/>(default fallback)"]
 
-    INVOKE(["Response returned to caller<br/>or ClusterRecovering ? HTTP 503"])
+    INVOKE(["Response returned to caller<br/>or ClusterRecovering → HTTP 503"])
 
     START --> CLASSIFY
     CLASSIFY -->|"image_base64 present"| SUB_VISION
@@ -248,7 +248,7 @@ Node responsibilities:
 |---|---|---|
 | classify | supervisor.py::classify | Extracts the last user message. Runs a keyword override table first, then the company LLM. Produces state["intent"]. |
 | medical_screening | supervisor.py::medical_screening | Multi-turn Q&A for medical/legal intents. Loops back on itself until screening_done=true or MAX_FOLLOWUP_ROUNDS=3. |
-| bridge_route | supervisor.py::bridge_route | Calls _get_available_hardware(company_id) ? _select_inference_track(state, hardware) -> sets state["inference_track"]. Raises ClusterRecovering if Tier 6 fires. |
+| bridge_route | supervisor.py::bridge_route | Calls _get_available_hardware(company_id) → _select_inference_track(state, hardware) -> sets state["inference_track"]. Raises ClusterRecovering if Tier 6 fires. |
 | route | supervisor.py::route | Dispatches to the sub-agent named by state["intent"]. Falls back to the company LLM for unclassified intents. |
 | post_process | supervisor.py::post_process | Records the episode for the self-improving loop. Skips recording for remote-routed requests. |
 
@@ -415,7 +415,7 @@ flowchart LR
         R5["rpc-server :50057<br/>GPU 5 — 12 GB — gfx1031"]
     end
 
-    LAYERS["Model layers<br/>0–4 ? GPU 0<br/>5–9 ? GPU 1<br/>§"]
+    LAYERS["Model layers<br/>0–4 → GPU 0<br/>5–9 → GPU 1<br/>…"]
 
     REQ --> LA
     LA --> SPLIT
@@ -538,7 +538,7 @@ flowchart TB
         direction TB
         I_CLUSTER["nettrades_rpc_cluster<br/>topology snapshots"]
         I_NODE["nettrades_rpc_node<br/>worker membership"]
-        I_SESSION["nettrades_session_binding<br/>thread ? track pinning"]
+        I_SESSION["nettrades_session_binding<br/>thread → track pinning"]
         I_FAIL["nettrades_failure_log<br/>failover audit"]
         I_SAGA["nettrades_saga_log<br/>[to build]"]
         I_IDEM["nettrades_idempotency_keys<br/>[to build]"]
@@ -607,7 +607,7 @@ If all three live in odoo, swapping the ERP is a migration. If they live in thre
 
 #### What is left, in order (STRATEGIC-ROADMAP.md Phase 1 and Phase 3):
 
-* Done: `init-infra.sql` creates the `nettrades_infra` database, and the checkpointer uses the `checkpoints` database.
+* Done: `deploy/docker/postgres/01-create-databases.sh` creates the `nettrades_infra` and `checkpoints` databases, `deploy/docker/init-infra.sql` creates the `nettrades_infra` tables, and the checkpointer uses the `checkpoints` database.
 
 * Phase 1.1 (#23): hold async connection pools for `nettrades_infra` and `checkpoints` in `app.py`, so both survive the odoo container being stopped.
 
@@ -949,7 +949,7 @@ flowchart TB
             LAUNCH["NETTRADES Launcher<br/>Electron — installer/"]
             ODOOUI["Odoo Web UI<br/>:8069"]
             CHAT["AI Chat UI<br/>FastAPI :3002<br/>nettrades-ui"]
-            REDIR["Redirector<br/>nginx :80 ? 443"]
+            REDIR["Redirector<br/>nginx :80 → 443"]
             FEDUI["Federation Dashboard [planned]"]
         end
 
@@ -960,7 +960,7 @@ flowchart TB
             direction TB
 
             subgraph SUP["Supervisor (src/core/)"]
-                GRAPH["LangGraph :8000<br/>app.py<br/>classify ? screen ? bridge ? route ? post"]
+                GRAPH["LangGraph :8000<br/>app.py<br/>classify → screen → bridge → route → post"]
                 HM["NodeHealthMonitor<br/>node_health.py<br/>push + pull probes<br/>/nodes — /nodes/heartbeat"]
                 ROUTER["_select_inference_track<br/>failover T1–T6<br/>ClusterRecovering (2026-10-20 fix)"]
                 HWDET["HealthMonitor / manifest<br/>from gpu.node + hub-manifest.json"]
@@ -1040,9 +1040,9 @@ flowchart TB
     COMPLY -.->|"audit + evidence<br/>(ODK/OCR + data residency)"| ODOO
 
     %% ========================================================================
-    %% EDGES — L4 to L3 (entry points ? orchestration)
+    %% EDGES — L4 to L3 (entry points → orchestration)
     %% ========================================================================
-    LAUNCH -.->|"IPC ? docker compose"| DOCKER
+    LAUNCH -.->|"IPC → docker compose"| DOCKER
     LAUNCH -->|"HTTP /rpc/relaunch<br/>/cluster /tokens /nodes /routing"| GRAPH
     LAUNCH -->|"HTTP /auth /mode"| AUTHSVC
     ODOOUI -->|"HTTP"| ODOO
@@ -1151,15 +1151,15 @@ flowchart TB
 
 The diagram is designed to be understood in five reads:
 
-* Top band ? entry points. The Launcher, the Odoo web UI, and the AI Chat UI are what a user sees. Everything below exists to serve them.
+* Top band — entry points. The Launcher, the Odoo web UI, and the AI Chat UI are what a user sees. Everything below exists to serve them.
 
-* Second band ? governance. The supervisor graph, the health monitor, the track router, and the scheduler are the platform's decision-making core. The gateway enforces the model whitelist so business data can never be read by a tool call that isn't supposed to.
+* Second band — governance. The supervisor graph, the health monitor, the track router, and the scheduler are the platform's decision-making core. The gateway enforces the model whitelist so business data can never be read by a tool call that isn't supposed to.
 
-* Third band ? business. Odoo holds the tenant's data. gpu.cluster and inference.model.policy hold the failover configuration. Splitting db: nettrades_infra out (planned) makes the ERP swappable.
+* Third band — business. Odoo holds the tenant's data. gpu.cluster and inference.model.policy hold the failover configuration. Splitting db: nettrades_infra out (planned) makes the ERP swappable.
 
-* Fourth band ? inference. Four tracks, all served from this sub-hub's own hardware or from the spoke fabric: dynamo (vLLM), rpc (the pipeline across N spokes), local (single-node fallback), remote_marketplace / remote_external (opt-in). Failover is enforced at the router; local single-node is never a failover tier.
+* Fourth band — inference. Four tracks, all served from this sub-hub's own hardware or from the spoke fabric: dynamo (vLLM), rpc (the pipeline across N spokes), local (single-node fallback), remote_marketplace / remote_external (opt-in). Failover is enforced at the router; local single-node is never a failover tier.
 
-* Bottom band ? spokes. Every contributing machine runs rpc-server (one per GPU) and a lightweight heartbeat agent. The six AMD GPUs on the demo rig contribute to the pipeline via six processes on ports 50052–50057, each pinned with HIP_VISIBLE_DEVICES and given the correct HSA_OVERRIDE_GFX_VERSION.
+* Bottom band — spokes. Every contributing machine runs rpc-server (one per GPU) and a lightweight heartbeat agent. The six AMD GPUs on the demo rig contribute to the pipeline via six processes on ports 50052–50057, each pinned with HIP_VISIBLE_DEVICES and given the correct HSA_OVERRIDE_GFX_VERSION.
 
 The band above the middle (HUB) is what the platform operator runs once for all tenants. The band below (SUB-HUB) is what each tenant runs. The bottom band (spokes) is what each tenant's network contributes. The hub holds no tenant business data; the sub-hub holds no cross-tenant state; the spokes hold no governance state.
 
@@ -1203,7 +1203,7 @@ The hub holds no tenant business data. It holds federation metadata, marketplace
 
 * L4 — entry points. The Launcher (desktop app), Odoo Web UI, AI Chat UI, Redirector, and the Federation Dashboard [planned]. A user arriving at the system starts here.
 
-* L3 — orchestration and gateway. The supervisor graph (classify ? screen ? bridge ? route ? post), the health monitor, the track router, the scheduler, and the odoo-proxy gateway. The gateway is the only path from L3 to L2 — no supervisor component reads business data except through it, which is where the model whitelist is enforced.
+* L3 — orchestration and gateway. The supervisor graph (classify → screen → bridge → route → post), the health monitor, the track router, the scheduler, and the odoo-proxy gateway. The gateway is the only path from L3 to L2 — no supervisor component reads business data except through it, which is where the model whitelist is enforced.
 
 * L2 — business systems and storage. Odoo holds business entities; gpu.cluster, gpu.node, and inference.model.policy hold the failover configuration. db: odoo is the current single database. db: nettrades_infra and db: checkpoints are the planned splits.
 
@@ -1228,11 +1228,11 @@ The edges that matter
 
 Only three edges cross a band boundary. Everything else is inside a band.
 
-HUB ? SUB (dashed, all [planned]): federation invite, marketplace booking and settlement, remote-track fallback, cross-tenant thread recovery, federation health. Each dashed edge corresponds to one of the six hub services. When all six are solid, the hub is built.
+HUB → SUB (dashed, all [planned]): federation invite, marketplace booking and settlement, remote-track fallback, cross-tenant thread recovery, federation health. Each dashed edge corresponds to one of the six hub services. When all six are solid, the hub is built.
 
-SUB ? SPOKE: the RPC master's --rpc connections to the spoke workers, on ports 50052..N. One line per vendor for clarity; in reality there are six connections to the six AMD GPUs on the demo rig.
+SUB → SPOKE: the RPC master's --rpc connections to the spoke workers, on ports 50052..N. One line per vendor for clarity; in reality there are six connections to the six AMD GPUs on the demo rig.
 
-SPOKE ? SUB (consolidated dashed): the register + heartbeat path. Three endpoints, three purposes:
+SPOKE → SUB (consolidated dashed): the register + heartbeat path. Three endpoints, three purposes:
 
 | Endpoint | Purpose | Durability |
 |---|---|---|
@@ -1293,7 +1293,7 @@ Gaps:
 
 * Six `_sql_constraints` blocks need to move to `models.Constraint` (Odoo 20 API).
 
-* `type='json'` ? `type='jsonrpc'` across every controller.
+* `type='json'` → `type='jsonrpc'` across every controller.
 
 * `nettrades_core/security/nettrades_secrets_security.xml` needs to be removed or rewritten.
 
