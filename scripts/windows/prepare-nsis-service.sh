@@ -182,7 +182,7 @@ log_success "Copied wireguard.dll and tunnel.dll into $SERVICE_DST"
 # -----------------------------------------------------------------------------
 echo ""
 log_info "Final service directory contents:"
-ls -la "$SERVICE_DST" | sed 's/^/    /'
+find "$SERVICE_DST" -mindepth 1 -maxdepth 1 -printf '    %M %10s  %f\n' | sort -k3
 echo ""
 
 all_ok=true
