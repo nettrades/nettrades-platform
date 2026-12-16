@@ -61,6 +61,7 @@
       "emergency-access.js",
       "external-url.js",
       "ipc-validate.js",
+      "coordinator-url.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",
