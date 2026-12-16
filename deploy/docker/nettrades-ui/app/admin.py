@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from typing import Optional, List
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -54,10 +55,29 @@ LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY", "")
 # Helpers
 # -----------------------------------------------------------------------------
 def _safe_next(value: Optional[str]) -> str:
-    """Reject absolute URLs to prevent open redirect."""
-    if not value or not value.startswith("/") or value.startswith("//"):
+    """Return ``value`` if it is a path on this site, else ``/admin``.
+
+    Refuses absolute and protocol-relative URLs, and anything with a
+    backslash or a control character: browsers read ``/\\evil.com`` as
+    ``//evil.com`` and drop tabs and newlines, so either would turn a
+    local-looking path into an off-site redirect.
+    """
+    if (not value or not value.startswith("/") or value.startswith("//")
+            or "\\" in value or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)):
+        return "/admin"
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
         return "/admin"
     return value
+
+
+def _log_failure(what: str) -> str:
+    """Log the exception being handled, with its traceback, and return a
+    message that is safe to send to the browser. Exception text can carry
+    internal host names, paths and credentials in URLs, so it stays in the
+    server log."""
+    logger.exception("%s failed", what)
+    return f"{what} failed (details in the nettrades-ui log)"
 
 
 def _oauth_enabled() -> bool:
@@ -257,8 +277,8 @@ async def list_containers(user=Depends(require_admin)):
                 "health": c.get("Health") or "",
             })
         return {"containers": containers, "error": None}
-    except Exception as e:
-        return {"containers": [], "error": f"{type(e).__name__}: {e}"}
+    except Exception:
+        return {"containers": [], "error": _log_failure("Listing containers")}
 
 @router.post("/api/containers/{action}/{service}")
 async def container_action(action: str, service: str, user=Depends(require_admin)):
@@ -298,8 +318,8 @@ async def container_action(action: str, service: str, user=Depends(require_admin
 
         return {"success": True, "output": out.decode("utf-8", "replace")}
 
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    except Exception:
+        return {"success": False, "error": _log_failure(f"docker {action} {service}")}
 
 # -----------------------------------------------------------------------------
 # Nodes / Cluster / Routing Proxy (to LangGraph)
@@ -312,8 +332,8 @@ async def get_nodes(user=Depends(require_admin)):
             if r.status_code == 200:
                 return r.json()
             return {"nodes": [], "error": f"LangGraph HTTP {r.status_code}"}
-    except Exception as e:
-        return {"nodes": [], "error": str(e)}
+    except Exception:
+        return {"nodes": [], "error": _log_failure("Fetching nodes from LangGraph")}
 
 
 @router.get("/api/cluster")
@@ -324,8 +344,8 @@ async def get_cluster(user=Depends(require_admin)):
             if r.status_code == 200:
                 return r.json()
             return {"error": f"LangGraph HTTP {r.status_code}"}
-    except Exception as e:
-        return {"error": str(e)}
+    except Exception:
+        return {"error": _log_failure("Fetching the cluster from LangGraph")}
 
 @router.post("/api/cluster/relaunch")
 async def relaunch_cluster(user=Depends(require_admin)):
@@ -340,8 +360,8 @@ async def relaunch_cluster(user=Depends(require_admin)):
             if r.status_code == 200:
                 return r.json()
             return {"success": False, "error": f"LangGraph HTTP {r.status_code}: {r.text}"}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    except Exception:
+        return {"success": False, "error": _log_failure("Cluster relaunch")}
 
 @router.get("/api/routing")
 async def get_routing(user=Depends(require_admin)):
@@ -351,8 +371,8 @@ async def get_routing(user=Depends(require_admin)):
             if r.status_code == 200:
                 return r.json()
             return {"events": [], "error": f"LangGraph HTTP {r.status_code}"}
-    except Exception as e:
-        return {"events": [], "error": str(e)}
+    except Exception:
+        return {"events": [], "error": _log_failure("Fetching routing events from LangGraph")}
 
 
 # -----------------------------------------------------------------------------
@@ -404,8 +424,8 @@ async def test_voice(user=Depends(require_admin)):
         if r.status_code == 200:
             return {"ok": True, "message": f"ASR service reachable: {r.text[:120]}"}
         return {"ok": False, "message": f"ASR HTTP {r.status_code}"}
-    except Exception as e:
-        return {"ok": False, "message": f"{type(e).__name__}: {e}"}
+    except Exception:
+        return {"ok": False, "message": _log_failure("ASR health check")}
 
 
 # -----------------------------------------------------------------------------
@@ -488,8 +508,8 @@ async def run_backup(remote: bool = False, user=Depends(require_admin)):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
-        except Exception as e:
-            yield f"data: [ERROR] {type(e).__name__}: {e}\n\n"
+        except Exception:
+            yield f"data: [ERROR] {_log_failure('Starting backup.sh')}\n\n"
             return
         while True:
             line = await proc.stdout.readline()
@@ -523,8 +543,8 @@ async def run_restore(req: RestoreRequest, user=Depends(require_admin)):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
-        except Exception as e:
-            yield f"data: [ERROR] {type(e).__name__}: {e}\n\n"
+        except Exception:
+            yield f"data: [ERROR] {_log_failure('Starting restore.sh')}\n\n"
             return
         while True:
             line = await proc.stdout.readline()

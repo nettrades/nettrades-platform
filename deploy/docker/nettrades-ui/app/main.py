@@ -263,9 +263,16 @@ async def index(request: Request):
             asr_enabled=bool(ASR_SERVICE_URL),
         )
         return HTMLResponse(content=content)
-    except Exception as e:
-        logger.error(f"Template rendering error: {e}")
-        return HTMLResponse(content=f"<html><body><h1>UI Error</h1><p>{e}</p></body></html>")
+    except Exception:
+        # The exception text stays in the log: it can name internal hosts and
+        # paths, and putting it into the page unescaped would also be HTML
+        # injection.
+        logger.exception("Template rendering error")
+        return HTMLResponse(
+            content="<html><body><h1>UI Error</h1><p>The page could not be rendered. "
+                    "Details are in the nettrades-ui log.</p></body></html>",
+            status_code=500,
+        )
 
 # -----------------------------------------------------------------------------
 # Auth identity
@@ -496,18 +503,19 @@ async def extract_attachment(file: UploadFile = File(...)):
                   ".ts", ".html", ".css", ".yaml", ".yml", ".xml"):
         try:
             return {"text": data.decode("utf-8", "replace"), "filename": file.filename}
-        except Exception as e:
-            return {"text": "", "filename": file.filename, "error": str(e)}
+        except Exception:
+            logger.exception("Text attachment decoding failed")
+            return {"text": "", "filename": file.filename, "error": "Could not read the file"}
 
     if suffix == ".pdf":
         try:
             # CPU-bound: keep it off the event loop; in-memory, so no temp file to leak
             text = await run_in_threadpool(extract_pdf_text, data)
             return {"text": text, "filename": file.filename}
-        except Exception as e:
-            logger.warning(f"PDF extraction failed: {e}")
+        except Exception:
+            logger.exception("PDF extraction failed")
             return {"text": "", "filename": file.filename,
-                    "error": f"PDF extraction failed: {e}"}
+                    "error": "Could not extract text from this PDF"}
 
     return {"text": "", "filename": file.filename,
             "error": f"Unsupported file type: {suffix}"}
@@ -564,9 +572,11 @@ async def get_gpu_status():
             if response.status_code == 200:
                 return response.json()
             return {"error": "Failed to fetch GPU status"}
-    except Exception as e:
-        logger.error(f"Error fetching GPU status: {e}")
-        return {"error": str(e)}
+    except Exception:
+        # Public endpoint: the exception text (proxy host, port, library
+        # error) stays in the log.
+        logger.exception("Error fetching GPU status")
+        return {"error": "Failed to fetch GPU status"}
 
 @app.get("/api/discovery/peers")
 async def get_discovered_peers():
