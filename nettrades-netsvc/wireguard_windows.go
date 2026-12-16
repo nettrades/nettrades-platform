@@ -387,31 +387,31 @@ func (wg *WireGuardManager) Status() (*WireGuardStatus, error) {
 //
 // ABI NOTE — why this call passes TWO arguments, not one:
 //
-//   WireGuardTunnelService is a Go function exported via //export, so
-//   the C-visible signature is:
+//	WireGuardTunnelService is a Go function exported via //export, so
+//	the C-visible signature is:
 //
-//       extern _Bool WireGuardTunnelService(GoString p0);
-//       typedef struct { const char *p; ptrdiff_t n; } GoString;
+//	    extern _Bool WireGuardTunnelService(GoString p0);
+//	    typedef struct { const char *p; ptrdiff_t n; } GoString;
 //
-//   On amd64 Windows, `ptrdiff_t` is 64 bits, so GoString is 16 bytes.
-//   The Windows x64 cdecl calling convention passes a 16-byte struct in
-//   TWO registers: RCX = p, RDX = n.
+//	On amd64 Windows, `ptrdiff_t` is 64 bits, so GoString is 16 bytes.
+//	The Windows x64 cdecl calling convention passes a 16-byte struct in
+//	TWO registers: RCX = p, RDX = n.
 //
-//   syscall.LazyProc.Call maps each uintptr argument to one register,
-//   in order: RCX, RDX, R8, R9, then stack. So calling
+//	syscall.LazyProc.Call maps each uintptr argument to one register,
+//	in order: RCX, RDX, R8, R9, then stack. So calling
 //
-//       proc.Call(uintptr(unsafe.Pointer(&configBytes[0])),
-//                 uintptr(len(configBytes)))
+//	    proc.Call(uintptr(unsafe.Pointer(&configBytes[0])),
+//	              uintptr(len(configBytes)))
 //
-//   correctly fills RCX with the byte pointer and RDX with the length.
+//	correctly fills RCX with the byte pointer and RDX with the length.
 //
-//   The previous version of this code built a `goString` struct on the
-//   stack and passed `uintptr(unsafe.Pointer(&gs))` — a SINGLE pointer
-//   to the struct. That put the struct's address in RCX and left RDX
-//   undefined, so the Go function interpreted an undefined register as
-//   the string length and read out of bounds. The call either crashed
-//   the process or produced a garbage config path (which then failed
-//   to open, so the tunnel never came up).
+//	The previous version of this code built a `goString` struct on the
+//	stack and passed `uintptr(unsafe.Pointer(&gs))` — a SINGLE pointer
+//	to the struct. That put the struct's address in RCX and left RDX
+//	undefined, so the Go function interpreted an undefined register as
+//	the string length and read out of bounds. The call either crashed
+//	the process or produced a garbage config path (which then failed
+//	to open, so the tunnel never came up).
 //
 // This function blocks until the tunnel service is stopped by the SCM.
 func runTunnelService(configFile string) error {
