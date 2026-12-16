@@ -35,9 +35,6 @@ BUILDER_DIR="$SCRIPT_DIR/builder"
 MIN_GO_MAJOR=1
 MIN_GO_MINOR=26
 
-WIREGUARD_NT_VERSION="1.1"
-WIREGUARD_NT_URL="https://download.wireguard.com/wireguard-nt/wireguard-nt-${WIREGUARD_NT_VERSION}.zip"
-
 log_info()    { echo -e "\033[0;34m[INFO]\033[0m    $*"; }
 log_success() { echo -e "\033[0;32m[OK]\033[0m      $*"; }
 log_warning() { echo -e "\033[0;33m[WARN]\033[0m    $*"; }
