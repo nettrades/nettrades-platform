@@ -82,9 +82,9 @@ control plane.
 | `src/core/tools/odoo_tools.py` | generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | **Connector tools** through the Connector Gateway (§6). Odoo stays reachable as a customer system. |
 | `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; vision drops the bridge call |
 | `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | Coordinator routing policy (ADR-007, ADR-037 data classes) |
-| `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | Coordinator identity (ADR-034) |
-| `nettrades-ui` (`admin.py`, `main.py`) | **user login through Odoo** (`/web/session/authenticate`), admin from Odoo groups; calls `/api/gpu/nodes` and `/api/bridge/discovery/peers` on the proxy, which don't exist | **Coordinator identity** (users, roles, sessions; OIDC later, ADR-034); node and peer data from the Coordinator API |
-| Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. `install-modules` and the Odoo password are removed (closes M1). |
+| `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | removed; sign-in goes through Keycloak (ADR-034) |
+| `nettrades-ui` (`admin.py`, `main.py`) | **user login through Odoo** (`/web/session/authenticate`), admin from Odoo groups; calls `/api/gpu/nodes` and `/api/bridge/discovery/peers` on the proxy, which don't exist | **Keycloak on the Coordinator** (ADR-034): sign-in through Keycloak, with the customer's identity provider behind it; roles in NETTRADES' tables; node and peer data from the Coordinator API |
+| Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. The Launcher signs in through Keycloak in the system browser (RFC 8252). `install-modules` and the Odoo password are removed (closes M1). |
 | Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `nettrades-ui`, `langgraph-server` and `redirector` depend on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
 | Scripts (30 files) | Odoo install, module install, admin setup, backups of the Odoo database and filestore, health checks | removed or simplified; `verify-deployment.sh` drops its Odoo checks |
 | CI (`ci-cd.yml`, `tests.yml`, `deploy.yml`) | Odoo module checks, `audit-views.py` | removed or moved with the Odoo code (§7) |
@@ -115,6 +115,11 @@ those systems through the **Connector Gateway**, with:
   C7.3: the proxy checks only `execute_kw` today);
 - **Audit** of every write (ADR-038).
 
+Odoo is never an identity provider. Its users are imported through the Odoo
+adapter and invited into NETTRADES, and Odoo itself can sign in through the
+Coordinator's Keycloak with Odoo's `auth_oauth` or OCA's `auth_oidc`
+(ADR-034).
+
 ## 5. Rebuilt natively: order of work
 
 The order follows dependencies. Each line is one PR, or a few small ones.
@@ -122,9 +127,9 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | # | What | Replaces | Milestone |
 |---|---|---|---|
 | 1 | **ADR: Odoo exit and the Connector Gateway** (§9), with amendments | — | now |
-| 2 | **NODE enrolment and registry** on the Coordinator: single-use join token, per-NODE credential, `spoke-agent.py` enrols with the Coordinator | `gpu.registration.token`, `/api/v1/gpu/register`, the shared heartbeat secret (C7.4), the Odoo copy in #158 | M2 |
+| 2 | **NODE enrolment and registry** on the Coordinator: single-use join token, per-NODE credential, `spoke-agent.py` enrols with the Coordinator | `gpu.registration.token`, `/api/v1/gpu/register`, the shared heartbeat secret (C7.4), the Odoo copy in #158. Each NODE gets its own key pair; the Coordinator takes the `node_id` from the credential and decides worker addresses (ADR-034) | M2 |
 | 3 | **Clusters and failover policy** in `nettrades_infra` | `gpu.cluster` in `supervisor.py`, `rpc_scheduler.py`, `llm_factory.py` | M2 (#24 part 2) |
-| 4 | **Identity:** Coordinator users, roles and sessions for `nettrades-ui` and the admin console; admin from a role, not `uid <= 2` (M3) | Odoo login and groups | M2, minimal; OIDC/SCIM in M3 (ADR-034) |
+| 4 | **Identity: Keycloak on the Coordinator** (ADR-034). `nettrades-ui`, the admin console and the Launcher sign in through Keycloak. Local accounts, then Entra ID and Google brokered behind Keycloak. Roles and the identity mapping in NETTRADES' tables; a break-glass administrator; Odoo users imported and invited | Odoo login and password relay, Odoo groups, `uid <= 2` (M3), the Launcher's `.env` admin password | M2: Keycloak, local accounts, Entra and Google; Microsoft Graph user sync M2–M3; SCIM later |
 | 5 | **Secrets and provider config** in OpenBao through Coordinator APIs; the Launcher credentials view uses them | Odoo `/api/secrets`, `nettrades.llm.company.config` | M2 (#25) |
 | 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` | M2 |
 | 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard` | M2 |
@@ -151,9 +156,10 @@ plane's source tree:
 1. **Odoo access:** `/jsonrpc` and `/json/2/...` passthrough;
 2. **Platform functions that don't belong there:** the routing mode
    (`mode.py`) and an Odoo login (`auth.py`);
-3. **Connectors for other systems:** `connectors/sap.py` (a stub),
-   `salesforce.py` (implemented and tested), `registry.py`. **No runtime code
-   uses the registry**: the service only forwards to Odoo.
+3. **Connectors for other systems:** `connectors/sap.py`, `salesforce.py`
+   and `registry.py`. These are **untested scaffolding**: only the Odoo path
+   has been tested against a real system. **No runtime code uses the
+   registry**: the service only forwards to Odoo.
 
 The name says "Odoo" while the folder already holds SAP and Salesforce.
 
@@ -204,6 +210,11 @@ This repository already follows "one deployable, one top-level folder" for
 
 **What moves out of the proxy:** `mode.py` goes to the Coordinator (step 6);
 `auth.py`'s Odoo login is removed (step 4).
+
+**The SAP and Salesforce code is rebuilt, not moved.** It's untested
+scaffolding and nothing depends on it, so the adapters are written fresh
+against the gateway's interfaces, with the ADR-029 tests from the first
+commit. Only the Odoo adapter starts from tested code.
 
 **Not now:** renaming `src/core` (the control plane) to `coordinator/` would
 also read better, but per ADR-031 renames are their own PRs. List it as a
@@ -263,7 +274,8 @@ Gateway".* It records §1–§8.
 | ADR-017 | Superseded: no platform dependency on any Odoo version; the adapter supports the versions customers run |
 | ADR-021, ADR-027 | `odoo-proxy` becomes the `connector-gateway`; the Odoo direct path stays (performance); MCP for the long tail |
 | ADR-018 | The deletions it lists are covered by §7 |
-| ADR-036, ADR-041 | Remove the Odoo service from install tiers, backups and upgrades |
+| ADR-034 | Revised: Keycloak as the identity service, with the customer's identity provider brokered behind it; Odoo is never an identity provider. Patch prepared separately (`DECISIONS-ADR-034-identity.patch`) |
+| ADR-036, ADR-041 | Remove the Odoo service from install tiers, backups and upgrades; add Keycloak (memory, upgrade snapshot) |
 
 **Open decisions:**
 
@@ -271,12 +283,12 @@ Gateway".* It records §1–§8.
 |---|---|
 | Gateway name | `connector-gateway` service in `nettrades-connectors/` |
 | Where the old modules go | a separate read-only repository |
-| First release identity | local Coordinator accounts with roles; OIDC and SCIM in M3 |
 | Odoo add-on name, licence and store | `nettrades_ai`, LGPL-3, Odoo Apps store and OCA |
 | PRs #35 and #143 (`audit-views.py`) | close or move with the Odoo code |
 
 ## 10. Sources
 
+- Keycloak as an MCP authorization server: https://www.keycloak.org/securing-apps/mcp-authz-server; Entra ID has no Dynamic Client Registration: https://techcommunity.microsoft.com/blog/azuredevcommunityblog/building-mcp-servers-with-entra-id-and-pre-authorized-clients/4508453
 - Odoo external JSON-2 API; XML-RPC and JSON-RPC deprecated from 19.0, removal postponed to Odoo 22: https://www.cybrosys.com/blog/how-to-migrate-xml-rpc-and-json-rpc-integrations-to-json-2-in-odoo-20, https://iventureteam.com/blog/odoo-json-2-api-migration-move-xml-rpc-integrations-to-odoo-20/, https://www.apideck.com/blog/how-to-integrate-with-the-odoo-api
 - Odoo 20 MCP server documentation: https://www.odoo.com/documentation/20.0/applications/productivity/ai/mcp_server.html; Enterprise-only according to third parties: https://odxproxy.io/blog/odoo-20-mcp-server, https://saint-jean.co/en/blog/odoo-ai-features-and-agents
 - Odoo 20 AI and IAP credits (third party): https://iventureteam.com/blog/odoo-20-ai-features-and-iap-credits-monthly-cost-breakdown/
