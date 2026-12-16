@@ -192,3 +192,10 @@ test('N1: *.localhost and localhost are resolved, not trusted by name', async ()
     assert.strictEqual(v.isLoopbackHost('127.0.0.1'), true);
     assert.strictEqual(v.isLoopbackHost('[::1]'), true);
 });
+
+test('isLoopbackHost accepts only valid loopback IP literals (review follow-up)', () => {
+    for (const ok of ['127.0.0.1', '127.255.255.254', '::1', '[::1]']) assert.strictEqual(v.isLoopbackHost(ok), true, ok);
+    for (const bad of ['127.999.999.999', '127.000.000.001', '127.1', '128.0.0.1', 'localhost', '::2']) {
+        assert.strictEqual(v.isLoopbackHost(bad), false, bad);
+    }
+});
