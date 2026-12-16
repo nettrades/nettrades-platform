@@ -78,12 +78,12 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import List, Optional
 
-import psycopg
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel
 
+import db
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
 
@@ -175,10 +175,9 @@ if not os.getenv("LANGGRAPH_API_KEY"):
 # CONFIGURATION (preserved from original)
 # =============================================================================
 
-CHECKPOINT_DB_URI = os.getenv(
-    "CHECKPOINT_DATABASE_URL",
-    "postgresql://odoo:password@postgres:5432/checkpoints",
-)
+# Database connections: see db.py (issue #23). The checkpoints and
+# nettrades_infra databases are reached through connection pools opened in
+# the lifespan; Odoo only through odoo-proxy.
 
 # Global dictionary to hold the compiled graph (preserved from original)
 ml_models = {}
@@ -399,11 +398,12 @@ async def lifespan(app: FastAPI):
     Lifespan context manager - runs on startup and shutdown.
 
     Startup:
-      1. Establish a synchronous connection to PostgreSQL using psycopg.
-      2. Set autocommit=True so that CREATE INDEX CONCURRENTLY can run
-         without being inside a transaction block.
-      3. Create a PostgresSaver (sync) and call setup() to initialise the
-         checkpoint schema.
+      1. Open the connection pools for nettrades_infra and checkpoints
+         (db.py). Fails loudly if a database cannot be reached.
+      2. The checkpoints pool uses autocommit, so the checkpointer's
+         CREATE INDEX CONCURRENTLY can run.
+      3. Create an AsyncPostgresSaver on that pool and call setup() to
+         initialise the checkpoint schema.
       4. Build the supervisor graph and attach the checkpointer.
       5. Store the compiled graph in ml_models.
       6. Load node inventory and start the health monitor.
@@ -411,20 +411,17 @@ async def lifespan(app: FastAPI):
 
     Shutdown:
       Stop the health monitor, cancel the inventory loop, clear ml_models,
-      close the DB connection.
+      close the pools.
     """
-    # Open an ASYNC connection for the checkpointer.
-    # This is the same DB the Odoo data lives in, but the checkpointer
-    # manages its own tables (checkpoints, checkpoint_writes,
-    # checkpoint_blobs) inside that database.
-    #
-    # autocommit=True is required because AsyncPostgresSaver issues
-    # CREATE INDEX CONCURRENTLY during setup(), which cannot run inside
-    # a transaction block.
-    conn = await psycopg.AsyncConnection.connect(CHECKPOINT_DB_URI, autocommit=True)
+    # Connection pools for the checkpoints and nettrades_infra databases
+    # (db.py, issue #23). Neither needs Odoo. Startup fails loudly if a
+    # database cannot be reached.
+    pools = await db.open_pools()
+    app.state.db = pools
     try:
-        # Create the async checkpointer and initialise its schema.
-        checkpointer = AsyncPostgresSaver(conn)
+        # The checkpointer shares the checkpoints pool (autocommit, dict rows,
+        # no prepared statements: what AsyncPostgresSaver needs from a pool).
+        checkpointer = AsyncPostgresSaver(pools.checkpoints)
         await checkpointer.setup()
         logger.info("AsyncPostgresSaver setup complete")
 
@@ -449,7 +446,6 @@ async def lifespan(app: FastAPI):
 
         # Store in app state for route access.
         app.state.ml_models = ml_models
-        app.state.db_conn = conn
         app.state.health_monitor = monitor
         app.state.inventory_task = inventory_task
 
@@ -478,7 +474,7 @@ async def lifespan(app: FastAPI):
             logger.warning(f"Error stopping inventory loop: {e}")
 
         ml_models.clear()
-        conn.close()
+        await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")
 
 

@@ -1,0 +1,125 @@
+# =============================================================================
+# FILE: src/core/db.py
+# PURPOSE:
+#   Connection pools for the Coordinator's own databases (issue #23, ADR-020).
+#
+#     nettrades_infra  platform state: nodes, clusters, sessions, sagas,
+#                      audit (schema applied by infra-migrate, ADR-041)
+#     checkpoints      LangGraph conversation state (AsyncPostgresSaver)
+#
+#   Both are psycopg AsyncConnectionPools and need nothing from Odoo, so the
+#   control plane starts and serves with Odoo stopped. Odoo is reached only
+#   through odoo-proxy over HTTP (ADR-021, ADR-027), never through a direct
+#   database connection: there is no Odoo pool on purpose.
+#
+#   Before this, the control plane shared ONE AsyncConnection between every
+#   request. A psycopg connection runs one command at a time, so concurrent
+#   requests queued behind each other and a broken connection broke them all.
+#
+#   Environment:
+#     INFRA_DATABASE_URL, CHECKPOINT_DATABASE_URL   connection strings
+#     NETTRADES_DB_POOL_MAX          connections per pool (default 10)
+#     NETTRADES_DB_CONNECT_TIMEOUT   seconds to wait at startup (default 30);
+#                                    startup fails loudly after that
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from dataclasses import dataclass
+
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_INFRA_URL = "postgresql://odoo:password@postgres:5432/nettrades_infra"
+DEFAULT_CHECKPOINT_URL = "postgresql://odoo:password@postgres:5432/checkpoints"
+CHECK_TIMEOUT_SECONDS = 2.0
+
+
+@dataclass
+class Pools:
+    infra: AsyncConnectionPool
+    checkpoints: AsyncConnectionPool
+
+    def named(self) -> dict:
+        return {"nettrades_infra": self.infra, "checkpoints": self.checkpoints}
+
+
+def _int_env(name: str, default: int) -> int:
+    try:
+        return max(1, int(os.environ.get(name, default)))
+    except ValueError:
+        return default
+
+
+async def open_pools() -> Pools:
+    """Open both pools, waiting for each to have a working connection.
+
+    Raises if a database cannot be reached within NETTRADES_DB_CONNECT_TIMEOUT:
+    the control plane must not serve without its state (fail loud, ADR-007).
+    """
+    max_size = _int_env("NETTRADES_DB_POOL_MAX", 10)
+    timeout = float(_int_env("NETTRADES_DB_CONNECT_TIMEOUT", 30))
+    infra = AsyncConnectionPool(
+        os.environ.get("INFRA_DATABASE_URL", DEFAULT_INFRA_URL),
+        min_size=1,
+        max_size=max_size,
+        open=False,
+        name="nettrades_infra",
+    )
+    # LangGraph's AsyncPostgresSaver needs autocommit (its setup() runs
+    # CREATE INDEX CONCURRENTLY), dict rows, and no prepared statements when
+    # it shares connections from a pool.
+    checkpoints = AsyncConnectionPool(
+        os.environ.get("CHECKPOINT_DATABASE_URL", DEFAULT_CHECKPOINT_URL),
+        min_size=1,
+        max_size=max_size,
+        open=False,
+        name="checkpoints",
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+    )
+    try:
+        await infra.open(wait=True, timeout=timeout)
+        await checkpoints.open(wait=True, timeout=timeout)
+    except Exception:
+        await asyncio.gather(infra.close(), checkpoints.close(), return_exceptions=True)
+        raise
+    logger.info(
+        "Database pools open: nettrades_infra, checkpoints (max %d each)", max_size
+    )
+    return Pools(infra=infra, checkpoints=checkpoints)
+
+
+async def close_pools(pools: Pools | None) -> None:
+    if pools is None:
+        return
+    await asyncio.gather(
+        pools.infra.close(), pools.checkpoints.close(), return_exceptions=True
+    )
+
+
+async def _check(pool: AsyncConnectionPool) -> bool:
+    async def probe() -> None:
+        async with pool.connection() as conn:
+            await conn.execute("SELECT 1")
+
+    try:
+        await asyncio.wait_for(probe(), timeout=CHECK_TIMEOUT_SECONDS)
+        return True
+    except Exception as e:  # reported as "unavailable"; detail only in the log
+        logger.warning("Database check failed for %s: %s", pool.name, type(e).__name__)
+        return False
+
+
+async def check_pools(pools: Pools | None) -> dict:
+    """{"nettrades_infra": "ok"|"unavailable", "checkpoints": ...}"""
+    if pools is None:
+        return {"nettrades_infra": "unavailable", "checkpoints": "unavailable"}
+    names = list(pools.named())
+    results = await asyncio.gather(*(_check(p) for p in pools.named().values()))
+    return {n: ("ok" if ok else "unavailable") for n, ok in zip(names, results)}

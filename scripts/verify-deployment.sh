@@ -200,6 +200,13 @@ else
     fail "LangGraph /health unreachable"
 fi
 
+# Readiness (issue #23): the control plane's own databases answer.
+if curl -sf -o /dev/null --max-time 5 "http://localhost:8000/ready"; then
+    pass "LangGraph /ready: nettrades_infra and checkpoints reachable"
+else
+    fail "LangGraph /ready: a control-plane database is unavailable (curl -s http://localhost:8000/ready)"
+fi
+
 if curl -sf -o /dev/null --max-time 5 "http://localhost:3002/api/health"; then
     pass "NETTRADES UI /api/health responds"
 else

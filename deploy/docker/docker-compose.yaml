@@ -300,6 +300,8 @@ services:
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
       - CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
+      # Platform state (issue #23); schema applied by infra-migrate.
+      - INFRA_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
       - LANGGRAPH_API_KEY=${LANGGRAPH_API_KEY}
       - AUTH_PUBLIC_PATHS=/metrics   # internal Prometheus scrape; blocked at Traefik below
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -365,7 +367,8 @@ services:
       # Apply both middlewares: strip first, then headers
       - traefik.http.routers.langgraph-api.middlewares=langgraph-strip,langgraph-headers
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      # /ready: up AND its databases answer (issue #23); /health is liveness only.
+      test: ["CMD", "curl", "-f", "http://localhost:8000/ready"]
       interval: 30s
       timeout: 10s
       retries: 3

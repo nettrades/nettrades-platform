@@ -41,7 +41,7 @@ SELF_AUTHENTICATED_PATHS = frozenset({"/nodes/heartbeat"})
 
 def _public_paths() -> frozenset:
     extra = os.getenv("AUTH_PUBLIC_PATHS", "")
-    paths = {"/health"}
+    paths = {"/health", "/ready"}  # liveness and readiness probes
     paths.update(p.strip() for p in extra.split(",") if p.strip())
     return frozenset(paths)
 
@@ -68,10 +68,21 @@ def extract_presented_key(headers: Iterable) -> Optional[str]:
     return x_api_key or bearer
 
 
-_PLACEHOLDER_KEYS = frozenset({
-    "changeit", "change-me", "changeme", "secret", "password", "admin",
-    "test", "default", "example", "your-api-key", "your_api_key",
-})
+_PLACEHOLDER_KEYS = frozenset(
+    {
+        "changeit",
+        "change-me",
+        "changeme",
+        "secret",
+        "password",
+        "admin",
+        "test",
+        "default",
+        "example",
+        "your-api-key",
+        "your_api_key",
+    }
+)
 MIN_KEY_LENGTH = 16
 
 
@@ -89,8 +100,10 @@ def key_matches(presented: Optional[str], expected: str) -> bool:
 
 async def _deny(send, status: int, detail: str, www_authenticate: bool) -> None:
     body = json.dumps({"detail": detail}).encode()
-    headers = [(b"content-type", b"application/json"),
-               (b"content-length", str(len(body)).encode())]
+    headers = [
+        (b"content-type", b"application/json"),
+        (b"content-length", str(len(body)).encode()),
+    ]
     if www_authenticate:
         headers.append((b"www-authenticate", b"Bearer"))
     await send({"type": "http.response.start", "status": status, "headers": headers})
@@ -113,9 +126,11 @@ class ServiceKeyAuthMiddleware:
             return
 
         path = scope.get("path", "")
-        if (scope["type"] == "http" and scope.get("method") == "OPTIONS") \
-                or path in _public_paths() \
-                or path in SELF_AUTHENTICATED_PATHS:
+        if (
+            (scope["type"] == "http" and scope.get("method") == "OPTIONS")
+            or path in _public_paths()
+            or path in SELF_AUTHENTICATED_PATHS
+        ):
             await self.app(scope, receive, send)
             return
 
@@ -123,12 +138,18 @@ class ServiceKeyAuthMiddleware:
         if not expected or key_is_weak(expected):
             # Fail closed: an unset, placeholder ('changeit') or short key would
             # let anyone who knows the documented default straight in.
-            logger.error("LANGGRAPH_API_KEY is unset or weak (need >= %d chars, not a "
-                         "placeholder); refusing %s", MIN_KEY_LENGTH, path)
+            logger.error(
+                "LANGGRAPH_API_KEY is unset or weak (need >= %d chars, not a "
+                "placeholder); refusing %s",
+                MIN_KEY_LENGTH,
+                path,
+            )
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1013})
             else:
-                await _deny(send, 503, "Service authentication is not configured", False)
+                await _deny(
+                    send, 503, "Service authentication is not configured", False
+                )
             return
 
         presented = extract_presented_key(scope.get("headers", []))
