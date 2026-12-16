@@ -48,6 +48,7 @@
 // =============================================================================
 
 const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
+const { coordinatorUrl } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn, exec, execFile, execSync } = require('child_process');
@@ -2882,7 +2883,7 @@ registerSafe('ask-someone', async (event, data) => {
 
     // Call the LangGraph Good Answer agent
     try {
-        const response = await fetch(`${serverUrl}:8000/runs/stream`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/runs/stream'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2913,7 +2914,7 @@ registerSafe('good-answer', async (event, data) => {
 
     // Call the LangGraph Good Answer agent
     try {
-        const response = await fetch(`${serverUrl}:8000/runs/stream`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/runs/stream'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2943,7 +2944,7 @@ registerSafe('start-training', async (event, data) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/runs/stream`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/runs/stream'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2968,7 +2969,7 @@ registerSafe('training-status', async () => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/training/status`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/training/status'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -2988,7 +2989,7 @@ registerSafe('list-agents', async () => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/agents/list`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/agents/list'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3004,7 +3005,7 @@ registerSafe('agent-status', async (event, agentId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/agents/${agentId}/status`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/agents/', agentId, '/status'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3024,7 +3025,7 @@ registerSafe('list-queue', async () => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/queue/list`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/list'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3040,7 +3041,7 @@ registerSafe('cancel-task', async (event, taskId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/queue/${taskId}/cancel`, { method: 'POST' });
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/', taskId, '/cancel'), { method: 'POST' });
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3056,7 +3057,7 @@ registerSafe('retry-task', async (event, taskId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/queue/${taskId}/retry`, { method: 'POST' });
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/queue/', taskId, '/retry'), { method: 'POST' });
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3076,7 +3077,7 @@ registerSafe('marketplace-listings', async () => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8090/api/v1/gpu/listings`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8090, '/api/v1/gpu/listings'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3092,7 +3093,7 @@ registerSafe('marketplace-list-gpu', async (event, data) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8090/api/v1/gpu/list`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8090, '/api/v1/gpu/list'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
@@ -3112,7 +3113,7 @@ registerSafe('marketplace-book-gpu', async (event, data) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8090/api/v1/gpu/book`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8090, '/api/v1/gpu/book'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
@@ -3146,13 +3147,13 @@ async function computeSystemHealth() {
 
     // Check Odoo
     try {
-        const response = await fetch(`${serverUrl}:8069/web/health`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8069, '/web/health'));
         health.services.odoo = response.ok ? 'healthy' : 'unhealthy';
     } catch { health.services.odoo = 'unhealthy'; }
 
     // Check LangGraph
     try {
-        const response = await fetch(`${serverUrl}:8000/health`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/health'));
         health.services.langgraph = response.ok ? 'healthy' : 'unhealthy';
     } catch { health.services.langgraph = 'unhealthy'; }
 
@@ -3160,7 +3161,7 @@ async function computeSystemHealth() {
     try {
         const env = _readEnvFile();
         const dynamoKey = env.DYNAMO_API_KEY || 'dummy';
-        const response = await fetch(`${serverUrl}:8001/v1/models`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8001, '/v1/models'), {
             headers: { 'Authorization': `Bearer ${dynamoKey}` }
         });
         health.services.dynamo = response.ok ? 'healthy' : 'unhealthy';
@@ -3524,7 +3525,7 @@ registerSafe('create-token', async (_evt, opts = {}) => {
             const m = envContent.match(new RegExp(`^${k}=['"]?([^'"\\n]+)['"]?`, 'm'));
             return m ? m[1] : d;
         };
-        const resp = await httpWithRetry(`${serverUrl}:8090/jsonrpc`, {
+        const resp = await httpWithRetry(coordinatorUrl(serverUrl, 8090, '/jsonrpc'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -3566,7 +3567,7 @@ registerSafe('revoke-token', async (_evt, tokenId) => {
             const m = envContent.match(new RegExp(`^${k}=['"]?([^'"\\n]+)['"]?`, 'm'));
             return m ? m[1] : d;
         };
-        const resp = await httpWithRetry(`${serverUrl}:8090/jsonrpc`, {
+        const resp = await httpWithRetry(coordinatorUrl(serverUrl, 8090, '/jsonrpc'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -3604,7 +3605,7 @@ registerSafe('get-logs', async (event, options) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/logs/${service}?lines=${lines}`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/logs/', service, '?lines=', lines));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3624,7 +3625,7 @@ registerSafe('get-alerts', async () => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/alerts`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/alerts'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3640,7 +3641,7 @@ registerSafe('get-notifications', async () => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/notifications`);
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/notifications'));
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3656,7 +3657,7 @@ registerSafe('mark-notification-read', async (event, notificationId) => {
     const serverUrl = await getServerUrlInternal();
 
     try {
-        const response = await fetch(`${serverUrl}:8000/notifications/${notificationId}/read`, { method: 'POST' });
+        const response = await fetch(coordinatorUrl(serverUrl, 8000, '/notifications/', notificationId, '/read'), { method: 'POST' });
         if (response.ok) {
             const result = await response.json();
             return { success: true, data: result };
@@ -3852,7 +3853,7 @@ registerSafe('get-credentials', async () => {
     const serverUrl = await getServerUrlInternal();
     // Call Odoo API to get secret list (metadata only)
     try {
-        const response = await fetch(`${serverUrl}:8069/api/secrets/list`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8069, '/api/secrets/list'), {
             headers: { 'Authorization': `Bearer ${await getOdooAuthToken()}` }
         });
         if (response.ok) {
@@ -3870,7 +3871,7 @@ registerSafe('get-credential-value', async (event, key) => {
     if (!ipcValidate.isSafeCredentialKey(key)) return { success: false, error: 'Invalid credential name' };
     const serverUrl = await getServerUrlInternal();
     try {
-        const response = await fetch(`${serverUrl}:8069/api/secrets/${encodeURIComponent(key)}`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8069, `/api/secrets/${encodeURIComponent(key)}`), {
             headers: { 'Authorization': `Bearer ${await getOdooAuthToken()}` }
         });
         if (response.ok) {
@@ -3889,7 +3890,7 @@ registerSafe('rotate-credential', async (event, key, newValue) => {
     if (typeof newValue !== 'string' || !newValue) return { success: false, error: 'No new value provided' };
     const serverUrl = await getServerUrlInternal();
     try {
-        const response = await fetch(`${serverUrl}:8069/api/secrets/${encodeURIComponent(key)}/rotate`, {
+        const response = await fetch(coordinatorUrl(serverUrl, 8069, `/api/secrets/${encodeURIComponent(key)}/rotate`), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
