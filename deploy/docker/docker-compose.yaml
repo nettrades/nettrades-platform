@@ -370,13 +370,52 @@ services:
       timeout: 10s
       retries: 3
     depends_on:
-      - postgres
-      - valkey
-      - odoo-proxy
-      - openbao-unseal
+      postgres:
+        condition: service_started
+      valkey:
+        condition: service_started
+      odoo-proxy:
+        condition: service_started
+      openbao-unseal:
+        condition: service_started
+      # The schema must be current before the control plane serves (ADR-041).
+      infra-migrate:
+        condition: service_completed_successfully
     security_opt:
       - no-new-privileges:true
       - seccomp=unconfined
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # 6a. INFRA-MIGRATE - schema migrations for nettrades_infra (one-shot)
+  # =========================================================================
+  # Runs on every `docker compose up`, applies any migration in
+  # deploy/docker/migrations/nettrades_infra that the database lacks, then
+  # exits. langgraph-server starts only if it exits 0, so an upgrade never
+  # runs new code against an old schema and nobody applies SQL by hand.
+  # Same image as langgraph-server (Dockerfile.langgraph). See
+  # deploy/docker/migrations/README.md for the rules.
+  # =========================================================================
+  infra-migrate:
+    build:
+      context: ../../
+      dockerfile: deploy/docker/Dockerfile.langgraph
+    container_name: infra-migrate
+    command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra"]
+    restart: "no"
+    networks:
+      - internal
+    environment:
+      - MIGRATIONS_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:

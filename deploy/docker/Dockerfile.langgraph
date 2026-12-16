@@ -35,6 +35,9 @@ RUN mkdir -p /usr/local/lib/docker/cli-plugins \
 #      failing on every inventory refresh with a NameError caught in the
 #      outer try/except.
 COPY src/core/ /app/src/core/
+# Database migrations, applied by schema_migrate.py (the infra-migrate
+# service) before the control plane starts (ADR-041).
+COPY deploy/docker/migrations/ /app/deploy/docker/migrations/
 
 # Copy requirements from src/core (explicit)
 # We keep it to leverage Docker layer caching – requirements.txt changes less often.

@@ -1,7 +1,8 @@
 -- =============================================================================
 -- NETTRADES Agent Infrastructure Database (nettrades_infra)
 -- =============================================================================
--- FILE: deploy/docker/init-infra.sql
+-- FILE: deploy/docker/migrations/nettrades_infra/0001_baseline.sql
+--       (was deploy/docker/init-infra.sql)
 --
 -- PURPOSE:
 --   Operational state for the NETTRADES platform: telemetry, coordination,
@@ -22,8 +23,11 @@
 -- IDEMPOTENT: every statement uses CREATE ... IF NOT EXISTS.
 --
 -- USAGE:
---   Applied by scripts/migrate-phase1-databases.sh on existing deployments,
---   and by /docker-entrypoint-initdb.d/01-create-databases.sh on fresh ones.
+--   Migration 0001: applied by src/core/schema_migrate.py (the
+--   `infra-migrate` Compose service) before the control plane starts, on
+--   fresh and existing installations alike (ADR-041). Idempotent, so
+--   installations where scripts/init-databases.sh already applied it adopt
+--   it without changes. Never edit it: add 0002_<name>.sql instead.
 -- =============================================================================
 
 -- pgcrypto for AES-256-GCM secret encryption (ADR-015)

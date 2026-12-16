@@ -1,0 +1,216 @@
+# =============================================================================
+# FILE: src/core/schema_migrate.py
+# PURPOSE:
+#   Apply the Coordinator's database migrations automatically, so an upgrade
+#   never needs a person to run SQL (ADR-041).
+#
+#   Before this, nettrades_infra's schema was one idempotent SQL file that an
+#   installer script applied once. A table or column added in a later
+#   release never reached an existing installation.
+#
+#   The runner:
+#     * reads NNNN_name.sql files from one folder, numbered from 0001 with
+#       no gaps;
+#     * creates the database if it is missing;
+#     * holds a Postgres advisory lock, so two starting containers never
+#       apply the same migration twice;
+#     * applies each pending file in its own transaction, together with its
+#       row in nettrades_schema_migrations (version, name, SHA-256), so a
+#       failed file changes nothing;
+#     * refuses to continue if a file that was already applied has changed
+#       (a shipped migration must never be edited);
+#     * accepts a database that is AHEAD of this release's files. That is a
+#       rollback to the previous images, which expand/contract migrations
+#       make safe.
+#
+#   Usage (the infra-migrate Compose service runs the first form):
+#     python schema_migrate.py --dir <folder>             # apply pending
+#     python schema_migrate.py --dir <folder> --status    # report only
+#   The connection string comes from MIGRATIONS_DATABASE_URL. It is never
+#   printed, because it contains the password.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+TABLE = "nettrades_schema_migrations"
+# Any fixed 64-bit key; it only has to be the same for every runner.
+LOCK_KEY = 0x4E54_4D49_4752_0001  # "NTMIGR" 1
+FILE_RE = re.compile(r"^(\d{4})_([a-z0-9][a-z0-9_]*)\.sql$")
+LOCK_TIMEOUT = "120s"
+
+
+class MigrationError(Exception):
+    """A problem that must stop the upgrade (the control plane does not start)."""
+
+
+@dataclass(frozen=True)
+class Migration:
+    version: int
+    name: str
+    path: Path
+    checksum: str
+
+    def sql(self) -> str:
+        return self.path.read_text(encoding="utf-8")
+
+
+def checksum(data: bytes) -> str:
+    # Line endings are normalised so a Windows checkout of the same file
+    # (core.autocrlf) does not look like an edited migration.
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def load_migrations(folder: Path) -> list[Migration]:
+    """Read and validate the migration files in `folder`, in order."""
+    if not folder.is_dir():
+        raise MigrationError(f"migrations folder not found: {folder}")
+    found: dict[int, Migration] = {}
+    for p in sorted(folder.iterdir()):
+        if p.suffix != ".sql":
+            continue  # README.md, editor and OS side files
+        m = FILE_RE.match(p.name)
+        if not m:
+            raise MigrationError(f"bad migration file name {p.name!r}: expected NNNN_name.sql")
+        version = int(m.group(1))
+        if version in found:
+            raise MigrationError(f"two migrations numbered {version:04d}: {found[version].path.name}, {p.name}")
+        found[version] = Migration(version, m.group(2), p, checksum(p.read_bytes()))
+    versions = sorted(found)
+    if versions != list(range(1, len(versions) + 1)):
+        raise MigrationError(f"migrations must be numbered 0001, 0002, ... with no gaps; found {versions}")
+    return [found[v] for v in versions]
+
+
+def plan(migrations: list[Migration], applied: dict[int, str]) -> tuple[list[Migration], list[int]]:
+    """Return (pending migrations, versions applied but unknown to this release).
+
+    `applied` maps version -> recorded checksum. Raises MigrationError when an
+    applied file has changed, or when the database has a gap this release
+    would fill out of order.
+    """
+    known = {m.version: m for m in migrations}
+    for v, recorded in sorted(applied.items()):
+        m = known.get(v)
+        if m is not None and m.checksum != recorded:
+            raise MigrationError(
+                f"migration {v:04d}_{m.name} was changed after it was applied "
+                f"(recorded sha256 {recorded[:12]}, file {m.checksum[:12]}); "
+                "shipped migrations must never be edited: add a new one instead")
+    ahead = sorted(v for v in applied if v not in known)
+    pending = [m for m in migrations if m.version not in applied]
+    if ahead and pending:
+        raise MigrationError(
+            f"database has migrations {ahead} that this release does not know, "
+            f"and is missing {[m.version for m in pending]}: refusing to apply out of order")
+    return pending, ahead
+
+
+# --- database side -----------------------------------------------------------
+
+def _connect(dsn: str, **kw):
+    import psycopg  # deferred so the pure functions above import without it
+    return psycopg.connect(dsn, **kw)
+
+
+def ensure_database(dsn: str) -> bool:
+    """Create the target database if it does not exist. Returns True if created."""
+    import psycopg
+    from psycopg import errors, sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    dbname = conninfo_to_dict(dsn).get("dbname")
+    if not dbname:
+        raise MigrationError("MIGRATIONS_DATABASE_URL names no database")
+    try:
+        with _connect(dsn):
+            return False
+    except psycopg.OperationalError as e:
+        if "does not exist" not in str(e):
+            raise
+    with _connect(make_conninfo(dsn, dbname="postgres"), autocommit=True) as conn:
+        try:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname)))
+        except errors.DuplicateDatabase:
+            return False  # another runner created it first
+    return True
+
+
+def applied_versions(conn, create: bool = True) -> dict[int, str]:
+    if not create:
+        exists = conn.execute("SELECT to_regclass(%s)", (TABLE,)).fetchone()[0]
+        if exists is None:
+            return {}
+    conn.execute(
+        f"CREATE TABLE IF NOT EXISTS {TABLE} ("
+        " version    integer PRIMARY KEY,"
+        " name       text NOT NULL,"
+        " checksum   text NOT NULL,"
+        " applied_at timestamptz NOT NULL DEFAULT now())")
+    rows = conn.execute(f"SELECT version, checksum FROM {TABLE}").fetchall()
+    return {int(v): c for v, c in rows}
+
+
+def migrate(dsn: str, folder: Path, status_only: bool = False, log=print) -> int:
+    """Apply pending migrations. Returns the number applied (0 for --status)."""
+    migrations = load_migrations(folder)
+    if not status_only and ensure_database(dsn):
+        log("[schema-migrate] created the database")
+    with _connect(dsn, autocommit=True) as conn:
+        conn.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+        conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
+        try:
+            applied = applied_versions(conn, create=not status_only)
+            pending, ahead = plan(migrations, applied)
+            current = max(applied, default=0)
+            if ahead:
+                log(f"[schema-migrate] database is at {current:04d}, ahead of this release "
+                    f"({len(migrations):04d}): running the previous release after a rollback")
+            if status_only:
+                log(f"[schema-migrate] database at {current:04d}; "
+                    f"{len(pending)} pending: {[f'{m.version:04d}_{m.name}' for m in pending]}")
+                return 0
+            for m in pending:
+                with conn.transaction():
+                    conn.execute(m.sql())
+                    conn.execute(
+                        f"INSERT INTO {TABLE} (version, name, checksum) VALUES (%s, %s, %s)",
+                        (m.version, m.name, m.checksum))
+                log(f"[schema-migrate] applied {m.version:04d}_{m.name}")
+            if not pending:
+                log(f"[schema-migrate] up to date at {current:04d}")
+            return len(pending)
+        finally:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK_KEY,))
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Apply NETTRADES database migrations (ADR-041).")
+    ap.add_argument("--dir", required=True, type=Path, help="folder of NNNN_name.sql files")
+    ap.add_argument("--status", action="store_true", help="report the state; change nothing")
+    args = ap.parse_args(argv)
+    dsn = os.environ.get("MIGRATIONS_DATABASE_URL", "")
+    if not dsn:
+        print("[schema-migrate] MIGRATIONS_DATABASE_URL is not set", file=sys.stderr)
+        return 2
+    try:
+        migrate(dsn, args.dir, status_only=args.status)
+    except MigrationError as e:
+        print(f"[schema-migrate] FAILED: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # driver errors: report the type and message, never the DSN
+        print(f"[schema-migrate] FAILED: {type(e).__name__}: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

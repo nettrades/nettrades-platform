@@ -7,9 +7,10 @@
 #     * nettrades_infra  — operational state (ADR-002)
 #     * checkpoints      — LangGraph checkpoints (ADR-003)
 #
-#   Runs only on FIRST container start. On an existing deployment where
-#   the postgres volume already has data, use scripts/migrate-phase1-databases.sh
-#   instead.
+#   Runs only on FIRST container start. The schema is not created here:
+#   the infra-migrate service applies deploy/docker/migrations/nettrades_infra
+#   on every start, so fresh and existing deployments both stay current
+#   (ADR-041).
 #
 #   The primary `odoo` database is created by POSTGRES_DB, so it already
 #   exists by the time this script runs.
