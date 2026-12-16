@@ -291,7 +291,11 @@ async function selectToken(addr, candidates, { httpImpl } = {}) {
 function startDaemon({ bin, addr = DEFAULT_ADDR, extraArgs = [], spawn = childProcess.spawn, timeoutMs = 15000, onLog = () => { } } = {}) {
     if (!bin) return Promise.reject(new Error('nettrades-netsvc binary not found'));
     return new Promise((resolve, reject) => {
-        const child = spawn(bin, ['run', '--addr', addr, ...extraArgs], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+        // --exit-with-parent + a stdin pipe that is never written or closed:
+        // when this process ends for any reason (crash, kill -9, closed
+        // AppImage), the OS closes the pipe and the daemon shuts down, stopping
+        // llama-server and freeing its GPU memory (nettrades-netsvc/parentwatch.go).
+        const child = spawn(bin, ['run', '--exit-with-parent', '--addr', addr, ...extraArgs], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
         let buf = '', tail = '', settled = false;
         const finish = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
         const timer = setTimeout(() => { try { child.kill(); } catch (_) { } finish(reject, new Error('daemon did not announce itself in time')); }, timeoutMs);

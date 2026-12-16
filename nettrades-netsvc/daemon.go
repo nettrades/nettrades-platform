@@ -49,6 +49,8 @@ type options struct {
 	LogFile   string
 	LlamaArgs []string // nil = choose from detected GPUs (llamaArgsFor)
 	Service   bool
+	// ExitWithParent: stop when stdin closes (the spawning Launcher has gone).
+	ExitWithParent bool
 	// ReadyWithin bounds a model load (default 120s). Tests shorten it.
 	ReadyWithin time.Duration
 
@@ -117,6 +119,7 @@ func parseRunArgs(args []string) (options, error) {
 	fs.StringVar(&o.TokenFile, "token-file", "", "keep the API token in this file instead of the OS keychain (service mode)")
 	fs.StringVar(&o.LogFile, "log-file", "", "log file (default: stderr)")
 	fs.BoolVar(&o.Service, "service", false, "running under the Windows SCM")
+	fs.BoolVar(&o.ExitWithParent, "exit-with-parent", false, "stop when stdin closes, i.e. when the process that spawned the daemon has gone (used by the Launcher)")
 	fs.Var(&llama, "llama-arg", "extra llama-server argument; repeat for several")
 	if err := fs.Parse(args); err != nil {
 		return o, err
@@ -151,6 +154,12 @@ func runCmd(args []string) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if o.ExitWithParent {
+		survivePipeClose()
+		var cancel context.CancelFunc
+		ctx, cancel = exitWithParent(ctx, os.Stdin, log.Printf)
+		defer cancel()
+	}
 	if err := runDaemon(ctx, o); err != nil {
 		fmt.Fprintln(os.Stderr, "nettrades-node:", err)
 		return 1
