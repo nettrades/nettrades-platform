@@ -2227,8 +2227,8 @@
             const stats = [
 			    { label: 'Active Track', value: state.activeTrack || '—', icon: '🎯', colored: true },
 			    { label: 'GPUs Available', value: state.gpuNodes.filter(n => n.status === 'available').length, icon: '🎮' },
-			    { label: 'Models Installed', value: state.models.length, icon: '🧠' },
-			    { label: 'Network Nodes', value: state.nodes.length, icon: '🖥️' },
+			    { label: 'Models Installed', value: state.models.length, icon: '🧠', id: 'dashboard-model-count' },
+			    { label: 'Network Nodes', value: state.nodes.length, icon: '🖥️', id: 'dashboard-node-count' },
 			    { label: 'Active Jobs', value: state.jobs.filter(j => j.status === 'running').length, icon: '⚡' },
             ];
             // ─── WSL Status Banner (Windows only) ───
@@ -2356,7 +2356,7 @@
                 card.innerHTML = `
                     <span class="stat-icon">${s.icon}</span>
                     <div class="stat-label">${s.label}</div>
-                    <div class="stat-value">${s.value}</div>
+                    <div class="stat-value"${s.id ? ` id="${s.id}"` : ''}>${s.value}</div>
                     <div class="stat-sub">${s.value === 0 ? 'No activity' : 'Active'}</div>
                 `;
                 statsGrid.appendChild(card);
