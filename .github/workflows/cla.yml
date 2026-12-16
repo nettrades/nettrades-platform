@@ -10,7 +10,10 @@
 #   - main:              Stable, production-ready code. Enterprise customers clone this.
 #   - dev-deployment1:   Active development branch. All PRs target this.
 #   - Signatures are stored in main (stable storage).
-#   - CLA document is read from dev-deployment1 inside the /LEGAL subfolder.
+#   - The CLA document is read from main (Contributor-License-Agreement.md
+#     at the repository root), where changes to it are merged. The link
+#     shown to contributors names the same file and branch
+#     (src/core/tests/test_cla_workflow.py checks this).
 #
 # NOTES:
 #   - pull_request_target runs in the context of the base repo, so it is safe
@@ -130,9 +133,8 @@ jobs:
           # The action creates this file automatically on the first signature.
           path-to-signatures: 'signatures/version1/cla.json'
 
-          # CLA document is read from the repository root on the
-          # dev-deployment1 branch.
-          path-to-document: 'https://raw.githubusercontent.com/nettrades/nettrades-platform/dev-deployment1/Contributor-License-Agreement.md'
+          # CLA document, read from the repository root on main.
+          path-to-document: 'https://raw.githubusercontent.com/nettrades/nettrades-platform/main/Contributor-License-Agreement.md'
 
           # Signatures are committed to the MAIN branch.
           branch: 'cla-signatures'
@@ -165,12 +167,14 @@ jobs:
           # ------------------------------------------------------------------
           # Custom Comments (Friendly, Project-Specific)
           # ------------------------------------------------------------------
+          # The action replaces only $you ("you" or "you all"); any other
+          # $name is printed as is.
           custom-notsigned-prcomment: |
-            👋 @$contributorName, thank you for your contribution to the **NETTRADES Platform**!
+            👋 Thank you for your contribution to the **NETTRADES Platform**!
 
-            Before we can review your PR, please sign our Contributor License Agreement (CLA).
+            Before we can review your PR, we ask that $you sign our Contributor License Agreement (CLA).
 
-            📄 [Read the full CLA](https://github.com/nettrades/nettrades-platform/blob/dev-deployment1/Contributor-License-Agreement.md)
+            📄 [Read the full CLA](https://github.com/nettrades/nettrades-platform/blob/main/Contributor-License-Agreement.md)
 
             **To sign**, comment on this PR with the following exact phrase:
 
