@@ -62,8 +62,9 @@ MAIL_MIXIN_FIELDS = MAIL_THREAD_FIELDS | MAIL_ACTIVITY_FIELDS
 # 2. Build a map: model_name -> set of declared field names
 # -----------------------------------------------------------------------------
 
-def parse_model_fields() -> dict[str, set[str]]:
+def parse_model_fields() -> tuple[dict[str, set[str]], dict[str, dict[str, str]]]:
     model_fields: dict[str, set[str]] = {}
+    comodels: dict[str, dict[str, str]] = {}
 
     for py_file in glob.glob(str(BASE / "nettrades_*" / "models" / "*.py")):
         text = Path(py_file).read_text(errors="ignore")
@@ -88,6 +89,15 @@ def parse_model_fields() -> dict[str, set[str]]:
             model_fields.setdefault(model_name, set()).update(fields)
             model_fields[model_name].update(BASE_FIELDS)
 
+            # The first argument of a relational field is its comodel, which
+            # lets nested subviews resolve against the right model.
+            for fname, comodel in re.findall(
+                r"^[ \t]{0,8}([a-z_][a-z0-9_]*)[ \t]*=[ \t]*"
+                r"fields\.(?:One2many|Many2one|Many2many)\([\s]*['\"]([a-zA-Z0-9_.]+)['\"]",
+                block, re.MULTILINE,
+            ):
+                comodels.setdefault(model_name, {})[fname] = comodel
+
             # If this model inherits mail mixins, add the mixin fields
             inherit_match = re.search(
                 r"_inherit\s*=\s*\[([^\]]*)\]", block, re.MULTILINE,
@@ -99,7 +109,7 @@ def parse_model_fields() -> dict[str, set[str]]:
                 if "mail.activity.mixin" in inherited:
                     model_fields[model_name].update(MAIL_ACTIVITY_FIELDS)
 
-    return model_fields
+    return model_fields, comodels
 
 
 # -----------------------------------------------------------------------------
@@ -110,7 +120,7 @@ def strip_comments(xml_text: str) -> str:
     return re.sub(r"<!--.*?-->", "", xml_text, flags=re.DOTALL)
 
 
-def check_view_file(xml_file: Path, model_fields: dict) -> list[tuple]:
+def check_view_file(xml_file: Path, model_fields: dict, comodels: dict) -> list[tuple]:
     issues: list[tuple] = []
     raw = xml_file.read_text(errors="ignore")
     text = strip_comments(raw)
@@ -120,6 +130,27 @@ def check_view_file(xml_file: Path, model_fields: dict) -> list[tuple]:
     except ET.ParseError as exc:
         issues.append((str(xml_file), "XML_PARSE_ERROR", str(exc)))
         return issues
+
+    # Relational fields switch the model context to their comodel, so fields
+    # inside embedded <list>/<form> subviews are checked against the child
+    # model instead of the parent. Unknown comodels are skipped because we
+    # cannot verify their fields (e.g. res.partner).
+    def walk(elem, ctx: str) -> None:
+        if ctx not in model_fields:
+            return
+        declared = model_fields[ctx]
+        for child in elem:
+            if child.tag != "field":
+                walk(child, ctx)
+                continue
+            ref = child.get("name")
+            if ref is None:
+                walk(child, ctx)
+                continue
+            if ref not in declared:
+                issues.append((str(xml_file), ctx, ref))
+            comodel = comodels.get(ctx, {}).get(ref)
+            walk(child, comodel or ctx)
 
     # Only inspect <record model="ir.ui.view"> records — that's where the
     # view's <arch> block lives.
@@ -136,19 +167,12 @@ def check_view_file(xml_file: Path, model_fields: dict) -> list[tuple]:
         if target_model not in model_fields:
             continue
 
-        declared = model_fields[target_model]
-
         arch_elem = record.find('field[@name="arch"]')
         if arch_elem is None:
             continue
 
         # Only check <field name="X"> inside <arch>, not anywhere else
-        for field_elem in arch_elem.findall(".//field"):
-            ref = field_elem.get("name")
-            if ref is None:
-                continue
-            if ref not in declared:
-                issues.append((str(xml_file), target_model, ref))
+        walk(arch_elem, target_model)
 
     return issues
 
@@ -160,7 +184,7 @@ def check_view_file(xml_file: Path, model_fields: dict) -> list[tuple]:
 def main() -> None:
     module_filter = sys.argv[1] if len(sys.argv) > 1 else None
 
-    model_fields = parse_model_fields()
+    model_fields, comodels = parse_model_fields()
 
     pattern = str(BASE / "nettrades_*" / "views" / "*.xml")
     if module_filter:
@@ -168,7 +192,7 @@ def main() -> None:
 
     all_issues: list[tuple] = []
     for xml_file in sorted(glob.glob(pattern)):
-        all_issues.extend(check_view_file(Path(xml_file), model_fields))
+        all_issues.extend(check_view_file(Path(xml_file), model_fields, comodels))
 
     if not all_issues:
         print("✅ No view-to-model field mismatches found.")
