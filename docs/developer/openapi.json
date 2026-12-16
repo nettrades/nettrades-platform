@@ -462,7 +462,7 @@
     },
     "/health": {
       "get": {
-        "description": "Liveness and readiness probe for container orchestration.\n\nThis endpoint returns a simple status to indicate that the service is\nrunning and ready to accept requests.",
+        "description": "Liveness probe: the process is up and answering. Always 200.\n\nUse /ready to know whether it can serve (its databases answer).",
         "operationId": "health_check_health_get",
         "responses": {
           "200": {
@@ -658,6 +658,26 @@
           }
         },
         "summary": "Get Node Health"
+      }
+    },
+    "/ready": {
+      "get": {
+        "description": "Readiness probe: both of the control plane's own databases answer\n(nettrades_infra and checkpoints, issue #23). Odoo is not required.\n503 when either is unavailable. The endpoint is public, so it reports\nonly \"ok\" or \"unavailable\" per database, never connection details.",
+        "operationId": "readiness_check_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Readiness Check",
+        "tags": [
+          "health"
+        ]
       }
     },
     "/routing/events": {
