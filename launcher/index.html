@@ -2360,7 +2360,7 @@
                 card.innerHTML = `
                     <span class="stat-icon">${s.icon}</span>
                     <div class="stat-label">${s.label}</div>
-                    <div class="stat-value"${s.id ? ` id="${s.id}"` : ''}>${s.value}</div>
+                    <div class="stat-value"${s.id ? ` id="${escapeHtml(s.id)}"` : ''}>${escapeHtml(s.value)}</div>
                     <div class="stat-sub">${s.value === 0 ? 'No activity' : 'Active'}</div>
                 `;
                 statsGrid.appendChild(card);
@@ -2407,7 +2407,7 @@
 			            <span id="dashboard-track-label">checking…</span>
 			        </span>
 			    </div>
-			    <p style="color:#6a7f9a;font-size:13px;">${state.jobs.length > 0 ? state.jobs.slice(0, 5).map(j => `${j.type}: ${j.status}`).join('<br>') : 'No recent activity'}</p>
+			    <p style="color:#6a7f9a;font-size:13px;">${state.jobs.length > 0 ? state.jobs.slice(0, 5).map(j => `${escapeHtml(j.type)}: ${escapeHtml(j.status)}`).join('<br>') : 'No recent activity'}</p>
 			`;
 			container.appendChild(activity);
 
@@ -2478,9 +2478,9 @@
                 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
                     ${res.claims.map(c => `
                         <div style="padding:8px 12px;background:rgba(255,255,255,0.03);border-radius:6px;border-left:3px solid ${c.status === 'ready' ? '#28c840' : c.status === 'down' ? '#ff5f57' : '#ffbd2e'};">
-                            <div style="font-size:11px;color:#6a7f9a;">Claim ${c.id}</div>
-                            <div style="font-size:13px;font-weight:600;">${c.name}</div>
-                            <div style="font-size:11px;color:#8a9bb5;">${c.detail}</div>
+                            <div style="font-size:11px;color:#6a7f9a;">Claim ${escapeHtml(c.id)}</div>
+                            <div style="font-size:13px;font-weight:600;">${escapeHtml(c.name)}</div>
+                            <div style="font-size:11px;color:#8a9bb5;">${escapeHtml(c.detail)}</div>
                         </div>
                     `).join('')}
                 </div>
@@ -2547,7 +2547,7 @@
                     resultDiv.innerHTML = '⏳ Sending pinned RPC request…';
                     const res = await window.api.triggerFailover();
                     if (res.status === 503) {
-                        resultDiv.innerHTML = `✅ <strong>Tier 6 fail‑loud triggered.</strong> HTTP 503 with Retry‑After: ${res.retryAfter}s`;
+                        resultDiv.innerHTML = `✅ <strong>Tier 6 fail‑loud triggered.</strong> HTTP 503 with Retry‑After: ${escapeHtml(res.retryAfter)}s`;
                     } else if (res.success) {
                         resultDiv.innerHTML = `✅ Request served on track: ${res.data?.inference_track || 'unknown'}`;
                     } else {
@@ -2571,9 +2571,9 @@
             if (grid) {
                 grid.innerHTML = res.claims.map(c => `
                     <div class="stat-card" style="border-left:3px solid ${c.status === 'ready' ? '#28c840' : c.status === 'down' ? '#ff5f57' : '#ffbd2e'};">
-                        <div class="stat-label">Claim ${c.id}</div>
-                        <div class="stat-value" style="font-size:16px;">${c.name}</div>
-                        <div class="stat-sub">${c.detail}</div>
+                        <div class="stat-label">Claim ${escapeHtml(c.id)}</div>
+                        <div class="stat-value" style="font-size:16px;">${escapeHtml(c.name)}</div>
+                        <div class="stat-sub">${escapeHtml(c.detail)}</div>
                     </div>
                 `).join('');
             }
@@ -2599,8 +2599,8 @@
             if (nh) {
                 nh.innerHTML = `
                     <div style="display:flex;gap:24px;">
-                        <div><span style="color:#6a7f9a;">RPC Workers:</span> <strong style="color:${res.rpcHealthy > 0 ? '#28c840' : '#ff5f57'};">${res.rpcHealthy}</strong></div>
-                        <div><span style="color:#6a7f9a;">Dynamo Workers:</span> <strong style="color:${res.dynamoHealthy > 0 ? '#28c840' : '#ff5f57'};">${res.dynamoHealthy}</strong></div>
+                        <div><span style="color:#6a7f9a;">RPC Workers:</span> <strong style="color:${res.rpcHealthy > 0 ? '#28c840' : '#ff5f57'};">${escapeHtml(res.rpcHealthy)}</strong></div>
+                        <div><span style="color:#6a7f9a;">Dynamo Workers:</span> <strong style="color:${res.dynamoHealthy > 0 ? '#28c840' : '#ff5f57'};">${escapeHtml(res.dynamoHealthy)}</strong></div>
                     </div>
                 `;
             }
@@ -2612,9 +2612,9 @@
                 const failovers = events.filter(e => e.event.startsWith('failover_tier')).reverse();
                 ev.innerHTML = failovers.map(e => `
                     <div style="padding:2px 0;">
-                        <span style="color:#6a7f9a;">${e.ts?.slice(11, 19) || ''}</span>
-                        <span style="color:${e.event === 'failover_tier6' ? '#ff5f57' : '#28c840'};font-weight:600;">${e.event}</span>
-                        <span style="color:#8a9bb5;">${e.detail || ''}</span>
+                        <span style="color:#6a7f9a;">${escapeHtml(e.ts?.slice(11, 19) || '')}</span>
+                        <span style="color:${e.event === 'failover_tier6' ? '#ff5f57' : '#28c840'};font-weight:600;">${escapeHtml(e.event)}</span>
+                        <span style="color:#8a9bb5;">${escapeHtml(e.detail || '')}</span>
                     </div>
                 `).join('');
             } else if (ev) {
@@ -2669,7 +2669,7 @@
                            </div>`
                         : '';
                     div.innerHTML = `<div>${escapeHtml(msg.content)}</div>
-                                     <div class="time" style="font-size:10px;color:#4a5f7a;margin-top:4px;">${msg.time || 'Just now'}</div>
+                                     <div class="time" style="font-size:10px;color:#4a5f7a;margin-top:4px;">${escapeHtml(msg.time || 'Just now')}</div>
                                      ${meta}`;
                     messages.appendChild(div);
                 });
@@ -2756,9 +2756,9 @@
 		                <div class="model-info">
 		                    <h4>${escapeHtml(model.name)}</h4>
 		                    <div class="meta">
-		                        <span class="tag">${model.type || 'gguf'}</span>
+		                        <span class="tag">${escapeHtml(model.type || 'gguf')}</span>
 		                        <span>${model.size ? (model.size / 1024 / 1024 / 1024).toFixed(2) + ' GB' : 'Unknown'}</span>
-		                        <span>${model.status || 'downloaded'}</span>
+		                        <span>${escapeHtml(model.status || 'downloaded')}</span>
 		                    </div>
 		                </div>
 		                <div>
@@ -2766,7 +2766,7 @@
 		                        ? '<button class="btn btn-secondary" disabled>✅ Downloaded</button>'
 		                        : model.status === 'downloading'
 		                            ? '<button class="btn btn-secondary" disabled>⏳ Downloading...</button>'
-		                            : `<button class="btn btn-primary" onclick="downloadModel('${escapeForInlineHandler(model.name)}', '${model.type || 'gguf'}')">⬇️ Download</button>`
+		                            : `<button class="btn btn-primary" onclick="downloadModel(${jsArg(model.name)}, ${jsArg(model.type || 'gguf')})">⬇️ Download</button>`
 		                    }
 		                </div>
 		            `;
@@ -3149,7 +3149,7 @@
                 <div class="header-actions" style="margin-bottom:12px;">
                     <h3 style="font-size:16px;">🖥️ Sub Hub (this machine)</h3>
                     <span style="font-size:13px;color:#8a9bb5;">
-                        ${localGpus.length} GPU${localGpus.length === 1 ? '' : 's'} · ${localTotalGb} GB VRAM
+                        ${localGpus.length} GPU${localGpus.length === 1 ? '' : 's'} · ${escapeHtml(localTotalGb)} GB VRAM
                     </span>
                 </div>
                 ${localGpus.length === 0 ? `
@@ -3160,7 +3160,7 @@
                     <div class="gpu-grid">
                         ${localGpus.map(g => `
                             <div class="gpu-card">
-                                <div class="gpu-name">GPU ${g.index} — ${escapeHtml(g.model)}</div>
+                                <div class="gpu-name">GPU ${escapeHtml(g.index)} — ${escapeHtml(g.model)}</div>
                                 <div class="gpu-details">
                                     <div><span style="color:#6a7f9a;">Vendor:</span> ${escapeHtml(g.vendor)}</div>
                                     <div><span style="color:#6a7f9a;">VRAM:</span> ${formatVram(g.memory_mb)}</div>
@@ -3202,7 +3202,7 @@
             const spokeCards = spokes.map(node => {
                 const healthy = node.status === 'online';
                 const statusClass = healthy ? 'available' : 'offline';
-                const statusLabel = healthy ? '● Online' : `● ${node.status || 'unknown'}`;
+                const statusLabel = healthy ? '● Online' : `● ${escapeHtml(node.status || 'unknown')}`;
                 const util = Number(node.gpu_utilisation_pct || 0).toFixed(0);
 
                 return `
@@ -3217,7 +3217,7 @@
                                     ${escapeHtml(node.inference_capability)}
                                     ${node.ip ? ` · ${escapeHtml(node.ip)}` : ''}
                                     ${node.ram_gb ? ` · ${Math.round(node.ram_gb)} GB RAM` : ''}
-                                    ${node.cpu_cores ? ` · ${node.cpu_cores} cores` : ''}
+                                    ${node.cpu_cores ? ` · ${escapeHtml(node.cpu_cores)} cores` : ''}
                                 </div>
                             </div>
                             <div style="text-align:right;">
@@ -3232,10 +3232,10 @@
                             ${node.gpus.map(g => `
                                 <div style="background:rgba(255,255,255,0.03);border-radius:8px;padding:10px 12px;">
                                     <div style="font-size:12px;font-weight:600;">
-                                        GPU ${g.index} — ${escapeHtml(g.model)}
+                                        GPU ${escapeHtml(g.index)} — ${escapeHtml(g.model)}
                                     </div>
                                     <div style="font-size:11px;color:#6a7f9a;margin-top:2px;">
-                                        ${formatVram(g.memory_mb)} · port ${g.rpc_port}
+                                        ${formatVram(g.memory_mb)} · port ${escapeHtml(g.rpc_port)}
                                     </div>
                                     ${g.gfx_target ? `
                                         <div style="font-size:10px;color:#8a9bb5;margin-top:2px;">
@@ -3248,8 +3248,8 @@
                         </div>
                         ${node.gpu_utilisation_pct !== undefined ? `
                             <div style="margin-top:10px;font-size:12px;color:#8a9bb5;">
-                                Utilisation: <strong>${util}%</strong>
-                                ${node.last_seen ? ` · last seen ${formatRelativeTime(node.last_seen)}` : ''}
+                                Utilisation: <strong>${escapeHtml(util)}%</strong>
+                                ${node.last_seen ? ` · last seen ${escapeHtml(formatRelativeTime(node.last_seen))}` : ''}
                             </div>
                         ` : ''}
                     </div>
@@ -3312,7 +3312,7 @@
                             ${state.nodes.map(n => `
                                 <div class="card" style="padding:12px 16px;">
                                     <h4 style="font-size:14px;">${escapeHtml(n.name || 'Unknown')}</h4>
-                                    <p style="font-size:12px;color:#8a9bb5;margin-top:4px;">${escapeHtml(n.host || '')}:${n.port || ''}</p>
+                                    <p style="font-size:12px;color:#8a9bb5;margin-top:4px;">${escapeHtml(n.host || '')}:${escapeHtml(n.port || '')}</p>
                                 </div>
                             `).join('')}
                         </div>
@@ -3410,9 +3410,9 @@
 		                </div>
 		                <div class="node-metrics">
 		                    <div><span class="k">VRAM</span> <span class="v">${formatVram(n.vram_total_mb)}</span></div>
-		                    <div><span class="k">GPUs</span> <span class="v">${n.gpu_count || 0}</span></div>
+		                    <div><span class="k">GPUs</span> <span class="v">${escapeHtml(n.gpu_count || 0)}</span></div>
 		                    <div><span class="k">Last beat</span> <span class="v">${escapeHtml(formatRelativeTime(n.last_heartbeat))}</span></div>
-		                    <div><span class="k">Failures</span> <span class="v">${n.consecutive_failures || 0}</span></div>
+		                    <div><span class="k">Failures</span> <span class="v">${escapeHtml(n.consecutive_failures || 0)}</span></div>
 		                    ${utilHtml}
 		                </div>
 		                ${rpcList}
@@ -3438,7 +3438,7 @@
                 </div>
                 <div class="card vpn-status">
                     <p style="color:#8a9bb5;">${state.wireguardRunning ? '✅ WireGuard is running' : '❌ WireGuard is not running'}</p>
-                    <p style="font-size:13px;color:#6a7f9a;margin-top:8px;">${state.wireguardPeers || 0} peers connected</p>
+                    <p style="font-size:13px;color:#6a7f9a;margin-top:8px;">${escapeHtml(state.wireguardPeers || 0)} peers connected</p>
                 </div>
                 ${state.wireguardPeers === 0 ? `
                     <div class="empty-state">
@@ -3450,9 +3450,9 @@
                     <div style="margin-top:16px;">
                         ${state.wireguardPeersList ? state.wireguardPeersList.map(p => `
                             <div class="model-item" style="margin-bottom:8px;">
-                                <span>${p.name || 'Peer'}</span>
-                                <span style="font-size:12px;color:#6a7f9a;">${p.ip || 'Unknown IP'}</span>
-                                <button class="btn btn-danger" style="padding:4px 12px;font-size:12px;" onclick="removeVPNPeer('${p.name}')">Remove</button>
+                                <span>${escapeHtml(p.name || 'Peer')}</span>
+                                <span style="font-size:12px;color:#6a7f9a;">${escapeHtml(p.ip || 'Unknown IP')}</span>
+                                <button class="btn btn-danger" style="padding:4px 12px;font-size:12px;" onclick="removeVPNPeer(${jsArg(p.name)})">Remove</button>
                             </div>
                         `).join('') : ''}
                     </div>
@@ -3609,13 +3609,13 @@
 		            <div>
 		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Sub Hub (V100)</div>
 		                <div style="font-size:18px;font-weight:700;margin-top:2px;">
-		                    ${localCount} GPU${localCount === 1 ? '' : 's'} · ${(localVram / 1024).toFixed(0)} GB
+		                    ${escapeHtml(localCount)} GPU${localCount === 1 ? '' : 's'} · ${(localVram / 1024).toFixed(0)} GB
 		                </div>
 		            </div>
 		            <div>
-		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Spokes (${spokeNodes} node${spokeNodes === 1 ? '' : 's'})</div>
+		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Spokes (${escapeHtml(spokeNodes)} node${spokeNodes === 1 ? '' : 's'})</div>
 		                <div style="font-size:18px;font-weight:700;margin-top:2px;">
-		                    ${spokeCount} GPU${spokeCount === 1 ? '' : 's'} · ${(spokeVram / 1024).toFixed(0)} GB
+		                    ${escapeHtml(spokeCount)} GPU${spokeCount === 1 ? '' : 's'} · ${(spokeVram / 1024).toFixed(0)} GB
 		                </div>
 		            </div>
 		            <div style="grid-column:1/-1;">
@@ -3685,9 +3685,9 @@
 		                         <code style="color:#4a8aff;">${escapeHtml(d.llm_base_url)}</code></div>
 		                    <div><span style="color:#6a7f9a;">MODEL_NAME:</span> ${escapeHtml(d.model_name)}</div>
 		                    <div><span style="color:#6a7f9a;">MODEL_SIZE_BYTES:</span>
-		                         ${d.model_size_bytes.toLocaleString()} B
+		                         ${escapeHtml(d.model_size_bytes.toLocaleString())} B
 		                         (${(d.model_size_bytes / 1024 / 1024 / 1024).toFixed(2)} GB)</div>
-		                    <div><span style="color:#6a7f9a;">MODEL_LAYERS:</span> ${d.model_layers}</div>
+		                    <div><span style="color:#6a7f9a;">MODEL_LAYERS:</span> ${escapeHtml(d.model_layers)}</div>
 		                    <div style="grid-column:1/-1;">
 		                        <span style="color:#6a7f9a;">RPC_MASTER_MODEL:</span>
 		                        <code style="font-size:12px;">${escapeHtml(d.rpc_master_model)}</code>
@@ -3726,12 +3726,12 @@
 		            statusEl.innerHTML = `
 		                <h4 style="margin-bottom:12px;">🏢 Cluster: ${escapeHtml(c.name)}</h4>
 		                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
-		                    <div><span style="color:#6a7f9a;">ID:</span> ${c.id}</div>
+		                    <div><span style="color:#6a7f9a;">ID:</span> ${escapeHtml(c.id)}</div>
 		                    <div><span style="color:#6a7f9a;">Trust Mode:</span>
 		                         <span style="color:#4a8aff;">${escapeHtml(c.trust_mode)}</span></div>
 		                    <div><span style="color:#6a7f9a;">Status:</span> ${escapeHtml(c.status)}</div>
 		                    <div><span style="color:#6a7f9a;">Enabled Fallbacks:</span>
-		                         ${fallbacks.length ? fallbacks.join(', ') : 'None (fail-loud only)'}</div>
+		                         ${escapeHtml(fallbacks.length ? fallbacks.join(', ') : 'None (fail-loud only)')}</div>
 		                </div>
 		            `;
 		        }
@@ -3770,9 +3770,9 @@
 		                                        <td style="padding:8px 12px;font-family:monospace;color:#6a7f9a;">${escapeHtml(k)}</td>
 		                                        <td style="padding:8px 12px;">${escapeHtml(v.hostname || '—')}</td>
 		                                        <td style="padding:8px 12px;font-family:monospace;color:#4a8aff;">
-		                                            ${escapeHtml(v.wg_ip || '')}:${v.rpc_port || ''}
+		                                            ${escapeHtml(v.wg_ip || '')}:${escapeHtml(v.rpc_port || '')}
 		                                        </td>
-		                                        <td style="padding:8px 12px;">${v.start_layer ?? '?'} → ${v.end_layer ?? '?'}</td>
+		                                        <td style="padding:8px 12px;">${escapeHtml(v.start_layer ?? '?')} → ${escapeHtml(v.end_layer ?? '?')}</td>
 		                                        <td style="padding:8px 12px;">${v.share != null ? (v.share * 100).toFixed(1) + '%' : '—'}</td>
 		                                    </tr>
 		                                `).join('')}
@@ -3790,7 +3790,7 @@
 		            nodesEl.innerHTML = `
 		                <h4 style="margin-bottom:12px;">📡 Live Nodes
 		                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
-		                        (${nodes.filter(n => n.is_healthy).length} healthy / ${nodes.length} total)
+		                        (${escapeHtml(nodes.filter(n => n.is_healthy).length)} healthy / ${nodes.length} total)
 		                    </span>
 		                </h4>
 		                ${nodes.length === 0 ? '<p style="color:#6a7f9a;">No nodes registered with the health monitor.</p>' : `
@@ -3799,7 +3799,7 @@
 		                            <div style="display:flex;align-items:center;gap:12px;padding:6px 12px;background:rgba(255,255,255,0.03);border-radius:6px;">
 		                                <span style="width:8px;height:8px;border-radius:50%;background:${n.is_healthy ? '#28c840' : '#6a6a7a'};"></span>
 		                                <span style="flex:1;font-weight:500;">${escapeHtml(n.hostname)}</span>
-		                                <span style="font-size:12px;color:#6a7f9a;">${n.role}</span>
+		                                <span style="font-size:12px;color:#6a7f9a;">${escapeHtml(n.role)}</span>
 		                                <span style="font-size:12px;color:#4a8aff;">${n.vram_total_mb ? (n.vram_total_mb / 1024).toFixed(0) + ' GB' : '—'}</span>
 		                                <span style="font-size:12px;color:${n.model_cached ? '#28c840' : '#6a7f9a'};">
 		                                    ${n.model_cached ? '✓ cached' : '✗ not cached'}
@@ -3914,7 +3914,7 @@
 		                el.innerHTML = `
 		                    <h4 style="margin-bottom:12px;">🎯 Active Inference Track</h4>
 		                    <div style="font-size:24px;font-weight:700;color:${colors[track] || '#fff'};">
-		                        ${icons[track] || '→'} ${track}
+		                        ${icons[track] || '→'} ${escapeHtml(track)}
 		                    </div>
 		                    <div style="font-size:13px;color:#8a9bb5;margin-top:8px;">
 		                        ${escapeHtml(active.event?.detail || '')}
@@ -3959,8 +3959,8 @@
 		                    <tbody>
 		                        ${policy.map(p => `
 		                            <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-		                                <td style="padding:6px 12px;font-weight:600;">${p.tier}</td>
-		                                <td style="padding:6px 12px;">${p.name}</td>
+		                                <td style="padding:6px 12px;font-weight:600;">${escapeHtml(p.tier)}</td>
+		                                <td style="padding:6px 12px;">${escapeHtml(p.name)}</td>
 		                                <td style="padding:6px 12px;">
 		                                    <span style="display:inline-block;padding:2px 10px;border-radius:10px;font-size:11px;
 		                                        background:${p.enabled ? 'rgba(40,200,64,0.15)' : 'rgba(106,106,122,0.2)'};
@@ -3968,7 +3968,7 @@
 		                                        ${p.enabled ? '✓ enabled' : '✗ disabled'}
 		                                    </span>
 		                                </td>
-		                                <td style="padding:6px 12px;color:#8a9bb5;">${p.note}</td>
+		                                <td style="padding:6px 12px;color:#8a9bb5;">${escapeHtml(p.note)}</td>
 		                            </tr>
 		                        `).join('')}
 		                    </tbody>
@@ -4014,7 +4014,7 @@
 		                            <div style="display:grid;grid-template-columns:180px 180px 1fr;gap:12px;
 		                                        padding:6px 8px;border-bottom:1px solid rgba(255,255,255,0.04);">
 		                                <span style="color:#6a6a7a;">${escapeHtml(e.ts)}</span>
-		                                <span style="color:${colorFor(e.event)};font-weight:600;">${escapeHtml(e.event)}</span>
+		                                <span style="color:${escapeHtml(colorFor(e.event))};font-weight:600;">${escapeHtml(e.event)}</span>
 		                                <span style="color:#b0b0c0;">${escapeHtml(e.track || '')} ${e.detail ? '— ' + escapeHtml(e.detail) : ''}</span>
 		                            </div>
 		                        `).join('')}
@@ -4099,8 +4099,8 @@
 		                <td>${escapeHtml(t.name || '(unnamed)')}</td>
 		                <td>${escapeHtml(clusterName)}</td>
 		                <td><span class="token-state ${stateLabel}">${stateLabel}</span></td>
-		                <td class="mono">${created ? created.toLocaleString() : '—'}</td>
-		                <td class="mono">${expiry ? expiry.toLocaleString() : 'never'}</td>
+		                <td class="mono">${escapeHtml(created ? created.toLocaleString() : '—')}</td>
+		                <td class="mono">${escapeHtml(expiry ? expiry.toLocaleString() : 'never')}</td>
 		                <td>
 		                    ${stateLabel === 'active'
 		                        ? `<button class="btn btn-secondary btn-revoke-token"
@@ -4276,7 +4276,7 @@
                 </div>
                 <div class="card" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Tenant Type</h4>
-                    <p style="font-size:13px;color:#8a9bb5;">${state.featureFlags?.tenantType || 'enterprise'}</p>
+                    <p style="font-size:13px;color:#8a9bb5;">${escapeHtml(state.featureFlags?.tenantType || 'enterprise')}</p>
                     <p style="font-size:12px;color:#6a7f9a;">Controls runtime isolation (enterprise, freelancer, home)</p>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
@@ -4387,22 +4387,22 @@
                     ` : `
                         ${state.containers.map(c => `
                             <div class="container-card">
-                                <div class="container-age">${c.Age || 'unknown'}</div>
+                                <div class="container-age">${escapeHtml(c.Age || 'unknown')}</div>
                                 <div class="container-name">
-                                    ${c.Names ? c.Names.replace(/^\//, '') : c.Name || 'Container'}
-                                    <span class="container-status ${c.State === 'running' ? 'running' : 'exited'}">${c.State || 'unknown'}</span>
+                                    ${escapeHtml(c.Names ? c.Names.replace(/^\//, '') : c.Name || 'Container')}
+                                    <span class="container-status ${c.State === 'running' ? 'running' : 'exited'}">${escapeHtml(c.State || 'unknown')}</span>
                                 </div>
-                                <div class="container-image">📦 ${c.Image || 'unknown'}</div>
-                                <div class="container-details">${c.Status || ''}</div>
-                                ${c.Ports ? `<div class="container-ports">🔌 ${c.Ports}</div>` : ''}
-                                ${c.Health && c.Health !== 'none' ? `<div class="container-health ${c.Health}">❤️ ${c.Health}</div>` : ''}
+                                <div class="container-image">📦 ${escapeHtml(c.Image || 'unknown')}</div>
+                                <div class="container-details">${escapeHtml(c.Status || '')}</div>
+                                ${c.Ports ? `<div class="container-ports">🔌 ${escapeHtml(c.Ports)}</div>` : ''}
+                                ${c.Health && c.Health !== 'none' ? `<div class="container-health ${escapeHtml(c.Health)}">❤️ ${escapeHtml(c.Health)}</div>` : ''}
                                 <div class="container-actions">
                                     ${c.State === 'running' ?
-                                        `<button class="btn-stop" onclick="stopContainer('${c.Id}')">⏹ Stop</button>` :
-                                        `<button class="btn-start" onclick="startContainer('${c.Id}')">▶️ Start</button>`
+                                        `<button class="btn-stop" onclick="stopContainer(${jsArg(c.Id)})">⏹ Stop</button>` :
+                                        `<button class="btn-start" onclick="startContainer(${jsArg(c.Id)})">▶️ Start</button>`
                                     }
-                                    <button class="btn-restart" onclick="restartContainer('${c.Id}')">🔄 Restart</button>
-                                    <button class="btn-logs" onclick="viewContainerLogs('${c.Id}')">📄 Logs</button>
+                                    <button class="btn-restart" onclick="restartContainer(${jsArg(c.Id)})">🔄 Restart</button>
+                                    <button class="btn-logs" onclick="viewContainerLogs(${jsArg(c.Id)})">📄 Logs</button>
                                 </div>
                             </div>
                         `).join('')}
@@ -4422,7 +4422,7 @@
                     <div class="form-group">
                         <label>Model to fine-tune</label>
                         <select id="train-model" style="width:100%;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                            ${state.models.map(m => `<option value="${m.name}">${m.name}</option>`).join('')}
+                            ${state.models.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join('')}
                         </select>
                     </div>
                     <div class="form-group">
@@ -4444,8 +4444,8 @@
                     ${state.jobs.filter(j => j.type === 'training').length === 0 ? '<p style="color:#6a7f9a;">No training jobs</p>' :
                         state.jobs.filter(j => j.type === 'training').map(j => `
                             <div class="model-item" style="margin-bottom:4px;padding:8px 12px;">
-                                <span>${j.model || 'Unknown'}</span>
-                                <span style="font-size:12px;color:#6a7f9a;">${j.status}</span>
+                                <span>${escapeHtml(j.model || 'Unknown')}</span>
+                                <span style="font-size:12px;color:#6a7f9a;">${escapeHtml(j.status)}</span>
                             </div>
                         `).join('')
                     }
@@ -4466,10 +4466,10 @@
                 <div style="margin-top:16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;">
                     ${state.gpuNodes.filter(n => n.status === 'available').map(n => `
                         <div class="card">
-                            <h4>${n.name || 'GPU Node'}</h4>
-                            <p style="font-size:13px;color:#8a9bb5;">${n.gpu_model || 'Unknown'} • ${n.vram_gb || '?'} GB</p>
-                            <p style="font-size:16px;font-weight:600;color:#00d4ff;">$${n.price_per_hour || '0'}/hr</p>
-                            <button class="btn btn-primary btn-block" style="margin-top:8px;" onclick="bookGPU('${n.id}')">Rent Now</button>
+                            <h4>${escapeHtml(n.name || 'GPU Node')}</h4>
+                            <p style="font-size:13px;color:#8a9bb5;">${escapeHtml(n.gpu_model || 'Unknown')} • ${escapeHtml(n.vram_gb || '?')} GB</p>
+                            <p style="font-size:16px;font-weight:600;color:#00d4ff;">$${escapeHtml(n.price_per_hour || '0')}/hr</p>
+                            <button class="btn btn-primary btn-block" style="margin-top:8px;" onclick="bookGPU(${jsArg(n.id)})">Rent Now</button>
                         </div>
                     `).join('')}
                     ${state.gpuNodes.filter(n => n.status === 'available').length === 0 ? '<div class="empty-state" style="grid-column:1/-1;"><p>No GPU nodes available for booking.</p></div>' : ''}
@@ -4525,7 +4525,7 @@
                         <span style="font-size:13px;color:#6a7f9a;">Installation Log</span>
                         <button class="btn btn-secondary" style="padding:2px 12px;font-size:12px;" onclick="refreshLogs()">Refresh</button>
                     </div>
-                    <pre id="log-output" style="background:#0a0e17;padding:12px;border-radius:4px;font-size:12px;color:#8a9bb5;max-height:400px;overflow-y:auto;font-family:monospace;">${state.logs || 'No logs available'}</pre>
+                    <pre id="log-output" style="background:#0a0e17;padding:12px;border-radius:4px;font-size:12px;color:#8a9bb5;max-height:400px;overflow-y:auto;font-family:monospace;">${escapeHtml(state.logs || 'No logs available')}</pre>
                 </div>
             `;
             return container;
@@ -4539,11 +4539,11 @@
                 <div class="card">
                     <h4 style="margin-bottom:8px;">System Status</h4>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:13px;">
-                        <div><span style="color:#6a7f9a;">Platform:</span> ${state.platform?.platform || 'Unknown'}</div>
-                        <div><span style="color:#6a7f9a;">Architecture:</span> ${state.platform?.arch || 'Unknown'}</div>
-                        <div><span style="color:#6a7f9a;">Hostname:</span> ${state.platform?.hostname || 'Unknown'}</div>
-                        <div><span style="color:#6a7f9a;">Backend:</span> ${state.backend || 'Not configured'}</div>
-                        <div><span style="color:#6a7f9a;">Proxy URL:</span> ${state.proxyUrl || 'Not set'}</div>
+                        <div><span style="color:#6a7f9a;">Platform:</span> ${escapeHtml(state.platform?.platform || 'Unknown')}</div>
+                        <div><span style="color:#6a7f9a;">Architecture:</span> ${escapeHtml(state.platform?.arch || 'Unknown')}</div>
+                        <div><span style="color:#6a7f9a;">Hostname:</span> ${escapeHtml(state.platform?.hostname || 'Unknown')}</div>
+                        <div><span style="color:#6a7f9a;">Backend:</span> ${escapeHtml(state.backend || 'Not configured')}</div>
+                        <div><span style="color:#6a7f9a;">Proxy URL:</span> ${escapeHtml(state.proxyUrl || 'Not set')}</div>
                         <div><span style="color:#6a7f9a;">Setup:</span> ${state.isPlatformSetup ? '✅ Complete' : '❌ Not set up'}</div>
                     </div>
                 </div>
@@ -4569,7 +4569,7 @@
                         { id: 'node-agent', name: 'Node Agent', status: 'available' },
                     ].map(m => `
                         <div class="card" style="padding:16px;">
-                            <h4 style="font-size:14px;">${m.name}</h4>
+                            <h4 style="font-size:14px;">${escapeHtml(m.name)}</h4>
                             <p style="font-size:12px;color:${m.status === 'installed' ? '#00d4ff' : '#6a7f9a'};margin-top:4px;">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</p>
                             ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;">Install</button>`}
                         </div>
@@ -5055,7 +5055,7 @@
                     </div>
                 </div>
                 <div id="install-log-output" class="install-log" style="height:400px;">
-                    ${state.logs || '<div class="log-placeholder">Waiting for installation output...</div>'}
+                    ${state.logs ? escapeHtml(state.logs) : '<div class="log-placeholder">Waiting for installation output...</div>'}
                 </div>
             `;
             return container;
@@ -5294,13 +5294,13 @@
                         container.innerHTML = backups.map(b => `
                             <div class="queue-item" style="border-left-color:#4a8aff;">
                                 <div class="task-info">
-                                    <div class="task-name">${b.name}</div>
-                                    <div class="task-details">${formatSize(b.size)} • ${new Date(b.created).toLocaleString()}</div>
+                                    <div class="task-name">${escapeHtml(b.name)}</div>
+                                    <div class="task-details">${formatSize(b.size)} • ${escapeHtml(new Date(b.created).toLocaleString())}</div>
                                 </div>
-                                <button class="btn btn-secondary" onclick="restoreBackup('${b.path}')" style="font-size:12px;padding:4px 12px;">Restore</button>
+                                <button class="btn btn-secondary" onclick="restoreBackup(${jsArg(b.path)})" style="font-size:12px;padding:4px 12px;">Restore</button>
                             </div>
                         `).join('');
-                        select.innerHTML = backups.map(b => `<option value="${b.path}">${b.name}</option>`).join('');
+                        select.innerHTML = backups.map(b => `<option value="${escapeHtml(b.path)}">${escapeHtml(b.name)}</option>`).join('');
                     }
                 }
             } catch (e) { console.error('Failed to refresh backups:', e); }
@@ -5315,10 +5315,10 @@
                         container.innerHTML = result.data.map(listing => `
                             <div class="marketplace-card fade-in">
                                 <div class="gpu-name">${escapeHtml(listing.name || 'GPU')}</div>
-                                <div class="gpu-specs">${escapeHtml(listing.model || '')} • ${listing.vram || '?'}GB VRAM</div>
-                                <div class="gpu-price">$${listing.price || '0.00'}/hour</div>
+                                <div class="gpu-specs">${escapeHtml(listing.model || '')} • ${escapeHtml(listing.vram || '?')}GB VRAM</div>
+                                <div class="gpu-price">$${escapeHtml(listing.price || '0.00')}/hour</div>
                                 <div class="gpu-owner">Owner: ${escapeHtml(listing.owner || 'Unknown')}</div>
-                                <button class="btn btn-primary" onclick="bookGPU('${listing.id}')" style="margin-top:8px;font-size:12px;padding:4px 12px;">Rent Now</button>
+                                <button class="btn btn-primary" onclick="bookGPU(${jsArg(listing.id)})" style="margin-top:8px;font-size:12px;padding:4px 12px;">Rent Now</button>
                             </div>
                         `).join('');
                     } else {
@@ -5365,17 +5365,17 @@
                         } else {
                             list.innerHTML = data.map(item => `
                                 <div class="credential-item">
-                                    <span class="cred-key">${item.key}</span>
+                                    <span class="cred-key">${escapeHtml(item.key)}</span>
                                     <span class="cred-value">••••••••</span>
                                     <div class="cred-actions">
-                                        <button onclick="viewCredential('${item.key}')" title="View">👁️</button>
-                                        <button onclick="rotateCredential('${item.key}')" title="Rotate">🔄</button>
+                                        <button onclick="viewCredential(${jsArg(item.key)})" title="View">👁️</button>
+                                        <button onclick="rotateCredential(${jsArg(item.key)})" title="Rotate">🔄</button>
                                     </div>
                                 </div>
                             `).join('');
                         }
                     } else {
-                        list.innerHTML = `<div class="credential-empty">Failed to load credentials: ${result.error}</div>`;
+                        list.innerHTML = `<div class="credential-empty">Failed to load credentials: ${escapeHtml(result.error)}</div>`;
                     }
                 }
             } catch (e) { console.error('Failed to refresh credentials:', e); }
@@ -5429,11 +5429,11 @@
             container.innerHTML = modules.map(m => `
                 <div class="module-card">
                     <div class="module-header">
-                        <span class="module-name">${m.name}</span>
-                        <span class="module-status ${m.status}">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</span>
+                        <span class="module-name">${escapeHtml(m.name)}</span>
+                        <span class="module-status ${escapeHtml(m.status)}">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</span>
                     </div>
-                    <div class="module-desc">${m.desc}</div>
-                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;" onclick="installModule('${m.id}')">Install</button>`}
+                    <div class="module-desc">${escapeHtml(m.desc)}</div>
+                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;" onclick="installModule(${jsArg(m.id)})">Install</button>`}
                 </div>
             `).join('');
             document.getElementById('module-badge').textContent = modules.filter(m => m.status === 'installed').length;
@@ -5830,11 +5830,11 @@
                                         if (parts.length >= 3) {
                                             return `
                                                 <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-                                                    <td style="padding:8px;">${parts[0]}</td>
-                                                    <td style="padding:8px;">${parts[1]}</td>
-                                                    <td style="padding:8px;">${parts[2] || 'Never'}</td>
+                                                    <td style="padding:8px;">${escapeHtml(parts[0])}</td>
+                                                    <td style="padding:8px;">${escapeHtml(parts[1])}</td>
+                                                    <td style="padding:8px;">${escapeHtml(parts[2] || 'Never')}</td>
                                                     <td style="padding:8px;">
-                                                        <button class="btn btn-danger" style="padding:2px 12px;font-size:11px;" onclick="revokeEmergencyUser('${parts[0]}')">Revoke</button>
+                                                        <button class="btn btn-danger" style="padding:2px 12px;font-size:11px;" onclick="revokeEmergencyUser(${jsArg(parts[0])})">Revoke</button>
                                                     </td>
                                                 </tr>
                                             `;
@@ -5894,10 +5894,10 @@
                                         if (parts.length >= 4) {
                                             return `
                                                 <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-                                                    <td style="padding:6px;">${parts[0]}</td>
-                                                    <td style="padding:6px;">${parts[1]}</td>
-                                                    <td style="padding:6px;">${parts[2]}</td>
-                                                    <td style="padding:6px;">${parts[3]}</td>
+                                                    <td style="padding:6px;">${escapeHtml(parts[0])}</td>
+                                                    <td style="padding:6px;">${escapeHtml(parts[1])}</td>
+                                                    <td style="padding:6px;">${escapeHtml(parts[2])}</td>
+                                                    <td style="padding:6px;">${escapeHtml(parts[3])}</td>
                                                 </tr>
                                             `;
                                         }
@@ -6045,12 +6045,12 @@
                 const badge = profile.recommended ? '<span class="badge-recommended">Recommended</span>' : profile.advanced ? '<span class="badge-advanced">Advanced</span>' : '';
                 card.innerHTML = `
                     <div class="card-header">
-                        <h4>${profile.name}</h4>
+                        <h4>${escapeHtml(profile.name)}</h4>
                         ${badge}
                     </div>
-                    <p class="card-description">${profile.description}</p>
-                    <div class="card-endpoint">📍 Access: ${profile.endpoint}</div>
-                    <ul class="card-features">${profile.features.map(f => `<li>✓ ${f}</li>`).join('')}</ul>
+                    <p class="card-description">${escapeHtml(profile.description)}</p>
+                    <div class="card-endpoint">📍 Access: ${escapeHtml(profile.endpoint)}</div>
+                    <ul class="card-features">${profile.features.map(f => `<li>✓ ${escapeHtml(f)}</li>`).join('')}</ul>
                 `;
                 card.addEventListener('click', () => {
                     document.querySelectorAll('.deployment-card').forEach(c => c.classList.remove('selected'));
@@ -6086,12 +6086,12 @@
             container.innerHTML = phases.map(phase => `
                 <div class="phase-item">
                     <label class="phase-label ${phase.mandatory ? 'mandatory' : ''}">
-                        <input type="checkbox" name="phase-${phase.id}" ${phase.mandatory ? 'checked disabled' : 'checked'} data-phase="${phase.id}">
-                        <span class="phase-name">${phase.name}</span>
+                        <input type="checkbox" name="phase-${escapeHtml(phase.id)}" ${phase.mandatory ? 'checked disabled' : 'checked'} data-phase="${escapeHtml(phase.id)}">
+                        <span class="phase-name">${escapeHtml(phase.name)}</span>
                         ${phase.mandatory ? '<span class="phase-mandatory">(Required)</span>' : ''}
-                        <span class="phase-time">⏱ ${phase.time}</span>
+                        <span class="phase-time">⏱ ${escapeHtml(phase.time)}</span>
                     </label>
-                    <div class="phase-desc">${phase.desc}</div>
+                    <div class="phase-desc">${escapeHtml(phase.desc)}</div>
                 </div>
             `).join('');
             container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
@@ -6177,13 +6177,13 @@
             if (!container) return;
             let html = '';
             if (hardware.gpuAvailable && hardware.gpus.length > 0) {
-                const gpuSummary = hardware.gpus.map(g => `✅ ${g.name} (${g.memoryTotal} VRAM)`).join('<br>');
+                const gpuSummary = hardware.gpus.map(g => `✅ ${escapeHtml(g.name)} (${escapeHtml(g.memoryTotal)} VRAM)`).join('<br>');
                 html += `<div class="hardware-item success">${gpuSummary}</div>`;
             } else {
                 html += `<div class="hardware-item warning">⚠️ No GPU detected (CPU mode only)</div>`;
             }
-            html += `<div class="hardware-item">💾 ${hardware.totalMemory} RAM</div>`;
-            html += `<div class="hardware-item">🖥️ ${hardware.cpuCores} cores</div>`;
+            html += `<div class="hardware-item">💾 ${escapeHtml(hardware.totalMemory)} RAM</div>`;
+            html += `<div class="hardware-item">🖥️ ${escapeHtml(hardware.cpuCores)} cores</div>`;
             html += hardware.k8sDetected ? `<div class="hardware-item success">☸️ Kubernetes cluster detected</div>` : `<div class="hardware-item warning">⚠️ No Kubernetes cluster detected</div>`;
             html += hardware.dockerInstalled ? `<div class="hardware-item success">🐳 Docker installed</div>` : `<div class="hardware-item error">❌ Docker not installed</div>`;
             container.innerHTML = html;
@@ -6223,7 +6223,7 @@
             try {
                 const result = await window.api.detectHardwareProfile();
                 if (!result.success) {
-                    container.innerHTML = `<p style="color:#ff5f57;">Detection failed: ${result.error}</p>`;
+                    container.innerHTML = `<p style="color:#ff5f57;">Detection failed: ${escapeHtml(result.error)}</p>`;
                     return;
                 }
 
@@ -6239,9 +6239,9 @@
                 if (p.gpus && p.gpus.length > 0) {
                     gpuHtml = p.gpus.map(g => `
                         <div style="padding:4px 0;">
-                            <strong>GPU ${g.index}:</strong> ${g.model}
+                            <strong>GPU ${escapeHtml(g.index)}:</strong> ${escapeHtml(g.model)}
                             — ${Math.round(g.memory_mb / 1024)} GB
-                            ${g.compute_capability ? `(CC ${g.compute_capability})` : ''}
+                            ${g.compute_capability ? `(CC ${escapeHtml(g.compute_capability)})` : ''}
                             ${g.supports_tensor_parallel ? '<span style="color:#28c840;">[NVLink]</span>' : ''}
                         </div>
                     `).join('');
@@ -6249,10 +6249,10 @@
 
                 container.innerHTML = `
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;">
-                        <div><strong>Hostname:</strong> ${p.hostname}</div>
-                        <div><strong>Platform:</strong> ${p.platform}${p.is_wsl ? ' (WSL2)' : ''}</div>
-                        <div><strong>CPU:</strong> ${p.cpu.model}</div>
-                        <div><strong>Cores:</strong> ${p.cpu.cores}</div>
+                        <div><strong>Hostname:</strong> ${escapeHtml(p.hostname)}</div>
+                        <div><strong>Platform:</strong> ${escapeHtml(p.platform)}${p.is_wsl ? ' (WSL2)' : ''}</div>
+                        <div><strong>CPU:</strong> ${escapeHtml(p.cpu.model)}</div>
+                        <div><strong>Cores:</strong> ${escapeHtml(p.cpu.cores)}</div>
                         <div><strong>Total RAM:</strong> ${Math.round(p.total_ram_mb / 1024)} GB</div>
                         <div><strong>Available RAM:</strong> ${Math.round(p.available_ram_mb / 1024)} GB</div>
                         <div><strong>Disk free:</strong> ${p.disk_free_gb.toFixed(1)} GB</div>
@@ -6268,11 +6268,11 @@
                     <hr style="border-color:#1e2a3a;margin:12px 0;">
                     <div>
                         <strong>Recommended role:</strong>
-                        <span style="color:#4a8aff;">${roleLabels[p.recommended_role] || p.recommended_role}</span>
+                        <span style="color:#4a8aff;">${escapeHtml(roleLabels[p.recommended_role] || p.recommended_role)}</span>
                     </div>
                 `;
             } catch (e) {
-                container.innerHTML = `<p style="color:#ff5f57;">Error: ${e.message}</p>`;
+                container.innerHTML = `<p style="color:#ff5f57;">Error: ${escapeHtml(e.message)}</p>`;
             }
         };
 
@@ -6407,11 +6407,21 @@
 
 
 
-        function escapeHtml(text) {
-            if (!text) return '';
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
+        // Escape a value for HTML text or a quoted attribute. Escapes quotes
+        // too (the old textContent/innerHTML version did not, so a value in
+        // an attribute could break out), and keeps 0 / false.
+        function escapeHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+            }[c]));
+        }
+
+        // A value as a JavaScript string literal inside an inline on*="..."
+        // handler: onclick="fn(${jsArg(x)})". JSON.stringify makes it a JS
+        // string; escapeHtml keeps it inside the attribute (the browser
+        // decodes the attribute before running it).
+        function jsArg(value) {
+            return escapeHtml(JSON.stringify(String(value ?? '')));
         }
 
         function formatSize(bytes) {
@@ -6442,7 +6452,7 @@
         function refreshInstallLog() {
             const container = document.getElementById('install-log-output');
             if (container) {
-                container.innerHTML = state.logs || '<div class="log-placeholder">No logs available</div>';
+                container.innerHTML = state.logs ? escapeHtml(state.logs) : '<div class="log-placeholder">No logs available</div>';
             }
         }
 
