@@ -9,6 +9,7 @@
 # Distributed WITHOUT ANY WARRANTY.
 """Main inference endpoint."""
 
+import hmac
 import logging
 import os
 import traceback
@@ -86,9 +87,14 @@ async def invoke(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="LANGGRAPH_API_KEY is not configured.",
             )
-        if not x_api_key or x_api_key != LANGGRAPH_API_KEY:
+        if not x_api_key or not hmac.compare_digest(
+            x_api_key.encode("utf-8"), LANGGRAPH_API_KEY.encode("utf-8")
+        ):
+            # Never log any part of the presented key: it may be a real
+            # key for another service, sent here by mistake.
             logger.warning(
-                f"Invalid API key attempt: {x_api_key[:8] if x_api_key else 'None'}..."
+                "Invalid API key attempt (%s)",
+                "key present" if x_api_key else "no key",
             )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid API key"

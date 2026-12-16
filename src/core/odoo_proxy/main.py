@@ -35,21 +35,23 @@
 #
 # =============================================================================
 
+import hmac
 import json
 import logging
 import os
 import sys
-import hmac
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Any, Dict, Optional
-from auth import router as auth_router, init_auth
-from mode import router as mode_router, init_mode
 
 import httpx
-from fastapi import FastAPI, Request, Response, HTTPException, status
+from auth import init_auth
+from auth import router as auth_router
+from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
+from mode import init_mode
+from mode import router as mode_router
 
 # =============================================================================
 # LOGGING SETUP (must be before any logger usage)
@@ -85,7 +87,7 @@ if not PROXY_API_KEY:
 
 WEAK_KEYS = ["change_me_in_production", "changeit", "password", "admin", "test"]
 if PROXY_API_KEY in WEAK_KEYS:
-    logger.critical(f"PROXY_API_KEY is set to a known weak value: {PROXY_API_KEY}")
+    logger.critical("PROXY_API_KEY is set to a known weak value")
     sys.exit(1)
 
 logger.info("✅ Credentials validated at startup")
@@ -175,9 +177,11 @@ async def authenticate(request: Request) -> bool:
 
     return False
 
+
 # =============================================================================
 # FASTAPI APP
 # =============================================================================
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -189,6 +193,7 @@ async def lifespan(app: FastAPI):
     yield
     await app.state.client.aclose()
 
+
 app = FastAPI(
     title="Odoo JSON-RPC Proxy",
     description="Securely forwards JSON-RPC and JSON-2 calls to Odoo.",
@@ -199,6 +204,7 @@ app = FastAPI(
 # =============================================================================
 # ENDPOINTS
 # =============================================================================
+
 
 @app.get("/health")
 async def health():
@@ -224,8 +230,7 @@ async def list_models(request: Request):
     # Return only whitelisted models
     return {
         "models": [
-            {"name": m, "label": m.replace(".", " ").title()}
-            for m in ALLOWED_MODELS
+            {"name": m, "label": m.replace(".", " ").title()} for m in ALLOWED_MODELS
         ]
     }
 
@@ -264,10 +269,10 @@ async def get_model_fields(model_name: str, request: Request):
                 ODOO_PASSWORD,
                 model_name,
                 "fields_get",
-                [[], ["string", "type", "required", "selection", "relation"]]
-            ]
+                [[], ["string", "type", "required", "selection", "relation"]],
+            ],
         },
-        "id": 1
+        "id": 1,
     }
 
     client = request.app.state.client
@@ -280,7 +285,9 @@ async def get_model_fields(model_name: str, request: Request):
         return {"fields": result}
     except httpx.HTTPStatusError as e:
         logger.error(f"Odoo error: {e.response.status_code} - {e.response.text}")
-        raise HTTPException(status_code=e.response.status_code, detail="Odoo returned an error")
+        raise HTTPException(
+            status_code=e.response.status_code, detail="Odoo returned an error"
+        )
     except Exception as e:
         logger.exception(f"Error fetching fields for {model_name}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -368,7 +375,9 @@ async def jsonrpc_proxy(request: Request):
         response.raise_for_status()
         return JSONResponse(content=response.json())
     except httpx.HTTPStatusError as e:
-        logger.error(f"Odoo returned error: {e.response.status_code} - {e.response.text}")
+        logger.error(
+            f"Odoo returned error: {e.response.status_code} - {e.response.text}"
+        )
         return JSONResponse(
             status_code=e.response.status_code,
             content={"error": f"Odoo error: {e.response.text}"},
@@ -405,6 +414,7 @@ async def jsonrpc_proxy(request: Request):
 # The caller does NOT need to know the service API key. The proxy holds
 # it. This keeps the scoped credential inside the trusted network.
 # =============================================================================
+
 
 @app.post("/json/2/{model_name}/{method_name}")
 async def json2_proxy(model_name: str, method_name: str, request: Request):
@@ -461,9 +471,7 @@ async def json2_proxy(model_name: str, method_name: str, request: Request):
 
     # 5. Forward to Odoo's JSON-2 endpoint
     client = request.app.state.client
-    odoo_endpoint = (
-        f"{ODOO_URL.rstrip('/')}/json/2/{model_name}/{method_name}"
-    )
+    odoo_endpoint = f"{ODOO_URL.rstrip('/')}/json/2/{model_name}/{method_name}"
     headers = {
         "Authorization": f"Bearer {ODOO_SERVICE_API_KEY}",
         "Content-Type": "application/json; charset=utf-8",
@@ -523,6 +531,7 @@ app.include_router(mode_router)
 # =============================================================================
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
