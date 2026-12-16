@@ -1,0 +1,100 @@
+# =============================================================================
+# FILE: .github/workflows/rollout.yml
+# =============================================================================
+# PURPOSE:
+#   Staged rollout of NODE updates (ADR-041). release.yml starts every
+#   release at a share of installations (10%). This workflow:
+#
+#     daily (schedule)  widens the newest published release: 50% after
+#                       2 days, everyone after 5 days. A paused release (0)
+#                       is never advanced; a percentage is never lowered.
+#     by hand           sets the percentage of any release:
+#                         0    pause: nobody new gets it (installs that
+#                              already downloaded it still install it)
+#                         1-99 that share of installations
+#                         100  everyone
+#
+#   It edits only the stagingPercentage line of the update feeds
+#   (latest*.yml) with scripts/release/staging.py, so their checksums stay
+#   valid. electron-updater reads the feeds of the newest published release.
+#
+#   To stop a bad release: run this workflow with percentage 0, then
+#   publish a fixed version (it starts staged again).
+# =============================================================================
+
+name: Update rollout
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v1.2.3 (empty = the newest published release)"
+        required: false
+        default: ""
+      percentage:
+        description: "0 = pause, 1-99 = that share of installations, 100 = everyone"
+        required: true
+        default: "100"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-rollout
+  cancel-in-progress: false
+
+jobs:
+  rollout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set or advance the rollout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          TAG_IN: ${{ inputs.tag }}
+          PERCENT_IN: ${{ inputs.percentage }}
+        run: |
+          set -euo pipefail
+          staging="$GITHUB_WORKSPACE/scripts/release/staging.py"
+          if [[ -n "${TAG_IN:-}" ]]; then
+            if [[ ! "$TAG_IN" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::tag must look like v1.2.3"
+              exit 1
+            fi
+            tag="$TAG_IN"
+          elif ! tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null)"; then
+            echo "No published release yet: nothing to roll out." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          published="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json publishedAt --jq '.publishedAt // ""')"
+
+          mkdir -p "$RUNNER_TEMP/feeds" && cd "$RUNNER_TEMP/feeds"
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern 'latest*.yml' --clobber
+          shopt -s nullglob
+          feeds=(latest*.yml)
+          if (( ${#feeds[@]} == 0 )); then
+            echo "::error::$tag has no update feeds (latest*.yml)"
+            exit 1
+          fi
+          before="$(sha256sum "${feeds[@]}")"
+
+          echo "### $tag" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            python3 "$staging" set "$PERCENT_IN" "${feeds[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [[ -z "$published" ]]; then
+            echo "$tag is a draft: the schedule only advances published releases." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          else
+            python3 "$staging" advance --published-at "$published" "${feeds[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [[ "$(sha256sum "${feeds[@]}")" != "$before" ]]; then
+            gh release upload "$tag" "${feeds[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "Uploaded the updated feeds." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
