@@ -50,7 +50,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
-const { spawn, exec, execSync } = require('child_process');
+const { spawn, exec, execFile, execSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const https = require('https');
@@ -2680,9 +2680,17 @@ registerSafe('vpn-remove-peer', async (event, username) => {
     });
 });
 
+// `wg show` needs root. -n: if sudo would ask for a password, fail at once
+// instead of prompting in the terminal that ran the Launcher (the prompt
+// appeared on every start). Works when the user has a NOPASSWD sudoers rule
+// for wg; otherwise the VPN tab shows the error. Argument array, no shell.
+function wgShow(callback) {
+    execFile('sudo', ['-n', 'wg', 'show'], { cwd: PROJECT_ROOT, timeout: 10000 }, callback);
+}
+
 registerSafe('vpn-list-peers', () => {
     return new Promise((resolve) => {
-        exec('sudo wg show', { cwd: PROJECT_ROOT }, (error, stdout) => {
+        wgShow((error, stdout) => {
             if (error) {
                 resolve({ success: false, error: error.message });
             } else {
@@ -2694,7 +2702,7 @@ registerSafe('vpn-list-peers', () => {
 
 registerSafe('vpn-status', () => {
     return new Promise((resolve) => {
-        exec('sudo wg show', { cwd: PROJECT_ROOT }, (error, stdout) => {
+        wgShow((error, stdout) => {
             if (error) {
                 resolve({ running: false, error: error.message });
             } else {
