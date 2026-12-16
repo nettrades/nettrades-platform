@@ -171,6 +171,39 @@ jobs:
       - name: vswhere on PATH (the Windows bundle ships the Visual C++ runtime)
         if: runner.os == 'Windows'
         run: echo "/c/Program Files (x86)/Microsoft Visual Studio/Installer" >> "$GITHUB_PATH"
+      # ADR-026: Windows and macOS release builds must be signed. Fail here
+      # with a clear message instead of electron-builder's "App is not signed
+      # and forceCodeSigning is set to true" after a full build. Linux jobs
+      # have no signing (matrix.sign is empty), so they pass this check.
+      - name: Signing secrets present (Windows and macOS)
+        env:
+          SIGN_ARGS: ${{ matrix.sign }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [[ -z "$SIGN_ARGS" ]]; then
+            echo "No code signing for this target."
+            exit 0
+          fi
+          required=(CSC_LINK CSC_KEY_PASSWORD)
+          if [[ "$RUNNER_OS_NAME" == macOS ]]; then
+            required+=(APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID)
+          fi
+          missing=()
+          for name in "${required[@]}"; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            for name in "${missing[@]}"; do
+              echo "::error::$name is not set: $RUNNER_OS_NAME release builds require code signing per ADR-026. Add it as a repository secret (see the SIGNING section at the top of .github/workflows/release.yml)."
+            done
+            exit 1
+          fi
+          echo "Signing secrets present: ${required[*]}"
       - name: Build the Node bundle (includes check-node-bundle.py)
         run: scripts/build-node-bundle.sh ${{ matrix.target }} "${{ needs.draft.outputs.tag }}"
       - name: Install Launcher dependencies
