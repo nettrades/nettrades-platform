@@ -387,6 +387,7 @@ contextBridge.exposeInMainWorld('api', {
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),
     nodeLoadModel: (model) => ipcRenderer.invoke('node-load-model', model),
+    nodeUnloadModel: () => ipcRenderer.invoke('node-unload-model'),
     nodeAdmissionSettingsGet: () => ipcRenderer.invoke('node-admission-settings-get'),
     nodeAdmissionSettingsSet: (settings) => ipcRenderer.invoke('node-admission-settings-set', settings),
     // Model catalogue: the renderer sends an id, never a URL.

@@ -23,6 +23,8 @@ type fakeEngine struct {
 	cur       string
 	ensureErr error
 	asked     string
+	unloadErr error
+	unloads   int
 }
 
 func (f *fakeEngine) Models() ([]engine.Model, error) {
@@ -34,6 +36,14 @@ func (f *fakeEngine) Ensure(_ context.Context, m string) (string, error) {
 	return f.upstream, f.ensureErr
 }
 func (f *fakeEngine) UpstreamKey() string { return "upstream-key" }
+func (f *fakeEngine) Unload(context.Context) (string, error) {
+	f.unloads++
+	name := f.cur
+	if f.unloadErr == nil {
+		f.cur = ""
+	}
+	return name, f.unloadErr
+}
 
 func (f *fakeEngine) Status() supervisor.Status {
 	return supervisor.Status{State: supervisor.StateRunning}
@@ -115,6 +125,7 @@ func TestEveryV1RouteIsDefaultDeny(t *testing.T) {
 	routes := [][2]string{
 		{"GET", "/v1/gpus"}, {"GET", "/v1/models"}, {"POST", "/v1/models/download"},
 		{"GET", "/v1/models/download/j1"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/shutdown"},
+		{"POST", "/v1/models/unload"},
 		{"GET", "/v1/anything-new"},
 	}
 	for _, rt := range routes {
@@ -337,5 +348,27 @@ func TestWireGuardRoutes(t *testing.T) {
 	}
 	if r, _ := do(t, "GET", ts.URL+"/v1/wireguard", "", authed); r.StatusCode != 200 {
 		t.Errorf("status: %d", r.StatusCode)
+	}
+}
+
+// Launcher retest A4: stop the loaded model.
+func TestUnloadModel(t *testing.T) {
+	fe := &fakeEngine{cur: "a.gguf"}
+	ts, _ := setup(t, fe, nil)
+	auth := map[string]string{"Authorization": "Bearer " + tok}
+	r, body := do(t, "POST", ts.URL+"/v1/models/unload", "", auth)
+	if r.StatusCode != 200 || !strings.Contains(body, `"unloaded":"a.gguf"`) || fe.unloads != 1 {
+		t.Fatalf("unload: %d %s (calls %d)", r.StatusCode, body, fe.unloads)
+	}
+	r, body = do(t, "POST", ts.URL+"/v1/models/unload", "", auth)
+	if r.StatusCode != 200 || !strings.Contains(body, `"unloaded":null`) {
+		t.Fatalf("unload with nothing loaded: %d %s", r.StatusCode, body)
+	}
+	if r, _ := do(t, "GET", ts.URL+"/v1/models/unload", "", auth); r.StatusCode != 405 && r.StatusCode != 404 {
+		t.Errorf("GET must not unload: %d", r.StatusCode)
+	}
+	fe.cur, fe.unloadErr = "b.gguf", engine.ErrClosed
+	if r, _ := do(t, "POST", ts.URL+"/v1/models/unload", "", auth); r.StatusCode != 503 {
+		t.Errorf("shutting down: want 503, got %d", r.StatusCode)
 	}
 }

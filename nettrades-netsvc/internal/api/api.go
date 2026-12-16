@@ -66,6 +66,7 @@ type Engine interface {
 	Models() ([]engine.Model, error)
 	Current() string
 	Ensure(ctx context.Context, model string) (string, error)
+	Unload(ctx context.Context) (string, error) // stop the loaded model; "" if none
 	Status() supervisor.Status
 	UpstreamKey() string // bearer token llama-server requires
 }
@@ -116,6 +117,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/models", s.models)
 	mux.HandleFunc("POST /v1/models/download", s.download)
 	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
+	mux.HandleFunc("POST /v1/models/unload", s.unload)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
 	mux.HandleFunc("POST /v1/shutdown", s.shutdown)
 	mux.HandleFunc("GET /v1/wireguard", s.wgStatus)
@@ -214,6 +216,25 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+}
+
+// unload stops the loaded model and frees its memory. 200 with
+// {"unloaded": "<model>"} or {"unloaded": null} when nothing was loaded.
+func (s *Server) unload(w http.ResponseWriter, r *http.Request) {
+	name, err := s.d.Engine.Unload(r.Context())
+	switch {
+	case errors.Is(err, engine.ErrClosed):
+		writeErr(w, http.StatusServiceUnavailable, "daemon is shutting down")
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var unloaded any
+	if name != "" {
+		unloaded = name
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"unloaded": unloaded})
 }
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {

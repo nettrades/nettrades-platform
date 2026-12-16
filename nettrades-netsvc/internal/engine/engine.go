@@ -416,6 +416,36 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	return newURL, nil
 }
 
+// Unload stops the loaded model's llama-server and frees its memory
+// (Launcher retest A4: there was no way to stop a model). The daemon keeps
+// running; the next chat loads a model again. It is serialised with Ensure,
+// so it waits for a load in progress instead of racing it, and like a swap it
+// ends any answer still being streamed. It returns the name of the model
+// that was unloaded, "" when none was loaded.
+func (m *Manager) Unload(ctx context.Context) (string, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return "", ErrClosed
+	}
+	sup, cur := m.sup, m.cur
+	m.mu.Unlock()
+	if sup == nil {
+		return "", nil
+	}
+	if err := sup.Stop(ctx); err != nil {
+		return cur, fmt.Errorf("stopping llama-server: %w", err)
+	}
+	m.mu.Lock()
+	m.sup, m.cur, m.url = nil, "", ""
+	m.mu.Unlock()
+	m.cfg.Logf("unloaded %s", cur)
+	return cur, nil
+}
+
 // onExit logs the last lines llama-server printed when it dies unexpectedly,
 // so a crash is diagnosable from the daemon log. Normal output is not logged
 // (it can be large); only this short tail, only on a crash.
