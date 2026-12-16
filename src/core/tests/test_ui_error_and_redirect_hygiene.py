@@ -9,6 +9,7 @@ deploy/docker/nettrades-ui/app/admin.py and main.py:
 - ``_safe_next`` must not let ``?next=`` send a logged-in admin to another
   site. Browsers treat ``\\`` like ``/``, so ``/\\evil.com`` is ``//evil.com``.
 """
+
 import importlib
 import json
 import logging
@@ -41,10 +42,23 @@ def admin_mod():
 # ---------------------------------------------------------------------------
 # _safe_next
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("evil", [
-    "/\\evil.com", "/\\/evil.com", "/\\\\evil.com", "//evil.com", "https://evil.com",
-    "javascript:alert(1)", "/\t/evil.com", "/\n/evil.com", "/\x00", "", None, "admin",
-])
+@pytest.mark.parametrize(
+    "evil",
+    [
+        "/\\evil.com",
+        "/\\/evil.com",
+        "/\\\\evil.com",
+        "//evil.com",
+        "https://evil.com",
+        "javascript:alert(1)",
+        "/\t/evil.com",
+        "/\n/evil.com",
+        "/\x00",
+        "",
+        None,
+        "admin",
+    ],
+)
 def test_safe_next_refuses_offsite_targets(admin_mod, evil):
     assert admin_mod._safe_next(evil) == "/admin"
 
@@ -106,7 +120,9 @@ ADMIN_CALLS = [
 
 
 @pytest.mark.parametrize("method,path,body", ADMIN_CALLS)
-def test_admin_errors_are_logged_not_returned(failing_admin, caplog, method, path, body):
+def test_admin_errors_are_logged_not_returned(
+    failing_admin, caplog, method, path, body
+):
     with caplog.at_level(logging.ERROR):
         r = getattr(failing_admin, method)(path, **({"json": body} if body else {}))
     assert r.status_code == 200
@@ -119,7 +135,7 @@ def test_admin_errors_are_logged_not_returned(failing_admin, caplog, method, pat
 # ---------------------------------------------------------------------------
 # main.py (run in a subprocess: its package name "app" clashes with src/core)
 # ---------------------------------------------------------------------------
-_DRIVER = textwrap.dedent('''
+_DRIVER = textwrap.dedent("""
     import json, sys
     sys.path.insert(0, {ui!r})
     from fastapi.testclient import TestClient
@@ -149,16 +165,25 @@ _DRIVER = textwrap.dedent('''
     r = c.post("/api/attachments/extract", files={{"file": ("a.pdf", b"%PDF-1.4 x")}})
     out["pdf"] = [r.status_code, r.text]
     print("RESULT" + json.dumps(out))
-''')
+""")
 
 
 @pytest.fixture(scope="module")
 def main_results():
-    env = {"PATH": "/usr/bin:/bin", "HOME": tempfile.gettempdir(),
-           "SESSION_SECRET": "s" * 40, "ASR_SERVICE_URL": ""}
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": tempfile.gettempdir(),
+        "SESSION_SECRET": "s" * 40,
+        "ASR_SERVICE_URL": "",
+    }
     r = subprocess.run(
         [sys.executable, "-c", _DRIVER.format(ui=str(UI), secret=SECRET)],
-        env=env, capture_output=True, text=True, timeout=60, cwd=str(UI))
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=str(UI),
+    )
     line = [ln for ln in r.stdout.splitlines() if ln.startswith("RESULT")]
     assert line, r.stdout + r.stderr
     return json.loads(line[0][6:]), r.stderr

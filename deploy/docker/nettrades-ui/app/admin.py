@@ -15,24 +15,28 @@
 #   and see which model is loaded. The chat UI uses the same service through
 #   /api/voice/transcribe in main.py.
 # =============================================================================
-import os
-import json
 import asyncio
+import json
 import logging
-from fastapi import APIRouter, Request, Depends, HTTPException, status, Form
-from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse
-from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
-from typing import Optional, List
+import os
+from typing import List, Optional
 from urllib.parse import urlsplit
 
 import httpx
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
 from .admin_validation import (
-    validate_action, validate_service, validate_repository, validate_cron,
-    resolve_backup_path, write_env_atomic,
+    resolve_backup_path,
+    validate_action,
+    validate_cron,
+    validate_repository,
+    validate_service,
+    write_env_atomic,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -41,7 +45,9 @@ templates = Jinja2Templates(directory="templates")
 ADMIN_WEB_ENABLED = os.getenv("ADMIN_WEB_ENABLED", "true").lower() == "true"
 ENV_FILE = os.getenv("NETTRADES_ENV_FILE", "/app/deploy/docker/.env")
 PROJECT_ROOT = os.getenv("PROJECT_ROOT", "/app")
-COMPOSE_FILE = os.getenv("NETTRADES_COMPOSE_FILE", "/app/deploy/docker/docker-compose.yaml")
+COMPOSE_FILE = os.getenv(
+    "NETTRADES_COMPOSE_FILE", "/app/deploy/docker/docker-compose.yaml"
+)
 
 ODOO_URL = os.getenv("ODOO_URL", "http://odoo:8069")
 ODOO_DB = os.getenv("ODOO_DB", "odoo")
@@ -62,8 +68,13 @@ def _safe_next(value: Optional[str]) -> str:
     ``//evil.com`` and drop tabs and newlines, so either would turn a
     local-looking path into an off-site redirect.
     """
-    if (not value or not value.startswith("/") or value.startswith("//")
-            or "\\" in value or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)):
+    if (
+        not value
+        or not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
+    ):
         return "/admin"
     parts = urlsplit(value)
     if parts.scheme or parts.netloc:
@@ -83,6 +94,7 @@ def _log_failure(what: str) -> str:
 def _oauth_enabled() -> bool:
     cid = os.getenv("ODOO_OAUTH_CLIENT_ID", "").strip()
     return bool(cid and cid != "changeit")
+
 
 async def _odoo_authenticate(login: str, password: str) -> Optional[dict]:
     """
@@ -108,24 +120,30 @@ async def _odoo_authenticate(login: str, password: str) -> Optional[dict]:
             return None
 
         odoo_session_id = r.cookies.get("session_id")
-        
-        # 1. UID 1 is __system__, UID 2 is usually the root admin. 
+
+        # 1. UID 1 is __system__, UID 2 is usually the root admin.
         # Treat them as admins automatically.
-        is_admin = (uid <= 2)
-        
+        is_admin = uid <= 2
+
         # 2. If not the root admin, check the standard Odoo system group
         # and the specific NETTRADES admin group.
         if not is_admin:
             groups_payload = {
-                "jsonrpc": "2.0", "method": "call",
+                "jsonrpc": "2.0",
+                "method": "call",
                 "params": {
-                    "service": "object", "method": "execute_kw",
+                    "service": "object",
+                    "method": "execute_kw",
                     "args": [
-                        ODOO_DB, uid, password,
-                        "res.users", "has_group",
+                        ODOO_DB,
+                        uid,
+                        password,
+                        "res.users",
+                        "has_group",
                         ["base.group_system"],  # Standard Odoo Admin
                     ],
-                }, "id": 2,
+                },
+                "id": 2,
             }
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
@@ -134,13 +152,17 @@ async def _odoo_authenticate(login: str, password: str) -> Optional[dict]:
                     is_admin = bool(gr.json().get("result"))
             except Exception:
                 pass
-            
+
             # Fallback: check the specific NETTRADES group
             if not is_admin:
-                groups_payload["params"]["args"][4] = ["nettrades_gpu_admin.group_gpu_administrator"]
+                groups_payload["params"]["args"][4] = [
+                    "nettrades_gpu_admin.group_gpu_administrator"
+                ]
                 try:
                     async with httpx.AsyncClient(timeout=10.0) as client:
-                        gr = await client.post(f"{ODOO_URL}/jsonrpc", json=groups_payload)
+                        gr = await client.post(
+                            f"{ODOO_URL}/jsonrpc", json=groups_payload
+                        )
                     if gr.status_code == 200:
                         is_admin = bool(gr.json().get("result"))
                 except Exception:
@@ -157,6 +179,7 @@ async def _odoo_authenticate(login: str, password: str) -> Optional[dict]:
         logger.error(f"Odoo auth request failed: {type(e).__name__}: {e}")
         return None
 
+
 def require_admin(request: Request):
     """
     Dependency: admin console requires an authenticated *admin* session.
@@ -169,10 +192,16 @@ def require_admin(request: Request):
         raise HTTPException(status_code=404)
     user = request.session.get("user")
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+        )
     if not user.get("is_admin"):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator access required")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator access required",
+        )
     return user
+
 
 # -----------------------------------------------------------------------------
 # Login / logout
@@ -213,7 +242,9 @@ async def login_submit(
             status_code=401,
         )
     request.session["user"] = user
-    logger.info(f"Login: {user['username']} (uid={user['uid']}, admin={user['is_admin']})")
+    logger.info(
+        f"Login: {user['username']} (uid={user['uid']}, admin={user['is_admin']})"
+    )
     if user.get("is_admin"):
         return RedirectResponse(url=safe_next, status_code=303)
     return RedirectResponse(url="/", status_code=303)
@@ -240,6 +271,7 @@ async def admin_index(request: Request, user=Depends(require_admin)):
         },
     )
 
+
 # -----------------------------------------------------------------------------
 # Container Management
 # -----------------------------------------------------------------------------
@@ -248,7 +280,11 @@ async def list_containers(user=Depends(require_admin)):
     """Run `docker ps` and return the parsed list."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "docker", "ps", "-a", "--format", "{{json .}}",
+            "docker",
+            "ps",
+            "-a",
+            "--format",
+            "{{json .}}",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -262,23 +298,26 @@ async def list_containers(user=Depends(require_admin)):
                 c = json.loads(ln)
             except json.JSONDecodeError:
                 continue
-            
+
             # Docker names look like /docker-nettrades-ui-1
             name = c.get("Names", "").lstrip("/")
             # Extract service name (remove project prefix and replica suffix)
             parts = name.split("-")
             service = parts[-2] if len(parts) > 2 and parts[-1].isdigit() else name
-            
-            containers.append({
-                "name": name,
-                "service": service,
-                "state": c.get("State") or "?",
-                "status": c.get("Status") or "",
-                "health": c.get("Health") or "",
-            })
+
+            containers.append(
+                {
+                    "name": name,
+                    "service": service,
+                    "state": c.get("State") or "?",
+                    "status": c.get("Status") or "",
+                    "health": c.get("Health") or "",
+                }
+            )
         return {"containers": containers, "error": None}
     except Exception:
         return {"containers": [], "error": _log_failure("Listing containers")}
+
 
 @router.post("/api/containers/{action}/{service}")
 async def container_action(action: str, service: str, user=Depends(require_admin)):
@@ -293,21 +332,34 @@ async def container_action(action: str, service: str, user=Depends(require_admin
         # 1. Find the actual container name using the compose service label.
         #    Argument list, no shell: `service` cannot break out of the command.
         proc = await asyncio.create_subprocess_exec(
-            "docker", "ps", "-a",
-            "--filter", f"label=com.docker.compose.service={service}",
-            "--format", "{{.Names}}",
+            "docker",
+            "ps",
+            "-a",
+            "--filter",
+            f"label=com.docker.compose.service={service}",
+            "--format",
+            "{{.Names}}",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
         out, err = await proc.communicate()
-        container_name = out.decode("utf-8", "replace").strip().splitlines()[0] if out.strip() else ""
+        container_name = (
+            out.decode("utf-8", "replace").strip().splitlines()[0]
+            if out.strip()
+            else ""
+        )
 
         if not container_name:
-            return {"success": False, "error": f"Container for service '{service}' not found."}
+            return {
+                "success": False,
+                "error": f"Container for service '{service}' not found.",
+            }
 
         # 2. Perform the action on that container.
         proc = await asyncio.create_subprocess_exec(
-            "docker", action, container_name,
+            "docker",
+            action,
+            container_name,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -321,6 +373,7 @@ async def container_action(action: str, service: str, user=Depends(require_admin
     except Exception:
         return {"success": False, "error": _log_failure(f"docker {action} {service}")}
 
+
 # -----------------------------------------------------------------------------
 # Nodes / Cluster / Routing Proxy (to LangGraph)
 # -----------------------------------------------------------------------------
@@ -328,7 +381,9 @@ async def container_action(action: str, service: str, user=Depends(require_admin
 async def get_nodes(user=Depends(require_admin)):
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            r = await client.get(f"{LANGGRAPH_URL}/nodes", headers={"X-API-Key": LANGGRAPH_API_KEY})
+            r = await client.get(
+                f"{LANGGRAPH_URL}/nodes", headers={"X-API-Key": LANGGRAPH_API_KEY}
+            )
             if r.status_code == 200:
                 return r.json()
             return {"nodes": [], "error": f"LangGraph HTTP {r.status_code}"}
@@ -340,12 +395,15 @@ async def get_nodes(user=Depends(require_admin)):
 async def get_cluster(user=Depends(require_admin)):
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            r = await client.get(f"{LANGGRAPH_URL}/cluster/1", headers={"X-API-Key": LANGGRAPH_API_KEY})
+            r = await client.get(
+                f"{LANGGRAPH_URL}/cluster/1", headers={"X-API-Key": LANGGRAPH_API_KEY}
+            )
             if r.status_code == 200:
                 return r.json()
             return {"error": f"LangGraph HTTP {r.status_code}"}
     except Exception:
         return {"error": _log_failure("Fetching the cluster from LangGraph")}
+
 
 @router.post("/api/cluster/relaunch")
 async def relaunch_cluster(user=Depends(require_admin)):
@@ -353,26 +411,36 @@ async def relaunch_cluster(user=Depends(require_admin)):
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             r = await client.post(
-                f"{LANGGRAPH_URL}/rpc/relaunch", 
+                f"{LANGGRAPH_URL}/rpc/relaunch",
                 headers={"X-API-Key": LANGGRAPH_API_KEY},
-                json={"cluster_id": 1}
+                json={"cluster_id": 1},
             )
             if r.status_code == 200:
                 return r.json()
-            return {"success": False, "error": f"LangGraph HTTP {r.status_code}: {r.text}"}
+            return {
+                "success": False,
+                "error": f"LangGraph HTTP {r.status_code}: {r.text}",
+            }
     except Exception:
         return {"success": False, "error": _log_failure("Cluster relaunch")}
+
 
 @router.get("/api/routing")
 async def get_routing(user=Depends(require_admin)):
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
-            r = await client.get(f"{LANGGRAPH_URL}/routing/events?limit=50", headers={"X-API-Key": LANGGRAPH_API_KEY})
+            r = await client.get(
+                f"{LANGGRAPH_URL}/routing/events?limit=50",
+                headers={"X-API-Key": LANGGRAPH_API_KEY},
+            )
             if r.status_code == 200:
                 return r.json()
             return {"events": [], "error": f"LangGraph HTTP {r.status_code}"}
     except Exception:
-        return {"events": [], "error": _log_failure("Fetching routing events from LangGraph")}
+        return {
+            "events": [],
+            "error": _log_failure("Fetching routing events from LangGraph"),
+        }
 
 
 # -----------------------------------------------------------------------------
@@ -490,17 +558,25 @@ async def list_backups(user=Depends(require_admin)):
             if f.startswith("nettrades-backup-") and f.endswith(".tar.gz"):
                 path = os.path.join(backup_dir, f)
                 stat = os.stat(path)
-                backups.append({
-                    "name": f, "path": path,
-                    "size": stat.st_size, "created": stat.st_mtime,
-                })
+                backups.append(
+                    {
+                        "name": f,
+                        "path": path,
+                        "size": stat.st_size,
+                        "created": stat.st_mtime,
+                    }
+                )
     return sorted(backups, key=lambda x: x["created"], reverse=True)
 
 
 @router.post("/api/backup/run")
 async def run_backup(remote: bool = False, user=Depends(require_admin)):
     async def stream_logs():
-        argv = ["bash", "/app/scripts/backup.sh"] + (["--remote"] if remote else []) + ["--auto"]
+        argv = (
+            ["bash", "/app/scripts/backup.sh"]
+            + (["--remote"] if remote else [])
+            + ["--auto"]
+        )
         yield f"data: [INFO] Executing: {' '.join(argv)}\n\n"
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -518,11 +594,13 @@ async def run_backup(remote: bool = False, user=Depends(require_admin)):
             yield f"data: {line.decode('utf-8', errors='replace').strip()}\n\n"
         await proc.wait()
         yield f"data: [DONE] exit={proc.returncode}\n\n"
+
     return StreamingResponse(stream_logs(), media_type="text/event-stream")
 
 
 class RestoreRequest(BaseModel):
     backup_path: str
+
 
 # -----------------------------------------------------------------------------
 # Backup / restore execution (SSE)
@@ -530,7 +608,9 @@ class RestoreRequest(BaseModel):
 @router.post("/api/restore")
 async def run_restore(req: RestoreRequest, user=Depends(require_admin)):
     try:
-        backup_path = resolve_backup_path(os.getenv("BACKUP_DIR", "/app/backups"), req.backup_path)
+        backup_path = resolve_backup_path(
+            os.getenv("BACKUP_DIR", "/app/backups"), req.backup_path
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -553,4 +633,5 @@ async def run_restore(req: RestoreRequest, user=Depends(require_admin)):
             yield f"data: {line.decode('utf-8', errors='replace').strip()}\n\n"
         await proc.wait()
         yield f"data: [DONE] exit={proc.returncode}\n\n"
+
     return StreamingResponse(stream_logs(), media_type="text/event-stream")
