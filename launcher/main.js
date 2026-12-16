@@ -59,6 +59,7 @@ const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
+const windowGuard = require('./window-guard');
 const emergencyAccess = require('./emergency-access');
 const { makeChangeLogger } = require('./log-throttle');
 
@@ -147,9 +148,24 @@ let ENTERPRISE_BACKEND = process.env.ENTERPRISE_BACKEND || 'odoo';
 // directly. If you add a handler and forget, the launcher will crash the first
 // time the channel is touched twice.
 // =============================================================================
+// The only page allowed to call IPC: the Launcher's own index.html, in the
+// main frame of mainWindow (window-guard.js). Anything else is refused, so a
+// page the window was sent to, or a subframe, gets no window.api powers.
+const APP_PAGE_URL = windowGuard.appPageUrl(path.join(__dirname, 'index.html'));
+
+function isTrustedSender(event) {
+    return windowGuard.isTrustedSender(event, mainWindow && mainWindow.webContents, APP_PAGE_URL);
+}
+
 function registerSafe(channel, handler) {
     try { ipcMain.removeHandler(channel); } catch (_) { /* no-op if not registered */ }
-    ipcMain.handle(channel, handler);
+    ipcMain.handle(channel, (event, ...args) => {
+        if (!isTrustedSender(event)) {
+            logError(`IPC '${channel}' refused: untrusted sender ${String(event?.senderFrame?.url).slice(0, 200)}`);
+            throw new Error('IPC refused: untrusted sender');
+        }
+        return handler(event, ...args);
+    });
 }
 
 // =============================================================================
@@ -331,6 +347,20 @@ function createWindow() {
     });
 
     mainWindow.loadFile('index.html');
+
+    // The window only ever shows index.html. Refuse navigation, redirects
+    // and <webview> to anything else; links go out through the window-open
+    // handler below (the default browser), never into this window.
+    const wc = mainWindow.webContents;
+    const stayOnAppPage = (event, url) => {
+        if (!windowGuard.isAppPage(url, APP_PAGE_URL)) {
+            event.preventDefault();
+            logError(`Blocked navigation to ${String(url).slice(0, 200)}`);
+        }
+    };
+    wc.on('will-navigate', stayOnAppPage);
+    wc.on('will-redirect', stayOnAppPage);
+    wc.on('will-attach-webview', (event) => event.preventDefault());
 
     // Show window when ready
     mainWindow.once('ready-to-show', () => {
@@ -3921,18 +3951,21 @@ registerSafe('close-window', () => {
 // WINDOW CONTROLS — must use ipcMain.on because preload uses ipcRenderer.send
 // =============================================================================
 
-ipcMain.on('window-minimize', () => {
+ipcMain.on('window-minimize', (event) => {
+    if (!isTrustedSender(event)) return;
     if (mainWindow) mainWindow.minimize();
 });
 
-ipcMain.on('window-maximize', () => {
+ipcMain.on('window-maximize', (event) => {
+    if (!isTrustedSender(event)) return;
     if (mainWindow) {
         if (mainWindow.isMaximized()) mainWindow.unmaximize();
         else mainWindow.maximize();
     }
 });
 
-ipcMain.on('window-close', () => {
+ipcMain.on('window-close', (event) => {
+    if (!isTrustedSender(event)) return;
     if (mainWindow) mainWindow.close();
 });
 

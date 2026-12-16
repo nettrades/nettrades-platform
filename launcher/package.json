@@ -57,6 +57,7 @@
       "updater.js",
       "vram-admission.js",
       "model-catalog.js",
+      "window-guard.js",
       "emergency-access.js",
       "build-resources/icon.png"
     ],
