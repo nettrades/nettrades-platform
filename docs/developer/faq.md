@@ -198,7 +198,7 @@ For Docker Compose: `docker compose logs --tail=100 <service>`. For Kubernetes: 
 
 ### How do I set up alerts?
 
-Modify `deploy/docker/alert-rules.yml` (or the Kubernetes equivalent) to define custom alert conditions. The platform includes default alerts for node health, GPU utilisation, and database connectivity.
+Add rules to `deploy/docker/prometheus/rules/` (any `*.yml` file there is loaded), or the Kubernetes equivalent. The default rules in `nettrades.yml` cover disk, backups, PostgreSQL and any scrape target that is down. Alerts are routed by `deploy/docker/alertmanager.yml`.
 
 ### Can I integrate with external monitoring (e.g., Datadog, New Relic)?
 

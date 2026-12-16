@@ -9,6 +9,17 @@
 # UPDATES (2026-07-29):
 #   - Removed GPUStack scrape targets (replaced by NVIDIA Dynamo).
 #   - Added placeholder for Dynamo metrics (currently none exposed).
+#
+# UPDATES (2026-12-16, issue #33):
+#   - Removed the odoo job: Odoo 19 has no /metrics endpoint, so every
+#     scrape was a 404. Odoo health is covered by its container healthcheck
+#     and verify-deployment.sh.
+#   - langgraph target: the compose service is langgraph-server; the name
+#     "langgraph" did not resolve, so the API was never scraped.
+#   - llama-cpp: llama-server serves /metrics only with --metrics, which
+#     docker-compose.yaml and docker-compose.gpu.yaml now pass.
+#   - Alert rules: prometheus/rules/*.yml is now in the repository (it was
+#     git-ignored, so a fresh deployment had no alert rules at all).
 # =============================================================================
 global:
   scrape_interval: 15s
@@ -34,13 +45,11 @@ scrape_configs:
     static_configs:
       - targets: ['llama-cpp:8080']
 
-  - job_name: 'odoo'
-    static_configs:
-      - targets: ['odoo:8069']
+  # No 'odoo' job: Odoo 19 does not expose /metrics (issue #33).
 
   - job_name: 'langgraph'
     static_configs:
-      - targets: ['langgraph:8000']
+      - targets: ['langgraph-server:8000']
 
   # (Optional) Add Dynamo metrics when confirmed.
   # - job_name: 'dynamo'
