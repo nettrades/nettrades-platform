@@ -32,6 +32,18 @@
 #   2026-11-06: FIXED projector filename for audar-asr. The correct file is
 #               mmproj-Audar-ASR-V1-Flash.gguf (no -BF16 suffix). The old
 #               name caused a 404 on every download attempt.
+#   2026-12-15: FIXED three download defects in download_with_retries:
+#               - TLS certificates are verified again (wget ran with
+#                 --no-check-certificate, so any certificate was accepted);
+#               - curl no longer aborts after 120 s in total (--max-time
+#                 killed every download longer than two minutes, i.e. any
+#                 model over ~1 GB on an ordinary line); a transfer is now
+#                 abandoned only when it stalls (< 1 KiB/s for 120 s);
+#               - the download goes to <file>.part and is renamed only when
+#                 the tool reports success, so an interrupted download is
+#                 never mistaken for a complete model on the next run.
+#               curl also fails on HTTP errors (--fail) instead of saving
+#               the error page as the model.
 # =============================================================================
 
 set -euo pipefail
@@ -177,18 +189,27 @@ ensure_git() {
 download_with_retries() {
     local url="$1"
     local output="$2"
+    local part="${output}.part"
     local max_retries=5
     local retry_delay=10
     local attempt=1
 
     while [ $attempt -le $max_retries ]; do
         echo "Download attempt $attempt/$max_retries..."
+        rm -f "$part"
+        # Both tools verify TLS certificates (never --no-check-certificate) and
+        # give up only on a stalled transfer, never on total time. The file is
+        # written to $part and renamed only on success.
         if command -v wget &>/dev/null; then
-            if wget --tries=1 --timeout=120 --no-check-certificate -O "$output" "$url" --progress=dot:giga; then
+            # --timeout is per network operation (connect, read), not total.
+            if wget --tries=1 --timeout=120 -O "$part" "$url" --progress=dot:giga; then
+                mv -f "$part" "$output"
                 return 0
             fi
         elif command -v curl &>/dev/null; then
-            if curl -L --retry 1 --max-time 120 -o "$output" "$url" --progress-bar; then
+            if curl -L --fail --retry 1 --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
+                    -o "$part" "$url" --progress-bar; then
+                mv -f "$part" "$output"
                 return 0
             fi
         else
@@ -196,7 +217,7 @@ download_with_retries() {
             return 1
         fi
         echo "Download failed. Removing partial file..."
-        rm -f "$output"
+        rm -f "$part"
         if [ $attempt -lt $max_retries ]; then
             echo "Retrying in $retry_delay seconds..."
             sleep $retry_delay
