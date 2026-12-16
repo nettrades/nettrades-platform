@@ -446,21 +446,22 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Helper: Install bcrypt
     # -------------------------------------------------------------------------
+    # Prometheus web.yml accepts only bcrypt hashes. Use the venv's Python
+    # (where bcrypt gets installed) when there is one.
+    BCRYPT_PY="python3"
+    [[ -x "$VENV_DIR/bin/python" ]] && BCRYPT_PY="$VENV_DIR/bin/python"
     ensure_bcrypt() {
         log_step "Ensuring bcrypt is available for Prometheus password hashing..."
-        if python3 -c "import bcrypt" 2>/dev/null; then
+        if "$BCRYPT_PY" -c "import bcrypt" 2>/dev/null; then
             log_success "bcrypt already available"
             return 0
-        else
-            log_info "bcrypt not found – installing via pip in the virtual environment..."
-            if "$VENV_DIR/bin/python" -m pip install bcrypt 2>/dev/null; then
-                log_success "bcrypt installed successfully"
-                return 0
-            else
-                log_warning "Could not install bcrypt. Fallback to plain-text passwords."
-                return 1
-            fi
         fi
+        log_info "bcrypt not found – installing it for $BCRYPT_PY..."
+        if "$BCRYPT_PY" -m pip install bcrypt 2>/dev/null; then
+            log_success "bcrypt installed successfully"
+            return 0
+        fi
+        return 1
     }
 
     # -----------------------------------------------------------------------------
@@ -1061,7 +1062,14 @@ EOF
     log_step "Generating Grafana datasource provisioning..."
     GRAFANA_DATASOURCES_DIR="$DEPLOY_DIR/grafana-datasources"
     GRAFANA_DATASOURCES_FILE="$GRAFANA_DATASOURCES_DIR/datasources.yaml"
-    PROMETHEUS_PASSWORD="${PROMETHEUS_PASSWORD:-admin}"
+    # No default: phase-env.sh generates PROMETHEUS_PASSWORD into .env. A
+    # missing or well-known value would put Prometheus behind admin/admin.
+    case "${PROMETHEUS_PASSWORD:-}" in
+        ""|admin|changeit|change_me_in_production|password|test)
+            log_error "PROMETHEUS_PASSWORD is empty or a known default. Run scripts/phase-env.sh to generate one, or set a strong value in $DEPLOY_DIR/.env."
+            exit 1
+            ;;
+    esac
     mkdir -p "$GRAFANA_DATASOURCES_DIR"
 
     if [[ -f "$GRAFANA_DATASOURCES_FILE" ]]; then
@@ -1080,13 +1088,16 @@ datasources:
     basicAuth: true
     basicAuthUser: admin
     secureJsonData:
-      basicAuthPassword: ${PROMETHEUS_PASSWORD}
+      basicAuthPassword: '${PROMETHEUS_PASSWORD//\'/\'\'}'
     isDefault: true
     editable: false
 EOF
     log_success "Grafana datasource provisioning created"
 
-    ensure_bcrypt || log_warning "bcrypt installation failed – Prometheus will use plain-text passwords"
+    if ! ensure_bcrypt; then
+        log_error "bcrypt is not available for $BCRYPT_PY and could not be installed. Prometheus web.yml needs a bcrypt hash; install it with: $BCRYPT_PY -m pip install bcrypt"
+        exit 1
+    fi
 
     # =============================================================================
     # Generate Prometheus web.yml with basic auth
@@ -1094,7 +1105,6 @@ EOF
     log_step "Generating Prometheus web.yml with basic auth..."
     WEB_CONFIG_DIR="$DEPLOY_DIR/prometheus"
     WEB_CONFIG_FILE="$WEB_CONFIG_DIR/web.yml"
-    PROMETHEUS_PASSWORD="${PROMETHEUS_PASSWORD:-admin}"
 
     if [[ -d "$WEB_CONFIG_FILE" ]]; then
         rm -rf "$WEB_CONFIG_FILE"
@@ -1102,29 +1112,21 @@ EOF
 
     mkdir -p "$WEB_CONFIG_DIR"
 
+    # The password reaches Python through the environment, never through the
+    # program text, so no character in it can change what runs.
     HASH=""
-    if python3 -c "import bcrypt" 2>/dev/null; then
-        HASH=$(python3 -c "import bcrypt; print(bcrypt.hashpw('$PROMETHEUS_PASSWORD'.encode(), bcrypt.gensalt()).decode())")
-    else
-        log_warning "bcrypt not available – using plain-text password (INSECURE)."
-        HASH="$PROMETHEUS_PASSWORD"
+    if ! HASH=$(PROMETHEUS_PASSWORD="$PROMETHEUS_PASSWORD" "$BCRYPT_PY" -c \
+        'import bcrypt, os; print(bcrypt.hashpw(os.environ["PROMETHEUS_PASSWORD"].encode(), bcrypt.gensalt()).decode())') \
+        || [[ "$HASH" != \$2* ]]; then
+        log_error "Could not bcrypt-hash PROMETHEUS_PASSWORD with $BCRYPT_PY"
+        exit 1
     fi
 
     cat > "$WEB_CONFIG_FILE" << EOF
 basic_auth_users:
     admin: '$HASH'
 EOF
-
-    if [[ "$HASH" == "$PROMETHEUS_PASSWORD" ]]; then
-        log_warning "bcrypt not available in Python – using plain-text password (INSECURE)."
-        cat > "$WEB_CONFIG_FILE" << EOF
-# WARNING: No bcrypt – basic auth uses plain text!
-basic_auth_users:
-    admin: '$PROMETHEUS_PASSWORD'
-EOF
-    else
-        log_success "Prometheus web.yml generated with bcrypt hash"
-    fi
+    log_success "Prometheus web.yml generated with bcrypt hash"
 
     REMOVE_VOLUME=false
     if [[ "$RESET_DATA" == true ]]; then
