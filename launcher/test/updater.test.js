@@ -48,3 +48,41 @@ test('packageType ignores junk and a missing resources path', () => {
     assert.strictEqual(up.packageType('/res', { readFile: noFile }), null);
     assert.strictEqual(up.packageType(undefined, { readFile: fileSays('deb') }), null);
 });
+
+// ---------------------------------------------------------------------------
+// Installing a downloaded update without asking (ADR-041)
+// ---------------------------------------------------------------------------
+const HOUR = 60 * 60 * 1000;
+const due = (o) => up.idleInstallDue({ downloadedAt: 0, now: 25 * HOUR, idleSeconds: 31 * 60, busy: false, ...o });
+
+test('an update waiting over 24 h installs once the computer has been idle 30 min', () => {
+    assert.strictEqual(due({}), true);
+});
+
+test('it waits during the first 24 h: closing the app installs it sooner', () => {
+    assert.strictEqual(due({ now: 23 * HOUR }), false);
+    assert.strictEqual(due({ now: 24 * HOUR }), true);
+});
+
+test('it never restarts while someone is using the computer', () => {
+    assert.strictEqual(due({ idleSeconds: 29 * 60 }), false);
+    assert.strictEqual(due({ idleSeconds: 30 * 60 }), true);
+});
+
+test('it never restarts during a chat or a model download', () => {
+    assert.strictEqual(due({ busy: true }), false);
+});
+
+test('no downloaded update, or unknown idle time, means no restart', () => {
+    assert.strictEqual(due({ downloadedAt: null }), false);
+    assert.strictEqual(due({ downloadedAt: undefined }), false);
+    assert.strictEqual(due({ idleSeconds: NaN }), false);
+    assert.strictEqual(due({ idleSeconds: undefined }), false);
+});
+
+test('the Launcher no longer interrupts with a "Restart Now / Later" dialog', () => {
+    const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'main.js'), 'utf8');
+    assert.doesNotMatch(src, /Restart Now/);
+    assert.match(src, /autoInstallOnAppQuit = true/);
+    assert.match(src, /idleInstallDue\(/);
+});

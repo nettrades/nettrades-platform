@@ -1217,6 +1217,36 @@
             animation: fadeIn 0.3s ease forwards;
             backdrop-filter: blur(10px);
         }
+        .update-banner {
+            position: fixed;
+            left: 24px;
+            bottom: 24px;
+            z-index: 1000;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: 10px;
+            background: rgba(20, 20, 30, 0.95);
+            border: 1px solid rgba(40, 200, 64, 0.3);
+            color: #e8e8e8;
+            font-size: 13px;
+            max-width: 460px;
+            backdrop-filter: blur(10px);
+        }
+        .update-banner button {
+            flex: none;
+            padding: 6px 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(40, 200, 64, 0.2);
+            color: #e8e8e8;
+            cursor: pointer;
+            font-size: 12px;
+        }
+        .update-banner .update-later {
+            background: transparent;
+        }
         .toast.success { border-color: rgba(40, 200, 64, 0.3); }
         .toast.error { border-color: rgba(255, 95, 87, 0.3); }
         .toast.warning { border-color: rgba(255, 189, 46, 0.3); }
@@ -5150,6 +5180,49 @@
                 toast.style.transform = 'translateX(100px)';
                 setTimeout(() => toast.remove(), 300);
             }, duration);
+        }
+
+        // ─── Update ready (ADR-041) ───
+        // Updates download and install by themselves: on quit, or after a
+        // day when the computer is idle. This only says so, and offers to
+        // restart now. No dialog, nothing to click to stay up to date.
+        function showUpdateBanner(version) {
+            if (document.getElementById('update-banner')) return;
+            const bar = document.createElement('div');
+            bar.id = 'update-banner';
+            bar.className = 'update-banner';
+            bar.setAttribute('role', 'status');
+            const text = document.createElement('span');
+            text.textContent = `NETTRADES ${version || 'update'} is ready. It installs when you close the app.`;
+            const now = document.createElement('button');
+            now.textContent = 'Restart now';
+            now.addEventListener('click', async () => {
+                now.disabled = true;
+                try {
+                    const r = await window.api.installUpdateNow();
+                    if (!r || r.success === false) {
+                        now.disabled = false;
+                        showToast(`Cannot restart now: ${(r && r.error) || 'unknown error'}`, 'error');
+                    }
+                } catch (e) {
+                    now.disabled = false;
+                    showToast(`Cannot restart now: ${e.message}`, 'error');
+                }
+            });
+            const later = document.createElement('button');
+            later.className = 'update-later';
+            later.textContent = 'Later';
+            later.addEventListener('click', () => bar.remove());
+            bar.append(text, now, later);
+            document.body.appendChild(bar);
+        }
+        if (window.api && window.api.onUpdateStatus) {
+            window.api.onUpdateStatus((s) => {
+                if (s && s.status === 'downloaded') showUpdateBanner(s.version);
+            });
+            window.api.getUpdateStatus()
+                .then((s) => { if (s && s.downloaded) showUpdateBanner(s.version); })
+                .catch(() => { /* no updater in this build */ });
         }
 
         // ─── Open App ───

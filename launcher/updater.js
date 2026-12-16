@@ -17,6 +17,13 @@
 //                              .deb or apt updates it)
 //     dev run (`electron .`)   no
 //
+//   Installing (ADR-041: updates are automatic). A downloaded update
+//   installs silently when the app quits; there is no "Restart now?"
+//   dialog. A NODE is often left running for days, so once an update has
+//   waited INSTALL_GRACE_MS, it restarts into the new version by itself,
+//   but only when the computer has been idle IDLE_INSTALL_SECONDS and no
+//   chat or model download is running (idleInstallDue).
+//
 //   The bundled Node daemon and llama-server (resources/node) are part of the
 //   app, so a Launcher update also updates them. An installed Node service is
 //   a separate copy; node-daemon.js `serviceUpdateAvailable` offers to update
@@ -31,6 +38,23 @@ const path = require('path');
 
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK_DELAY_MS = 5000;
+const INSTALL_GRACE_MS = 24 * 60 * 60 * 1000;
+const IDLE_INSTALL_SECONDS = 30 * 60;
+const IDLE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+
+/**
+ * True when a downloaded update should be installed now, without asking:
+ * it has waited at least INSTALL_GRACE_MS, the computer has been idle for
+ * IDLE_INSTALL_SECONDS (powerMonitor.getSystemIdleTime()), and nothing is
+ * running (`busy`: a chat or a model download). Unknown values mean no.
+ */
+function idleInstallDue({ downloadedAt, now, idleSeconds, busy } = {}) {
+    if (busy) return false;
+    if (typeof downloadedAt !== 'number' || !Number.isFinite(downloadedAt)) return false;
+    if (typeof now !== 'number' || !Number.isFinite(now)) return false;
+    if (typeof idleSeconds !== 'number' || !Number.isFinite(idleSeconds)) return false;
+    return now - downloadedAt >= INSTALL_GRACE_MS && idleSeconds >= IDLE_INSTALL_SECONDS;
+}
 
 /**
  * The Linux package type electron-builder records in <resources>/package-type
@@ -66,4 +90,7 @@ function updateSupport({ isPackaged, platform = process.platform, env = process.
     return { enabled: true };
 }
 
-module.exports = { updateSupport, packageType, CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS };
+module.exports = {
+    updateSupport, packageType, idleInstallDue,
+    CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, INSTALL_GRACE_MS, IDLE_INSTALL_SECONDS, IDLE_CHECK_INTERVAL_MS,
+};

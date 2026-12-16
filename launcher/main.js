@@ -47,7 +47,7 @@
 //   npm start
 // =============================================================================
 
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn, exec, execFile, execSync } = require('child_process');
@@ -621,6 +621,60 @@ registerSafe('backup-run-remote', async () => {
 // build.publish in package.json (GitHub Releases). Only published releases
 // are offered: CI uploads to a draft, a maintainer publishes it (issue #99).
 // Returns false when this install cannot update itself (updater.js says why).
+//
+// Installing is automatic too (ADR-041): a downloaded update installs
+// silently when the app quits, and the page shows a "Restart now" banner
+// instead of a dialog. An update that has waited 24 h installs by itself
+// once the computer is idle and no chat or model download is running
+// (updater.idleInstallDue).
+let updateDownloadedAt = null;
+let updateReadyVersion = null;
+let updateInstalling = false;
+let updateIdleTimer = null;
+let nodeChatsInFlight = 0;
+const nodeDownloadIds = new Set();
+
+function installUpdateNow(reason) {
+    if (updateInstalling || updateDownloadedAt === null) return false;
+    updateInstalling = true;
+    logInfo(`[updater] installing ${updateReadyVersion || 'the downloaded update'} (${reason})`);
+    // Stop the Node daemon this Launcher spawned first: on Windows the
+    // installer cannot replace nettrades-netsvc.exe or llama-server.exe
+    // while they run. An installed service is a separate copy and keeps
+    // running.
+    nodeQuitting = true;
+    stopNodeDaemon()
+        .catch((e) => logError(`Stopping the Node daemon before the update failed: ${e.message}`))
+        .finally(() => autoUpdater.quitAndInstall(true, true)); // silent, then start the new version
+    return true;
+}
+
+// A chat or a model download the daemon is still running.
+async function nodeBusy() {
+    if (nodeChatsInFlight > 0) return true;
+    if (!nodeHandle) return false; // no daemon: nothing can be running
+    for (const id of [...nodeDownloadIds]) {
+        const r = await nodeCall((c) => c.downloadStatus(id));
+        if (r.success && r.data && r.data.state === 'running') return true;
+        nodeDownloadIds.delete(id); // done, failed or unknown
+    }
+    return false;
+}
+
+async function installUpdateIfIdle() {
+    try {
+        const due = updater.idleInstallDue({
+            downloadedAt: updateDownloadedAt,
+            now: Date.now(),
+            idleSeconds: powerMonitor.getSystemIdleTime(),
+            busy: await nodeBusy(),
+        });
+        if (due) installUpdateNow('idle for 30 minutes, update waiting over 24 hours');
+    } catch (e) {
+        logError(`[updater] idle install check failed: ${e.message}`);
+    }
+}
+
 function setupAutoUpdater() {
     const support = updater.updateSupport({
         isPackaged: app.isPackaged,
@@ -632,6 +686,8 @@ function setupAutoUpdater() {
         logInfo(`Auto-update off: ${support.reason}`);
         return false;
     }
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdater.logger = {
         info: (m) => logInfo(`[updater] ${m}`),
         warn: (m) => logInfo(`[updater] ${m}`),
@@ -664,25 +720,14 @@ function setupAutoUpdater() {
         });
     });
 
-    autoUpdater.on('update-downloaded', () => {
-        mainWindow?.webContents.send('update-status', { status: 'downloaded' });
-        dialog.showMessageBox({
-            type: 'info',
-            title: 'Update Ready',
-            message: 'A new version has been downloaded. Restart the application to install it.',
-            buttons: ['Restart Now', 'Later'],
-        }).then((result) => {
-            if (result.response === 0) {
-                // Stop the Node daemon this Launcher spawned first: on Windows
-                // the installer cannot replace nettrades-netsvc.exe or
-                // llama-server.exe while they run. An installed service is a
-                // separate copy and keeps running.
-                nodeQuitting = true;
-                stopNodeDaemon()
-                    .catch((e) => logError(`Stopping the Node daemon before the update failed: ${e.message}`))
-                    .finally(() => autoUpdater.quitAndInstall());
-            }
-        });
+    autoUpdater.on('update-downloaded', (info) => {
+        if (updateDownloadedAt === null) updateDownloadedAt = Date.now();
+        updateReadyVersion = (info && typeof info.version === 'string') ? info.version : null;
+        logInfo(`[updater] ${updateReadyVersion || 'update'} downloaded; it installs when the app quits`);
+        mainWindow?.webContents.send('update-status', { status: 'downloaded', version: updateReadyVersion });
+        if (!updateIdleTimer) {
+            updateIdleTimer = setInterval(installUpdateIfIdle, updater.IDLE_CHECK_INTERVAL_MS);
+        }
     });
 
     autoUpdater.on('error', (err) => {
@@ -1123,7 +1168,10 @@ registerSafe('node-model-download', async (_, req) => {
     }
     const sha = typeof req.sha256 === 'string' ? req.sha256 : '';
     // allow_unverified must be an explicit user choice in the UI, never a default.
-    return nodeCall((c) => c.download(req.url, req.filename, sha, req.allowUnverified === true));
+    const r = await nodeCall((c) => c.download(req.url, req.filename, sha, req.allowUnverified === true));
+    // Remembered so an automatic update never restarts during a download.
+    if (r.success && r.data && typeof r.data.id === 'string') nodeDownloadIds.add(r.data.id);
+    return r;
 });
 registerSafe('node-model-download-status', async (_, id) => {
     if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return { success: false, error: 'invalid download id' };
@@ -1137,7 +1185,22 @@ registerSafe('node-chat', async (_, body) => {
         const refused = await nodeAdmissionGate(body.model);
         if (refused) return refused;
     }
-    return nodeCall((c) => c.chat(body));
+    nodeChatsInFlight += 1; // an automatic update never restarts mid-chat
+    try {
+        return await nodeCall((c) => c.chat(body));
+    } finally {
+        nodeChatsInFlight -= 1;
+    }
+});
+
+// The "Restart now" banner (index.html), and its state when the page loads.
+registerSafe('get-update-status', async () => ({
+    downloaded: updateDownloadedAt !== null,
+    version: updateReadyVersion,
+}));
+registerSafe('install-update-now', async () => {
+    if (updateDownloadedAt === null) return { success: false, error: 'No update has been downloaded yet.' };
+    return { success: installUpdateNow('the user chose Restart now') };
 });
 
 // ──────────────────────────────────────────────────────────────────────────
