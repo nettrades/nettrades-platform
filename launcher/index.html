@@ -2265,7 +2265,7 @@
                             <h4>⚙️ NETTRADES Node</h4>
                             <p id="node-status" style="font-size:13px;color:#8a9bb5;">Checking...</p>
                         </div>
-                        <button class="btn-secondary" id="node-install-service" style="display:none;">Run at startup</button>
+                        <button class="btn btn-secondary" id="node-install-service" style="display:none;">Run at startup</button>
                     </div>
                     <div id="node-detail" style="font-size:12px;color:#6a7f9a;"></div>
                     <div id="node-warning" style="font-size:12px;color:#ffbd2e;margin-top:6px;"></div>
@@ -2363,8 +2363,8 @@
             actions.innerHTML = `
                 <h2>Your Sovereign AI Control Centre</h2>
                 <div class="actions">
-                    <button class="btn-primary" onclick="switchTab('models')">Download Model</button>
-                    <button class="btn-secondary" onclick="switchTab('chat')">Chat Now</button>
+                    <button class="btn btn-primary" onclick="switchTab('models')">Download Model</button>
+                    <button class="btn btn-secondary" onclick="switchTab('chat')">Chat Now</button>
                 </div>
             `;
             container.appendChild(actions);
@@ -2377,7 +2377,7 @@
                 setupCard.innerHTML = `
                     <h3 style="margin-bottom:8px;">🚀 Set Up Your Development Environment</h3>
                     <p style="color:#8a9bb5;margin-bottom:12px;">One click installs everything you need — Docker, WSL, Python, Odoo, AI models, and more.</p>
-                    <button class="btn-primary" onclick="runQuickSetup()" id="quick-setup-btn">
+                    <button class="btn btn-primary" onclick="runQuickSetup()" id="quick-setup-btn">
                         ${state.setupRunning ? 'Setting up...' : 'Set Up Development Environment'}
                     </button>
                     <span style="margin-left:12px;font-size:12px;color:#6a7f9a;">Safe to run again — it will only install what's missing</span>
@@ -2484,8 +2484,8 @@
                 <div class="header-actions">
                     <h2>🎬 Demo Command Centre</h2>
                     <div class="actions">
-                        <button class="btn-primary" id="btn-demo-precheck">🔍 Run Pre‑Demo Check</button>
-                        <button class="btn-secondary" id="btn-demo-refresh">🔄 Refresh</button>
+                        <button class="btn btn-primary" id="btn-demo-precheck">🔍 Run Pre‑Demo Check</button>
+                        <button class="btn btn-secondary" id="btn-demo-refresh">🔄 Refresh</button>
                     </div>
                 </div>
                 <div id="demo-status-grid" class="dashboard-grid" style="margin-bottom:24px;">
@@ -2513,7 +2513,7 @@
                             Stop the AMD spoke manually, then click this button to send a pinned RPC request.
                             The platform should either fall back to Dynamo (Tier 2) or fail loudly with HTTP 503 (Tier 6).
                         </p>
-                        <button class="btn-danger" id="btn-demo-trigger-failover" style="width:100%;">🚨 Trigger Failover</button>
+                        <button class="btn btn-danger" id="btn-demo-trigger-failover" style="width:100%;">🚨 Trigger Failover</button>
                         <div id="demo-failover-result" style="margin-top:12px;font-size:13px;"></div>
                     </div>
                 </div>
@@ -2628,7 +2628,7 @@
                 <label>Temperature:</label>
                 <input type="range" min="0" max="1" step="0.1" value="0.7" id="chat-temp">
                 <span id="chat-temp-label">0.7</span>
-                <button class="btn-secondary" onclick="clearChat()">Clear</button>
+                <button class="btn btn-secondary" onclick="clearChat()">Clear</button>
             `;
             container.appendChild(controls);
 
@@ -2715,8 +2715,8 @@
 		    header.innerHTML = `
 		        <h2>📦 Model Library</h2>
 		        <div class="actions">
-		            <button class="btn-primary" id="btn-upload-model">📤 Upload Model</button>
-		            <button class="btn-secondary" onclick="refreshModels()">🔄 Refresh</button>
+		            <button class="btn btn-primary" id="btn-upload-model">📤 Upload Model</button>
+		            <button class="btn btn-secondary" onclick="refreshModels()">🔄 Refresh</button>
 		        </div>
 		    `;
 		    container.appendChild(header);
@@ -2753,10 +2753,10 @@
 		                </div>
 		                <div>
 		                    ${model.status === 'downloaded'
-		                        ? '<button class="btn-secondary" disabled>✅ Downloaded</button>'
+		                        ? '<button class="btn btn-secondary" disabled>✅ Downloaded</button>'
 		                        : model.status === 'downloading'
-		                            ? '<button class="btn-secondary" disabled>⏳ Downloading...</button>'
-		                            : `<button class="btn-primary" onclick="downloadModel('${escapeForInlineHandler(model.name)}', '${model.type || 'gguf'}')">⬇️ Download</button>`
+		                            ? '<button class="btn btn-secondary" disabled>⏳ Downloading...</button>'
+		                            : `<button class="btn btn-primary" onclick="downloadModel('${escapeForInlineHandler(model.name)}', '${model.type || 'gguf'}')">⬇️ Download</button>`
 		                    }
 		                </div>
 		            `;
@@ -2888,7 +2888,7 @@
                 info.append(name, meta, msg);
                 const btn = document.createElement('button');
                 const blocked = m.decision === 'refuse';
-                btn.className = blocked ? 'btn-secondary' : 'btn-primary';
+                btn.className = blocked ? 'btn btn-secondary' : 'btn btn-primary';
                 btn.style.width = '100%';
                 btn.textContent = blocked ? '⛔ Too large' : '▶️ Start';
                 btn.title = blocked ? 'Enable Settings › "Allow models that may not fit" to start it anyway' : '';
@@ -2953,7 +2953,7 @@
             if (!e.dockerOnly) {
                 if (e.downloaded) {
                     const done = document.createElement('button');
-                    done.className = 'btn-primary catalog-download';
+                    done.className = 'btn btn-primary catalog-download';
                     done.style.flex = '1';
                     done.textContent = '✅ On this computer';
                     done.disabled = true;
@@ -2961,7 +2961,7 @@
                 } else if (nodeDownloads[e.id]) {
                     // A download started before this re-render: keep showing its progress.
                     const prog = document.createElement('button');
-                    prog.className = 'btn-primary catalog-download';
+                    prog.className = 'btn btn-primary catalog-download';
                     prog.style.flex = '1';
                     actions.appendChild(prog);
                     pollNodeDownload(e, prog, nodeDownloads[e.id]);
@@ -2970,7 +2970,7 @@
                     const group = [];
                     for (const src of e.sources || []) {
                         const btn = document.createElement('button');
-                        btn.className = 'btn-primary catalog-download';
+                        btn.className = 'btn btn-primary catalog-download';
                         btn.dataset.source = src.id;
                         btn.style.flex = '1';
                         btn.textContent = `⬇️ ${src.label}`;
@@ -2983,7 +2983,7 @@
             }
             if (e.docker && dockerAvailable) {
                 const d = document.createElement('button');
-                d.className = 'btn-secondary catalog-docker';
+                d.className = 'btn btn-secondary catalog-docker';
                 d.textContent = '🐳 Docker stack';
                 d.title = 'Download into the Docker stack models folder (scripts/download-model.sh)';
                 d.addEventListener('click', async () => {
@@ -3080,7 +3080,7 @@
                 <div class="header-actions">
                     <h2>🎮 GPUs</h2>
                     <div class="actions">
-                        <button class="btn-secondary" id="btn-gpus-refresh">🔄 Refresh</button>
+                        <button class="btn btn-secondary" id="btn-gpus-refresh">🔄 Refresh</button>
                     </div>
                 </div>
                 <div id="active-track-strip" class="card" style="margin-bottom:16px;">
@@ -3279,8 +3279,8 @@
                 <div class="header-actions">
                     <h2>🌐 Nodes</h2>
                     <div class="actions">
-                        <button class="btn-secondary" id="btn-nodes-refresh">🔄 Refresh</button>
-                        <button class="btn-outline" id="btn-nodes-mdns">🔍 mDNS scan</button>
+                        <button class="btn btn-secondary" id="btn-nodes-refresh">🔄 Refresh</button>
+                        <button class="btn btn-outline" id="btn-nodes-mdns">🔍 mDNS scan</button>
                     </div>
                 </div>
                 <div id="nodes-content">
@@ -3423,8 +3423,8 @@
                 <div class="header-actions">
                     <h2>🔒 VPN Management</h2>
                     <div class="actions">
-                        <button class="btn-primary" onclick="addVPNPeer()">➕ Add Peer</button>
-                        <button class="btn-secondary" onclick="refreshVPN()">🔄 Refresh</button>
+                        <button class="btn btn-primary" onclick="addVPNPeer()">➕ Add Peer</button>
+                        <button class="btn btn-secondary" onclick="refreshVPN()">🔄 Refresh</button>
                     </div>
                 </div>
                 <div class="card vpn-status">
@@ -3443,7 +3443,7 @@
                             <div class="model-item" style="margin-bottom:8px;">
                                 <span>${p.name || 'Peer'}</span>
                                 <span style="font-size:12px;color:#6a7f9a;">${p.ip || 'Unknown IP'}</span>
-                                <button class="btn-danger" style="padding:4px 12px;font-size:12px;" onclick="removeVPNPeer('${p.name}')">Remove</button>
+                                <button class="btn btn-danger" style="padding:4px 12px;font-size:12px;" onclick="removeVPNPeer('${p.name}')">Remove</button>
                             </div>
                         `).join('') : ''}
                     </div>
@@ -3472,8 +3472,8 @@
 		            </p>
 		        </div>
 		        <div class="actions">
-		            <button class="btn-secondary" onclick="refreshCluster()">🔄 Refresh</button>
-		            <button class="btn-primary" onclick="relaunchCluster()">🚀 Relaunch Cluster</button>
+		            <button class="btn btn-secondary" onclick="refreshCluster()">🔄 Refresh</button>
+		            <button class="btn btn-primary" onclick="relaunchCluster()">🚀 Relaunch Cluster</button>
 		        </div>
 		    `;
 		    container.appendChild(header);
@@ -3838,7 +3838,7 @@
 		            </p>
 		        </div>
 		        <div class="actions">
-		            <button class="btn-secondary" onclick="refreshRouting()">🔄 Refresh</button>
+		            <button class="btn btn-secondary" onclick="refreshRouting()">🔄 Refresh</button>
 		        </div>
 		    `;
 		    container.appendChild(header);
@@ -4035,8 +4035,8 @@
 		        <div class="header-actions">
 		            <h2>🔑 Registration Tokens</h2>
 		            <div class="actions">
-		                <button class="btn-primary" id="btn-create-token">➕ Create Token</button>
-		                <button class="btn-secondary" id="btn-tokens-refresh">🔄 Refresh</button>
+		                <button class="btn btn-primary" id="btn-create-token">➕ Create Token</button>
+		                <button class="btn btn-secondary" id="btn-tokens-refresh">🔄 Refresh</button>
 		            </div>
 		        </div>
 		        <div id="tokens-content">
@@ -4090,7 +4090,7 @@
 		                <td class="mono">${expiry ? expiry.toLocaleString() : 'never'}</td>
 		                <td>
 		                    ${stateLabel === 'active'
-		                        ? `<button class="btn-secondary btn-revoke-token"
+		                        ? `<button class="btn btn-secondary btn-revoke-token"
 		                                   data-token-id="${escapeForInlineHandler(String(t.id))}"
 		                                   style="padding:2px 10px;font-size:11px;">Revoke</button>`
 		                        : `<span style="color:#6a6a7a;font-size:11px;">—</span>`}
@@ -4167,8 +4167,8 @@
 		        </div>
 		        <div id="token-modal-result"></div>
 		        <div style="display:flex;gap:12px;margin-top:16px;">
-		            <button class="btn-primary" id="btn-token-submit">Create</button>
-		            <button class="btn-secondary" onclick="closeModal()">Close</button>
+		            <button class="btn btn-primary" id="btn-token-submit">Create</button>
+		            <button class="btn btn-secondary" onclick="closeModal()">Close</button>
 		        </div>
 		    `);
 
@@ -4193,7 +4193,7 @@
 		                        ✅ Token created. Copy the plaintext now — it will not be shown again.
 		                    </div>
 		                    <div class="token-plaintext-box" id="token-plaintext">${escapeHtml(result.plaintext)}</div>
-		                    <button class="btn-primary btn-copy-token-modal"
+		                    <button class="btn btn-primary btn-copy-token-modal"
 		                            data-token="${escapeForInlineHandler(result.plaintext)}"
 		                            style="margin-top:8px;">📋 Copy to clipboard</button>
 		                </div>
@@ -4258,7 +4258,7 @@
                     <h4 style="margin-bottom:8px;">Proxy URL</h4>
                     <div style="display:flex;gap:8px;">
                         <input type="text" id="settings-server-url" placeholder="http://localhost:8080" style="flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                        <button class="btn-primary" onclick="saveSettings()">Save</button>
+                        <button class="btn btn-primary" onclick="saveSettings()">Save</button>
                     </div>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
@@ -4299,7 +4299,7 @@
                         <label>Odoo base URL</label>
                         <input type="text" id="settings-odoo-url" placeholder="http://192.168.28.10:8069">
                     </div>
-                    <button class="btn-primary" onclick="saveHubSettings()">Save Hub Config</button>
+                    <button class="btn btn-primary" onclick="saveHubSettings()">Save Hub Config</button>
                 </div>
             `;
             // Model-size override (issue #28): saved as soon as it changes.
@@ -4358,10 +4358,10 @@
                 <div class="header-actions">
                     <h2>🐳 Container Management</h2>
                     <div class="actions">
-                        <button class="btn-primary" onclick="startAllContainers()">▶️ Start All</button>
-                        <button class="btn-secondary" onclick="stopAllContainers()">⏹️ Stop All</button>
-                        <button class="btn-secondary" onclick="restartAllContainers()">🔄 Restart All</button>
-                        <button class="btn-secondary" onclick="refreshContainers()">🔄 Refresh</button>
+                        <button class="btn btn-primary" onclick="startAllContainers()">▶️ Start All</button>
+                        <button class="btn btn-secondary" onclick="stopAllContainers()">⏹️ Stop All</button>
+                        <button class="btn btn-secondary" onclick="restartAllContainers()">🔄 Restart All</button>
+                        <button class="btn btn-secondary" onclick="refreshContainers()">🔄 Refresh</button>
                     </div>
                 </div>
                 <div id="containers-list" class="containers-grid">
@@ -4424,7 +4424,7 @@
                             <option value="full">Full Fine-Tuning</option>
                         </select>
                     </div>
-                    <button class="btn-primary" onclick="startTraining()">🚀 Start Training</button>
+                    <button class="btn btn-primary" onclick="startTraining()">🚀 Start Training</button>
                 </div>
                 <div class="card" style="margin-top:16px;">
                     <h4 style="margin-bottom:8px;">Recent Training Jobs</h4>
@@ -4456,7 +4456,7 @@
                             <h4>${n.name || 'GPU Node'}</h4>
                             <p style="font-size:13px;color:#8a9bb5;">${n.gpu_model || 'Unknown'} • ${n.vram_gb || '?'} GB</p>
                             <p style="font-size:16px;font-weight:600;color:#00d4ff;">$${n.price_per_hour || '0'}/hr</p>
-                            <button class="btn-primary" style="margin-top:8px;width:100%;" onclick="bookGPU('${n.id}')">Rent Now</button>
+                            <button class="btn btn-primary" style="margin-top:8px;width:100%;" onclick="bookGPU('${n.id}')">Rent Now</button>
                         </div>
                     `).join('')}
                     ${state.gpuNodes.filter(n => n.status === 'available').length === 0 ? '<div class="empty-state" style="grid-column:1/-1;"><p>No GPU nodes available for booking.</p></div>' : ''}
@@ -4474,7 +4474,7 @@
                     <p style="color:#8a9bb5;">Get help from AI experts and community members.</p>
                     <div style="margin-top:12px;display:flex;gap:8px;">
                         <input type="text" id="ask-question" placeholder="What do you need help with?" style="flex:1;padding:10px 14px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                        <button class="btn-primary" onclick="askQuestion()">Ask</button>
+                        <button class="btn btn-primary" onclick="askQuestion()">Ask</button>
                     </div>
                 </div>
                 <div class="card" style="margin-top:16px;">
@@ -4495,7 +4495,7 @@
                     <p style="font-size:13px;color:#6a7f9a;margin-top:8px;">Your feedback helps improve the model for everyone.</p>
                     <div style="margin-top:12px;display:flex;gap:8px;">
                         <input type="text" id="good-answer-input" placeholder="Paste a good answer..." style="flex:1;padding:10px 14px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                        <button class="btn-primary" onclick="markGoodAnswer()">⭐ Mark as Good</button>
+                        <button class="btn btn-primary" onclick="markGoodAnswer()">⭐ Mark as Good</button>
                     </div>
                 </div>
             `;
@@ -4510,7 +4510,7 @@
                 <div class="card">
                     <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                         <span style="font-size:13px;color:#6a7f9a;">Installation Log</span>
-                        <button class="btn-secondary" style="padding:2px 12px;font-size:12px;" onclick="refreshLogs()">Refresh</button>
+                        <button class="btn btn-secondary" style="padding:2px 12px;font-size:12px;" onclick="refreshLogs()">Refresh</button>
                     </div>
                     <pre id="log-output" style="background:#0a0e17;padding:12px;border-radius:4px;font-size:12px;color:#8a9bb5;max-height:400px;overflow-y:auto;font-family:monospace;">${state.logs || 'No logs available'}</pre>
                 </div>
@@ -4534,7 +4534,7 @@
                         <div><span style="color:#6a7f9a;">Setup:</span> ${state.isPlatformSetup ? '✅ Complete' : '❌ Not set up'}</div>
                     </div>
                 </div>
-                <button class="btn-primary" style="margin-top:16px;" onclick="runSystemCheck()">🔍 Run Full System Check</button>
+                <button class="btn btn-primary" style="margin-top:16px;" onclick="runSystemCheck()">🔍 Run Full System Check</button>
             `;
             return container;
         };
@@ -4558,7 +4558,7 @@
                         <div class="card" style="padding:16px;">
                             <h4 style="font-size:14px;">${m.name}</h4>
                             <p style="font-size:12px;color:${m.status === 'installed' ? '#00d4ff' : '#6a7f9a'};margin-top:4px;">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</p>
-                            ${m.status === 'installed' ? '' : `<button class="btn-primary" style="margin-top:8px;width:100%;font-size:12px;padding:4px;">Install</button>`}
+                            ${m.status === 'installed' ? '' : `<button class="btn btn-primary" style="margin-top:8px;width:100%;font-size:12px;padding:4px;">Install</button>`}
                         </div>
                     `).join('')}
                 </div>
@@ -4640,10 +4640,10 @@
                         </div>
 
                         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-                            <button class="btn-primary" onclick="testBackupRemote()">Test Connection</button>
-                            <button class="btn-secondary" onclick="saveBackupConfig()">Save</button>
-                            <button class="btn-secondary" onclick="runBackupRemote()">Backup Now (Remote)</button>
-                            <button class="btn-outline" onclick="window.api.openExternal('http://localhost:3002/admin')">Open Web Admin</button>
+                            <button class="btn btn-primary" onclick="testBackupRemote()">Test Connection</button>
+                            <button class="btn btn-secondary" onclick="saveBackupConfig()">Save</button>
+                            <button class="btn btn-secondary" onclick="runBackupRemote()">Backup Now (Remote)</button>
+                            <button class="btn btn-outline" onclick="window.api.openExternal('http://localhost:3002/admin')">Open Web Admin</button>
                         </div>
 
                         <div id="backup-remote-result" style="margin-top:12px;font-size:13px;"></div>
@@ -4683,8 +4683,8 @@
                 <div class="card">
                     <p style="color:#6a7f9a;">Manage your NETTRADES credentials.</p>
                     <div style="margin-top:12px;">
-                        <button class="btn-secondary" onclick="viewCredentials()">View Credentials</button>
-                        <button class="btn-danger" style="margin-left:8px;" onclick="regenerateCredentials()">Regenerate All</button>
+                        <button class="btn btn-secondary" onclick="viewCredentials()">View Credentials</button>
+                        <button class="btn btn-danger" style="margin-left:8px;" onclick="regenerateCredentials()">Regenerate All</button>
                     </div>
                     <p style="font-size:12px;color:#4a5f7a;margin-top:8px;">⚠️ Regenerating credentials will break running services.</p>
                 </div>
@@ -4760,7 +4760,7 @@
                     <div class="card" id="hardware-profile-card" style="margin-bottom:16px;">
                         <div style="display:flex;justify-content:space-between;align-items:center;">
                             <h3 style="margin:0;">💻 Hardware Profile</h3>
-                            <button class="btn-secondary" onclick="refreshHardwareProfile()" style="padding:4px 12px;font-size:12px;">
+                            <button class="btn btn-secondary" onclick="refreshHardwareProfile()" style="padding:4px 12px;font-size:12px;">
                                 🔄 Refresh
                             </button>
                         </div>
@@ -4960,7 +4960,7 @@
                 <div class="header-actions">
                     <h2>📋 Task Queue</h2>
                     <div class="actions">
-                        <button class="btn-secondary" onclick="refreshQueue()">🔄 Refresh</button>
+                        <button class="btn btn-secondary" onclick="refreshQueue()">🔄 Refresh</button>
                     </div>
                 </div>
                 <div id="queue-list" class="queue-list">
@@ -4984,8 +4984,8 @@
                         <div class="subtitle">Real-time health and performance monitoring</div>
                     </div>
                     <div>
-                        <button class="btn-secondary" onclick="refreshMonitor()">🔄 Refresh</button>
-                        <button class="btn-primary" onclick="openApp('grafana')">Open Grafana</button>
+                        <button class="btn btn-secondary" onclick="refreshMonitor()">🔄 Refresh</button>
+                        <button class="btn btn-primary" onclick="openApp('grafana')">Open Grafana</button>
                     </div>
                 </div>
                 <div class="status-grid">
@@ -5037,8 +5037,8 @@
                 <div class="header-actions">
                     <h2>📄 Installation Log</h2>
                     <div class="actions">
-                        <button class="btn-secondary" onclick="clearInstallLog()">🗑️ Clear</button>
-                        <button class="btn-secondary" onclick="copyInstallLog()">📋 Copy</button>
+                        <button class="btn btn-secondary" onclick="clearInstallLog()">🗑️ Clear</button>
+                        <button class="btn btn-secondary" onclick="copyInstallLog()">📋 Copy</button>
                     </div>
                 </div>
                 <div id="install-log-output" class="install-log" style="height:400px;">
@@ -5420,7 +5420,7 @@
                         <span class="module-status ${m.status}">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</span>
                     </div>
                     <div class="module-desc">${m.desc}</div>
-                    ${m.status === 'installed' ? '' : `<button class="btn-primary" style="margin-top:8px;width:100%;font-size:12px;padding:4px;" onclick="installModule('${m.id}')">Install</button>`}
+                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary" style="margin-top:8px;width:100%;font-size:12px;padding:4px;" onclick="installModule('${m.id}')">Install</button>`}
                 </div>
             `).join('');
             document.getElementById('module-badge').textContent = modules.filter(m => m.status === 'installed').length;
