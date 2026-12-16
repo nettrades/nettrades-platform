@@ -2721,6 +2721,9 @@
 		    `;
 		    container.appendChild(header);
 
+		    // Models on this computer's Node, with a VRAM badge each (issue #28).
+		    container.appendChild(renderNodeModelsSection());
+
 		    const list = document.createElement('div');
 		    list.className = 'model-list';
 		    list.id = 'model-list';
@@ -2808,6 +2811,115 @@
 
 		    return container;
         };
+
+        // ─── Node models + VRAM admission (issue #28) ───
+        // Lists GET /v1/models from this computer's Node daemon with a
+        // green / amber / red badge from the main process's admission check
+        // (vram-admission.js). "Start" loads the model through the same check,
+        // so a red model is refused unless Settings › "Allow models that may
+        // not fit" is on. Model names are inserted with textContent only.
+        const NODE_BADGES = {
+            green:   { text: 'Fits',            bg: 'rgba(34,197,94,0.18)',  fg: '#22c55e' },
+            amber:   { text: 'Reduced context', bg: 'rgba(245,158,11,0.18)', fg: '#f59e0b' },
+            red:     { text: 'Too large',       bg: 'rgba(239,68,68,0.18)',  fg: '#ef4444' },
+            unknown: { text: 'Not checked',     bg: 'rgba(148,163,184,0.18)', fg: '#94a3b8' },
+        };
+
+        function renderNodeModelsSection() {
+            const section = document.createElement('div');
+            section.id = 'node-models-section';
+            section.style.marginBottom = '20px';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 12px';
+            h.textContent = '🖥️ On this computer';
+            section.appendChild(h);
+            const body = document.createElement('div');
+            body.id = 'node-models-body';
+            body.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
+            body.textContent = 'Checking models and GPU memory…';
+            section.appendChild(body);
+            setTimeout(() => refreshNodeModels(), 0);
+            return section;
+        }
+
+        async function refreshNodeModels() {
+            const body = document.getElementById('node-models-body');
+            if (!body || !window.api.nodeModelAdmission) return;
+            let r;
+            try { r = await window.api.nodeModelAdmission(); } catch (e) { r = { success: false, error: e.message, models: [] }; }
+            body.textContent = '';
+            if (!r.success) {
+                body.textContent = `Node models unavailable: ${r.error || 'unknown error'}`;
+                return;
+            }
+            if (r.gpuError) {
+                const warn = document.createElement('p');
+                warn.style.cssText = 'font-size:12px;color:#f59e0b;margin:0;grid-column:1 / -1;';
+                warn.textContent = `GPU memory could not be read (${r.gpuError}). Models can still be started; they are not checked.`;
+                body.appendChild(warn);
+            }
+            if (!r.models.length) {
+                body.textContent = 'No models downloaded to this computer yet.';
+                return;
+            }
+            for (const m of r.models) {
+                const badge = NODE_BADGES[m.badge] || NODE_BADGES.unknown;
+                const item = document.createElement('div');
+                item.className = 'card model-item';
+                item.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;justify-content:space-between;';
+                const info = document.createElement('div');
+                info.className = 'model-info';
+                const name = document.createElement('h4');
+                name.style.cssText = 'font-size:14px;margin:0 0 6px;word-break:break-all;';
+                name.textContent = m.id;
+                const meta = document.createElement('div');
+                meta.className = 'meta';
+                meta.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:12px;color:#8a9bb5;';
+                const size = document.createElement('span');
+                size.textContent = m.size_bytes > 0 ? (m.size_bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB' : 'size unknown';
+                const pill = document.createElement('span');
+                pill.className = 'tag node-vram-badge';
+                pill.dataset.badge = m.badge;
+                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
+                pill.textContent = badge.text;
+                meta.append(size, pill);
+                if (r.loaded === m.id) {
+                    const loaded = document.createElement('span');
+                    loaded.textContent = 'loaded';
+                    meta.appendChild(loaded);
+                }
+                const msg = document.createElement('div');
+                msg.style.cssText = 'font-size:12px;color:#b0b0c0;margin-top:8px;line-height:1.4;';
+                msg.textContent = m.message;
+                info.append(name, meta, msg);
+                const btn = document.createElement('button');
+                const blocked = m.decision === 'refuse';
+                btn.className = blocked ? 'btn-secondary' : 'btn-primary';
+                btn.style.width = '100%';
+                btn.textContent = blocked ? '⛔ Too large' : '▶️ Start';
+                btn.title = blocked ? 'Enable Settings › "Allow models that may not fit" to start it anyway' : '';
+                btn.addEventListener('click', () => startNodeModel(m.id, btn));
+                item.append(info, btn);
+                body.appendChild(item);
+            }
+        }
+
+        async function startNodeModel(id, btn) {
+            const label = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = '⏳ Starting…';
+            try {
+                const r = await window.api.nodeLoadModel(id);
+                if (r.success) showToast(`✅ ${id} is loaded`, 'success');
+                else showToast(`❌ ${r.error || 'Could not start the model'}`, 'error', 10000);
+            } catch (e) {
+                showToast(`❌ ${e.message}`, 'error', 10000);
+            } finally {
+                btn.disabled = false;
+                btn.textContent = label;
+                refreshNodeModels();
+            }
+        }
 
         // ═══════════════════════════════════════════════════════════════════════════
         // GPUs VIEW — Sub Hub (local V100) + Spokes (AMD rig + others)
@@ -4021,6 +4133,13 @@
                         <input type="checkbox" id="settings-auto-update" checked /> Check for updates automatically
                     </label>
                 </div>
+                <div class="card" style="margin-bottom:16px;">
+                    <h4 style="margin-bottom:8px;">Advanced: model size check</h4>
+                    <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
+                        <input type="checkbox" id="settings-allow-oversized-models" /> Allow models that may not fit (I know what I am doing)
+                    </label>
+                    <div class="helper-text">Off by default. When on, a model larger than the free GPU memory can still be started; it may run out of memory or swap.</div>
+                </div>
                 <div class="card">
                     <h4 style="margin-bottom:8px;">Node Discovery</h4>
                     <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
@@ -4044,6 +4163,24 @@
                     <button class="btn-primary" onclick="saveHubSettings()">Save Hub Config</button>
                 </div>
             `;
+            // Model-size override (issue #28): saved as soon as it changes.
+            setTimeout(async () => {
+                const box = document.getElementById('settings-allow-oversized-models');
+                if (!box || !window.api.nodeAdmissionSettingsGet) return;
+                try {
+                    const cur = await window.api.nodeAdmissionSettingsGet();
+                    box.checked = !!(cur && cur.allowOversizedModels);
+                } catch (_) { /* leave it off */ }
+                box.addEventListener('change', async () => {
+                    const r = await window.api.nodeAdmissionSettingsSet({ allowOversizedModels: box.checked });
+                    if (r && r.success) {
+                        showToast(box.checked ? '⚠️ Models that may not fit can now be started' : '✅ Model size check enforced', box.checked ? 'warning' : 'success');
+                    } else {
+                        box.checked = !box.checked;
+                        showToast(`❌ ${r && r.error ? r.error : 'Could not save the setting'}`, 'error');
+                    }
+                });
+            }, 0);
             return container;
         };
 
