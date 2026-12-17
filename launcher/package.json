@@ -67,6 +67,7 @@
       "emergency-access.js",
       "external-url.js",
       "ipc-validate.js",
+      "selling-view.js",
       "coordinator-url.js",
       "coordinator-settings.js",
       "build-resources/icon.png"

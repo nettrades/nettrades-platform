@@ -1468,6 +1468,10 @@ registerSafe('node-install-service', async () => {
     }
 });
 
+// Whether this computer can be sold, and why not (#218). Read only, no
+// arguments from the page; selling-view.js decides what the panel shows.
+registerSafe('node-selling-eligibility', async () => nodeCall((c) => c.sellingEligibility()));
+
 app.on('before-quit', (e) => {
     if (nodeQuitting || !nodeHandle || !nodeHandle.child) return;
     nodeQuitting = true;
