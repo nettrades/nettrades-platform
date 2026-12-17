@@ -140,6 +140,11 @@ func systemdService(cmd string, args []string) error {
 			return err
 		}
 		removeStableInstall()
+		// The worker's firewall rule (#196) belongs to root; uninstall runs
+		// as the user, so it says how to remove the rule instead.
+		if _, err := os.Stat(firewallRuleFile); err == nil {
+			fmt.Println("The GPU worker's firewall rule is still in place. Remove it with: sudo nettrades-netsvc firewall remove")
+		}
 		return exec.Command("systemctl", "--user", "daemon-reload").Run()
 	}
 	exe, runArgs, err := stableInstall(args)
