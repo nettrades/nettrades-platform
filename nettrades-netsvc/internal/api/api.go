@@ -13,6 +13,8 @@
 //     GET  /v1/wireguard           tunnel status
 //     POST /v1/wireguard/install   validate + write config, install, start
 //     POST /v1/wireguard/{start,stop,uninstall}
+//     GET  /v1/selling/eligibility whether this computer can be sold on the
+//                                  marketplace, and why not (issue #214)
 //     anything else                404 JSON (after the token check)
 //
 //   WireGuard replaced the old Windows named-pipe channel (which never worked:
@@ -54,6 +56,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/wgconf"
 )
@@ -100,6 +103,11 @@ type Deps struct {
 	// engine preflight result, which arrives after startup).
 	HealthDynamic func() map[string]any
 	Shutdown      func() // called after /v1/shutdown has answered
+	// Selling answers GET /v1/selling/eligibility (selling.Check in the
+	// daemon). nil means the daemon can't check, and the answer is "no".
+	Selling func(ctx context.Context) selling.Decision
+	// SellingTimeout bounds that check; 0 means sellingCheckTimeout.
+	SellingTimeout time.Duration
 	// BaseCtx bounds background work started by requests (downloads).
 	BaseCtx context.Context
 }
@@ -123,6 +131,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/wireguard", s.wgStatus)
 	mux.HandleFunc("POST /v1/wireguard/install", s.wgInstall)
 	mux.HandleFunc("POST /v1/wireguard/{action}", s.wgAction)
+	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
 	})
@@ -201,6 +210,54 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) gpus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.d.GPUs(r.Context()))
+}
+
+// sellingCheckTimeout bounds GET /v1/selling/eligibility. The check runs GPU
+// detection (up to 8 s) and `runsc nvproxy list-supported-drivers` (up to
+// 10 s), so this leaves a margin.
+const sellingCheckTimeout = 25 * time.Second
+
+// sellingEligibility answers whether this computer can be sold on the
+// marketplace, and every reason why not (issue #214). It only reads: it
+// changes nothing on the computer and starts nothing. The answer is always
+// 200 with {"can_sell": bool, "supported": bool, "reasons": [...]}, so the
+// Launcher can show the reasons. supported false (a technology limit, such
+// as Windows or a GPU gVisor can't sandbox) means the Launcher greys selling
+// out. A check that can't finish answers can_sell false, supported false.
+func (s *Server) sellingEligibility(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.checkSelling(r.Context()))
+}
+
+// checkSelling runs the check and fails closed: no check wired, a panic in
+// the check, or a check that doesn't finish in time all answer "no" with a
+// check_failed reason. The check runs in its own goroutine so a check that
+// ignores its context can't hold the request past the timeout.
+func (s *Server) checkSelling(parent context.Context) selling.Decision {
+	if s.d.Selling == nil {
+		return selling.CheckFailed("This daemon can't check whether the computer can be sold.")
+	}
+	timeout := s.d.SellingTimeout
+	if timeout <= 0 {
+		timeout = sellingCheckTimeout
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+	// Buffered, so a check that finishes after the timeout never blocks.
+	done := make(chan selling.Decision, 1)
+	go func() {
+		defer func() {
+			if recover() != nil {
+				done <- selling.CheckFailed("The check failed, so the computer counts as not sellable.")
+			}
+		}()
+		done <- s.d.Selling(ctx)
+	}()
+	select {
+	case d := <-done:
+		return d
+	case <-ctx.Done():
+		return selling.CheckFailed("The check didn't finish in time, so the computer counts as not sellable.")
+	}
 }
 
 func (s *Server) models(w http.ResponseWriter, _ *http.Request) {

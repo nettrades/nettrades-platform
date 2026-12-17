@@ -655,6 +655,76 @@ Validation Error
 
 
 
+## GET /operational-mode
+
+Get Operational Mode
+
+The operational mode in force. Unreadable means 100% Sovereign AI.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /operational-mode
+
+Put Operational Mode
+
+Change the operational mode; the response is the mode now in force.
+
+
+
+
+### Request Body
+
+[_OperationalModeRequest](#_operationalmoderequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /ready
 
 Readiness Check
@@ -999,6 +1069,15 @@ Successful Response
 | temperature | number |  |
 | timestamp |  |  |
 | vram_total_mb | integer |  |
+
+
+## _OperationalModeRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| mode | string |  |
 
 
 ## _RelaunchRequest

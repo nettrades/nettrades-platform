@@ -313,3 +313,50 @@ def test_installer_creates_the_rpc_account_and_hands_it_the_cache():
     assert "/usr/sbin/nologin" in INSTALLER
     assert 'chown "$RPC_USER:$RPC_USER" "$RPC_CACHE_DIR"' in INSTALLER
     assert "Environment=RPC_USER=${RPC_USER}" in INSTALLER
+
+
+# ---------------------------------------------------------------------------
+# GPU worker safety limits (issue #172, docs/developer/node-host-safety.md
+# sections 7 and 9). rpc-server (llama.cpp b13047) has no memory option, so
+# the reserve is taken off the GPU memory the worker offers in its heartbeat:
+# the Coordinator splits layers by that figure.
+# ---------------------------------------------------------------------------
+
+
+def _gpu(sa, mb):
+    return sa.GPUInfo(index=0, vendor="amd", model="x", memory_mb=mb)
+
+
+def test_offered_vram_keeps_the_display_reserve(sa):
+    gpus = [_gpu(sa, 16384), _gpu(sa, 16384)]
+    assert sa.offered_vram_mb(gpus, display=True) == 2 * (16384 - 1536)
+    assert sa.offered_vram_mb(gpus, display=False) == 2 * (16384 - 512)
+
+
+def test_offered_vram_never_negative(sa):
+    assert sa.offered_vram_mb([_gpu(sa, 1024)], display=True) == 0
+
+
+@pytest.mark.parametrize(
+    "states,wsl,want",
+    [
+        (["disconnected", "connected"], False, True),
+        (["disconnected", "unknown"], False, False),
+        ([], False, True),  # unknown counts as a display
+        (["disconnected"], True, True),  # WSL: the GPU drives Windows
+    ],
+)
+def test_display_driven(sa, states, wsl, want):
+    assert sa.display_driven(states, wsl) is want
+
+
+def test_installer_unit_has_memory_and_priority_limits():
+    text = (REPO / "scripts" / "install-spoke.sh").read_text()
+    unit = text[text.index("[Service]") : text.index("[Install]")]
+    for line in (
+        "OOMScoreAdjust=500",
+        "MemoryMax=${MEMORY_MAX}",
+        "Nice=10",
+        "CPUWeight=50",
+    ):
+        assert line in unit, line

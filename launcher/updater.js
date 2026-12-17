@@ -17,6 +17,10 @@
 //                              .deb or apt updates it)
 //     dev run (`electron .`)   no
 //
+//   Linux (#193): an AppImage update installs only after its release
+//   metadata's Ed25519 signature and the downloaded file's hash are checked
+//   (update-signature.js). Until then autoInstallOnAppQuit stays off.
+//
 //   Installing (ADR-041: updates are automatic). A downloaded update
 //   installs silently when the app quits; there is no "Restart now?"
 //   dialog. A NODE is often left running for days, so once an update has
@@ -75,7 +79,8 @@ function packageType(resourcesPath, { readFile = (p) => fs.readFileSync(p, 'utf8
  * Pure apart from reading <resources>/package-type, so it is unit-tested.
  */
 function updateSupport({ isPackaged, platform = process.platform, env = process.env,
-    resourcesPath = process.resourcesPath, readFile } = {}) {
+    resourcesPath = process.resourcesPath, readFile,
+    signingKey = require('./update-signing-key').UPDATE_SIGNING_PUBLIC_KEY } = {}) {
     const off = (reason) => ({ enabled: false, reason });
     if (!isPackaged) return off('development run (the app is not packaged)');
     if (env.NETTRADES_DISABLE_AUTO_UPDATE === '1') return off('disabled by NETTRADES_DISABLE_AUTO_UPDATE=1');
@@ -86,6 +91,9 @@ function updateSupport({ isPackaged, platform = process.platform, env = process.
         const t = packageType(resourcesPath, { readFile });
         if (t) return off(`installed from a .${t} package: update it with the package manager or a newer .${t}`);
         if (!env.APPIMAGE) return off('not running from an AppImage');
+        // Linux updates install only after their metadata signature is
+        // checked (update-signature.js, #193); without a key nothing can be.
+        if (!signingKey) return off('no update signing key is built into this Launcher');
     }
     return { enabled: true };
 }

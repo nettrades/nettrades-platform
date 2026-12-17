@@ -71,6 +71,7 @@ nav:
       - Selling spare capacity: developer/marketplace-selling-capacity.md
       - Architecture review (2026-12): developer/architecture-review-2026-12.md
       - 'Use case: a large organisation': developer/use-case-large-organisation.md
+      - NODE host safety and idle capacity: developer/node-host-safety.md
   - 👤 User:
       - Overview: user/index.md
       - Getting Started: user/getting-started.md

@@ -94,6 +94,7 @@ from tenacity import (
     wait_exponential,
 )
 
+import operational_mode
 from agents.action_agent import create_action_agent
 from agents.ask_someone_agent import create_ask_someone_agent
 from agents.freelance_agent import create_freelance_agent
@@ -229,6 +230,14 @@ def get_routing_events(limit: int = 100) -> list:
     with _ROUTING_LOCK:
         events = list(_ROUTING_EVENTS)
     return events[-limit:]
+
+
+# Tracks that send the request out of the organisation, and the
+# operational-mode destination each one needs.
+_REMOTE_TRACKS = {
+    "remote_marketplace": operational_mode.MARKETPLACE,
+    "remote_external": operational_mode.EXTERNAL,
+}
 
 
 def _return_pinned(track: str) -> str:
@@ -524,14 +533,28 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
     Decision tree:
       1. If the conversation has a pinned backend, use it (session affinity).
          If the pinned track is 'rpc' and the cluster is unreachable,
-         evaluate the failover policy read from gpu.cluster.
+         evaluate the failover policy read from gpu.cluster, limited by
+         the operational mode. A pin to the marketplace or an external API
+         that the current operational mode no longer allows is dropped,
+         and the track is chosen again from the local tracks.
       2. If the model fits on a Dynamo node, use Dynamo.
       3. If the model fits on the RPC cluster, use RPC.
       4. If the model fits locally, use local inference.
       5. Fall back to remote (NETTRADES.AI hub).
     """
-    # 1. Session affinity: never switch mid-conversation.
+    # 1. Session affinity: never switch mid-conversation, except when the
+    #    administrator has since tightened the operational mode so that the
+    #    pinned destination is no longer allowed.
     pinned = state.get("inference_track")
+    pinned_dest = _REMOTE_TRACKS.get(pinned)
+    if pinned_dest and not operational_mode.allows(
+        hardware.get("operational_mode"), pinned_dest
+    ):
+        record_routing_event(
+            "unpinned", pinned, "not allowed by the current operational mode"
+        )
+        state["inference_track"] = None
+        pinned = None
     if pinned:
         _logger.info(f"Using pinned inference track: {pinned}")
 
@@ -589,6 +612,10 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                     # The pinned RPC cluster is unreachable.
                     # Evaluate the failover policy.
                     policy = hardware.get("fallback_policy", {})
+                    # The operational mode is the outer limit: a per-cluster
+                    # fallback setting is used only for a destination the
+                    # mode allows. A missing mode is 100% Sovereign AI.
+                    mode = hardware.get("operational_mode")
                     _logger.warning(
                         f"Pinned RPC cluster {cluster_id} unreachable. "
                         f"Policy: dynamo={policy.get('allow_dynamo_fallback')}, "
@@ -616,7 +643,9 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                             )
                             return "rpc"
 
-                    if policy.get("allow_marketplace_fallback"):
+                    if policy.get(
+                        "allow_marketplace_fallback"
+                    ) and operational_mode.allows(mode, operational_mode.MARKETPLACE):
                         _logger.info("Failover: routing to GPU marketplace")
                         record_routing_event(
                             "failover_tier4",
@@ -625,7 +654,9 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                         )
                         return "remote_marketplace"
 
-                    if policy.get("allow_external_api_fallback"):
+                    if policy.get(
+                        "allow_external_api_fallback"
+                    ) and operational_mode.allows(mode, operational_mode.EXTERNAL):
                         _logger.info(
                             f"Failover: routing to external API "
                             f"({policy.get('external_api_provider')})"
@@ -638,7 +669,10 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                         return "remote_external"
 
                     record_routing_event(
-                        "failover_tier6", "cluster_recovering", "all fallbacks disabled"
+                        "failover_tier6",
+                        "cluster_recovering",
+                        "no fallback allowed by the cluster settings and the "
+                        f"operational mode ({operational_mode.DISPLAY[operational_mode.normalise(mode)]})",
                     )
                     raise ClusterRecovering(
                         "The distributed inference cluster is recovering "
@@ -1041,9 +1075,15 @@ async def bridge_route(state: dict) -> dict:
     intent = state.get("intent", "general")
     company_id = state.get("company_id")
 
+    # The administrator's operational mode, read once per request. Every
+    # decision below that could send the request out of the organisation
+    # checks it; an unreadable mode is 100% Sovereign AI.
+    mode = await operational_mode.refresh()
+
     # --- Hardware-aware inference track selection ---
     try:
         hardware = await _get_available_hardware(company_id)
+        hardware["operational_mode"] = mode
 
         # If we are already pinned to RPC and do not yet have the cluster
         # id recorded, remember it now so future turns can run the fail-loud
@@ -1086,6 +1126,17 @@ async def bridge_route(state: dict) -> dict:
         state["inference_track"] = "local"
 
     # --- Hub-and-spoke routing via bridge ---
+    # The bridge can hand the request to the HUB, which is outside the
+    # organisation, so it is used only when the mode allows the marketplace
+    # (Hybrid Mode or Cloud). In 100% Sovereign AI the request stays local.
+    if not operational_mode.allows(mode, operational_mode.MARKETPLACE):
+        state["route_source"] = "local"
+        state["bridge_response"] = None
+        _logger.info(
+            "Bridge not used: operational mode is %s", operational_mode.DISPLAY[mode]
+        )
+        return state
+
     bridge = BridgeService()
     try:
         bridge_result = await bridge.route_request(intent, state, company_id)
