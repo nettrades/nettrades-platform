@@ -65,3 +65,31 @@ func TestTokenFileWithLooseModeRefused(t *testing.T) {
 		t.Fatalf("a world-readable token file must be refused, got %v", err)
 	}
 }
+
+// A worker's unit runs the stable copy of the bundled rpc-server, never the
+// copy in the Launcher's directory, which the Launcher's updater replaces.
+func TestStableInstallPointsWorkerAtStableRPCServer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
+	self, _ := os.Executable()
+	self, _ = filepath.EvalSymlinks(self)
+	rpc := filepath.Join(filepath.Dir(self), "rpc-server")
+	if err := os.WriteFile(rpc, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(rpc)
+
+	_, args, err := stableInstall([]string{"--role", "worker", "--rpc-host", "10.0.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, _ := install.BinDir(runtime.GOOS, home, "", "")
+	line := strings.Join(args, " ")
+	if !strings.Contains(line, "--rpc-bin "+filepath.Join(bin, "rpc-server")) {
+		t.Errorf("unit must run the stable rpc-server in %s: %s", bin, line)
+	}
+	if _, _, err := stableInstall([]string{"--role", "worker", "--rpc-host", "0.0.0.0"}); err == nil {
+		t.Error("a worker on every interface was installed")
+	}
+}

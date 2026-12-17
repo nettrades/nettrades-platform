@@ -159,6 +159,73 @@ directory and restarts. The Launcher offers "Update service" when the
 installed version differs from the bundled one. The Windows installer also
 removes the old WSL `portproxy` and firewall rules.
 
+### Joining a Coordinator, and the GPU worker role (#181)
+
+**Enrolment.** An administrator makes a one-time token on the Coordinator
+(`POST /nodes/enrolment-tokens`). On the NODE:
+
+```bash
+nettrades-netsvc enrol --coordinator https://coordinator.example:8443 < token.txt
+```
+
+The token is read from standard input (or `--token-file`), never from the
+command line, where other users could see it in the process list. The
+NODE makes an Ed25519 key pair on first use and keeps the private key in the
+same store as the API token (a 0600 file, or DPAPI on Windows). It sends only
+the public key. The Coordinator answers with the NODE's key (`nd-…`) and the
+address it recorded, saved in `<data dir>/coordinator.json`. `--force`
+enrols again, for example after the identity was lost.
+
+The Coordinator address must use `https`; plain `http` is accepted only for
+loopback and private addresses. Addresses with a user name, a path, a query
+or a link-local host are refused.
+
+**Heartbeats.** Once enrolled, the daemon sends `POST /nodes/heartbeat`
+every 10 seconds. Each one carries a token signed with the NODE's key that is
+valid for at most 60 seconds, names the Coordinator, has a unique ID, and
+holds a SHA-256 of the exact body. A token copied from one heartbeat cannot be
+replayed or attached to a different body. The NODE and the Coordinator check
+against the same test vector
+(`internal/coordlink/testdata/heartbeat_vector.json`, and
+`src/core/tests/test_node_enrolment_go_vector.py`).
+
+**Worker role.** On a computer set aside for a Coordinator, the daemon
+also runs llama.cpp's `rpc-server`, which the Coordinator uses to spread one
+model over several computers (ADR-047). This replaces the Python
+`spoke-agent.py` service.
+
+```bash
+nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
+    --rpc-bin /opt/llama-rpc/rpc-server
+```
+
+- One `rpc-server` per NVIDIA or AMD GPU, each pinned to its GPU
+  (`CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`), on ports from
+  `--rpc-port` (default 50052) upwards. With no GPU, one CPU process.
+- `rpc-server` has no authentication, so it listens on **one** IP address:
+  the WireGuard or LAN address given in `--rpc-host`. Every-interface
+  addresses and host names are refused. The LAN firewall must allow only the
+  Coordinator to reach these ports.
+- The memory reported to the Coordinator is the GPU memory minus the host
+  safety reserve. No `--mem` flag is passed, because its meaning differs
+  between llama.cpp builds.
+- When the daemon runs as root (Linux), `rpc-server` runs under its own
+  account, `--rpc-account` (default `nettrades-rpc`), with the video and
+  render groups. If that account is missing, `rpc-server` is not started.
+  Under the per-user service it runs as that user.
+- `rpc-server` is not in the NODE bundle. Use the CUDA or ROCm build from
+  `scripts/builds/llama-rpc`, at the same llama.cpp version as the
+  Coordinator, and give its path with `--rpc-bin`. AMD cards that need
+  `HSA_OVERRIDE_GFX_VERSION` take it from the service's environment.
+- `install` checks every flag before it stops the running service, so a
+  mistake leaves the installed service as it was. On Windows, `install`
+  accepts only `--grant-user`; the worker role is installed on Linux.
+
+**`GET /health`** gains `coordinator` (the NODE key, the time of the last
+accepted heartbeat and the last error; `"enrolled": false` when not
+enrolled) and, for a worker, `worker` (each `rpc-server`, its device, port,
+state and process ID).
+
 ### Supported platforms (measured, December 2026)
 
 | Bundle | Engine | Runs on | How it was checked |
