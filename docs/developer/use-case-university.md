@@ -138,6 +138,13 @@ ADR-045 adds:
 
 Buying in the day and selling at night is then two policies on two providers, with costs and income shown per workspace.
 
+**The administrator decides** (ADR-045 decision 8). Data class, jurisdiction and mode are hard limits that no preference overrides. Within them, the administrator weighs sovereignty, cost, model quality and speed, in the admin screens:
+- presets: "Sovereign first", "Sovereign, with paid overflow at peaks", "Lowest cost", "Best quality";
+- rules per workspace, NODE group, task and time window;
+- a "what would happen" preview.
+
+Medicine can stay "Sovereign first", while Computer Science uses the marketplace or Claude at peak times.
+
 ## Step 8: Claude, OpenAI, Google and Copilot, on some machines, for some tasks
 
 | | |
@@ -147,7 +154,9 @@ Buying in the day and selling at night is then two policies on two providers, wi
 
 **ADR-045 adds external AI providers:**
 
-- **Keys live on the Coordinator only**, in OpenBao. NODEs and users never receive them; requests go through the Coordinator, which adds the key. A stolen lab computer holds no provider key.
+- **Where the keys live is the administrator's choice:**
+  - **on the Coordinator, limited to a NODE group** (recommended): the key stays in OpenBao, and requests go through the Coordinator, which adds the key. A stolen lab computer holds no provider key.
+  - **on chosen computers**, where the administrator allows it: the key is in that NODE's keychain and used only by it. The NODE still applies the Coordinator's rules, reports usage counts (never content), and the key can be removed remotely.
 - **Who may use which model, for what:** a policy rule names the provider and model, and limits it by:
   - workspace, role or NODE group ("some machines");
   - agent or task type ("some tasks", for example "code review agent may use Claude");
