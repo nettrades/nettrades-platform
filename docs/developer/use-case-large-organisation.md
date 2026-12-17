@@ -107,7 +107,7 @@
 
 | | |
 |---|---|
-| **Decisions** | ADR-037: the organisation is a "verified data centre" provider. H100 and H200 support NVIDIA confidential computing, so it can be in the `confidential-provider` tier when attestation is set up. NETTRADES never holds money; a licensed payments provider does. The HUB is roadmap M6. |
+| **Decisions** | ADR-037: the organisation is a "verified data centre" provider. H100 and H200 support NVIDIA confidential computing, so it could later offer the `confidential-provider` tier, if buyers' work can still run in gVisor inside the confidential VM (#201, to test). NETTRADES never holds money; a licensed payments provider does. The HUB is roadmap M6. |
 | **Code** | Not built. The marketplace prototypes are frozen in Odoo (ADR-037). |
 
 **Gaps**
@@ -121,7 +121,7 @@
 
 **c. Licence question for the maintainer.** Whether selling capacity on the marketplace is within an organisation's free-use grant (ADR-016) is a licensing question for the maintainer and `LEGAL/`. It is not decided here.
 
-**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8, proposed). Any of the organisation's hardware can be sold, at any time the administrator chooses (a fixed window, or whenever capacity is spare), and its own work always comes first. Requests are sold first, on every kind of hardware: they go to a separate selling engine, in a gVisor sandbox on Linux with NVIDIA GPUs and under reduced rights elsewhere. Buyers' own code runs only in gVisor sandboxes, on Linux computers with NVIDIA GPUs set aside while they are sold. Sold work has no route to the organisation's internal network. Design and build: #201.
+**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8, proposed). Selling is limited to what the sandbox can protect, because security and data privacy come before selling. Buyers' work always runs in a gVisor sandbox, and gVisor runs GPU work only on Linux with NVIDIA GPUs whose driver it supports. So only dedicated Linux computers with NVIDIA GPUs on the tested list can be sold, here the data-centre servers. Windows and macOS computers, other GPUs and computers people use are never sold. A computer serves the organisation or buyers, never both at once: the organisation's data is cleared from it before it is sold, and it is cleaned and verified before it comes back. Within those limits it can be sold at any time the administrator chooses (a fixed window, or whenever capacity is spare), and the organisation's own work always comes first. Requests to catalogue models are sold first, and buyers' own containers later. Sold work has no route to the organisation's internal network. Design: [selling spare capacity](marketplace-selling-capacity.md) (#201).
 
 ## Step 7: buying from the marketplace during daytime peaks
 
