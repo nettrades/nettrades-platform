@@ -46,7 +46,12 @@ test('a path prefix in the saved address is not kept (host and port only)', () =
 test('every main.js call site marks non-literal pieces with seg()', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
     const calls = [...src.matchAll(/coordinatorUrl\(serverUrl,\s*(\d+),\s*([^\n]*?)\)(?=[,;)]|\s*\{)/g)];
-    assert.ok(calls.length >= 24, `found ${calls.length} call sites`);
+    // Every coordinatorUrl(serverUrl, ...) in main.js must be one the pattern
+    // above parsed, so none escapes the check below. (Was a fixed floor of 24
+    // call sites; #166 removed one, and an exact match is stricter.)
+    const all = (src.match(/coordinatorUrl\(serverUrl\b/g) || []).length;
+    assert.ok(all > 0, 'main.js calls coordinatorUrl(serverUrl, ...)');
+    assert.strictEqual(calls.length, all, `parsed ${calls.length} of ${all} call sites`);
     for (const [, , rest] of calls) {
         // Split the arguments after the port at top-level commas.
         const args = []; let depth = 0, cur = '';

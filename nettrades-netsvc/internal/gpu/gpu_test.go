@@ -221,3 +221,17 @@ func TestHasOffloadGPU(t *testing.T) {
 		}
 	}
 }
+
+// display_active (host safety, issue #171) is the optional eighth field.
+func TestParseNvidiaSMIDisplayActive(t *testing.T) {
+	got, err := ParseNvidiaSMI([]byte("0, A, 100, 50, 1, 40, 1, Enabled\n1, B, 100, 50, 1, 40, 1, Disabled\n2, C, 100, 50, 1, 40, 1, [N/A]\n3, D, 100, 50, 1, 40, 1\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{DisplayOn, DisplayOff, "", ""}
+	for i, g := range got {
+		if g.Display != want[i] {
+			t.Errorf("row %d: Display=%q want %q", i, g.Display, want[i])
+		}
+	}
+}

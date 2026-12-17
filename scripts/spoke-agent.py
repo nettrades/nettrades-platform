@@ -108,6 +108,16 @@ from typing import Any, Dict, List, Optional, Tuple
 import requests
 import yaml
 
+# grp and pwd look up accounts and groups. They exist only on Linux and
+# macOS. On Windows the names are None; rpc_account_kwargs() returns before
+# using them there because Windows has no os.geteuid().
+try:
+    import grp
+    import pwd
+except ImportError:  # Windows
+    grp = None
+    pwd = None
+
 # =============================================================================
 # Configuration & constants
 # =============================================================================
@@ -135,6 +145,16 @@ RPC_SERVER_PORT_BASE = int(os.environ.get("RPC_PORT", "50052"))
 # It used to default to 0.0.0.0, which exposed the UNAUTHENTICATED rpc-server on
 # every interface even when WireGuard was in use.
 RPC_HOST = os.environ.get("RPC_HOST", "")
+# The system account rpc-server runs under when the agent runs as root
+# (the agent stays root for wg-quick; rpc-server never does). Created by
+# install-spoke.sh.
+RPC_USER = os.environ.get("RPC_USER", "nettrades-rpc")
+# Groups that give an account access to GPU devices, where they exist.
+RPC_GPU_GROUPS = ("video", "render")
+# Bind addresses that mean "every interface" (IPv4 and IPv6). llama.cpp's RPC
+# protocol has no authentication of its own, so rpc-server must listen only
+# on the one address its peers use (WireGuard or LAN), never on all of them.
+_WILDCARD_HOSTS = ("0.0.0.0", "::")
 
 # If the rpc-server supports the local tensor cache, this flag enables it.
 # The cache dramatically reduces re-transfer time across reconnects.
@@ -1308,7 +1328,7 @@ def choose_rpc_bind_host(
 
     llama.cpp's rpc-server has no authentication or encryption, so it must only
     listen where the intended peers can reach it:
-      * explicit RPC_HOST wins (a warning is logged for wildcard binds);
+      * explicit RPC_HOST wins, except a wildcard, which is refused;
       * WireGuard mode: the tunnel address from the hub's config;
       * LAN mode: this machine's LAN address.
     Raises ValueError if the required address is missing or malformed.
@@ -1316,11 +1336,12 @@ def choose_rpc_bind_host(
     import ipaddress
 
     if override:
-        if override in ("0.0.0.0", "::"):
-            logger.warning(
-                "RPC_HOST=%s exposes the unauthenticated rpc-server on every "
-                "interface; prefer the WireGuard or LAN address",
-                override,
+        # Refused, not just logged: a warning in a log nobody reads does not
+        # stop the listener. Callers treat ValueError as "do not start".
+        if override in _WILDCARD_HOSTS:
+            raise ValueError(
+                f"RPC_HOST={override} would listen on every interface; "
+                "set the WireGuard or LAN address instead"
             )
         return override
     candidate = (
@@ -1335,6 +1356,40 @@ def choose_rpc_bind_host(
         raise ValueError(
             f"cannot determine rpc-server bind {what}: {candidate!r}"
         ) from e
+
+
+def rpc_account_kwargs(user: str) -> Dict[str, Any]:
+    """Popen arguments that start rpc-server under ``user``.
+
+    Only when the agent runs as root (systemd, for wg-quick); otherwise the
+    child already runs as the agent's own unprivileged account and nothing
+    changes. Raises RuntimeError when running as root and ``user`` does not
+    exist: rpc-server is then not started at all rather than as root.
+
+    Returns the keyword arguments for subprocess.Popen (Python 3.9+): Python
+    switches the child to that user and group, with the GPU groups as extra
+    groups, after fork and before exec, so rpc-server never runs as root.
+    """
+    # Windows has no geteuid(); a non-root agent cannot switch users anyway.
+    geteuid = getattr(os, "geteuid", None)
+    if geteuid is None or geteuid() != 0:
+        return {}
+    try:
+        pw = pwd.getpwnam(user)
+    except KeyError:
+        raise RuntimeError(
+            f"rpc-server account {user!r} does not exist; re-run "
+            "install-spoke.sh to create it (rpc-server is never run as root)"
+        ) from None
+    # GPU groups are optional: a missing group means the distribution does
+    # not use it, not an error (install-spoke.sh skips it the same way).
+    extra = []
+    for name in RPC_GPU_GROUPS:
+        try:
+            extra.append(grp.getgrnam(name).gr_gid)
+        except KeyError:
+            continue
+    return {"user": pw.pw_uid, "group": pw.pw_gid, "extra_groups": extra}
 
 
 def write_private_file(path: str, text: str) -> None:
@@ -1467,13 +1522,33 @@ class RpcWorker:
         return [RPC_SERVER_BIN, "-H", self.host, "-p", str(self.port)]
 
     def start(self) -> bool:
+        # Second check on the worker itself: self.host can come from the
+        # RPC_HOST environment variable directly (see __init__), without
+        # passing through choose_rpc_bind_host().
+        if self.host in _WILDCARD_HOSTS:
+            logger.error(
+                "rpc-server must not listen on every interface (%s)", self.host
+            )
+            return False
         if not _have(RPC_SERVER_BIN):
             logger.error("rpc-server binary '%s' not on PATH", RPC_SERVER_BIN)
             return False
+        # {} when the agent is not root; user/group/extra_groups when it is.
+        # A missing account stops this worker: better no rpc-server than one
+        # running as root. The error says to re-run install-spoke.sh.
+        try:
+            account = rpc_account_kwargs(RPC_USER)
+        except RuntimeError as exc:
+            logger.error("%s", exc)
+            return False
 
-        # Ensure cache dir exists.
+        # Ensure cache dir exists, writable by the account rpc-server runs as.
         try:
             os.makedirs(RPC_CACHE_DIR, exist_ok=True)
+            # The agent (root) may have created the folder; hand it to the
+            # account, or rpc-server cannot write its cache.
+            if account:
+                os.chown(RPC_CACHE_DIR, account["user"], account["group"])
         except OSError:
             pass
 
@@ -1484,6 +1559,7 @@ class RpcWorker:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                **account,  # run as RPC_USER when the agent is root
             )
         except FileNotFoundError:
             logger.error("failed to exec %s", RPC_SERVER_BIN)

@@ -407,6 +407,108 @@ Successful Response
 
 
 
+## POST /nodes/enrol
+
+Enrol Node
+
+Enrol a NODE with an enrolment token and its Ed25519 public key.
+
+The worker address recorded for the NODE is the address this request
+comes from (the NODE's WireGuard address when it enrols through the
+tunnel). The NODE cannot choose it. Behind a reverse proxy, uvicorn
+must be started with --proxy-headers and --forwarded-allow-ips set to
+that proxy only, or every NODE would get the proxy's address.
+
+
+
+
+### Request Body
+
+[_EnrolRequest](#_enrolrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /nodes/enrolment-tokens
+
+Create Enrolment Token
+
+Create a single-use enrolment token for one NODE.
+
+The token is in this response only; it cannot be read back later.
+
+
+
+
+### Request Body
+
+[_EnrolmentTokenRequest](#_enrolmenttokenrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /nodes/heartbeat
 
 Node Heartbeat
@@ -418,8 +520,10 @@ NodeHealth entry for this node. The node is auto-registered on the
 first heartbeat, so no separate registration call against LangGraph
 is needed.
 
-The node_id is the Odoo record ID (an integer). The spoke knows this
-value because it came back from POST /api/v1/gpu/register.
+Which node it is comes from the authentication (see the section
+comment above): the verified node_key of a signed heartbeat, or, for
+the transitional shared-secret form, the integer Odoo gpu.node id in
+the body (returned by POST /api/v1/gpu/register).
 
 
 ### Parameters
@@ -479,6 +583,48 @@ Get the health status of a single node by its node_id.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | node_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /nodes/{node_key}/revoke
+
+Revoke Node
+
+Revoke one NODE's credential; 404 if it has none or is already revoked.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| node_key | string | True |  |
 
 
 ### Responses
@@ -815,6 +961,27 @@ Successful Response
 | type | string |  |
 
 
+## _EnrolRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| hostname | string |  |
+| public_key | string |  |
+| token | string |  |
+
+
+## _EnrolmentTokenRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| role | string |  |
+| ttl_seconds | integer |  |
+
+
 ## _HeartbeatRequest
 
 
@@ -826,7 +993,7 @@ Successful Response
 | gpu_utilization | number |  |
 | memory_utilization | number |  |
 | model_cached | boolean |  |
-| node_id | integer |  |
+| node_id |  |  |
 | per_gpu_vram_mb |  |  |
 | rpc_backends |  |  |
 | temperature | number |  |

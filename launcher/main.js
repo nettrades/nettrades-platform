@@ -62,6 +62,8 @@ const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
+// Coordinator settings from .env: required, no default passwords (#166).
+const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const ipcValidate = require('./ipc-validate');
@@ -2217,21 +2219,9 @@ registerSafe('download-model', async (event, options) => {
     });
 });
 
-registerSafe('import-model', async (event, modelPath) => {
-    if (!fs.existsSync(modelPath)) {
-        return { success: false, error: `Model path not found: ${modelPath}` };
-    }
-
-    const targetPath = path.join(MODELS_DIR, path.basename(modelPath));
-    try {
-        fs.cpSync(modelPath, targetPath, { recursive: true });
-        logSuccess(`Model imported: ${targetPath}`);
-        return { success: true, path: targetPath };
-    } catch (error) {
-        logError(`Model import failed: ${error.message}`);
-        return { success: false, error: error.message };
-    }
-});
+// Models are added with 'upload-model' (below), which opens the file picker
+// in the main process. There is no handler that copies a path sent by the
+// page.
 
 registerSafe('delete-model', async (event, modelPath) => {
     try {
@@ -3577,25 +3567,22 @@ registerSafe('create-token', async (_evt, opts = {}) => {
     const plaintext = crypto.randomBytes(24).toString('hex');
 
     try {
-        const envContent = fs.readFileSync(ENV_FILE, 'utf8');
-        const pick = (k, d = '') => {
-            const m = envContent.match(new RegExp(`^${k}=['"]?([^'"\\n]+)['"]?`, 'm'));
-            return m ? m[1] : d;
-        };
+        // Throws (caught below) when a setting is missing or a placeholder.
+        const call = odooProxyCall(_readEnvFile());
         const resp = await httpWithRetry(coordinatorUrl(serverUrl, 8090, '/jsonrpc'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-API-Key': pick('PROXY_API_KEY'),
+                'X-API-Key': call.apiKey,
             },
             body: JSON.stringify({
                 jsonrpc: '2.0', method: 'call',
                 params: {
                     service: 'object', method: 'execute_kw',
                     args: [
-                        pick('ODOO_DB', 'odoo'),
-                        parseInt(pick('ODOO_USER', '2')),
-                        pick('ODOO_ADMIN_PASSWORD', 'admin'),
+                        call.db,
+                        call.uid,
+                        call.password,
                         'gpu.registration.token', 'create',
                         [{ name: tokenName, cluster_id: clusterId, token: plaintext }],
                     ],
@@ -3619,25 +3606,22 @@ registerSafe('create-token', async (_evt, opts = {}) => {
 registerSafe('revoke-token', async (_evt, tokenId) => {
     const serverUrl = await getServerUrlInternal();
     try {
-        const envContent = fs.readFileSync(ENV_FILE, 'utf8');
-        const pick = (k, d = '') => {
-            const m = envContent.match(new RegExp(`^${k}=['"]?([^'"\\n]+)['"]?`, 'm'));
-            return m ? m[1] : d;
-        };
+        // Throws (caught below) when a setting is missing or a placeholder.
+        const call = odooProxyCall(_readEnvFile());
         const resp = await httpWithRetry(coordinatorUrl(serverUrl, 8090, '/jsonrpc'), {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
-                'X-API-Key': pick('PROXY_API_KEY'),
+                'X-API-Key': call.apiKey,
             },
             body: JSON.stringify({
                 jsonrpc: '2.0', method: 'call',
                 params: {
                     service: 'object', method: 'execute_kw',
                     args: [
-                        pick('ODOO_DB', 'odoo'),
-                        parseInt(pick('ODOO_USER', '2')),
-                        pick('ODOO_ADMIN_PASSWORD', 'admin'),
+                        call.db,
+                        call.uid,
+                        call.password,
                         'gpu.registration.token', 'write',
                         [[tokenId], { is_revoked: true }],
                     ],
@@ -3791,10 +3775,6 @@ registerSafe('open-external', async (event, url) => {
     return { success: true };
 });
 
-registerSafe('show-dialog', async (event, options) => {
-    return dialog.showMessageBox(options);
-});
-
 // ─────────────────────────────────────────────────────────────────────────────
 // System Check
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3924,27 +3904,15 @@ registerSafe('get-credentials', async () => {
     }
 });
 
-registerSafe('get-credential-value', async (event, key) => {
-    if (!ipcValidate.isSafeCredentialKey(key)) return { success: false, error: 'Invalid credential name' };
-    const serverUrl = await getServerUrlInternal();
-    try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8069, `/api/secrets/${encodeURIComponent(key)}`), {
-            headers: { 'Authorization': `Bearer ${await getOdooAuthToken()}` }
-        });
-        if (response.ok) {
-            const data = await response.json();
-            return { success: true, value: data.value };
-        } else {
-            return { success: false, error: 'Failed to fetch credential' };
-        }
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
+// No handler returns a secret's value to the page (#166): the page lists
+// names only (get-credentials) and can ask for a rotation.
 
-registerSafe('rotate-credential', async (event, key, newValue) => {
+// Rotate one secret. The new value is made here, in the main process (32
+// random bytes, base64url), sent to the Coordinator and then dropped: it is
+// never returned to the page, so script in the page cannot read it (#166).
+registerSafe('rotate-credential', async (event, key) => {
     if (!ipcValidate.isSafeCredentialKey(key)) return { success: false, error: 'Invalid credential name' };
-    if (typeof newValue !== 'string' || !newValue) return { success: false, error: 'No new value provided' };
+    const newValue = crypto.randomBytes(32).toString('base64url');
     const serverUrl = await getServerUrlInternal();
     try {
         const response = await fetch(coordinatorUrl(serverUrl, 8069, `/api/secrets/${encodeURIComponent(key)}/rotate`), {
@@ -4019,15 +3987,17 @@ registerSafe('install-modules', async (event, modules) => {
     });
 });
 
-// Helper to get Odoo auth token (simplified; in production use proper OAuth)
+// Credentials for the Coordinator's secrets API (Odoo, port 8069), as
+// base64 "login:password". Interim until ADR-034 sign-in replaces it with
+// the user's own token. Throws when ODOO_ADMIN_PASSWORD is missing or a
+// placeholder; every caller is inside a try and returns the error to the
+// page. The login is ODOO_ADMIN_LOGIN, or Odoo's administrator login
+// 'admin' (a user name, not a password).
 async function getOdooAuthToken() {
-    // In a real implementation, this would use OAuth or stored session
-    // For now, we use the admin password from .env
-    const envContent = fs.readFileSync(ENV_FILE, 'utf8');
-    const match = envContent.match(/^ODOO_ADMIN_PASSWORD='([^']+)'/m);
-    const password = match ? match[1] : 'admin';
-    // Simulate a simple token (just for development)
-    return Buffer.from(`admin:${password}`).toString('base64');
+    const env = _readEnvFile();
+    const password = requiredSetting(env, 'ODOO_ADMIN_PASSWORD');
+    const login = (env.ODOO_ADMIN_LOGIN || 'admin').trim();
+    return Buffer.from(`${login}:${password}`).toString('base64');
 }
 
 // Helper to get internal server URL
@@ -4224,12 +4194,11 @@ registerSafe('get-platform-gpus', async () => {
 
     // ---- Spoke GPUs (from Odoo) ----
     try {
-        const env = _readEnvFile();
         const proxyUrl = 'http://localhost:8090';
-        const proxyKey = env.PROXY_API_KEY || env.ODOO_API_KEY || '';
-        const odooDb = env.ODOO_DB || 'odoo';
-        const odooUser = parseInt(env.ODOO_USER || '2');
-        const odooPass = env.ODOO_ADMIN_PASSWORD || 'admin';
+        // Throws (caught below, reported in result.errors) when a setting
+        // is missing or a placeholder.
+        const { db: odooDb, uid: odooUser, password: odooPass, apiKey: proxyKey } =
+            odooProxyCall(_readEnvFile());
 
         const payload = {
             jsonrpc: '2.0', method: 'call', id: 1,

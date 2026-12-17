@@ -44,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -79,9 +80,21 @@ func systemdQuote(s string) string {
 }
 
 // SystemdUnit renders a user unit that runs `exe args...`.
-func SystemdUnit(exe string, args []string) (string, error) {
+//
+// memoryMax caps the system memory of the daemon and its llama-server
+// together (MemoryMax=, in bytes; 0 leaves it out), and OOMScoreAdjust=500
+// makes the kernel stop the Node before the desktop session when memory
+// runs out (host safety, issue #171). Raising the OOM score needs no
+// privilege, so both work in a user unit. MemoryMax= needs the memory
+// controller delegated to the user manager, which current systemd does by
+// default; without it systemd ignores the line.
+func SystemdUnit(exe string, args []string, memoryMax uint64) (string, error) {
 	if err := validate(exe, args); err != nil {
 		return "", err
+	}
+	limits := "OOMScoreAdjust=500\n"
+	if memoryMax > 0 {
+		limits += "MemoryMax=" + strconv.FormatUint(memoryMax, 10) + "\n"
 	}
 	words := []string{systemdQuote(exe)}
 	for _, a := range args {
@@ -102,6 +115,9 @@ KillMode=mixed
 TimeoutStopSec=30
 UMask=0077
 
+# Host safety: the Node is stopped before the desktop when memory runs out,
+# and cannot use the memory the operating system and desktop need.
+` + limits + `
 # Hardening that works in a user unit without user namespaces.
 NoNewPrivileges=yes
 RestrictSUIDSGID=yes

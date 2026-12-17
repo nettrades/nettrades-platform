@@ -152,7 +152,7 @@ docker compose up -d --force-recreate langgraph-server
 cd ../..
 ```
 
-For the current demo, <V100-LAN-IP> is 192.168.1.212.
+Replace <V100-LAN-IP> with the V100's address on your network.
 Configure for spokes
 
 ```bash
@@ -192,7 +192,7 @@ Expected: one row, Remote-vLLM-Hub | dynamo_worker. If this is empty, the LLM_BA
 
 docker compose -f deploy/docker/docker-compose.yaml exec -T odoo \
     curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" \
-    http://192.168.1.212:8001/v1/models | head -c 200
+    http://<V100-LAN-IP>:8001/v1/models | head -c 200
 ```
 
 If that returns JSON, the probe will succeed. If it hangs or returns Connection refused, the vLLM container is not publishing to the host correctly.
@@ -200,7 +200,7 @@ If that returns JSON, the probe will succeed. If it hangs or returns Connection 
 ### AMD mining rig — Spoke
 
 
-You have the token (nt-0c26ee0276755901b29ebc20d03d84616f5393b363e0942d6ebd74790be92239). The V100 is at 192.168.1.56.
+You have the token (<TOKEN>). The V100 is at <V100-LAN-IP>.
 
 Go to the AMD rig terminal.
 
@@ -251,7 +251,7 @@ git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
 
 cd ~/nettrades-platform
 chmod +x scripts/*.sh scripts/lib/*.sh
-sudo ./scripts/deploy-amd-spoke.sh --hub-host=192.168.1.56 --token=nt-0c26ee0276755901b29ebc20d03d84616f5393b363e0942d6ebd74790be92239
+sudo ./scripts/deploy-amd-spoke.sh --hub-host=<V100-LAN-IP> --token=<TOKEN>
 ```
 
 Pre-flight checks hub TCP reachability (8069, 8000) and token format,

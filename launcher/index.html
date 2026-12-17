@@ -2581,9 +2581,9 @@
                     if (res.status === 503) {
                         resultDiv.innerHTML = `✅ <strong>Tier 6 fail‑loud triggered.</strong> HTTP 503 with Retry‑After: ${escapeHtml(res.retryAfter)}s`;
                     } else if (res.success) {
-                        resultDiv.innerHTML = `✅ Request served on track: ${res.data?.inference_track || 'unknown'}`;
+                        resultDiv.innerHTML = `✅ Request served on track: ${escapeHtml(res.data?.inference_track || 'unknown')}`;
                     } else {
-                        resultDiv.innerHTML = `❌ Request failed: ${res.error}`;
+                        resultDiv.innerHTML = `❌ Request failed: ${escapeHtml(res.error)}`;
                     }
                     refreshDemoTab();
                 });
@@ -5543,7 +5543,6 @@
                                     <span class="cred-key">${escapeHtml(item.key)}</span>
                                     <span class="cred-value">••••••••</span>
                                     <div class="cred-actions">
-                                        <button onclick="viewCredential(${jsArg(item.key)})" title="View">👁️</button>
                                         <button onclick="rotateCredential(${jsArg(item.key)})" title="Rotate">🔄</button>
                                     </div>
                                 </div>
@@ -6774,15 +6773,11 @@
                 else { showToast(`Failed to install module ${id}: ${result.error}`, 'error'); }
             });
         };
-        window.viewCredential = async function(key) {
-            const result = await window.api.getCredentialValue(key);
-            if (result.success) showToast(`🔑 ${key}: ${result.value}`, 'info', 10000);
-            else showToast(`Failed to get credential: ${result.error}`, 'error');
-        };
+        // Secret values are never shown here (#166): the list shows names only,
+        // and a rotation's new value is made and kept in the main process.
         window.rotateCredential = async function(key) {
             if (!confirm(`Rotate credential '${key}'?`)) return;
-            const newValue = generatePassword();
-            const result = await window.api.rotateCredential(key, newValue);
+            const result = await window.api.rotateCredential(key);
             if (result.success) { showToast(`Credential ${key} rotated successfully`, 'success'); refreshCredentials(); }
             else { showToast(`Failed to rotate credential: ${result.error}`, 'error'); }
         };

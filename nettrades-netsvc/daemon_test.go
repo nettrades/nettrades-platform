@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/proctest"
 )
 
@@ -31,6 +32,10 @@ func TestMain(m *testing.M) {
 		port := fs.String("port", "", "")
 		fs.String("alias", "", "")
 		fs.String("ngl", "", "")
+		// Host safety defaults (internal/hostsafety) passed by the daemon.
+		for _, f := range []string{"fit", "fit-target", "ubatch-size", "prio", "poll", "threads"} {
+			fs.String(f, "", "")
+		}
 		fs.String("api-key-file", "", "")
 		fs.Bool("no-ui", false, "")
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
@@ -285,16 +290,28 @@ func TestLlamaArgsFollowGPUs(t *testing.T) {
 	igpu := gpu.Result{GPUs: []gpu.Info{{Vendor: "intel", Unified: true, VRAMTotalMiB: -1}}}
 	dgpu := gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", VRAMTotalMiB: 16000}}}
 	mac := gpu.Result{GPUs: []gpu.Info{{Vendor: "apple", Unified: true, VRAMTotalMiB: 32768}}}
+	// Host safety defaults (issue #171): a GPU gets --fit with a reserve and
+	// never -ngl 99 (an explicit -ngl stops llama.cpp's fit); the CPU only
+	// gets -ngl 0. The CPU limits come after either.
+	tail := " --prio -1 --poll 0 --threads 6"
 	for _, c := range []struct {
-		r    gpu.Result
+		h    hostsafety.Host
 		want string
-	}{{cpu, "-ngl 0"}, {igpu, "-ngl 0"}, {dgpu, "-ngl 99"}, {mac, "-ngl 99"}} {
-		if got := strings.Join(llamaArgsFor(nil, c.r), " "); got != c.want {
-			t.Errorf("%+v: got %q want %q", c.r.GPUs, got, c.want)
+	}{
+		{hostsafety.Host{GPUs: cpu, Display: true, PhysicalCores: 8}, "-ngl 0" + tail},
+		{hostsafety.Host{GPUs: igpu, Display: true, PhysicalCores: 8}, "-ngl 0" + tail},
+		{hostsafety.Host{GPUs: dgpu, Display: true, PhysicalCores: 8}, "--fit on --fit-target 1536 --ubatch-size 128" + tail},
+		{hostsafety.Host{GPUs: dgpu, Display: false, PhysicalCores: 8}, "--fit on --fit-target 512" + tail},
+		{hostsafety.Host{GPUs: mac, Display: true, PhysicalCores: 8}, "--fit on --fit-target 1536 --ubatch-size 128" + tail},
+	} {
+		got, manual := llamaArgsFor(nil, c.h)
+		if strings.Join(got, " ") != c.want || manual {
+			t.Errorf("%+v display=%v: got %q (manual=%v) want %q", c.h.GPUs.GPUs, c.h.Display, strings.Join(got, " "), manual, c.want)
 		}
 	}
-	if got := strings.Join(llamaArgsFor([]string{"-ngl", "20"}, dgpu), " "); got != "-ngl 20" {
-		t.Errorf("--llama-arg must win, got %q", got)
+	got, manual := llamaArgsFor([]string{"-ngl", "20"}, hostsafety.Host{GPUs: dgpu, Display: true})
+	if strings.Join(got, " ") != "-ngl 20" || !manual {
+		t.Errorf("--llama-arg must win and be reported as manual, got %q manual=%v", strings.Join(got, " "), manual)
 	}
 }
 

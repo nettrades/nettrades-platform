@@ -54,6 +54,50 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "_EnrolRequest": {
+        "properties": {
+          "hostname": {
+            "default": "",
+            "maxLength": 253,
+            "title": "Hostname",
+            "type": "string"
+          },
+          "public_key": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Public Key",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "public_key"
+        ],
+        "title": "_EnrolRequest",
+        "type": "object"
+      },
+      "_EnrolmentTokenRequest": {
+        "properties": {
+          "role": {
+            "default": "rpc_worker",
+            "title": "Role",
+            "type": "string"
+          },
+          "ttl_seconds": {
+            "default": 3600,
+            "title": "Ttl Seconds",
+            "type": "integer"
+          }
+        },
+        "title": "_EnrolmentTokenRequest",
+        "type": "object"
+      },
       "_HeartbeatRequest": {
         "properties": {
           "draining": {
@@ -82,8 +126,15 @@
             "type": "boolean"
           },
           "node_id": {
-            "title": "Node Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id"
           },
           "per_gpu_vram_mb": {
             "anyOf": [
@@ -135,9 +186,6 @@
             "type": "integer"
           }
         },
-        "required": [
-          "node_id"
-        ],
         "title": "_HeartbeatRequest",
         "type": "object"
       },
@@ -567,9 +615,83 @@
         "summary": "List Nodes"
       }
     },
+    "/nodes/enrol": {
+      "post": {
+        "description": "Enrol a NODE with an enrolment token and its Ed25519 public key.\n\nThe worker address recorded for the NODE is the address this request\ncomes from (the NODE's WireGuard address when it enrols through the\ntunnel). The NODE cannot choose it. Behind a reverse proxy, uvicorn\nmust be started with --proxy-headers and --forwarded-allow-ips set to\nthat proxy only, or every NODE would get the proxy's address.",
+        "operationId": "enrol_node_nodes_enrol_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_EnrolRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enrol Node"
+      }
+    },
+    "/nodes/enrolment-tokens": {
+      "post": {
+        "description": "Create a single-use enrolment token for one NODE.\n\nThe token is in this response only; it cannot be read back later.",
+        "operationId": "create_enrolment_token_nodes_enrolment_tokens_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_EnrolmentTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Enrolment Token"
+      }
+    },
     "/nodes/heartbeat": {
       "post": {
-        "description": "Record an inbound heartbeat from a spoke agent.\n\nCalled by spoke-agent.py every 10 seconds. Updates the in-memory\nNodeHealth entry for this node. The node is auto-registered on the\nfirst heartbeat, so no separate registration call against LangGraph\nis needed.\n\nThe node_id is the Odoo record ID (an integer). The spoke knows this\nvalue because it came back from POST /api/v1/gpu/register.",
+        "description": "Record an inbound heartbeat from a spoke agent.\n\nCalled by spoke-agent.py every 10 seconds. Updates the in-memory\nNodeHealth entry for this node. The node is auto-registered on the\nfirst heartbeat, so no separate registration call against LangGraph\nis needed.\n\nWhich node it is comes from the authentication (see the section\ncomment above): the verified node_key of a signed heartbeat, or, for\nthe transitional shared-secret form, the integer Odoo gpu.node id in\nthe body (returned by POST /api/v1/gpu/register).",
         "operationId": "node_heartbeat_nodes_heartbeat_post",
         "parameters": [
           {
@@ -658,6 +780,44 @@
           }
         },
         "summary": "Get Node Health"
+      }
+    },
+    "/nodes/{node_key}/revoke": {
+      "post": {
+        "description": "Revoke one NODE's credential; 404 if it has none or is already revoked.",
+        "operationId": "revoke_node_nodes__node_key__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_key",
+            "required": true,
+            "schema": {
+              "title": "Node Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Node"
       }
     },
     "/ready": {

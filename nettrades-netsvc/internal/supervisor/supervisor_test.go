@@ -2,10 +2,12 @@ package supervisor
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -183,5 +185,35 @@ func TestSwapReplacesArgs(t *testing.T) {
 	st := s.Status()
 	if st.State != StateRunning || st.PID == old {
 		t.Errorf("swap must give a new running process: old=%d now=%+v", old, st)
+	}
+}
+
+// OnStart runs for the first start and for every restart after a crash, so
+// the host safety limits reach each new engine process (issue #171).
+func TestOnStartRunsForEveryStart(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "crashed")
+	c := cfg(t, "crash-once", "NT_MARKER="+marker)
+	var mu sync.Mutex
+	var pids []int
+	c.OnStart = func(pid int) error {
+		mu.Lock()
+		defer mu.Unlock()
+		pids = append(pids, pid)
+		return errors.New("hook errors are logged, not fatal")
+	}
+	s := New(c)
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(context.Background())
+	waitFor(t, "a restart after the crash", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(pids) >= 2
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if pids[0] == pids[1] || pids[1] != s.Status().PID {
+		t.Errorf("hook pids %v, running pid %d", pids, s.Status().PID)
 	}
 }

@@ -46,7 +46,11 @@ def test_0002_keeps_existing_rows_and_keys_them_by_their_odoo_id(pg_database, tm
         dsn,
         "INSERT INTO nettrades_rpc_node (odoo_node_id, hostname) VALUES (7, 'old') RETURNING id",
     )
-    assert sm.migrate(dsn, INFRA, log=lambda *_: None) == 1  # 0002 only
+    # Add 0002 alone: later migrations (0003, ...) have their own tests.
+    (only1 / "0002_node_state.sql").write_text(
+        (INFRA / "0002_node_state.sql").read_text()
+    )
+    assert sm.migrate(dsn, only1, log=lambda *_: None) == 1  # 0002 only
     assert q(
         dsn, "SELECT node_key, hostname, state, source FROM nettrades_rpc_node"
     ) == [("7", "old", "active", "odoo")]
