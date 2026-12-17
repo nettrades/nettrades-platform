@@ -26,7 +26,8 @@
     "prerelease": "bash ../scripts/windows/prepare-nsis-service.sh && bash ../scripts/build-node-bundle.sh all",
     "release": "electron-builder -mwl --publish always",
     "postinstall": "electron-builder install-app-deps",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "test:csp": "electron test-e2e/csp-smoke.js"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -51,13 +52,18 @@
       "preload.js",
       "index.html",
       "modules.js",
+      "page-actions.js",
+      "page.js",
       "compose-gpu.js",
       "log-throttle.js",
       "node-daemon.js",
       "updater.js",
+      "update-signature.js",
+      "update-signing-key.js",
       "vram-admission.js",
       "model-catalog.js",
       "window-guard.js",
+      "permission-policy.js",
       "emergency-access.js",
       "external-url.js",
       "ipc-validate.js",
@@ -66,6 +72,15 @@
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": true
+    },
     "extraResources": [
       {
         "from": "resources/node/${os}-${arch}",

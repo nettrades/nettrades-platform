@@ -1888,7 +1888,7 @@ EOF
         log_warning "LangGraph health check failed – please check logs"
     fi
 
-    if docker compose exec -T postgres pg_isready -U odoo &>/dev/null; then
+    if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U odoo &>/dev/null; then
         log_success "PostgreSQL is healthy"
     else
         log_warning "PostgreSQL health check failed – please check logs"

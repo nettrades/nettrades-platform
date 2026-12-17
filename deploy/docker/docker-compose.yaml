@@ -145,7 +145,9 @@ services:
       - internal
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U odoo"]
+      # Over TCP: on first start the image runs a temporary server on the
+      # local socket only, which must not count as ready (#219).
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odoo"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -308,6 +310,10 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       # Inference backend URLs – dynamically set by deployment script
       - LLM_BASE_URL=${LLM_BASE_URL:-http://llama-cpp:8080/v1}
+      # The organisation's own inference servers that have dotted host names
+      # (comma separated). The operational mode counts them as local; any
+      # other dotted host is external (src/core/operational_mode.py, #185).
+      - NETTRADES_LOCAL_INFERENCE_HOSTS=${NETTRADES_LOCAL_INFERENCE_HOSTS:-}
       - DYNAMO_API_KEY=${DYNAMO_API_KEY:-dummy}
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}

@@ -6,7 +6,12 @@ from fastapi.testclient import TestClient
 import supervisor
 
 
-def _invoke_with_policy_read(monkeypatch, *, fail_policy_read):
+def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
+    """POST /invoke through bridge_route with the given operational mode.
+
+    The default is Hybrid Mode, where the bridge to the HUB may be used;
+    in 100% Sovereign AI it is not (issue #185).
+    """
     api_key = "policy-test-api-key-16"
     monkeypatch.setenv("LANGGRAPH_API_KEY", api_key)
     monkeypatch.setenv("ENVIRONMENT", "production")
@@ -67,6 +72,12 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read):
     async def pre_generation_check(self, cluster_id):
         return False
 
+    async def operational_mode_in_force():
+        return mode
+
+    monkeypatch.setattr(
+        supervisor.operational_mode, "refresh", operational_mode_in_force
+    )
     monkeypatch.setattr(supervisor.httpx, "AsyncClient", OdooClient)
     monkeypatch.setattr(supervisor, "get_health_monitor", lambda: HealthMonitor())
     monkeypatch.setattr(supervisor.BridgeService, "route_request", route_request)
@@ -81,9 +92,7 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read):
         app_module.app.state, "ml_models", {"graph": Graph()}, raising=False
     )
 
-    response = TestClient(
-        app_module.app, raise_server_exceptions=False
-    ).post(
+    response = TestClient(app_module.app, raise_server_exceptions=False).post(
         "/invoke",
         headers={"X-API-Key": api_key},
         json={
@@ -112,12 +121,14 @@ def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
     assert bridge_calls == []
     assert ("failover_tier6", "cluster_recovering") in routing_events
     fallback_events = {event for event, _ in routing_events}
-    assert fallback_events.isdisjoint({
-        "failover_tier2",
-        "failover_tier3",
-        "failover_tier4",
-        "failover_tier5",
-    })
+    assert fallback_events.isdisjoint(
+        {
+            "failover_tier2",
+            "failover_tier3",
+            "failover_tier4",
+            "failover_tier5",
+        }
+    )
 
 
 def test_allowed_dynamo_fallback_calls_bridge_and_returns_200(monkeypatch):
@@ -128,3 +139,13 @@ def test_allowed_dynamo_fallback_calls_bridge_and_returns_200(monkeypatch):
     assert response.status_code == 200
     assert len(odoo_reads) == 1
     assert bridge_calls == ["dynamo"]
+
+
+def test_sovereign_dynamo_fallback_returns_200_without_the_bridge(monkeypatch):
+    response, bridge_calls, _, odoo_reads, _ = _invoke_with_policy_read(
+        monkeypatch, fail_policy_read=False, mode="sovereign"
+    )
+
+    assert response.status_code == 200
+    assert len(odoo_reads) == 1
+    assert bridge_calls == []

@@ -7,7 +7,8 @@
 //       sends (models are added with 'upload-model', which opens the
 //       main-process file picker), and no handler that passes page-supplied
 //       options straight to a native dialog;
-//     - every ${...} value written into innerHTML in index.html goes through
+//     - every ${...} value written into innerHTML in the page (index.html and
+//       page.js) goes through
 //       escapeHtml(), apart from a short allow-list of constant values.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
@@ -39,17 +40,16 @@ test('no IPC handler takes a file path or dialog options from the page', () => {
 // the daemon, the Coordinator or the user.
 const CONSTANT_VALUES = new Set(['info.icon', 'info.color']);
 
-test('every value written into innerHTML in index.html is escaped', () => {
-    const lines = read('index.html').split('\n');
+test('every value written into innerHTML in the page is escaped', () => {
     const unescaped = [];
-    lines.forEach((line, i) => {
+    for (const file of require('./page-source').PAGE_FILES) read(file).split('\n').forEach((line, i) => {
         // Single-line template literals assigned to innerHTML (= or +=).
         const m = line.match(/innerHTML\s*\+?=\s*`(.*)`/);
         if (!m) return;
         for (const expr of m[1].matchAll(/\$\{([^}]*)\}/g)) {
             const e = expr[1].trim();
             if (e.startsWith('escapeHtml(') || CONSTANT_VALUES.has(e)) continue;
-            unescaped.push(`index.html:${i + 1}: \${${e}}`);
+            unescaped.push(`${file}:${i + 1}: \${${e}}`);
         }
     });
     assert.deepStrictEqual(unescaped, []);

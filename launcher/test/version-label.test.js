@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = require('./page-source').pageSource();
 const src = html.match(/^\s*function versionLabel\(v\) \{.*\}$/m);
 
 test('index.html defines versionLabel on one line', () => {
