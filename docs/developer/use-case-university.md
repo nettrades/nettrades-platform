@@ -146,7 +146,9 @@ Buying in the day and selling at night is then two policies on two providers, wi
 - A workspace admin can only make it stricter. No rule, budget, agent or workflow can loosen it.
 - **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider. A "what would happen" preview shows the result.
 
-So Medicine stays in 100% Sovereign AI, and its requests queue or fail loudly at peaks rather than leave. Computer Science uses Hybrid Mode or Cloud.
+"Local GPUs" means all the university's own computing: the GPUs and CPUs in its lab and office PCs, and its own data centre's H100, H200 and RTX 6000 servers. So in 100% Sovereign AI, Medicine uses the departments' NODEs and the data centre's Dynamo, and at peaks its requests queue or fail loudly rather than leave. Computer Science can choose Hybrid Mode (adding the marketplace) or Cloud (adding Claude, ChatGPT or Gemini, picked by performance and price).
+
+In Cloud mode only, the university may also let NETTRADES use its data for model training. That needs a separate opt-in, which is off by default and limited to the data classes the administrator selects (ADR-045 decision 10).
 
 ## Step 8: Claude, OpenAI, Google and Copilot, on some machines, for some tasks
 
