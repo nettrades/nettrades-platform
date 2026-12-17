@@ -2171,21 +2171,9 @@ registerSafe('download-model', async (event, options) => {
     });
 });
 
-registerSafe('import-model', async (event, modelPath) => {
-    if (!fs.existsSync(modelPath)) {
-        return { success: false, error: `Model path not found: ${modelPath}` };
-    }
-
-    const targetPath = path.join(MODELS_DIR, path.basename(modelPath));
-    try {
-        fs.cpSync(modelPath, targetPath, { recursive: true });
-        logSuccess(`Model imported: ${targetPath}`);
-        return { success: true, path: targetPath };
-    } catch (error) {
-        logError(`Model import failed: ${error.message}`);
-        return { success: false, error: error.message };
-    }
-});
+// Models are added with 'upload-model' (below), which opens the file picker
+// in the main process. There is no handler that copies a path sent by the
+// page.
 
 registerSafe('delete-model', async (event, modelPath) => {
     try {
@@ -3737,10 +3725,6 @@ registerSafe('open-external', async (event, url) => {
     }
     await shell.openExternal(url);
     return { success: true };
-});
-
-registerSafe('show-dialog', async (event, options) => {
-    return dialog.showMessageBox(options);
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
