@@ -58,6 +58,7 @@
       "vram-admission.js",
       "model-catalog.js",
       "window-guard.js",
+      "permission-policy.js",
       "emergency-access.js",
       "external-url.js",
       "ipc-validate.js",
@@ -65,6 +66,15 @@
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": true
+    },
     "extraResources": [
       {
         "from": "resources/node/${os}-${arch}",

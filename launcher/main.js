@@ -61,6 +61,7 @@ const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
+const { isPermissionAllowed } = require('./permission-policy');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const ipcValidate = require('./ipc-validate');
@@ -349,6 +350,24 @@ function createWindow() {
         frame: true,
     });
 
+    installPermissionPolicy(mainWindow.webContents.session);
+    // Electron fuses (issue #164) are set in package.json build.electronFuses
+    // and written into the packaged binary by electron-builder, before
+    // signing. They cannot be changed at run time:
+    //   runAsNode false            ELECTRON_RUN_AS_NODE cannot turn the
+    //                              Launcher into a plain Node.js runtime
+    //   nodeOptions/CliInspect off NODE_OPTIONS, NODE_EXTRA_CA_CERTS and
+    //                              --inspect are ignored
+    //   cookieEncryption on        cookies on disk encrypted with the OS keys
+    //   asar integrity, only asar  code is loaded only from app.asar, checked
+    //                              against its hash (macOS and Windows)
+    //   grantFileProtocolExtraPrivileges stays ON (Electron's default) for
+    //                              now: with it off, this loadFile() of
+    //                              index.html from app.asar fails with
+    //                              ERR_FILE_NOT_FOUND. Turning it off first
+    //                              needs the page served from a custom
+    //                              app:// protocol instead of file://.
+    // Check a build with: npx @electron/fuses read --app <path to binary>
     mainWindow.loadFile('index.html');
 
     // The window only ever shows index.html. Refuse navigation, redirects
@@ -384,6 +403,35 @@ function createWindow() {
     mainWindow.on('closed', () => {
         mainWindow = null;
     });
+}
+
+// Web permissions (issue #164): Electron grants every permission a page asks
+// for unless the session says otherwise. permission-policy.js allows only
+// clipboard writes from the Launcher page (the Copy buttons); camera,
+// microphone, notifications, location, devices and the rest are refused.
+// Installed before the page loads, so no request is ever answered by the
+// default.
+function installPermissionPolicy(ses) {
+    // A page asks for a permission (getUserMedia, Notification.requestPermission,
+    // navigator.clipboard.writeText, ...). Refusals are logged: the page has
+    // no reason to ask, so one is worth seeing.
+    ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+        const url = (details && details.requestingUrl) || (webContents ? webContents.getURL() : '');
+        const allowed = isPermissionAllowed(permission, url, APP_PAGE_URL);
+        if (!allowed) {
+            logError(`Refused permission '${String(permission).slice(0, 60)}' for ${String(url).slice(0, 200)}`);
+        }
+        callback(allowed);
+    });
+    // A page checks whether it already holds a permission (navigator.permissions,
+    // and Chromium before some calls). Same answer as above, not logged:
+    // checks are frequent and refusing one changes nothing.
+    ses.setPermissionCheckHandler((webContents, permission, _origin, details) => {
+        const url = (details && details.requestingUrl) || (webContents ? webContents.getURL() : '');
+        return isPermissionAllowed(permission, url, APP_PAGE_URL);
+    });
+    // HID, serial and USB devices: the Launcher never uses them from the page.
+    ses.setDevicePermissionHandler(() => false);
 }
 
 // -----------------------------------------------------------------------------
