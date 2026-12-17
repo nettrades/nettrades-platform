@@ -32,6 +32,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/models` — list downloaded models.
 - `POST /v1/models/download` — download a model.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
+- `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
 - `POST /v1/shutdown` — graceful shutdown of the daemon and `llama-server`.
 
 The Launcher never runs `bash -c` and never interpolates user input into shell commands (README-AGENT rule 20).
@@ -87,9 +88,19 @@ is correct for the current code.
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
 `POST /v1/chat/completions` (OpenAI-compatible, streamed through),
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
-`POST /v1/wireguard/{start,stop,uninstall}`. Every `/v1` route needs
+`POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`. Every `/v1` route needs
 `Authorization: Bearer <token>`; requests with an `Origin` header or a
 non-loopback `Host` are refused.
+
+**Application keys (#178).** Applications on the computer, such as editors
+and agent tools, use their own key (`ntk_` and 43 characters) instead of the
+Launcher's token. A key works only on `POST /v1/chat/completions` (scope
+`inference`) and `GET /v1/models` (scope `models:read`); on any other route
+it gets 403. An unknown, revoked or expired key gets 401. The daemon stores
+only each key's SHA-256 hash and last 4 characters, in `keys.json` in its
+data directory (mode 0600). A new key is shown once, in the Launcher. If
+`keys.json` can't be read, keys are switched off (never treated as empty),
+and the Launcher's token still works.
 
 ### Token
 

@@ -125,7 +125,7 @@ func TestEveryV1RouteIsDefaultDeny(t *testing.T) {
 	routes := [][2]string{
 		{"GET", "/v1/gpus"}, {"GET", "/v1/models"}, {"POST", "/v1/models/download"},
 		{"GET", "/v1/models/download/j1"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/shutdown"},
-		{"POST", "/v1/models/unload"},
+		{"POST", "/v1/models/unload"}, {"GET", "/v1/keys"}, {"POST", "/v1/keys"}, {"DELETE", "/v1/keys/x"},
 		{"GET", "/v1/anything-new"},
 	}
 	for _, rt := range routes {

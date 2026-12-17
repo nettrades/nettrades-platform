@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
@@ -260,10 +261,21 @@ func runDaemon(ctx context.Context, o options) error {
 	})
 	dl := models.NewDownloader(modelsDir)
 
+	// Application keys (#178), in the data directory. A file that can't be
+	// read leaves keys switched off, never empty: an empty store would
+	// silently revoke every key. The Launcher's token still works.
+	var keys api.Keys
+	if ks, err := appkeys.Open(filepath.Join(o.DataDir, "keys.json")); err != nil {
+		logf("WARNING: application keys are switched off: %v", err)
+	} else {
+		keys = ks
+	}
+
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
+		Keys:      keys,
 		GPUs:      gpus.Get,
 		WireGuard: wireGuardBackend(logf),
 		HealthInfo: map[string]any{

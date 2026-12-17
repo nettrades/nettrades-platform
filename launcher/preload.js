@@ -383,6 +383,10 @@ contextBridge.exposeInMainWorld('api', {
     nodeWireGuardStatus: () => ipcRenderer.invoke('node-wireguard-status'),
     nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
     nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),
+    // Application keys for the NODE's local API (#178).
+    nodeKeysList: () => ipcRenderer.invoke('node-keys-list'),
+    nodeKeyCreate: (req) => ipcRenderer.invoke('node-key-create', req),
+    nodeKeyRevoke: (id) => ipcRenderer.invoke('node-key-revoke', id),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),

@@ -253,6 +253,11 @@ class NodeClient {
         return this._r('POST', '/v1/wireguard/' + action, undefined, 60000);
     }
     shutdown() { return this._r('POST', '/v1/shutdown'); }
+    // Application keys for the local API (#178). keyCreate's answer holds the
+    // key itself, once: callers pass it to the page and never log it.
+    keysList() { return this._r('GET', '/v1/keys'); }
+    keyCreate(body) { return this._r('POST', '/v1/keys', body); }
+    keyRevoke(id) { return this._r('DELETE', '/v1/keys/' + encodeURIComponent(id)); }
     // Stop the loaded model and free its memory; the daemon keeps running.
     unloadModel() { return this._r('POST', '/v1/models/unload'); }
 }

@@ -63,6 +63,7 @@
       "ipc-validate.js",
       "coordinator-url.js",
       "coordinator-settings.js",
+      "app-keys.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",
