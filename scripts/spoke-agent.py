@@ -156,6 +156,14 @@ RPC_GPU_GROUPS = ("video", "render")
 # on the one address its peers use (WireGuard or LAN), never on all of them.
 _WILDCARD_HOSTS = ("0.0.0.0", "::")
 
+# GPU memory kept free on every GPU for the desktop and the driver (host
+# safety, issue #172; the same values as the NODE engine in
+# nettrades-netsvc/internal/hostsafety). rpc-server has no memory option in
+# llama.cpp b13047, so the reserve is taken off the GPU memory this worker
+# offers in its heartbeat; the Coordinator splits layers by that figure.
+VRAM_RESERVE_DISPLAY_MB = 1536
+VRAM_RESERVE_HEADLESS_MB = 512
+
 # If the rpc-server supports the local tensor cache, this flag enables it.
 # The cache dramatically reduces re-transfer time across reconnects.
 RPC_CACHE_DIR = os.environ.get("RPC_CACHE_DIR", "/var/lib/nettrades/rpc-cache")
@@ -1231,6 +1239,47 @@ def detect_gpus() -> List[GPUInfo]:
     return gpus
 
 
+def connector_states(root: str = "/sys/class/drm") -> List[str]:
+    """Status of every DRM connector ("connected", "disconnected", ...).
+
+    An empty list means the states could not be read, which display_driven
+    treats as unknown.
+    """
+    import glob
+
+    states = []
+    for path in glob.glob(os.path.join(root, "card*-*", "status")):
+        try:
+            with open(path) as f:
+                states.append(f.read().strip())
+        except OSError:
+            continue
+    return states
+
+
+def display_driven(states: List[str], wsl: bool) -> bool:
+    """Whether a GPU on this machine drives a display.
+
+    False only on positive evidence (connector states were read and none is
+    connected), because a wrong False leaves too little GPU memory for the
+    desktop. Under WSL the GPU drives the Windows desktop, which Linux can't
+    see, so WSL always counts as a display.
+    """
+    if wsl or not states:
+        return True
+    return any(s == "connected" for s in states)
+
+
+def offered_vram_mb(gpus: List[GPUInfo], display: bool) -> int:
+    """GPU memory this worker offers: each GPU's memory minus the reserve.
+
+    The reserve applies to every GPU (one value, as the engine's
+    --fit-target does), and a GPU smaller than the reserve offers nothing.
+    """
+    reserve = VRAM_RESERVE_DISPLAY_MB if display else VRAM_RESERVE_HEADLESS_MB
+    return sum(max(0, g.memory_mb - reserve) for g in gpus)
+
+
 def _build_rpc_backends(gpus: List[GPUInfo], lan_ip: str) -> List[str]:
     """Build the host:port list that the hub's RPC master will connect to."""
     return [f"{lan_ip}:{g.rpc_port}" for g in gpus]
@@ -2266,7 +2315,11 @@ class SpokeAgent:
         payload = {
             "node_id": self.node_id,
             "timestamp": datetime.utcnow().isoformat(),
-            "vram_total_mb": sum(g.memory_mb for g in self.gpus),
+            # GPU memory offered for layers, after the host-safety reserve
+            # (offered_vram_mb). The Coordinator splits layers by this.
+            "vram_total_mb": offered_vram_mb(
+                self.gpus, display_driven(connector_states(), _is_wsl())
+            ),
             "gpu_count": len(self.gpus),
             "model_cached": model_is_cached(),
             "gpu_utilization": avg_util,
