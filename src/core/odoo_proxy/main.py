@@ -50,8 +50,6 @@ from auth import init_auth
 from auth import router as auth_router
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from mode import init_mode
-from mode import router as mode_router
 
 # =============================================================================
 # LOGGING SETUP (must be before any logger usage)
@@ -516,14 +514,12 @@ init_auth(
     valkey_host=os.getenv("VALKEY_HOST", "valkey"),
     valkey_port=int(os.getenv("VALKEY_PORT", "6379")),
 )
-init_mode(ODOO_URL, ODOO_API_KEY, "valkey", 6379)
 
 # =============================================================================
 # Register routers
 # =============================================================================
 
 app.include_router(auth_router)
-app.include_router(mode_router)
 
 
 # =============================================================================
