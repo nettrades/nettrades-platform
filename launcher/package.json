@@ -55,6 +55,8 @@
       "log-throttle.js",
       "node-daemon.js",
       "updater.js",
+      "update-signature.js",
+      "update-signing-key.js",
       "vram-admission.js",
       "model-catalog.js",
       "window-guard.js",
