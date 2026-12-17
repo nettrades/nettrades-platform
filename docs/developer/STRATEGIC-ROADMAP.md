@@ -371,8 +371,13 @@ production without a single point of failure.
 - **Placement by policy** (ADR-045, proposed):
   - the operational mode (🔴 100% Sovereign AI, 🟡 Hybrid Mode, 🟢 Cloud,
     unchanged) is a hard limit, set only by the administrator, 100%
-    Sovereign AI by default, per workspace if needed, and enforced
-    where requests leave the Coordinator; nothing can loosen it;
+    Sovereign AI by default, per workspace if needed, and enforced where
+    requests leave the Coordinator; nothing can loosen it. "Local GPUs"
+    covers the organisation's PCs and its own data centre;
+  - in Cloud mode, users pick external providers by performance and price,
+    among those the administrator allows; NETTRADES may use the
+    organisation's data for model training only with a separate opt-in,
+    off by default;
   - within the mode, the administrator's preferences for cost, model quality
     and speed, and rules per workspace, NODE group, task and time window;
   - admin screens showing the mode first, with a "what would happen"
