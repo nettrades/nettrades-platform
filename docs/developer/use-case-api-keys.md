@@ -25,7 +25,7 @@ it from VS Code.
 |---|---|
 | **Decisions** | ADR-032: the Inference API is OpenAI-compatible. ADR-044 (proposed): application keys created in the Launcher, required on every call. ADR-044 decision 5 (proposed): the same three API shapes as the big providers. |
 | **Code** | The daemon serves `POST /v1/chat/completions` on 127.0.0.1 and streams tokens as they arrive. Only the Launcher's own token is accepted, so no other application can call it. It doesn't forward `/v1/responses` or `/v1/messages`, although the pinned llama.cpp (b13047) serves both. Tool calling works in the engine (`--jinja` is on by default in b13047). `/v1/models` returns names only, without context length or tool support. |
-| **Gap** | Application keys on the NODE (#178). Forwarding `/v1/responses` and `/v1/messages` under the key's scopes. Capabilities in `/v1/models`, so editors know which models can call tools. |
+| **Gap** | Application keys on the NODE (#178). Forwarding `/v1/responses` and `/v1/messages`, and capabilities in `/v1/models`, so editors know which models can call tools (#184). |
 
 **After the gaps:** in VS Code, the developer adds a model provider of type
 **Custom Endpoint**. They choose the API type (Chat Completions, Responses or
@@ -100,7 +100,7 @@ A developer commits their key to a public repository.
 
 | Step | Works today? | After the decisions and issues |
 |---|---|---|
-| 1 NODE key in VS Code | No: only the Launcher can call the NODE | Yes: #178, plus forwarding of `/v1/responses` and `/v1/messages` |
+| 1 NODE key in VS Code | No: only the Launcher can call the NODE | Yes: #178, #184 |
 | 2 Self-service keys on the Coordinator | No: no inference API, shared keys | Yes: #26, #179 |
 | 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
 | 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
@@ -108,7 +108,7 @@ A developer commits their key to a public repository.
 | 6 Leaked key | No | Yes: #178, #179 |
 
 The proposed decisions cover the whole use case. The work is in the issues
-listed, plus a new one for the two extra API shapes and model capabilities.
+listed, plus #184 for the two extra API shapes and model capabilities.
 
 ## Sources
 
