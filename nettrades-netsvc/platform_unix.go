@@ -27,6 +27,14 @@ func platformCmd(string, []string) (int, bool) { return 0, false }
 // Linux, LaunchAgent on macOS). Every external command is run with an
 // argument array; nothing goes through a shell.
 func serviceCmd(cmd string, args []string) int {
+	// Check the run flags before the running service is stopped, so a
+	// mistake leaves the installed service as it was.
+	if cmd == "install" {
+		if err := checkInstallFlags(args); err != nil {
+			fmt.Fprintln(os.Stderr, "install:", err)
+			return 2
+		}
+	}
 	var err error
 	switch runtime.GOOS {
 	case "linux":
@@ -42,6 +50,19 @@ func serviceCmd(cmd string, args []string) int {
 	}
 	fmt.Printf("service %s complete.\n", cmd)
 	return 0
+}
+
+// checkInstallFlags runs installRunArgs against the running bundle.
+func checkInstallFlags(args []string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if self, err = filepath.EvalSymlinks(self); err != nil {
+		return err
+	}
+	_, err = installRunArgs(filepath.Dir(self), args, fileExists)
+	return err
 }
 
 // stableInstall stops nothing itself; it copies the bundle (the directory
@@ -60,6 +81,15 @@ func stableInstall(extra []string) (exe string, args []string, err error) {
 	if err != nil {
 		return "", nil, err
 	}
+	// Check the run flags before anything is copied or stopped. rpc-server
+	// is looked for in the running bundle, which is what is about to be
+	// copied to bin (install_args.go).
+	src := filepath.Dir(self)
+	extra, err = installRunArgs(src, extra, fileExists)
+	if err != nil {
+		return "", nil, err
+	}
+	extra = rebase(extra, src, bin)
 	if err := install.Bundle(filepath.Dir(self), bin, Version); err != nil {
 		return "", nil, fmt.Errorf("copy bundle to %s: %w", bin, err)
 	}
@@ -69,6 +99,18 @@ func stableInstall(extra []string) (exe string, args []string, err error) {
 		args = append(args, "--server-bin", ls)
 	}
 	return exe, append(args, extra...), nil
+}
+
+// rebase points a --rpc-bin that installRunArgs found in the running bundle
+// at the stable copy instead.
+func rebase(args []string, from, to string) []string {
+	out := append([]string(nil), args...)
+	for i := 0; i+1 < len(out); i++ {
+		if out[i] == "--rpc-bin" && filepath.Dir(out[i+1]) == from {
+			out[i+1] = filepath.Join(to, filepath.Base(out[i+1]))
+		}
+	}
+	return out
 }
 
 func fileExists(p string) bool {

@@ -68,6 +68,10 @@ type Config struct {
 	// safety limits (memory cap, OOM score) to each new llama-server process.
 	// An error is logged; the child keeps running.
 	OnStart func(pid int) error
+	// Prepare, if set, is called on the command before every start, after
+	// the supervisor's own setup. The GPU worker role uses it to run
+	// rpc-server under its own account (internal/worker).
+	Prepare func(cmd *exec.Cmd)
 }
 
 func (c *Config) defaults() {
@@ -220,6 +224,9 @@ func (s *Supervisor) spawn(ctx context.Context, cfg Config) (*running, error) {
 	cmd.Cancel = func() error { return terminate(cmd.Process) }
 	cmd.WaitDelay = cfg.StopTimeout
 	configureChild(cmd)
+	if cfg.Prepare != nil {
+		cfg.Prepare(cmd)
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
