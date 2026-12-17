@@ -36,6 +36,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 )
 
@@ -264,7 +265,12 @@ func runDaemon(ctx context.Context, o options) error {
 	defer cancel()
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		GPUs:      gpus.Get,
+		GPUs: gpus.Get,
+		// Whether this computer can be sold, and why not (issue #214). Read
+		// only; the GPUs come from the same cached detection as /v1/gpus.
+		Selling: func(ctx context.Context) selling.Decision {
+			return selling.Check(ctx, selling.DefaultEnv(), gpus.Get(ctx))
+		},
 		WireGuard: wireGuardBackend(logf),
 		HealthInfo: map[string]any{
 			"token_backend":        tok.Backend,
