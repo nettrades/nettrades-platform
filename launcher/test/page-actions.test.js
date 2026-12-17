@@ -9,7 +9,7 @@
 //     - window.api actions go through the fixed API_ACTIONS table;
 //     - every data-action in index.html is allowed, and every allowed
 //       page action is used (the list stays in step with the page);
-//     - page-actions.js is loaded before the page script and is packaged.
+//     - page-actions.js is loaded before page.js, and both are packaged.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -81,8 +81,8 @@ test('window.api actions use the fixed table', () => {
     assert.deepStrictEqual(win.calls, [['api.minimize'], ['api.openExternal', 'https://nettrades.ai']]);
 });
 
-test('every data-action in index.html is allowed, and every allowed action is used', () => {
-    const html = read('index.html');
+test('every data-action in the page is allowed, and every allowed action is used', () => {
+    const html = require('./page-source').pageSource();
     const used = new Set([...html.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]));
     assert.ok(used.size > 50, `found only ${used.size} actions`);
     const notAllowed = [...used].filter((n) => !PAGE_ACTIONS.has(n) && !(n in API_ACTIONS)).sort();
@@ -91,11 +91,13 @@ test('every data-action in index.html is allowed, and every allowed action is us
     assert.deepStrictEqual(unused, []);
 });
 
-test('page-actions.js is loaded before the page script and is packaged', () => {
+test('page-actions.js is loaded before the page script, and both are packaged', () => {
     const html = read('index.html');
     const actions = html.indexOf('<script src="page-actions.js"></script>');
-    const inline = html.indexOf('<script>');
-    assert.ok(actions > 0 && actions < inline, 'page-actions.js must load before the inline page script');
+    const page = html.indexOf('<script src="page.js"></script>');
+    assert.ok(actions > 0 && actions < page, 'page-actions.js must load before page.js');
     const files = JSON.parse(read('package.json')).build.files;
-    assert.ok(files.includes('page-actions.js'), 'package.json build.files must include page-actions.js');
+    for (const f of ['page-actions.js', 'page.js']) {
+        assert.ok(files.includes(f), `package.json build.files must include ${f}`);
+    }
 });

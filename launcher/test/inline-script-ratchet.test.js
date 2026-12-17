@@ -6,8 +6,8 @@
 //   and inline event handlers such as onclick="...", so both have to leave
 //   index.html before the policy can be turned on.
 //
-//   This test is a ratchet: it fails if index.html gains an inline event
-//   handler or an inline <script> block. Each PR that moves handlers or
+//   This test is a ratchet: it fails if the page (index.html and page.js)
+//   gains an inline event handler, or index.html an inline <script> block. Each PR that moves handlers or
 //   script into files lowers the baseline below, so the limit only goes
 //   down. When both baselines reach 0, the policy can be enforced.
 //
@@ -28,9 +28,12 @@ const path = require('node:path');
 // Lower these numbers as handlers and script move out of index.html.
 // Never raise them.
 const MAX_INLINE_HANDLERS = 0;
-const MAX_INLINE_SCRIPTS = 1;
+const MAX_INLINE_SCRIPTS = 0;
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+// Handlers can also be built in the page script's templates, so count those
+// in index.html and page.js together.
+const page = require('./page-source').pageSource();
 
 function countInlineHandlers(text) {
     // " onclick=", " onchange =", ... : an attribute name starting with "on",
@@ -51,10 +54,10 @@ test('the counters recognise handlers and inline scripts', () => {
     assert.strictEqual(countInlineScripts('<script type="module">a()</script>'), 1);
 });
 
-test(`index.html has at most ${MAX_INLINE_HANDLERS} inline event handlers`, () => {
-    const n = countInlineHandlers(html);
+test(`the page has at most ${MAX_INLINE_HANDLERS} inline event handlers`, () => {
+    const n = countInlineHandlers(page);
     assert.ok(n <= MAX_INLINE_HANDLERS,
-        `index.html has ${n} inline event handlers; the limit is ${MAX_INLINE_HANDLERS}. ` +
+        `the page has ${n} inline event handlers; the limit is ${MAX_INLINE_HANDLERS}. ` +
         'Use data-action (page-actions.js) instead of on*= attributes (issue #195).');
 });
 

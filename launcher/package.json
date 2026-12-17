@@ -26,7 +26,8 @@
     "prerelease": "bash ../scripts/windows/prepare-nsis-service.sh && bash ../scripts/build-node-bundle.sh all",
     "release": "electron-builder -mwl --publish always",
     "postinstall": "electron-builder install-app-deps",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "test:csp": "electron test-e2e/csp-smoke.js"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -52,6 +53,7 @@
       "index.html",
       "modules.js",
       "page-actions.js",
+      "page.js",
       "compose-gpu.js",
       "log-throttle.js",
       "node-daemon.js",
