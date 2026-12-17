@@ -63,6 +63,7 @@
       "ipc-validate.js",
       "coordinator-url.js",
       "coordinator-settings.js",
+      "selling-view.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",

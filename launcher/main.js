@@ -1378,6 +1378,10 @@ registerSafe('node-wireguard-action', async (_, action) => {
     return nodeCall((c) => c.wireguardAction(action));
 });
 
+// Whether this computer can be sold, and why not (#218). Read only, no
+// arguments from the page; selling-view.js decides what the panel shows.
+registerSafe('node-selling-eligibility', async () => nodeCall((c) => c.sellingEligibility()));
+
 // "Install service": run the Node at login/boot without the Launcher.
 // Linux/macOS: per-user unit, no prompt. Windows: one UAC prompt.
 registerSafe('node-install-service', async () => {
