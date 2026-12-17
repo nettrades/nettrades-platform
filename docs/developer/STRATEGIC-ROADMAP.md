@@ -367,10 +367,18 @@ production without a single point of failure.
 - **Workspaces** (ADR-044, proposed): departments share one Coordinator,
   each with its own members, models, quotas and data, managed by workspace
   admins.
-- **Placement by policy** (ADR-045, proposed): model identity, priority
-  classes (`interactive`, `agent`, `batch`, `training`), per-turn affinity,
-  quotas and money budgets, overflow to a data-centre provider at peak
-  demand, time windows.
+- **Placement by policy** (ADR-045, proposed):
+  - sovereignty limits (data class, jurisdiction, mode) first, never
+    overridden;
+  - then the administrator's preferences for sovereignty, cost, model
+    quality and speed, with presets ("Sovereign first", "Sovereign, with paid
+    overflow at peaks", "Lowest cost", "Best quality") and rules per
+    workspace, NODE group, task and time window;
+  - admin screens with a "what would happen" preview;
+  - model identity, priority classes (`interactive`, `agent`, `batch`,
+    `training`), per-turn affinity, quotas and money budgets;
+  - provider keys on the Coordinator per NODE group, or on chosen computers
+    where the administrator allows it.
 - **Audit:** hash-chained audit with SIEM export and retention (ADR-038).
 - **Air gap:** signed offline bundle (ADR-036).
 - **Release integrity:**

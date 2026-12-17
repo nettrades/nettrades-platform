@@ -64,17 +64,28 @@ streaming.
 | **Code** | The NODE streams. Tool calls pass through to llama.cpp unchanged. |
 | **Gap** | A test suite that runs real VS Code-style requests (with tools, streaming, the three API shapes) against the NODE and the Coordinator, in CI. Third-party reports say some "OpenAI-compatible" servers reject the exact request shapes editors send, so this must be tested, not assumed. |
 
-## Step 5: lower API bills, with paid APIs as overflow
+## Step 5: the administrator decides where work runs, and what it costs
+
+Organisations weigh sovereignty, cost and model quality differently. One
+wants everything on its own computers. Another wants Claude for one task on
+five computers. A third uses the marketplace or OpenAI at peak times.
 
 | | |
 |---|---|
-| **Decisions** | ADR-045 (proposed): own capacity first by default; external providers (Anthropic, OpenAI, Google) only where a rule allows, with keys only on the Coordinator in OpenBao; money budgets per workspace; a dashboard showing tokens served on own capacity and what they would have cost at the external price. |
-| **Code** | One external provider, read from Odoo, with its key in an environment variable. No metering of savings. |
-| **Gap** | #180 (provider registry), external providers and budgets (ADR-045), the savings view. |
+| **Decisions** | ADR-045 decision 8 (proposed): **hard limits first**. Data class, jurisdiction and mode exclude providers, and no preference overrides them. **Then the administrator's preferences**, set in the admin screens: sovereignty, cost, model quality (evaluation scores), speed. Presets: "Sovereign first" (the default), "Sovereign, with paid overflow at peaks", "Lowest cost", "Best quality". Rules per workspace, NODE group, task, priority class and time window. A "what would happen" preview; every change audited and reversible. Provider keys on the Coordinator limited to a NODE group, or, where the administrator allows it, on chosen computers. Money budgets, and a view of what own capacity saved. |
+| **Code** | One external provider, read from Odoo, with its key in an environment variable. No presets, rules, admin screens or savings view. |
+| **Gap** | #180 (provider registry), then ADR-045's placement, admin screens and budgets. |
 
-**After the gaps:** a developer's key can be allowed to overflow to Claude
-for one hard task, within the workspace's monthly budget. All other work
-stays on the organisation's GPUs. The admin sees both figures.
+**After the gaps**, three organisations on the same software:
+- a hospital chooses "Sovereign first": nothing leaves its network;
+- a design firm lets five computers use Claude for code review, up to a
+  monthly budget, and keeps everything else local;
+- a university chooses "Sovereign, with paid overflow at peaks": `shareable`
+  work goes to the marketplace when local queues are long on weekday
+  afternoons, and sovereign classes never do.
+
+Each administrator sees what own capacity saved, and what paid providers
+cost.
 
 ## Step 6: a key leaks
 
@@ -104,7 +115,7 @@ A developer commits their key to a public repository.
 | 2 Self-service keys on the Coordinator | No: no inference API, shared keys | Yes: #26, #179 |
 | 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
 | 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
-| 5 Lower API bills | No | Yes: ADR-045, #180 |
+| 5 Administrator decides on sovereignty, cost and quality | No | Yes: ADR-045 decision 8, #180 |
 | 6 Leaked key | No | Yes: #178, #179 |
 
 The proposed decisions cover the whole use case. The work is in the issues

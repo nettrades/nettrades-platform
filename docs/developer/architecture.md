@@ -25,7 +25,7 @@ The diagrams below describe the system as it was on 2026-12-05. Since then:
 |---|---|
 | ADR-043 Odoo exit | §4 and §10: Odoo leaves the Coordinator and the HUB. `odoo-proxy` becomes the `connector-gateway`, and Odoo is one connected system. NODEs never use Odoo. |
 | ADR-044 Application access | §13: shared `LANGGRAPH_API_KEY` and `PROXY_API_KEY` give way to scoped `ntk_` application keys and service identities. Departments become workspaces on one Coordinator. |
-| ADR-045 Providers and placement | §6 and §7: the fixed track order becomes the default policy. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
+| ADR-045 Providers and placement | §6 and §7: the fixed track order becomes the "Sovereign first" preset. Sovereignty limits filter providers; the administrator's preferences (sovereignty, cost, quality, speed) order the rest, set in the admin screens. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
 | ADR-046 Host safety | NODEs on desktops people use: modes, quiet hours, no record of anyone's activity. |
 | ADR-047 One NODE daemon | §9: the GPU worker becomes a role of the Go NODE daemon, and `spoke-agent.py` is retired. |
 | ADR-048 NODE fleet | §9: NODEs find their Coordinator and enrol by pairing code or fleet token. Machine-wide model store, and a model cache on the Coordinator. |
