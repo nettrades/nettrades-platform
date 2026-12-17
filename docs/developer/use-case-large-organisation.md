@@ -121,7 +121,7 @@
 
 **c. Licence question for the maintainer.** Whether selling capacity on the marketplace is within an organisation's free-use grant (ADR-016) is a licensing question for the maintainer and `LEGAL/`. It is not decided here.
 
-**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8, proposed).
+**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8, proposed). Buyers' work runs in gVisor sandboxes on GPUs set aside for the selling window, on a network segment with no route to the organisation's internal network. Scoping, design and build are future work (#201).
 
 ## Step 7: buying from the marketplace during daytime peaks
 
