@@ -50,6 +50,8 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
 const { coordinatorUrl, seg } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
+const updateSignature = require('./update-signature');
+const { UPDATE_SIGNING_PUBLIC_KEY } = require('./update-signing-key');
 const path = require('path');
 const { spawn, exec, execFile, execSync } = require('child_process');
 const fs = require('fs');
@@ -738,7 +740,9 @@ function setupAutoUpdater() {
         return false;
     }
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Linux: nothing installs on quit until the signed metadata has been
+    // checked in 'update-downloaded' (#193).
+    autoUpdater.autoInstallOnAppQuit = process.platform !== 'linux';
     autoUpdater.logger = {
         info: (m) => logInfo(`[updater] ${m}`),
         warn: (m) => logInfo(`[updater] ${m}`),
@@ -771,7 +775,27 @@ function setupAutoUpdater() {
         });
     });
 
-    autoUpdater.on('update-downloaded', (info) => {
+    autoUpdater.on('update-downloaded', async (info) => {
+        if (process.platform === 'linux') {
+            // #193: the release metadata must carry a valid signature from the
+            // release key, and the downloaded file must match it.
+            const checked = await updateSignature.checkDownloadedUpdate({
+                version: info && info.version,
+                downloadedFile: info && info.downloadedFile,
+                arch: process.arch,
+                publicKey: UPDATE_SIGNING_PUBLIC_KEY,
+            });
+            if (!checked.ok) {
+                logError(`[updater] refusing the downloaded update: ${checked.reason}`);
+                mainWindow?.webContents.send('update-status', {
+                    status: 'error',
+                    error: `Update not installed: ${checked.reason}`,
+                });
+                return;
+            }
+            logInfo('[updater] update metadata signature verified');
+            autoUpdater.autoInstallOnAppQuit = true;
+        }
         if (updateDownloadedAt === null) updateDownloadedAt = Date.now();
         updateReadyVersion = (info && typeof info.version === 'string') ? info.version : null;
         logInfo(`[updater] ${updateReadyVersion || 'update'} downloaded; it installs when the app quits`);
