@@ -137,6 +137,7 @@ ADR-045 adds:
 - **money budgets** for paid providers (marketplace and external APIs), per workspace, per day and per month, alongside token and GPU-second quotas;
 - **time windows** in the placement policy (for example "marketplace only 08:00–18:00 on weekdays");
 - **no buying from yourself:** placement never buys from the same organisation's own listing.
+- **where the data may be processed:** a request carries the organisation's allowed jurisdictions (for example "EU/EEA only"), and the HUB places it only on listings whose machines are verified to be inside them, or fails loudly (ADR-040 decision 7, ADR-037, #203).
 
 Buying in the day and selling at night is then two policies on two providers, with costs and income shown per workspace.
 
