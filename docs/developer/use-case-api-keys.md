@@ -27,6 +27,10 @@ it from VS Code.
 | **Code** | The daemon serves `POST /v1/chat/completions` on 127.0.0.1 and streams tokens as they arrive. Only the Launcher's own token is accepted, so no other application can call it. It doesn't forward `/v1/responses` or `/v1/messages`, although the pinned llama.cpp (b13047) serves both. Tool calling works in the engine (`--jinja` is on by default in b13047). `/v1/models` returns names only, without context length or tool support. |
 | **Gap** | Application keys on the NODE (#178). Forwarding `/v1/responses` and `/v1/messages`, and capabilities in `/v1/models`, so editors know which models can call tools (#184). |
 
+These API formats are served by the NODE's own model. Choosing the Anthropic
+or OpenAI format sends nothing to Anthropic or OpenAI, so they work in 🔴 100%
+Sovereign AI too. The administrator can switch each format on or off (#184).
+
 **After the gaps:** in VS Code, the developer adds a model provider of type
 **Custom Endpoint**. They choose the API type (Chat Completions, Responses or
 Anthropic Messages), paste `http://127.0.0.1:<port>/v1` and the key, and use

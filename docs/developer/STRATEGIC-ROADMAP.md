@@ -475,6 +475,10 @@ them under its own residency rules. NETTRADES cloud isn't required
   acting as its private HUB, with its sites connecting to it) is the
   proposed default; the nettrades.ai HUB is used only if the administrator
   chooses it (proposed change to ADR-040).
+- **Always encrypted:** everything between Coordinators, and between a
+  Coordinator and any HUB or broker, uses mutual TLS (inside WireGuard
+  between Coordinators). There is no unencrypted option (proposed change to
+  ADR-040).
 - **100% Sovereign AI across sites:** work may move between the
   organisation's own Coordinators that the administrator has connected,
   encrypted, within allowed jurisdictions, and only over direct peering or
