@@ -12,6 +12,7 @@ import (
 	"strconv"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/install"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/svcreg"
 )
@@ -103,7 +104,7 @@ func systemdService(cmd string, args []string) error {
 	if err != nil {
 		return err
 	}
-	text, err := svcreg.SystemdUnit(exe, runArgs)
+	text, err := svcreg.SystemdUnit(exe, runArgs, hostsafety.MemoryCapBytes(hostsafety.TotalRAM()))
 	if err != nil {
 		return err
 	}

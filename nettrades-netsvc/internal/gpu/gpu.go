@@ -42,7 +42,17 @@ type Info struct {
 	TempC        float64 `json:"temp_c"`        // -1 when unknown
 	Unified      bool    `json:"unified_memory"`
 	Driver       string  `json:"driver,omitempty"`
+	// Display says whether the GPU drives a display, where the vendor tool
+	// reports it (nvidia-smi display_active): DisplayOn, DisplayOff, or
+	// "" when unknown. Used for the host safety GPU memory reserve.
+	Display string `json:"display,omitempty"`
 }
+
+// Values of Info.Display.
+const (
+	DisplayOn  = "on"
+	DisplayOff = "off"
+)
 
 // Provider reports the GPUs of one vendor.
 type Provider interface {
