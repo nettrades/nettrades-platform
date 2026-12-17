@@ -170,7 +170,6 @@ contextBridge.exposeInMainWorld('api', {
 
     listModels: () => ipcRenderer.invoke('list-models'),
     downloadModel: (options) => ipcRenderer.invoke('download-model', options),
-    importModel: (path) => ipcRenderer.invoke('import-model', path),
     deleteModel: (path) => ipcRenderer.invoke('delete-model', path),
     loadModel: (path) => ipcRenderer.invoke('load-model', path),
     uploadModel: () => ipcRenderer.invoke('upload-model'),
