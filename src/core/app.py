@@ -82,9 +82,10 @@ from typing import List, Optional
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import db
+import node_enrolment
 import node_store
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
@@ -675,16 +676,21 @@ async def get_node_health(node_id: str):
 # utilisation, and model-cached state. This is the primary health signal for
 # RPC worker spokes and for freelancer machines behind NAT.
 #
-# Authentication: the same Bearer token the spoke uses against Odoo. It is
-# not the LANGGRAPH_API_KEY, because the spoke does not have that key. The
-# token is validated the same way Odoo validates it: the spoke is trusted
-# once it has a registration token, and the token has already been verified
-# by Odoo at registration time.
+# Authentication, two forms (issue #162):
 #
-# Because the Odoo registration flow is the actual trust root here, this
-# endpoint accepts any node_id the caller supplies. If you want to harden
-# this, add a shared secret between the spoke and LangGraph; that is a
-# follow-up item.
+#   1. Signed (enrolled NODEs): `Authorization: Bearer <JWS>`, a short-lived
+#      token signed with the NODE's own Ed25519 key (node_enrolment.py). The
+#      node is the one named in the verified token; a node_id in the body
+#      must match it or is refused. rpc_backends are kept only on the
+#      NODE's recorded worker address.
+#   2. Shared secret (NODEs that joined through Odoo):
+#      `Authorization: Bearer <LANGGRAPH_HEARTBEAT_SECRET>` with an integer
+#      node_id in the body. Transitional: kept only until spoke-agent.py
+#      enrols (next change), then removed. NODE_LEGACY_HEARTBEAT=off turns
+#      it off now. Its node_id is an integer and enrolled node keys are
+#      "nd-...", so it can never act for an enrolled NODE.
+#
+# A token with two dots is treated as form 1, anything else as form 2.
 #
 # When a machine is being switched off the spoke agent should send "draining": true
 # in its heartbeat for 30 seconds before being switched off, therefore the
@@ -693,9 +699,46 @@ async def get_node_health(node_id: str):
 # =============================================================================
 _heartbeat_throttle = node_store.HeartbeatThrottle()
 
+# Token ids (jti) of signed heartbeats already accepted: each token works once.
+_heartbeat_replay = node_enrolment.ReplayCache()
+
+# Enrolled NODEs' credentials, cached so a heartbeat (every ~10 s per NODE)
+# does not read the database each time. Only found credentials are cached:
+# caching "not found" would let made-up node keys fill the memory. A revoke
+# on this process removes the entry at once; on other Coordinator processes
+# it takes effect within _CREDENTIAL_CACHE_SECONDS.
+_credential_cache: dict[str, tuple[float, dict]] = {}
+_CREDENTIAL_CACHE_SECONDS = 30.0
+
+
+def _legacy_heartbeat_enabled() -> bool:
+    """Whether shared-secret heartbeats are still accepted (transitional)."""
+    return os.getenv("NODE_LEGACY_HEARTBEAT", "on").strip().lower() not in (
+        "off",
+        "false",
+        "0",
+        "no",
+    )
+
+
+async def _node_credential(pool, node_key: str) -> Optional[dict]:
+    """The active credential of `node_key`, through _credential_cache."""
+    now = time.monotonic()
+    hit = _credential_cache.get(node_key)
+    if hit is not None and now - hit[0] < _CREDENTIAL_CACHE_SECONDS:
+        return hit[1]
+    cred = await node_enrolment.active_credential(pool, node_key)
+    if cred is not None:
+        _credential_cache[node_key] = (now, cred)
+    else:
+        _credential_cache.pop(node_key, None)
+    return cred
+
 
 class _HeartbeatRequest(BaseModel):
-    node_id: int
+    # Shared-secret form: required, the Odoo gpu.node id. Signed form:
+    # optional; if given it must equal the node_key in the token.
+    node_id: Optional[int] = None
     vram_total_mb: int = 0
     gpu_count: int = 0
     gpu_utilization: float = 0.0
@@ -711,6 +754,7 @@ class _HeartbeatRequest(BaseModel):
 @app.post("/nodes/heartbeat")
 async def node_heartbeat(
     req: _HeartbeatRequest,
+    request: Request,
     authorization: Optional[str] = Header(None),
 ):
     """
@@ -721,9 +765,85 @@ async def node_heartbeat(
     first heartbeat, so no separate registration call against LangGraph
     is needed.
 
-    The node_id is the Odoo record ID (an integer). The spoke knows this
-    value because it came back from POST /api/v1/gpu/register.
+    Which node it is comes from the authentication (see the section
+    comment above): the verified node_key of a signed heartbeat, or, for
+    the transitional shared-secret form, the integer Odoo gpu.node id in
+    the body (returned by POST /api/v1/gpu/register).
     """
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing Bearer token",
+        )
+    _token = authorization.split(" ", 1)[1]
+
+    if node_enrolment.looks_signed(_token):
+        node_key, rpc_backends = await _verify_signed_heartbeat(request, req, _token)
+    else:
+        _check_legacy_heartbeat(req, _token)
+        node_key, rpc_backends = str(req.node_id), req.rpc_backends
+
+    monitor = get_health_monitor()
+
+    monitor.record_heartbeat(
+        node_id=node_key,
+        hostname="",  # keep existing; register_node set it
+        vram_total_mb=req.vram_total_mb,
+        gpu_count=req.gpu_count,
+        gpu_utilization=req.gpu_utilization,
+        memory_utilization=req.memory_utilization,
+        temperature=req.temperature,
+        model_cached=req.model_cached,
+        rpc_backends=rpc_backends,
+        draining=req.draining,  # NEW: Pass the draining flag
+    )
+
+    # Save it in nettrades_infra (issue #24), throttled: the first heartbeat,
+    # any change, and otherwise at most one a minute per node. A database
+    # failure never refuses a heartbeat: the node is alive in memory either
+    # way; the failure is logged and /ready reports the database.
+    sig = node_store.HeartbeatThrottle.signature(
+        req.vram_total_mb,
+        req.gpu_count,
+        req.model_cached,
+        rpc_backends,
+        req.draining,
+    )
+    now = time.monotonic()
+    pool = _infra_pool()
+    if pool is not None and _heartbeat_throttle.due(node_key, now, sig):
+        try:
+            await node_store.record_heartbeat(
+                pool,
+                node_key,
+                vram_total_mb=req.vram_total_mb,
+                gpu_count=req.gpu_count,
+                model_cached=req.model_cached,
+                rpc_backends=rpc_backends,
+                draining=req.draining,
+                metrics={
+                    "gpu_utilization": req.gpu_utilization,
+                    "memory_utilization": req.memory_utilization,
+                    "temperature": req.temperature,
+                    "per_gpu_vram_mb": req.per_gpu_vram_mb,
+                },
+            )
+            _heartbeat_throttle.saved(node_key, now, sig)
+        except Exception as e:
+            logger.error("Could not save the heartbeat of node %s: %s", node_key, e)
+
+    # Signed: the node_key the Coordinator assigned. Shared secret: the
+    # integer node_id as sent (unchanged for existing NODEs).
+    return {"status": "ok", "node_id": node_key if req.node_id is None else req.node_id}
+
+
+def _check_legacy_heartbeat(req: _HeartbeatRequest, token: str) -> None:
+    """Shared-secret heartbeat (transitional); raise HTTPException if refused."""
+    if not _legacy_heartbeat_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Shared-secret heartbeats are switched off; enrol this NODE",
+        )
     # Require a Bearer token and validate it against the shared secret.
     #
     # SECURITY FIX (2026-11-16): the previous version accepted ANY Bearer
@@ -751,14 +871,7 @@ async def node_heartbeat(
             ),
         )
 
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer token",
-        )
-
-    _token = authorization.split(" ", 1)[1]
-    if not hmac.compare_digest(_token, _HEARTBEAT_API_KEY):
+    if not hmac.compare_digest(token, _HEARTBEAT_API_KEY):
         _logger.warning(
             "Rejected heartbeat: invalid Bearer token (node_id=%s)",
             req.node_id,
@@ -768,57 +881,189 @@ async def node_heartbeat(
             detail="Invalid Bearer token",
         )
 
-    monitor = get_health_monitor()
-    node_key = str(req.node_id)
+    if req.node_id is None:
+        raise HTTPException(
+            status_code=422,
+            detail="node_id is required",
+        )
 
-    monitor.record_heartbeat(
-        node_id=node_key,
-        hostname="",  # keep existing; register_node set it
-        vram_total_mb=req.vram_total_mb,
-        gpu_count=req.gpu_count,
-        gpu_utilization=req.gpu_utilization,
-        memory_utilization=req.memory_utilization,
-        temperature=req.temperature,
-        model_cached=req.model_cached,
-        rpc_backends=req.rpc_backends,
-        draining=req.draining,  # NEW: Pass the draining flag
-    )
 
-    # Save it in nettrades_infra (issue #24), throttled: the first heartbeat,
-    # any change, and otherwise at most one a minute per node. A database
-    # failure never refuses a heartbeat: the node is alive in memory either
-    # way; the failure is logged and /ready reports the database.
-    sig = node_store.HeartbeatThrottle.signature(
-        req.vram_total_mb,
-        req.gpu_count,
-        req.model_cached,
-        req.rpc_backends,
-        req.draining,
-    )
-    now = time.monotonic()
+async def _verify_signed_heartbeat(
+    request: Request, req: _HeartbeatRequest, token: str
+) -> tuple[str, Optional[List[str]]]:
+    """Check a signed heartbeat; return (node_key, rpc_backends to keep).
+
+    Refuses with 401 when the token is not valid for an enrolled, unrevoked
+    NODE, and 403 when the body names a different node. Every refusal is
+    logged with the reason; the reason is also returned to the caller
+    (it reveals nothing about other NODEs).
+    """
     pool = _infra_pool()
-    if pool is not None and _heartbeat_throttle.due(node_key, now, sig):
-        try:
-            await node_store.record_heartbeat(
-                pool,
-                node_key,
-                vram_total_mb=req.vram_total_mb,
-                gpu_count=req.gpu_count,
-                model_cached=req.model_cached,
-                rpc_backends=req.rpc_backends,
-                draining=req.draining,
-                metrics={
-                    "gpu_utilization": req.gpu_utilization,
-                    "memory_utilization": req.memory_utilization,
-                    "temperature": req.temperature,
-                    "per_gpu_vram_mb": req.per_gpu_vram_mb,
-                },
-            )
-            _heartbeat_throttle.saved(node_key, now, sig)
-        except Exception as e:
-            logger.error("Could not save the heartbeat of node %s: %s", node_key, e)
+    if pool is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Node credentials are not available yet",
+        )
+    # Which key to check with. Nothing in the token is trusted until
+    # verify_heartbeat() has checked the signature with that key.
+    node_key = node_enrolment.unverified_issuer(token)
+    cred = await _node_credential(pool, node_key) if node_key else None
+    if cred is None:
+        _logger.warning("Rejected signed heartbeat: unknown or revoked node")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unknown or revoked node",
+        )
+    # The exact bytes the NODE signed (the token holds their SHA-256).
+    body = await request.body()
+    try:
+        node_enrolment.verify_heartbeat(
+            token, body, cred["public_key"], node_key, _heartbeat_replay
+        )
+    except node_enrolment.HeartbeatAuthError as e:
+        _logger.warning("Rejected signed heartbeat from %s: %s", node_key, e)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail=str(e)
+        ) from None
+    if req.node_id is not None and str(req.node_id) != node_key:
+        _logger.warning(
+            "Rejected signed heartbeat from %s: body names node %s",
+            node_key,
+            req.node_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="node_id does not match the signed token",
+        )
+    if req.rpc_backends is None:
+        return node_key, None
+    kept, dropped = node_enrolment.filter_backends(req.rpc_backends, cred["endpoint"])
+    if dropped:
+        _logger.warning(
+            "Node %s: ignored rpc_backends %s (not on its worker address %s)",
+            node_key,
+            dropped,
+            cred["endpoint"],
+        )
+    return node_key, kept
 
-    return {"status": "ok", "node_id": req.node_id}
+
+# =============================================================================
+# NODE ENROLMENT (issue #162, ADR-034 decision 9)
+# =============================================================================
+# How a NODE gets its own credential; the whole flow is described at the top
+# of node_enrolment.py.
+#
+#   POST /nodes/enrolment-tokens   service key. Returns a single-use token,
+#                                  once; only its hash is stored.
+#   POST /nodes/enrol              the token is the authentication
+#                                  (middleware/auth.py
+#                                  SELF_AUTHENTICATED_PATHS). Records the
+#                                  NODE's public key; returns its node_key.
+#   POST /nodes/{node_key}/revoke  service key. The NODE's signed heartbeats
+#                                  are refused from then on.
+#
+# The service-key routes are protected twice: by ServiceKeyAuthMiddleware,
+# like every route, and by Depends(require_api_key).
+# =============================================================================
+class _EnrolmentTokenRequest(BaseModel):
+    ttl_seconds: int = node_enrolment.TOKEN_TTL_DEFAULT_SECONDS
+    role: str = "rpc_worker"
+
+
+class _EnrolRequest(BaseModel):
+    # Lengths: a token is 43 characters, a public key 43, a hostname at most
+    # 253 (DNS). The limits only stop oversized input early.
+    token: str = Field(min_length=1, max_length=200)
+    public_key: str = Field(min_length=1, max_length=100)
+    hostname: str = Field(default="", max_length=253)
+
+
+def _require_infra_pool():
+    """The nettrades_infra pool, or 503 while it is not open."""
+    pool = _infra_pool()
+    if pool is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="nettrades_infra is not available yet",
+        )
+    return pool
+
+
+@app.post(
+    "/nodes/enrolment-tokens",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
+)
+async def create_enrolment_token(req: _EnrolmentTokenRequest):
+    """Create a single-use enrolment token for one NODE.
+
+    The token is in this response only; it cannot be read back later.
+    """
+    pool = _require_infra_pool()
+    try:
+        token, expires_at = await node_enrolment.create_token(
+            pool, created_by="service", ttl_seconds=req.ttl_seconds, role=req.role
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    _logger.info("Enrolment token created (expires %s)", expires_at.isoformat())
+    return {"token": token, "expires_at": expires_at.isoformat()}
+
+
+@app.post("/nodes/enrol", status_code=status.HTTP_201_CREATED)
+async def enrol_node(req: _EnrolRequest, request: Request):
+    """Enrol a NODE with an enrolment token and its Ed25519 public key.
+
+    The worker address recorded for the NODE is the address this request
+    comes from (the NODE's WireGuard address when it enrols through the
+    tunnel). The NODE cannot choose it. Behind a reverse proxy, uvicorn
+    must be started with --proxy-headers and --forwarded-allow-ips set to
+    that proxy only, or every NODE would get the proxy's address.
+    """
+    pool = _require_infra_pool()
+    endpoint = request.client.host if request.client else ""
+    try:
+        node_key = await node_enrolment.enrol(
+            pool,
+            token=req.token,
+            public_key=req.public_key,
+            hostname=req.hostname,
+            endpoint=endpoint,
+        )
+    except node_enrolment.EnrolmentError as e:
+        _logger.warning("Refused NODE enrolment from %s: %s", endpoint, e)
+        raise HTTPException(status_code=e.status, detail=str(e)) from None
+    _logger.info(
+        "NODE %s enrolled (hostname %r, worker address %s)",
+        node_key,
+        req.hostname,
+        endpoint,
+    )
+    return {
+        "node_key": node_key,
+        "endpoint": endpoint,
+        # What the NODE needs to sign its heartbeats.
+        "audience": node_enrolment.AUDIENCE,
+        "heartbeat_token_seconds": node_enrolment.HEARTBEAT_TOKEN_SECONDS,
+    }
+
+
+@app.post("/nodes/{node_key}/revoke", dependencies=[Depends(require_api_key)])
+async def revoke_node(node_key: str):
+    """Revoke one NODE's credential; 404 if it has none or is already revoked."""
+    pool = _require_infra_pool()
+    revoked = await node_enrolment.revoke(pool, node_key)
+    # Forget it here at once, and stop routing work to it.
+    _credential_cache.pop(node_key, None)
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No active credential for this node",
+        )
+    get_health_monitor().unregister_node(node_key)
+    _logger.warning("NODE %s revoked", node_key)
+    return {"status": "revoked", "node_key": node_key}
 
 
 # =============================================================================
