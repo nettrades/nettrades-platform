@@ -72,17 +72,18 @@ task on a few computers, at peak times.
 
 | | |
 |---|---|
-| **Decisions** | **The traffic light is the hard limit**, set only by the administrator (ADR-045 decision 8, proposed): 🔴 Red, 100% sovereign (nothing leaves; the default for a new installation); 🟡 Yellow, plus the GPU marketplace when own capacity is exceeded; 🟢 Green, plus external AI providers. Data classes narrow the mode, never widen it. A different mode per workspace is possible, and workspace admins can only make theirs stricter. No preference, rule, budget, key, agent or LangGraph workflow can loosen the mode; when nothing allowed is available, the request waits or fails loudly. **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider (decision 9). The admin screens show the mode first, then the rules, with a "what would happen" preview. Provider keys sit on the Coordinator per NODE group, or on chosen computers where the administrator allows it, and are never used in Red. Money budgets, and a view of what own capacity saved. |
+| **Decisions** | **The operational mode is the hard limit**, unchanged from today and set only by the administrator (ADR-045 decision 8, proposed): 🔴 **100% Sovereign AI** (all requests to local GPUs; external APIs disabled; the default for a new installation), 🟡 **Hybrid Mode** (local first; GPU marketplace when local capacity is exceeded), 🟢 **Cloud** (local GPUs → GPU marketplace → external APIs, user-selectable). Data classes narrow the mode, never widen it. A different mode per workspace is possible, and workspace admins can only make theirs stricter. No preference, rule, budget, key, agent or LangGraph workflow can loosen the mode; when nothing allowed is available, the request waits or fails loudly. **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider (decision 9). The admin screens show the mode first, then the rules, with a "what would happen" preview. Provider keys sit on the Coordinator per NODE group, or on chosen computers where the administrator allows it, and are used only in Cloud mode. Money budgets, and a view of what own capacity saved. |
 | **Code** | The three modes exist in the Launcher and `src/core/odoo_proxy/mode.py`. Routing uses fallback flags per cluster, read from Odoo. One external provider, with its key in an environment variable. No per-workspace mode, preferences, admin screens or savings view. |
 | **Gap** | The mode in the Coordinator, applied at the single point where requests leave for a provider (ADR-043, ADR-045). Then #180 (provider registry), the preferences, the admin screens and budgets. |
 
 **After the gaps**, three organisations on the same software:
-- an NHS trust stays in **Red**: nothing leaves, and at peaks requests queue
+- an NHS trust stays in **100% Sovereign AI**: nothing leaves, and at peaks requests queue
   or fail loudly;
-- a design firm chooses **Green**, with a rule that only five computers may
+- a design firm chooses **Cloud**, with a rule that only five computers may
   use Claude, only for code review, up to a monthly budget; everything else
   stays local;
-- a university sets Medicine to **Red** and Computer Science to **Yellow**:
+- a university sets Medicine to **100% Sovereign AI** and Computer Science
+  to **Hybrid Mode**:
   `shareable` work goes to the marketplace when local queues are long.
 
 Each administrator sees what own capacity saved, and what paid providers
@@ -116,7 +117,7 @@ A developer commits their key to a public repository.
 | 2 Self-service keys on the Coordinator | No: no inference API, shared keys | Yes: #26, #179 |
 | 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
 | 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
-| 5 Administrator decides: traffic light first, then cost, quality and speed | Partly: the three modes exist | Yes: ADR-045 decisions 8 and 9, #180 |
+| 5 Administrator decides: operational mode first, then cost, quality and speed | Partly: the three modes exist | Yes: ADR-045 decisions 8 and 9, #180 |
 | 6 Leaked key | No | Yes: #178, #179 |
 
 The proposed decisions cover the whole use case. The work is in the issues

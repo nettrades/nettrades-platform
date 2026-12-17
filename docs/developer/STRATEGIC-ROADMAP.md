@@ -369,9 +369,9 @@ production without a single point of failure.
   each with its own members, models, quotas and data, managed by workspace
   admins.
 - **Placement by policy** (ADR-045, proposed):
-  - the traffic light (🔴 Red 100% sovereign, 🟡 Yellow plus marketplace,
-    🟢 Green plus external APIs) is a hard limit, set only by the
-    administrator, Red by default, per workspace if needed, and enforced
+  - the operational mode (🔴 100% Sovereign AI, 🟡 Hybrid Mode, 🟢 Cloud,
+    unchanged) is a hard limit, set only by the administrator, 100%
+    Sovereign AI by default, per workspace if needed, and enforced
     where requests leave the Coordinator; nothing can loosen it;
   - within the mode, the administrator's preferences for cost, model quality
     and speed, and rules per workspace, NODE group, task and time window;

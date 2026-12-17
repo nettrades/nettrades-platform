@@ -34,7 +34,7 @@ When a session is pinned to the `rpc` track and the pre-generation health check 
 > - "the same model" means the same **model identity** (family and version, weights checksum, quantisation class), or one the organisation has declared equivalent;
 > - affinity is **per turn**, so a conversation can move to another provider between turns;
 > - **priority classes** keep batch and training work from slowing chat;
-> - the traffic light (Red, Yellow, Green), set only by the administrator, is a hard limit: tier 4 (marketplace) needs Yellow or Green, tier 5 (external API) needs Green, and in Red the hierarchy ends at tier 6 rather than leave the organisation;
+> - the operational mode, set only by the administrator, is a hard limit: tier 4 (marketplace) needs Hybrid Mode or Cloud, tier 5 (external API) needs Cloud, and in 100% Sovereign AI the hierarchy ends at tier 6 rather than leave the organisation;
 > - within the mode, paid tiers are used only where the administrator's rules allow, within money budgets.
 >
 > The code described here is today's.
