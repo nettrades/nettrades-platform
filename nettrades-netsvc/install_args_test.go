@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -37,12 +38,17 @@ func TestInstallRunArgsRefusesMistakesAtInstallTime(t *testing.T) {
 // way the node runs the bundled llama-server, not whatever is first on PATH.
 func TestInstallRunArgsPinsTheBundledRPCServer(t *testing.T) {
 	bin := "/opt/nettrades/bin"
-	has := func(p string) bool { return p == filepath.Join(bin, "rpc-server") }
+	// rpc-server.exe on Windows, as the bundle names it there.
+	name := "rpc-server"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	has := func(p string) bool { return p == filepath.Join(bin, name) }
 	got, err := installRunArgs(bin, []string{"--role", "worker", "--rpc-host", "10.0.0.2"}, has)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"--role", "worker", "--rpc-host", "10.0.0.2", "--rpc-bin", filepath.Join(bin, "rpc-server")}
+	want := []string{"--role", "worker", "--rpc-host", "10.0.0.2", "--rpc-bin", filepath.Join(bin, name)}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
