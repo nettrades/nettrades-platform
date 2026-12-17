@@ -359,8 +359,9 @@ contextBridge.exposeInMainWorld('api', {
     // ──────────────────────────────────────────────────────────────────────────
 
     getCredentials: () => ipcRenderer.invoke('get-credentials'),
-    getCredentialValue: (key) => ipcRenderer.invoke('get-credential-value', key),
-    rotateCredential: (key, newValue) => ipcRenderer.invoke('rotate-credential', key, newValue),
+    // No method returns a secret's value (#166). Rotation takes only the
+    // name: the main process makes the new value and keeps it there.
+    rotateCredential: (key) => ipcRenderer.invoke('rotate-credential', key),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Modular Installation
