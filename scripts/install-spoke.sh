@@ -108,6 +108,25 @@ CONFIG_DIR="/etc/nettrades/spoke"
 LOG_DIR="/var/log/nettrades"
 LLAMA_DIR="/opt/nettrades/llama.cpp"
 RPC_CACHE_DIR="/var/lib/nettrades/rpc-cache"
+# rpc-server runs under this system account, never as root (spoke-agent.py
+# rpc_account_kwargs). The agent itself stays root because it runs wg-quick;
+# rpc-server is the process that talks to the network, so it gets only what
+# it needs: its cache folder and the GPU device groups. Created in Step 4.
+# spoke-agent.py reads the name from RPC_USER in the systemd unit (Step 7).
+RPC_USER="nettrades-rpc"
+
+# llama.cpp is built only from this reviewed release: the same tag and commit
+# as launcher/node-runtime.lock.json (a test keeps the two equal). To upgrade,
+# change the lock file and these two lines in one PR.
+#   LLAMA_CPP_TAG     release name, used to fetch the source.
+#   LLAMA_CPP_COMMIT  the commit that tag must point at. A tag can be moved;
+#                     a commit hash cannot, so the commit is what is checked.
+#   LLAMA_CHANGED     set to true in Step 4 when a different commit was
+#                     checked out, so --skip-build cannot reuse an old binary.
+LLAMA_CPP_REPO="https://github.com/ggml-org/llama.cpp"
+LLAMA_CPP_TAG="b13047"
+LLAMA_CPP_COMMIT="bfc7585f888b552474a0e9a5a5be441ed2b378e4"
+LLAMA_CHANGED=false
 
 # Vendor / backend state (populated by detection)
 HAS_NVIDIA=false
@@ -498,14 +517,44 @@ log_step "Step 4: Building llama.cpp with RPC and all detected backends"
 
 mkdir -p "$(dirname "$LLAMA_DIR")"
 
+# Get exactly the pinned release, never the latest master:
+#   1. An empty repository (first install), or the existing checkout. Older
+#      installers cloned master here; that checkout is reused and moved to
+#      the pinned commit below, so upgrades need no manual clean-up.
+#   2. origin always points at the official repository, even if an old
+#      checkout had another remote.
+#   3. If HEAD is not the pinned commit, fetch only that tag (depth 1, a few
+#      seconds) and check it out detached. --force discards local changes in
+#      the build tree; nothing in it is ours.
+#   4. Check the commit hash in every case. If the tag on GitHub ever points
+#      somewhere else, the install stops here instead of building it.
 if [[ ! -d "$LLAMA_DIR/.git" ]]; then
-    log_info "Cloning llama.cpp..."
     rm -rf "$LLAMA_DIR"
-    git clone --depth 1 https://github.com/ggml-org/llama.cpp "$LLAMA_DIR"
+    git init -q "$LLAMA_DIR"
 fi
 cd "$LLAMA_DIR"
+git remote set-url origin "$LLAMA_CPP_REPO" 2>/dev/null \
+    || git remote add origin "$LLAMA_CPP_REPO"
 
-if [[ "$SKIP_BUILD" == "true" ]] && \
+# Empty when the repository has no commit yet (first install).
+LLAMA_HEAD="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null || true)"
+if [[ "$LLAMA_HEAD" != "$LLAMA_CPP_COMMIT" ]]; then
+    log_info "Fetching llama.cpp ${LLAMA_CPP_TAG}..."
+    git fetch -q --depth 1 origin "+refs/tags/${LLAMA_CPP_TAG}:refs/tags/${LLAMA_CPP_TAG}"
+    git checkout -q --force --detach "refs/tags/${LLAMA_CPP_TAG}^{commit}"
+    LLAMA_CHANGED=true
+fi
+LLAMA_HEAD="$(git rev-parse 'HEAD^{commit}')"
+if [[ "$LLAMA_HEAD" != "$LLAMA_CPP_COMMIT" ]]; then
+    log_error "llama.cpp ${LLAMA_CPP_TAG} is commit ${LLAMA_HEAD}, expected ${LLAMA_CPP_COMMIT}. Stopping."
+    exit 1
+fi
+log_success "llama.cpp ${LLAMA_CPP_TAG} (${LLAMA_CPP_COMMIT:0:12}) verified"
+
+# --skip-build keeps an existing binary only when the source did not change
+# in this run (LLAMA_CHANGED=false), i.e. it was built from the pinned commit.
+# Otherwise the binary may be from an older, unpinned checkout: rebuild.
+if [[ "$SKIP_BUILD" == "true" ]] && [[ "$LLAMA_CHANGED" != "true" ]] && \
    { [[ -x build/bin/rpc-server ]] || \
      [[ -x build/bin/ggml-rpc-server ]] || \
      [[ -x /usr/local/bin/rpc-server ]]; }; then
@@ -577,6 +626,30 @@ if [[ -z "$RPC_BIN" ]]; then
 fi
 install -m 0755 "$RPC_BIN" /usr/local/bin/rpc-server
 log_success "rpc-server installed"
+
+# ---- the account rpc-server runs under ----
+# A system account (low UID, not shown at login) with its own group, no home
+# folder and no login shell: it exists only to own the rpc-server processes.
+# Safe to run again: the account is created once; group membership and
+# folder ownership are simply set again.
+if ! id -u "$RPC_USER" >/dev/null 2>&1; then
+    useradd --system --user-group --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin "$RPC_USER"
+fi
+# GPU device files (/dev/dri/*, /dev/kfd for AMD) belong to these groups;
+# without them rpc-server falls back to the CPU. A group that does not exist
+# on this distribution is skipped. NVIDIA devices are world-accessible.
+for gpu_group in video render; do
+    if getent group "$gpu_group" >/dev/null; then
+        usermod -aG "$gpu_group" "$RPC_USER"
+    fi
+done
+# rpc-server writes received tensors to this cache (LLAMA_CACHE). Only the
+# account and its group may read it (0750).
+mkdir -p "$RPC_CACHE_DIR"
+chown "$RPC_USER:$RPC_USER" "$RPC_CACHE_DIR"
+chmod 0750 "$RPC_CACHE_DIR"
+log_success "rpc-server runs as ${RPC_USER}"
 
 # =============================================================================
 # Step 5 — Python deps for the agent
@@ -677,6 +750,8 @@ Environment=PYTHONUNBUFFERED=1
 Environment=MODEL_PATH=${MODEL_PATH}
 Environment=RPC_PORT=${RPC_PORT}
 Environment=RPC_CACHE_DIR=${RPC_CACHE_DIR}
+# spoke-agent.py starts each rpc-server under this account (see Step 4).
+Environment=RPC_USER=${RPC_USER}
 Environment=RPC_MAX_WORKERS=${MAX_WORKERS}
 LimitNOFILE=65535
 
