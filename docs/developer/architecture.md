@@ -4,9 +4,32 @@
 
 **Status:** This is the canonical architecture document. It supersedes `ARCHITECTURE-AND-PLAN.md` and any `architecture.txt` / `Target Architecture.txt` files in the repository.
 
-**Last updated:** 2026-12-05 
+**Last updated:** 2026-12-17 (section 0; the rest as of 2026-12-05)
 
 **Audience:** A fresh LLM session or human developer who needs to know, in one document, what the system is meant to look like, what it currently looks like, and what the next milestone is.
+
+---
+
+## 0. Changes since 2026-12-05
+
+The diagrams below describe the system as it was on 2026-12-05. Since then:
+
+- **Names** (ADR-031): "hub" or "Sub Hub" is now the **Coordinator**, and "spoke" is now the **NODE**. A GPU worker is a NODE role. File and service names such as `spoke-agent.py`, `hub-manifest.json` and `nettrades-spoke` keep their old names until they are renamed in their own pull requests.
+- **Merged:**
+  - NODE enrolment with per-NODE credentials on the Coordinator (#167), replacing the shared registration token for new code;
+  - the GPU worker's `rpc-server` under its own account, with llama.cpp built from a pinned release (#163);
+  - NODE engine safety limits that are always on: GPU memory reserve through `--fit`, low priority, a memory cap (#176).
+- **Proposed decisions** (`DECISIONS.md`, waiting for the maintainer; the reasoning is in `architecture-review-2026-12.md` and `use-case-university.md`, PR #177):
+
+| ADR | What it changes in this document |
+|---|---|
+| ADR-043 Odoo exit | §4 and §10: Odoo leaves the Coordinator and the HUB. `odoo-proxy` becomes the `connector-gateway`, and Odoo is one connected system. NODEs never use Odoo. |
+| ADR-044 Application access | §13: shared `LANGGRAPH_API_KEY` and `PROXY_API_KEY` give way to scoped `ntk_` application keys and service identities. Departments become workspaces on one Coordinator. |
+| ADR-045 Providers and placement | §6 and §7: the fixed track order becomes the default policy. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
+| ADR-046 Host safety | NODEs on desktops people use: modes, quiet hours, no record of anyone's activity. |
+| ADR-047 One NODE daemon | §9: the GPU worker becomes a role of the Go NODE daemon, and `spoke-agent.py` is retired. |
+| ADR-048 NODE fleet | §9: NODEs find their Coordinator and enrol by pairing code or fleet token. Machine-wide model store, and a model cache on the Coordinator. |
+| Changes to ADR-009 | §13: address ranges become configurable (/16 or IPv6 by default). GPU workers on a local network may run without WireGuard, behind a firewall rule that admits only the Coordinator. |
 
 ---
 
@@ -462,6 +485,8 @@ Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially 
 
 ## 9. Diagram 7 — Spoke registration and heartbeat paths
 
+> **Being replaced.** This section shows the old `spoke-agent.py` registration. New NODEs enrol with a single-use token and a per-NODE key pair, and sign their heartbeats (ADR-034 decision 9, #167). The proposed ADR-047 and ADR-048 move the GPU worker into the NODE daemon, and add discovery, pairing codes and fleet tokens.
+
 A spoke talks to three different endpoints with three different purposes. Confusing them is a common source of "the spoke registered but the platform doesn't see it" bugs.
 
 ```mermaid
@@ -899,9 +924,13 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Idempotency keys | odoo_proxy/main.py | No code |
 | Federation registry | FUTURE-STATE.md Phase 2 | No code |
 | Marketplace booking | FUTURE-STATE.md Phase 2 | gpu.sharing.schedule model exists; no booking flow |
-| External API adapters (OpenAI, Anthropic) | FUTURE-STATE.md Phase 3 | allow_external_api_fallback exists; no adapter |
-| Salesforce / SAP / Oracle connectors | FUTURE-STATE.md Phase 3 | ConnectorRegistry exists; only Odoo is wired |
-| Multi-tenant Odoo | FUTURE-STATE.md Phase 4 | Not started |
+| External API adapters (OpenAI, Anthropic, Google) | ADR-045 (proposed) | allow_external_api_fallback exists; one provider through the Odoo bridge today. Planned: keys only on the Coordinator, in OpenBao; rules by workspace, NODE group, task and data class |
+| Provider registry: Dynamo and other data-centre engines | ADR-045 (proposed), #180 | Dynamo is one Compose service with its key in `.env`; the registry and the authenticating gateway are not built |
+| Application keys and workspaces | ADR-044 (proposed), #178, #179 | Not started |
+| NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 (proposed) | Enrolment with single-use tokens is merged (#167); the rest is not built |
+| Host safety modes and settings | ADR-046 (proposed), #173 to #175 | Always-on limits merged (#176); modes not built |
+| Salesforce / SAP / Oracle connectors | ADR-043 (proposed): Connector Gateway | ConnectorRegistry exists; only Odoo is wired. The adapters are rebuilt in `nettrades-connectors/` |
+| Multi-tenant Odoo | — | Dropped: Odoo leaves the platform (ADR-043, proposed) |
 | Expert loop stage A: review queue, `reviewer` role, Review API | ADR-039, roadmap M3 | Prototype in Odoo (`nettrades_ask_someone`, `nettrades_good_answer`); Coordinator version not started |
 | Expert loop stages B–C: datasets, LoRA fine-tuning, evaluation gate, versioned promotion | ADR-039, roadmap M4 | Prototype in Odoo (`nettrades_self_improving`, `nettrades_data_collection`, `ft.*` models) with no evaluation gate |
 | Expert marketplace on the HUB (stage D) | ADR-037, ADR-039, roadmap M6 | Prototype in Odoo with Stripe escrow; HUB not started |

@@ -1,0 +1,122 @@
+# Use case: a NETTRADES API key instead of a Claude or ChatGPT key
+
+**Status:** analysis, 17 December 2026. Tested against `DECISIONS.md`
+(including the proposed ADR-044 and ADR-045) and the code on `main`.
+
+**The goal.** An organisation's developers use NETTRADES the way they use
+Anthropic's or OpenAI's API: in VS Code, in coding agents, in scripts and in
+the apps they build. They get a NETTRADES API key, change the base URL, and
+carry on. The requests run on the organisation's own spare GPU and CPU
+capacity, pooled by NETTRADES AI Fabric, so the organisation pays less for
+external API keys. Paid APIs remain available as an overflow, under rules
+and budgets.
+
+Each step lists:
+- **Decisions:** what the ADRs say;
+- **Code:** what `main` does today;
+- **Gap:** what is missing, and the decision or issue that closes it.
+
+## Step 1: a developer on their own computer, with a standalone NODE
+
+The developer installs the NODE, downloads a coding model, and wants to use
+it from VS Code.
+
+| | |
+|---|---|
+| **Decisions** | ADR-032: the Inference API is OpenAI-compatible. ADR-044 (proposed): application keys created in the Launcher, required on every call. ADR-044 decision 5 (proposed): the same three API shapes as the big providers. |
+| **Code** | The daemon serves `POST /v1/chat/completions` on 127.0.0.1 and streams tokens as they arrive. Only the Launcher's own token is accepted, so no other application can call it. It doesn't forward `/v1/responses` or `/v1/messages`, although the pinned llama.cpp (b13047) serves both. Tool calling works in the engine (`--jinja` is on by default in b13047). `/v1/models` returns names only, without context length or tool support. |
+| **Gap** | Application keys on the NODE (#178). Forwarding `/v1/responses` and `/v1/messages` under the key's scopes. Capabilities in `/v1/models`, so editors know which models can call tools. |
+
+**After the gaps:** in VS Code, the developer adds a model provider of type
+**Custom Endpoint**. They choose the API type (Chat Completions, Responses or
+Anthropic Messages), paste `http://127.0.0.1:<port>/v1` and the key, and use
+chat and agent mode. VS Code keeps the key in the OS keychain.
+
+## Step 2: developers in an organisation with a Coordinator
+
+Forty developers each want a key, without filing a ticket.
+
+| | |
+|---|---|
+| **Decisions** | ADR-044 (proposed): self-service keys in the Coordinator's user portal, within limits the workspace admin sets; a "Connect an editor or app" page with copy-ready settings; scopes, quotas, revocation, deprovisioning. ADR-034: people sign in through Keycloak. |
+| **Code** | The Coordinator has no OpenAI-compatible endpoint (#26 is open). Its services use shared keys from `.env`. No user portal for keys. |
+| **Gap** | The Coordinator's inference API (#26) with the three API shapes. Keys, workspaces and quotas (#179). A certificate editors trust: the organisation's CA or a public CA (ADR-044). |
+
+## Step 3: a large model on pooled spare capacity (AI Fabric)
+
+The model is too large for any one desktop. The Coordinator splits it across
+GPU workers, or runs replicas across NODEs.
+
+| | |
+|---|---|
+| **Decisions** | ADR-024: replicas first, splitting as an advanced mode. ADR-045 (proposed): every pool is a provider; the developer's key names a model, and placement picks the provider. ADR-046 (proposed): workers keep a memory reserve and give way to the person at the computer. |
+| **Code** | The RPC cluster (`rpc_scheduler.py`) serves LangGraph's `/invoke`, not an OpenAI-compatible API. GPU workers keep a memory reserve (#176, #182). |
+| **Gap** | Route the Coordinator's inference API to the RPC cluster and to NODE replicas (#26, #180). |
+
+## Step 4: agent mode and tool calls
+
+Coding agents in VS Code, Cline or Continue depend on tool calls and
+streaming.
+
+| | |
+|---|---|
+| **Decisions** | ADR-032: tool calling and JSON-schema output are part of the Inference API. ADR-045 (proposed): model identity, so a conversation isn't moved to a model that can't call tools. |
+| **Code** | The NODE streams. Tool calls pass through to llama.cpp unchanged. |
+| **Gap** | A test suite that runs real VS Code-style requests (with tools, streaming, the three API shapes) against the NODE and the Coordinator, in CI. Third-party reports say some "OpenAI-compatible" servers reject the exact request shapes editors send, so this must be tested, not assumed. |
+
+## Step 5: lower API bills, with paid APIs as overflow
+
+| | |
+|---|---|
+| **Decisions** | ADR-045 (proposed): own capacity first by default; external providers (Anthropic, OpenAI, Google) only where a rule allows, with keys only on the Coordinator in OpenBao; money budgets per workspace; a dashboard showing tokens served on own capacity and what they would have cost at the external price. |
+| **Code** | One external provider, read from Odoo, with its key in an environment variable. No metering of savings. |
+| **Gap** | #180 (provider registry), external providers and budgets (ADR-045), the savings view. |
+
+**After the gaps:** a developer's key can be allowed to overflow to Claude
+for one hard task, within the workspace's monthly budget. All other work
+stays on the organisation's GPUs. The admin sees both figures.
+
+## Step 6: a key leaks
+
+A developer commits their key to a public repository.
+
+| | |
+|---|---|
+| **Decisions** | ADR-044 (proposed): `ntk_` prefix so secret scanners find it; only a hash stored; scopes, quota and workspace limit the damage; revoked on its own. |
+| **Code** | Not built. |
+| **Gap** | #178, #179. Registering the `ntk_` prefix with GitHub secret scanning's partner programme is a later step. |
+
+## What NETTRADES doesn't replace
+
+- **Inline code completion in GitHub Copilot.** Third-party guides say a
+  custom key in VS Code covers chat and agent mode, and inline completions
+  still use Copilot's own models. Continue and similar extensions can use a
+  NETTRADES model for completion (llama.cpp's `/infill`), which would be a
+  further, separate decision.
+- **The quality of the largest hosted models.** The organisation chooses
+  which tasks run locally and which may overflow, by rule (ADR-045).
+
+## Summary
+
+| Step | Works today? | After the decisions and issues |
+|---|---|---|
+| 1 NODE key in VS Code | No: only the Launcher can call the NODE | Yes: #178, plus forwarding of `/v1/responses` and `/v1/messages` |
+| 2 Self-service keys on the Coordinator | No: no inference API, shared keys | Yes: #26, #179 |
+| 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
+| 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
+| 5 Lower API bills | No | Yes: ADR-045, #180 |
+| 6 Leaked key | No | Yes: #178, #179 |
+
+The proposed decisions cover the whole use case. The work is in the issues
+listed, plus a new one for the two extra API shapes and model capabilities.
+
+## Sources
+
+- VS Code, add model providers (Custom Endpoint: Chat Completions, Responses,
+  Anthropic Messages): https://code.visualstudio.com/docs/agent-customization/model-providers
+- VS Code, use your own language model key (June 2026): https://code.visualstudio.com/blogs/2026/06/18/byok-vscode
+- GitHub changelog, bring your own key in VS Code: https://github.blog/changelog/2026-04-22-bring-your-own-language-model-key-in-vs-code-now-available/
+- Continue, OpenAI-compatible providers: https://docs.continue.dev/customize/model-providers/top-level/openai
+- llama.cpp b13047 `llama-server --help` (`--jinja` on by default) and its
+  routes (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`), checked
+  on the pinned release binary.
