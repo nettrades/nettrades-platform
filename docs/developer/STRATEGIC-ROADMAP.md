@@ -316,7 +316,8 @@ and a NODE joins it in two minutes.
 - **Providers** (ADR-045, proposed): a provider registry, with data-centre
   engines such as NVIDIA Dynamo behind an authenticating gateway and their
   credentials in OpenBao (#180); external AI providers (OpenAI, Anthropic,
-  Google) with keys only on the Coordinator.
+  Google), with keys on the Coordinator per NODE group, or on chosen
+  computers where the administrator allows it.
 - **Application keys on the Coordinator** (ADR-044, proposed): per
   application, scoped, with quotas (#179). They replace the shared
   `LANGGRAPH_API_KEY` and `PROXY_API_KEY`.

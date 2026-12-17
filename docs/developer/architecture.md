@@ -924,7 +924,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Idempotency keys | odoo_proxy/main.py | No code |
 | Federation registry | FUTURE-STATE.md Phase 2 | No code |
 | Marketplace booking | FUTURE-STATE.md Phase 2 | gpu.sharing.schedule model exists; no booking flow |
-| External API adapters (OpenAI, Anthropic, Google) | ADR-045 (proposed) | allow_external_api_fallback exists; one provider through the Odoo bridge today. Planned: keys only on the Coordinator, in OpenBao; rules by workspace, NODE group, task and data class |
+| External API adapters (OpenAI, Anthropic, Google) | ADR-045 (proposed) | allow_external_api_fallback exists; one provider through the Odoo bridge today. Planned: keys in OpenBao on the Coordinator per NODE group, or on chosen computers where the administrator allows it; rules by workspace, NODE group, task and data class, set in the admin screens |
 | Provider registry: Dynamo and other data-centre engines | ADR-045 (proposed), #180 | Dynamo is one Compose service with its key in `.env`; the registry and the authenticating gateway are not built |
 | Application keys and workspaces | ADR-044 (proposed), #178, #179 | Not started |
 | NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 (proposed) | Enrolment with single-use tokens is merged (#167); the rest is not built |
