@@ -50,3 +50,57 @@ func TestInjectionAndBadValuesRefused(t *testing.T) {
 		}
 	}
 }
+
+// Without FullTunnel the tunnel may only route the Coordinator's private
+// overlay network, and DNS must be a server on that network.
+func TestOverlayOnlyByDefault(t *testing.T) {
+	refused := map[string]func(*Config){
+		"ipv4 default route":         func(c *Config) { c.AllowedIPs = "0.0.0.0/0" },
+		"ipv6 default route":         func(c *Config) { c.AllowedIPs = "10.8.0.0/24, ::/0" },
+		"split default 0/1 + 128/1":  func(c *Config) { c.AllowedIPs = "0.0.0.0/1, 128.0.0.0/1" },
+		"public ipv4 range":          func(c *Config) { c.AllowedIPs = "10.8.0.0/24, 8.8.8.0/24" },
+		"public ipv6 range":          func(c *Config) { c.AllowedIPs = "2001:db8::/32" },
+		"dns outside overlay":        func(c *Config) { c.DNS = "1.1.1.1" },
+		"second dns outside":         func(c *Config) { c.DNS = "10.8.0.1, 9.9.9.9" },
+		"dns private but not routed": func(c *Config) { c.DNS = "192.168.1.1" },
+	}
+	for name, mut := range refused {
+		c := good()
+		mut(&c)
+		if err := c.Validate(); err == nil {
+			t.Errorf("%s: must be refused without full_tunnel", name)
+		}
+	}
+
+	accepted := map[string]func(*Config){
+		"coordinator overlay":  func(c *Config) {},
+		"wide private range":   func(c *Config) { c.AllowedIPs = "10.0.0.0/8"; c.DNS = "" },
+		"cgnat overlay":        func(c *Config) { c.AllowedIPs = "100.64.0.0/24"; c.DNS = "100.64.0.1" },
+		"ula overlay with dns": func(c *Config) { c.AllowedIPs = "fd00::/64"; c.DNS = "fd00::1" },
+		"172.16/12 overlay":    func(c *Config) { c.AllowedIPs = "172.20.0.0/16"; c.DNS = "172.20.0.53" },
+	}
+	for name, mut := range accepted {
+		c := good()
+		mut(&c)
+		if err := c.Validate(); err != nil {
+			t.Errorf("%s: must be accepted: %v", name, err)
+		}
+	}
+}
+
+// FullTunnel is the explicit opt-in for routing all traffic through the
+// tunnel; with it, default routes and any DNS server are accepted.
+func TestFullTunnelOptIn(t *testing.T) {
+	c := good()
+	c.FullTunnel = true
+	c.AllowedIPs = "0.0.0.0/0, ::/0"
+	c.DNS = "1.1.1.1"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("full tunnel with opt-in must be accepted: %v", err)
+	}
+	// The opt-in does not relax the other checks.
+	c.AllowedIPs = "0.0.0.0/0\nTable = off"
+	if err := c.Validate(); err == nil {
+		t.Error("injection must still be refused with full_tunnel")
+	}
+}
