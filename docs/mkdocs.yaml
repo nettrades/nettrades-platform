@@ -69,6 +69,7 @@ nav:
       - Technical: developer/technical-solution-architecture.md
       - Odoo exit plan: developer/odoo-exit-plan.md
       - Architecture review (2026-12): developer/architecture-review-2026-12.md
+      - 'Use case: a large university': developer/use-case-university.md
   - 👤 User:
       - Overview: user/index.md
       - Getting Started: user/getting-started.md

@@ -18,6 +18,7 @@ The direction is right for NETTRADES. These choices are sound, are what the mark
 - **Transaction safety at the connector boundary** (ADR-029).
 
 The problems are not in the direction. They are:
+
 1. **Drift between decisions.** The ADRs were written over five months, while Odoo moved from core to connector. Several still give Odoo or the Launcher a role that later ADRs removed (R2, R4, R7, R9).
 2. **Missing decisions** for what the next work needs: application keys, inference providers such as Dynamo, a definition of "the same model", quotas and priorities, NODE host safety, and one daemon for every NODE role (section 4).
 3. **Scope against capacity.** The ADRs commit one maintainer to a NODE, a 23-service Coordinator, a HUB with two marketplaces, federation, an expert loop with fine-tuning, and CRA, AI Act and ISO 27001 compliance. ADR-039 already orders the work. Section 5 makes that order stricter, so the core path is finished before the HUB.
@@ -103,6 +104,14 @@ ADR-042 is reserved for Agent Studio and ADR-043 for the Odoo exit (`odoo-exit-p
 | **ADR-045** | **Inference providers, model identity and placement** (revises ADR-007 and ADR-024). **Providers** are NODE replicas, RPC clusters, registered data-centre engines (NVIDIA Dynamo, vLLM, SGLang) behind an authenticating gateway with their credential in OpenBao, federated peers and external APIs. Placement follows policy (data class, mode, workspace, priority), not a fixed order. **Model identity** = model family + version + weights checksum + quantisation class; failover only to the same identity, or to an equivalent the organisation has declared. **Affinity** is per turn: a conversation can move between turns. **Priority classes:** interactive, agent, batch, training. Quotas per key and workspace. | use cases 10, 12, 14, 15, 16; R1, R12 |
 | **ADR-046** | **NODE host safety and idle capacity.** Records `node-host-safety.md`: always-on safety limits, three modes, no record of anyone's activity, settings on the Coordinator and in the Launcher. | use cases 3, 6; R14 (with an ADR-039 amendment) |
 | **ADR-047** | **One NODE daemon for every NODE role.** The Go daemon runs the engine, the GPU worker (`rpc-server`) and modules; `spoke-agent.py` is retired once the daemon covers it. The Go detector is the runtime source of truth; `scripts/lib/detect.py` remains for installer-time manifests only. | use cases 17, 18; R3, R4 |
+| **ADR-048** | **NODE fleet: discovery, enrolment at scale, shared computers and the model cache.** NODEs find the Coordinator by configuration, a DNS service record or mDNS. Unenrolled NODEs show in the dashboard. They are added by pairing code, fleet token (group, maximum uses, expiry) or single-use token. The service and model store are machine-wide on every OS. NODEs download models from the Coordinator's cache. | `use-case-university.md` steps 1 and 2 |
+
+**The university walk-through** (`use-case-university.md`) also adds:
+
+- ADR-031: a campus is normally one network, so it has one Coordinator with workspaces;
+- ADR-034: SAML brokering in the first identity release, for universities;
+- ADR-037: reserved and interruptible listings;
+- ADR-045: overflow, money budgets, time windows, no self-trade, and external AI providers.
 
 **Amendments to existing ADRs:** ADR-008 (R5), ADR-009 (R6), ADR-013 (R7), ADR-017 (R9, superseded by ADR-043), ADR-019 and ADR-030 (R3), ADR-022 (R8), ADR-023 (R4), ADR-032 (R13), ADR-034 (R15), ADR-036 (R10), ADR-039 (R14).
 
