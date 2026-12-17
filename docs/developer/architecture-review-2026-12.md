@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17. **Scope:** ADR-001 to ADR-041 in `DECISIONS.md`, the proposed ADR-043 (`odoo-exit-plan.md`), the NODE host-safety design (`node-host-safety.md`), and the code on `main` where an ADR describes it.
 
-**Method:** 30 use cases, from one person with a gaming PC to a multinational with data centres, each walked through the decisions. A use case passes when the ADRs give a complete answer that doesn't contradict another ADR or the code. Otherwise it points to a finding (R1–R15) or a missing decision (section 4).
+**Method:** 30 use cases, from one person with a gaming PC to an organisation with several data centres, each walked through the decisions. A use case passes when the ADRs give a complete answer that doesn't contradict another ADR or the code. Otherwise it points to a finding (R1–R15) or a missing decision (section 4).
 
 ## 1. Verdict
 
@@ -37,7 +37,7 @@ The problems are not in the direction. They are:
 | **R8** | **Shared bootstrap keys.** `.env` holds `LANGGRAPH_API_KEY` and `PROXY_API_KEY`: one key per service, shared by every caller. ADR-034 wants service accounts and scoped, hashed API keys. | ADR-022 | Replace them with the application keys and service identities of ADR-044. Keep `.env` for the database password and the OpenBao bootstrap only. |
 | **R9** | **The Odoo upgrade ADR is obsolete.** ADR-017 plans an Odoo 20 upgrade of NETTRADES modules. After the Odoo exit, NETTRADES depends on no Odoo version; the connector supports the versions customers run. | ADR-017 | Supersede with ADR-043, as `odoo-exit-plan.md` §9 proposes. |
 | **R10** | **The Coordinator is heavy for a small office.** 23 services on `main`, plus Keycloak (1–2 GB, ADR-034). An eight-person office runs that on a desktop that is also a NODE. | ADR-034, ADR-036 | Amend ADR-036 with a **small** profile: no monitoring stack by default (a status page instead), Valkey only with the HA tier, the speech and training services off. Publish a memory budget per profile, and apply the NODE host-safety limits to the Coordinator's containers too. |
-| **R11** | **There is no unit below the tenant.** A Coordinator is single-tenant (ADR-028) and there is one per network (ADR-031). A university faculty or a company department on the same network can't have its own quota, its own models, or data hidden from other departments. | ADR-028, ADR-031 | Add **workspaces** inside a tenant: members, quotas, allowed models and data access. Simpler than a Coordinator per department. ADR-044 covers it. |
+| **R11** | **There is no unit below the tenant.** A Coordinator is single-tenant (ADR-028) and there is one per network (ADR-031). A department on the same network can't have its own quota, its own models, or data hidden from other departments. | ADR-028, ADR-031 | Add **workspaces** inside a tenant: members, quotas, allowed models and data access. Simpler than a Coordinator per department. ADR-044 covers it. |
 | **R12** | **No decision on quotas and priorities.** ADR-006 lists "budgets", and ADR-040 has quotas for exports, but nothing says how interactive chat, agent runs, batch jobs and training share GPUs, or what an API key may consume. | ADR-006 | ADR-045: priority classes and quotas. |
 | **R13** | ADR-032 says "four public interfaces" and lists five. | ADR-032 | Text fix: "five". |
 | **R14** | **Training on office GPUs needs pre-emption.** ADR-039 trains adapters on the organisation's GPUs. Host safety (`node-host-safety.md`) takes the GPU back within 2 s when someone returns. Training jobs that can't stop and resume would lose hours of work. | ADR-039 | Amend: training jobs checkpoint regularly and resume; they run at the lowest priority and prefer dedicated machines and quiet hours. |
@@ -61,14 +61,14 @@ The problems are not in the direction. They are:
 | 8 | The office's internet connection is down for a day. | 028, 036, 034 | Pass for running work. New brokered sign-ins wait. → R15 |
 | 9 | A developer in the office uses the NODE's API from a laptop on the same LAN. | 033 | **Gap:** "per-client keys and TLS" is decided, but not where the TLS certificate comes from. → ADR-044 (the Coordinator issues NODE certificates; a standalone NODE uses a pinned self-signed certificate shown as a fingerprint) |
 
-### Universities and companies with a data centre
+### Organisations with a data centre
 
 | # | Use case | ADRs | Result |
 |---|---|---|---|
-| 10 | A university runs NVIDIA Dynamo on 32 H100s and wants the Coordinator to send work to it. | 007, 024 | **Gap:** Dynamo is named as a track, but there is no way to register it, store its credential, or put it under the routing rules. Dynamo's own frontend has no client authentication; NVIDIA says to put an authenticating gateway in front. → ADR-045 |
-| 11 | The Physics and Medicine faculties share the campus network. Each needs its own budget, and medical data must never reach Physics users or models. | 028, 031, 037 | **Gap:** no unit below the tenant. → R11, ADR-044 workspaces |
-| 12 | A student's script calls the Coordinator's OpenAI-compatible API with an API key, within a monthly token budget. | 032, 034 | **Gap:** keys are mentioned in ADR-034, but scopes, quotas and their link to workspaces are not decided. → ADR-044, ADR-045 |
-| 13 | The university lends spare Dynamo capacity to a spin-out company (a different organisation). | 037 | Pass: this is the marketplace (`trusted-provider` class) |
+| 10 | An organisation runs NVIDIA Dynamo on 32 H100s and wants the Coordinator to send work to it. | 007, 024 | **Gap:** Dynamo is named as a track, but there is no way to register it, store its credential, or put it under the routing rules. Dynamo's own frontend has no client authentication; NVIDIA says to put an authenticating gateway in front. → ADR-045 |
+| 11 | Two departments share one network. Each needs its own budget, and one department's sensitive data must never reach the other's users or models. | 028, 031, 037 | **Gap:** no unit below the tenant. → R11, ADR-044 workspaces |
+| 12 | A person's script calls the Coordinator's OpenAI-compatible API with an API key, within a monthly token budget. | 032, 034 | **Gap:** keys are mentioned in ADR-034, but scopes, quotas and their link to workspaces are not decided. → ADR-044, ADR-045 |
+| 13 | The organisation lends spare Dynamo capacity to a spin-out company (a different organisation). | 037 | Pass: this is the marketplace (`trusted-provider` class) |
 | 14 | A chat starts on Dynamo (FP8). Dynamo fails, and the NODE replicas run the same model as Q4_K_M. | 007 | **Gap:** ADR-007 doesn't say whether that is "the same model". → R1, ADR-045 model identity |
 | 15 | A conversation continues the next day, after the RPC cluster it used was rebuilt. | 007 | **Gap:** ADR-007's affinity says it stays on its track, and the track is gone. → R1 |
 | 16 | Embedding a million documents in a batch job slows everyone's chat. | 006 | **Gap:** no priorities. → R12, ADR-045 |
@@ -76,17 +76,17 @@ The problems are not in the direction. They are:
 | 18 | The AMD rig with six GPUs serves as GPU workers. | 030, 019 | **Gap:** the worker is Python, against ADR-030. → R3, ADR-047 |
 | 19 | One site enrols 1,000 NODEs. | 008, 009 | **Gap:** a /24 holds 253 peers; the pull probe needs NODEs to listen. → R5, R6 |
 
-### Enterprises, multinationals and regulated customers
+### Large and regulated organisations
 
 | # | Use case | ADRs | Result |
 |---|---|---|---|
-| 20 | London and Dubai Coordinators share capacity; Saudi data must stay in Saudi Arabia. | 040, 037 | Pass |
+| 20 | Coordinators in two countries share capacity; one country's data must stay in that country. | 040, 037 | Pass |
 | 21 | An agent creates a purchase order in SAP through MCP, and the network fails mid-call. | 029, 021 | Pass: idempotency key and saga |
 | 22 | A customer's Odoo is the business system, and the Coordinator runs without Odoo itself. | 020, 043 (proposed) | Pass with ADR-043. **Gap** until then: mode enforcement sits in the Odoo proxy. → R2 |
 | 23 | The organisation sets Red mode (no external AI), and the GPU cluster is down. | 007 | Pass: fail loud, never an external API. Depends on R2 being fixed for Coordinators without Odoo |
 | 24 | Claude Code connects to the Coordinator's MCP server. | 032, 034 | Pass: OAuth through Keycloak with CIMD |
 | 25 | A user asks the Coordinator to act in their own GitHub or Microsoft 365 account through an MCP server. | 034 | **Gap:** ADR-034 forbids token passthrough and says the gateway uses "its own credentials". Per-user delegated credentials (each user's own OAuth grant, stored and refreshed by the Coordinator) are not decided. → ADR-044 |
-| 26 | A government ministry installs with no internet access. | 036, 041, 034 | Pass: offline bundle; MCP clients pre-registered because CIMD fetching needs the internet |
+| 26 | An organisation installs with no internet access. | 036, 041, 034 | Pass: offline bundle; MCP clients pre-registered because CIMD fetching needs the internet |
 | 27 | An auditor asks who approved an agent's payment last March, with which model. | 038 | Pass |
 | 28 | A Coordinator three minor releases behind upgrades itself. | 041 | Pass |
 | 29 | An expert corrects an answer, and the adapter is retrained overnight on office GPUs; someone arrives at 06:00. | 039, `node-host-safety.md` | **Gap:** training must checkpoint and resume. → R14 |
@@ -104,12 +104,12 @@ ADR-042 is reserved for Agent Studio and ADR-043 for the Odoo exit (`odoo-exit-p
 | **ADR-045** | **Inference providers, model identity and placement** (revises ADR-007 and ADR-024). **Providers** are NODE replicas, RPC clusters, registered data-centre engines (NVIDIA Dynamo, vLLM, SGLang) behind an authenticating gateway with their credential in OpenBao, federated peers and external APIs. Placement follows policy (data class, mode, workspace, priority), not a fixed order. **Model identity** = model family + version + weights checksum + quantisation class; failover only to the same identity, or to an equivalent the organisation has declared. **Affinity** is per turn: a conversation can move between turns. **Priority classes:** interactive, agent, batch, training. Quotas per key and workspace. | use cases 10, 12, 14, 15, 16; R1, R12 |
 | **ADR-046** | **NODE host safety and idle capacity.** Records `node-host-safety.md`: always-on safety limits, three modes, no record of anyone's activity, settings on the Coordinator and in the Launcher. | use cases 3, 6; R14 (with an ADR-039 amendment) |
 | **ADR-047** | **One NODE daemon for every NODE role.** The Go daemon runs the engine, the GPU worker (`rpc-server`) and modules; `spoke-agent.py` is retired once the daemon covers it. The Go detector is the runtime source of truth; `scripts/lib/detect.py` remains for installer-time manifests only. | use cases 17, 18; R3, R4 |
-| **ADR-048** | **NODE fleet: discovery, enrolment at scale, shared computers and the model cache.** NODEs find the Coordinator by configuration, a DNS service record or mDNS. Unenrolled NODEs show in the dashboard. They are added by pairing code, fleet token (group, maximum uses, expiry) or single-use token. The service and model store are machine-wide on every OS. NODEs download models from the Coordinator's cache. | `use-case-university.md` steps 1 and 2 |
+| **ADR-048** | **NODE fleet: discovery, enrolment at scale, shared computers and the model cache.** NODEs find the Coordinator by configuration, a DNS service record or mDNS. Unenrolled NODEs show in the dashboard. They are added by pairing code, fleet token (group, maximum uses, expiry) or single-use token. The service and model store are machine-wide on every OS. NODEs download models from the Coordinator's cache. | `use-case-large-organisation.md` steps 1 and 2 |
 
-**The university walk-through** (`use-case-university.md`) also adds:
+**The large-organisation walk-through** (`use-case-large-organisation.md`) also adds:
 
-- ADR-031: a campus is normally one network, so it has one Coordinator with workspaces;
-- ADR-034: SAML brokering in the first identity release, for universities;
+- ADR-031: a single site is normally one network, so it has one Coordinator with workspaces;
+- ADR-034: SAML brokering in the first identity release;
 - ADR-037: reserved and interruptible listings;
 - ADR-045: overflow, money budgets, time windows, no self-trade, and external AI providers.
 

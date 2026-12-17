@@ -1,4 +1,4 @@
-# Use case: a large university
+# Use case: a large organisation with its own data centre
 
 **Date:** 2026-12-17. **Companion to:** `architecture-review-2026-12.md`.
 **Method:** each step of the story below is tested three ways:
@@ -7,10 +7,10 @@
 - **Code:** what `main` does today;
 - **Gap:** what is missing, and the decision that closes it (ADR numbers from the review; ADR-048 is new here).
 
-**The university:**
+**The organisation:**
 
-- many departments, with staff computers in offices and computer rooms for students;
-- a large data centre with thousands of NVIDIA H100 and H200 GPUs, used for research and as the university's own data centre;
+- many departments, with staff computers in offices and shared computer rooms;
+- a large data centre with thousands of NVIDIA H100 and H200 GPUs, used for its own research and as its own data centre;
 - API keys from Anthropic, OpenAI and Google, and GitHub Copilot licences.
 
 **The story:**
@@ -21,16 +21,16 @@
 4. The data centre runs NVIDIA Dynamo through NETTRADES.
 5. Departments use local GPUs first and Dynamo at peak demand.
 6. Spare data-centre capacity is sold on the NETTRADES marketplace.
-7. The university buys from the marketplace during daytime peaks.
+7. The organisation buys from the marketplace during daytime peaks.
 8. Claude, OpenAI, Google and Copilot are used on some machines, for some tasks.
 
 ## Step 1: NODEs in a computer room, on their own
 
 | | |
 |---|---|
-| **Decisions** | ADR-025 and ADR-033: a NODE installs like LM Studio and works alone. ADR-046: it never takes over the computer. Students use it in the day; at night it is Available. |
+| **Decisions** | ADR-025 and ADR-033: a NODE installs like LM Studio and works alone. ADR-046: it never takes over the computer. People use it in the day; at night it is Available. |
 | **Code** | Works today: the daemon, the bundled llama.cpp, local chat, and the always-on safety limits (#176). On Windows the service keeps its models in `C:\ProgramData\NETTRADES`, shared by everyone who signs in. |
-| **Gaps** | **a.** On Linux the daemon installs as a systemd **user** unit, with models in the user's home. On a shared lab computer each student gets their own copy of every model, and the service stops when they sign out. → ADR-048: a machine-wide service and a shared model store on Linux too. **b.** Lab computers are often re-imaged nightly, which deletes downloaded models. → ADR-048: models from the Coordinator's cache (step 2). **c.** Mass installation needs a silent installer that university IT can push with its device-management tools (Intune, Configuration Manager, Ansible). Signed installers are still open (#10). |
+| **Gaps** | **a.** On Linux the daemon installs as a systemd **user** unit, with models in the user's home. On a shared computer each person gets their own copy of every model, and the service stops when they sign out. → ADR-048: a machine-wide service and a shared model store on Linux too. **b.** Shared computers are often re-imaged nightly, which deletes downloaded models. → ADR-048: models from the Coordinator's cache (step 2). **c.** Mass installation needs a silent installer that the IT team can push with its device-management tools (Intune, Configuration Manager, Ansible). Signed installers are still open (#10). |
 
 **Answer:** yes, each NODE works on its own, after gap **a** is closed on Linux.
 
@@ -46,7 +46,7 @@
 
 - **The NODE finds the Coordinator** by, in order:
   - its configuration (set by the installer or device management);
-  - a DNS service record (`_nettrades._tcp.<campus domain>`), which works across subnets;
+  - a DNS service record (`_nettrades._tcp.<organisation domain>`), which works across subnets;
   - mDNS on the local subnet.
 - **The Coordinator finds NODEs.** A NODE that isn't enrolled announces itself on its subnet. It sends only the computer name, the NODE version and a key fingerprint, never anything about its users. The dashboard lists these as "found, not enrolled".
 - **Three ways to add a NODE:**
@@ -54,7 +54,7 @@
   2. **Fleet token**, for device-management roll-outs: a token that names a group (for example "Computer room 2"), allows a maximum number of uses, and expires. It is installed with the NODE. Each use is audited and can be revoked. This extends #167's single-use tokens.
   3. **Single-use token** (#167), for one-off machines.
 - **The model cache.** The Coordinator keeps the models its NODEs use, content-addressed by SHA-256 (ADR-041 2g), and NODEs download from it over the LAN. A re-imaged lab downloads from the Coordinator in minutes, never 40 times from the internet.
-- **Shared computers:** a machine-wide service and model store on every OS. Students' chats belong to their signed-in account (ADR-034), never to the machine.
+- **Shared computers:** a machine-wide service and model store on every OS. People's chats belong to their signed-in account (ADR-034), never to the machine.
 
 **Answer:** after ADR-048, yes. The dashboard shows found computers, and an admin adds them by code, or a whole room by fleet token.
 
@@ -64,17 +64,17 @@
 |---|---|
 | **Decisions** | ADR-031: one Coordinator **per network**, where a network is a routing and trust domain within 50 ms. It is not a subnet or VLAN. ADR-040: Coordinators of one organisation federate. ADR-028: a Coordinator is single-tenant. |
 | **Code** | One Coordinator, one tenant. No workspaces. Federation not built. |
-| **Analysis** | A campus is usually **one network** in ADR-031's sense: the department subnets are routed to each other with a few milliseconds of latency. So the right shape is **one Coordinator for the campus** (the high-availability tier, ADR-036), with each department as a **workspace** (ADR-044), and the department's own admins managing their workspace. |
+| **Analysis** | A single site is usually **one network** in ADR-031's sense: the department subnets are routed to each other with a few milliseconds of latency. So the right shape is **one Coordinator for the site** (the high-availability tier, ADR-036), with each department as a **workspace** (ADR-044), and the department's own admins managing their workspace. |
 
 **When a department should have its own Coordinator** (federated, as one organisation, ADR-040):
 
 - it's on another site, beyond 50 ms;
-- it's a separate legal entity, for example a university hospital trust or a spin-out;
+- it's a separate legal entity, for example a subsidiary or a spin-out;
 - it must hold its own keys and administration, for example classified or export-controlled research.
 
 **Gap:** ADR-034's roles apply to the whole tenant. → ADR-044 adds **workspace roles**: a workspace admin manages members, keys, quotas and NODE groups for that workspace only.
 
-**Answer:** yes, at most one Coordinator per network, and a campus is normally one network. Separate Coordinators are for separate sites, entities or security domains, and they federate.
+**Answer:** yes, at most one Coordinator per network, and a single site is normally one network. Separate Coordinators are for separate sites, entities or security domains, and they federate.
 
 ## Step 4: the data centre runs NVIDIA Dynamo through NETTRADES
 
@@ -107,19 +107,19 @@
 
 | | |
 |---|---|
-| **Decisions** | ADR-037: the university is a "verified data centre" provider. H100 and H200 support NVIDIA confidential computing, so it can be in the `confidential-provider` tier when attestation is set up. NETTRADES never holds money; a licensed payments provider does. The HUB is roadmap M6. |
+| **Decisions** | ADR-037: the organisation is a "verified data centre" provider. H100 and H200 support NVIDIA confidential computing, so it can be in the `confidential-provider` tier when attestation is set up. NETTRADES never holds money; a licensed payments provider does. The HUB is roadmap M6. |
 | **Code** | Not built. The marketplace prototypes are frozen in Odoo (ADR-037). |
 
 **Gaps**
 
-**a. Reserved or interruptible.** The university wants its own users first. ADR-037 adds two listing types:
+**a. Reserved or interruptible.** The organisation wants its own users first. ADR-037 adds two listing types:
 
 - **reserved:** a fixed amount for a fixed period, with a service level, which can't be reclaimed;
 - **interruptible:** cheaper, and reclaimed when local demand returns. The buyer's next request goes elsewhere, and a request in progress finishes or fails loudly.
 
-**b. The buyer's data in the university's data centre.** The university becomes a processor for the buyer, so a data-processing agreement is part of the listing.
+**b. The buyer's data in the seller's data centre.** The seller becomes a processor for the buyer, so a data-processing agreement is part of the listing.
 
-**c. Licence question for the maintainer.** ADR-016 gives universities free use at unlimited scale. Whether selling capacity commercially on the marketplace is within that grant is a licensing question for the maintainer and `LEGAL/`. It is not decided here.
+**c. Licence question for the maintainer.** Whether selling capacity on the marketplace is within an organisation's free-use grant (ADR-016) is a licensing question for the maintainer and `LEGAL/`. It is not decided here.
 
 ## Step 7: buying from the marketplace during daytime peaks
 
@@ -146,9 +146,9 @@ Buying in the day and selling at night is then two policies on two providers, wi
 - A workspace admin can only make it stricter. No rule, budget, agent or workflow can loosen it.
 - **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider. A "what would happen" preview shows the result.
 
-"Local GPUs" means all the university's own computing: the GPUs and CPUs in its lab and office PCs, and its own data centre's H100, H200 and RTX 6000 servers. So in 100% Sovereign AI, Medicine uses the departments' NODEs and the data centre's Dynamo, and at peaks its requests queue or fail loudly rather than leave. Computer Science can choose Hybrid Mode (adding the marketplace) or Cloud (adding Claude, ChatGPT or Gemini, picked by performance and price).
+"Local GPUs" means all the organisation's own computing: the GPUs and CPUs in its PCs, and its own data centre's H100, H200 and RTX 6000 servers. So a department in 100% Sovereign AI uses the departments' NODEs and the data centre's Dynamo, and at peaks its requests queue or fail loudly rather than leave. Another department can choose Hybrid Mode (adding the marketplace) or Cloud (adding Claude, ChatGPT or Gemini, picked by performance and price).
 
-In Cloud mode only, the university may also let NETTRADES use its data for model training. That needs a separate opt-in, which is off by default and limited to the data classes the administrator selects (ADR-045 decision 10).
+In Cloud mode only, the organisation may also let NETTRADES use its data for model training. That needs a separate opt-in, which is off by default and limited to the data classes the administrator selects (ADR-045 decision 10).
 
 ## Step 8: Claude, OpenAI, Google and Copilot, on some machines, for some tasks
 
@@ -180,8 +180,8 @@ In Cloud mode only, the university may also let NETTRADES use its data for model
 
 | Topic | Finding |
 |---|---|
-| **Sign-in** | Universities often use SAML federations (Shibboleth, eduGAIN). ADR-034 puts SAML "later". For the education market, SAML brokering should come with the first identity release. Keycloak supports it without extensions. |
-| **Address ranges** | One Coordinator for a campus means thousands of NODEs: the fixed /24 ranges (R6) must go. |
+| **Sign-in** | Many organisations sign in through SAML identity federations. ADR-034 puts SAML "later". SAML brokering should come with the first identity release. Keycloak supports it without extensions. |
+| **Address ranges** | One Coordinator for a large site means thousands of NODEs: the fixed /24 ranges (R6) must go. |
 | **Host safety in labs** | Computer rooms are idle at night and in holidays: the organisation schedule (ADR-046, #174) suits them, with "keep awake during quiet hours" for the labs IT chooses. |
 | **Training** | The expert loop's fine-tuning (ADR-039) belongs on the data centre's GPUs or on labs at night. It must be pre-emptible (R14). |
 
@@ -191,7 +191,7 @@ In Cloud mode only, the university may also let NETTRADES use its data for model
 |---|---|---|
 | 1 NODEs on their own | Yes (Windows); Linux needs a machine-wide service | Yes |
 | 2 Coordinator finds and adds NODEs | No: no NODE enrolment client, no discovery | Yes: ADR-048 |
-| 3 Second department | One Coordinator only | Yes: one campus Coordinator with workspaces, or federation for separate sites (ADR-044, ADR-040) |
+| 3 Second department | One Coordinator only | Yes: one site Coordinator with workspaces, or federation for separate sites (ADR-044, ADR-040) |
 | 4 Dynamo in the data centre | One Compose service, key from the environment | Yes: ADR-045, #180, Helm package with gateway |
 | 5 Local first, Dynamo at peaks | No: static routing, policy in Odoo | Yes: ADR-045 overflow rule and model identity |
 | 6 Sell capacity | No (HUB is M6) | Yes: ADR-037 reserved and interruptible listings; licence question open |
