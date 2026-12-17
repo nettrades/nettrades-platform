@@ -6,7 +6,12 @@ from fastapi.testclient import TestClient
 import supervisor
 
 
-def _invoke_with_policy_read(monkeypatch, *, fail_policy_read):
+def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
+    """POST /invoke through bridge_route with the given operational mode.
+
+    The default is Hybrid Mode, where the bridge to the HUB may be used;
+    in 100% Sovereign AI it is not (issue #185).
+    """
     api_key = "policy-test-api-key-16"
     monkeypatch.setenv("LANGGRAPH_API_KEY", api_key)
     monkeypatch.setenv("ENVIRONMENT", "production")
@@ -67,6 +72,12 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read):
     async def pre_generation_check(self, cluster_id):
         return False
 
+    async def operational_mode_in_force():
+        return mode
+
+    monkeypatch.setattr(
+        supervisor.operational_mode, "refresh", operational_mode_in_force
+    )
     monkeypatch.setattr(supervisor.httpx, "AsyncClient", OdooClient)
     monkeypatch.setattr(supervisor, "get_health_monitor", lambda: HealthMonitor())
     monkeypatch.setattr(supervisor.BridgeService, "route_request", route_request)
@@ -128,3 +139,13 @@ def test_allowed_dynamo_fallback_calls_bridge_and_returns_200(monkeypatch):
     assert response.status_code == 200
     assert len(odoo_reads) == 1
     assert bridge_calls == ["dynamo"]
+
+
+def test_sovereign_dynamo_fallback_returns_200_without_the_bridge(monkeypatch):
+    response, bridge_calls, _, odoo_reads, _ = _invoke_with_policy_read(
+        monkeypatch, fail_policy_read=False, mode="sovereign"
+    )
+
+    assert response.status_code == 200
+    assert len(odoo_reads) == 1
+    assert bridge_calls == []

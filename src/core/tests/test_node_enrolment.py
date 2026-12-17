@@ -213,7 +213,11 @@ def test_0003_applies_on_top_of_existing_nodes(pg_database, tmp_path):
         dsn,
         "INSERT INTO nettrades_rpc_node (odoo_node_id, node_key) VALUES (7, '7') RETURNING id",
     )
-    assert sm.migrate(dsn, INFRA, log=lambda *_: None) == 1  # 0003 only
+    # Add 0003 alone: later migrations (0004, ...) have their own tests.
+    (upto2 / "0003_node_enrolment.sql").write_text(
+        (INFRA / "0003_node_enrolment.sql").read_text()
+    )
+    assert sm.migrate(dsn, upto2, log=lambda *_: None) == 1  # 0003 only
     assert q(dsn, "SELECT node_key FROM nettrades_rpc_node") == [("7",)]
     assert q(dsn, "SELECT count(*) FROM nettrades_node_credential") == [(0,)]
 

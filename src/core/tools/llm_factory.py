@@ -21,6 +21,19 @@
 #   - GPU overflow detection
 #   - Provider caching
 #
+# OPERATIONAL MODE (issue #185):
+#   Every LLM this factory hands out is checked against the Coordinator's
+#   operational mode (operational_mode.py) on every call, cached or not:
+#     - a provider whose base URL is outside the organisation (or a cloud
+#       SDK with no base URL) is EXTERNAL and needs Cloud;
+#     - NETTRADES.AI, including GPU overflow, is MARKETPLACE and needs
+#       Hybrid Mode or Cloud; in 100% Sovereign AI overflow is skipped and
+#       the company's own (local) provider is used;
+#     - when the mode does not allow the configured provider, get_llm()
+#       returns None, as it does for a missing configuration.
+#   The mode is read with operational_mode.cached_mode(), which falls back
+#   to 100% Sovereign AI when it has not been read recently.
+#
 # =============================================================================
 
 import logging
@@ -32,6 +45,8 @@ from typing import Any, Dict, Optional, Union
 import requests
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
+
+import operational_mode
 
 # -----------------------------------------------------------------------------
 # Configuration
@@ -61,7 +76,8 @@ class LLMFactory:
     """
 
     _instance = None
-    _cache: Dict[str, BaseChatModel] = {}
+    # cache_key -> (LLM, operational-mode destination of that LLM)
+    _cache: Dict[str, tuple] = {}
 
     def __new__(cls):
         """Singleton pattern to share the cache across all instances."""
@@ -101,10 +117,17 @@ class LLMFactory:
         # Build cache key
         cache_key = f"{company_id}_{intent or 'default'}_{use_fallback}"
 
-        # Check cache
+        mode = operational_mode.cached_mode()
+
+        # Check cache. A cached LLM is re-checked against the current mode,
+        # so tightening the mode takes effect without clearing the cache.
         if cache_key in self._cache:
-            _logger.debug(f"Returning cached LLM for company {company_id}")
-            return self._cache[cache_key]
+            llm, dest = self._cache[cache_key]
+            if operational_mode.allows(mode, dest):
+                _logger.debug(f"Returning cached LLM for company {company_id}")
+                return llm
+            self._log_refused(company_id, dest, mode)
+            return None
 
         # Get configuration from Odoo
         config = self._get_config(company_id)
@@ -112,26 +135,56 @@ class LLMFactory:
             _logger.error(f"No LLM configuration found for company {company_id}")
             return None
 
-        # Check GPU overflow (for inference intents)
-        if self._check_gpu_overflow(config, company_id):
+        # Check GPU overflow (for inference intents). Overflow goes to
+        # NETTRADES.AI, so only when the mode allows the marketplace.
+        if operational_mode.allows(
+            mode, operational_mode.MARKETPLACE
+        ) and self._check_gpu_overflow(config, company_id):
             _logger.info(
                 f"GPU overflow triggered for company {company_id}, routing to NETTRADES.AI"
             )
+            dest = operational_mode.MARKETPLACE
             llm = self._create_nettrades_ai_llm(config)
         else:
             # Create the primary or fallback LLM
             if use_fallback and config.get("fallback_provider"):
-                llm = self._create_llm_from_config(config["fallback_provider"])
+                chosen = config["fallback_provider"]
             else:
-                llm = self._create_llm_from_config(config)
+                chosen = config
+            dest = self._destination(chosen)
+            if not operational_mode.allows(mode, dest):
+                self._log_refused(company_id, dest, mode)
+                return None
+            llm = self._create_llm_from_config(chosen)
 
         if llm:
-            self._cache[cache_key] = llm
+            self._cache[cache_key] = (llm, dest)
             _logger.info(
                 f"Created LLM instance for company {company_id}: {config.get('provider_type')}"
             )
 
         return llm
+
+    @staticmethod
+    def _destination(config: Dict[str, Any]) -> str:
+        """Where a provider configuration sends requests (operational_mode)."""
+        provider = config.get("provider_type")
+        if provider == "nettrades_ai":
+            return operational_mode.MARKETPLACE
+        url = config.get("api_base_url")
+        if provider == "ollama" and not url:
+            return operational_mode.LOCAL  # ChatOllama defaults to localhost
+        return operational_mode.destination_of_url(url)
+
+    @staticmethod
+    def _log_refused(company_id: int, dest: str, mode: str) -> None:
+        _logger.warning(
+            "LLM for company %s not used: its provider is %s, which the "
+            "operational mode (%s) does not allow",
+            company_id,
+            dest,
+            operational_mode.DISPLAY[mode],
+        )
 
     def clear_cache(self):
         """Clear the LLM cache. Useful after configuration changes."""
