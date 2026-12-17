@@ -64,25 +64,26 @@ streaming.
 | **Code** | The NODE streams. Tool calls pass through to llama.cpp unchanged. |
 | **Gap** | A test suite that runs real VS Code-style requests (with tools, streaming, the three API shapes) against the NODE and the Coordinator, in CI. Third-party reports say some "OpenAI-compatible" servers reject the exact request shapes editors send, so this must be tested, not assumed. |
 
-## Step 5: the administrator decides where work runs, and what it costs
+## Step 5: the administrator decides where work runs
 
-Organisations weigh sovereignty, cost and model quality differently. One
-wants everything on its own computers. Another wants Claude for one task on
-five computers. A third uses the marketplace or OpenAI at peak times.
+Sovereignty comes first and is never traded for cost. A hospital's data must
+not leave. Another organisation may allow the marketplace, or Claude for one
+task on a few computers, at peak times.
 
 | | |
 |---|---|
-| **Decisions** | ADR-045 decision 8 (proposed): **hard limits first**. Data class, jurisdiction and mode exclude providers, and no preference overrides them. **Then the administrator's preferences**, set in the admin screens: sovereignty, cost, model quality (evaluation scores), speed. Presets: "Sovereign first" (the default), "Sovereign, with paid overflow at peaks", "Lowest cost", "Best quality". Rules per workspace, NODE group, task, priority class and time window. A "what would happen" preview; every change audited and reversible. Provider keys on the Coordinator limited to a NODE group, or, where the administrator allows it, on chosen computers. Money budgets, and a view of what own capacity saved. |
-| **Code** | One external provider, read from Odoo, with its key in an environment variable. No presets, rules, admin screens or savings view. |
-| **Gap** | #180 (provider registry), then ADR-045's placement, admin screens and budgets. |
+| **Decisions** | **The traffic light is the hard limit**, set only by the administrator (ADR-045 decision 8, proposed): 🔴 Red, 100% sovereign (nothing leaves; the default for a new installation); 🟡 Yellow, plus the GPU marketplace when own capacity is exceeded; 🟢 Green, plus external AI providers. Data classes narrow the mode, never widen it. A different mode per workspace is possible, and workspace admins can only make theirs stricter. No preference, rule, budget, key, agent or LangGraph workflow can loosen the mode; when nothing allowed is available, the request waits or fails loudly. **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider (decision 9). The admin screens show the mode first, then the rules, with a "what would happen" preview. Provider keys sit on the Coordinator per NODE group, or on chosen computers where the administrator allows it, and are never used in Red. Money budgets, and a view of what own capacity saved. |
+| **Code** | The three modes exist in the Launcher and `src/core/odoo_proxy/mode.py`. Routing uses fallback flags per cluster, read from Odoo. One external provider, with its key in an environment variable. No per-workspace mode, preferences, admin screens or savings view. |
+| **Gap** | The mode in the Coordinator, applied at the single point where requests leave for a provider (ADR-043, ADR-045). Then #180 (provider registry), the preferences, the admin screens and budgets. |
 
 **After the gaps**, three organisations on the same software:
-- a hospital chooses "Sovereign first": nothing leaves its network;
-- a design firm lets five computers use Claude for code review, up to a
-  monthly budget, and keeps everything else local;
-- a university chooses "Sovereign, with paid overflow at peaks": `shareable`
-  work goes to the marketplace when local queues are long on weekday
-  afternoons, and sovereign classes never do.
+- an NHS trust stays in **Red**: nothing leaves, and at peaks requests queue
+  or fail loudly;
+- a design firm chooses **Green**, with a rule that only five computers may
+  use Claude, only for code review, up to a monthly budget; everything else
+  stays local;
+- a university sets Medicine to **Red** and Computer Science to **Yellow**:
+  `shareable` work goes to the marketplace when local queues are long.
 
 Each administrator sees what own capacity saved, and what paid providers
 cost.
@@ -115,7 +116,7 @@ A developer commits their key to a public repository.
 | 2 Self-service keys on the Coordinator | No: no inference API, shared keys | Yes: #26, #179 |
 | 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
 | 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
-| 5 Administrator decides on sovereignty, cost and quality | No | Yes: ADR-045 decision 8, #180 |
+| 5 Administrator decides: traffic light first, then cost, quality and speed | Partly: the three modes exist | Yes: ADR-045 decisions 8 and 9, #180 |
 | 6 Leaked key | No | Yes: #178, #179 |
 
 The proposed decisions cover the whole use case. The work is in the issues

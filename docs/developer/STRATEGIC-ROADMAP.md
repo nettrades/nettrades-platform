@@ -369,13 +369,14 @@ production without a single point of failure.
   each with its own members, models, quotas and data, managed by workspace
   admins.
 - **Placement by policy** (ADR-045, proposed):
-  - sovereignty limits (data class, jurisdiction, mode) first, never
-    overridden;
-  - then the administrator's preferences for sovereignty, cost, model
-    quality and speed, with presets ("Sovereign first", "Sovereign, with paid
-    overflow at peaks", "Lowest cost", "Best quality") and rules per
-    workspace, NODE group, task and time window;
-  - admin screens with a "what would happen" preview;
+  - the traffic light (🔴 Red 100% sovereign, 🟡 Yellow plus marketplace,
+    🟢 Green plus external APIs) is a hard limit, set only by the
+    administrator, Red by default, per workspace if needed, and enforced
+    where requests leave the Coordinator; nothing can loosen it;
+  - within the mode, the administrator's preferences for cost, model quality
+    and speed, and rules per workspace, NODE group, task and time window;
+  - admin screens showing the mode first, with a "what would happen"
+    preview;
   - model identity, priority classes (`interactive`, `agent`, `batch`,
     `training`), per-turn affinity, quotas and money budgets;
   - provider keys on the Coordinator per NODE group, or on chosen computers
