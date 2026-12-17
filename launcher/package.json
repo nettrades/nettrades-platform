@@ -51,6 +51,7 @@
       "preload.js",
       "index.html",
       "modules.js",
+      "page-actions.js",
       "compose-gpu.js",
       "log-throttle.js",
       "node-daemon.js",

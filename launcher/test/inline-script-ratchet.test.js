@@ -27,7 +27,7 @@ const path = require('node:path');
 
 // Lower these numbers as handlers and script move out of index.html.
 // Never raise them.
-const MAX_INLINE_HANDLERS = 73;
+const MAX_INLINE_HANDLERS = 0;
 const MAX_INLINE_SCRIPTS = 1;
 
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -55,7 +55,7 @@ test(`index.html has at most ${MAX_INLINE_HANDLERS} inline event handlers`, () =
     const n = countInlineHandlers(html);
     assert.ok(n <= MAX_INLINE_HANDLERS,
         `index.html has ${n} inline event handlers; the limit is ${MAX_INLINE_HANDLERS}. ` +
-        'Attach handlers with addEventListener instead of on*= attributes (issue #195).');
+        'Use data-action (page-actions.js) instead of on*= attributes (issue #195).');
 });
 
 test(`index.html has at most ${MAX_INLINE_SCRIPTS} inline script blocks`, () => {

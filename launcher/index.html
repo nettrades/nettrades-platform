@@ -1609,9 +1609,9 @@
                 <span class="deployment-mode-badge hub" id="deployment-mode-badge" style="display:none;">🌐 Hub</span>
             </div>
             <div class="window-controls">
-                <button class="btn-minimize" onclick="window.api.minimize()"></button>
-                <button class="btn-maximize" onclick="window.api.maximize()"></button>
-                <button class="btn-close" onclick="window.api.close()"></button>
+                <button class="btn-minimize" data-action="api.minimize"></button>
+                <button class="btn-maximize" data-action="api.maximize"></button>
+                <button class="btn-close" data-action="api.close"></button>
             </div>
         </div>
         <div class="main-layout">
@@ -1704,6 +1704,7 @@
         </div>
     </div>
 
+    <script src="page-actions.js"></script>
     <script src="modules.js"></script>
     <script>
         // =========================================================================
@@ -2090,15 +2091,15 @@
             if (state.wslStatus.installed && state.wslStatus.distro) {
                 dot.className = 'dot green';
                 statusText.textContent = '✅ WSL2 with Ubuntu 24.04 is ready';
-                actions.innerHTML = `<button class="btn btn-sm btn-primary" onclick="openWSLTerminal()">Open WSL</button>`;
+                actions.innerHTML = `<button class="btn btn-sm btn-primary" data-action="openWSLTerminal">Open WSL</button>`;
             } else if (state.wslStatus.installed && !state.wslStatus.distro) {
                 dot.className = 'dot yellow';
                 statusText.textContent = '⚠️ WSL2 installed, but Ubuntu 24.04 is missing';
-                actions.innerHTML = `<button class="btn btn-sm btn-primary" id="btn-install-ubuntu" onclick="installUbuntu()">Install Ubuntu</button>`;
+                actions.innerHTML = `<button class="btn btn-sm btn-primary" id="btn-install-ubuntu" data-action="installUbuntu">Install Ubuntu</button>`;
             } else {
                 dot.className = 'dot red';
                 statusText.textContent = '❌ WSL2 is not installed';
-                actions.innerHTML = `<button class="btn btn-sm btn-primary" id="btn-install-wsl" onclick="installWSL()">Install WSL2</button>`;
+                actions.innerHTML = `<button class="btn btn-sm btn-primary" id="btn-install-wsl" data-action="installWSL">Install WSL2</button>`;
             }
         }
 
@@ -2110,8 +2111,8 @@
                 <p style="color:#ffbd2e;margin:12px 0;"><strong>⚠️ Administrator privileges required.</strong></p>
                 <p>You will be prompted for administrator password during installation.</p>
                 <div style="display:flex;gap:12px;margin-top:16px;">
-                    <button class="btn btn-primary" onclick="confirmInstallWSL()">Install WSL2</button>
-                    <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button class="btn btn-primary" data-action="confirmInstallWSL">Install WSL2</button>
+                    <button class="btn btn-secondary" data-action="closeModal">Cancel</button>
                 </div>
             `);
         }
@@ -2278,9 +2279,9 @@
                         <span class="status-text">${state.wslStatus.installed && state.wslStatus.distro ? '✅ WSL2 with Ubuntu 24.04 is ready' : state.wslStatus.installed ? '⚠️ WSL2 installed, but Ubuntu 24.04 is missing' : '❌ WSL2 is not installed'}</span>
                     </div>
                     <div class="wsl-actions">
-                        ${state.wslStatus.installed && state.wslStatus.distro ? `<button class="btn btn-sm btn-primary" onclick="openWSLTerminal()">Open WSL</button>` :
-                        state.wslStatus.installed && !state.wslStatus.distro ? `<button class="btn btn-sm btn-primary" onclick="installUbuntu()">Install Ubuntu</button>` :
-                        `<button class="btn btn-sm btn-primary" onclick="installWSL()">Install WSL2</button>`}
+                        ${state.wslStatus.installed && state.wslStatus.distro ? `<button class="btn btn-sm btn-primary" data-action="openWSLTerminal">Open WSL</button>` :
+                        state.wslStatus.installed && !state.wslStatus.distro ? `<button class="btn btn-sm btn-primary" data-action="installUbuntu">Install Ubuntu</button>` :
+                        `<button class="btn btn-sm btn-primary" data-action="installWSL">Install WSL2</button>`}
                     </div>
                 `;
                 container.appendChild(banner);
@@ -2405,8 +2406,8 @@
             actions.innerHTML = `
                 <h2>Your Sovereign AI Control Centre</h2>
                 <div class="actions">
-                    <button class="btn btn-primary" onclick="switchTab('models')">Download Model</button>
-                    <button class="btn btn-secondary" onclick="switchTab('chat')">Chat Now</button>
+                    <button class="btn btn-primary" data-action="switchTab" data-arg="models">Download Model</button>
+                    <button class="btn btn-secondary" data-action="switchTab" data-arg="chat">Chat Now</button>
                 </div>
             `;
             container.appendChild(actions);
@@ -2419,7 +2420,7 @@
                 setupCard.innerHTML = `
                     <h3 style="margin-bottom:8px;">🚀 Set Up Your Development Environment</h3>
                     <p style="color:#8a9bb5;margin-bottom:12px;">One click installs everything you need — Docker, WSL, Python, Odoo, AI models, and more.</p>
-                    <button class="btn btn-primary" onclick="runQuickSetup()" id="quick-setup-btn">
+                    <button class="btn btn-primary" data-action="runQuickSetup" id="quick-setup-btn">
                         ${state.setupRunning ? 'Setting up...' : 'Set Up Development Environment'}
                     </button>
                     <span style="margin-left:12px;font-size:12px;color:#6a7f9a;">Safe to run again — it will only install what's missing</span>
@@ -2704,7 +2705,7 @@
                 <label>Temperature:</label>
                 <input type="range" min="0" max="1" step="0.1" value="0.7" id="chat-temp">
                 <span id="chat-temp-label">0.7</span>
-                <button class="btn btn-secondary" onclick="clearChat()">Clear</button>
+                <button class="btn btn-secondary" data-action="clearChat">Clear</button>
             `;
             container.appendChild(controls);
             // Fill the model list now (from the last known list, then the Node).
@@ -2748,7 +2749,7 @@
             inputArea.className = 'chat-input-container';
             inputArea.innerHTML = `
                 <input type="text" id="chat-input" placeholder="Type your message..." ${state.isLoading ? 'disabled' : ''}>
-                <button onclick="sendMessage()" ${state.isLoading ? 'disabled' : ''}>Send</button>
+                <button data-action="sendMessage" ${state.isLoading ? 'disabled' : ''}>Send</button>
             `;
             container.appendChild(inputArea);
 
@@ -2794,7 +2795,7 @@
 		        <h2>📦 Model Library</h2>
 		        <div class="actions">
 		            <button class="btn btn-primary" id="btn-upload-model">📤 Upload Model</button>
-		            <button class="btn btn-secondary" onclick="refreshModels()">🔄 Refresh</button>
+		            <button class="btn btn-secondary" data-action="refreshModels">🔄 Refresh</button>
 		        </div>
 		    `;
 		    container.appendChild(header);
@@ -2840,7 +2841,7 @@
 		                        ? '<button class="btn btn-secondary btn-block" disabled>✅ Downloaded</button>'
 		                        : status === 'downloading'
 		                            ? '<button class="btn btn-secondary" disabled>⏳ Downloading...</button>'
-		                            : `<button class="btn btn-primary" onclick="downloadModel(${jsArg(model.name)}, ${jsArg(model.type || 'gguf')})">⬇️ Download</button>`
+		                            : `<button class="btn btn-primary" data-action="downloadModel" data-arg="${escapeHtml(model.name)}, ${jsArg(model.type || 'gguf')}">⬇️ Download</button>`
 		                    }
 		                </div>
 		            `;
@@ -3528,8 +3529,8 @@
                 <div class="header-actions">
                     <h2>🔒 VPN Management</h2>
                     <div class="actions">
-                        <button class="btn btn-primary" onclick="addVPNPeer()">➕ Add Peer</button>
-                        <button class="btn btn-secondary" onclick="refreshVPN()">🔄 Refresh</button>
+                        <button class="btn btn-primary" data-action="addVPNPeer">➕ Add Peer</button>
+                        <button class="btn btn-secondary" data-action="refreshVPN">🔄 Refresh</button>
                     </div>
                 </div>
                 <div class="card vpn-status">
@@ -3548,7 +3549,7 @@
                             <div class="model-item" style="margin-bottom:8px;">
                                 <span>${escapeHtml(p.name || 'Peer')}</span>
                                 <span style="font-size:12px;color:#6a7f9a;">${escapeHtml(p.ip || 'Unknown IP')}</span>
-                                <button class="btn btn-danger" style="padding:4px 12px;font-size:12px;" onclick="removeVPNPeer(${jsArg(p.name)})">Remove</button>
+                                <button class="btn btn-danger" style="padding:4px 12px;font-size:12px;" data-action="removeVPNPeer" data-arg="${escapeHtml(p.name)}">Remove</button>
                             </div>
                         `).join('') : ''}
                     </div>
@@ -3577,8 +3578,8 @@
 		            </p>
 		        </div>
 		        <div class="actions">
-		            <button class="btn btn-secondary" onclick="refreshCluster()">🔄 Refresh</button>
-		            <button class="btn btn-primary" onclick="relaunchCluster()">🚀 Relaunch Cluster</button>
+		            <button class="btn btn-secondary" data-action="refreshCluster">🔄 Refresh</button>
+		            <button class="btn btn-primary" data-action="relaunchCluster">🚀 Relaunch Cluster</button>
 		        </div>
 		    `;
 		    container.appendChild(header);
@@ -3943,7 +3944,7 @@
 		            </p>
 		        </div>
 		        <div class="actions">
-		            <button class="btn btn-secondary" onclick="refreshRouting()">🔄 Refresh</button>
+		            <button class="btn btn-secondary" data-action="refreshRouting">🔄 Refresh</button>
 		        </div>
 		    `;
 		    container.appendChild(header);
@@ -4277,7 +4278,7 @@
 		        <div id="token-modal-result"></div>
 		        <div style="display:flex;gap:12px;margin-top:16px;">
 		            <button class="btn btn-primary" id="btn-token-submit">Create</button>
-		            <button class="btn btn-secondary" onclick="closeModal()">Close</button>
+		            <button class="btn btn-secondary" data-action="closeModal">Close</button>
 		        </div>
 		    `);
 
@@ -4367,7 +4368,7 @@
                     <h4 style="margin-bottom:8px;">Proxy URL</h4>
                     <div style="display:flex;gap:8px;">
                         <input type="text" id="settings-server-url" placeholder="http://localhost:8080" style="flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                        <button class="btn btn-primary" onclick="saveSettings()">Save</button>
+                        <button class="btn btn-primary" data-action="saveSettings">Save</button>
                     </div>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
@@ -4408,7 +4409,7 @@
                         <label>Odoo base URL</label>
                         <input type="text" id="settings-odoo-url" placeholder="http://192.168.28.10:8069">
                     </div>
-                    <button class="btn btn-primary" onclick="saveHubSettings()">Save Hub Config</button>
+                    <button class="btn btn-primary" data-action="saveHubSettings">Save Hub Config</button>
                 </div>
             `;
             // Model-size override (issue #28): saved as soon as it changes.
@@ -4448,9 +4449,9 @@
                         <p>📜 Source-available: you can read and audit the code.</p>
                     </div>
                     <div style="margin-top:24px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
-                        <button class="btn btn-secondary" onclick="window.api.openExternal('https://github.com/nettrades/nettrades-platform')">GitHub</button>
-                        <button class="btn btn-secondary" onclick="window.api.openExternal('https://nettrades.ai')">Website</button>
-                        <button class="btn btn-secondary" onclick="window.api.openExternal('https://docs.nettrades.ai')">Documentation</button>
+                        <button class="btn btn-secondary" data-action="api.openExternal" data-arg="https://github.com/nettrades/nettrades-platform">GitHub</button>
+                        <button class="btn btn-secondary" data-action="api.openExternal" data-arg="https://nettrades.ai">Website</button>
+                        <button class="btn btn-secondary" data-action="api.openExternal" data-arg="https://docs.nettrades.ai">Documentation</button>
                     </div>
                     <div style="margin-top:32px;font-size:12px;color:#3a3a4a;">
                         © 2026 NETTRADES. All rights reserved. NETTRADES Source-Available License 1.0 or NETTRADES Commercial License.
@@ -4467,10 +4468,10 @@
                 <div class="header-actions">
                     <h2>🐳 Container Management</h2>
                     <div class="actions">
-                        <button class="btn btn-primary" onclick="startAllContainers()">▶️ Start All</button>
-                        <button class="btn btn-secondary" onclick="stopAllContainers()">⏹️ Stop All</button>
-                        <button class="btn btn-secondary" onclick="restartAllContainers()">🔄 Restart All</button>
-                        <button class="btn btn-secondary" onclick="refreshContainers()">🔄 Refresh</button>
+                        <button class="btn btn-primary" data-action="startAllContainers">▶️ Start All</button>
+                        <button class="btn btn-secondary" data-action="stopAllContainers">⏹️ Stop All</button>
+                        <button class="btn btn-secondary" data-action="restartAllContainers">🔄 Restart All</button>
+                        <button class="btn btn-secondary" data-action="refreshContainers">🔄 Refresh</button>
                     </div>
                 </div>
                 <div id="containers-list" class="containers-grid">
@@ -4494,11 +4495,11 @@
                                 ${c.Health && c.Health !== 'none' ? `<div class="container-health ${escapeHtml(c.Health)}">❤️ ${escapeHtml(c.Health)}</div>` : ''}
                                 <div class="container-actions">
                                     ${c.State === 'running' ?
-                                        `<button class="btn-stop" onclick="stopContainer(${jsArg(c.Id)})">⏹ Stop</button>` :
-                                        `<button class="btn-start" onclick="startContainer(${jsArg(c.Id)})">▶️ Start</button>`
+                                        `<button class="btn-stop" data-action="stopContainer" data-arg="${escapeHtml(c.Id)}">⏹ Stop</button>` :
+                                        `<button class="btn-start" data-action="startContainer" data-arg="${escapeHtml(c.Id)}">▶️ Start</button>`
                                     }
-                                    <button class="btn-restart" onclick="restartContainer(${jsArg(c.Id)})">🔄 Restart</button>
-                                    <button class="btn-logs" onclick="viewContainerLogs(${jsArg(c.Id)})">📄 Logs</button>
+                                    <button class="btn-restart" data-action="restartContainer" data-arg="${escapeHtml(c.Id)}">🔄 Restart</button>
+                                    <button class="btn-logs" data-action="viewContainerLogs" data-arg="${escapeHtml(c.Id)}">📄 Logs</button>
                                 </div>
                             </div>
                         `).join('')}
@@ -4533,7 +4534,7 @@
                             <option value="full">Full Fine-Tuning</option>
                         </select>
                     </div>
-                    <button class="btn btn-primary" onclick="startTraining()">🚀 Start Training</button>
+                    <button class="btn btn-primary" data-action="startTraining">🚀 Start Training</button>
                 </div>
                 <div class="card" style="margin-top:16px;">
                     <h4 style="margin-bottom:8px;">Recent Training Jobs</h4>
@@ -4565,7 +4566,7 @@
                             <h4>${escapeHtml(n.name || 'GPU Node')}</h4>
                             <p style="font-size:13px;color:#8a9bb5;">${escapeHtml(n.gpu_model || 'Unknown')} • ${escapeHtml(n.vram_gb || '?')} GB</p>
                             <p style="font-size:16px;font-weight:600;color:#00d4ff;">$${escapeHtml(n.price_per_hour || '0')}/hr</p>
-                            <button class="btn btn-primary btn-block" style="margin-top:8px;" onclick="bookGPU(${jsArg(n.id)})">Rent Now</button>
+                            <button class="btn btn-primary btn-block" style="margin-top:8px;" data-action="bookGPU" data-arg="${escapeHtml(n.id)}">Rent Now</button>
                         </div>
                     `).join('')}
                     ${state.gpuNodes.filter(n => n.status === 'available').length === 0 ? '<div class="empty-state" style="grid-column:1/-1;"><p>No GPU nodes available for booking.</p></div>' : ''}
@@ -4583,7 +4584,7 @@
                     <p style="color:#8a9bb5;">Get help from AI experts and community members.</p>
                     <div style="margin-top:12px;display:flex;gap:8px;">
                         <input type="text" id="ask-question" placeholder="What do you need help with?" style="flex:1;padding:10px 14px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                        <button class="btn btn-primary" onclick="askQuestion()">Ask</button>
+                        <button class="btn btn-primary" data-action="askQuestion">Ask</button>
                     </div>
                 </div>
                 <div class="card" style="margin-top:16px;">
@@ -4604,7 +4605,7 @@
                     <p style="font-size:13px;color:#6a7f9a;margin-top:8px;">Your feedback helps improve the model for everyone.</p>
                     <div style="margin-top:12px;display:flex;gap:8px;">
                         <input type="text" id="good-answer-input" placeholder="Paste a good answer..." style="flex:1;padding:10px 14px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
-                        <button class="btn btn-primary" onclick="markGoodAnswer()">⭐ Mark as Good</button>
+                        <button class="btn btn-primary" data-action="markGoodAnswer">⭐ Mark as Good</button>
                     </div>
                 </div>
             `;
@@ -4619,7 +4620,7 @@
                 <div class="card">
                     <div style="display:flex;justify-content:space-between;margin-bottom:8px;">
                         <span style="font-size:13px;color:#6a7f9a;">Installation Log</span>
-                        <button class="btn btn-secondary" style="padding:2px 12px;font-size:12px;" onclick="refreshLogs()">Refresh</button>
+                        <button class="btn btn-secondary" style="padding:2px 12px;font-size:12px;" data-action="refreshLogs">Refresh</button>
                     </div>
                     <pre id="log-output" style="background:#0a0e17;padding:12px;border-radius:4px;font-size:12px;color:#8a9bb5;max-height:400px;overflow-y:auto;font-family:monospace;">${escapeHtml(state.logs || 'No logs available')}</pre>
                 </div>
@@ -4643,7 +4644,7 @@
                         <div><span style="color:#6a7f9a;">Setup:</span> ${state.isPlatformSetup ? '✅ Complete' : '❌ Not set up'}</div>
                     </div>
                 </div>
-                <button class="btn btn-primary" style="margin-top:16px;" onclick="runSystemCheck()">🔍 Run Full System Check</button>
+                <button class="btn btn-primary" style="margin-top:16px;" data-action="runSystemCheck">🔍 Run Full System Check</button>
             `;
             return container;
         };
@@ -4727,7 +4728,7 @@
                     <div class="card">
                         <h4>📤 Backup</h4>
                         <p style="font-size:13px;color:#8a9bb5;margin:8px 0;">Create a full backup of all NETTRADES data.</p>
-                        <button class="btn btn-primary btn-block" onclick="createBackup()">💾 Create Backup</button>
+                        <button class="btn btn-primary btn-block" data-action="createBackup">💾 Create Backup</button>
                     </div>
                     <div class="card" style="grid-column:1/-1;">
                         <h4>☁️ Off-Host Backup (restic)</h4>
@@ -4749,10 +4750,10 @@
                         </div>
 
                         <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
-                            <button class="btn btn-primary" onclick="testBackupRemote()">Test Connection</button>
-                            <button class="btn btn-secondary" onclick="saveBackupConfig()">Save</button>
-                            <button class="btn btn-secondary" onclick="runBackupRemote()">Backup Now (Remote)</button>
-                            <button class="btn btn-outline" onclick="window.api.openExternal('http://localhost:3002/admin')">Open Web Admin</button>
+                            <button class="btn btn-primary" data-action="testBackupRemote">Test Connection</button>
+                            <button class="btn btn-secondary" data-action="saveBackupConfig">Save</button>
+                            <button class="btn btn-secondary" data-action="runBackupRemote">Backup Now (Remote)</button>
+                            <button class="btn btn-outline" data-action="api.openExternal" data-arg="http://localhost:3002/admin">Open Web Admin</button>
                         </div>
 
                         <div id="backup-remote-result" style="margin-top:12px;font-size:13px;"></div>
@@ -4766,7 +4767,7 @@
                                     <option value="">No backups found</option>
                                 </select>
                             </div>
-                            <button class="btn btn-warning btn-block" onclick="restoreBackup()">↩️ Restore Selected</button>
+                            <button class="btn btn-warning btn-block" data-action="restoreBackup">↩️ Restore Selected</button>
                     </div>
                 </div>
                 <div style="margin-top:16px;">
@@ -4792,8 +4793,8 @@
                 <div class="card">
                     <p style="color:#6a7f9a;">Manage your NETTRADES credentials.</p>
                     <div style="margin-top:12px;">
-                        <button class="btn btn-secondary" onclick="viewCredentials()">View Credentials</button>
-                        <button class="btn btn-danger" style="margin-left:8px;" onclick="regenerateCredentials()">Regenerate All</button>
+                        <button class="btn btn-secondary" data-action="viewCredentials">View Credentials</button>
+                        <button class="btn btn-danger" style="margin-left:8px;" data-action="regenerateCredentials">Regenerate All</button>
                     </div>
                     <p style="font-size:12px;color:#4a5f7a;margin-top:8px;">⚠️ Regenerating credentials will break running services.</p>
                 </div>
@@ -4869,7 +4870,7 @@
                     <div class="card" id="hardware-profile-card" style="margin-bottom:16px;">
                         <div style="display:flex;justify-content:space-between;align-items:center;">
                             <h3 style="margin:0;">💻 Hardware Profile</h3>
-                            <button class="btn btn-secondary" onclick="refreshHardwareProfile()" style="padding:4px 12px;font-size:12px;">
+                            <button class="btn btn-secondary" data-action="refreshHardwareProfile" style="padding:4px 12px;font-size:12px;">
                                 🔄 Refresh
                             </button>
                         </div>
@@ -5069,7 +5070,7 @@
                 <div class="header-actions">
                     <h2>📋 Task Queue</h2>
                     <div class="actions">
-                        <button class="btn btn-secondary" onclick="refreshQueue()">🔄 Refresh</button>
+                        <button class="btn btn-secondary" data-action="refreshQueue">🔄 Refresh</button>
                     </div>
                 </div>
                 <div id="queue-list" class="queue-list">
@@ -5093,8 +5094,8 @@
                         <div class="subtitle">Real-time health and performance monitoring</div>
                     </div>
                     <div>
-                        <button class="btn btn-secondary" onclick="refreshMonitor()">🔄 Refresh</button>
-                        <button class="btn btn-primary" onclick="openApp('grafana')">Open Grafana</button>
+                        <button class="btn btn-secondary" data-action="refreshMonitor">🔄 Refresh</button>
+                        <button class="btn btn-primary" data-action="openApp" data-arg="grafana">Open Grafana</button>
                     </div>
                 </div>
                 <div class="status-grid">
@@ -5146,8 +5147,8 @@
                 <div class="header-actions">
                     <h2>📄 Installation Log</h2>
                     <div class="actions">
-                        <button class="btn btn-secondary" onclick="clearInstallLog()">🗑️ Clear</button>
-                        <button class="btn btn-secondary" onclick="copyInstallLog()">📋 Copy</button>
+                        <button class="btn btn-secondary" data-action="clearInstallLog">🗑️ Clear</button>
+                        <button class="btn btn-secondary" data-action="copyInstallLog">📋 Copy</button>
                     </div>
                 </div>
                 <div id="install-log-output" class="install-log" style="height:400px;">
@@ -5166,12 +5167,12 @@
                     <div class="subtitle">Manage break-glass emergency users for Odoo</div>
                 </div>
                 <div style="margin-bottom: 1rem;">
-                    <button class="btn btn-primary" onclick="createEmergencyUser()">➕ Create Emergency User</button>
-                    <button class="btn btn-secondary" onclick="loadEmergencyUsers()">🔄 Refresh</button>
+                    <button class="btn btn-primary" data-action="createEmergencyUser">➕ Create Emergency User</button>
+                    <button class="btn btn-secondary" data-action="loadEmergencyUsers">🔄 Refresh</button>
                 </div>
                 <div id="emergency-users-list"><p>Loading...</p></div>
                 <div style="margin-top: 24px;">
-                    <button class="btn btn-secondary" onclick="loadEmergencyAudit()">📋 View Audit Log</button>
+                    <button class="btn btn-secondary" data-action="loadEmergencyAudit">📋 View Audit Log</button>
                     <div id="emergency-audit-list" style="margin-top: 12px;"></div>
                 </div>
             `;
@@ -5472,7 +5473,7 @@
                                     <div class="task-name">${escapeHtml(b.name)}</div>
                                     <div class="task-details">${formatSize(b.size)} • ${escapeHtml(new Date(b.created).toLocaleString())}</div>
                                 </div>
-                                <button class="btn btn-secondary" onclick="restoreBackup(${jsArg(b.path)})" style="font-size:12px;padding:4px 12px;">Restore</button>
+                                <button class="btn btn-secondary" data-action="restoreBackup" data-arg="${escapeHtml(b.path)}" style="font-size:12px;padding:4px 12px;">Restore</button>
                             </div>
                         `).join('');
                         select.innerHTML = backups.map(b => `<option value="${escapeHtml(b.path)}">${escapeHtml(b.name)}</option>`).join('');
@@ -5493,7 +5494,7 @@
                                 <div class="gpu-specs">${escapeHtml(listing.model || '')} • ${escapeHtml(listing.vram || '?')}GB VRAM</div>
                                 <div class="gpu-price">$${escapeHtml(listing.price || '0.00')}/hour</div>
                                 <div class="gpu-owner">Owner: ${escapeHtml(listing.owner || 'Unknown')}</div>
-                                <button class="btn btn-primary" onclick="bookGPU(${jsArg(listing.id)})" style="margin-top:8px;font-size:12px;padding:4px 12px;">Rent Now</button>
+                                <button class="btn btn-primary" data-action="bookGPU" data-arg="${escapeHtml(listing.id)}" style="margin-top:8px;font-size:12px;padding:4px 12px;">Rent Now</button>
                             </div>
                         `).join('');
                     } else {
@@ -5502,7 +5503,7 @@
                                 <div class="icon">💰</div>
                                 <h3>No GPU Listings</h3>
                                 <p>List your GPU to earn passive income, or browse available GPUs.</p>
-                                <button class="btn btn-primary" onclick="showListGPU()" style="margin-top:12px;">📝 List Your GPU</button>
+                                <button class="btn btn-primary" data-action="showListGPU" style="margin-top:12px;">📝 List Your GPU</button>
                             </div>
                         `;
                     }
@@ -5543,7 +5544,7 @@
                                     <span class="cred-key">${escapeHtml(item.key)}</span>
                                     <span class="cred-value">••••••••</span>
                                     <div class="cred-actions">
-                                        <button onclick="rotateCredential(${jsArg(item.key)})" title="Rotate">🔄</button>
+                                        <button data-action="rotateCredential" data-arg="${escapeHtml(item.key)}" title="Rotate">🔄</button>
                                     </div>
                                 </div>
                             `).join('');
@@ -5607,7 +5608,7 @@
                         <span class="module-status ${escapeHtml(m.status)}">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</span>
                     </div>
                     <div class="module-desc">${escapeHtml(m.desc)}</div>
-                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;" onclick="installModule(${jsArg(m.id)})">Install</button>`}
+                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;" data-action="installModule" data-arg="${escapeHtml(m.id)}">Install</button>`}
                 </div>
             `).join('');
             document.getElementById('module-badge').textContent = modules.filter(m => m.status === 'installed').length;
@@ -5791,8 +5792,8 @@
                     <input type="number" id="register-gpu-price" placeholder="0.50" step="0.01" />
                 </div>
                 <div style="display:flex;gap:12px;margin-top:16px;">
-                    <button class="btn btn-primary" onclick="submitRegisterGPU()">Register</button>
-                    <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button class="btn btn-primary" data-action="submitRegisterGPU">Register</button>
+                    <button class="btn btn-secondary" data-action="closeModal">Cancel</button>
                 </div>
             `);
         };
@@ -5820,8 +5821,8 @@
                     <input type="text" id="vpn-peer-ip" placeholder="10.10.10.50" />
                 </div>
                 <div style="display:flex;gap:12px;margin-top:16px;">
-                    <button class="btn btn-primary" onclick="submitVPNPeer()">Add Peer</button>
-                    <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                    <button class="btn btn-primary" data-action="submitVPNPeer">Add Peer</button>
+                    <button class="btn btn-secondary" data-action="closeModal">Cancel</button>
                 </div>
             `);
         };
@@ -5884,7 +5885,7 @@
                 showModal(`
                     <h2 style="margin-bottom:12px;">📄 Container Logs</h2>
                     <pre style="background:#0a0a0f;padding:16px;border-radius:8px;font-size:12px;color:#8a8a9a;max-height:400px;overflow-y:auto;font-family:monospace;white-space:pre-wrap;word-wrap:break-word;">${escapeHtml(result.logs || 'No logs available')}</pre>
-                    <button class="btn btn-secondary" onclick="closeModal()">Close</button>
+                    <button class="btn btn-secondary" data-action="closeModal">Close</button>
                 `);
             } else { showToast(`Failed to fetch logs: ${result.error}`, 'error'); }
         };
@@ -6053,7 +6054,7 @@
                                                     <td style="padding:8px;">${escapeHtml(parts[1])}</td>
                                                     <td style="padding:8px;">${escapeHtml(parts[2] || 'Never')}</td>
                                                     <td style="padding:8px;">
-                                                        <button class="btn btn-danger" style="padding:2px 12px;font-size:11px;" onclick="revokeEmergencyUser(${jsArg(parts[0])})">Revoke</button>
+                                                        <button class="btn btn-danger" style="padding:2px 12px;font-size:11px;" data-action="revokeEmergencyUser" data-arg="${escapeHtml(parts[0])}">Revoke</button>
                                                     </td>
                                                 </tr>
                                             `;
@@ -6635,10 +6636,10 @@
             }[c]));
         }
 
-        // A value as a JavaScript string literal inside an inline on*="..."
-        // handler: onclick="fn(${jsArg(x)})". JSON.stringify makes it a JS
-        // string; escapeHtml keeps it inside the attribute (the browser
-        // decodes the attribute before running it).
+        // A value as a JavaScript string literal for an inline handler
+        // attribute. The page no longer has inline handlers (clicks go
+        // through data-action and page-actions.js); this stays until the
+        // page script moves into files (#195), together with its unit test.
         function jsArg(value) {
             return escapeHtml(JSON.stringify(String(value ?? '')));
         }
