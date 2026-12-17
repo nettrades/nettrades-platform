@@ -81,9 +81,7 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read):
         app_module.app.state, "ml_models", {"graph": Graph()}, raising=False
     )
 
-    response = TestClient(
-        app_module.app, raise_server_exceptions=False
-    ).post(
+    response = TestClient(app_module.app, raise_server_exceptions=False).post(
         "/invoke",
         headers={"X-API-Key": api_key},
         json={
@@ -112,12 +110,14 @@ def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
     assert bridge_calls == []
     assert ("failover_tier6", "cluster_recovering") in routing_events
     fallback_events = {event for event, _ in routing_events}
-    assert fallback_events.isdisjoint({
-        "failover_tier2",
-        "failover_tier3",
-        "failover_tier4",
-        "failover_tier5",
-    })
+    assert fallback_events.isdisjoint(
+        {
+            "failover_tier2",
+            "failover_tier3",
+            "failover_tier4",
+            "failover_tier5",
+        }
+    )
 
 
 def test_allowed_dynamo_fallback_calls_bridge_and_returns_200(monkeypatch):
