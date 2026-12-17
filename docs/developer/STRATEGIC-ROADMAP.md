@@ -357,8 +357,7 @@ production without a single point of failure.
 
 - **Identity:**
   - native identity tables and row-level security (#29);
-  - OIDC SSO and SAML brokering together (SAML matters for universities,
-    for example Shibboleth and eduGAIN; proposed change to ADR-034);
+  - OIDC SSO and SAML brokering together (proposed change to ADR-034);
   - SCIM provisioning;
   - fixed roles;
   - step-up authentication (ADR-034).
@@ -647,6 +646,6 @@ Agents must not do these:
 | How to rework the recruitment, freelance and lead-generation agents | ADR-039 | candidates: expert vetting and onboarding, expert engagements, finding experts and customers |
 | First base models for organisation fine-tunes | ADR-039 | permissively licensed checkpoints (for example Apache-2.0), so adapters carry no naming or attribution duties |
 | Milestone dates | §6 | as written |
-| Accept ADR-043 to ADR-048 and the proposed changes to earlier ADRs | `DECISIONS.md` | accept; the reasoning is in `architecture-review-2026-12.md` and `use-case-university.md` |
+| Accept ADR-043 to ADR-048 and the proposed changes to earlier ADRs | `DECISIONS.md` | accept; the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md` |
 | Does ADR-016's free grant to education cover selling GPU capacity commercially on the marketplace? | ADR-016, ADR-037, `LEGAL/` | — (a licensing question for the maintainer) |
-| One Coordinator for a whole campus or company site | ADR-031 | yes, with departments as workspaces; separate federated Coordinators only for other sites, legal entities or security domains |
+| One Coordinator for a whole site | ADR-031 | yes, with departments as workspaces; separate federated Coordinators only for other sites, legal entities or security domains |

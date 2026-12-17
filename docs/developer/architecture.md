@@ -19,7 +19,7 @@ The diagrams below describe the system as it was on 2026-12-05. Since then:
   - NODE enrolment with per-NODE credentials on the Coordinator (#167), replacing the shared registration token for new code;
   - the GPU worker's `rpc-server` under its own account, with llama.cpp built from a pinned release (#163);
   - NODE engine safety limits that are always on: GPU memory reserve through `--fit`, low priority, a memory cap (#176).
-- **Proposed decisions** (`DECISIONS.md`, waiting for the maintainer; the reasoning is in `architecture-review-2026-12.md` and `use-case-university.md`, PR #177):
+- **Proposed decisions** (`DECISIONS.md`, waiting for the maintainer; the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md`, PR #177):
 
 | ADR | What it changes in this document |
 |---|---|

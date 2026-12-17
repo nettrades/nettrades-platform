@@ -49,7 +49,7 @@ The Launcher never runs `bash -c` and never interpolates user input into shell c
 - Binaries at `~/.nettrades/bin/`.
 - Secrets in the OS keychain.
 
-Proposed (ADR-048): on shared computers, such as a university computer room,
+Proposed (ADR-048): on shared computers, such as a computer room,
 the service and the model store become machine-wide on every operating
 system, and NODEs download models from their Coordinator's cache. A person's
 chats belong to their signed-in account, not to the computer.

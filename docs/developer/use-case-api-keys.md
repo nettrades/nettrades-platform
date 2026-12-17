@@ -66,26 +66,26 @@ streaming.
 
 ## Step 5: the administrator decides where work runs
 
-Sovereignty comes first and is never traded for cost. A hospital's data must
-not leave. Another organisation may allow the marketplace, or Claude for one
+Sovereignty comes first and is never traded for cost. One organisation's
+data must not leave. Another may allow the marketplace, or Claude for one
 task on a few computers, at peak times.
 
 | | |
 |---|---|
 | **Decisions** | **The operational mode is the hard limit**, unchanged from today and set only by the administrator (ADR-045 decision 8, proposed): 🔴 **100% Sovereign AI** (all requests to local GPUs; external APIs disabled; the default for a new installation), 🟡 **Hybrid Mode** (local first; GPU marketplace when local capacity is exceeded), 🟢 **Cloud** (local GPUs → GPU marketplace → external APIs, user-selectable). "Local GPUs" means all the organisation's own computing: the GPUs and CPUs in its PCs, and the servers in its own data centre (for example H100, H200 or RTX 6000). In Cloud mode the user picks among the providers the administrator allows, by performance and price. Data classes narrow the mode, never widen it. Use of the organisation's data for NETTRADES model training is possible only in Cloud mode, with a separate opt-in that is off by default (decision 10). A different mode per workspace is possible, and workspace admins can only make theirs stricter. No preference, rule, budget, key, agent or LangGraph workflow can loosen the mode; when nothing allowed is available, the request waits or fails loudly. **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider (decision 9). The admin screens show the mode first, then the rules, with a "what would happen" preview. Provider keys sit on the Coordinator per NODE group, or on chosen computers where the administrator allows it, and are used only in Cloud mode. Money budgets, and a view of what own capacity saved. |
-| **Code** | The three modes exist in the Launcher and `src/core/odoo_proxy/mode.py`. Routing uses fallback flags per cluster, read from Odoo. One external provider, with its key in an environment variable. No per-workspace mode, preferences, admin screens or savings view. |
+| **Code** | The three modes exist in the Launcher and the proxy. One external provider, with its key in an environment variable. No per-workspace mode, preferences, admin screens or savings view. |
 | **Gap** | The mode in the Coordinator, applied at the single point where requests leave for a provider (ADR-043, ADR-045). Then #180 (provider registry), the preferences, the admin screens and budgets. |
 
 **After the gaps**, three organisations on the same software:
-- an NHS trust stays in **100% Sovereign AI**: its PCs and its own H100
-  servers serve everything, nothing leaves, and at peaks requests queue or
-  fail loudly;
-- a design firm chooses **Cloud**, with a rule that only five computers may
+- organisation A stays in **100% Sovereign AI**: its PCs and its own data
+  centre's servers serve everything, nothing leaves, and at peaks requests
+  queue or fail loudly;
+- organisation B chooses **Cloud**, with a rule that only five computers may
   use Claude, only for code review, up to a monthly budget; everything else
   stays local;
-- a university sets Medicine to **100% Sovereign AI** and Computer Science
-  to **Hybrid Mode**:
-  `shareable` work goes to the marketplace when local queues are long.
+- organisation C sets one department to **100% Sovereign AI** and another to
+  **Hybrid Mode**: `shareable` work goes to the marketplace when local queues
+  are long.
 
 Each administrator sees what own capacity saved, and what paid providers
 cost.
