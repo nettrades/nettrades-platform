@@ -22,7 +22,7 @@ Design proposal for [#201](https://github.com/nettrades/nettrades-platform/issue
 3. **Whole computers.** A computer serves the organisation or buyers, never both at once.
    - Before a computer is sold, the organisation's work on it stops, and the organisation's data is cleared from it.
    - Before it returns to the organisation, it is cleaned, and its state is verified by TPM measured boot.
-4. **Sell requests first.** Buyers send API requests to catalogue models, so no buyer code runs. Buyers' own containers come second, on the same computers and in the same sandbox.
+4. **Sell requests first.** Buyers send API requests to catalogue models, so no buyer code runs. Containers come second, on the same computers and in the same sandbox: first signed images from a NETTRADES catalogue, and buyers' own images only on computers cut off from the organisation's network while sold and re-imaged after every lease (section 4.2).
 5. **At any time the administrator chooses.** A gVisor sandbox uses memory and CPU only while it runs, and the GPU stays with the host's driver. So a computer can move between the organisation's own work and sold work in minutes. A virtual machine with GPU passthrough takes the GPUs away from the host for as long as it exists (section 5).
 6. **The organisation's own work always comes first.** Selling follows the administrator's schedule, or "whenever spare". It always keeps a reserve, and it gives capacity back when the organisation needs it.
 7. **The mode doesn't change.** 🔴 100% Sovereign AI still means all of the organisation's own requests go to local GPUs, and external APIs are disabled. Selling brings other organisations' requests in. None of the organisation's own requests, and none of its data, go out (ADR-045 decision 8).
@@ -116,7 +116,14 @@ Rules for the selling engine:
 
 ### 4.2 Containers (second)
 
-- **What buyers get:** they run their own container image (their own model, engine or batch job) on GPUs set aside for the lease.
+- **What buyers get:** they run a container on GPUs set aside for the lease, in two steps:
+  - **catalogue images first:** a signed image from a NETTRADES catalogue (for example vLLM, SGLang or `llama.cpp`, and common batch and fine-tuning images), with the buyer's own model weights and data;
+  - **the buyer's own images second.**
+- **Why two steps:** with requests and catalogue images, only code NETTRADES has built and checked talks to the NVIDIA driver. With the buyer's own image, the buyer's code does, and gVisor's guide says it is much less effective against flaws in that driver. So the buyer's own images also need:
+  - **the computer cut off from the organisation's network** while sold. The computer itself, not only the container, moves to a separate network segment (VLAN and firewall) that reaches only the HUB relay and the HUB's model cache, so a flaw in the driver can't reach the organisation's network either;
+  - **re-imaging after every lease,** with measured boot confirmed before the next use;
+  - images signed, pinned by digest and scanned before they run;
+  - buyers whose identity NETTRADES has verified, under the marketplace's acceptable-use terms.
 - **Where:** only on computers that can be sold (section 6), and only with GPUs, never on computers without them.
 - **How it runs:**
   - `runsc` with `--nvproxy`, with only the `compute` and `utility` capabilities;
@@ -135,6 +142,7 @@ Rules for the selling engine:
 
 - For the `confidential-provider` class (ADR-037): H100, H200 or Blackwell GPUs in confidential-computing mode, inside a confidential VM, attested through NVIDIA's service.
 - **Buyers' work still runs in gVisor,** inside the confidential VM. Whether gVisor with GPUs runs there is to be tested (section 16). If it doesn't, this offer isn't built.
+- **Where, and to which standard:** the buyer chooses the region and the standard the site must be certified to, such as an ISO standard, a national sovereign-cloud standard or a security standard, from what the buyer's administrator allows (section 10, #212).
 - **What it adds:** it is the only offer that protects buyers' data from the seller's own administrators. In the other offers, the data-processing agreement covers that (ADR-037).
 - **The cost:** it needs a VM, so it locks the computer for the lease. It suits only **reserved** listings on computers set aside for days or weeks, never "any time" switching.
 
@@ -242,6 +250,11 @@ Only then does the computer return to the organisation's own work. A GPU family 
 
 - Each listing records the country and site, and the seller's legal entity.
 - NETTRADES verifies the location before the listing can take work that must stay in a jurisdiction (#203).
+- **Certified sites, for confidential work (#212):**
+  - NETTRADES keeps a catalogue of standards, such as ISO standards, national sovereign-cloud standards and security standards;
+  - each listing records its site's certifications, with the issuer, scope and expiry. NETTRADES verifies them, and checks them again over time. An expired, withdrawn or unverified certification takes no work that requires it;
+  - the buyer's administrator sets the accepted regions and standards per organisation, workspace and data class. For `trusted-provider` and `confidential-provider` work, the person asking for the work chooses a region and a standard from drop-down lists that show only what the policy allows. For `shareable` work they choose nothing, and the policy applies;
+  - the HUB places the work only on listings that match both, and the buyer's Coordinator checks the placement before it sends any content.
 
 ## 11. Metering, privacy and audit (point 5)
 
@@ -292,8 +305,8 @@ In the **Launcher** on an enrolled NODE, the selling setting is greyed out, with
 |---|---|---|
 | 1 | Requests from Linux servers with NVIDIA GPUs on the tested list, with the engine in gVisor; the daemon's check of whether a computer can be sold; clearing, cleaning and measured-boot checks; schedules, the reserve and giving back; the HUB relay, placement and metering | HUB (M6), #180, #178, #179, #192, #193, #196, #203 |
 | 2 | Requests from dedicated Linux NODEs with NVIDIA GPUs on the tested list (`llama.cpp` in gVisor) | Phase 1 |
-| 3 | Buyers' own containers in gVisor, on the same computers | Phase 1 |
-| 4 (optional) | The confidential offer on H100, H200 and Blackwell, for reserved listings only, if gVisor runs inside the confidential VM | Phase 3; ADR-037 `confidential-provider` |
+| 3 | Containers in gVisor, on the same computers: signed catalogue images first, then buyers' own images on computers cut off from the organisation's network and re-imaged after every lease | Phase 1 |
+| 4 (optional) | The confidential offer on H100, H200 and Blackwell, for reserved listings only, if gVisor runs inside the confidential VM, in the region and on sites certified to the standard the buyer chooses | Phase 3; ADR-037 `confidential-provider`; #212 |
 
 ## 15. Tests (from #201's acceptance criteria)
 
@@ -308,6 +321,8 @@ In the **Launcher** on an enrolled NODE, the selling setting is greyed out, with
 - Selling is off by default. Turning it off stops new marketplace work at once.
 - Requests from two buyers on one engine never reuse each other's cached prompts.
 - A seller serving a different model from the one listed is detected by the known-prompt checks.
+- A buyer's own image runs only on a computer that can't reach the organisation's network, even from the host, and that computer is re-imaged before its next use.
+- Confidential work is placed only in the chosen region, on a site with a verified, unexpired certification for the chosen standard.
 
 ## 16. To decide or test
 
