@@ -136,6 +136,20 @@ function checkServiceUrl(value) {
     return { url: value.trim(), origin: u.origin, hostname: u.hostname, loopback, plaintext: u.protocol === 'http:' && !loopback };
 }
 
+// Whether a checked service URL may be used given where its host is
+// (classifyHost). Plain http is allowed only to this computer: anything on
+// a local network, a VPN or the internet must use https, so API keys and
+// passwords never cross a network unencrypted (#192). Returns null when the
+// URL may be used, otherwise the reason to show.
+function plainHttpRefusal(label, checked, scope) {
+    if (!checked.plaintext || scope === 'loopback') return null;
+    if (scope === 'unresolved') {
+        return `${label}: cannot find ${checked.hostname}. Check the address, or use https://.`;
+    }
+    return `${label}: ${checked.hostname} is not this computer, so it needs https://. `
+        + 'Plain http:// is only allowed for this computer.';
+}
+
 // Whether saving `next` in place of `current` needs the user to confirm in
 // a dialog the page cannot answer: the target is another machine and a
 // different origin from the one already saved.
@@ -167,6 +181,7 @@ module.exports = {
     classifyAddress,
     classifyHost,
     checkServiceUrl,
+    plainHttpRefusal,
     needsConfirmation,
     setEnvValue,
 };

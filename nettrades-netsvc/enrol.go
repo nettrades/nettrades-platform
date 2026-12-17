@@ -27,7 +27,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,7 +81,7 @@ func enrolCmd(args []string, stdin io.Reader, stdout io.Writer) int {
 		fmt.Fprintln(os.Stderr, "enrol:", err)
 		return 2
 	}
-	e, err := enrol(context.Background(), o, stdin, nil)
+	e, err := enrol(context.Background(), o, stdin)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "enrol:", err)
 		return 1
@@ -92,8 +91,11 @@ func enrolCmd(args []string, stdin io.Reader, stdout io.Writer) int {
 	return 0
 }
 
-// enrol does the work of `enrol`; client nil means a client with a timeout.
-func enrol(ctx context.Context, o enrolOptions, stdin io.Reader, client *http.Client) (coordlink.Enrolment, error) {
+// enrol does the work of `enrol`. The token is a join token
+// ("nte1.<token>.<pin>", #192), which carries the pin of the Coordinator's
+// NODE authority; a bare token is enough only for a Coordinator on this
+// computer (http to loopback).
+func enrol(ctx context.Context, o enrolOptions, stdin io.Reader) (coordlink.Enrolment, error) {
 	path := filepath.Join(o.DataDir, enrolmentFile)
 	if _, err := coordlink.LoadEnrolment(path); err == nil && !o.Force {
 		return coordlink.Enrolment{}, fmt.Errorf("this NODE is already enrolled (%s); use --force to enrol again", path)
@@ -102,14 +104,19 @@ func enrol(ctx context.Context, o enrolOptions, stdin io.Reader, client *http.Cl
 	if err != nil {
 		return coordlink.Enrolment{}, err
 	}
+	pin := ""
+	if strings.HasPrefix(token, "nte1.") || strings.HasPrefix(o.Coordinator, "https://") {
+		// A join token is never sent as a bare token: a malformed one is
+		// an error here, not a request to the Coordinator.
+		if token, pin, err = coordlink.ParseJoinToken(token); err != nil {
+			return coordlink.Enrolment{}, fmt.Errorf("%w: use the join token (nte1.…) the Coordinator gave", err)
+		}
+	}
 	id, err := coordlink.LoadOrCreateIdentity(o.DataDir)
 	if err != nil {
 		return coordlink.Enrolment{}, err
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	e, err := coordlink.Enrol(ctx, client, o.Coordinator, token, o.Hostname, id.Key.Public().(ed25519.PublicKey))
+	e, err := coordlink.Enrol(ctx, o.Coordinator, token, pin, o.Hostname, id.Key.Public().(ed25519.PublicKey))
 	if err != nil {
 		return coordlink.Enrolment{}, err
 	}
@@ -161,10 +168,14 @@ func coordinatorLink(dataDir string, gpus func(context.Context) gpu.Result, logf
 	if id.Created {
 		return nil, errors.New("the NODE's key was missing or corrupt and has been replaced; enrol again with `nettrades-node enrol --force`")
 	}
+	client, err := coordlink.ClientFor(e, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
 	return &coordlink.Heartbeater{
 		Enrolment: e,
 		Key:       id.Key,
-		Client:    &http.Client{Timeout: 15 * time.Second},
+		Client:    client,
 		Body: func(ctx context.Context) coordlink.Beat {
 			return coordlink.BeatFromGPUs(gpus(ctx))
 		},

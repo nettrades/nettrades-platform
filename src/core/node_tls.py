@@ -1,0 +1,428 @@
+# =============================================================================
+# FILE: src/core/node_tls.py
+# PURPOSE:
+#   TLS between NODEs and the Coordinator, with the Coordinator pinned from
+#   the NODE's first connection (issue #192).
+#
+#   The Coordinator keeps its own NODE certificate authority, separate from
+#   the public certificate the reverse proxy gets from Let's Encrypt (that
+#   one gets a new key at every renewal, so it cannot be pinned). The
+#   authority signs one server certificate for the addresses NODEs connect
+#   to. NODE traffic (enrolment and signed heartbeats) is served on its own
+#   TLS listener with that certificate (start_node_listener()).
+#
+#   The pin is the SHA-256 of the authority's public key, written
+#   "sha256:<64 hex>", the same as kubeadm's --discovery-token-ca-cert-hash.
+#   An enrolment token is handed out as a join token,
+#   "nte1.<token>.<64 hex>", so one string gives the NODE both the token and
+#   the pin. The NODE refuses any Coordinator whose chain does not contain
+#   an authority with that key, before it sends the token.
+#
+#   Renewing the server certificate (init() again) keeps the authority and
+#   so the pin: enrolled NODEs need nothing. Replacing the authority means
+#   enrolling every NODE again.
+#
+#   Files in the TLS directory (NODE_TLS_DIR):
+#     ca.crt      the authority (public)
+#     ca.key      its private key, 0600. Only init() reads it; the running
+#                 Coordinator does not need it, so it can be kept offline.
+#     server.crt  server certificate followed by ca.crt
+#     server.key  its private key, 0600
+#
+#   Command line (run once on the Coordinator, again to renew or add names):
+#     python node_tls.py init --dir DIR --name 10.8.0.1 [--name host ...]
+#     python node_tls.py pin --dir DIR
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import argparse
+import asyncio
+import datetime
+import hashlib
+import ipaddress
+import logging
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Optional
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+logger = logging.getLogger(__name__)
+
+CA_CERT = "ca.crt"
+CA_KEY = "ca.key"
+SERVER_CERT = "server.crt"
+SERVER_KEY = "server.key"
+
+# The authority lives ten years; the server certificate 397 days, the
+# longest browsers accept, so the same renewal habit works for both.
+CA_DAYS = 3650
+SERVER_DAYS = 397
+
+# Routes served on the NODE listener. Everything else answers 404 there, so
+# the administrator API is never reachable on the address NODEs use.
+NODE_PATHS = ("/nodes/enrol", "/nodes/heartbeat", "/health")
+# Set in the request scope's state by the NODE listener.
+SCOPE_FLAG = "nettrades_node_tls"
+# Default port of the NODE listener.
+DEFAULT_PORT = 8443
+
+JOIN_PREFIX = "nte1"
+_PIN_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_HOST_RE = re.compile(
+    r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
+    re.IGNORECASE,
+)
+
+
+# ---------------------------------------------------------------------------
+# Certificates
+# ---------------------------------------------------------------------------
+def _pin(cert: x509.Certificate) -> str:
+    spki = cert.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    return "sha256:" + hashlib.sha256(spki).hexdigest()
+
+
+def _write_private(path: Path, data: bytes) -> None:
+    """Write a file readable by the owner only, replacing it atomically."""
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _write_public(path: Path, data: bytes) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+
+
+def _names(names: list[str]) -> list[x509.GeneralName]:
+    """Check the names NODEs use to reach the Coordinator."""
+    if not names:
+        raise ValueError("give at least one address or host name NODEs connect to")
+    out: list[x509.GeneralName] = []
+    for n in names:
+        try:
+            ip = ipaddress.ip_address(n)
+        except ValueError:
+            if not _HOST_RE.match(n):
+                raise ValueError(f"{n!r} is not an IP address or a host name") from None
+            out.append(x509.DNSName(n.lower()))
+            continue
+        if ip.is_unspecified or ip.is_multicast:
+            raise ValueError(f"{n!r} is not an address a NODE can connect to")
+        out.append(x509.IPAddress(ip))
+    return out
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _make_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name(
+        [x509.NameAttribute(NameOID.COMMON_NAME, "NETTRADES Coordinator NODE CA")]
+    )
+    now = _now()
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=CA_DAYS))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=False,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    _write_private(
+        directory / CA_KEY,
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ),
+    )
+    _write_public(directory / CA_CERT, cert.public_bytes(serialization.Encoding.PEM))
+    return cert, key
+
+
+def _load_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+    cert = x509.load_pem_x509_certificate((directory / CA_CERT).read_bytes())
+    key = serialization.load_pem_private_key(
+        (directory / CA_KEY).read_bytes(), password=None
+    )
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise ValueError(f"{directory / CA_KEY} is not the authority's key")
+    return cert, key
+
+
+def init(directory, names: list[str]) -> str:
+    """Make the authority if there is none, issue a server certificate for
+    names, and return the pin. Running it again renews the server
+    certificate and keeps the authority, so the pin does not change."""
+    directory = Path(directory)
+    general_names = _names(names)  # check before writing anything
+    directory.mkdir(parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    if (directory / CA_CERT).exists():
+        ca_cert, ca_key = _load_ca(directory)
+    else:
+        ca_cert, ca_key = _make_ca(directory)
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = _now()
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(
+            x509.Name(
+                [x509.NameAttribute(NameOID.COMMON_NAME, "NETTRADES Coordinator")]
+            )
+        )
+        .issuer_name(ca_cert.subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=SERVER_DAYS))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
+        .add_extension(
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False
+        )
+        .add_extension(x509.SubjectAlternativeName(general_names), critical=False)
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()),
+            critical=False,
+        )
+        .sign(ca_key, hashes.SHA256())
+    )
+    # Key first: a server.crt never points at a key that is not there yet.
+    _write_private(
+        directory / SERVER_KEY,
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ),
+    )
+    _write_public(
+        directory / SERVER_CERT,
+        cert.public_bytes(serialization.Encoding.PEM)
+        + ca_cert.public_bytes(serialization.Encoding.PEM),
+    )
+    return _pin(ca_cert)
+
+
+def pin_of(directory) -> str:
+    """The pin of the authority in directory."""
+    cert = x509.load_pem_x509_certificate((Path(directory) / CA_CERT).read_bytes())
+    return _pin(cert)
+
+
+def configured_dir() -> Optional[Path]:
+    """NODE_TLS_DIR, when it holds a server certificate; otherwise None."""
+    d = os.getenv("NODE_TLS_DIR", "").strip()
+    if not d:
+        return None
+    p = Path(d)
+    if not (p / SERVER_CERT).is_file() or not (p / SERVER_KEY).is_file():
+        return None
+    return p
+
+
+# ---------------------------------------------------------------------------
+# Join tokens
+# ---------------------------------------------------------------------------
+def join_token(token: str, pin: str) -> str:
+    """'nte1.<token>.<hex>': the enrolment token and the pin in one string."""
+    if "." in token or not token:
+        raise ValueError("enrolment token must not be empty or contain '.'")
+    if not _PIN_RE.match(pin):
+        raise ValueError("pin must be sha256:<64 lowercase hex>")
+    return f"{JOIN_PREFIX}.{token}.{pin[len('sha256:'):]}"
+
+
+def split_join_token(joined: str) -> tuple[str, str]:
+    """(token, pin) from a join token; ValueError if it is not one."""
+    parts = joined.split(".")
+    if len(parts) != 3 or parts[0] != JOIN_PREFIX or not parts[1]:
+        raise ValueError("not a NETTRADES join token")
+    pin = "sha256:" + parts[2]
+    if not _PIN_RE.match(pin):
+        raise ValueError("join token has no valid pin")
+    return parts[1], pin
+
+
+# ---------------------------------------------------------------------------
+# The NODE listener
+# ---------------------------------------------------------------------------
+def node_listener_app(app):
+    """Wrap an ASGI app so it serves NODE_PATHS only, marking each request
+    as having come over the NODE TLS listener. Any other path gets 404
+    without reaching the app."""
+
+    async def wrapped(scope, receive, send):
+        if scope.get("type") == "lifespan":
+            # The main listener runs the app's lifespan; this one must not
+            # start it a second time.
+            message = await receive()
+            if message["type"] == "lifespan.startup":
+                await send({"type": "lifespan.startup.complete"})
+                message = await receive()
+            if message["type"] == "lifespan.shutdown":
+                await send({"type": "lifespan.shutdown.complete"})
+            return
+        if scope.get("type") != "http" or scope.get("path") not in NODE_PATHS:
+            if scope.get("type") == "http":
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 404,
+                        "headers": [(b"content-type", b"application/json")],
+                    }
+                )
+                await send(
+                    {"type": "http.response.body", "body": b'{"detail":"Not Found"}'}
+                )
+            return
+        scope = dict(scope)
+        state = dict(scope.get("state") or {})
+        state[SCOPE_FLAG] = True
+        scope["state"] = state
+        await app(scope, receive, send)
+
+    return wrapped
+
+
+def came_over_node_tls(scope) -> bool:
+    return bool((scope.get("state") or {}).get(SCOPE_FLAG))
+
+
+def plain_node_request_allowed(client_host: Optional[str]) -> bool:
+    """On the plain listener, NODE routes answer the same computer only.
+    Every other NODE uses the TLS listener."""
+    try:
+        return ipaddress.ip_address(client_host or "").is_loopback
+    except ValueError:
+        return False
+
+
+def start_node_listener(app, directory: Path, host: str, port: int):
+    """Start serving the NODE routes of app over TLS in the running event
+    loop. Returns (server, task); stop with stop_node_listener()."""
+    import contextlib
+
+    import uvicorn
+
+    class _NodeServer(uvicorn.Server):
+        # The main server owns SIGINT/SIGTERM and stops this one from its
+        # lifespan, so this one must not take the signal handlers over.
+        @contextlib.contextmanager
+        def capture_signals(self):
+            yield
+
+    config = uvicorn.Config(
+        node_listener_app(app),
+        host=host,
+        port=port,
+        ssl_certfile=str(directory / SERVER_CERT),
+        ssl_keyfile=str(directory / SERVER_KEY),
+        # The NODE's address is the connection's address. No proxy sits in
+        # front of this listener, so forwarded headers are never trusted.
+        proxy_headers=False,
+        lifespan="off",
+        server_header=False,
+        log_config=None,
+    )
+    server = _NodeServer(config)
+    return server, asyncio.create_task(server.serve())
+
+
+async def stop_node_listener(server, task, timeout: float = 10.0) -> None:
+    """Ask the NODE listener to finish its requests and stop."""
+    server.should_exit = True
+    try:
+        await asyncio.wait_for(task, timeout)
+    except asyncio.TimeoutError:
+        task.cancel()
+        logger.warning("NODE TLS listener did not stop within %.0fs", timeout)
+
+
+# ---------------------------------------------------------------------------
+# Command line
+# ---------------------------------------------------------------------------
+def main(argv: Optional[list[str]] = None) -> int:
+    p = argparse.ArgumentParser(description="NODE TLS for the Coordinator (#192)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    pi = sub.add_parser("init", help="make the authority if needed; issue or renew")
+    pi.add_argument("--dir", required=True)
+    pi.add_argument(
+        "--name",
+        action="append",
+        default=[],
+        help="an address or host name NODEs connect to; repeat for several",
+    )
+    pp = sub.add_parser("pin", help="print the pin NODEs check")
+    pp.add_argument("--dir", required=True)
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "init":
+            pin = init(a.dir, a.name)
+        else:
+            pin = pin_of(a.dir)
+    except (ValueError, OSError) as e:
+        print(f"node_tls: {e}", file=sys.stderr)
+        return 2
+    print(pin)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -85,7 +85,7 @@ func TestEnrolShowsTheCoordinatorsRefusal(t *testing.T) {
 	var beats atomic.Int32
 	srv := fakeCoordinator(t, "right", &beats)
 	_, err := enrol(context.Background(), enrolOptions{Coordinator: srv.URL, TokenFile: "-", DataDir: t.TempDir(), Hostname: "h"},
-		strings.NewReader("wrong\n"), srv.Client())
+		strings.NewReader("wrong\n"))
 	if err == nil || !strings.Contains(err.Error(), "invalid, used or expired") {
 		t.Fatalf("want the Coordinator's reason, got %v", err)
 	}
@@ -100,7 +100,7 @@ func TestCoordinatorLinkSendsSignedHeartbeatsWhenEnrolled(t *testing.T) {
 		t.Fatalf("not enrolled: want no link and no error, got %v %v", l, err)
 	}
 	if _, err := enrol(context.Background(), enrolOptions{Coordinator: srv.URL, TokenFile: "-", DataDir: dir, Hostname: "h"},
-		strings.NewReader("tok"), srv.Client()); err != nil {
+		strings.NewReader("tok")); err != nil {
 		t.Fatal(err)
 	}
 	l, err := coordinatorLink(dir, gpus, nil)
@@ -121,7 +121,7 @@ func TestCoordinatorLinkRefusesAReplacedKey(t *testing.T) {
 	srv := fakeCoordinator(t, "tok", &beats)
 	dir := t.TempDir()
 	if _, err := enrol(context.Background(), enrolOptions{Coordinator: srv.URL, TokenFile: "-", DataDir: dir, Hostname: "h"},
-		strings.NewReader("tok"), srv.Client()); err != nil {
+		strings.NewReader("tok")); err != nil {
 		t.Fatal(err)
 	}
 	// The key is lost: the enrolment can't be used any more.
@@ -154,5 +154,21 @@ func TestWorkerNeverStartsOnEveryInterface(t *testing.T) {
 	o := options{RPCBin: "rpc-server", RPCHost: "0.0.0.0", RPCPort: 50052, RPCAccount: "nettrades-rpc"}
 	if w, err := startWorkers(context.Background(), o, gpu.Result{}, t.Logf); err == nil || w != nil {
 		t.Fatalf("0.0.0.0 must be refused before anything starts: %v", err)
+	}
+}
+
+// #192: a Coordinator on another computer is reached over TLS only, and
+// the pin comes with the token as one join token ("nte1.<token>.<hex>").
+func TestEnrolNeedsAJoinTokenForHTTPS(t *testing.T) {
+	_, err := enrol(context.Background(), enrolOptions{Coordinator: "https://127.0.0.1:1", TokenFile: "-", DataDir: t.TempDir(), Hostname: "h"},
+		strings.NewReader("plain-token\n"))
+	if err == nil || !strings.Contains(err.Error(), "join token") {
+		t.Fatalf("a token without a pin for https: %v", err)
+	}
+	// A malformed join token is refused, not sent as a plain token.
+	_, err = enrol(context.Background(), enrolOptions{Coordinator: "https://127.0.0.1:1", TokenFile: "-", DataDir: t.TempDir(), Hostname: "h"},
+		strings.NewReader("nte1.tok.zz\n"))
+	if err == nil || !strings.Contains(err.Error(), "join token") {
+		t.Fatalf("a malformed join token: %v", err)
 	}
 }

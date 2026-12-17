@@ -1272,6 +1272,14 @@ EOF
     RUNTIME_DYNAMO="${RUNTIME_DYNAMO:-}" \
     RUNTIME_POSTGRES="${RUNTIME_POSTGRES:-}" \
     RUNTIME_VALKEY="${RUNTIME_VALKEY:-}" \
+    # NODE TLS certificate (#192): made or renewed before langgraph-server
+    # starts, because it is read at startup. Without a NODE address in .env
+    # this does nothing, and NODEs can only enrol from this computer.
+    if [[ -f "$SCRIPT_DIR/init-node-tls.sh" ]]; then
+        bash "$SCRIPT_DIR/init-node-tls.sh" \
+            || log_warning "NODE TLS certificate could not be made: NODEs on other computers cannot enrol. Run scripts/init-node-tls.sh to see why."
+    fi
+
     nettrades_compose up -d --build
 
     # -----------------------------------------------------------------------------

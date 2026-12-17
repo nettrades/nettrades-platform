@@ -1,0 +1,80 @@
+#!/bin/bash
+# =============================================================================
+# FILE: scripts/init-node-tls.sh
+# =============================================================================
+# PURPOSE:
+#   Make, or renew, the certificate the Coordinator serves NODE traffic with
+#   (issue #192, src/core/node_tls.py).
+#
+#   The first run makes the Coordinator's NODE certificate authority and a
+#   server certificate for the addresses NODEs connect to. Later runs renew
+#   the server certificate (do it at least once a year; it lasts 397 days)
+#   or add addresses. The authority is kept, so enrolled NODEs need nothing.
+#
+#   Usage:  init-node-tls.sh [NAME ...]
+#     NAME  an IP address or host name NODEs use to reach this Coordinator,
+#           for example its WireGuard address. Without names the script uses
+#           NODE_TLS_NAMES from deploy/docker/.env (comma separated), then
+#           HUB_BIND_IP when that is not a loopback address. With none of
+#           these it does nothing: NODEs can then only enrol from this
+#           computer.
+#
+#   Files: deploy/docker/secrets/node-tls/ (mode 700, owned by this user),
+#   mounted read-only into langgraph-server at /run/node-tls. ca.key is
+#   only needed here; it can be moved offline between renewals.
+#
+#   The certificate is made inside the Coordinator's own image, so the host
+#   needs no Python packages. It prints the pin; enrolment tokens carry it.
+# =============================================================================
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+DOCKER_DIR="$PROJECT_ROOT/deploy/docker"
+TLS_DIR="$DOCKER_DIR/secrets/node-tls"
+ENV_FILE="$DOCKER_DIR/.env"
+
+# Read one KEY=value from .env without running it as shell code.
+env_value() {
+    [[ -f "$ENV_FILE" ]] || return 0
+    { grep -E "^$1=" "$ENV_FILE" || true; } | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r'
+    return 0
+}
+
+# Always make the folder, owned by this user: if Docker made it on first
+# start it would belong to root, and later runs could not write to it.
+mkdir -p "$TLS_DIR"
+chmod 700 "$DOCKER_DIR/secrets" "$TLS_DIR"
+
+names=("$@")
+if [[ ${#names[@]} -eq 0 ]]; then
+    configured="$(env_value NODE_TLS_NAMES)"
+    if [[ -n "$configured" ]]; then
+        IFS=',' read -r -a names <<< "$configured"
+    else
+        bind="$(env_value HUB_BIND_IP)"
+        case "$bind" in
+            ""|127.*|localhost|::1) ;;
+            *) names=("$bind") ;;
+        esac
+    fi
+fi
+if [[ ${#names[@]} -eq 0 ]]; then
+    echo "init-node-tls: no NODE address set (NODE_TLS_NAMES or HUB_BIND_IP in .env)."
+    echo "init-node-tls: NODEs can only enrol from this computer until one is set."
+    exit 0
+fi
+
+args=(init --dir /out)
+for n in "${names[@]}"; do
+    [[ -n "$n" ]] && args+=(--name "$n")
+done
+
+cd "$DOCKER_DIR"
+pin="$(docker compose run --rm --no-deps -T \
+    --user "$(id -u):$(id -g)" \
+    -v "$TLS_DIR:/out" \
+    langgraph-server python node_tls.py "${args[@]}")"
+
+echo "NODE TLS certificate ready for: ${names[*]}"
+echo "Pin (NODEs check it; enrolment tokens carry it): $pin"

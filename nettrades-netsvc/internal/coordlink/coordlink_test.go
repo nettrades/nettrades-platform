@@ -110,12 +110,13 @@ func TestCheckCoordinatorURL(t *testing.T) {
 	ok := []string{
 		"https://coordinator.example.com", "https://coordinator.example.com:8443/", "https://10.0.0.5",
 		"http://127.0.0.1:8000", "http://localhost:8000", "http://[::1]:8000",
-		"http://10.8.0.1:8000", "http://192.168.1.20:8000", "http://172.16.0.9", "http://[fd00::1]:8000",
 	}
 	bad := []string{
 		"", "coordinator", "ftp://x", "http://coordinator.example.com", "http://8.8.8.8:8000",
 		"https://user:pass@x.example.com", "https://x.example.com/?a=1", "https://x.example.com/#f",
 		"http://169.254.169.254", "https://x.example.com/path",
+		// #192: plain http only to this computer; LAN and WireGuard addresses use TLS.
+		"http://10.8.0.1:8000", "http://192.168.1.20:8000", "http://172.16.0.9", "http://[fd00::1]:8000",
 	}
 	for _, u := range ok {
 		if _, err := CheckCoordinatorURL(u); err != nil {
@@ -142,7 +143,7 @@ func TestEnrolSendsTheTokenAndPublicKeyAndKeepsTheAnswer(t *testing.T) {
 		io.WriteString(w, `{"node_key":"nd-0123456789abcdef","endpoint":"10.8.0.5","audience":"nettrades-coordinator","heartbeat_token_seconds":60}`)
 	}))
 	defer srv.Close()
-	e, err := Enrol(context.Background(), srv.Client(), srv.URL, "enrol-token-1", "rig-1", key.Public().(ed25519.PublicKey))
+	e, err := Enrol(context.Background(), srv.URL, "enrol-token-1", "", "rig-1", key.Public().(ed25519.PublicKey))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +176,7 @@ func TestEnrolRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(h)
 			defer srv.Close()
-			_, err := Enrol(context.Background(), srv.Client(), srv.URL, "tok", "h", key.Public().(ed25519.PublicKey))
+			_, err := Enrol(context.Background(), srv.URL, "tok", "", "h", key.Public().(ed25519.PublicKey))
 			if err == nil {
 				t.Fatal("want an error")
 			}
@@ -192,7 +193,8 @@ func TestEnrolmentStateRoundTripAndPermissions(t *testing.T) {
 		t.Fatalf("missing file: want ErrNotEnrolled, got %v", err)
 	}
 	e := Enrolment{CoordinatorURL: "https://c.example.com", NodeKey: "nd-0123456789abcdef", Audience: "nettrades-coordinator",
-		HeartbeatTokenSeconds: 60, Endpoint: "10.8.0.5", EnrolledAt: time.Unix(1766000000, 0).UTC()}
+		HeartbeatTokenSeconds: 60, Endpoint: "10.8.0.5", EnrolledAt: time.Unix(1766000000, 0).UTC(),
+		CAPin: "sha256:" + strings.Repeat("0", 64)}
 	if err := SaveEnrolment(p, e); err != nil {
 		t.Fatal(err)
 	}
