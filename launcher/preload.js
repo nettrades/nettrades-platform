@@ -383,6 +383,8 @@ contextBridge.exposeInMainWorld('api', {
     nodeWireGuardStatus: () => ipcRenderer.invoke('node-wireguard-status'),
     nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
     nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),
+    // Whether this computer can be sold, and why not (#218). Read only.
+    nodeSellingEligibility: () => ipcRenderer.invoke('node-selling-eligibility'),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),
