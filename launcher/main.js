@@ -3246,9 +3246,8 @@ registerSafe('system-health', async () => {
 //
 // The four helpers below (fetchHealthNodes, fetchRoutingEvents,
 // fetchClusterState, fetchActiveTrack) are plain functions. They are
-// called both by the individual IPC handlers and by the aggregate
-// get-demo-status handler. Never call ipcMain.handle from inside a
-// handler — that was the cause of the blank Demo tab on 2026-10-29.
+// called by the IPC handlers below. Never call ipcMain.handle from inside a
+// handler: a second registration of the same channel throws.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
@@ -3272,7 +3271,7 @@ function getLangGraphApiKey() {
 // ─── Plain async helpers (extracted from the ipcMain.handle wrappers) ───
 // -----------------------------------------------------------------------------
 
-// The Demo tab polls these every 5 s; log a failure once, not on every poll.
+// The Dashboard polls these; log a failure once, not on every poll.
 const pollLog = makeChangeLogger({ logError: (m) => logError(m), logInfo: (m) => logInfo(m) });
 
 async function fetchHealthNodes() {
@@ -3343,119 +3342,6 @@ registerSafe('get-health-nodes', async () => fetchHealthNodes());
 registerSafe('get-routing-events', async (_evt, limit = 100) => fetchRoutingEvents(limit));
 registerSafe('get-cluster-state', async (_evt, clusterId = 1) => fetchClusterState(clusterId));
 registerSafe('get-active-track', async () => fetchActiveTrack());
-
-// =============================================================================
-// DEMO STATUS AGGREGATION (2026-10-30)
-// =============================================================================
-// Combines health, routing, cluster, and claim status into a single payload
-// for the Demo tab. Polled every 5 seconds.
-//
-// FIX: the previous version called ipcMain.handle() from inside this handler,
-// which threw "Attempted to register a second handler" and left the Demo tab
-// blank. It now calls the plain fetch functions above.
-// =============================================================================
-registerSafe('get-demo-status', async () => {
-    const [nodesRes, routingRes, clusterRes, activeTrackRes] = await Promise.allSettled([
-        fetchHealthNodes(),
-        fetchRoutingEvents(50),
-        fetchClusterState(1),
-        fetchActiveTrack(),
-    ]);
-
-    const nodes = nodesRes.status === 'fulfilled' ? (nodesRes.value.nodes || []) : [];
-    const events = routingRes.status === 'fulfilled' ? (routingRes.value.events || []) : [];
-    const cluster = clusterRes.status === 'fulfilled' ? clusterRes.value.data : null;
-    const activeTrack = activeTrackRes.status === 'fulfilled' ? activeTrackRes.value : null;
-
-    // Count healthy nodes by role
-    const rpcHealthy = nodes.filter(n => n.role === 'rpc_worker' && n.is_healthy).length;
-    const dynamoHealthy = nodes.filter(n => n.role === 'dynamo_worker' && n.is_healthy).length;
-
-    // Determine claim status
-    const claim1 = {
-        id: 1,
-        name: 'llama.cpp CPU Baseline',
-        status: 'checking',
-        detail: 'Not tested',
-    };
-    const claim2 = {
-        id: 2,
-        name: 'Distributed RPC (AMD GPUs)',
-        status: rpcHealthy > 0 ? 'ready' : 'down',
-        detail: `${rpcHealthy} RPC worker${rpcHealthy === 1 ? '' : 's'} healthy`,
-    };
-    const claim3 = {
-        id: 3,
-        name: 'V100 vLLM (Dynamo Track)',
-        status: dynamoHealthy > 0 ? 'ready' : 'down',
-        detail: `${dynamoHealthy} dynamo worker${dynamoHealthy === 1 ? '' : 's'} healthy`,
-    };
-    const claim4 = {
-        id: 4,
-        name: 'Fail‑Loud Failover',
-        status: 'ready', // always ready (testable)
-        detail: events.some(e => e.event.startsWith('failover_tier')) ? 'Last failover seen' : 'No failovers yet',
-    };
-
-    // Last failover event
-    const lastFailover = events.filter(e => e.event.startsWith('failover_tier')).pop() || null;
-
-    return {
-        claims: [claim1, claim2, claim3, claim4],
-        nodes,
-        activeTrack: activeTrack?.track || null,
-        cluster,
-        lastFailover,
-        rpcHealthy,
-        dynamoHealthy,
-    };
-});
-
-registerSafe('run-pre-demo-check', async () => {
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'pre-demo-check.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: 'pre-demo-check.sh not found' };
-    }
-    return new Promise((resolve) => {
-        const proc = spawn('bash', [scriptPath], { cwd: PROJECT_ROOT });
-        let output = '';
-        proc.stdout.on('data', d => { output += d.toString(); });
-        proc.stderr.on('data', d => { output += d.toString(); });
-        proc.on('close', code => resolve({ success: code === 0, output }));
-    });
-});
-
-registerSafe('trigger-failover', async () => {
-    // Send a pinned RPC request after stopping the AMD spoke
-    // The rehearsal does this; for the demo we want a button.
-    const env = _readEnvFile();
-    const langgraphUrl = (loadHubConfig().langgraph_url || 'http://localhost:8000').replace(/\/+$/, '');
-    const apiKey = env.LANGGRAPH_API_KEY || '';
-    const tid = `demo-failover-${Date.now()}`;
-
-    // First, stop the AMD spoke (via SSH if configured, else prompt)
-    // For the Launcher, we assume the operator has stopped it manually.
-    // We simply send a pinned RPC request.
-    try {
-        const resp = await fetch(`${langgraphUrl}/invoke`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
-            body: JSON.stringify({
-                input: { messages: [{ role: 'user', content: 'Hello after spoke stop.' }], company_id: 1, _force_track: 'rpc' },
-                config: { configurable: { thread_id: tid } },
-            }),
-        });
-        if (resp.status === 503) {
-            const retryAfter = resp.headers.get('Retry-After') || '30';
-            return { success: true, status: 503, retryAfter, detail: 'Tier 6 fail-loud triggered' };
-        }
-        const data = await resp.json();
-        return { success: true, status: resp.status, data };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
-});
-
 
 // -----------------------------------------------------------------------------
 // relaunch-cluster
