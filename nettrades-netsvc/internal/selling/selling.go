@@ -72,20 +72,41 @@ const (
 	ReasonCheckFailed = "check_failed"
 )
 
-// Reason is one rule that failed.
-type Reason struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+// permanentReasons are technology limits: nothing the administrator can
+// change on this computer makes them pass. gVisor runs only on Linux, and
+// sandboxes GPU work only on NVIDIA GPUs.
+var permanentReasons = map[string]bool{
+	ReasonNotLinux:     true,
+	ReasonGPUNotNVIDIA: true,
 }
 
-// Decision is the answer. CanSell is true only when no rule failed.
+// Reason is one rule that failed. Permanent is true for a technology limit
+// (permanentReasons); the other reasons can be fixed on the computer.
+type Reason struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Permanent bool   `json:"permanent"`
+}
+
+// Decision is the answer.
+//
+//   - CanSell is true only when no rule failed.
+//   - Supported is false when a technology limit rules the computer out for
+//     good (a permanent reason), and also when the check couldn't finish.
+//     The Launcher then greys selling out. When Supported is true and
+//     CanSell is false, the reasons say what to fix.
+//
+// The zero Decision is CanSell false and Supported false: by default a
+// computer can't be sold, and selling stays greyed out.
 type Decision struct {
-	CanSell bool     `json:"can_sell"`
-	Reasons []Reason `json:"reasons,omitempty"`
+	CanSell   bool     `json:"can_sell"`
+	Supported bool     `json:"supported"`
+	Reasons   []Reason `json:"reasons,omitempty"`
 }
 
 // CheckFailed is the answer when the check itself can't finish: the
-// computer counts as not sellable, with one check_failed reason.
+// computer counts as not sellable and not supported, with one check_failed
+// reason.
 func CheckFailed(message string) Decision {
 	return Decision{Reasons: []Reason{{Code: ReasonCheckFailed, Message: message}}}
 }
@@ -215,7 +236,7 @@ type decider struct {
 }
 
 func (d *decider) add(code, message string) {
-	r := Reason{Code: code, Message: message}
+	r := Reason{Code: code, Message: message, Permanent: permanentReasons[code]}
 	if d.seen == nil {
 		d.seen = map[Reason]bool{}
 	}
@@ -227,7 +248,13 @@ func (d *decider) add(code, message string) {
 }
 
 func (d *decider) decision() Decision {
-	return Decision{CanSell: len(d.reasons) == 0, Reasons: d.reasons}
+	supported := true
+	for _, r := range d.reasons {
+		if r.Permanent {
+			supported = false
+		}
+	}
+	return Decision{CanSell: len(d.reasons) == 0, Supported: supported, Reasons: d.reasons}
 }
 
 // version is an NVIDIA driver version as numbers. runsc prints each field

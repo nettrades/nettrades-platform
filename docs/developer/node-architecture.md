@@ -89,8 +89,11 @@ is correct for the current code.
 `POST /v1/chat/completions` (OpenAI-compatible, streamed through),
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET /v1/selling/eligibility`
-(`{"can_sell": false, "reasons": [{"code", "message"}]}`; a check that
-can't finish answers `can_sell: false`). Every `/v1` route needs
+(`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
+"permanent"}]}`. By default a computer can't be sold. `supported` is false
+for technology limits, such as Windows, macOS or a GPU that isn't NVIDIA,
+and the Launcher greys selling out; a check that can't finish answers
+`can_sell: false, supported: false`). Every `/v1` route needs
 `Authorization: Bearer <token>`; requests with an `Origin` header or a
 non-loopback `Host` are refused.
 

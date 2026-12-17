@@ -220,8 +220,10 @@ const sellingCheckTimeout = 25 * time.Second
 // sellingEligibility answers whether this computer can be sold on the
 // marketplace, and every reason why not (issue #214). It only reads: it
 // changes nothing on the computer and starts nothing. The answer is always
-// 200 with {"can_sell": bool, "reasons": [...]}, so the Launcher can show
-// the reasons; a check that can't finish answers can_sell false.
+// 200 with {"can_sell": bool, "supported": bool, "reasons": [...]}, so the
+// Launcher can show the reasons. supported false (a technology limit, such
+// as Windows or a GPU gVisor can't sandbox) means the Launcher greys selling
+// out. A check that can't finish answers can_sell false, supported false.
 func (s *Server) sellingEligibility(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.checkSelling(r.Context()))
 }

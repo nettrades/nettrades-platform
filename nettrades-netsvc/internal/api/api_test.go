@@ -400,8 +400,8 @@ func eligibility(t *testing.T, ts *httptest.Server) selling.Decision {
 	if err := json.Unmarshal([]byte(b), &d); err != nil {
 		t.Fatalf("bad JSON %q: %v", b, err)
 	}
-	if !strings.Contains(b, `"can_sell":`) {
-		t.Fatalf("can_sell must always be present: %s", b)
+	if !strings.Contains(b, `"can_sell":`) || !strings.Contains(b, `"supported":`) {
+		t.Fatalf("can_sell and supported must always be present: %s", b)
 	}
 	return d
 }
@@ -441,7 +441,7 @@ func TestSellingEligibilityFailsClosed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ts := setupSelling(t, fn, 100*time.Millisecond)
 			got := eligibility(t, ts)
-			if got.CanSell || strings.Join(codes(got), ",") != selling.ReasonCheckFailed {
+			if got.CanSell || got.Supported || strings.Join(codes(got), ",") != selling.ReasonCheckFailed {
 				t.Fatalf("want only check_failed and can_sell false, got %+v", got)
 			}
 		})
