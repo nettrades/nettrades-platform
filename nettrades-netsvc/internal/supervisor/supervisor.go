@@ -63,6 +63,11 @@ type Config struct {
 	// OnExit, if set, is called after every child exit; unexpected is
 	// false when the exit was caused by Stop/Swap/context cancellation.
 	OnExit func(err error, unexpected bool)
+	// OnStart, if set, is called with the process ID after every start,
+	// including restarts after a crash. The engine uses it to apply the host
+	// safety limits (memory cap, OOM score) to each new llama-server process.
+	// An error is logged; the child keeps running.
+	OnStart func(pid int) error
 }
 
 func (c *Config) defaults() {
@@ -220,6 +225,11 @@ func (s *Supervisor) spawn(ctx context.Context, cfg Config) (*running, error) {
 	}
 	s.setState(StateRunning, cmd.Process.Pid)
 	cfg.Logf("supervisor: started %s pid=%d", cfg.Path, cmd.Process.Pid)
+	if cfg.OnStart != nil {
+		if err := cfg.OnStart(cmd.Process.Pid); err != nil {
+			cfg.Logf("supervisor: start hook for pid=%d: %v", cmd.Process.Pid, err)
+		}
+	}
 	return &running{wait: cmd.Wait, at: time.Now()}, nil
 }
 

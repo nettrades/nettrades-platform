@@ -170,7 +170,6 @@ contextBridge.exposeInMainWorld('api', {
 
     listModels: () => ipcRenderer.invoke('list-models'),
     downloadModel: (options) => ipcRenderer.invoke('download-model', options),
-    importModel: (path) => ipcRenderer.invoke('import-model', path),
     deleteModel: (path) => ipcRenderer.invoke('delete-model', path),
     loadModel: (path) => ipcRenderer.invoke('load-model', path),
     uploadModel: () => ipcRenderer.invoke('upload-model'),
@@ -359,8 +358,9 @@ contextBridge.exposeInMainWorld('api', {
     // ──────────────────────────────────────────────────────────────────────────
 
     getCredentials: () => ipcRenderer.invoke('get-credentials'),
-    getCredentialValue: (key) => ipcRenderer.invoke('get-credential-value', key),
-    rotateCredential: (key, newValue) => ipcRenderer.invoke('rotate-credential', key, newValue),
+    // No method returns a secret's value (#166). Rotation takes only the
+    // name: the main process makes the new value and keeps it there.
+    rotateCredential: (key) => ipcRenderer.invoke('rotate-credential', key),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Modular Installation
