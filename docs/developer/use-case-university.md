@@ -138,12 +138,15 @@ ADR-045 adds:
 
 Buying in the day and selling at night is then two policies on two providers, with costs and income shown per workspace.
 
-**The administrator decides** (ADR-045 decision 8). Data class, jurisdiction and mode are hard limits that no preference overrides. Within them, the administrator weighs sovereignty, cost, model quality and speed, in the admin screens:
-- presets: "Sovereign first", "Sovereign, with paid overflow at peaks", "Lowest cost", "Best quality";
-- rules per workspace, NODE group, task and time window;
-- a "what would happen" preview.
+**The administrator decides, traffic light first** (ADR-045 decisions 8 and 9):
+- **The traffic light is a hard limit**, set only by the administrator, per workspace if needed:
+  - 🔴 Red: 100% sovereign, nothing leaves;
+  - 🟡 Yellow: plus the marketplace;
+  - 🟢 Green: plus external APIs.
+- A workspace admin can only make it stricter. No rule, budget, agent or workflow can loosen it.
+- **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider. A "what would happen" preview shows the result.
 
-Medicine can stay "Sovereign first", while Computer Science uses the marketplace or Claude at peak times.
+So Medicine stays in Red, and its requests queue or fail loudly at peaks rather than leave. Computer Science uses Yellow or Green at peak times.
 
 ## Step 8: Claude, OpenAI, Google and Copilot, on some machines, for some tasks
 
@@ -156,11 +159,11 @@ Medicine can stay "Sovereign first", while Computer Science uses the marketplace
 
 - **Where the keys live is the administrator's choice:**
   - **on the Coordinator, limited to a NODE group** (recommended): the key stays in OpenBao, and requests go through the Coordinator, which adds the key. A stolen lab computer holds no provider key.
-  - **on chosen computers**, where the administrator allows it: the key is in that NODE's keychain and used only by it. The NODE still applies the Coordinator's rules, reports usage counts (never content), and the key can be removed remotely.
+  - **on chosen computers**, where the administrator allows it: the key is in that NODE's keychain and used only by it. The NODE still applies the Coordinator's mode and data classes, so in Red the key is not used. It reports usage counts (never content), and the key can be removed remotely.
 - **Who may use which model, for what:** a policy rule names the provider and model, and limits it by:
   - workspace, role or NODE group ("some machines");
   - agent or task type ("some tasks", for example "code review agent may use Claude");
-  - data class. External APIs count as data leaving the organisation, so only classes the policy allows may go, and never in Red mode.
+  - data class. External APIs count as data leaving the organisation, so they are used only in Green mode, and only for the classes the policy allows.
 - **Budgets and metering** per workspace, as in step 7.
 - **A NODE with no Coordinator** can hold a provider key in the OS keychain, entered by the person using it, for their own use.
 - **Terms:** organisational API keys are used under each provider's commercial terms. Anthropic's commercial terms, for example, give the customer ownership of outputs and don't allow training on customer content unless the customer opts in. Consumer subscriptions (Claude Pro, ChatGPT Plus) are not API keys and can't be used.
