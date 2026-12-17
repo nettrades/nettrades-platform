@@ -31,7 +31,12 @@
 //
 //   Decide is a pure function of Facts, so every rule is tested without a
 //   GPU, runsc or a TPM. Collect (collect.go) gathers the Facts on the
-//   computer.
+//   computer, and Check (collect.go) does both for the daemon's API.
+//
+//   The messages are shown to administrators, by the Launcher and later by
+//   the Coordinator (issue #214). So they never carry file paths or raw
+//   error text from commands, even when the Facts do: they name the rule
+//   that failed, and what to run or check to see more.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -62,18 +67,48 @@ const (
 	ReasonNotDedicated           = "not_dedicated"
 	ReasonNoTPM2                 = "no_tpm2"
 	ReasonNoMeasuredBoot         = "no_measured_boot"
+	// ReasonCheckFailed: the check itself couldn't finish (it took too
+	// long, or failed), so the computer counts as not sellable.
+	ReasonCheckFailed = "check_failed"
 )
 
-// Reason is one rule that failed.
-type Reason struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+// permanentReasons are technology limits: nothing the administrator can
+// change on this computer makes them pass. gVisor runs only on Linux, and
+// sandboxes GPU work only on NVIDIA GPUs.
+var permanentReasons = map[string]bool{
+	ReasonNotLinux:     true,
+	ReasonGPUNotNVIDIA: true,
 }
 
-// Decision is the answer. CanSell is true only when no rule failed.
+// Reason is one rule that failed. Permanent is true for a technology limit
+// (permanentReasons); the other reasons can be fixed on the computer.
+type Reason struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Permanent bool   `json:"permanent"`
+}
+
+// Decision is the answer.
+//
+//   - CanSell is true only when no rule failed.
+//   - Supported is false when a technology limit rules the computer out for
+//     good (a permanent reason), and also when the check couldn't finish.
+//     The Launcher then greys selling out. When Supported is true and
+//     CanSell is false, the reasons say what to fix.
+//
+// The zero Decision is CanSell false and Supported false: by default a
+// computer can't be sold, and selling stays greyed out.
 type Decision struct {
-	CanSell bool     `json:"can_sell"`
-	Reasons []Reason `json:"reasons,omitempty"`
+	CanSell   bool     `json:"can_sell"`
+	Supported bool     `json:"supported"`
+	Reasons   []Reason `json:"reasons,omitempty"`
+}
+
+// CheckFailed is the answer when the check itself can't finish: the
+// computer counts as not sellable and not supported, with one check_failed
+// reason.
+func CheckFailed(message string) Decision {
+	return Decision{Reasons: []Reason{{Code: ReasonCheckFailed, Message: message}}}
 }
 
 // Runsc is what was found about gVisor's runsc on this computer.
@@ -127,7 +162,7 @@ func Decide(f Facts, tested []TestedGPU) Decision {
 	sort.Strings(vendors)
 	for _, v := range vendors {
 		d.add(ReasonGPUDetectionFailed,
-			fmt.Sprintf("GPU detection failed (%s: %s), so the GPUs can't be checked.", v, f.GPUs.Errors[v]))
+			fmt.Sprintf("Detecting the %s GPUs failed, so they can't be checked.", vendorName(v)))
 	}
 
 	type hostDriver struct {
@@ -165,13 +200,13 @@ func Decide(f Facts, tested []TestedGPU) Decision {
 	switch {
 	case f.Runsc.Path == "":
 		d.add(ReasonRunscMissing,
-			fmt.Sprintf("gVisor (runsc) isn't installed in %s.", strings.Join(RunscDirs, " or ")))
+			"gVisor (runsc) isn't installed in either of the system directories the daemon checks.")
 	case f.Runsc.Untrusted != "":
 		d.add(ReasonRunscUntrusted,
-			fmt.Sprintf("runsc at %s can't be trusted: %s.", f.Runsc.Path, f.Runsc.Untrusted))
+			fmt.Sprintf("The installed runsc can't be trusted: %s.", f.Runsc.Untrusted))
 	case hasNVIDIA && f.Runsc.DriversErr != "":
 		d.add(ReasonRunscDriversUnreadable,
-			fmt.Sprintf("The NVIDIA driver versions runsc supports can't be read: %s.", f.Runsc.DriversErr))
+			"The NVIDIA driver versions runsc supports can't be read. Run `runsc nvproxy list-supported-drivers` to see why.")
 	case hasNVIDIA:
 		for _, h := range drivers {
 			if !listed(f.Runsc.SupportedDrivers, h.v) {
@@ -201,7 +236,7 @@ type decider struct {
 }
 
 func (d *decider) add(code, message string) {
-	r := Reason{Code: code, Message: message}
+	r := Reason{Code: code, Message: message, Permanent: permanentReasons[code]}
 	if d.seen == nil {
 		d.seen = map[Reason]bool{}
 	}
@@ -213,7 +248,13 @@ func (d *decider) add(code, message string) {
 }
 
 func (d *decider) decision() Decision {
-	return Decision{CanSell: len(d.reasons) == 0, Reasons: d.reasons}
+	supported := true
+	for _, r := range d.reasons {
+		if r.Permanent {
+			supported = false
+		}
+	}
+	return Decision{CanSell: len(d.reasons) == 0, Supported: supported, Reasons: d.reasons}
 }
 
 // version is an NVIDIA driver version as numbers. runsc prints each field
@@ -266,6 +307,8 @@ func osName(goos string) string {
 
 func vendorName(vendor string) string {
 	switch vendor {
+	case "nvidia":
+		return "NVIDIA"
 	case "amd":
 		return "AMD"
 	case "intel":

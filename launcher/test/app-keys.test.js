@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const appKeys = require('../app-keys');
+const { pageSource } = require('./page-source');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const NOW = Date.parse('2026-12-18T09:00:00Z');
@@ -69,7 +70,9 @@ test('the key is never logged by main.js', () => {
 });
 
 test('the page shows keys with textContent only, the new key once, and no inline handlers', () => {
-    const html = read('index.html');
+    // The page's script is page.js since #195 (Content Security Policy);
+    // pageSource() reads index.html and page.js together.
+    const html = pageSource();
     assert.match(html, /function renderNodeKeysSection\(/);
     const i = html.indexOf('function renderNodeKeysSection(');
     const j = html.indexOf('// ─── end of application keys', i);

@@ -7,7 +7,7 @@ const path = require('node:path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 test('the loaded model\'s card offers Stop, wired through preload and main', () => {
-    const html = read('index.html');
+    const html = require('./page-source').pageSource();
     assert.match(html, /async function stopNodeModel\(/);
     assert.match(html, /window\.api\.nodeUnloadModel\(/);
     assert.match(html, /r\.loaded === m\.id[\s\S]{0,600}stopNodeModel\(/);

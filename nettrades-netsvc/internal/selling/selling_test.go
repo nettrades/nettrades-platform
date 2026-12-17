@@ -213,3 +213,92 @@ func TestParseSupportedDrivers(t *testing.T) {
 		t.Fatalf("text that isn't a version must be ignored: %v", got)
 	}
 }
+
+// The messages are shown to administrators and may be sent to the
+// Coordinator, so they never carry file paths or raw command output, even
+// when the facts do.
+func TestMessagesHaveNoPathsOrRawErrors(t *testing.T) {
+	facts := []Facts{
+		{OS: "linux", GPUs: gpu.Result{Errors: map[string]string{"nvidia": "open /dev/nvidiactl: permission denied"}}, Runsc: Runsc{}},
+		{OS: "linux", GPUs: gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "NVIDIA H100", Driver: "570.172.08"}}},
+			Runsc: Runsc{Path: "/opt/odd/place/runsc", Untrusted: "it isn't owned by root"}},
+		{OS: "linux", GPUs: gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "NVIDIA H100", Driver: "570.172.08"}}},
+			Runsc: Runsc{Path: "/usr/bin/runsc", DriversErr: "exec: /usr/bin/runsc: secret detail"}},
+	}
+	for i, f := range facts {
+		d := Decide(f, nil)
+		if d.CanSell || len(d.Reasons) == 0 {
+			t.Fatalf("case %d: want a refusal with reasons, got %+v", i, d)
+		}
+		for _, r := range d.Reasons {
+			if strings.Contains(r.Message, "/") || strings.Contains(r.Message, "secret detail") ||
+				strings.Contains(r.Message, "permission denied") {
+				t.Errorf("case %d: %s message carries a path or raw error: %q", i, r.Code, r.Message)
+			}
+		}
+	}
+}
+
+// CheckFailed is the answer when the check itself can't finish.
+func TestCheckFailedIsARefusal(t *testing.T) {
+	d := CheckFailed("The check took too long.")
+	if d.CanSell || len(d.Reasons) != 1 || d.Reasons[0].Code != ReasonCheckFailed {
+		t.Fatalf("want one check_failed reason and CanSell false, got %+v", d)
+	}
+}
+
+// Supported tells the Launcher whether selling can ever be turned on for
+// this computer. Technology limits (not Linux, a GPU gVisor can't sandbox)
+// rule it out for good, so the Launcher greys selling out. Other reasons
+// can be fixed, so the computer is supported but can't be sold yet.
+func TestSupportedSeparatesTechnologyLimitsFromFixableReasons(t *testing.T) {
+	nvidia := gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "NVIDIA H100", Driver: "570.172.08"}}}
+	cases := []struct {
+		name          string
+		f             Facts
+		wantSupported bool
+		permanent     []string // codes that must be marked permanent
+	}{
+		{"windows", Facts{OS: "windows"}, false, []string{ReasonNotLinux}},
+		{"macos", Facts{OS: "darwin"}, false, []string{ReasonNotLinux}},
+		{"linux with an AMD GPU", Facts{OS: "linux", GPUs: gpu.Result{GPUs: []gpu.Info{{Vendor: "amd", Name: "Radeon"}}}}, false, []string{ReasonGPUNotNVIDIA}},
+		{"linux with NVIDIA, not yet", Facts{OS: "linux", GPUs: nvidia}, true, nil},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := Decide(c.f, nil)
+			if d.CanSell {
+				t.Fatalf("must not be sellable: %+v", d)
+			}
+			if d.Supported != c.wantSupported {
+				t.Fatalf("Supported = %v, want %v: %+v", d.Supported, c.wantSupported, d)
+			}
+			perm := map[string]bool{}
+			for _, r := range d.Reasons {
+				if r.Permanent {
+					perm[r.Code] = true
+				}
+			}
+			for _, code := range c.permanent {
+				if !perm[code] {
+					t.Errorf("%s must be marked permanent: %+v", code, d.Reasons)
+				}
+			}
+			if c.wantSupported && len(perm) > 0 {
+				t.Errorf("no reason may be permanent here: %+v", d.Reasons)
+			}
+		})
+	}
+}
+
+// The zero Decision, and a check that couldn't finish, are "can't be sold"
+// and "not supported": selling stays greyed out until a check succeeds.
+func TestDefaultIsNotSellableAndGreyedOut(t *testing.T) {
+	var zero Decision
+	if zero.CanSell || zero.Supported {
+		t.Fatalf("zero Decision must be CanSell false, Supported false: %+v", zero)
+	}
+	if d := CheckFailed("x"); d.CanSell || d.Supported {
+		t.Fatalf("CheckFailed must be CanSell false, Supported false: %+v", d)
+	}
+}

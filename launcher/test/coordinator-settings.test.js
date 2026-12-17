@@ -86,7 +86,7 @@ test('no handler returns a secret value to the page', () => {
     assert.ok(!mainSrc.includes("registerSafe('get-credential-value'"));
     assert.ok(!read('preload.js').includes('get-credential-value'));
     assert.ok(!read('preload.js').includes('getCredentialValue'));
-    const html = read('index.html');
+    const html = require('./page-source').pageSource();
     assert.ok(!html.includes('getCredentialValue'));
     assert.ok(!html.includes('viewCredential('));
 });
@@ -99,5 +99,5 @@ test('rotate-credential makes the new value in the main process', () => {
     assert.match(body, /encodeURIComponent\(key\)/);
     assert.doesNotMatch(body, /return \{[^}]*value/, 'the new value is not returned');
     assert.match(read('preload.js'), /rotateCredential: \(key\) => ipcRenderer\.invoke\('rotate-credential', key\)/);
-    assert.ok(!read('index.html').includes('rotateCredential(key, '));
+    assert.ok(!require('./page-source').pageSource().includes('rotateCredential(key, '));
 });

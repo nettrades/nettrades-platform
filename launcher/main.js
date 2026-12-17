@@ -50,6 +50,8 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
 const { coordinatorUrl, seg } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
+const updateSignature = require('./update-signature');
+const { UPDATE_SIGNING_PUBLIC_KEY } = require('./update-signing-key');
 const path = require('path');
 const { spawn, exec, execFile, execSync } = require('child_process');
 const fs = require('fs');
@@ -61,6 +63,7 @@ const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
+const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const emergencyAccess = require('./emergency-access');
@@ -352,6 +355,24 @@ function createWindow() {
         frame: true,
     });
 
+    installPermissionPolicy(mainWindow.webContents.session);
+    // Electron fuses (issue #164) are set in package.json build.electronFuses
+    // and written into the packaged binary by electron-builder, before
+    // signing. They cannot be changed at run time:
+    //   runAsNode false            ELECTRON_RUN_AS_NODE cannot turn the
+    //                              Launcher into a plain Node.js runtime
+    //   nodeOptions/CliInspect off NODE_OPTIONS, NODE_EXTRA_CA_CERTS and
+    //                              --inspect are ignored
+    //   cookieEncryption on        cookies on disk encrypted with the OS keys
+    //   asar integrity, only asar  code is loaded only from app.asar, checked
+    //                              against its hash (macOS and Windows)
+    //   grantFileProtocolExtraPrivileges stays ON (Electron's default) for
+    //                              now: with it off, this loadFile() of
+    //                              index.html from app.asar fails with
+    //                              ERR_FILE_NOT_FOUND. Turning it off first
+    //                              needs the page served from a custom
+    //                              app:// protocol instead of file://.
+    // Check a build with: npx @electron/fuses read --app <path to binary>
     mainWindow.loadFile('index.html');
 
     // The window only ever shows index.html. Refuse navigation, redirects
@@ -387,6 +408,35 @@ function createWindow() {
     mainWindow.on('closed', () => {
         mainWindow = null;
     });
+}
+
+// Web permissions (issue #164): Electron grants every permission a page asks
+// for unless the session says otherwise. permission-policy.js allows only
+// clipboard writes from the Launcher page (the Copy buttons); camera,
+// microphone, notifications, location, devices and the rest are refused.
+// Installed before the page loads, so no request is ever answered by the
+// default.
+function installPermissionPolicy(ses) {
+    // A page asks for a permission (getUserMedia, Notification.requestPermission,
+    // navigator.clipboard.writeText, ...). Refusals are logged: the page has
+    // no reason to ask, so one is worth seeing.
+    ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+        const url = (details && details.requestingUrl) || (webContents ? webContents.getURL() : '');
+        const allowed = isPermissionAllowed(permission, url, APP_PAGE_URL);
+        if (!allowed) {
+            logError(`Refused permission '${String(permission).slice(0, 60)}' for ${String(url).slice(0, 200)}`);
+        }
+        callback(allowed);
+    });
+    // A page checks whether it already holds a permission (navigator.permissions,
+    // and Chromium before some calls). Same answer as above, not logged:
+    // checks are frequent and refusing one changes nothing.
+    ses.setPermissionCheckHandler((webContents, permission, _origin, details) => {
+        const url = (details && details.requestingUrl) || (webContents ? webContents.getURL() : '');
+        return isPermissionAllowed(permission, url, APP_PAGE_URL);
+    });
+    // HID, serial and USB devices: the Launcher never uses them from the page.
+    ses.setDevicePermissionHandler(() => false);
 }
 
 // -----------------------------------------------------------------------------
@@ -691,7 +741,9 @@ function setupAutoUpdater() {
         return false;
     }
     autoUpdater.autoDownload = true;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Linux: nothing installs on quit until the signed metadata has been
+    // checked in 'update-downloaded' (#193).
+    autoUpdater.autoInstallOnAppQuit = process.platform !== 'linux';
     autoUpdater.logger = {
         info: (m) => logInfo(`[updater] ${m}`),
         warn: (m) => logInfo(`[updater] ${m}`),
@@ -724,7 +776,27 @@ function setupAutoUpdater() {
         });
     });
 
-    autoUpdater.on('update-downloaded', (info) => {
+    autoUpdater.on('update-downloaded', async (info) => {
+        if (process.platform === 'linux') {
+            // #193: the release metadata must carry a valid signature from the
+            // release key, and the downloaded file must match it.
+            const checked = await updateSignature.checkDownloadedUpdate({
+                version: info && info.version,
+                downloadedFile: info && info.downloadedFile,
+                arch: process.arch,
+                publicKey: UPDATE_SIGNING_PUBLIC_KEY,
+            });
+            if (!checked.ok) {
+                logError(`[updater] refusing the downloaded update: ${checked.reason}`);
+                mainWindow?.webContents.send('update-status', {
+                    status: 'error',
+                    error: `Update not installed: ${checked.reason}`,
+                });
+                return;
+            }
+            logInfo('[updater] update metadata signature verified');
+            autoUpdater.autoInstallOnAppQuit = true;
+        }
         if (updateDownloadedAt === null) updateDownloadedAt = Date.now();
         updateReadyVersion = (info && typeof info.version === 'string') ? info.version : null;
         logInfo(`[updater] ${updateReadyVersion || 'update'} downloaded; it installs when the app quits`);
@@ -3213,9 +3285,8 @@ registerSafe('system-health', async () => {
 //
 // The four helpers below (fetchHealthNodes, fetchRoutingEvents,
 // fetchClusterState, fetchActiveTrack) are plain functions. They are
-// called both by the individual IPC handlers and by the aggregate
-// get-demo-status handler. Never call ipcMain.handle from inside a
-// handler — that was the cause of the blank Demo tab on 2026-10-29.
+// called by the IPC handlers below. Never call ipcMain.handle from inside a
+// handler: a second registration of the same channel throws.
 // =============================================================================
 
 // -----------------------------------------------------------------------------
@@ -3239,7 +3310,7 @@ function getLangGraphApiKey() {
 // ─── Plain async helpers (extracted from the ipcMain.handle wrappers) ───
 // -----------------------------------------------------------------------------
 
-// The Demo tab polls these every 5 s; log a failure once, not on every poll.
+// The Dashboard polls these; log a failure once, not on every poll.
 const pollLog = makeChangeLogger({ logError: (m) => logError(m), logInfo: (m) => logInfo(m) });
 
 async function fetchHealthNodes() {
@@ -3310,119 +3381,6 @@ registerSafe('get-health-nodes', async () => fetchHealthNodes());
 registerSafe('get-routing-events', async (_evt, limit = 100) => fetchRoutingEvents(limit));
 registerSafe('get-cluster-state', async (_evt, clusterId = 1) => fetchClusterState(clusterId));
 registerSafe('get-active-track', async () => fetchActiveTrack());
-
-// =============================================================================
-// DEMO STATUS AGGREGATION (2026-10-30)
-// =============================================================================
-// Combines health, routing, cluster, and claim status into a single payload
-// for the Demo tab. Polled every 5 seconds.
-//
-// FIX: the previous version called ipcMain.handle() from inside this handler,
-// which threw "Attempted to register a second handler" and left the Demo tab
-// blank. It now calls the plain fetch functions above.
-// =============================================================================
-registerSafe('get-demo-status', async () => {
-    const [nodesRes, routingRes, clusterRes, activeTrackRes] = await Promise.allSettled([
-        fetchHealthNodes(),
-        fetchRoutingEvents(50),
-        fetchClusterState(1),
-        fetchActiveTrack(),
-    ]);
-
-    const nodes = nodesRes.status === 'fulfilled' ? (nodesRes.value.nodes || []) : [];
-    const events = routingRes.status === 'fulfilled' ? (routingRes.value.events || []) : [];
-    const cluster = clusterRes.status === 'fulfilled' ? clusterRes.value.data : null;
-    const activeTrack = activeTrackRes.status === 'fulfilled' ? activeTrackRes.value : null;
-
-    // Count healthy nodes by role
-    const rpcHealthy = nodes.filter(n => n.role === 'rpc_worker' && n.is_healthy).length;
-    const dynamoHealthy = nodes.filter(n => n.role === 'dynamo_worker' && n.is_healthy).length;
-
-    // Determine claim status
-    const claim1 = {
-        id: 1,
-        name: 'llama.cpp CPU Baseline',
-        status: 'checking',
-        detail: 'Not tested',
-    };
-    const claim2 = {
-        id: 2,
-        name: 'Distributed RPC (AMD GPUs)',
-        status: rpcHealthy > 0 ? 'ready' : 'down',
-        detail: `${rpcHealthy} RPC worker${rpcHealthy === 1 ? '' : 's'} healthy`,
-    };
-    const claim3 = {
-        id: 3,
-        name: 'V100 vLLM (Dynamo Track)',
-        status: dynamoHealthy > 0 ? 'ready' : 'down',
-        detail: `${dynamoHealthy} dynamo worker${dynamoHealthy === 1 ? '' : 's'} healthy`,
-    };
-    const claim4 = {
-        id: 4,
-        name: 'Fail‑Loud Failover',
-        status: 'ready', // always ready (testable)
-        detail: events.some(e => e.event.startsWith('failover_tier')) ? 'Last failover seen' : 'No failovers yet',
-    };
-
-    // Last failover event
-    const lastFailover = events.filter(e => e.event.startsWith('failover_tier')).pop() || null;
-
-    return {
-        claims: [claim1, claim2, claim3, claim4],
-        nodes,
-        activeTrack: activeTrack?.track || null,
-        cluster,
-        lastFailover,
-        rpcHealthy,
-        dynamoHealthy,
-    };
-});
-
-registerSafe('run-pre-demo-check', async () => {
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'pre-demo-check.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: 'pre-demo-check.sh not found' };
-    }
-    return new Promise((resolve) => {
-        const proc = spawn('bash', [scriptPath], { cwd: PROJECT_ROOT });
-        let output = '';
-        proc.stdout.on('data', d => { output += d.toString(); });
-        proc.stderr.on('data', d => { output += d.toString(); });
-        proc.on('close', code => resolve({ success: code === 0, output }));
-    });
-});
-
-registerSafe('trigger-failover', async () => {
-    // Send a pinned RPC request after stopping the AMD spoke
-    // The rehearsal does this; for the demo we want a button.
-    const env = _readEnvFile();
-    const langgraphUrl = (loadHubConfig().langgraph_url || 'http://localhost:8000').replace(/\/+$/, '');
-    const apiKey = env.LANGGRAPH_API_KEY || '';
-    const tid = `demo-failover-${Date.now()}`;
-
-    // First, stop the AMD spoke (via SSH if configured, else prompt)
-    // For the Launcher, we assume the operator has stopped it manually.
-    // We simply send a pinned RPC request.
-    try {
-        const resp = await fetch(`${langgraphUrl}/invoke`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
-            body: JSON.stringify({
-                input: { messages: [{ role: 'user', content: 'Hello after spoke stop.' }], company_id: 1, _force_track: 'rpc' },
-                config: { configurable: { thread_id: tid } },
-            }),
-        });
-        if (resp.status === 503) {
-            const retryAfter = resp.headers.get('Retry-After') || '30';
-            return { success: true, status: 503, retryAfter, detail: 'Tier 6 fail-loud triggered' };
-        }
-        const data = await resp.json();
-        return { success: true, status: resp.status, data };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
-});
-
 
 // -----------------------------------------------------------------------------
 // relaunch-cluster

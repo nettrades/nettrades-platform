@@ -77,7 +77,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -87,6 +87,7 @@ from pydantic import BaseModel, Field
 import db
 import node_enrolment
 import node_store
+import operational_mode
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
 
@@ -499,6 +500,8 @@ async def lifespan(app: FastAPI):
     # database cannot be reached.
     pools = await db.open_pools()
     app.state.db = pools
+    # The operational mode is read from nettrades_infra (issue #185).
+    operational_mode.configure(pools.infra)
     try:
         # The checkpointer shares the checkpoints pool (autocommit, dict rows,
         # no prepared statements: what AsyncPostgresSaver needs from a pool).
@@ -555,6 +558,7 @@ async def lifespan(app: FastAPI):
             logger.warning(f"Error stopping inventory loop: {e}")
 
         ml_models.clear()
+        operational_mode.configure(None)
         await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")
 
@@ -1047,6 +1051,62 @@ async def enrol_node(req: _EnrolRequest, request: Request):
         "audience": node_enrolment.AUDIENCE,
         "heartbeat_token_seconds": node_enrolment.HEARTBEAT_TOKEN_SECONDS,
     }
+
+
+# =============================================================================
+# OPERATIONAL MODE (issue #185, ADR-045 decision 8)
+# =============================================================================
+#   GET /operational-mode   the mode in force: {mode, name, allows,
+#                           changed_by, changed_at}
+#   PUT /operational-mode   {"mode": "sovereign" | "hybrid" | "cloud"}
+#                           Stores the mode and a change record in one
+#                           transaction. 503 if it could not be saved; the
+#                           response then names the mode still in force.
+# Both need the service key. Sign-in with roles and step-up (ADR-034) will
+# replace the shared key for the change later.
+# =============================================================================
+class _OperationalModeRequest(BaseModel):
+    mode: Literal["sovereign", "hybrid", "cloud"]
+
+
+def _mode_body(row: dict) -> dict:
+    body = operational_mode.describe(row["mode"])
+    body["changed_by"] = row.get("changed_by", "")
+    at = row.get("changed_at")
+    body["changed_at"] = at.isoformat() if at else None
+    return body
+
+
+@app.get("/operational-mode", dependencies=[Depends(require_api_key)])
+async def get_operational_mode():
+    """The operational mode in force. Unreadable means 100% Sovereign AI."""
+    pool = _require_infra_pool()
+    try:
+        row = await operational_mode.read(pool)
+    except Exception as e:
+        _logger.error("Operational mode unreadable: %s", e)
+        row = {"mode": operational_mode.DEFAULT, "changed_by": "", "changed_at": None}
+    return _mode_body(row)
+
+
+@app.put("/operational-mode", dependencies=[Depends(require_api_key)])
+async def put_operational_mode(req: _OperationalModeRequest):
+    """Change the operational mode; the response is the mode now in force."""
+    pool = _require_infra_pool()
+    try:
+        row = await operational_mode.set_mode(pool, req.mode, changed_by="service")
+    except Exception as e:
+        _logger.error("Operational mode change to %s not saved: %s", req.mode, e)
+        in_force = await operational_mode.refresh()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": "the operational mode change was not saved",
+                "mode_in_force": in_force,
+                "name": operational_mode.DISPLAY[in_force],
+            },
+        ) from None
+    return _mode_body(row)
 
 
 @app.post("/nodes/{node_key}/revoke", dependencies=[Depends(require_api_key)])

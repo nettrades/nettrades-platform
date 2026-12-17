@@ -451,12 +451,6 @@ contextBridge.exposeInMainWorld('api', {
     getRoutingEvents: (limit) => ipcRenderer.invoke('get-routing-events', limit),
     getActiveTrack: () => ipcRenderer.invoke('get-active-track'),
     getInferenceConfig: () => ipcRenderer.invoke('get-inference-config'),
-    // Demo (2026-10-30): the Demo tab's renderer calls these three IPC
-    // methods. Without them, refreshDemoTab() throws TypeError and the
-    // tab stays blank even though the main-process handler works.
-    getDemoStatus: () => ipcRenderer.invoke('get-demo-status'),
-    runPreDemoCheck: () => ipcRenderer.invoke('run-pre-demo-check'),
-    triggerFailover: () => ipcRenderer.invoke('trigger-failover'),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Registration tokens (NEW 2026-10)

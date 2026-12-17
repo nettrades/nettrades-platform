@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = require('./page-source').pageSource();
 const VARIANT = /^btn-(primary|secondary|success|danger|warning|outline)$/;
 
 // class="..." / class='...' attributes and className = '...' assignments,

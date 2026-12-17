@@ -131,7 +131,7 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | 3 | **Clusters and failover policy** in `nettrades_infra` | `gpu.cluster` in `supervisor.py`, `rpc_scheduler.py`, `llm_factory.py` | M2 (#24 part 2) |
 | 4 | **Identity: Keycloak on the Coordinator** (ADR-034). `nettrades-ui`, the admin console and the Launcher sign in through Keycloak. Local accounts, then Entra ID and Google brokered behind Keycloak. Roles and the identity mapping in NETTRADES' tables; a break-glass administrator; Odoo users imported and invited | Odoo login and password relay, Odoo groups, `uid <= 2` (M3), the Launcher's `.env` admin password | M2: Keycloak, local accounts, Entra and Google; Microsoft Graph user sync M2–M3; SCIM later |
 | 5 | **Secrets and provider config** in OpenBao through Coordinator APIs; the Launcher credentials view uses them | Odoo `/api/secrets`, `nettrades.llm.company.config` | M2 (#25) |
-| 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` | M2 |
+| 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` (removed in #185: the mode is in `nettrades_infra`, `src/core/operational_mode.py`; data classes still to come) | M2 |
 | 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard` | M2 |
 | 8 | **Notifications** in a Coordinator table | `user.notification` | M2 |
 | 9 | **Connector Gateway** (§6): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
