@@ -197,12 +197,13 @@ For each pool (a NODE group, or a set of servers), the administrator chooses:
   - the NODE's configuration.
 - **No credentials.** Coordinator, OpenBao, WireGuard and application keys are never readable inside. The sandbox holds only a per-lease credential for the HUB relay.
 - **A separate network:**
-  - its own network namespace (or VLAN, on servers);
   - no inbound ports;
   - outbound only to the HUB relay and the HUB's model cache;
   - the organisation's WireGuard network is never reachable.
 
-  Before each selling period, the NODE daemon tests this from inside the sandbox: connections to the organisation's addresses must fail. If the test fails, selling doesn't start.
+  On Linux, sold work has its own network namespace, and on servers its own VLAN too. On Windows and macOS, where gVisor doesn't run, the operating system's firewall enforces this, with rules for the selling engine's account (to test, section 16).
+
+  Before each selling period, the NODE daemon runs a test under the same limits as the sold work: connections to the organisation's addresses must fail. If the test fails, selling doesn't start.
 - **Whole GPUs.** A GPU serves either the organisation or buyers, never both at once. On a computer with several GPUs, some can be sold while the others stay with the organisation.
 - **End-to-end encryption** runs from the buyer's Coordinator to the sandbox. The HUB relays the traffic but can't read it (ADR-037).
 
@@ -294,6 +295,7 @@ In the **Launcher** on an enrolled NODE: "Selling spare capacity: on", greyed ou
 5. Individuals selling from a NODE without a Coordinator (ADR-037 "verified individual").
 6. The licence question (ADR-016, ADR-037 note).
 7. Correct the comment in `deploy/docker/.env.example` that says gVisor can't use GPUs.
+8. On Windows and macOS: the selling engine's reduced rights with GPU access (#190), and limiting its network with the operating system's firewall.
 
 ## Sources
 
