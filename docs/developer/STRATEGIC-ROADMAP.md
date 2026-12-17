@@ -471,7 +471,14 @@ them under its own residency rules. NETTRADES cloud isn't required
   WireGuard work (#101) from M2.
 - **Brokered mode:** an organisation directory and a blind relay. It runs on
   the nettrades.ai HUB or is self-hosted by the customer, and holds no
-  content.
+  content. The organisation's own broker (for example its main data centre
+  acting as its private HUB, with its sites connecting to it) is the
+  proposed default; the nettrades.ai HUB is used only if the administrator
+  chooses it (proposed change to ADR-040).
+- **100% Sovereign AI across sites:** work may move between the
+  organisation's own Coordinators that the administrator has connected,
+  encrypted, within allowed jurisdictions, and only over direct peering or
+  the organisation's own broker (ADR-045 decision 8, proposed).
 - **Exports and routing:**
   - each Coordinator exports chosen models or capacity, with quotas and time
     windows;
@@ -639,7 +646,7 @@ Agents must not do these:
 | ISO 27001 or SOC 2 first | ADR-038 | ISO 27001 first (UK, EU and Gulf markets) |
 | HA PostgreSQL tooling | ADR-036 | `pg_auto_failover`; Patroni as the alternative |
 | `confidential-provider` class at marketplace launch | ADR-037 | only once a partner with confidential-computing GPUs is signed |
-| Federation default for new organisations | ADR-040 | brokered via the nettrades.ai HUB; direct peering and a self-hosted broker documented |
+| Federation default for new organisations | ADR-040 | direct peering, or the organisation's own broker (for example its main data centre); the nettrades.ai HUB only if the administrator chooses it |
 | Federation in the Enterprise edition only | ADR-040 | — |
 | Amend ADR-006 ("one per network") and ADR-028 (`organisation_id` above `tenant_id`) | ADR-031, ADR-040 | amend both |
 | Pooling reviewed data across organisations to improve a NETTRADES base model | ADR-039 | opt-in only, contractual, de-identified; never sovereign-class data without explicit consent |
