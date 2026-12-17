@@ -32,6 +32,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/models` — list downloaded models.
 - `POST /v1/models/download` — download a model.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
+- `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
 - `POST /v1/shutdown` — graceful shutdown of the daemon and `llama-server`.
 
 The Launcher never runs `bash -c` and never interpolates user input into shell commands (README-AGENT rule 20).
@@ -87,7 +88,9 @@ is correct for the current code.
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
 `POST /v1/chat/completions` (OpenAI-compatible, streamed through),
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
-`POST /v1/wireguard/{start,stop,uninstall}`. Every `/v1` route needs
+`POST /v1/wireguard/{start,stop,uninstall}`, `GET /v1/selling/eligibility`
+(`{"can_sell": false, "reasons": [{"code", "message"}]}`; a check that
+can't finish answers `can_sell: false`). Every `/v1` route needs
 `Authorization: Bearer <token>`; requests with an `Origin` header or a
 non-loopback `Host` are refused.
 

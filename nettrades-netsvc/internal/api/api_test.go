@@ -2,16 +2,19 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/wgconf"
 )
@@ -125,7 +128,7 @@ func TestEveryV1RouteIsDefaultDeny(t *testing.T) {
 	routes := [][2]string{
 		{"GET", "/v1/gpus"}, {"GET", "/v1/models"}, {"POST", "/v1/models/download"},
 		{"GET", "/v1/models/download/j1"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/shutdown"},
-		{"POST", "/v1/models/unload"},
+		{"POST", "/v1/models/unload"}, {"GET", "/v1/selling/eligibility"},
 		{"GET", "/v1/anything-new"},
 	}
 	for _, rt := range routes {
@@ -370,5 +373,77 @@ func TestUnloadModel(t *testing.T) {
 	fe.cur, fe.unloadErr = "b.gguf", engine.ErrClosed
 	if r, _ := do(t, "POST", ts.URL+"/v1/models/unload", "", auth); r.StatusCode != 503 {
 		t.Errorf("shutting down: want 503, got %d", r.StatusCode)
+	}
+}
+
+// setupSelling starts a server whose selling check is fn (nil: none wired).
+func setupSelling(t *testing.T, fn func(context.Context) selling.Decision, timeout time.Duration) *httptest.Server {
+	t.Helper()
+	h := New(Deps{
+		Token: tok, Version: "t", Engine: &fakeEngine{}, Downloads: &fakeDL{},
+		GPUs:    func(context.Context) gpu.Result { return gpu.Result{} },
+		Selling: fn, SellingTimeout: timeout,
+	})
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+// eligibility calls the endpoint and decodes the answer.
+func eligibility(t *testing.T, ts *httptest.Server) selling.Decision {
+	t.Helper()
+	r, b := do(t, "GET", ts.URL+"/v1/selling/eligibility", "", authed)
+	if r.StatusCode != 200 {
+		t.Fatalf("want 200, got %d: %s", r.StatusCode, b)
+	}
+	var d selling.Decision
+	if err := json.Unmarshal([]byte(b), &d); err != nil {
+		t.Fatalf("bad JSON %q: %v", b, err)
+	}
+	if !strings.Contains(b, `"can_sell":`) {
+		t.Fatalf("can_sell must always be present: %s", b)
+	}
+	return d
+}
+
+func codes(d selling.Decision) []string {
+	out := []string{}
+	for _, r := range d.Reasons {
+		out = append(out, r.Code)
+	}
+	return out
+}
+
+func TestSellingEligibilityReportsEveryReason(t *testing.T) {
+	want := selling.Decision{Reasons: []selling.Reason{
+		{Code: selling.ReasonGPUNotTested, Message: "a"},
+		{Code: selling.ReasonNotDedicated, Message: "b"},
+	}}
+	ts := setupSelling(t, func(context.Context) selling.Decision { return want }, 0)
+	got := eligibility(t, ts)
+	if got.CanSell || strings.Join(codes(got), ",") != "gpu_not_tested,not_dedicated" {
+		t.Fatalf("want every reason and can_sell false, got %+v", got)
+	}
+}
+
+// Each way the check can fail to finish gives "can't be sold", never "can".
+func TestSellingEligibilityFailsClosed(t *testing.T) {
+	cases := map[string]func(context.Context) selling.Decision{
+		"not wired": nil,
+		"panics":    func(context.Context) selling.Decision { panic("boom") },
+		"too slow": func(ctx context.Context) selling.Decision {
+			// Ignores ctx on purpose, to show the handler doesn't wait.
+			time.Sleep(2 * time.Second)
+			return selling.Decision{CanSell: true}
+		},
+	}
+	for name, fn := range cases {
+		t.Run(name, func(t *testing.T) {
+			ts := setupSelling(t, fn, 100*time.Millisecond)
+			got := eligibility(t, ts)
+			if got.CanSell || strings.Join(codes(got), ",") != selling.ReasonCheckFailed {
+				t.Fatalf("want only check_failed and can_sell false, got %+v", got)
+			}
+		})
 	}
 }

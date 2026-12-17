@@ -213,3 +213,36 @@ func TestParseSupportedDrivers(t *testing.T) {
 		t.Fatalf("text that isn't a version must be ignored: %v", got)
 	}
 }
+
+// The messages are shown to administrators and may be sent to the
+// Coordinator, so they never carry file paths or raw command output, even
+// when the facts do.
+func TestMessagesHaveNoPathsOrRawErrors(t *testing.T) {
+	facts := []Facts{
+		{OS: "linux", GPUs: gpu.Result{Errors: map[string]string{"nvidia": "open /dev/nvidiactl: permission denied"}}, Runsc: Runsc{}},
+		{OS: "linux", GPUs: gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "NVIDIA H100", Driver: "570.172.08"}}},
+			Runsc: Runsc{Path: "/opt/odd/place/runsc", Untrusted: "it isn't owned by root"}},
+		{OS: "linux", GPUs: gpu.Result{GPUs: []gpu.Info{{Vendor: "nvidia", Name: "NVIDIA H100", Driver: "570.172.08"}}},
+			Runsc: Runsc{Path: "/usr/bin/runsc", DriversErr: "exec: /usr/bin/runsc: secret detail"}},
+	}
+	for i, f := range facts {
+		d := Decide(f, nil)
+		if d.CanSell || len(d.Reasons) == 0 {
+			t.Fatalf("case %d: want a refusal with reasons, got %+v", i, d)
+		}
+		for _, r := range d.Reasons {
+			if strings.Contains(r.Message, "/") || strings.Contains(r.Message, "secret detail") ||
+				strings.Contains(r.Message, "permission denied") {
+				t.Errorf("case %d: %s message carries a path or raw error: %q", i, r.Code, r.Message)
+			}
+		}
+	}
+}
+
+// CheckFailed is the answer when the check itself can't finish.
+func TestCheckFailedIsARefusal(t *testing.T) {
+	d := CheckFailed("The check took too long.")
+	if d.CanSell || len(d.Reasons) != 1 || d.Reasons[0].Code != ReasonCheckFailed {
+		t.Fatalf("want one check_failed reason and CanSell false, got %+v", d)
+	}
+}
