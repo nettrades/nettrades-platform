@@ -68,6 +68,7 @@ nav:
       - Logical: developer/solution-architecture-logical.md
       - Technical: developer/technical-solution-architecture.md
       - Odoo exit plan: developer/odoo-exit-plan.md
+      - Selling spare capacity: developer/marketplace-selling-capacity.md
   - 👤 User:
       - Overview: user/index.md
       - Getting Started: user/getting-started.md
