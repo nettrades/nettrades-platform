@@ -339,7 +339,7 @@
                 refreshContainers();
             }, 30000);
 
-            // ─── UI polling (moved from views.dashboard / views.demo) ───
+            // ─── UI polling (moved from views.dashboard) ───
             // These used to be setInterval() calls inside the view functions,
             // so every tab switch added another interval (leak). They now run
             // once, guarded by state.currentView so inactive tabs do nothing.
@@ -347,16 +347,6 @@
                 if (state.currentView === 'dashboard') {
                     refreshActiveTrack();
                     refreshDemoStatus();
-                }
-            }, 10000);
-            setInterval(() => {
-                if (state.currentView === 'dashboard') {
-                    refreshDashboardDemoSummary();
-                }
-            }, 15000);
-            setInterval(() => {
-                if (state.currentView === 'demo') {
-                    refreshDemoTab();
                 }
             }, 10000);
 
@@ -461,7 +451,6 @@
                 goodAnswer: 'good-answer',
                 training: 'training',
                 gpuMarketplace: 'marketplace',
-                demo: 'demo',
             };
             for (const [key, tab] of Object.entries(map)) {
                 const item = document.querySelector(`.nav-item[data-tab="${tab}"]`);
@@ -751,9 +740,8 @@
 			// polling loop (see refreshActiveTrack below).
             refreshActiveTrack();
 
-            // ─── Demo status panel (NEW 2026-10-22) ───
-			// Shows the four things the operator wants to see at a glance during the
-			// Qatar Foundation demo:
+            // ─── Platform status panel ───
+			// Shows the four things the operator wants to see at a glance:
 			//   1. Sub Hub GPUs (V100) — count and total VRAM
 			//   2. Spoke GPUs — count and total VRAM across all registered nodes
 			//   3. Active inference track
@@ -762,7 +750,7 @@
 			demoPanel.className = 'card';
 			demoPanel.id = 'demo-status-panel';
 			demoPanel.style.marginTop = '16px';
-			demoPanel.innerHTML = '<p style="color:#6a7f9a;">Loading demo status…</p>';
+			demoPanel.innerHTML = '<p style="color:#6a7f9a;">Loading platform status…</p>';
 			container.appendChild(demoPanel);
 			setTimeout(refreshDemoStatus, 100);
 
@@ -785,177 +773,9 @@
                 });
             });
 
-            // In views.dashboard, after the stats grid:
-            const demoSummary = document.createElement('div');
-            demoSummary.className = 'card';
-            demoSummary.id = 'dashboard-demo-summary';
-            demoSummary.innerHTML = '<h4>🎬 Demo Claims</h4><p style="color:#6a7f9a;">Loading…</p>';
-            container.appendChild(demoSummary);
-            refreshDashboardDemoSummary();
-            // (Interval moved to top-level DOMContentLoaded.
-            //  refreshDashboardDemoSummary is now defined at module scope,
-            //  immediately below this function.)
             return container;
         };
 
-        // ═══════════════════════════════════════════════════════════════════════════
-        // refreshDashboardDemoSummary — hoisted from views.dashboard so the
-        // polling interval can live at the top level (single instance only).
-        // The innerHTML update is idempotent: if the element is not in the
-        // DOM (e.g. dashboard is not rendered), the function returns early.
-        // ═══════════════════════════════════════════════════════════════════════════
-        async function refreshDashboardDemoSummary() {
-            const el = document.getElementById('dashboard-demo-summary');
-            if (!el) return;
-            const res = await window.api.getDemoStatus();
-            if (!res) return;
-            el.innerHTML = `
-                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;">
-                    ${res.claims.map(c => `
-                        <div style="padding:8px 12px;background:rgba(255,255,255,0.03);border-radius:6px;border-left:3px solid ${c.status === 'ready' ? '#28c840' : c.status === 'down' ? '#ff5f57' : '#ffbd2e'};">
-                            <div style="font-size:11px;color:#6a7f9a;">Claim ${escapeHtml(c.id)}</div>
-                            <div style="font-size:13px;font-weight:600;">${escapeHtml(c.name)}</div>
-                            <div style="font-size:11px;color:#8a9bb5;">${escapeHtml(c.detail)}</div>
-                        </div>
-                    `).join('')}
-                </div>
-            `;
-        }
-
-        // ─── Demo Tab ───
-        views.demo = function() {
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <div class="header-actions">
-                    <h2>🎬 Demo Command Centre</h2>
-                    <div class="actions">
-                        <button class="btn btn-primary" id="btn-demo-precheck">🔍 Run Pre‑Demo Check</button>
-                        <button class="btn btn-secondary" id="btn-demo-refresh">🔄 Refresh</button>
-                    </div>
-                </div>
-                <div id="demo-status-grid" class="dashboard-grid" style="margin-bottom:24px;">
-                    <div class="stat-card"><div class="stat-label">Loading…</div></div>
-                </div>
-                <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;">
-                    <div class="card">
-                        <h4 style="margin-bottom:12px;">🎯 Active Inference Track</h4>
-                        <div id="demo-active-track" style="font-size:28px;font-weight:700;color:#6a7f9a;">
-                            checking…
-                        </div>
-                        <div id="demo-active-track-detail" style="font-size:13px;color:#8a9bb5;margin-top:4px;"></div>
-                        <hr style="border-color:#1e2a3a;margin:16px 0;">
-                        <h4 style="margin-bottom:12px;">📡 Node Health</h4>
-                        <div id="demo-node-health"></div>
-                    </div>
-                    <div class="card">
-                        <h4 style="margin-bottom:12px;">⚡ Recent Failover Events</h4>
-                        <div id="demo-failover-events" style="font-family:monospace;font-size:12px;color:#b0b0c0;max-height:200px;overflow-y:auto;">
-                            <p style="color:#6a7f9a;">No events yet.</p>
-                        </div>
-                        <hr style="border-color:#1e2a3a;margin:16px 0;">
-                        <h4 style="margin-bottom:12px;">🚨 Trigger Failover (Demo Claim 4)</h4>
-                        <p style="font-size:13px;color:#8a9bb5;margin-bottom:12px;">
-                            Stop the AMD spoke manually, then click this button to send a pinned RPC request.
-                            The platform should either fall back to Dynamo (Tier 2) or fail loudly with HTTP 503 (Tier 6).
-                        </p>
-                        <button class="btn btn-danger btn-block" id="btn-demo-trigger-failover">🚨 Trigger Failover</button>
-                        <div id="demo-failover-result" style="margin-top:12px;font-size:13px;"></div>
-                    </div>
-                </div>
-                <div class="card" style="margin-top:16px;">
-                    <h4 style="margin-bottom:12px;">📋 Pre‑Demo Check Output</h4>
-                    <pre id="demo-precheck-output" style="background:#0a0e17;padding:12px;border-radius:6px;font-size:12px;color:#8a9bb5;max-height:300px;overflow-y:auto;white-space:pre-wrap;">Not run yet.</pre>
-                </div>
-            `;
-
-            setTimeout(() => {
-                document.getElementById('btn-demo-refresh')?.addEventListener('click', refreshDemoTab);
-                document.getElementById('btn-demo-precheck')?.addEventListener('click', async () => {
-                    const output = document.getElementById('demo-precheck-output');
-                    output.textContent = 'Running pre-demo check…';
-                    const res = await window.api.runPreDemoCheck();
-                    output.textContent = res.output || (res.success ? '✅ All checks passed.' : '❌ Check failed.');
-                    showToast(res.success ? '✅ Pre‑demo check passed' : '❌ Pre‑demo check failed', res.success ? 'success' : 'error');
-                });
-                document.getElementById('btn-demo-trigger-failover')?.addEventListener('click', async () => {
-                    const resultDiv = document.getElementById('demo-failover-result');
-                    resultDiv.innerHTML = '⏳ Sending pinned RPC request…';
-                    const res = await window.api.triggerFailover();
-                    if (res.status === 503) {
-                        resultDiv.innerHTML = `✅ <strong>Tier 6 fail‑loud triggered.</strong> HTTP 503 with Retry‑After: ${escapeHtml(res.retryAfter)}s`;
-                    } else if (res.success) {
-                        resultDiv.innerHTML = `✅ Request served on track: ${escapeHtml(res.data?.inference_track || 'unknown')}`;
-                    } else {
-                        resultDiv.innerHTML = `❌ Request failed: ${escapeHtml(res.error)}`;
-                    }
-                    refreshDemoTab();
-                });
-                refreshDemoTab();
-                // (Interval moved to top-level DOMContentLoaded.)
-            }, 50);
-
-            return container;
-        };
-
-        async function refreshDemoTab() {
-            const res = await window.api.getDemoStatus();
-            if (!res) return;
-
-            // Update claims grid
-            const grid = document.getElementById('demo-status-grid');
-            if (grid) {
-                grid.innerHTML = res.claims.map(c => `
-                    <div class="stat-card" style="border-left:3px solid ${c.status === 'ready' ? '#28c840' : c.status === 'down' ? '#ff5f57' : '#ffbd2e'};">
-                        <div class="stat-label">Claim ${escapeHtml(c.id)}</div>
-                        <div class="stat-value" style="font-size:16px;">${escapeHtml(c.name)}</div>
-                        <div class="stat-sub">${escapeHtml(c.detail)}</div>
-                    </div>
-                `).join('');
-            }
-
-            // Active track
-            const trackEl = document.getElementById('demo-active-track');
-            const detailEl = document.getElementById('demo-active-track-detail');
-            if (trackEl && detailEl) {
-                if (res.activeTrack) {
-                    const colors = { rpc: '#4a8aff', dynamo: '#28c840', local: '#ffbd2e', remote: '#a78bfa' };
-                    trackEl.textContent = res.activeTrack.toUpperCase();
-                    trackEl.style.color = colors[res.activeTrack] || '#6a7f9a';
-                    detailEl.textContent = res.lastFailover ? `Last failover: ${res.lastFailover.event}` : '';
-                } else {
-                    trackEl.textContent = 'NO ACTIVITY';
-                    trackEl.style.color = '#6a7f9a';
-                    detailEl.textContent = 'Send a chat message to populate.';
-                }
-            }
-
-            // Node health summary
-            const nh = document.getElementById('demo-node-health');
-            if (nh) {
-                nh.innerHTML = `
-                    <div style="display:flex;gap:24px;">
-                        <div><span style="color:#6a7f9a;">RPC Workers:</span> <strong style="color:${res.rpcHealthy > 0 ? '#28c840' : '#ff5f57'};">${escapeHtml(res.rpcHealthy)}</strong></div>
-                        <div><span style="color:#6a7f9a;">Dynamo Workers:</span> <strong style="color:${res.dynamoHealthy > 0 ? '#28c840' : '#ff5f57'};">${escapeHtml(res.dynamoHealthy)}</strong></div>
-                    </div>
-                `;
-            }
-
-            // Failover events
-            const ev = document.getElementById('demo-failover-events');
-            if (ev && res.lastFailover) {
-                const events = (await window.api.getRoutingEvents(10)).events || [];
-                const failovers = events.filter(e => e.event.startsWith('failover_tier')).reverse();
-                ev.innerHTML = failovers.map(e => `
-                    <div style="padding:2px 0;">
-                        <span style="color:#6a7f9a;">${escapeHtml(e.ts?.slice(11, 19) || '')}</span>
-                        <span style="color:${e.event === 'failover_tier6' ? '#ff5f57' : '#28c840'};font-weight:600;">${escapeHtml(e.event)}</span>
-                        <span style="color:#8a9bb5;">${escapeHtml(e.detail || '')}</span>
-                    </div>
-                `).join('');
-            } else if (ev) {
-                ev.innerHTML = '<p style="color:#6a7f9a;">No failover events.</p>';
-            }
-        }
         // ─── Chat ───
         // The chat model list: the models on this computer's Node (A1), then
         // the Coordinator's agent. Default: the model the Node has loaded,
@@ -1955,7 +1775,8 @@
 
 
         // ═══════════════════════════════════════════════════════════════════════════
-		// refreshDemoStatus — populates the Demo Status panel on the Dashboard
+		// refreshDemoStatus — populates the Platform Status panel on the Dashboard
+		// (the function and element names are kept from when it was the demo panel)
 		// ═══════════════════════════════════════════════════════════════════════════
 		async function refreshDemoStatus() {
 		    const panel = document.getElementById('demo-status-panel');
@@ -2003,7 +1824,7 @@
 		    }[track] || '#6a7f9a';
 
 		    panel.innerHTML = `
-		        <h4 style="margin-bottom:12px;">📊 Demo Status</h4>
+		        <h4 style="margin-bottom:12px;">📊 Platform Status</h4>
 		        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:13px;">
 		            <div>
 		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Sub Hub (V100)</div>
