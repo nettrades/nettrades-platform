@@ -210,6 +210,12 @@ NVIDIA's open-source framework for serving models across many GPUs in a data cen
 ### OpenAI-Compatible API
 A REST API that follows the same request/response format as OpenAI's API, making it easy to swap inference backends. NETTRADES serves the OpenAI Chat Completions and Responses shapes and Anthropic's Messages shape, so tools built for ChatGPT or Claude work with a NETTRADES application key (ADR-032, ADR-044).
 
+### Operational mode
+🔴 100% Sovereign AI (all requests to local GPUs; external APIs disabled), 🟡 Hybrid Mode (local first; GPU marketplace when local capacity is exceeded) or 🟢 Cloud (local GPUs, then the GPU marketplace, then external APIs, user-selectable). A hard limit set only by the administrator; nothing else can loosen it. New installations start in 100% Sovereign AI, and so does a Coordinator that can't read its mode. An enrolled NODE follows its Coordinator's mode; settings on the computer can only be stricter (ADR-045, proposed). Older text calls the three buttons Red, Yellow and Green.
+
+### Own computing
+Everything the organisation runs itself: its NODEs and GPU workers, its data-centre engines and its connected Coordinators. A request stays within it when it goes to a loopback or private address, a Coordinator service, or a server the administrator registers or lists as its own. Everything else, including the nettrades.ai HUB, is outside (ADR-045, proposed).
+
 ---
 
 ## P
