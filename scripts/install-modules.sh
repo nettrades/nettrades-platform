@@ -283,7 +283,7 @@ fi
 # =============================================================================
 CURRENT_STEP_DESC="Ping PostgreSQL"
 step "Verify PostgreSQL is responsive"
-if ! run_cmd "pg_isready" 15 docker compose exec -T postgres pg_isready -U odoo; then
+if ! run_cmd "pg_isready" 15 docker compose exec -T postgres pg_isready -h 127.0.0.1 -U odoo; then
     log_error "PostgreSQL is not ready"
     log_info "Recent postgres logs:"
     timeout 10 docker compose logs --tail=30 postgres </dev/null || true
