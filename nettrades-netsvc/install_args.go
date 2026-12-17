@@ -16,9 +16,11 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"path/filepath"
 	"runtime"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/rpcfw"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/worker"
 )
 
@@ -39,7 +41,7 @@ func installRunArgs(bin string, extra []string, exists func(string) bool) ([]str
 	}
 	if o.Role != "worker" {
 		// rpc-server flags on a node would be ignored silently; say so now.
-		for _, f := range []string{"rpc-host", "rpc-port", "rpc-bin", "rpc-account"} {
+		for _, f := range []string{"rpc-host", "rpc-port", "rpc-bin", "rpc-account", "rpc-allow"} {
 			if given[f] {
 				return nil, fmt.Errorf("--%s needs --role worker", f)
 			}
@@ -50,6 +52,20 @@ func installRunArgs(bin string, extra []string, exists func(string) bool) ([]str
 	// every interface, and room for the ports. No GPUs are needed for this.
 	if _, err := worker.Plan(worker.Config{Bin: "rpc-server", Host: o.RPCHost, BasePort: o.RPCPort}); err != nil {
 		return nil, err
+	}
+	// #196: private (LAN or WireGuard) addresses only, as startWorkers
+	// requires; the firewall rule itself is checked when the worker starts.
+	if err := rpcfw.CheckPrivate("rpc-server", netip.MustParseAddr(o.RPCHost)); err != nil {
+		return nil, err
+	}
+	if o.RPCAllow != "" {
+		a, err := netip.ParseAddr(o.RPCAllow)
+		if err != nil {
+			return nil, fmt.Errorf("--rpc-allow %q must be the Coordinator's IP address", o.RPCAllow)
+		}
+		if err := rpcfw.CheckPrivate("Coordinator", a); err != nil {
+			return nil, err
+		}
 	}
 	out := append([]string(nil), extra...)
 	if !given["rpc-bin"] {
