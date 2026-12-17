@@ -149,7 +149,7 @@ Every setting on both screens has a one-line explanation under it, and a link to
 
 | Limit | How | Default |
 |---|---|---|
-| GPU memory reserve | `llama-server --fit on --fit-target <MiB per GPU>` instead of `-ngl 99`. Supported per device by the pinned llama.cpp b13047. | 1536 MiB on a GPU that drives a display, 512 MiB on others. Windows values stay below 4096 (llama.cpp issue 20308). |
+| GPU memory reserve | `llama-server --fit on --fit-target <MiB>` and no `-ngl`. In the pinned llama.cpp b13047, `--fit` only adjusts arguments that are not set, so the `-ngl 99` passed today stops it fitting the model. One value applies to every GPU; values per GPU are possible later. | 1536 MiB on a GPU that drives a display, 512 MiB on others. Windows values stay below 4096 (llama.cpp issue 20308). |
 | Short GPU jobs on the display GPU | smaller `--ubatch-size` when a display GPU is used | 128 on a display GPU, 512 otherwise |
 | CPU | low priority, `--poll 0` (no busy-waiting), `--threads` = physical cores − 2 (at least 1) | always |
 | System memory | systemd `MemoryMax=` and `OOMScoreAdjust=500` on the engine and the GPU worker, so they are stopped first, not the desktop. Windows: a Job Object memory limit. | total RAM − 4 GiB |
@@ -207,6 +207,7 @@ Every setting below is on the Coordinator's settings screen and on the Launcher'
 | GPU power cap when Shared | off | off / percentage |
 | Temperature limit | 85 °C | 60–85 °C (never above the vendor limit) |
 | GPU memory reserve | 1536 MiB display GPU / 512 MiB others | only larger |
+| Unload the model after no requests for | 60 min | 5 min – 24 h, or never |
 | Pause NETTRADES (Launcher only) | not paused | 1 hour / until tomorrow / until resumed |
 
 ## 11. Status and troubleshooting
@@ -263,7 +264,17 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
 | 21 | Someone pressed Pause on Friday and forgot. | Pause for 1 hour or until tomorrow ends on its own. | Revision 2: pause durations added (5) |
 | 22 | Two monitors at 4K on the display GPU. | The admin makes the reserve larger. It can't be made smaller than the default. | Pass |
 
-## 14. Testing
+## 14. What other software does
+
+| Software | What it does | What NETTRADES takes from it |
+|---|---|---|
+| **LM Studio** | Model loading guardrails (Strict, Balanced, Relaxed, Off): estimates the memory a model needs and refuses a load that would freeze the computer. `lms load --estimate-only`. GPU offload chosen automatically. Models loaded on demand are unloaded after 60 minutes without requests (TTL), and only the last one is kept (auto-evict). No idle detection: it is an app the person runs themselves. | The admission check before a load (`launcher/vram-admission.js`) uses the same reserve as the engine. "Unload the model after no requests for" (default 60 minutes). GPU layers fitted automatically (`--fit`) instead of `-ngl 99`. |
+| **Ollama** | `OLLAMA_GPU_OVERHEAD` reserves GPU memory per GPU for other programs (default 0). `OLLAMA_KEEP_ALIVE` unloads a model after 5 minutes without requests. `OLLAMA_MAX_QUEUE` limits waiting requests. | The reserve is the same idea, but on by default (1536 / 512 MiB), because a NODE runs on computers people use. |
+| **BOINC** | "Suspend GPU computing when the computer is in use": in use means input within a set number of minutes. A list of "exclusive applications" suspends work while they run. Local and web preferences that override each other confuse users, judging by many forum threads. Users often report that GPU suspend doesn't work. | Idle time is adjustable. The Launcher shows which value applies and greys out organisation values ("Set by your organisation"). The status line says why a mode was chosen, so "it doesn't work" can be checked. An exclusive-applications list would mean reading program names, so automatic memory protection (5.1) covers games instead. |
+| **Folding@home** | A power slider (Light, Medium, Full). GPU work "on idle" only; idle on Linux means the screensaver plus no input; on macOS, about 5 minutes without input. Pauses on battery. Users report it stuck at "waiting for idle". | Battery pause. Idle signals are read from logind and the operating system, not the screensaver. A status line instead of a silent wait. A simple preset (Light / Balanced / Full) may be added on top of the settings later. |
+| **HTCondor** | Desktop policy: start jobs after 15 minutes without keyboard input, suspend when someone returns. | The 15-minute default. |
+
+## 15. Testing
 
 - **Unit tests:**
   - the mode state machine (every signal unknown gives Shared; entering Available waits for the idle time; leaving it is immediate; temperature and battery give Paused; idle boost off never gives Available; pause durations end);
@@ -281,12 +292,12 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
   - V100 server and AMD rig (Ubuntu 24.04 desktop and headless): logind idle, lock and inhibitor hints, OOM order, desktop responsiveness under load;
   - RTX 5070 Ti PC: no display driver resets during generation; the power request shows in `powercfg /requests`; sleep resumes when work ends; a video call keeps the NODE Shared; a game triggers memory protection.
 
-## 15. Phases
+## 16. Phases
 
-1. **Safety limits** (section 7) for the engine and the GPU worker. Shared mode is the only mode. Needs no settings.
-2. **Modes and signals:** idle, display-on, lock, session, battery and temperature (sections 4–5), "free GPU memory" and memory protection (5.1), sleep handling and the wake-up check (section 8), the Launcher's settings screen and status line (sections 6, 10, 11). Linux and Windows first. After this phase a NODE with no Coordinator is complete.
-3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback.
-4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours.
+1. **Safety limits** (section 7). Shared mode is the only mode. Needs no settings. NODE engine: #171. GPU worker: #172.
+2. **Modes and signals:** idle, display-on, lock, session, battery and temperature (sections 4–5), "free GPU memory" and memory protection (5.1), sleep handling and the wake-up check (section 8), the Launcher's settings screen and status line (sections 6, 10, 11). Linux and Windows first. After this phase a NODE with no Coordinator is complete. #173.
+3. **Coordinator settings screen** (section 6): organisation schedule, groups and the shared settings. Windows active hours as the fallback. #174.
+4. **GPU worker budget** and the dedicated install option (section 9). The Coordinator plans large jobs for quiet hours. #175.
 
 ## Sources
 
@@ -295,4 +306,5 @@ Each use case was walked through the design. **Revision 2** marks a gap the walk
 - Linux: [org.freedesktop.login1 (IdleHint, LockedHint, BlockInhibited, Inhibit)](https://man7.org/linux/man-pages/man5/org.freedesktop.login1.5.html), [KDE thread on logind idle time](https://mail.kde.org/pipermail/plasma-devel/2019-May/098251.html), [KDE bug 449488 (idle time 0 on Wayland)](https://bugs.kde.org/show_bug.cgi?id=449488), [Ubuntu: AC suspend off by default](https://bugs.launchpad.net/bugs/1759008), [Fedora: GNOME suspends after 15 minutes on AC](https://discussion.fedoraproject.org/t/gnome-suspends-after-15-minutes-of-user-inactivity-even-on-ac-power/79801)
 - Screen blanking reports: [Red Hat bug 2023064](https://bugzilla.redhat.com/show_bug.cgi?id=2023064), [NVIDIA black screen after DPMS](https://universal-blue.discourse.group/t/gnome-wayland-nvidia-dpms-screen-blanking-should-be-disabled-by-default-black-screen-issue/11461)
 - Prior art: [HTCondor desktop policy (15 minutes idle)](https://research.cs.wisc.edu/htcondor/uwcs/policy.html), [Windows intelligent active hours](https://support.microsoft.com/windows/get-updates-when-you-re-away-from-your-pc-with-active-hours-in-windows-09b5376c-7647-4361-1423-c29aa692a8c4)
+- Other software: [LM Studio idle TTL and auto-evict](https://lmstudio.ai/docs/app/api/ttl-and-auto-evict), [LM Studio `lms load` (`--estimate-only`, `--gpu`)](https://lmstudio.ai/docs/cli/load), [LM Studio guardrail report](https://github.com/lmstudio-ai/lmstudio-bug-tracker/issues/2051), [Ollama environment variables](https://dev.to/threesevenths/ollama-environment-variables-362j), [BOINC: GPU not pausing while in use](https://boinc.berkeley.edu/forum_thread.php?id=11410), [Folding@home power slider](https://foldingathome.org/faqs/fah-v7/v7-introduction/web-control/folding-power-slider/?lng=en), [Folding@home GPU on idle](https://forum.foldingathome.org/viewtopic.php?p=275659)
 - Law: [ICO, data protection and monitoring workers](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/employment/monitoring-workers/data-protection-and-monitoring-workers/)
