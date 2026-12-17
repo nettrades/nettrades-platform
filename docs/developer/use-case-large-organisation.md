@@ -121,6 +121,8 @@
 
 **c. Licence question for the maintainer.** Whether selling capacity on the marketplace is within an organisation's free-use grant (ADR-016) is a licensing question for the maintainer and `LEGAL/`. It is not decided here.
 
+**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8, proposed).
+
 ## Step 7: buying from the marketplace during daytime peaks
 
 | | |
@@ -154,14 +156,14 @@ In Cloud mode only, the organisation may also let NETTRADES use its data for mod
 
 | | |
 |---|---|
-| **Decisions** | ADR-007 track 4, "remote API", subject to the Red/Yellow/Green mode. ADR-022: secrets in OpenBao. #25: move provider configuration to OpenBao. |
+| **Decisions** | ADR-007 track 4, "remote API", subject to the operational mode: external APIs only in 🟢 Cloud (ADR-045 decision 8). ADR-022: secrets in OpenBao. #25: move provider configuration to OpenBao. |
 | **Code** | One external provider per cluster policy, read from Odoo, defaulting to OpenAI `gpt-4o`. External calls go through the Odoo bridge. Keys come from environment variables. |
 
 **ADR-045 adds external AI providers:**
 
 - **Where the keys live is the administrator's choice:**
   - **on the Coordinator, limited to a NODE group** (recommended): the key stays in OpenBao, and requests go through the Coordinator, which adds the key. A stolen lab computer holds no provider key.
-  - **on chosen computers**, where the administrator allows it: the key is in that NODE's keychain and used only by it. The NODE still applies the Coordinator's mode and data classes, so outside Cloud mode the key is not used. It reports usage counts (never content), and the key can be removed remotely.
+  - **on chosen computers**, where the administrator allows it: the key is in that NODE's keychain and used only by it. The NODE still applies the Coordinator's mode and data classes, so outside Cloud mode the key is not used. If the NODE loses contact with its Coordinator, its permission to use the key lapses after 15 minutes by default; local models carry on. It reports usage counts (never content), and the key can be removed remotely.
 - **Who may use which model, for what:** a policy rule names the provider and model, and limits it by:
   - workspace, role or NODE group ("some machines");
   - agent or task type ("some tasks", for example "code review agent may use Claude");
