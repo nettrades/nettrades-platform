@@ -7,7 +7,7 @@ import (
 )
 
 func TestSystemdUnit(t *testing.T) {
-	u, err := SystemdUnit("/opt/NETTRADES Node/nettrades-node", []string{"run", "--data-dir", `/home/a b/"x"`, "--p", "50%$"})
+	u, err := SystemdUnit("/opt/NETTRADES Node/nettrades-node", []string{"run", "--data-dir", `/home/a b/"x"`, "--p", "50%$"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func TestSystemdUnit(t *testing.T) {
 }
 
 func TestNoNamespaceDirectives(t *testing.T) {
-	u, _ := SystemdUnit("/bin/x", nil)
+	u, _ := SystemdUnit("/bin/x", nil, 0)
 	for _, l := range strings.Split(u, "\n") {
 		if strings.HasPrefix(l, "#") {
 			continue
@@ -39,14 +39,14 @@ func TestNoNamespaceDirectives(t *testing.T) {
 
 func TestInjectionRefused(t *testing.T) {
 	for _, bad := range []string{"a\nExecStartPre=/bin/evil", "a\rb", "a\x00b", "a\tb"} {
-		if _, err := SystemdUnit("/bin/x", []string{bad}); err == nil {
+		if _, err := SystemdUnit("/bin/x", []string{bad}, 0); err == nil {
 			t.Errorf("systemd: %q must be refused", bad)
 		}
 		if _, err := LaunchdPlist("/bin/x", []string{bad}, "/tmp/l"); err == nil {
 			t.Errorf("launchd: %q must be refused", bad)
 		}
 	}
-	if _, err := SystemdUnit("relative/path", nil); err == nil {
+	if _, err := SystemdUnit("relative/path", nil, 0); err == nil {
 		t.Error("relative executable must be refused")
 	}
 	if _, err := LaunchdPlist("/bin/x", nil, "/tmp/l\nx"); err == nil {
@@ -74,4 +74,25 @@ func stripDoctype(s string) string {
 	i := strings.Index(s, "<!DOCTYPE")
 	j := strings.Index(s[i:], ">")
 	return s[:i] + s[i+j+1:]
+}
+
+// Host safety (issue #171): the unit marks the Node to be stopped before the
+// desktop when memory runs out, and caps its memory when the cap is known.
+func TestSystemdUnitMemoryLimits(t *testing.T) {
+	u, err := SystemdUnit("/bin/x", nil, 12<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, must := range []string{"\nOOMScoreAdjust=500\n", "\nMemoryMax=12884901888\n"} {
+		if !strings.Contains(u, must) {
+			t.Errorf("unit missing %q:\n%s", strings.TrimSpace(must), u)
+		}
+	}
+	u, _ = SystemdUnit("/bin/x", nil, 0)
+	if strings.Contains(u, "MemoryMax=") {
+		t.Error("an unknown memory cap (0) must leave MemoryMax= out")
+	}
+	if !strings.Contains(u, "\nOOMScoreAdjust=500\n") {
+		t.Error("OOMScoreAdjust=500 must be set even without a memory cap")
+	}
 }

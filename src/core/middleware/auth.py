@@ -35,8 +35,10 @@ from typing import Iterable, Optional
 
 logger = logging.getLogger(__name__)
 
-# Paths whose handlers perform their own (different) authentication.
-SELF_AUTHENTICATED_PATHS = frozenset({"/nodes/heartbeat"})
+# Paths whose handlers perform their own (different) authentication:
+#   /nodes/heartbeat  a NODE's signed token, or the transitional shared secret
+#   /nodes/enrol      a single-use enrolment token (issue #162)
+SELF_AUTHENTICATED_PATHS = frozenset({"/nodes/heartbeat", "/nodes/enrol"})
 
 
 def _public_paths() -> frozenset:

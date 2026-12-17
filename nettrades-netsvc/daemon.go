@@ -32,6 +32,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
@@ -178,19 +179,18 @@ func tokenStores(o options) ([]secrets.Store, error) {
 	return secrets.Default()
 }
 
-// llamaArgsFor picks the default llama-server arguments when the user gave
-// none: offload every layer when there is a GPU llama.cpp can use, run on the
-// CPU otherwise. (-ngl 99 on a CPU-only machine is harmless with most builds
-// but misleading in logs, and on an integrated GPU with a Vulkan build it can
-// be slower than the CPU.) --llama-arg always wins.
-func llamaArgsFor(explicit []string, g gpu.Result) []string {
+// llamaArgsFor picks the llama-server arguments. Without --llama-arg they
+// are the host safety defaults (internal/hostsafety, issue #171): layers
+// placed by --fit with a GPU memory reserve, smaller GPU batches when a
+// display is driven, low priority, no busy-waiting, and cores left for the
+// person using the computer. --llama-arg replaces all of them, for operators
+// who tune the engine by hand; the second result is then true so the caller
+// can warn that the safety defaults are off.
+func llamaArgsFor(explicit []string, h hostsafety.Host) ([]string, bool) {
 	if len(explicit) > 0 {
-		return explicit
+		return explicit, true
 	}
-	if g.HasOffloadGPU() {
-		return []string{"-ngl", "99"}
-	}
-	return []string{"-ngl", "0"}
+	return hostsafety.LlamaArgs(h), false
 }
 
 // Shutdown budget. Must stay well under the service managers' stop timeouts
@@ -237,10 +237,19 @@ func runDaemon(ctx context.Context, o options) error {
 		providers = gpu.DefaultProviders()
 	}
 	gpus := &gpu.Cache{Providers: providers, TTL: 3 * time.Second, Timeout: 8 * time.Second}
-	llamaArgs := llamaArgsFor(o.LlamaArgs, gpus.Get(ctx))
+	llamaArgs, manual := llamaArgsFor(o.LlamaArgs, hostsafety.Detect(gpus.Get(ctx)))
+	if manual {
+		logf("WARNING: --llama-arg replaces the host safety defaults (GPU memory reserve, low priority, thread limit); the engine may slow or freeze this computer's desktop")
+	}
 	logf("llama-server arguments: %v", llamaArgs)
 
-	scfg := supervisor.Config{StopTimeout: 10 * time.Second}
+	// Each llama-server process (including restarts) gets the system memory
+	// limits: Linux marks it to be stopped first when memory runs out; Windows
+	// caps its memory with a Job Object (internal/hostsafety).
+	totalRAM := hostsafety.TotalRAM()
+	scfg := supervisor.Config{StopTimeout: 10 * time.Second, OnStart: func(pid int) error {
+		return hostsafety.ApplyToEngine(pid, totalRAM)
+	}}
 	if len(o.ExtraEnv) > 0 {
 		scfg.Env = append(os.Environ(), o.ExtraEnv...)
 	}

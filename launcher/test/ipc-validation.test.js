@@ -160,7 +160,8 @@ test('main.js wires the validators into the handlers', () => {
     const load = handlerBody('load-model');
     assert.match(load, /realPathInside\(/);
     assert.match(load, /isSafeModelName\(/);
-    for (const ch of ['get-credential-value', 'rotate-credential']) {
+    // get-credential-value was removed (#166); rotate-credential remains.
+    for (const ch of ['rotate-credential']) {
         const body = handlerBody(ch);
         assert.match(body, /isSafeCredentialKey\(/, ch);
         assert.match(body, /encodeURIComponent\(key\)/, ch);
