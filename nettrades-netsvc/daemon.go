@@ -74,6 +74,7 @@ type options struct {
 	RPCPort    int
 	RPCBin     string
 	RPCAccount string
+	RPCAllow   string // the Coordinator's address, the only one rpc-server admits (#196)
 }
 
 type multiFlag []string
@@ -148,6 +149,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCHost, "rpc-host", "", "worker: the one address rpc-server listens on (the WireGuard or LAN address)")
 	fs.IntVar(&o.RPCPort, "rpc-port", worker.DefaultBasePort, "worker: the first rpc-server port")
 	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
+	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
 	if err := fs.Parse(args); err != nil {
 		return o, nil, err

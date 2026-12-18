@@ -246,8 +246,28 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   `--rpc-port` (default 50052) upwards. With no GPU, one CPU process.
 - `rpc-server` has no authentication, so it listens on **one** IP address:
   the WireGuard or LAN address given in `--rpc-host`. Every-interface
-  addresses and host names are refused. The LAN firewall must allow only the
-  Coordinator to reach these ports.
+  addresses, host names and public addresses are refused: over the
+  internet a worker is reached only through WireGuard, on its WireGuard
+  address.
+- **Firewall (#196).** The worker does not start `rpc-server` until a
+  firewall rule admits only the Coordinator to its ports. On Linux this is
+  an nftables table of its own, `inet nettrades_rpc`, which runs just before
+  the usual filter chains. It accepts the Coordinator's address and drops
+  everyone else on the `rpc-server` ports. It never opens anything another
+  firewall closes, and changes nothing for other ports. Once, as root:
+
+  ```bash
+  sudo nettrades-netsvc firewall apply --allow 10.44.0.1 --persist
+  ```
+
+  `--persist` saves the rule in `/etc/nettrades/rpc-firewall.nft`, with the
+  `nettrades-rpc-firewall.service` unit that loads it at boot.
+  `firewall show --allow …` prints the rule for administrators who manage
+  the firewall another way; `firewall remove` takes it all away. The
+  Coordinator's address comes from `--rpc-allow`, or from the enrolment
+  when the Coordinator was enrolled by IP address. Ports 50052 to 50059 are
+  covered by default (`--count`), one per GPU. Windows and macOS have no
+  rule yet, so the worker role runs on Linux only.
 - The memory reported to the Coordinator is the GPU memory minus the host
   safety reserve. No `--mem` flag is passed, because its meaning differs
   between llama.cpp builds.
