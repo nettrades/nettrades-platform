@@ -933,6 +933,9 @@
 		    // Application keys for this computer's local API (#178).
 		    container.appendChild(renderNodeKeysSection());
 
+		    // The operational mode and the API formats this NODE serves (#184).
+		    container.appendChild(renderNodePolicySection());
+
 		    // Models in the Coordinator's Docker stack folder (dynamo-data/models).
 		    // Shown only when that folder has models: on a standalone Node the
 		    // models are the ones "On this computer" above (A3).
@@ -1428,6 +1431,110 @@
             }
         }
         // ─── end of application keys ───
+
+        // ─── The NODE's operational mode and API formats (#184) ───
+        // PolicyView (policy-view.js) turns the daemon's GET /v1/policy into
+        // what is shown here. For an enrolled NODE the organisation's values
+        // are a ceiling: what it switched off is greyed out with "Set by
+        // your organisation". The daemon enforces the same rule (409).
+        // Everything is inserted with textContent.
+        function renderNodePolicySection() {
+            const section = document.createElement('div');
+            section.id = 'node-policy-section';
+            section.className = 'card';
+            section.style.cssText = 'margin-bottom:20px;padding:16px;';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 6px';
+            h.textContent = '🧭 Mode and API formats';
+            const intro = document.createElement('p');
+            intro.style.cssText = 'font-size:12px;color:#8a9bb5;margin:0 0 12px;line-height:1.5;';
+            intro.textContent = 'Applications built for the OpenAI or Anthropic APIs can use this computer\'s own models '
+                + 'by changing only the base URL and the key. Nothing is sent to OpenAI or Anthropic.';
+            const body = document.createElement('div');
+            body.id = 'node-policy-body';
+            body.textContent = 'Loading…';
+            section.append(h, intro, body);
+            setTimeout(() => refreshNodePolicy(), 0);
+            return section;
+        }
+
+        async function refreshNodePolicy() {
+            const body = document.getElementById('node-policy-body');
+            if (!body || !window.api.nodePolicyGet) return;
+            let r;
+            try { r = await window.api.nodePolicyGet(); } catch (e) { r = { success: false, error: e.message }; }
+            const v = PolicyView.policyView(r);
+            body.textContent = '';
+            if (!v.ok) {
+                body.textContent = `Settings unavailable: ${v.error}`;
+                return;
+            }
+            const now = document.createElement('p');
+            now.style.cssText = 'margin:0 0 4px;font-size:13px;';
+            now.textContent = `In force: ${v.mode.label}`;
+            const detail = document.createElement('p');
+            detail.style.cssText = 'margin:0 0 12px;font-size:12px;color:#8a9bb5;';
+            detail.textContent = v.mode.detail;
+
+            const modeRow = document.createElement('label');
+            modeRow.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:13px;';
+            modeRow.append('Operational mode on this computer: ');
+            const select = document.createElement('select');
+            select.id = 'node-policy-mode';
+            for (const m of v.modes) {
+                const o = document.createElement('option');
+                o.value = m.value;
+                o.textContent = m.label;
+                o.disabled = m.disabled;
+                select.appendChild(o);
+            }
+            select.value = v.selectedMode;
+            modeRow.appendChild(select);
+
+            const boxes = {};
+            const list = document.createElement('div');
+            for (const f of v.formats) {
+                const row = document.createElement('label');
+                row.style.cssText = 'display:flex;gap:8px;align-items:center;padding:4px 0;font-size:13px;';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.checked = f.on;
+                box.disabled = f.locked;
+                boxes[f.key] = box;
+                const text = document.createElement('span');
+                text.textContent = f.label;
+                row.append(box, text);
+                if (f.note) {
+                    const note = document.createElement('span');
+                    note.style.cssText = 'color:#8a9bb5;font-size:12px;';
+                    note.textContent = `(${f.note})`;
+                    row.appendChild(note);
+                }
+                list.appendChild(row);
+            }
+
+            const save = document.createElement('button');
+            save.className = 'btn btn-primary';
+            save.style.marginTop = '8px';
+            save.textContent = 'Save';
+            save.addEventListener('click', async () => {
+                const formats = {};
+                for (const k of Object.keys(boxes)) formats[k] = boxes[k].checked;
+                const req = PolicyView.settingsBody(v, { mode: select.value, formats });
+                if (!req) { showToast('❌ Those settings are not valid', 'error'); return; }
+                save.disabled = true;
+                let res;
+                try { res = await window.api.nodePolicySet(req); } catch (e) { res = { success: false, error: e.message }; }
+                if (res && res.success) showToast('✅ Saved', 'success');
+                else {
+                    const msg = (res && res.data && res.data.error && res.data.error.message) || (res && res.error) || 'unknown error';
+                    showToast(`❌ Not saved: ${msg}`, 'error', 10000);
+                }
+                refreshNodePolicy();
+            });
+            body.append(now, detail, modeRow, list, save);
+        }
+        // ─── end of the NODE policy ───
 
         async function stopNodeModel(id, btn) {
             btn.disabled = true;

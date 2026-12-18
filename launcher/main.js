@@ -66,6 +66,7 @@ const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
+const policyView = require('./policy-view');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
@@ -1459,6 +1460,13 @@ registerSafe('node-key-create', async (_, req) => {
     const r = appKeys.createBody(req);
     if (!r.ok) return { success: false, error: r.error };
     return nodeCall((c) => c.keyCreate(r.body));
+});
+// The NODE's operational mode and API formats (#184). The body is checked
+// here too, so the renderer can't send anything but the settings shape.
+registerSafe('node-policy-get', async () => nodeCall((c) => c.policyGet()));
+registerSafe('node-policy-set', async (_, body) => {
+    if (!policyView.validBody(body)) return { success: false, error: 'invalid settings' };
+    return nodeCall((c) => c.policySet(body));
 });
 registerSafe('node-key-revoke', async (_, id) => {
     if (!appKeys.validId(id)) return { success: false, error: 'invalid key id' };

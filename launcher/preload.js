@@ -387,6 +387,9 @@ contextBridge.exposeInMainWorld('api', {
     nodeKeysList: () => ipcRenderer.invoke('node-keys-list'),
     nodeKeyCreate: (req) => ipcRenderer.invoke('node-key-create', req),
     nodeKeyRevoke: (id) => ipcRenderer.invoke('node-key-revoke', id),
+    // The NODE's operational mode and API formats (#184).
+    nodePolicyGet: () => ipcRenderer.invoke('node-policy-get'),
+    nodePolicySet: (body) => ipcRenderer.invoke('node-policy-set', body),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),
