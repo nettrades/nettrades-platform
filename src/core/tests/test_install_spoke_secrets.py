@@ -99,7 +99,9 @@ WRAPPERS = ["deploy-amd-spoke.sh", "nettrades-setup.sh"]
 
 
 @pytest.mark.parametrize("script", WRAPPERS)
-@pytest.mark.parametrize("flag", [["--token=abcdefghijklmnop0123"], ["--token", "abcdefghijklmnop0123"]])
+@pytest.mark.parametrize(
+    "flag", [["--token=abcdefghijklmnop0123"], ["--token", "abcdefghijklmnop0123"]]
+)
 def test_the_wrappers_refuse_a_token_on_the_command_line(script, flag):
     args = ["spoke"] if script == "nettrades-setup.sh" else []
     r = subprocess.run(
