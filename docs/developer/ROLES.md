@@ -20,7 +20,7 @@ THIS IS JUST FOR REFERENCE PURPOSES.
 | Role | Runs | Command | Demo machine |
 |---|---|---|---|
 | **Hub / Sub-hub** | Odoo · LangGraph · vLLM · Launcher | `./scripts/nettrades-setup.sh sub-hub --force --auto` | V100 |
-| **Spoke** | `rpc-server` + heartbeat agent | `sudo ./scripts/deploy-amd-spoke.sh --hub-host=<IP> --token=<T>` | AMD rig |
+| **Spoke** | `rpc-server` + heartbeat agent | `sudo ./scripts/deploy-amd-spoke.sh --hub-host=<IP> --token-file=<FILE>` | AMD rig |
 
 **The V100 plays both Hub and Sub-hub.** `nettrades-setup.sh` will detect the V100's Volta architecture during Phase 6 and automatically deploy vLLM on port 8001. The two are decoupled at the port level — LangGraph on 8000, vLLM on 8001, Odoo on 8069, odoo-proxy on 8090 — but share the same physical machine and the same Docker daemon.
 
@@ -200,7 +200,10 @@ If that returns JSON, the probe will succeed. If it hangs or returns Connection 
 ### AMD mining rig — Spoke
 
 
-You have the token (<TOKEN>). The V100 is at <V100-LAN-IP>.
+You have the token. The V100 is at <V100-LAN-IP>. On the AMD rig, save the
+token in a file only you can read (`chmod 600 <FILE>`): the installers take
+it from that file, never on the command line, where other users could read
+it in the process list.
 
 Go to the AMD rig terminal.
 
@@ -251,10 +254,10 @@ git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
 
 cd ~/nettrades-platform
 chmod +x scripts/*.sh scripts/lib/*.sh
-sudo ./scripts/deploy-amd-spoke.sh --hub-host=<V100-LAN-IP> --token=<TOKEN>
+sudo ./scripts/deploy-amd-spoke.sh --hub-host=<V100-LAN-IP> --token-file=<FILE>
 ```
 
-Pre-flight checks hub TCP reachability (8069, 8000) and token format,
+Pre-flight checks hub TCP reachability (8069, 8000) and that the token file exists,
 runs install-spoke.sh, verifies 6 rpc-server sockets and the
 registration log. Supports --skip-build on re-run.
 

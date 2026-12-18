@@ -66,6 +66,7 @@ const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
+const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
@@ -1748,10 +1749,11 @@ registerSafe('run-install', async (event, options) => {
 // SPOKE INSTALL
 // =============================================================================
 registerSafe('run-spoke-install', async (event, options) => {
-    const { hubHost, token, nodeName, inferenceCapability = 'rpc_worker' } = options || {};
-
-    if (!hubHost || !token) {
-        return { success: false, error: 'hubHost and token are required.' };
+    // Validation and arguments live in spoke-install.js (#189): the token is
+    // written to the installer's standard input, never passed as an argument.
+    const invalid = validateSpokeInstall(options);
+    if (invalid) {
+        return { success: false, error: invalid };
     }
 
     const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-spoke.sh');
@@ -1759,31 +1761,7 @@ registerSafe('run-spoke-install', async (event, options) => {
         return { success: false, error: `Spoke installer not found: ${scriptPath}` };
     }
 
-    // SECURITY: validate all renderer-supplied values before passing them
-    // as arguments. The existing code was already using spawn/array, but
-    // an unvalidated hubHost or token could be misinterpreted by the
-    // installer script or logged in a way that leaks the token.
-    if (!/^[A-Za-z0-9.-]+$/.test(hubHost)) {
-        return { success: false, error: `Invalid hub host: ${hubHost}` };
-    }
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
-        return { success: false, error: 'Invalid registration token format' };
-    }
-    if (!['rpc_worker', 'dynamo_worker', 'local_only'].includes(inferenceCapability)) {
-        return { success: false, error: `Invalid inference capability: ${inferenceCapability}` };
-    }
-    if (nodeName && !/^[A-Za-z0-9._-]{1,63}$/.test(nodeName)) {
-        return { success: false, error: `Invalid node name: ${nodeName}` };
-    }
-
-    const args = [
-        scriptPath,
-        `--hub-host=${hubHost}`,
-        `--token=${token}`,
-        `--inference-capability=${inferenceCapability}`,
-        '--no-wireguard',
-    ];
-    if (nodeName) args.push(`--node-name=${nodeName}`);
+    const { args, stdin } = spokeInstallArgs(scriptPath, options);
 
     logInfo(`Starting spoke install: ${args.join(' ')}`);
 
@@ -1793,6 +1771,11 @@ registerSafe('run-spoke-install', async (event, options) => {
             env: { ...process.env },
             shell: false,
         });
+        // The installer reads the token from its first line of input. If it
+        // exits before reading it (bad arguments, not root), the write fails
+        // with EPIPE; the exit code below already reports that failure.
+        proc.stdin.on('error', () => {});
+        proc.stdin.end(stdin);
         let output = '';
         proc.stdout.on('data', (data) => {
             const text = data.toString();

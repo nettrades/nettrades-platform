@@ -10,7 +10,7 @@
 #       git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
 #       cd nettrades-platform
 #       chmod +x scripts/*.sh
-#       sudo ./scripts/install-spoke.sh --hub-host=<HUB_IP> --token=<TOKEN>
+#       sudo ./scripts/install-spoke.sh --hub-host=<HUB_IP> --token-file=token.txt
 #
 #   The script installs every dependency, builds llama.cpp with the correct
 #   backend for every GPU on the host, installs the spoke agent, and starts
@@ -39,11 +39,22 @@
 #   correct override into config.yaml so the agent picks it up on start.
 #
 # USAGE:
-#   sudo ./scripts/install-spoke.sh --hub-host=<IP> --token=<TOKEN> [OPTIONS]
+#   sudo ./scripts/install-spoke.sh --hub-host=<IP> --token-file=FILE [OPTIONS]
+#
+# SECRETS (#189):
+#   The registration token and the heartbeat secret are read from a file
+#   only you can read (chmod 600), or from standard input with "-". They are
+#   never taken from the command line, where every user on the computer can
+#   read them in the process list (ps -ef), and they are never logged.
 #
 # OPTIONS:
 #   --hub-host=IP              Hub's LAN IP or hostname. Required.
-#   --token=TOKEN              Registration token from the hub's Odoo. Required.
+#   --token-file=FILE          File holding the registration token (first
+#                              line), mode 600; "-" reads standard input.
+#                              Required, unless --config-file or
+#                              --interactive gives it.
+#   --heartbeat-secret-file=FILE
+#                              File holding the heartbeat secret, mode 600.
 #   --node-name=NAME           Node name. Defaults to the system hostname.
 #   --inference-capability=CAP rpc_worker (default), rpc_master, local_only,
 #                              dynamo_worker.
@@ -138,18 +149,54 @@ SPOKE_CONFIG_FILE=""
 HEARTBEAT_SECRET=""
 
 # -----------------------------------------------------------------------------
+# Secrets (#189): read from a file only the user can read, or from standard
+# input ("-"); the first line, without surrounding spaces. The value is
+# printed only to the command substitution that captures it.
+# -----------------------------------------------------------------------------
+read_secret_file() {
+    local file="$1" what="$2" line="" mode
+    if [[ "$file" == "-" ]]; then
+        IFS= read -r line || true
+    else
+        [[ -f "$file" ]] || { log_error "The $what file $file does not exist." >&2; exit 1; }
+        mode="$(stat -c '%a' "$file")"
+        if (( (8#$mode & 8#077) != 0 )); then
+            log_error "The $what file $file can be read by other users (mode $mode). Run: chmod 600 $file" >&2
+            exit 1
+        fi
+        IFS= read -r line < "$file" || true
+    fi
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
+    [[ -n "$line" ]] || { log_error "The $what is empty." >&2; exit 1; }
+    printf '%s' "$line"
+}
+
+# -----------------------------------------------------------------------------
 # Arg parsing
 # -----------------------------------------------------------------------------
+# A secret given on the command line is refused before any other argument is
+# read, so nothing else (a file check, a prompt) runs with it in the process list.
+for arg in "$@"; do
+    case "$arg" in
+        --token|--token=*|--heartbeat-secret|--heartbeat-secret=*)
+            log_error "${arg%%=*} is no longer accepted: a secret on the command line can be read by every user in the process list (ps -ef)."
+            log_error "Put it in a file only you can read (chmod 600) and use ${arg%%=*}-file=FILE, or ${arg%%=*}-file=- to read it from standard input."
+            exit 1 ;;
+    esac
+done
+
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --config-file=*)           SPOKE_CONFIG_FILE="${1#*=}" ;;
         --config-file)             SPOKE_CONFIG_FILE="$2"; shift ;;
-        --heartbeat-secret=*)      HEARTBEAT_SECRET="${1#*=}" ;;
-        --heartbeat-secret)        HEARTBEAT_SECRET="$2"; shift ;;
+        --heartbeat-secret-file=*) HEARTBEAT_SECRET="$(read_secret_file "${1#*=}" "heartbeat secret")" ;;
+        --heartbeat-secret-file)   HEARTBEAT_SECRET="$(read_secret_file "$2" "heartbeat secret")"; shift ;;
         --hub-host=*)              HUB_HOST="${1#*=}" ;;
         --hub-host)                HUB_HOST="$2"; shift ;;
-        --token=*)                 TOKEN="${1#*=}" ;;
-        --token)                   TOKEN="$2"; shift ;;
+        --token-file=*)            TOKEN="$(read_secret_file "${1#*=}" "registration token")" ;;
+        --token-file)              TOKEN="$(read_secret_file "$2" "registration token")"; shift ;;
         --node-name=*)             NODE_NAME="${1#*=}" ;;
         --node-name)               NODE_NAME="$2"; shift ;;
         --inference-capability=*)  INFERENCE_CAPABILITY="${1#*=}" ;;
@@ -188,8 +235,7 @@ if [[ -n "$SPOKE_CONFIG_FILE" ]]; then
     : "${TOKEN:=${TOKEN_FROM_FILE}}"
     : "${HEARTBEAT_SECRET:=${HEARTBEAT_FROM_FILE}}"
 
-    log_info "Loaded config from $SPOKE_CONFIG_FILE"
-    log_info "  hub=${HUB_HOST}  token=${TOKEN:0:12}...  secret=${HEARTBEAT_SECRET:0:8}..."
+    log_info "Loaded config from $SPOKE_CONFIG_FILE (hub=${HUB_HOST}; secrets are not shown)"
 fi
 
 # -----------------------------------------------------------------------------
@@ -201,9 +247,10 @@ fi
 [[ -z "$HUB_HOST" ]] && { log_error "--hub-host is required."; exit 1; }
 
 if [[ -z "$TOKEN" ]] && { [[ "$INTERACTIVE" == "true" ]] || [[ -t 0 ]]; }; then
-    read -rp "Registration token from Odoo: " TOKEN
+    read -rsp "Registration token from Odoo (not shown): " TOKEN
+    echo
 fi
-[[ -z "$TOKEN" ]] && { log_error "--token is required."; exit 1; }
+[[ -z "$TOKEN" ]] && { log_error "--token-file is required (or --interactive)."; exit 1; }
 
 # -----------------------------------------------------------------------------
 # Root check
@@ -679,7 +726,7 @@ chmod 755 "$RPC_CACHE_DIR" 2>/dev/null || true
 
 if [[ -z "${HEARTBEAT_SECRET:-}" ]]; then
     log_warning "HEARTBEAT_SECRET is empty — /nodes/heartbeat will 401 until Option B (registration response) delivers it"
-    log_info "   Alternative: pass --heartbeat-secret=<value> from hub's .env"
+    log_info "   Alternative: put the hub's secret in a file (chmod 600) and pass --heartbeat-secret-file=FILE"
 fi
 
 USE_WG_FROM_FILE=$(jq -r '.use_wireguard // false' "$SPOKE_CONFIG_FILE")

@@ -254,16 +254,16 @@ detect_environment
 if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     log_header "SPOKE Deployment - Lightweight Node"
 
-    if [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN:-}" ]]; then
-        log_error "Spoke mode requires --hub-host and --token."
-        log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<IP> --token=<TOKEN>"
+    if [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN_FILE:-}" ]]; then
+        log_error "Spoke mode requires --hub-host and --token-file."
+        log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<IP> --token-file=<FILE>"
         exit 1
     fi
 
     log_info "Delegating to install-spoke.sh..."
     exec bash "$SCRIPT_DIR/install-spoke.sh" \
         --hub-host="$HUB_HOST" \
-        --token="$TOKEN" \
+        --token-file="$TOKEN_FILE" \
         --inference-capability="${INFERENCE_CAPABILITY:-rpc_worker}" \
         --no-wireguard
 fi
