@@ -60,18 +60,65 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("scripts/check-node-bundle.py.orig"), 1)
 
     def test_launcher_class1_exceptions_remain(self):
-        # Only the process/IPC/packaging surface is class 3; ^launcher/ is not
-        # broadened in this change (modules.js, compose-gpu.js, index.html are
-        # a separate decision).
+        # Styles, the README and the tests don't change what the app does.
         for f in [
             "launcher/styles.css",
             "launcher/README.md",
             "launcher/test/node-daemon.test.js",
-            "launcher/modules.js",
-            "launcher/compose-gpu.js",
-            "launcher/index.html",
+            "launcher/test/page-source.js",
         ]:
             self.assertEqual(self.c(f), 1, f)
+
+    def test_launcher_app_code_is_class3(self):
+        # Every script and page the Launcher ships runs in an app that holds
+        # the NODE's token and installs updates (#231).
+        for f in [
+            "launcher/page.js",
+            "launcher/index.html",
+            "launcher/modules.js",
+            "launcher/compose-gpu.js",
+            "launcher/app-keys.js",
+            "launcher/ipc-validate.js",
+            "launcher/selling-view.js",
+            "launcher/coordinator-url.js",
+            "launcher/coordinator-settings.js",
+            "launcher/updater.js",
+            "launcher/update-signature.js",
+            "launcher/update-signing-key.js",
+            "launcher/build-scripts/verify-node-bundle.js",
+        ]:
+            self.assertEqual(self.c(f), 3, f)
+
+    def test_key_install_and_data_scripts_are_class3(self):
+        # Scripts that make keys, secrets or certificates, install as root,
+        # or back up and restore data (#231).
+        for f in [
+            "scripts/init-openbao.sh",
+            "scripts/init-node-tls.sh",
+            "scripts/ensure-session-secret.sh",
+            "scripts/make-update-signing-key.sh",
+            "scripts/sign-update-metadata.sh",
+            "scripts/nettrades-setup.sh",
+            "scripts/phase-deploy.sh",
+            "scripts/phase-system.sh",
+            "scripts/install-spoke.sh",
+            "scripts/add-wireguard-user.sh",
+            "scripts/backup.sh",
+            "scripts/restore.sh",
+            "scripts/recover-hub.sh",
+        ]:
+            self.assertEqual(self.c(f), 3, f)
+        self.assertEqual(self.c("scripts/verify-deployment.sh"), 1)
+
+    def test_deployment_is_class3(self):
+        # Published ports and mounted secrets, and the web UI's sign-in (#231).
+        for f in [
+            "deploy/docker/docker-compose.yaml",
+            "deploy/docker/docker-compose.gpu.yaml",
+            "deploy/docker/nettrades-ui/app/admin.py",
+            "deploy/docker/nettrades-ui/app/main.py",
+        ]:
+            self.assertEqual(self.c(f), 3, f)
 
     def test_governance_is_class3(self):
         self.assertEqual(self.c("scripts/agent-framework/compute_class.py"), 3)

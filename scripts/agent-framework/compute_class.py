@@ -36,6 +36,12 @@ CLASS3 = [
     # Launcher process / IPC / packaging surface: spawns the daemon, holds
     # the API token, runs elevated installs, declares dependencies.
     re.compile(r"^launcher/(main|preload|node-daemon)\.js$"),
+    # Everything else the Launcher ships runs in the same app, which holds
+    # the NODE's token and installs updates; update-signing-key.js decides
+    # which Linux updates are trusted (#231). Styles, the README and tests
+    # (launcher/test/) stay class 1.
+    re.compile(r"^launcher/[^/]+\.(js|html)$"),
+    re.compile(r"^launcher/build-scripts/"),
     re.compile(r"^launcher/package(-lock)?\.json$"),
     re.compile(r"^launcher/node-runtime\.lock\.json$"),
     # What ships to every Node: the bundle builder picks the pinned
@@ -48,6 +54,20 @@ CLASS3 = [
     # ACL and removes firewall rules; the others fetch/build the WireGuard
     # DLLs and prepare the NSIS service payload.
     re.compile(r"^scripts/windows/"),
+    # Scripts that make keys, secrets or certificates; that install as root
+    # or change servers; or that back up, restore or recover data (#231).
+    re.compile(
+        r"^scripts/(init-openbao|init-node-tls|ensure-session-secret"
+        r"|make-update-signing-key|sign-update-metadata)\.sh$"
+    ),
+    re.compile(
+        r"^scripts/(nettrades-setup|phase-[a-z-]+|install-spoke|add-wireguard-user)\.sh$"
+    ),
+    re.compile(r"^scripts/(backup|restore|recover-hub)\.sh$"),
+    # Deployment: published ports and mounted secrets, and the web UI's
+    # sign-in and sessions (#231).
+    re.compile(r"^deploy/docker/docker-compose[^/]*\.ya?ml$"),
+    re.compile(r"^deploy/docker/nettrades-ui/app/"),
     # The .deb afterInstall hook (launcher/scripts/postinstall.sh) runs as
     # root under dpkg on every Linux install.
     re.compile(r"^launcher/scripts/"),
