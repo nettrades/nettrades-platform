@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/policy"
 )
 
 // modeServer answers heartbeats with the given body.
@@ -90,5 +92,51 @@ func TestHeartbeaterFollowsTheCoordinatorsMode(t *testing.T) {
 	// Sovereign never lapses into anything looser.
 	if m := h.Mode(time.Now().Add(24 * time.Hour)); m != ModeSovereign {
 		t.Fatalf("sovereign later: %q", m)
+	}
+}
+
+// #184: the answer's policy also carries the API formats and the lapse
+// time. The heartbeater records the whole policy in the store, which keeps
+// it across restarts; an answer without formats (an older Coordinator)
+// gives the default formats.
+func TestHeartbeaterRecordsTheCoordinatorsPolicy(t *testing.T) {
+	var answer atomic.Value
+	h := modeServer(t, &answer)
+	store, err := policy.Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Policy = store
+
+	answer.Store(`{"status":"ok","policy":{"operational_mode":"hybrid","api_formats":{"chat_completions":true,"responses":false,"messages":true},"mode_lapse_seconds":120}}`)
+	if err := h.Beat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e := store.Effective(time.Now())
+	if e.Organisation == nil || e.Organisation.Mode != ModeHybrid ||
+		e.Organisation.Formats != (policy.Formats{ChatCompletions: true, Messages: true}) {
+		t.Fatalf("organisation = %+v", e.Organisation)
+	}
+	// The status shows the mode in force: a stricter local setting wins.
+	if st := h.Status(); st.OperationalMode != ModeHybrid {
+		t.Fatalf("status mode = %q", st.OperationalMode)
+	}
+	if err := store.SetSettings(policy.Settings{Mode: ModeSovereign}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if st := h.Status(); st.OperationalMode != ModeSovereign || st.ModeFromCoordinator != ModeHybrid {
+		t.Fatalf("status with a stricter local setting = %+v", st)
+	}
+	// The Coordinator's lapse time applies.
+	if m := h.Mode(time.Now().Add(3 * time.Minute)); m != ModeSovereign {
+		t.Fatalf("mode after the Coordinator's lapse time: %q", m)
+	}
+
+	answer.Store(`{"status":"ok","policy":{"operational_mode":"cloud"}}`)
+	if err := h.Beat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Effective(time.Now()).Organisation.Formats; got != policy.DefaultFormats() {
+		t.Fatalf("formats without api_formats = %+v", got)
 	}
 }

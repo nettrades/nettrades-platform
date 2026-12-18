@@ -55,6 +55,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/policy"
 )
 
 // Audience is the aud claim the Coordinator requires.
@@ -254,18 +255,18 @@ func BeatFromGPUs(r gpu.Result) Beat {
 }
 
 // The operational modes (ADR-045 decision 8), as the Coordinator names
-// them: 100% Sovereign AI, Hybrid Mode and Cloud.
+// them: 100% Sovereign AI, Hybrid Mode and Cloud (internal/policy).
 const (
-	ModeSovereign = "sovereign"
-	ModeHybrid    = "hybrid"
-	ModeCloud     = "cloud"
+	ModeSovereign = policy.ModeSovereign
+	ModeHybrid    = policy.ModeHybrid
+	ModeCloud     = policy.ModeCloud
 )
 
 // ModeLapse is how long a looser mode (Hybrid Mode or Cloud) holds without a
-// fresh answer from the Coordinator. After it, the NODE follows 100%
-// Sovereign AI until the next answer, so a change to a stricter mode can't
-// be missed for long (ADR-045 decision 8).
-const ModeLapse = 15 * time.Minute
+// fresh answer from the Coordinator, unless its policy sets another time.
+// After it, the NODE follows 100% Sovereign AI until the next answer, so a
+// change to a stricter mode can't be missed for long (ADR-045 decision 8).
+const ModeLapse = policy.DefaultLapse
 
 // Status is the link's state, for GET /health and the Launcher.
 type Status struct {
@@ -281,6 +282,8 @@ type Status struct {
 	// ModeReceivedAt when; both empty before its first answer.
 	ModeFromCoordinator string    `json:"mode_from_coordinator,omitempty"`
 	ModeReceivedAt      time.Time `json:"mode_received_at,omitempty"`
+	// lapseSeconds is the Coordinator's lapse time; 0 means ModeLapse.
+	lapseSeconds int
 }
 
 // Heartbeater sends signed heartbeats until its context ends.
@@ -291,6 +294,9 @@ type Heartbeater struct {
 	Interval  time.Duration                 // 0 means DefaultInterval
 	Body      func(context.Context) Beat    // the figures for each beat
 	Logf      func(format string, a ...any) // nil means silent
+	// Policy, if set, receives the Coordinator's whole policy from each
+	// answer (#184): the mode, the API formats and the lapse time.
+	Policy *policy.Store
 
 	mu     sync.Mutex
 	status Status
@@ -300,18 +306,16 @@ type Heartbeater struct {
 type heartbeatAnswer struct {
 	Policy struct {
 		OperationalMode string `json:"operational_mode"`
+		// APIFormats is nil when the Coordinator doesn't send it (one from
+		// before #184): the default formats apply.
+		APIFormats       *policy.Formats `json:"api_formats"`
+		ModeLapseSeconds int             `json:"mode_lapse_seconds"`
 	} `json:"policy"`
 }
 
 // knownMode is m if it is one of the three modes, otherwise sovereign: a
 // mode the NODE can't read is never looser than 100% Sovereign AI.
-func knownMode(m string) string {
-	switch m {
-	case ModeSovereign, ModeHybrid, ModeCloud:
-		return m
-	}
-	return ModeSovereign
-}
+func knownMode(m string) string { return policy.KnownMode(m) }
 
 // Mode is the operational mode in force at now: the Coordinator's last
 // answer, or 100% Sovereign AI before its first answer and once a looser
@@ -323,10 +327,12 @@ func (h *Heartbeater) Mode(now time.Time) string {
 }
 
 func (h *Heartbeater) modeLocked(now time.Time) string {
-	m := knownMode(h.status.ModeFromCoordinator)
-	if m != ModeSovereign && now.Sub(h.status.ModeReceivedAt) > ModeLapse {
-		return ModeSovereign
+	o := policy.Org{
+		Mode:         h.status.ModeFromCoordinator,
+		LapseSeconds: h.status.lapseSeconds,
+		ReceivedAt:   h.status.ModeReceivedAt,
 	}
+	m, _ := o.ModeAt(now)
 	return m
 }
 
@@ -382,10 +388,27 @@ func (h *Heartbeater) Beat(parent context.Context) error {
 		return err
 	}
 	if err == nil {
+		org := policy.Org{
+			Mode:         knownMode(answer.Policy.OperationalMode),
+			Formats:      policy.DefaultFormats(),
+			LapseSeconds: max(answer.Policy.ModeLapseSeconds, 0),
+			ReceivedAt:   time.Now().UTC(),
+		}
+		if answer.Policy.APIFormats != nil {
+			org.Formats = *answer.Policy.APIFormats
+		}
 		h.mu.Lock()
-		h.status.ModeFromCoordinator = knownMode(answer.Policy.OperationalMode)
-		h.status.ModeReceivedAt = time.Now().UTC()
+		h.status.ModeFromCoordinator = org.Mode
+		h.status.ModeReceivedAt = org.ReceivedAt
+		h.status.lapseSeconds = org.LapseSeconds
 		h.mu.Unlock()
+		// Applies from the next request; a failure to save it is logged,
+		// and the policy still holds in memory.
+		if h.Policy != nil {
+			if serr := h.Policy.SetOrg(org); serr != nil {
+				h.logf("WARNING: could not save the Coordinator's policy: %v", serr)
+			}
+		}
 	}
 	return h.done(err)
 }
@@ -398,6 +421,10 @@ func (h *Heartbeater) Status() Status {
 	s.NodeKey = h.Enrolment.NodeKey
 	s.Enrolled = true
 	s.OperationalMode = h.modeLocked(time.Now())
+	if h.Policy != nil {
+		// With the local settings applied: stricter wins (#184).
+		s.OperationalMode = h.Policy.Effective(time.Now()).Mode
+	}
 	return s
 }
 
