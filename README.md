@@ -48,7 +48,7 @@ PURPOSE:
 <p align="center">
   <a href="#-key-features">Features</a> •
   <a href="#-architecture">Architecture</a> •
-  <a href="#-technology-stack">Tech Stack</a> •
+  <a href="#technology-stack">Tech Stack</a> •
   <a href="#-quick-start">Quick Start</a> •
   <a href="#-documentation">Docs</a> •
   <a href="#-community-support">Community</a> •
@@ -109,7 +109,7 @@ A 60-second, zero-dependency desktop application.
 
 ### 2. NETTRADES Coordinator (Enterprise / Coordinator)
 The control plane for organisational AI.
-- **Governance:** OpenBao secret management, RBAC, append-only audit logs.
+- **Governance:** secrets and keys in OpenBao (a key vault), RBAC, append-only audit logs.
 - **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
 - **Scale:** FastAPI + LangGraph + PostgreSQL + Valkey, designed for millions of users.
 - **Connectors:** Odoo via the low-latency `odoo-proxy` (preferred); SAP,
@@ -432,7 +432,7 @@ Work on the dev-deployment1 branch not on the main branch
 | **Complete Control** | You own the infrastructure, the data, and the AI models. |
 | **No Vendor Lock-in** | Dual-licensed: **NETTRADES Source-Available 1.0** (`LicenseRef-NETTRADES-SourceAvailable-1.0`) or **Commercial** (`LicenseRef-NETTRADES-Commercial`). Inspect the code and run it independently under the source-available terms. |
 | **Cost Predictability** | Flat licensing fee. No per-token charges. No cloud egress fees. |
-| **Enterprise Security** | WireGuard VPN, RBAC, audit logging, SSH hardening, fail2ban. |
+| **Enterprise Security** | OpenBao key vault, WireGuard VPN, RBAC, audit logging, SSH hardening, fail2ban. |
 | **14-Year Track Record** | Founded 2012. Enterprise clients include AXA, Standard Bank, NHS, Capita etc. |
 
 ## 🎯 Operational Modes
@@ -1145,7 +1145,7 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 | `Ingress` | Reverse proxy | Traefik | Latest | MIT | Dynamic routing |
 | `Database Operator` | PostgreSQL operator | CloudNativePG | Latest | Apache-2.0 | PostgreSQL management |
 | `VPN` | Secure networking | WireGuard | Latest | GPL-2.0 | Secure tunnels |
-| `Keys Store` | Secret Store | OpenBao | 2.7.3 | MPL-2.0 | Stores operator secrets (ADR-020) |
+| `Keys Store` | Key vault | OpenBao | 2.7.3 | MPL-2.0 | The key vault: operator secrets, service credentials, provider and API keys, with every access in its audit log (ADR-020, ADR-022) |
 | `Sandboxing` | Container isolation | gVisor | Latest | Apache-2.0 | Secure containers (CPU services) |
 | `Metrics` | Monitoring | Prometheus | Latest | Apache-2.0 | Metrics collection |
 | `Dashboards` | Visualisation | Grafana | Latest | AGPL-3.0 | Monitoring dashboards |
