@@ -64,7 +64,13 @@ func serviceCmd(cmd string, args []string) int {
 			if args[i] == "--grant-user" && i+1 < len(args) {
 				user = args[i+1]
 				i++
+				continue
 			}
+			// The Windows service runs with fixed flags (installService), so
+			// anything else, such as --role worker, would be dropped without
+			// a word. Refuse it instead.
+			fmt.Fprintf(os.Stderr, "install: on Windows the only flag is --grant-user, not %q\n", args[i])
+			return 2
 		}
 		if user != "" && !userRE.MatchString(user) {
 			fmt.Fprintln(os.Stderr, "install: --grant-user must look like DOMAIN\\user")

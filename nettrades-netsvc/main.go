@@ -60,13 +60,15 @@ func realMain(args []string) int {
 	case "version":
 		fmt.Println(Version)
 		return 0
+	case "enrol":
+		return enrolCmd(args, os.Stdin, os.Stdout)
 	case "install", "uninstall":
 		return serviceCmd(cmd, args)
 	default:
 		if code, ok := platformCmd(cmd, args); ok {
 			return code
 		}
-		fmt.Fprintf(os.Stderr, "unknown command %q (run | install | uninstall | version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (run | enrol | install | uninstall | version)\n", cmd)
 		return 2
 	}
 }

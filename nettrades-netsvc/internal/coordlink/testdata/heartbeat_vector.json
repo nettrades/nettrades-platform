@@ -1,0 +1,11 @@
+{
+  "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "node_key": "nd-0123456789abcdef",
+  "audience": "nettrades-coordinator",
+  "body": "{\"gpu_count\":1,\"vram_total_mb\":24576,\"rpc_backends\":[\"10.8.0.5:50052\"],\"draining\":false}",
+  "iat": 1766000000,
+  "lifetime": 60,
+  "jti": "test-jti-0001",
+  "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJuZC0wMTIzNDU2Nzg5YWJjZGVmIiwiYXVkIjoibmV0dHJhZGVzLWNvb3JkaW5hdG9yIiwiaWF0IjoxNzY2MDAwMDAwLCJleHAiOjE3NjYwMDAwNjAsImp0aSI6InRlc3QtanRpLTAwMDEiLCJiaCI6IndReTdWeHZzWHF4X0wtSHh0Zko5eXJoek1UejhlV1ZMNGR1elU2bHp4SWsifQ.jNko-G_c9cgeUxePVXHhlIxoJ-muf4aY0m-EYTwq-A6Mg3swxOuggDdlR__zTQINtB0dtOrgK7i30ZP_wc_6BA"
+}
