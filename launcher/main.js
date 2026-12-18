@@ -68,6 +68,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
+const appKeys = require('./app-keys');
 const ipcValidate = require('./ipc-validate');
 const { makeChangeLogger } = require('./log-throttle');
 
@@ -1448,6 +1449,20 @@ registerSafe('node-wireguard-install', async (_, cfg) => {
 registerSafe('node-wireguard-action', async (_, action) => {
     if (!['start', 'stop', 'uninstall'].includes(action)) return { success: false, error: 'invalid action' };
     return nodeCall((c) => c.wireguardAction(action));
+});
+
+// Application keys for the NODE's local API (#178). Requests are checked by
+// app-keys.js, then by the daemon. The created key is in the daemon's answer
+// once and goes straight to the page: these handlers log nothing.
+registerSafe('node-keys-list', async () => nodeCall((c) => c.keysList()));
+registerSafe('node-key-create', async (_, req) => {
+    const r = appKeys.createBody(req);
+    if (!r.ok) return { success: false, error: r.error };
+    return nodeCall((c) => c.keyCreate(r.body));
+});
+registerSafe('node-key-revoke', async (_, id) => {
+    if (!appKeys.validId(id)) return { success: false, error: 'invalid key id' };
+    return nodeCall((c) => c.keyRevoke(id));
 });
 
 // "Install service": run the Node at login/boot without the Launcher.

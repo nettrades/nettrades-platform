@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
@@ -304,6 +305,16 @@ func runDaemon(ctx context.Context, o options) error {
 	})
 	dl := models.NewDownloader(modelsDir)
 
+	// Application keys (#178), in the data directory. A file that can't be
+	// read leaves keys switched off, never empty: an empty store would
+	// silently revoke every key. The Launcher's token still works.
+	var keys api.Keys
+	if ks, err := appkeys.Open(filepath.Join(o.DataDir, "keys.json")); err != nil {
+		logf("WARNING: application keys are switched off: %v", err)
+	} else {
+		keys = ks
+	}
+
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	// Work started in the background (the Coordinator link, the engine
@@ -355,6 +366,7 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
+		Keys: keys,
 		GPUs: gpus.Get,
 		// Whether this computer can be sold, and why not (issue #214). Read
 		// only; the GPUs come from the same cached detection as /v1/gpus.

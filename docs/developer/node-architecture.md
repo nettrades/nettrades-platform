@@ -39,6 +39,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/models` — list downloaded models.
 - `POST /v1/models/download` — download a model.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
+- `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
 - `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
 - `POST /v1/shutdown` — graceful shutdown of the daemon and `llama-server`.
 
@@ -130,7 +131,8 @@ is correct for the current code.
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
 `POST /v1/chat/completions` (OpenAI-compatible, streamed through),
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
-`POST /v1/wireguard/{start,stop,uninstall}`, `GET /v1/selling/eligibility`
+`POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
+`GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false
 for technology limits, such as Windows, macOS or a GPU that isn't NVIDIA,
@@ -138,6 +140,16 @@ and the Launcher greys selling out; a check that can't finish answers
 `can_sell: false, supported: false`). Every `/v1` route needs
 `Authorization: Bearer <token>`; requests with an `Origin` header or a
 non-loopback `Host` are refused.
+
+**Application keys (#178).** Applications on the computer, such as editors
+and agent tools, use their own key (`ntk_` and 43 characters) instead of the
+Launcher's token. A key works only on `POST /v1/chat/completions` (scope
+`inference`) and `GET /v1/models` (scope `models:read`); on any other route
+it gets 403. An unknown, revoked or expired key gets 401. The daemon stores
+only each key's SHA-256 hash and last 4 characters, in `keys.json` in its
+data directory (mode 0600). A new key is shown once, in the Launcher. If
+`keys.json` can't be read, keys are switched off (never treated as empty),
+and the Launcher's token still works.
 
 ### Token
 
