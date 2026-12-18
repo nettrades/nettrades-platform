@@ -487,9 +487,25 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
         node = _enrol(c, pub)
         r = _signed_post(c, priv, node["node_key"], {"vram_total_mb": 0})
         assert r.status_code == 200, r.text
-        assert r.json()["policy"] == {"operational_mode": "sovereign"}
+        # #184: also the API formats and the lapse time, with the defaults.
+        formats = {"chat_completions": True, "responses": False, "messages": False}
+        assert r.json()["policy"] == {
+            "operational_mode": "sovereign",
+            "api_formats": formats,
+            "mode_lapse_seconds": 900,
+        }
 
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
         assert r.status_code == 200, r.text
+        new = {
+            "api_formats": {
+                "chat_completions": True,
+                "responses": True,
+                "messages": False,
+            },
+            "mode_lapse_seconds": 300,
+        }
+        r = c.put("/node-policy", headers=KEY, json=new)
+        assert r.status_code == 200, r.text
         r = _signed_post(c, priv, node["node_key"], {"vram_total_mb": 0})
-        assert r.json()["policy"] == {"operational_mode": "cloud"}
+        assert r.json()["policy"] == {"operational_mode": "cloud", **new}

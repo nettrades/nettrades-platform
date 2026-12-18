@@ -429,9 +429,15 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 	}
 	data := make([]map[string]any, 0, len(ms))
 	for _, m := range ms {
-		data = append(data, map[string]any{
+		item := map[string]any{
 			"id": m.Name, "object": "model", "owned_by": "nettrades", "size_bytes": m.Size,
-		})
+			// #184: for editors choosing which models agent mode may use.
+			"capabilities": map[string]bool{"tool_calling": m.ToolCalls, "vision": m.Vision},
+		}
+		if m.ContextLength > 0 {
+			item["context_length"] = m.ContextLength
+		}
+		data = append(data, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
