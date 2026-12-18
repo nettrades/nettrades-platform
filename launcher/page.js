@@ -925,6 +925,9 @@
 		    // Models on this computer's Node, with a VRAM badge each (issue #28).
 		    container.appendChild(renderNodeModelsSection());
 
+		    // Application keys for this computer's local API (#178).
+		    container.appendChild(renderNodeKeysSection());
+
 		    // Models in the Coordinator's Docker stack folder (dynamo-data/models).
 		    // Shown only when that folder has models: on a standalone Node the
 		    // models are the ones "On this computer" above (A3).
@@ -986,6 +989,10 @@
 		    available.append(availTitle, availBody);
 		    container.appendChild(available);
 		    setTimeout(() => refreshCatalog(), 0);
+
+		    // Whether this computer can be sold, and why not (#218). Last in
+		    // the view: it is greyed out unless the NODE daemon says yes.
+		    container.appendChild(renderNodeSellingSection());
 
 		    // Bind Upload button AFTER appending (so the button exists in the DOM)
 		    setTimeout(() => {
@@ -1257,6 +1264,166 @@
             if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
         }
 
+        // ─── Application keys for the NODE's local API (issue #178) ───
+        // Applications on this computer (editors, agent tools) call the
+        // NODE's OpenAI-compatible API at its local address with their own
+        // key. Each key can only chat and list models, and can be revoked.
+        // A new key is shown once, here, and never stored by the page.
+        // Everything from the daemon is inserted with textContent.
+        function renderNodeKeysSection() {
+            const section = document.createElement('div');
+            section.id = 'node-keys-section';
+            section.className = 'card';
+            section.style.cssText = 'margin-bottom:20px;padding:16px;';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 6px';
+            h.textContent = '🔑 Application keys';
+            const intro = document.createElement('p');
+            intro.style.cssText = 'font-size:12px;color:#8a9bb5;margin:0 0 12px;line-height:1.5;';
+            intro.textContent = 'Give each application on this computer its own key for the local API. '
+                + 'A key can chat and list models, nothing else, and you can revoke it at any time.';
+
+            // The create form.
+            const form = document.createElement('div');
+            form.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px;';
+            const name = document.createElement('input');
+            name.type = 'text';
+            name.maxLength = 64;
+            name.placeholder = 'Name, for example "Code editor"';
+            name.id = 'node-key-name';
+            name.style.cssText = 'flex:1 1 200px;';
+            const scopeLabel = (value, text) => {
+                const label = document.createElement('label');
+                label.style.cssText = 'font-size:12px;display:flex;gap:4px;align-items:center;';
+                const box = document.createElement('input');
+                box.type = 'checkbox';
+                box.checked = true;
+                box.value = value;
+                box.className = 'node-key-scope';
+                const span = document.createElement('span');
+                span.textContent = text;
+                label.append(box, span);
+                return label;
+            };
+            const expiry = document.createElement('select');
+            expiry.id = 'node-key-expiry';
+            for (const [days, text] of [[0, 'Never expires'], [30, 'Expires in 30 days'], [90, 'Expires in 90 days'], [365, 'Expires in 1 year']]) {
+                const opt = document.createElement('option');
+                opt.value = String(days);
+                opt.textContent = text;
+                expiry.appendChild(opt);
+            }
+            expiry.value = '90';
+            const create = document.createElement('button');
+            create.className = 'btn btn-primary';
+            create.textContent = '➕ Create key';
+            form.append(name, scopeLabel('inference', 'Chat'), scopeLabel('models:read', 'List models'), expiry, create);
+
+            // Where a new key is shown, once.
+            const shown = document.createElement('div');
+            shown.id = 'node-key-shown';
+            shown.style.cssText = 'display:none;margin-bottom:12px;padding:12px;border-radius:8px;background:rgba(34,197,94,0.12);';
+
+            const list = document.createElement('div');
+            list.id = 'node-keys-list';
+            list.textContent = 'Loading keys…';
+
+            create.addEventListener('click', async () => {
+                const scopes = [...form.querySelectorAll('.node-key-scope')].filter((b) => b.checked).map((b) => b.value);
+                create.disabled = true;
+                try {
+                    const r = await window.api.nodeKeyCreate({ name: name.value, scopes, expiresInDays: Number(expiry.value) });
+                    if (!r || !r.success || !r.data || typeof r.data.key !== 'string') {
+                        showToast(`❌ Key not created: ${(r && (r.error || (r.data && r.data.error && r.data.error.message))) || 'unknown error'}`, 'error', 8000);
+                        return;
+                    }
+                    showNewKey(shown, r.data.key);
+                    name.value = '';
+                    refreshNodeKeys();
+                } catch (e) {
+                    showToast(`❌ Key not created: ${e.message}`, 'error');
+                } finally {
+                    create.disabled = false;
+                }
+            });
+
+            section.append(h, intro, form, shown, list);
+            setTimeout(() => refreshNodeKeys(), 0);
+            return section;
+        }
+
+        // Show a new key once, with a copy button. It is shown once only:
+        // the daemon keeps just its hash, and the page doesn't keep it.
+        function showNewKey(box, key) {
+            box.textContent = '';
+            const note = document.createElement('p');
+            note.style.cssText = 'margin:0 0 8px;font-size:12px;';
+            note.textContent = 'Copy this key now. It is shown once only and can\'t be shown again.';
+            const field = document.createElement('input');
+            field.type = 'text';
+            field.readOnly = true;
+            field.value = key;
+            field.style.cssText = 'width:100%;font-family:monospace;margin-bottom:8px;';
+            const copy = document.createElement('button');
+            copy.className = 'btn btn-secondary';
+            copy.textContent = '📋 Copy';
+            copy.addEventListener('click', async () => {
+                try { await navigator.clipboard.writeText(field.value); showToast('Key copied', 'success'); }
+                catch { field.select(); }
+            });
+            const done = document.createElement('button');
+            done.className = 'btn btn-secondary';
+            done.textContent = 'Done';
+            done.style.marginLeft = '8px';
+            done.addEventListener('click', () => { field.value = ''; box.textContent = ''; box.style.display = 'none'; });
+            box.append(note, field, copy, done);
+            box.style.display = 'block';
+        }
+
+        async function refreshNodeKeys() {
+            const list = document.getElementById('node-keys-list');
+            if (!list || !window.api.nodeKeysList) return;
+            let r;
+            try { r = await window.api.nodeKeysList(); } catch (e) { r = { success: false, error: e.message }; }
+            list.textContent = '';
+            if (!r || !r.success || !r.data || !Array.isArray(r.data.keys)) {
+                list.textContent = `Keys unavailable: ${(r && r.error) || 'the NODE did not answer'}`;
+                return;
+            }
+            if (!r.data.keys.length) {
+                list.textContent = 'No application keys yet.';
+                return;
+            }
+            const fmt = (t) => (t ? new Date(t).toLocaleString() : '—');
+            for (const k of r.data.keys) {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:8px 0;border-top:1px solid rgba(148,163,184,0.2);font-size:12px;';
+                const who = document.createElement('strong');
+                who.textContent = String(k.name);
+                const tail = document.createElement('code');
+                tail.textContent = '…' + String(k.last4);
+                const scopes = document.createElement('span');
+                scopes.textContent = (Array.isArray(k.scopes) ? k.scopes : []).map((s) => (s === 'inference' ? 'Chat' : s === 'models:read' ? 'List models' : String(s))).join(', ');
+                const used = document.createElement('span');
+                used.style.color = '#8a9bb5';
+                used.textContent = `Last used: ${fmt(k.last_used)} · Expires: ${k.expires_at ? fmt(k.expires_at) : 'never'}`;
+                const revoke = document.createElement('button');
+                revoke.className = 'btn btn-secondary';
+                revoke.style.marginLeft = 'auto';
+                revoke.textContent = 'Revoke';
+                revoke.addEventListener('click', async () => {
+                    if (!confirm(`Revoke the key "${k.name}"? Applications using it stop working at once.`)) return;
+                    revoke.disabled = true;
+                    const res = await window.api.nodeKeyRevoke(String(k.id));
+                    if (!res || !res.success) showToast(`❌ Not revoked: ${(res && res.error) || 'unknown error'}`, 'error');
+                    refreshNodeKeys();
+                });
+                row.append(who, tail, scopes, used, revoke);
+                list.appendChild(row);
+            }
+        }
+        // ─── end of application keys ───
+
         async function stopNodeModel(id, btn) {
             btn.disabled = true;
             btn.textContent = '⏳ Stopping…';
@@ -1287,6 +1454,72 @@
                 refreshNodeModels();
             }
         }
+
+        // ─── "Can this computer be sold?" (issue #218) ───
+        // Shows the NODE daemon's answer (#214) through SellingView
+        // (selling-view.js). By default the switch is greyed out; it is
+        // never enabled here, because selling itself comes with #205.
+        // Messages from the daemon are inserted with textContent.
+        function renderNodeSellingSection() {
+            const section = document.createElement('div');
+            section.id = 'node-selling-section';
+            section.className = 'card';
+            section.style.cssText = 'margin-bottom:20px;padding:16px;';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 6px';
+            h.textContent = '🏷️ Can this computer be sold?';
+            const row = document.createElement('label');
+            row.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13px;opacity:0.5;';
+            const toggle = document.createElement('input');
+            toggle.type = 'checkbox';
+            toggle.id = 'node-selling-toggle';
+            toggle.disabled = true;
+            toggle.checked = false;
+            const toggleText = document.createElement('span');
+            toggleText.textContent = 'Sell spare capacity on the NETTRADES marketplace';
+            row.append(toggle, toggleText);
+            const title = document.createElement('p');
+            title.id = 'node-selling-title';
+            title.style.cssText = 'margin:10px 0 4px;font-weight:600;';
+            title.textContent = 'Checking…';
+            const detail = document.createElement('p');
+            detail.id = 'node-selling-detail';
+            detail.style.cssText = 'margin:0 0 6px;font-size:12px;color:#8a9bb5;line-height:1.5;';
+            const list = document.createElement('ul');
+            list.id = 'node-selling-reasons';
+            list.style.cssText = 'margin:0;padding-left:18px;font-size:12px;line-height:1.6;';
+            const note = document.createElement('p');
+            note.style.cssText = 'margin:8px 0 0;font-size:11px;color:#8a9bb5;';
+            note.textContent = 'Selling is off by default. Computers people use are never sold.';
+            section.append(h, row, title, detail, list, note);
+            setTimeout(() => refreshNodeSelling(), 0);
+            return section;
+        }
+
+        async function refreshNodeSelling() {
+            const title = document.getElementById('node-selling-title');
+            if (!title) return;
+            let r;
+            try { r = window.api.nodeSellingEligibility ? await window.api.nodeSellingEligibility() : null; }
+            catch (e) { r = { success: false, error: e.message }; }
+            const v = SellingView.viewOf(r);
+            const section = document.getElementById('node-selling-section');
+            const toggle = document.getElementById('node-selling-toggle');
+            // The switch stays off and disabled = true in every state (see above).
+            toggle.disabled = true;
+            toggle.checked = false;
+            section.dataset.state = v.state;
+            title.textContent = (v.state === 'yes' ? '✅ ' : v.state === 'not-yet' ? '⏳ ' : '⛔ ') + v.title;
+            document.getElementById('node-selling-detail').textContent = v.detail;
+            const list = document.getElementById('node-selling-reasons');
+            list.textContent = '';
+            for (const msg of v.reasons) {
+                const li = document.createElement('li');
+                li.textContent = msg;
+                list.appendChild(li);
+            }
+        }
+        // ─── end of selling eligibility ───
 
         // ═══════════════════════════════════════════════════════════════════════════
         // GPUs VIEW — Sub Hub (local V100) + Spokes (AMD rig + others)

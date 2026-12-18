@@ -26,6 +26,7 @@ func TestInstallRunArgsRefusesMistakesAtInstallTime(t *testing.T) {
 		"port out of range":     {"--role", "worker", "--rpc-host", "10.0.0.2", "--rpc-port", "80"},
 		"rpc flags on a node":   {"--rpc-host", "10.0.0.2"},
 		"rpc account on a node": {"--rpc-account", "someone"},
+		"rpc allow on a node":   {"--rpc-allow", "10.44.0.1"},
 	} {
 		if _, err := installRunArgs("/opt/bin", args, never); err == nil {
 			t.Errorf("%s: %v was accepted", name, args)
@@ -79,5 +80,28 @@ func TestInstallRunArgsNeedsAnRPCServerForAWorker(t *testing.T) {
 	_, err := installRunArgs("/opt/bin", []string{"--role", "worker", "--rpc-host", "10.0.0.2"}, never)
 	if err == nil || !strings.Contains(err.Error(), "rpc-server") {
 		t.Fatalf("want an error naming rpc-server, got %v", err)
+	}
+}
+
+// #196: over the internet a worker is reached through WireGuard, so it
+// listens on, and admits, private addresses only. Refused at install time,
+// for that reason (not some other).
+func TestInstallRunArgsRefusesAWorkerOutsidePrivateNetworks(t *testing.T) {
+	has := func(string) bool { return true }
+	for name, c := range map[string]struct {
+		args []string
+		why  string
+	}{
+		"public listen address":      {[]string{"--role", "worker", "--rpc-host", "203.0.113.5"}, "WireGuard"},
+		"public Coordinator address": {[]string{"--role", "worker", "--rpc-host", "10.0.0.2", "--rpc-allow", "198.51.100.1"}, "WireGuard"},
+		"Coordinator by name":        {[]string{"--role", "worker", "--rpc-host", "10.0.0.2", "--rpc-allow", "coordinator.example"}, "IP address"},
+	} {
+		_, err := installRunArgs("/opt/bin", c.args, has)
+		if err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("%s: want an error about %q, got %v", name, c.why, err)
+		}
+	}
+	if _, err := installRunArgs("/opt/bin", []string{"--role", "worker", "--rpc-host", "10.0.0.2", "--rpc-allow", "10.0.0.1"}, has); err != nil {
+		t.Errorf("a private worker was refused: %v", err)
 	}
 }

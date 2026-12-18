@@ -26,10 +26,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
@@ -74,6 +76,7 @@ type options struct {
 	RPCPort    int
 	RPCBin     string
 	RPCAccount string
+	RPCAllow   string // the Coordinator's address, the only one rpc-server admits (#196)
 }
 
 type multiFlag []string
@@ -148,6 +151,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCHost, "rpc-host", "", "worker: the one address rpc-server listens on (the WireGuard or LAN address)")
 	fs.IntVar(&o.RPCPort, "rpc-port", worker.DefaultBasePort, "worker: the first rpc-server port")
 	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
+	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
 	if err := fs.Parse(args); err != nil {
 		return o, nil, err
@@ -301,8 +305,26 @@ func runDaemon(ctx context.Context, o options) error {
 	})
 	dl := models.NewDownloader(modelsDir)
 
+	// Application keys (#178), in the data directory. A file that can't be
+	// read leaves keys switched off, never empty: an empty store would
+	// silently revoke every key. The Launcher's token still works.
+	var keys api.Keys
+	if ks, err := appkeys.Open(filepath.Join(o.DataDir, "keys.json")); err != nil {
+		logf("WARNING: application keys are switched off: %v", err)
+	} else {
+		keys = ks
+	}
+
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// Work started in the background (the Coordinator link, the engine
+	// check) ends before runDaemon returns: it is cancelled, then waited
+	// for, so nothing runs or logs after the daemon has stopped (#228).
+	var background sync.WaitGroup
+	defer func() {
+		cancel()
+		background.Wait()
+	}()
 	// The Coordinator link (#181): signed heartbeats when this NODE is
 	// enrolled. A NODE that isn't enrolled works on its own, as before.
 	// The GPU worker role (#181): rpc-server, one per GPU. Nothing is
@@ -340,10 +362,11 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	if link != nil {
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
-		go link.Run(runCtx)
+		background.Go(func() { link.Run(runCtx) })
 	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
+		Keys: keys,
 		GPUs: gpus.Get,
 		// Whether this computer can be sold, and why not (issue #214). Read
 		// only; the GPUs come from the same cached detection as /v1/gpus.
@@ -372,13 +395,15 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		Shutdown: cancel,
 	})
-	// Preflight in the background so the "listening" line is not delayed
-	// (a first-run antivirus scan or an emulator can make it slow).
-	go eng.Preflight(runCtx)
 	ln, err := api.Listen(o.Addr)
 	if err != nil {
 		return err
 	}
+	// Check the engine in the background so the "listening" line is not
+	// delayed (a first-run antivirus scan or an emulator can make it slow).
+	// It starts once the address is open: a daemon that can't listen
+	// stops at once, with nothing left running.
+	background.Go(func() { eng.Preflight(runCtx) })
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,

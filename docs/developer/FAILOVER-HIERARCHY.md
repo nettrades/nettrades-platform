@@ -29,6 +29,16 @@ When a session is pinned to the `rpc` track and the pre-generation health check 
 | **5. External API** | `allow_external_api_fallback=True` | Route to OpenAI/Anthropic (opt-in only; leaves the network) |
 | **6. Fail loud** | Always on | Raise `ClusterRecovering`, return HTTP 503 with `Retry-After: 30` |
 
+> **Direction (proposed ADR-045, 17 December 2026).** The six tiers become the **default placement policy**, which an organisation can reorder; tier 6, fail loud, stays last. Other changes:
+> - every pool is a registered provider;
+> - "the same model" means the same **model identity** (family and version, weights checksum, quantisation class), or one the organisation has declared equivalent;
+> - affinity is **per turn**, so a conversation can move to another provider between turns;
+> - **priority classes** keep batch and training work from slowing chat;
+> - the operational mode, set only by the administrator, is a hard limit: tier 4 (marketplace) needs Hybrid Mode or Cloud, tier 5 (external API) needs Cloud, and in 100% Sovereign AI the hierarchy ends at tier 6 rather than leave the organisation;
+> - within the mode, paid tiers are used only where the administrator's rules allow, within money budgets.
+>
+> The code described here is today's.
+
 ---
 
 ## The three VRAM sufficiency checks

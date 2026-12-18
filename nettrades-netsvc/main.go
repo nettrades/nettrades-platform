@@ -19,6 +19,8 @@
 //
 // USAGE:
 //   nettrades-netsvc run [flags]        run in the foreground (what the Launcher does)
+//   nettrades-netsvc enrol --coordinator URL   join a Coordinator (#181)
+//   nettrades-netsvc firewall show|apply|remove  GPU worker firewall rule (#196)
 //   nettrades-netsvc install [flags]    register the OS service
 //   nettrades-netsvc uninstall          remove the OS service
 //   nettrades-netsvc version
@@ -60,6 +62,8 @@ func realMain(args []string) int {
 	case "version":
 		fmt.Println(Version)
 		return 0
+	case "firewall":
+		return firewallCmd(args, os.Stdout)
 	case "enrol":
 		return enrolCmd(args, os.Stdin, os.Stdout)
 	case "install", "uninstall":
@@ -68,7 +72,7 @@ func realMain(args []string) int {
 		if code, ok := platformCmd(cmd, args); ok {
 			return code
 		}
-		fmt.Fprintf(os.Stderr, "unknown command %q (run | enrol | install | uninstall | version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (run | enrol | firewall | install | uninstall | version)\n", cmd)
 		return 2
 	}
 }

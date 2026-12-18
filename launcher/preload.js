@@ -383,11 +383,17 @@ contextBridge.exposeInMainWorld('api', {
     nodeWireGuardStatus: () => ipcRenderer.invoke('node-wireguard-status'),
     nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
     nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),
+    // Application keys for the NODE's local API (#178).
+    nodeKeysList: () => ipcRenderer.invoke('node-keys-list'),
+    nodeKeyCreate: (req) => ipcRenderer.invoke('node-key-create', req),
+    nodeKeyRevoke: (id) => ipcRenderer.invoke('node-key-revoke', id),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),
     nodeLoadModel: (model) => ipcRenderer.invoke('node-load-model', model),
     nodeUnloadModel: () => ipcRenderer.invoke('node-unload-model'),
+    // Whether this computer can be sold, and why not (#218). Read only.
+    nodeSellingEligibility: () => ipcRenderer.invoke('node-selling-eligibility'),
     nodeAdmissionSettingsGet: () => ipcRenderer.invoke('node-admission-settings-get'),
     nodeAdmissionSettingsSet: (settings) => ipcRenderer.invoke('node-admission-settings-set', settings),
     // Model catalogue: the renderer sends an id, never a URL.

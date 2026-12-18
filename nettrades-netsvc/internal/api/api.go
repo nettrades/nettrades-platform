@@ -13,6 +13,9 @@
 //     GET  /v1/wireguard           tunnel status
 //     POST /v1/wireguard/install   validate + write config, install, start
 //     POST /v1/wireguard/{start,stop,uninstall}
+//     GET  /v1/keys                application keys (no secrets), #178
+//     POST /v1/keys                create one; the key is in this answer only
+//     DELETE /v1/keys/{id}         revoke one
 //     GET  /v1/selling/eligibility whether this computer can be sold on the
 //                                  marketplace, and why not (issue #214)
 //     anything else                404 JSON (after the token check)
@@ -29,6 +32,12 @@
 //     - Every /v1 route needs "Authorization: Bearer <token>" (constant-time
 //       compare). Default-deny: the token check wraps the whole mux and only
 //       /health is exempt (rule 19).
+//     - Application keys (internal/appkeys, issue #178) are accepted on two
+//       routes only, each needing a scope: POST /v1/chat/completions
+//       (inference) and GET /v1/models (models:read). On any other route a
+//       valid key gets 403, so keys never reach administration (downloads,
+//       shutdown, WireGuard, the keys themselves). An unknown, revoked or
+//       expired key gets 401.
 //     - Requests with an Origin header are refused: the Launcher's main
 //       process does not send one, a web page in a browser does. Together with
 //       the Host check this blocks CSRF and DNS rebinding against localhost.
@@ -53,6 +62,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
@@ -89,8 +99,19 @@ type WireGuard interface {
 	Uninstall() error
 }
 
+// Keys is what the API needs from internal/appkeys.
+type Keys interface {
+	Create(name string, scopes []string, expires *time.Time) (string, appkeys.Key, error)
+	Verify(presented, scope string) (appkeys.Key, error)
+	List() []appkeys.Key
+	Revoke(id string) error
+}
+
 type Deps struct {
-	Token     string
+	Token string
+	// Keys holds the application keys. nil: keys are never accepted, and
+	// the key routes answer 501.
+	Keys      Keys
 	Version   string
 	Engine    Engine
 	Downloads Downloads
@@ -131,6 +152,9 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/wireguard", s.wgStatus)
 	mux.HandleFunc("POST /v1/wireguard/install", s.wgInstall)
 	mux.HandleFunc("POST /v1/wireguard/{action}", s.wgAction)
+	mux.HandleFunc("GET /v1/keys", s.listKeys)
+	mux.HandleFunc("POST /v1/keys", s.createKey)
+	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeKey)
 	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
@@ -169,15 +193,54 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		if r.URL.Path != "/health" {
 			const p = "Bearer "
 			h := r.Header.Get("Authorization")
-			if !strings.HasPrefix(h, p) ||
-				subtle.ConstantTimeCompare([]byte(h[len(p):]), []byte(s.d.Token)) != 1 {
+			if !strings.HasPrefix(h, p) {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				writeErr(w, http.StatusUnauthorized, "missing or invalid token")
 				return
 			}
+			presented := h[len(p):]
+			if subtle.ConstantTimeCompare([]byte(presented), []byte(s.d.Token)) != 1 {
+				// Not the Launcher's token: an application key, or nothing.
+				if code, msg := s.checkKey(presented, r); code != 0 {
+					if code == http.StatusUnauthorized {
+						w.Header().Set("WWW-Authenticate", "Bearer")
+					}
+					writeErr(w, code, msg)
+					return
+				}
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// keyScopes are the only routes an application key can use, and the scope
+// each needs. The match is exact, so /v1/models/download isn't covered by
+// GET /v1/models.
+var keyScopes = map[string]string{
+	"POST /v1/chat/completions": appkeys.ScopeInference,
+	"GET /v1/models":            appkeys.ScopeModelsRead,
+}
+
+// checkKey decides a request that didn't carry the Launcher's token. It
+// returns 0 when an application key allows the request, 401 when there is
+// no valid key, and 403 when a valid key doesn't allow this route.
+func (s *Server) checkKey(presented string, r *http.Request) (int, string) {
+	if s.d.Keys == nil || !strings.HasPrefix(presented, appkeys.Prefix) {
+		return http.StatusUnauthorized, "missing or invalid token"
+	}
+	// A route outside keyScopes gets scope "": no key holds it, so a valid
+	// key ends in ErrScope (403) and an invalid one in ErrInvalid (401).
+	scope := keyScopes[r.Method+" "+r.URL.Path]
+	_, err := s.d.Keys.Verify(presented, scope)
+	switch {
+	case err == nil:
+		return 0, ""
+	case errors.Is(err, appkeys.ErrScope):
+		return http.StatusForbidden, "this application key doesn't allow this request"
+	default:
+		return http.StatusUnauthorized, "missing or invalid token"
+	}
 }
 
 func loopbackHost(hostport string) bool {
@@ -210,6 +273,63 @@ func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) gpus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.d.GPUs(r.Context()))
+}
+
+// listKeys answers the application keys: names, scopes, last 4 characters,
+// dates. Never a key or its hash.
+func (s *Server) listKeys(w http.ResponseWriter, _ *http.Request) {
+	if s.d.Keys == nil {
+		writeErr(w, http.StatusNotImplemented, "application keys are not available")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"keys": s.d.Keys.List()})
+}
+
+// createKey makes a key. The key itself is in this answer only; the
+// Launcher shows it once. Body: {"name", "scopes", "expires_at"?}.
+func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
+	if s.d.Keys == nil {
+		writeErr(w, http.StatusNotImplemented, "application keys are not available")
+		return
+	}
+	var req struct {
+		Name      string     `json:"name"`
+		Scopes    []string   `json:"scopes"`
+		ExpiresAt *time.Time `json:"expires_at"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request body: "+err.Error())
+		return
+	}
+	if req.ExpiresAt != nil && !req.ExpiresAt.After(time.Now()) {
+		writeErr(w, http.StatusBadRequest, "expires_at must be in the future")
+		return
+	}
+	plain, info, err := s.d.Keys.Create(req.Name, req.Scopes, req.ExpiresAt)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, map[string]any{"key": plain, "info": info})
+}
+
+// revokeKey deletes a key; it stops working at once.
+func (s *Server) revokeKey(w http.ResponseWriter, r *http.Request) {
+	if s.d.Keys == nil {
+		writeErr(w, http.StatusNotImplemented, "application keys are not available")
+		return
+	}
+	switch err := s.d.Keys.Revoke(r.PathValue("id")); {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, appkeys.ErrNotFound):
+		writeErr(w, http.StatusNotFound, "no such key")
+	default:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 // sellingCheckTimeout bounds GET /v1/selling/eligibility. The check runs GPU

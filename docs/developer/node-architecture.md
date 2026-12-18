@@ -1,15 +1,21 @@
-# Node Architecture
+# NODE Architecture
 
-## What the Node is
+## What the NODE is
 A native desktop application that runs a private AI model on the user's own hardware. No Docker, no WSL, no repo clone. The user downloads an installer, runs it, and starts chatting—the same experience as LM Studio.
 
-## What runs on the Node
+## What runs on the NODE
 Three processes:
 1. **`nettrades-node`** — the Go daemon. Ships in the installer.
 2. **`llama-server`** — the inference engine. Ships in the installer.
 3. **The Electron Launcher** — the GUI. Ships in the installer.
 
 The Launcher spawns the daemon. The daemon spawns `llama-server`. Python is not present.
+
+A NODE can also be a **GPU worker**: it lends its GPUs to a model split
+across computers by running `rpc-server` (ADR-024). Today that role is
+`scripts/spoke-agent.py`. The proposed ADR-047 moves it into the Go daemon,
+so one signed daemon runs every NODE role: the engine, the GPU worker,
+modules and WireGuard (#181).
 
 ## What the Go daemon does (and does not do)
 **Go daemon:**
@@ -21,10 +27,11 @@ The Launcher spawns the daemon. The daemon spawns `llama-server`. Python is not 
 
 **Go daemon does NOT:**
 - Run the LangGraph supervisor.
-- Talk to Odoo or any connector.
+- Talk to Odoo or any connector. A NODE talks only to its Coordinator
+  (ADR-043, proposed).
 - Serve the admin console.
 - Run fine-tuning.
-- **Do WSL port forwarding** (the Node runs natively, no WSL).
+- **Do WSL port forwarding** (the NODE runs natively, no WSL).
 
 ## IPC between the Launcher and the daemon
 The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token generated on first run and stored in the OS keychain. Endpoints:
@@ -32,6 +39,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/models` — list downloaded models.
 - `POST /v1/models/download` — download a model.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
+- `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
 - `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
 - `POST /v1/shutdown` — graceful shutdown of the daemon and `llama-server`.
 
@@ -43,6 +51,11 @@ The Launcher never runs `bash -c` and never interpolates user input into shell c
 - Binaries at `~/.nettrades/bin/`.
 - Secrets in the OS keychain.
 
+Proposed (ADR-048): on shared computers, such as a computer room,
+the service and the model store become machine-wide on every operating
+system, and NODEs download models from their Coordinator's cache. A person's
+chats belong to their signed-in account, not to the computer.
+
 ## OS service integration
 - Linux: systemd unit `nettrades-node.service`.
 - macOS: launchd plist `~/Library/LaunchAgents/ai.nettrades.node.plist`.
@@ -51,15 +64,45 @@ The Launcher never runs `bash -c` and never interpolates user input into shell c
 Installer registers the service. Uninstaller removes it.
 
 ## Model selection
-Standalone Node: the user selects a model from the in-app catalog.
-Joined Node (enrolled with a Coordinator): the Coordinator's policy selects the model for governed requests. The Node can still serve local requests on its own model. The Launcher displays the mode clearly: "Local mode — you choose the model" vs. "Governed mode — your Coordinator chooses the model."
+Standalone NODE: the user selects a model from the in-app catalog.
+Joined NODE (enrolled with a Coordinator): the Coordinator's policy selects the model for governed requests. The NODE can still serve local requests on its own model. The Launcher displays the mode clearly: "Local mode — you choose the model" vs. "Governed mode — your Coordinator chooses the model."
 
 ## Security
 - Daemon binds only to `127.0.0.1` (never `0.0.0.0`).
 - API token generated on first run, stored in OS keychain, never logged.
-- WireGuard private key generated on the Node, never leaves.
+- WireGuard private key generated on the NODE, never leaves.
 - Model downloads verified by checksum (SHA-256).
 - Signed installer (see ADR-026).
+- **Application keys** (ADR-044, proposed; #178): other applications on the
+  computer, such as an editor, call the NODE with their own `ntk_` key,
+  created and revoked in the Launcher and stored hashed. A key is required on
+  every call. Serving to the local network is opt-in, and needs a key and
+  TLS.
+- **MCP host** (ADR-044, proposed): the NODE's chat can use local MCP servers
+  that the person approves. It is off by default, and those servers are never
+  reachable through the NODE's API.
+
+## Host safety
+A NODE runs on someone's computer, so it must never make that computer
+unusable. The design is `node-host-safety.md` (PR #170; ADR-046,
+proposed).
+- **Always on (merged, #176):** a GPU memory reserve through llama.cpp's
+  `--fit` and `--fit-target` (more on a GPU that drives a display), small GPU
+  batches on a display GPU, low CPU priority with cores left for the person,
+  and a memory cap, with the engine stopped first when memory runs out.
+- **Planned (#173 to #175):** the Shared, Available and Paused modes, quiet
+  hours, and every setting adjustable in the Launcher, and on the
+  Coordinator for an organisation. No record of anyone's activity is kept.
+
+## Joining a Coordinator
+- **Merged (#167), Coordinator side:** an admin issues a single-use enrolment
+  token. The NODE makes a key pair and signs its requests and heartbeats
+  (ADR-034 decision 9).
+- **Planned:** the daemon's enrolment client (#181). Proposed by ADR-048:
+  - the NODE finds its Coordinator by configuration, a DNS service record or
+    mDNS;
+  - the dashboard lists "found, not enrolled" computers;
+  - NODEs are added by pairing code or by a fleet token for a whole room.
 
 ## Build and release
 - `goreleaser` cross-compiles for `linux/amd64`, `linux/arm64` (Jetson), `darwin/arm64`, `windows/amd64`.
@@ -77,7 +120,7 @@ is correct for the current code.
 |---|---|
 | Daemon binary | `nettrades-netsvc` (`.exe` on Windows). The rename to `nettrades-node` is not done; installer scripts still use the old name. |
 | Windows service | SCM name `NETTRADESNetSvc` (kept for the installer scripts), display name "NETTRADES Node". |
-| Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\Node` (Windows service). Not `~/.nettrades/bin`. |
+| Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\NODE` (Windows service). Not `~/.nettrades/bin`. |
 | Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
 | SQLite `node.db` | **Not implemented.** The daemon keeps no database. |
 | API address | `127.0.0.1:47800` by default (`--addr`, loopback only; non-loopback is refused at startup). |
@@ -88,7 +131,8 @@ is correct for the current code.
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
 `POST /v1/chat/completions` (OpenAI-compatible, streamed through),
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
-`POST /v1/wireguard/{start,stop,uninstall}`, `GET /v1/selling/eligibility`
+`POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
+`GET /v1/selling/eligibility`
 (`{"can_sell": false, "supported": false, "reasons": [{"code", "message",
 "permanent"}]}`. By default a computer can't be sold. `supported` is false
 for technology limits, such as Windows, macOS or a GPU that isn't NVIDIA,
@@ -96,6 +140,16 @@ and the Launcher greys selling out; a check that can't finish answers
 `can_sell: false, supported: false`). Every `/v1` route needs
 `Authorization: Bearer <token>`; requests with an `Origin` header or a
 non-loopback `Host` are refused.
+
+**Application keys (#178).** Applications on the computer, such as editors
+and agent tools, use their own key (`ntk_` and 43 characters) instead of the
+Launcher's token. A key works only on `POST /v1/chat/completions` (scope
+`inference`) and `GET /v1/models` (scope `models:read`); on any other route
+it gets 403. An unknown, revoked or expired key gets 401. The daemon stores
+only each key's SHA-256 hash and last 4 characters, in `keys.json` in its
+data directory (mode 0600). A new key is shown once, in the Launcher. If
+`keys.json` can't be read, keys are switched off (never treated as empty),
+and the Launcher's token still works.
 
 ### Token
 
@@ -120,7 +174,7 @@ daemon does not refuse a model that will not fit.
 ### Engine
 
 One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
-Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per Node,
+Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per NODE,
 bound to `127.0.0.1` on a random port. The model is chosen per request; a
 different model swaps the process (ending any stream from the previous one).
 A missing model is an error and is never substituted. `-ngl 99` is used when
@@ -142,7 +196,7 @@ the service (installing a tunnel needs Administrator rights). Elsewhere the
 API answers 501. Linux `wgctrl` and macOS `wireguard-go` are not implemented.
 The configuration, including the private key, is supplied by the caller and
 validated field by field. The design above says "WireGuard private key
-generated on the Node" — that is **not** how it works today.
+generated on the NODE" — that is **not** how it works today.
 
 ### Service install and update
 
@@ -233,8 +287,28 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   `--rpc-port` (default 50052) upwards. With no GPU, one CPU process.
 - `rpc-server` has no authentication, so it listens on **one** IP address:
   the WireGuard or LAN address given in `--rpc-host`. Every-interface
-  addresses and host names are refused. The LAN firewall must allow only the
-  Coordinator to reach these ports.
+  addresses, host names and public addresses are refused: over the
+  internet a worker is reached only through WireGuard, on its WireGuard
+  address.
+- **Firewall (#196).** The worker does not start `rpc-server` until a
+  firewall rule admits only the Coordinator to its ports. On Linux this is
+  an nftables table of its own, `inet nettrades_rpc`, which runs just before
+  the usual filter chains. It accepts the Coordinator's address and drops
+  everyone else on the `rpc-server` ports. It never opens anything another
+  firewall closes, and changes nothing for other ports. Once, as root:
+
+  ```bash
+  sudo nettrades-netsvc firewall apply --allow 10.44.0.1 --persist
+  ```
+
+  `--persist` saves the rule in `/etc/nettrades/rpc-firewall.nft`, with the
+  `nettrades-rpc-firewall.service` unit that loads it at boot.
+  `firewall show --allow …` prints the rule for administrators who manage
+  the firewall another way; `firewall remove` takes it all away. The
+  Coordinator's address comes from `--rpc-allow`, or from the enrolment
+  when the Coordinator was enrolled by IP address. Ports 50052 to 50059 are
+  covered by default (`--count`), one per GPU. Windows and macOS have no
+  rule yet, so the worker role runs on Linux only.
 - The memory reported to the Coordinator is the GPU memory minus the host
   safety reserve. No `--mem` flag is passed, because its meaning differs
   between llama.cpp builds.
@@ -286,3 +360,8 @@ The following are not implemented:
 - An Intel macOS bundle (`mac-x64`).
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
+- The enrolment client and the GPU worker role in the daemon (#181).
+- Application keys (#178).
+- Host-safety modes and settings (#173 to #175).
+- Discovery, pairing codes, fleet tokens and the model cache (ADR-048,
+  proposed).

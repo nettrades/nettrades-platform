@@ -189,6 +189,12 @@ func startWorkers(ctx context.Context, o options, g gpu.Result, logf func(string
 	if err != nil {
 		return nil, err
 	}
+	// #196: rpc-server has no authentication, so it starts only on a
+	// private (LAN or WireGuard) address, behind a firewall rule that
+	// admits the Coordinator alone (checkWorkerNetwork in firewall.go).
+	if err := checkWorkerNetwork(ctx, o, len(procs)); err != nil {
+		return nil, err
+	}
 	prepare, err := worker.AccountFor(o.RPCAccount)
 	if err != nil {
 		return nil, err

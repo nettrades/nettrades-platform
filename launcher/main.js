@@ -68,6 +68,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
+const appKeys = require('./app-keys');
 const ipcValidate = require('./ipc-validate');
 const { makeChangeLogger } = require('./log-throttle');
 
@@ -1442,6 +1443,20 @@ registerSafe('node-wireguard-action', async (_, action) => {
     return nodeCall((c) => c.wireguardAction(action));
 });
 
+// Application keys for the NODE's local API (#178). Requests are checked by
+// app-keys.js, then by the daemon. The created key is in the daemon's answer
+// once and goes straight to the page: these handlers log nothing.
+registerSafe('node-keys-list', async () => nodeCall((c) => c.keysList()));
+registerSafe('node-key-create', async (_, req) => {
+    const r = appKeys.createBody(req);
+    if (!r.ok) return { success: false, error: r.error };
+    return nodeCall((c) => c.keyCreate(r.body));
+});
+registerSafe('node-key-revoke', async (_, id) => {
+    if (!appKeys.validId(id)) return { success: false, error: 'invalid key id' };
+    return nodeCall((c) => c.keyRevoke(id));
+});
+
 // "Install service": run the Node at login/boot without the Launcher.
 // Linux/macOS: per-user unit, no prompt. Windows: one UAC prompt.
 registerSafe('node-install-service', async () => {
@@ -1459,6 +1474,10 @@ registerSafe('node-install-service', async () => {
         return { success: false, error: e.message };
     }
 });
+
+// Whether this computer can be sold, and why not (#218). Read only, no
+// arguments from the page; selling-view.js decides what the panel shows.
+registerSafe('node-selling-eligibility', async () => nodeCall((c) => c.sellingEligibility()));
 
 app.on('before-quit', (e) => {
     if (nodeQuitting || !nodeHandle || !nodeHandle.child) return;
