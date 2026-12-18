@@ -175,3 +175,33 @@ func TestBootUnitReloadsTheSavedRule(t *testing.T) {
 		}
 	}
 }
+
+// The keep timer reloads the saved rule every minute (#233). Its service
+// only loads the rule: stopping it must never take the rule away.
+func TestKeepUnitsReloadTheSavedRuleEveryMinute(t *testing.T) {
+	s := KeepService("/usr/sbin/nft", "/etc/nettrades/rpc-firewall.nft")
+	for _, want := range []string{
+		"Type=oneshot",
+		"ExecStart=/usr/sbin/nft -f /etc/nettrades/rpc-firewall.nft",
+		"After=nftables.service",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("service lacks %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "ExecStop") || strings.Contains(s, "delete") {
+		t.Errorf("the keep service must never remove the rule:\n%s", s)
+	}
+	tm := KeepTimer("nettrades-rpc-firewall-keep.service")
+	for _, want := range []string{
+		"OnBootSec=",
+		"OnUnitActiveSec=60s",
+		"AccuracySec=",
+		"Unit=nettrades-rpc-firewall-keep.service",
+		"WantedBy=timers.target",
+	} {
+		if !strings.Contains(tm, want) {
+			t.Errorf("timer lacks %q:\n%s", want, tm)
+		}
+	}
+}

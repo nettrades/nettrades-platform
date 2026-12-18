@@ -17,6 +17,9 @@ type Workers struct {
 	Host  string
 	Procs []Proc
 	sups  []*supervisor.Supervisor
+
+	mu     sync.Mutex
+	halted string // why Halt stopped rpc-server; "" while it runs
 }
 
 // ProcStatus is one rpc-server's state, for GET /health.
@@ -67,8 +70,33 @@ func (w *Workers) Status() []ProcStatus {
 	return out
 }
 
-// Backends are the addresses for the heartbeat.
-func (w *Workers) Backends() []string { return Backends(w.Host, w.Procs) }
+// Backends are the addresses for the heartbeat; none once halted, so the
+// Coordinator sends no more work.
+func (w *Workers) Backends() []string {
+	if w.Halted() != "" {
+		return nil
+	}
+	return Backends(w.Host, w.Procs)
+}
+
+// Halt stops every rpc-server until the daemon is restarted, and records
+// why (the first reason is kept). Used when the firewall rule that admits
+// only the Coordinator can no longer be confirmed (#233).
+func (w *Workers) Halt(reason string) {
+	w.mu.Lock()
+	if w.halted == "" {
+		w.halted = reason
+	}
+	w.mu.Unlock()
+	w.Stop()
+}
+
+// Halted is why Halt stopped rpc-server, or "".
+func (w *Workers) Halted() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.halted
+}
 
 // Stop stops every rpc-server, each within its own time limit.
 func (w *Workers) Stop() {

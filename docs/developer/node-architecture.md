@@ -273,13 +273,24 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   ```
 
   `--persist` saves the rule in `/etc/nettrades/rpc-firewall.nft`, with the
-  `nettrades-rpc-firewall.service` unit that loads it at boot.
+  `nettrades-rpc-firewall.service` unit that loads it at boot and the
+  `nettrades-rpc-firewall-keep.timer` that loads it again every minute
+  (#233). Loading it is one nftables transaction, so a rule that is already
+  there is left as it is.
   `firewall show --allow …` prints the rule for administrators who manage
-  the firewall another way; `firewall remove` takes it all away. The
+  the firewall another way; `firewall remove` takes it all away, stopping
+  the timer first. The
   Coordinator's address comes from `--rpc-allow`, or from the enrolment
   when the Coordinator was enrolled by IP address. Ports 50052 to 50059 are
   covered by default (`--count`), one per GPU. Windows and macOS have no
   rule yet, so the worker role runs on Linux only.
+- **While `rpc-server` runs (#233),** the worker checks the rule again every
+  30 seconds. As root it checks the loaded table and, if the rule differs,
+  loads it once more. Otherwise it checks the saved rule, the boot unit
+  and the timer. If the check still fails, every `rpc-server` stops, the
+  heartbeat stops offering them, and `GET /health` (`worker_firewall`) and
+  the log say why. Restore the rule and restart the service to start them
+  again.
 - The memory reported to the Coordinator is the GPU memory minus the host
   safety reserve. No `--mem` flag is passed, because its meaning differs
   between llama.cpp builds.
