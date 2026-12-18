@@ -112,16 +112,35 @@ def test_a_client_with_the_authority_completes_a_handshake(tmp_path):
     listener.close()
 
 
-def test_join_token_carries_the_pin():
-    pin = "sha256:" + "ab" * 32
-    joined = node_tls.join_token("tok-EN_abc123", pin)
-    assert joined == "nte1.tok-EN_abc123." + "ab" * 32
-    assert node_tls.split_join_token(joined) == ("tok-EN_abc123", pin)
-    for bad in ("tok", "nte1.tok", "nte2.tok." + "ab" * 32, "nte1.tok.zz"):
+def test_join_token_carries_the_authority(tmp_path):
+    """The join token carries the authority's certificate itself, so the NODE
+    checks the Coordinator with the standard certificate check against that
+    one authority."""
+    node_tls.init(tmp_path, ["10.8.0.1"])
+    der = node_tls.ca_cert_der(tmp_path)
+    joined = node_tls.join_token("tok-EN_abc123", der)
+    assert joined.startswith("nte2.tok-EN_abc123.")
+    assert len(joined) < 1024
+    assert node_tls.split_join_token(joined) == ("tok-EN_abc123", der)
+    ca_b64 = joined.split(".")[2]
+    for bad in (
+        "tok",
+        "nte2.tok",
+        "nte1.tok." + ca_b64,
+        "nte2.tok.zz",
+        "nte2.tok." + ca_b64[:-8],
+        "nte2.." + ca_b64,
+    ):
         with pytest.raises(ValueError):
             node_tls.split_join_token(bad)
     with pytest.raises(ValueError):
-        node_tls.join_token("has.dot", pin)
+        node_tls.join_token("has.dot", der)
+    # The server certificate is not an authority, so it is not accepted.
+    server = x509.load_pem_x509_certificate(
+        (tmp_path / node_tls.SERVER_CERT).read_bytes()
+    ).public_bytes(serialization.Encoding.DER)
+    with pytest.raises(ValueError):
+        node_tls.join_token("tok", server)
 
 
 async def _call(asgi, path, client=("10.8.0.5", 40000), scheme="https"):

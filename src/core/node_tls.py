@@ -1,8 +1,8 @@
 # =============================================================================
 # FILE: src/core/node_tls.py
 # PURPOSE:
-#   TLS between NODEs and the Coordinator, with the Coordinator pinned from
-#   the NODE's first connection (issue #192).
+#   TLS between NODEs and the Coordinator. From its first connection, a
+#   NODE trusts only the Coordinator's own NODE authority (issue #192).
 #
 #   The Coordinator keeps its own NODE certificate authority, separate from
 #   the public certificate the reverse proxy gets from Let's Encrypt (that
@@ -11,15 +11,20 @@
 #   to. NODE traffic (enrolment and signed heartbeats) is served on its own
 #   TLS listener with that certificate (start_node_listener()).
 #
-#   The pin is the SHA-256 of the authority's public key, written
-#   "sha256:<64 hex>", the same as kubeadm's --discovery-token-ca-cert-hash.
 #   An enrolment token is handed out as a join token,
-#   "nte1.<token>.<64 hex>", so one string gives the NODE both the token and
-#   the pin. The NODE refuses any Coordinator whose chain does not contain
-#   an authority with that key, before it sends the token.
+#   "nte2.<token>.<authority>", where <authority> is the authority's
+#   certificate (DER, base64url without padding, about 550 characters). One
+#   string gives the NODE both the token and the authority it must trust.
+#   The NODE uses the standard certificate check with that authority as its
+#   only trusted root, for the address it dialled, before it sends the
+#   token; the operating system's authorities play no part.
 #
-#   Renewing the server certificate (init() again) keeps the authority and
-#   so the pin: enrolled NODEs need nothing. Replacing the authority means
+#   The pin, the SHA-256 of the authority's public key written
+#   "sha256:<64 hex>" (as kubeadm's --discovery-token-ca-cert-hash), is a
+#   short fingerprint of the authority for people to compare.
+#
+#   Renewing the server certificate (init() again) keeps the authority,
+#   and so its pin: enrolled NODEs need nothing. Replacing the authority means
 #   enrolling every NODE again.
 #
 #   Files in the TLS directory (NODE_TLS_DIR), the only one the running
@@ -47,6 +52,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
+import binascii
 import datetime
 import hashlib
 import ipaddress
@@ -83,7 +90,9 @@ SCOPE_FLAG = "nettrades_node_tls"
 # Default port of the NODE listener.
 DEFAULT_PORT = 8443
 
-JOIN_PREFIX = "nte1"
+# "nte2": the token carries the authority's certificate ("nte1", only ever
+# on a development branch, carried the pin alone).
+JOIN_PREFIX = "nte2"
 _PIN_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 _HOST_RE = re.compile(
     r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$",
@@ -308,6 +317,12 @@ def pin_of(directory) -> str:
     return _pin(cert)
 
 
+def ca_cert_der(directory) -> bytes:
+    """The authority's certificate in directory, DER-encoded."""
+    cert = x509.load_pem_x509_certificate((Path(directory) / CA_CERT).read_bytes())
+    return cert.public_bytes(serialization.Encoding.DER)
+
+
 def configured_dir() -> Optional[Path]:
     """NODE_TLS_DIR, when it holds a server certificate; otherwise None."""
     d = os.getenv("NODE_TLS_DIR", "").strip()
@@ -322,24 +337,41 @@ def configured_dir() -> Optional[Path]:
 # ---------------------------------------------------------------------------
 # Join tokens
 # ---------------------------------------------------------------------------
-def join_token(token: str, pin: str) -> str:
-    """'nte1.<token>.<hex>': the enrolment token and the pin in one string."""
+def _check_authority(der: bytes) -> None:
+    """ValueError unless der is a certificate authority's certificate."""
+    try:
+        cert = x509.load_der_x509_certificate(der)
+        ca = cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
+    except (ValueError, x509.ExtensionNotFound):
+        raise ValueError("not a certificate authority's certificate") from None
+    if not ca:
+        raise ValueError("not a certificate authority's certificate")
+
+
+def join_token(token: str, ca_der: bytes) -> str:
+    """'nte2.<token>.<authority>': the enrolment token and the authority's
+    certificate (DER, base64url without padding) in one string."""
     if "." in token or not token:
         raise ValueError("enrolment token must not be empty or contain '.'")
-    if not _PIN_RE.match(pin):
-        raise ValueError("pin must be sha256:<64 lowercase hex>")
-    return f"{JOIN_PREFIX}.{token}.{pin[len('sha256:'):]}"
+    _check_authority(ca_der)
+    b64 = base64.urlsafe_b64encode(ca_der).rstrip(b"=").decode("ascii")
+    return f"{JOIN_PREFIX}.{token}.{b64}"
 
 
-def split_join_token(joined: str) -> tuple[str, str]:
-    """(token, pin) from a join token; ValueError if it is not one."""
+def split_join_token(joined: str) -> tuple[str, bytes]:
+    """(token, authority DER) from a join token; ValueError if it is not one."""
     parts = joined.split(".")
     if len(parts) != 3 or parts[0] != JOIN_PREFIX or not parts[1]:
         raise ValueError("not a NETTRADES join token")
-    pin = "sha256:" + parts[2]
-    if not _PIN_RE.match(pin):
-        raise ValueError("join token has no valid pin")
-    return parts[1], pin
+    b64 = parts[2]
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", b64):
+        raise ValueError("join token has no valid authority")
+    try:
+        der = base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4))
+    except (binascii.Error, ValueError):
+        raise ValueError("join token has no valid authority") from None
+    _check_authority(der)
+    return parts[1], der
 
 
 # ---------------------------------------------------------------------------
@@ -460,7 +492,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         default=[],
         help="an address or host name NODEs connect to; repeat for several",
     )
-    pp = sub.add_parser("pin", help="print the pin NODEs check")
+    pp = sub.add_parser("pin", help="print the authority's fingerprint (its pin)")
     pp.add_argument("--dir", required=True)
     a = p.parse_args(argv)
     try:

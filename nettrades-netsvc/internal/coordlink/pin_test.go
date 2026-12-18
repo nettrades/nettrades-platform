@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"math/big"
@@ -27,7 +28,11 @@ import (
 type testCA struct {
 	cert *x509.Certificate
 	key  *ecdsa.PrivateKey
-	pin  string
+}
+
+// joinToken is the join token the Coordinator would hand out with tok.
+func (ca testCA) joinToken(tok string) string {
+	return "nte2." + tok + "." + base64.RawURLEncoding.EncodeToString(ca.cert.Raw)
 }
 
 func newTestCA(t *testing.T) testCA {
@@ -48,8 +53,7 @@ func newTestCA(t *testing.T) testCA {
 		t.Fatal(err)
 	}
 	cert, _ := x509.ParseCertificate(der)
-	sum := sha256.Sum256(cert.RawSubjectPublicKeyInfo)
-	return testCA{cert, key, "sha256:" + hex.EncodeToString(sum[:])}
+	return testCA{cert, key}
 }
 
 // serverCert issues a server certificate for ips and returns it with the
@@ -92,12 +96,18 @@ func tlsCoordinator(t *testing.T, cert tls.Certificate, h http.Handler) *httptes
 }
 
 func TestParseJoinToken(t *testing.T) {
-	pin := "sha256:" + strings.Repeat("ab", 32)
-	tok, got, err := ParseJoinToken("nte1.tok-EN_abc123." + strings.Repeat("ab", 32))
-	if err != nil || tok != "tok-EN_abc123" || got != pin {
-		t.Fatalf("got %q %q %v", tok, got, err)
+	ca := newTestCA(t)
+	joined := ca.joinToken("tok-EN_abc123")
+	tok, got, err := ParseJoinToken(joined)
+	if err != nil || tok != "tok-EN_abc123" || !got.Equal(ca.cert) {
+		t.Fatalf("got %q %v %v", tok, got, err)
 	}
-	for _, bad := range []string{"tok", "nte1.tok", "nte2.tok." + strings.Repeat("ab", 32), "nte1.tok.zz", "nte1.." + strings.Repeat("ab", 32), "nte1.a.b." + strings.Repeat("ab", 32)} {
+	b64 := strings.SplitN(joined, ".", 3)[2]
+	// A server certificate is not an authority.
+	leaf, _ := x509.ParseCertificate(ca.serverCert(t, "127.0.0.1").Certificate[0])
+	notCA := "nte2.tok." + base64.RawURLEncoding.EncodeToString(leaf.Raw)
+	for _, bad := range []string{"tok", "nte2.tok", "nte1.tok." + b64, "nte2.tok.zz", "nte2.tok." + b64[:len(b64)-8],
+		"nte2.." + b64, "nte2.a.b." + b64, "nte2.tok." + b64 + "=", notCA} {
 		if _, _, err := ParseJoinToken(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}
@@ -110,7 +120,7 @@ func TestPinnedClientChecksTheAuthority(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
 
 	good := tlsCoordinator(t, ca.serverCert(t, "127.0.0.1"), ok)
-	c, err := PinnedClient("127.0.0.1", ca.pin, 5*time.Second)
+	c, err := PinnedClient("127.0.0.1", ca.cert, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +133,7 @@ func TestPinnedClientChecksTheAuthority(t *testing.T) {
 	// A Coordinator with a certificate from another authority, even one
 	// with the right address, is refused.
 	impostor := tlsCoordinator(t, other.serverCert(t, "127.0.0.1"), ok)
-	if _, err := c.Get(impostor.URL); err == nil || !strings.Contains(err.Error(), "pin") {
+	if _, err := c.Get(impostor.URL); err == nil || !strings.Contains(err.Error(), "unknown authority") {
 		t.Errorf("another authority was accepted (err %v)", err)
 	}
 
@@ -133,16 +143,23 @@ func TestPinnedClientChecksTheAuthority(t *testing.T) {
 		t.Error("a certificate for another address was accepted")
 	}
 
-	// A chain without the authority in it cannot be checked, so is refused.
+	// The authority comes from the join token, not from the server: a
+	// chain without it is still checked, and accepted.
 	leafOnly := ca.serverCert(t, "127.0.0.1")
 	leafOnly.Certificate = leafOnly.Certificate[:1]
 	bare := tlsCoordinator(t, leafOnly, ok)
-	if _, err := c.Get(bare.URL); err == nil {
-		t.Error("a chain without the authority was accepted")
+	if resp, err := c.Get(bare.URL); err != nil {
+		t.Errorf("a chain without the authority was refused: %v", err)
+	} else {
+		resp.Body.Close()
 	}
 
-	if _, err := PinnedClient("127.0.0.1", "sha256:xyz", time.Second); err == nil {
-		t.Error("a malformed pin was accepted")
+	if _, err := PinnedClient("127.0.0.1", nil, time.Second); err == nil {
+		t.Error("no authority was accepted")
+	}
+	leaf, _ := x509.ParseCertificate(ca.serverCert(t, "127.0.0.1").Certificate[0])
+	if _, err := PinnedClient("127.0.0.1", leaf, time.Second); err == nil {
+		t.Error("a certificate that is not an authority was accepted")
 	}
 }
 
@@ -157,7 +174,7 @@ func TestEnrolNeverSendsTheTokenToAnImpostor(t *testing.T) {
 	})
 	impostor := tlsCoordinator(t, other.serverCert(t, "127.0.0.1"), h)
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if _, err := Enrol(context.Background(), impostor.URL, "secret-token", ca.pin, "rig", pub); err == nil {
+	if _, err := Enrol(context.Background(), impostor.URL, "secret-token", ca.cert, "rig", pub); err == nil {
 		t.Fatal("enrolled with an impostor")
 	}
 	if got.Load() != 0 {
@@ -165,29 +182,29 @@ func TestEnrolNeverSendsTheTokenToAnImpostor(t *testing.T) {
 	}
 }
 
-func TestEnrolOverPinnedTLSKeepsThePin(t *testing.T) {
+func TestEnrolOverPinnedTLSKeepsTheAuthority(t *testing.T) {
 	ca := newTestCA(t)
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	srv := tlsCoordinator(t, ca.serverCert(t, "127.0.0.1"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(201)
 		_ = json.NewEncoder(w).Encode(map[string]any{"node_key": "nd-0123456789abcdef", "endpoint": "127.0.0.1", "audience": Audience, "heartbeat_token_seconds": 60})
 	}))
-	e, err := Enrol(context.Background(), srv.URL, "tok", ca.pin, "rig", pub)
+	e, err := Enrol(context.Background(), srv.URL, "tok", ca.cert, "rig", pub)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.CAPin != ca.pin {
-		t.Fatalf("pin not kept: %q", e.CAPin)
+	if got, err := e.Authority(); err != nil || !got.Equal(ca.cert) {
+		t.Fatalf("authority not kept: %v %v", got, err)
 	}
 	path := filepath.Join(t.TempDir(), "coordinator.json")
 	if err := SaveEnrolment(path, e); err != nil {
 		t.Fatal(err)
 	}
 	back, err := LoadEnrolment(path)
-	if err != nil || back.CAPin != ca.pin {
+	if err != nil || back.CACert != e.CACert {
 		t.Fatalf("reloaded %+v, %v", back, err)
 	}
-	// Heartbeats use the same pin.
+	// Heartbeats trust the same authority.
 	c, err := ClientFor(back, time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -197,22 +214,27 @@ func TestEnrolOverPinnedTLSKeepsThePin(t *testing.T) {
 	}
 }
 
-// https without a pin is never used: not at enrolment, not from a saved file.
-func TestHTTPSNeedsAPin(t *testing.T) {
+// https without the authority is never used: not at enrolment, not from a
+// saved file.
+func TestHTTPSNeedsTheAuthority(t *testing.T) {
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
-	if _, err := Enrol(context.Background(), "https://127.0.0.1:1", "tok", "", "rig", pub); err == nil || !strings.Contains(err.Error(), "join token") {
-		t.Errorf("https enrolment without a pin: %v", err)
+	if _, err := Enrol(context.Background(), "https://127.0.0.1:1", "tok", nil, "rig", pub); err == nil || !strings.Contains(err.Error(), "join token") {
+		t.Errorf("https enrolment without the authority: %v", err)
 	}
 	e := Enrolment{CoordinatorURL: "https://c.example.com", NodeKey: "nd-0123456789abcdef", Audience: Audience, HeartbeatTokenSeconds: 60}
 	if err := e.check(); err == nil {
-		t.Error("a saved https enrolment without a pin was accepted")
+		t.Error("a saved https enrolment without the authority was accepted")
 	}
-	e.CAPin = "sha256:" + strings.Repeat("0", 64)
+	e.CACert = "not a certificate"
+	if err := e.check(); err == nil {
+		t.Error("a saved https enrolment with a broken authority was accepted")
+	}
+	e.CACert = AuthorityPEM(newTestCA(t).cert)
 	if err := e.check(); err != nil {
 		t.Error(err)
 	}
-	// Plain http to this computer needs no pin.
-	e.CoordinatorURL, e.CAPin = "http://127.0.0.1:8000", ""
+	// Plain http to this computer needs no authority.
+	e.CoordinatorURL, e.CACert = "http://127.0.0.1:8000", ""
 	if err := e.check(); err != nil {
 		t.Error(err)
 	}
@@ -225,7 +247,7 @@ func TestClientsDoNotFollowRedirects(t *testing.T) {
 	srv := tlsCoordinator(t, ca.serverCert(t, "127.0.0.1"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://127.0.0.1:1/elsewhere", http.StatusTemporaryRedirect)
 	}))
-	c, _ := PinnedClient("127.0.0.1", ca.pin, time.Second)
+	c, _ := PinnedClient("127.0.0.1", ca.cert, time.Second)
 	resp, err := c.Get(srv.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -242,7 +264,7 @@ func TestClientsDoNotFollowRedirects(t *testing.T) {
 func TestPinnedClientRefusesExpiredCertificatesAndOldTLS(t *testing.T) {
 	ca := newTestCA(t)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
-	c, err := PinnedClient("127.0.0.1", ca.pin, 5*time.Second)
+	c, err := PinnedClient("127.0.0.1", ca.cert, 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,5 +283,15 @@ func TestPinnedClientRefusesExpiredCertificatesAndOldTLS(t *testing.T) {
 	t.Cleanup(old.Close)
 	if _, err := c.Get(old.URL); err == nil {
 		t.Error("a TLS 1.2 Coordinator was accepted")
+	}
+}
+
+// Pin is the same fingerprint the Coordinator shows as ca_pin: the SHA-256
+// of the authority's public key.
+func TestPinIsTheAuthorityKeyHash(t *testing.T) {
+	ca := newTestCA(t)
+	sum := sha256.Sum256(ca.cert.RawSubjectPublicKeyInfo)
+	if got, want := Pin(ca.cert), "sha256:"+hex.EncodeToString(sum[:]); got != want {
+		t.Fatalf("Pin = %q, want %q", got, want)
 	}
 }

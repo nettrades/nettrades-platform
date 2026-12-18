@@ -217,8 +217,9 @@ removes the old WSL `portproxy` and firewall rules.
 
 **Enrolment.** An administrator makes a one-time token on the Coordinator
 (`POST /nodes/enrolment-tokens`). The answer includes a **join token**,
-`nte1.<token>.<pin>`, which also carries the pin of the Coordinator's NODE
-certificate authority (#192). On the NODE:
+`nte2.<token>.<authority>`, which also carries the Coordinator's NODE
+certificate authority (its certificate, about 550 characters) (#192). The
+answer also gives `ca_pin`, the authority's fingerprint. On the NODE:
 
 ```bash
 nettrades-netsvc enrol --coordinator https://10.44.0.1:8443 < join-token.txt
@@ -232,19 +233,22 @@ the public key. The Coordinator answers with the NODE's key (`nd-…`) and the
 address it recorded, saved in `<data dir>/coordinator.json`. `--force`
 enrols again, for example after the identity was lost.
 
-**TLS with a pinned Coordinator (#192).** The Coordinator serves NODE
-traffic on its own TLS listener (port 8443 on `HUB_BIND_IP`), with a
-certificate from a NODE certificate authority that only the Coordinator
-holds (`src/core/node_tls.py`, made by `scripts/init-node-tls.sh`). On every
-connection, enrolment included, the NODE looks in the certificates the
-server sends for an authority whose key matches the pin, and checks the
-server certificate against that authority only, for the address it dialled.
-The operating system's trusted authorities play no part, so a certificate
-from any public authority, or a proxy that intercepts TLS, is refused before
-the token is sent. This is the same model as kubeadm's
-`--discovery-token-ca-cert-hash`.
+**TLS with the Coordinator's own authority (#192).** The Coordinator serves
+NODE traffic on its own TLS listener (port 8443 on `HUB_BIND_IP`), with a
+certificate from a private NODE certificate authority that only the
+Coordinator holds (`src/core/node_tls.py`, made by
+`scripts/init-node-tls.sh`). It is not a public authority: NODEs connect on
+private and WireGuard addresses, which public authorities don't certify, and
+a public certificate's key changes at every renewal. On every connection,
+enrolment included, the NODE runs the standard certificate check with the
+authority from the join token as its only trusted root, for the address it
+dialled. The operating system's trusted authorities play no part, so a
+certificate from any public authority, or a proxy that intercepts TLS, is
+refused before the token is sent.
 
-- The pin is saved in `coordinator.json` and used for every heartbeat.
+- The authority is saved in `coordinator.json` and used for every
+  heartbeat. `enrol` prints its fingerprint (`ca_pin`); it must match the
+  `ca_pin` the Coordinator showed with the token.
 - Renewing the Coordinator's server certificate (run
   `scripts/init-node-tls.sh` again; it lasts 397 days) keeps the authority,
   so enrolled NODEs need nothing. A new authority means enrolling every

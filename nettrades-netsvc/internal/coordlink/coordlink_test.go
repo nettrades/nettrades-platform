@@ -143,7 +143,7 @@ func TestEnrolSendsTheTokenAndPublicKeyAndKeepsTheAnswer(t *testing.T) {
 		io.WriteString(w, `{"node_key":"nd-0123456789abcdef","endpoint":"10.8.0.5","audience":"nettrades-coordinator","heartbeat_token_seconds":60}`)
 	}))
 	defer srv.Close()
-	e, err := Enrol(context.Background(), srv.URL, "enrol-token-1", "", "rig-1", key.Public().(ed25519.PublicKey))
+	e, err := Enrol(context.Background(), srv.URL, "enrol-token-1", nil, "rig-1", key.Public().(ed25519.PublicKey))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestEnrolRefusals(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			srv := httptest.NewServer(h)
 			defer srv.Close()
-			_, err := Enrol(context.Background(), srv.URL, "tok", "", "h", key.Public().(ed25519.PublicKey))
+			_, err := Enrol(context.Background(), srv.URL, "tok", nil, "h", key.Public().(ed25519.PublicKey))
 			if err == nil {
 				t.Fatal("want an error")
 			}
@@ -194,7 +194,7 @@ func TestEnrolmentStateRoundTripAndPermissions(t *testing.T) {
 	}
 	e := Enrolment{CoordinatorURL: "https://c.example.com", NodeKey: "nd-0123456789abcdef", Audience: "nettrades-coordinator",
 		HeartbeatTokenSeconds: 60, Endpoint: "10.8.0.5", EnrolledAt: time.Unix(1766000000, 0).UTC(),
-		CAPin: "sha256:" + strings.Repeat("0", 64)}
+		CACert: AuthorityPEM(newTestCA(t).cert)}
 	if err := SaveEnrolment(p, e); err != nil {
 		t.Fatal(err)
 	}

@@ -38,6 +38,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -135,9 +136,15 @@ type Enrolment struct {
 	HeartbeatTokenSeconds int64     `json:"heartbeat_token_seconds"`
 	Endpoint              string    `json:"endpoint,omitempty"` // worker address the Coordinator recorded
 	EnrolledAt            time.Time `json:"enrolled_at"`
-	// CAPin is the pin of the Coordinator's NODE authority, from the join
-	// token. Required for https; every connection is checked against it.
-	CAPin string `json:"ca_pin,omitempty"`
+	// CACert is the Coordinator's NODE authority (PEM), from the join
+	// token. Required for https: it is the only authority every connection
+	// trusts.
+	CACert string `json:"ca_cert,omitempty"`
+}
+
+// Authority is the Coordinator's NODE authority from the enrolment.
+func (e Enrolment) Authority() (*x509.Certificate, error) {
+	return authorityFromPEM(e.CACert)
 }
 
 func (e Enrolment) check() error {
@@ -145,8 +152,10 @@ func (e Enrolment) check() error {
 	if err != nil {
 		return err
 	}
-	if strings.HasPrefix(base, "https://") && !pinRE.MatchString(e.CAPin) {
-		return errors.New("coordlink: no valid pin for the https Coordinator: enrol again with the join token")
+	if strings.HasPrefix(base, "https://") {
+		if _, err := e.Authority(); err != nil {
+			return fmt.Errorf("%w: enrol again with the join token", err)
+		}
 	}
 	if !nodeKeyRE.MatchString(e.NodeKey) {
 		return fmt.Errorf("coordlink: node_key %q has the wrong format", e.NodeKey)
@@ -161,10 +170,10 @@ func (e Enrolment) check() error {
 }
 
 // Enrol enrols this NODE with the Coordinator at base, using a single-use
-// enrolment token and, for https, the pin from the join token. The
-// connection is checked against the pin before the token is sent. It
+// enrolment token and, for https, the authority from the join token. The
+// connection is checked against the authority before the token is sent. It
 // returns the enrolment; the caller saves it.
-func Enrol(ctx context.Context, base, token, pin, hostname string, pub ed25519.PublicKey) (Enrolment, error) {
+func Enrol(ctx context.Context, base, token string, ca *x509.Certificate, hostname string, pub ed25519.PublicKey) (Enrolment, error) {
 	base, err := CheckCoordinatorURL(base)
 	if err != nil {
 		return Enrolment{}, err
@@ -172,7 +181,7 @@ func Enrol(ctx context.Context, base, token, pin, hostname string, pub ed25519.P
 	if strings.TrimSpace(token) == "" {
 		return Enrolment{}, errors.New("coordlink: the enrolment token is empty")
 	}
-	client, err := clientFor(base, pin, 30*time.Second)
+	client, err := clientFor(base, ca, 30*time.Second)
 	if err != nil {
 		return Enrolment{}, err
 	}
@@ -189,7 +198,9 @@ func Enrol(ctx context.Context, base, token, pin, hostname string, pub ed25519.P
 	e := Enrolment{
 		CoordinatorURL: base, NodeKey: out.NodeKey, Endpoint: out.Endpoint, Audience: out.Audience,
 		HeartbeatTokenSeconds: out.HeartbeatTokenSeconds, EnrolledAt: time.Now().UTC().Truncate(time.Second),
-		CAPin: pin,
+	}
+	if strings.HasPrefix(base, "https://") {
+		e.CACert = AuthorityPEM(ca)
 	}
 	if err := e.check(); err != nil {
 		return Enrolment{}, fmt.Errorf("coordlink: the Coordinator's answer can't be used: %w", err)

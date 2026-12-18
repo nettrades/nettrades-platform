@@ -542,7 +542,7 @@ def test_plain_listener_still_serves_this_computer(monkeypatch, infra, pg_databa
         assert _signed_post(c, priv, node["node_key"], {}).status_code == 200
 
 
-def test_enrolment_token_carries_the_pin_when_tls_is_set_up(
+def test_enrolment_token_carries_the_authority_when_tls_is_set_up(
     monkeypatch, infra, pg_database, tmp_path
 ):
     pin = node_tls.init(tmp_path, ["10.8.0.1"])
@@ -550,7 +550,10 @@ def test_enrolment_token_carries_the_pin_when_tls_is_set_up(
         monkeypatch.setenv("NODE_TLS_DIR", str(tmp_path))
         body = c.post("/nodes/enrolment-tokens", headers=KEY, json={}).json()
         assert body["ca_pin"] == pin
-        assert node_tls.split_join_token(body["join_token"]) == (body["token"], pin)
+        assert node_tls.split_join_token(body["join_token"]) == (
+            body["token"],
+            node_tls.ca_cert_der(tmp_path),
+        )
         monkeypatch.delenv("NODE_TLS_DIR")
         body = c.post("/nodes/enrolment-tokens", headers=KEY, json={}).json()
         assert "join_token" not in body and "ca_pin" not in body

@@ -1058,13 +1058,13 @@ async def create_enrolment_token(req: _EnrolmentTokenRequest):
     _logger.info("Enrolment token created (expires %s)", expires_at.isoformat())
     out = {"token": token, "expires_at": expires_at.isoformat()}
     # With NODE TLS set up, also hand out the join token: the token and the
-    # pin of the NODE authority in one string, which is what `nettrades-node
-    # enrol` takes (#192).
+    # NODE authority's certificate in one string, which is what
+    # `nettrades-node enrol` takes (#192). ca_pin is the authority's
+    # fingerprint, for the administrator to compare with the NODE's.
     tls_dir = node_tls.configured_dir()
     if tls_dir is not None:
-        pin = node_tls.pin_of(tls_dir)
-        out["ca_pin"] = pin
-        out["join_token"] = node_tls.join_token(token, pin)
+        out["ca_pin"] = node_tls.pin_of(tls_dir)
+        out["join_token"] = node_tls.join_token(token, node_tls.ca_cert_der(tls_dir))
     return out
 
 

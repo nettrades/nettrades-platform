@@ -158,17 +158,32 @@ func TestWorkerNeverStartsOnEveryInterface(t *testing.T) {
 }
 
 // #192: a Coordinator on another computer is reached over TLS only, and
-// the pin comes with the token as one join token ("nte1.<token>.<hex>").
+// the Coordinator's authority comes with the token as one join token
+// ("nte2.<token>.<authority>").
 func TestEnrolNeedsAJoinTokenForHTTPS(t *testing.T) {
 	_, err := enrol(context.Background(), enrolOptions{Coordinator: "https://127.0.0.1:1", TokenFile: "-", DataDir: t.TempDir(), Hostname: "h"},
 		strings.NewReader("plain-token\n"))
 	if err == nil || !strings.Contains(err.Error(), "join token") {
-		t.Fatalf("a token without a pin for https: %v", err)
+		t.Fatalf("a token without the authority for https: %v", err)
 	}
 	// A malformed join token is refused, not sent as a plain token.
 	_, err = enrol(context.Background(), enrolOptions{Coordinator: "https://127.0.0.1:1", TokenFile: "-", DataDir: t.TempDir(), Hostname: "h"},
-		strings.NewReader("nte1.tok.zz\n"))
+		strings.NewReader("nte2.tok.zz\n"))
 	if err == nil || !strings.Contains(err.Error(), "join token") {
 		t.Fatalf("a malformed join token: %v", err)
+	}
+}
+
+// A join token carries the Coordinator's authority (about 600 characters,
+// more with long names), so it is read whole; anything far longer is not a
+// token and is refused.
+func TestReadEnrolTokenReadsAWholeJoinToken(t *testing.T) {
+	long := "nte2.tok." + strings.Repeat("A", 3000)
+	got, err := readEnrolToken("-", strings.NewReader(long+"\n"))
+	if err != nil || got != long {
+		t.Fatalf("a %d-character join token was not read whole: %d characters, %v", len(long), len(got), err)
+	}
+	if _, err := readEnrolToken("-", strings.NewReader(strings.Repeat("A", 10000)+"\n")); err == nil {
+		t.Error("a 10000-character line was accepted as a token")
 	}
 }

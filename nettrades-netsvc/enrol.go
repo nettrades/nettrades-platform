@@ -21,6 +21,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -86,15 +87,21 @@ func enrolCmd(args []string, stdin io.Reader, stdout io.Writer) int {
 		fmt.Fprintln(os.Stderr, "enrol:", err)
 		return 1
 	}
-	line, _ := json.Marshal(map[string]string{"event": "enrolled", "node_key": e.NodeKey, "coordinator": e.CoordinatorURL})
+	out := map[string]string{"event": "enrolled", "node_key": e.NodeKey, "coordinator": e.CoordinatorURL}
+	if ca, err := e.Authority(); err == nil {
+		// The authority's fingerprint, to compare with the ca_pin the
+		// Coordinator showed when it made the token.
+		out["ca_pin"] = coordlink.Pin(ca)
+	}
+	line, _ := json.Marshal(out)
 	fmt.Fprintln(stdout, string(line))
 	return 0
 }
 
 // enrol does the work of `enrol`. The token is a join token
-// ("nte1.<token>.<pin>", #192), which carries the pin of the Coordinator's
-// NODE authority; a bare token is enough only for a Coordinator on this
-// computer (http to loopback).
+// ("nte2.<token>.<authority>", #192), which carries the Coordinator's NODE
+// authority; a bare token is enough only for a Coordinator on this computer
+// (http to loopback).
 func enrol(ctx context.Context, o enrolOptions, stdin io.Reader) (coordlink.Enrolment, error) {
 	path := filepath.Join(o.DataDir, enrolmentFile)
 	if _, err := coordlink.LoadEnrolment(path); err == nil && !o.Force {
@@ -104,19 +111,19 @@ func enrol(ctx context.Context, o enrolOptions, stdin io.Reader) (coordlink.Enro
 	if err != nil {
 		return coordlink.Enrolment{}, err
 	}
-	pin := ""
-	if strings.HasPrefix(token, "nte1.") || strings.HasPrefix(o.Coordinator, "https://") {
+	var ca *x509.Certificate
+	if strings.HasPrefix(token, "nte1.") || strings.HasPrefix(token, "nte2.") || strings.HasPrefix(o.Coordinator, "https://") {
 		// A join token is never sent as a bare token: a malformed one is
 		// an error here, not a request to the Coordinator.
-		if token, pin, err = coordlink.ParseJoinToken(token); err != nil {
-			return coordlink.Enrolment{}, fmt.Errorf("%w: use the join token (nte1.…) the Coordinator gave", err)
+		if token, ca, err = coordlink.ParseJoinToken(token); err != nil {
+			return coordlink.Enrolment{}, fmt.Errorf("%w: use the join token (nte2.…) the Coordinator gave", err)
 		}
 	}
 	id, err := coordlink.LoadOrCreateIdentity(o.DataDir)
 	if err != nil {
 		return coordlink.Enrolment{}, err
 	}
-	e, err := coordlink.Enrol(ctx, o.Coordinator, token, pin, o.Hostname, id.Key.Public().(ed25519.PublicKey))
+	e, err := coordlink.Enrol(ctx, o.Coordinator, token, ca, o.Hostname, id.Key.Public().(ed25519.PublicKey))
 	if err != nil {
 		return coordlink.Enrolment{}, err
 	}
@@ -126,8 +133,12 @@ func enrol(ctx context.Context, o enrolOptions, stdin io.Reader) (coordlink.Enro
 	return e, nil
 }
 
+// maxEnrolToken is the longest token line read. A join token carries the
+// Coordinator's authority certificate, about 600 characters.
+const maxEnrolToken = 4096
+
 // readEnrolToken reads the first line of the token file (or standard
-// input), at most 1 KiB.
+// input), at most maxEnrolToken bytes; a longer line is refused, never cut.
 func readEnrolToken(file string, stdin io.Reader) (string, error) {
 	var r io.Reader = stdin
 	if file != "-" {
@@ -138,9 +149,12 @@ func readEnrolToken(file string, stdin io.Reader) (string, error) {
 		defer f.Close()
 		r = f
 	}
-	line, err := bufio.NewReader(io.LimitReader(r, 1024)).ReadString('\n')
+	line, err := bufio.NewReader(io.LimitReader(r, maxEnrolToken+1)).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
 		return "", fmt.Errorf("enrolment token: %w", err)
+	}
+	if len(strings.TrimRight(line, "\r\n")) > maxEnrolToken {
+		return "", fmt.Errorf("enrolment token: longer than %d bytes, so not a NETTRADES token", maxEnrolToken)
 	}
 	t := strings.TrimSpace(line)
 	if t == "" {
