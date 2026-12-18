@@ -138,11 +138,29 @@ test('classifyHost resolves names; any public address makes the host public', as
     assert.strictEqual(await v.classifyHost('', lookup), 'unresolved');
 });
 
-test('approveServiceUrl refuses plain http to a host that is not local', () => {
+test('approveServiceUrl refuses plain http to a host that is not this computer', () => {
     const start = mainSrc.indexOf('async function approveServiceUrl(');
     const body = mainSrc.slice(start, mainSrc.indexOf('\n}\n', start));
     assert.match(body, /classifyHost\(/);
-    assert.match(body, /checked\.plaintext && scope !== 'private'/);
+    // #192: the decision is plainHttpRefusal(), tested below.
+    assert.match(body, /plainHttpRefusal\(/);
+    assert.doesNotMatch(body, /scope !== 'private'/);
+});
+
+test('plainHttpRefusal: plain http only to this computer (#192)', () => {
+    const lan = v.checkServiceUrl('http://192.168.1.10:8000');
+    // A local network, a VPN address, the internet, or a name that does not
+    // resolve: all refused, each with a reason that says to use https.
+    for (const scope of ['private', 'public', 'unresolved']) {
+        const why = v.plainHttpRefusal('Server URL', lan, scope);
+        assert.ok(why && /https:\/\//.test(why), `${scope}: ${why}`);
+    }
+    // This computer: allowed.
+    assert.strictEqual(v.plainHttpRefusal('Server URL', v.checkServiceUrl('http://localhost:8090'), 'loopback'), null);
+    // https: allowed wherever it is; the certificate protects it.
+    for (const scope of ['private', 'public']) {
+        assert.strictEqual(v.plainHttpRefusal('Server URL', v.checkServiceUrl('https://10.8.0.1:8443'), scope), null);
+    }
 });
 
 test('setEnvValue replaces or appends one line and refuses line breaks', () => {

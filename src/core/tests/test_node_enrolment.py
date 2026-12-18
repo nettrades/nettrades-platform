@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 
 import node_enrolment as ne
 import node_store
+import node_tls
 import schema_migrate as sm
 
 REPO = Path(__file__).resolve().parents[3]
@@ -332,7 +333,14 @@ LEGACY = {"Authorization": "Bearer test-heartbeat-secret"}
 NODE_ADDR = "10.44.0.7"
 
 
-def _client(monkeypatch, infra, pg_database, legacy="on"):
+def _client(
+    monkeypatch,
+    infra,
+    pg_database,
+    legacy="on",
+    node_tls_listener=True,
+    client_host=NODE_ADDR,
+):
     monkeypatch.setenv("INFRA_DATABASE_URL", infra)
     monkeypatch.setenv("CHECKPOINT_DATABASE_URL", pg_database())
     monkeypatch.setenv("NETTRADES_ODOO_NODE_IMPORT", "off")
@@ -348,8 +356,29 @@ def _client(monkeypatch, infra, pg_database, legacy="on"):
     monkeypatch.setattr(app_module, "_HEARTBEAT_API_KEY", "test-heartbeat-secret")
     # The address the Coordinator sees the NODE's requests come from.
     return TestClient(
-        app_module.app, raise_server_exceptions=False, client=(NODE_ADDR, 40000)
+        _as_deployed(app_module.app) if node_tls_listener else app_module.app,
+        raise_server_exceptions=False,
+        client=(client_host, 40000),
     )
+
+
+def _as_deployed(app):
+    """One test client for both listeners: NODE paths go through the NODE
+    TLS listener's wrapper (node_tls.node_listener_app), as a NODE on the
+    TLS port would reach them; everything else reaches the app directly,
+    as the administrator's calls do. The lifespan runs once, on the app."""
+    node_side = node_tls.node_listener_app(app)
+
+    async def dispatch(scope, receive, send):
+        if scope.get("type") == "http" and scope.get("path") in (
+            "/nodes/enrol",
+            "/nodes/heartbeat",
+        ):
+            await node_side(scope, receive, send)
+        else:
+            await app(scope, receive, send)
+
+    return dispatch
 
 
 def _enrol(c, pub, hostname="gpu-a"):
@@ -477,3 +506,54 @@ def test_legacy_heartbeat_can_be_switched_off(monkeypatch, infra, pg_database):
     with _client(monkeypatch, infra, pg_database, legacy="off") as c:
         r = c.post("/nodes/heartbeat", headers=LEGACY, json={"node_id": 12})
         assert r.status_code == 401
+
+
+# --- #192: NODE traffic over TLS ---------------------------------------------
+def test_plain_listener_refuses_nodes_on_other_computers(
+    monkeypatch, infra, pg_database
+):
+    """Enrolment and signed heartbeats from another computer must use the
+    TLS listener; on the plain one they are refused before the token is
+    looked at, so the token is not used up."""
+    priv, pub = new_key()
+    with _client(monkeypatch, infra, pg_database, node_tls_listener=False) as c:
+        tok = c.post("/nodes/enrolment-tokens", headers=KEY, json={}).json()["token"]
+        r = c.post("/nodes/enrol", json={"token": tok, "public_key": pub})
+        assert r.status_code == 403, r.text
+        assert "TLS" in r.json()["detail"]
+        assert _signed_post(c, priv, "nd-0123456789abcdef", {}).status_code == 403
+    # The same token still works over the TLS listener.
+    with _client(monkeypatch, infra, pg_database) as c:
+        r = c.post("/nodes/enrol", json={"token": tok, "public_key": pub})
+        assert r.status_code == 201, r.text
+
+
+def test_plain_listener_still_serves_this_computer(monkeypatch, infra, pg_database):
+    """A NODE on the Coordinator's own computer may use the plain listener."""
+    priv, pub = new_key()
+    with _client(
+        monkeypatch,
+        infra,
+        pg_database,
+        node_tls_listener=False,
+        client_host="127.0.0.1",
+    ) as c:
+        node = _enrol(c, pub)
+        assert _signed_post(c, priv, node["node_key"], {}).status_code == 200
+
+
+def test_enrolment_token_carries_the_authority_when_tls_is_set_up(
+    monkeypatch, infra, pg_database, tmp_path
+):
+    pin = node_tls.init(tmp_path, ["10.8.0.1"])
+    with _client(monkeypatch, infra, pg_database) as c:
+        monkeypatch.setenv("NODE_TLS_DIR", str(tmp_path))
+        body = c.post("/nodes/enrolment-tokens", headers=KEY, json={}).json()
+        assert body["ca_pin"] == pin
+        assert node_tls.split_join_token(body["join_token"]) == (
+            body["token"],
+            node_tls.ca_cert_der(tmp_path),
+        )
+        monkeypatch.delenv("NODE_TLS_DIR")
+        body = c.post("/nodes/enrolment-tokens", headers=KEY, json={}).json()
+        assert "join_token" not in body and "ca_pin" not in body

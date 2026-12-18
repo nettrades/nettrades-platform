@@ -21,10 +21,10 @@
 //	Coordinator's Python tests (testdata/heartbeat_vector.json), so the two
 //	sides can't drift apart.
 //
-//	Coordinator addresses (CheckCoordinatorURL): https, or plain http only
-//	to a loopback or private address (the Coordinator on the same computer
-//	or LAN, or inside WireGuard). TLS with the certificate pinned at
-//	enrolment comes with #192. No user names or passwords, query strings or
+//	Coordinator addresses (CheckCoordinatorURL): https, with the
+//	Coordinator's NODE authority pinned from the join token (pin.go, #192),
+//	or plain http only to this computer (loopback). LAN and WireGuard
+//	addresses use https too. No user names or passwords, query strings or
 //	fragments, and no link-local addresses (cloud metadata services).
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -38,6 +38,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -119,9 +120,9 @@ func CheckCoordinatorURL(s string) (string, error) {
 		return "", fmt.Errorf("coordlink: %q is not a Coordinator address", s)
 	}
 	if u.Scheme == "http" {
-		local := host == "localhost" || (ipErr == nil && (ip.IsLoopback() || ip.IsPrivate()))
+		local := host == "localhost" || (ipErr == nil && ip.IsLoopback())
 		if !local {
-			return "", fmt.Errorf("coordlink: %q: use https; plain http is allowed only to a loopback or private address", s)
+			return "", fmt.Errorf("coordlink: %q: use https; plain http is allowed only to this computer", s)
 		}
 	}
 	return u.Scheme + "://" + u.Host, nil
@@ -135,11 +136,26 @@ type Enrolment struct {
 	HeartbeatTokenSeconds int64     `json:"heartbeat_token_seconds"`
 	Endpoint              string    `json:"endpoint,omitempty"` // worker address the Coordinator recorded
 	EnrolledAt            time.Time `json:"enrolled_at"`
+	// CACert is the Coordinator's NODE authority (PEM), from the join
+	// token. Required for https: it is the only authority every connection
+	// trusts.
+	CACert string `json:"ca_cert,omitempty"`
+}
+
+// Authority is the Coordinator's NODE authority from the enrolment.
+func (e Enrolment) Authority() (*x509.Certificate, error) {
+	return authorityFromPEM(e.CACert)
 }
 
 func (e Enrolment) check() error {
-	if _, err := CheckCoordinatorURL(e.CoordinatorURL); err != nil {
+	base, err := CheckCoordinatorURL(e.CoordinatorURL)
+	if err != nil {
 		return err
+	}
+	if strings.HasPrefix(base, "https://") {
+		if _, err := e.Authority(); err != nil {
+			return fmt.Errorf("%w: enrol again with the join token", err)
+		}
 	}
 	if !nodeKeyRE.MatchString(e.NodeKey) {
 		return fmt.Errorf("coordlink: node_key %q has the wrong format", e.NodeKey)
@@ -154,14 +170,20 @@ func (e Enrolment) check() error {
 }
 
 // Enrol enrols this NODE with the Coordinator at base, using a single-use
-// enrolment token. It returns the enrolment; the caller saves it.
-func Enrol(ctx context.Context, client *http.Client, base, token, hostname string, pub ed25519.PublicKey) (Enrolment, error) {
+// enrolment token and, for https, the authority from the join token. The
+// connection is checked against the authority before the token is sent. It
+// returns the enrolment; the caller saves it.
+func Enrol(ctx context.Context, base, token string, ca *x509.Certificate, hostname string, pub ed25519.PublicKey) (Enrolment, error) {
 	base, err := CheckCoordinatorURL(base)
 	if err != nil {
 		return Enrolment{}, err
 	}
 	if strings.TrimSpace(token) == "" {
 		return Enrolment{}, errors.New("coordlink: the enrolment token is empty")
+	}
+	client, err := clientFor(base, ca, 30*time.Second)
+	if err != nil {
+		return Enrolment{}, err
 	}
 	body, _ := json.Marshal(map[string]string{"token": strings.TrimSpace(token), "public_key": PublicKeyText(pub), "hostname": hostname})
 	var out struct {
@@ -176,6 +198,9 @@ func Enrol(ctx context.Context, client *http.Client, base, token, hostname strin
 	e := Enrolment{
 		CoordinatorURL: base, NodeKey: out.NodeKey, Endpoint: out.Endpoint, Audience: out.Audience,
 		HeartbeatTokenSeconds: out.HeartbeatTokenSeconds, EnrolledAt: time.Now().UTC().Truncate(time.Second),
+	}
+	if strings.HasPrefix(base, "https://") {
+		e.CACert = AuthorityPEM(ca)
 	}
 	if err := e.check(); err != nil {
 		return Enrolment{}, fmt.Errorf("coordlink: the Coordinator's answer can't be used: %w", err)
@@ -264,7 +289,7 @@ type Status struct {
 type Heartbeater struct {
 	Enrolment Enrolment
 	Key       ed25519.PrivateKey
-	Client    *http.Client
+	Client    *http.Client                  // from ClientFor(Enrolment): pinned TLS for https
 	Interval  time.Duration                 // 0 means DefaultInterval
 	Body      func(context.Context) Beat    // the figures for each beat
 	Logf      func(format string, a ...any) // nil means silent

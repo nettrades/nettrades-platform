@@ -87,6 +87,7 @@ from pydantic import BaseModel, Field
 import db
 import node_enrolment
 import node_store
+import node_tls
 import operational_mode
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
@@ -528,6 +529,23 @@ async def lifespan(app: FastAPI):
         # Start the periodic inventory refresh (every 60 seconds).
         inventory_task = asyncio.create_task(_node_inventory_loop())
 
+        # NODE traffic over TLS with the pinned NODE certificate (#192,
+        # node_tls.py). Only when NODE_TLS_DIR holds a server certificate;
+        # without it NODEs can enrol from this computer only.
+        tls_dir = node_tls.configured_dir()
+        if tls_dir is not None:
+            port = int(os.getenv("NODE_TLS_PORT", str(node_tls.DEFAULT_PORT)))
+            host = os.getenv("NODE_TLS_HOST", "0.0.0.0")
+            app.state.node_listener = node_tls.start_node_listener(
+                app, tls_dir, host, port
+            )
+            logger.info("NODE TLS listener on %s:%d", host, port)
+        else:
+            logger.warning(
+                "NODE_TLS_DIR is not set up: NODEs on other computers cannot enrol "
+                "or send heartbeats (node_tls.py init)"
+            )
+
         # Store in app state for route access.
         app.state.ml_models = ml_models
         app.state.health_monitor = monitor
@@ -545,6 +563,14 @@ async def lifespan(app: FastAPI):
             logger.info("Node health monitor stopped")
         except Exception as e:
             logger.warning(f"Error stopping health monitor: {e}")
+
+        # Stop the NODE TLS listener before the pools it uses are closed.
+        listener = getattr(app.state, "node_listener", None)
+        if listener is not None:
+            try:
+                await node_tls.stop_node_listener(*listener)
+            except Exception as e:
+                logger.warning(f"Error stopping NODE TLS listener: {e}")
 
         # Cancel the periodic inventory loop.
         try:
@@ -782,6 +808,7 @@ async def node_heartbeat(
     _token = authorization.split(" ", 1)[1]
 
     if node_enrolment.looks_signed(_token):
+        _require_node_transport(request)
         node_key, rpc_backends = await _verify_signed_heartbeat(request, req, _token)
     else:
         _check_legacy_heartbeat(req, _token)
@@ -983,6 +1010,23 @@ class _EnrolRequest(BaseModel):
     hostname: str = Field(default="", max_length=253)
 
 
+def _require_node_transport(request: Request) -> None:
+    """403 unless the request came over the NODE TLS listener, or from this
+    computer (#192). A NODE elsewhere must use the TLS address, whose
+    certificate it pinned at enrolment."""
+    if node_tls.came_over_node_tls(request.scope):
+        return
+    if node_tls.plain_node_request_allowed(
+        request.client.host if request.client else None
+    ):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="NODEs connect over TLS: use the Coordinator's NODE address "
+        f"(port {node_tls.DEFAULT_PORT} unless changed)",
+    )
+
+
 def _require_infra_pool():
     """The nettrades_infra pool, or 503 while it is not open."""
     pool = _infra_pool()
@@ -1012,7 +1056,16 @@ async def create_enrolment_token(req: _EnrolmentTokenRequest):
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
     _logger.info("Enrolment token created (expires %s)", expires_at.isoformat())
-    return {"token": token, "expires_at": expires_at.isoformat()}
+    out = {"token": token, "expires_at": expires_at.isoformat()}
+    # With NODE TLS set up, also hand out the join token: the token and the
+    # NODE authority's certificate in one string, which is what
+    # `nettrades-node enrol` takes (#192). ca_pin is the authority's
+    # fingerprint, for the administrator to compare with the NODE's.
+    tls_dir = node_tls.configured_dir()
+    if tls_dir is not None:
+        out["ca_pin"] = node_tls.pin_of(tls_dir)
+        out["join_token"] = node_tls.join_token(token, node_tls.ca_cert_der(tls_dir))
+    return out
 
 
 @app.post("/nodes/enrol", status_code=status.HTTP_201_CREATED)
@@ -1025,6 +1078,7 @@ async def enrol_node(req: _EnrolRequest, request: Request):
     must be started with --proxy-headers and --forwarded-allow-ips set to
     that proxy only, or every NODE would get the proxy's address.
     """
+    _require_node_transport(request)
     pool = _require_infra_pool()
     endpoint = request.client.host if request.client else ""
     try:

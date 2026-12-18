@@ -341,10 +341,18 @@ services:
       - RPC_COMPOSE_FILE=/app/deploy/docker/docker-compose.yaml
       - OPENBAO_ADDR=http://openbao:8200
       - OPENBAO_TOKEN_FILE=/run/secrets/openbao_token
+      # NODE TLS listener (#192, node_tls.py): enrolment and signed
+      # heartbeats only, with the certificate made by scripts/init-node-tls.sh.
+      # Off while secrets/node-tls has no certificate.
+      - NODE_TLS_DIR=/run/node-tls
+      - NODE_TLS_PORT=8443
     ports:
       # Spokes send /nodes/heartbeat here (self-authenticated with the heartbeat
-      # secret). Same HUB_BIND_IP rule as Odoo above.
+      # secret). Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
+      # join token use 8443 below; on this port their requests are refused
+      # unless they come from this computer.
       - "${HUB_BIND_IP:-127.0.0.1}:8000:8000"
+      - "${HUB_BIND_IP:-127.0.0.1}:8443:8443"
     volumes:
       - ./dynamo-data/models:/app/deploy/docker/dynamo-data/models:ro
       - langgraph_data:/app/.langgraph
@@ -355,6 +363,8 @@ services:
       # token only. The unseal key lives in ./secrets/unseal and is mounted nowhere else: with
       # it, `bao operator generate-root` mints a new root token.
       - ./secrets/app:/run/secrets:ro
+      # NODE TLS certificate and key (scripts/init-node-tls.sh).
+      - ./secrets/node-tls:/run/node-tls:ro
     labels:
       - traefik.enable=true
       - traefik.docker.network=web

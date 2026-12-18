@@ -537,11 +537,11 @@ function saveProxyUrlToConfig(url, backend) {
 // URLs, so the renderer may not silently point them at another machine
 // (security review H3, ADR-022). Where the host is decides the rule:
 //   this computer  - http or https, saved as it is;
-//   local network  - http or https (a LAN Node often has no certificate),
-//                    after the user confirms in a native dialog;
-//   internet       - https only, after the user confirms.
+//   anywhere else  - https only (#192: a local network or VPN is not
+//                    trusted to carry keys in the clear), after the user
+//                    confirms in a native dialog.
 // The dialog cannot be answered by a script in the page. A host name is
-// looked up now; every address it resolves to must be local for http.
+// looked up now; every address it resolves to must be loopback for http.
 // Returns { url } or { error }.
 // -----------------------------------------------------------------------------
 async function approveServiceUrl(label, currentUrl, nextUrl) {
@@ -549,14 +549,9 @@ async function approveServiceUrl(label, currentUrl, nextUrl) {
     if (checked.error) return { error: `${label}: ${checked.error}` };
     const scope = await ipcValidate.classifyHost(checked.hostname);
     if (scope === 'loopback') return { url: checked.url };
-    if (checked.plaintext && scope !== 'private') {
-        return {
-            error: scope === 'unresolved'
-                ? `${label}: cannot find ${checked.hostname}. Check the address, or use https://.`
-                : `${label}: ${checked.hostname} is on the internet, so it needs https://. `
-                  + 'Plain http:// is only allowed for this computer or your local network.',
-        };
-    }
+    // Plain http only to this computer (#192).
+    const refusal = ipcValidate.plainHttpRefusal(label, checked, scope);
+    if (refusal) return { error: refusal };
     if (!ipcValidate.needsConfirmation(currentUrl, checked.url)) return { url: checked.url };
     const where = scope === 'private' ? 'a machine on your local network' : 'a server on the internet';
     const detail = [
@@ -564,9 +559,6 @@ async function approveServiceUrl(label, currentUrl, nextUrl) {
         currentUrl ? `Current: ${currentUrl}` : null,
         '',
         'The Launcher will send its API keys and passwords to this server.',
-        checked.plaintext
-            ? 'This address uses http://, so they will travel unencrypted across your local network. Use it only on a network you trust.'
-            : null,
     ].filter((l) => l !== null).join('\n');
     const options = {
         type: 'warning',

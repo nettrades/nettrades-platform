@@ -216,10 +216,13 @@ removes the old WSL `portproxy` and firewall rules.
 ### Joining a Coordinator, and the GPU worker role (#181)
 
 **Enrolment.** An administrator makes a one-time token on the Coordinator
-(`POST /nodes/enrolment-tokens`). On the NODE:
+(`POST /nodes/enrolment-tokens`). The answer includes a **join token**,
+`nte2.<token>.<authority>`, which also carries the Coordinator's NODE
+certificate authority (its certificate, about 550 characters) (#192). The
+answer also gives `ca_pin`, the authority's fingerprint. On the NODE:
 
 ```bash
-nettrades-netsvc enrol --coordinator https://coordinator.example:8443 < token.txt
+nettrades-netsvc enrol --coordinator https://10.44.0.1:8443 < join-token.txt
 ```
 
 The token is read from standard input (or `--token-file`), never from the
@@ -230,9 +233,45 @@ the public key. The Coordinator answers with the NODE's key (`nd-…`) and the
 address it recorded, saved in `<data dir>/coordinator.json`. `--force`
 enrols again, for example after the identity was lost.
 
-The Coordinator address must use `https`; plain `http` is accepted only for
-loopback and private addresses. Addresses with a user name, a path, a query
-or a link-local host are refused.
+**TLS with the Coordinator's own authority (#192).** The Coordinator serves
+NODE traffic on its own TLS listener (port 8443 on `HUB_BIND_IP`), with a
+certificate from a private NODE certificate authority that only the
+Coordinator holds (`src/core/node_tls.py`, made by
+`scripts/init-node-tls.sh`). It is not a public authority: NODEs connect on
+private and WireGuard addresses, which public authorities don't certify, and
+a public certificate's key changes at every renewal. On every connection,
+enrolment included, the NODE runs the standard certificate check with the
+authority from the join token as its only trusted root, for the address it
+dialled. The operating system's trusted authorities play no part, so a
+certificate from any public authority, or a proxy that intercepts TLS, is
+refused before the token is sent.
+
+- The authority is saved in `coordinator.json` and used for every
+  heartbeat. `enrol` prints its fingerprint (`ca_pin`); it must match the
+  `ca_pin` the Coordinator showed with the token.
+- Renewing the Coordinator's server certificate (run
+  `scripts/init-node-tls.sh` again; it lasts 397 days) keeps the authority,
+  so enrolled NODEs need nothing. A new authority means enrolling every
+  NODE again.
+- The authority's private key is in `deploy/docker/secrets/node-tls-ca/`.
+  No service mounts it: only `scripts/init-node-tls.sh` does, while it
+  issues a certificate. The running Coordinator has the server certificate
+  and key and the authority's certificate only. Keep a copy of the key
+  offline; to renew, it must be back in that folder.
+- The link uses TLS 1.3 only, on both ends.
+- The Coordinator address must use `https`. Plain `http` is accepted only
+  for this computer (loopback), and the Coordinator refuses enrolment and
+  signed heartbeats on its plain port from anywhere else. Addresses with a
+  user name, a path, a query or a link-local host are refused.
+- The NODE never uses a proxy from the environment for this traffic and
+  never follows redirects.
+- Only `/nodes/enrol`, `/nodes/heartbeat` and `/health` are served on the
+  NODE listener; the administrator API answers 404 there.
+- The worker traffic itself (llama.cpp's RPC protocol, Coordinator to
+  `rpc-server`) has no TLS of its own; it runs inside WireGuard (ADR-047).
+
+The Launcher also accepts only `https` for any server address that is not
+this computer.
 
 **Heartbeats.** Once enrolled, the daemon sends `POST /nodes/heartbeat`
 every 10 seconds. Each one carries a token signed with the NODE's key that is
