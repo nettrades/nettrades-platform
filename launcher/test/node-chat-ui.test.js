@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = require('./page-source').pageSource();
 const fnBody = (name) => {
     const i = html.indexOf(name);
     assert.ok(i >= 0, `${name} not found`);

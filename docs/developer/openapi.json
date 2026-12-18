@@ -189,6 +189,24 @@
         "title": "_HeartbeatRequest",
         "type": "object"
       },
+      "_OperationalModeRequest": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "sovereign",
+              "hybrid",
+              "cloud"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "_OperationalModeRequest",
+        "type": "object"
+      },
       "_RelaunchRequest": {
         "properties": {
           "cluster_id": {
@@ -818,6 +836,58 @@
           }
         },
         "summary": "Revoke Node"
+      }
+    },
+    "/operational-mode": {
+      "get": {
+        "description": "The operational mode in force. Unreadable means 100% Sovereign AI.",
+        "operationId": "get_operational_mode_operational_mode_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Operational Mode"
+      },
+      "put": {
+        "description": "Change the operational mode; the response is the mode now in force.",
+        "operationId": "put_operational_mode_operational_mode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_OperationalModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Operational Mode"
       }
     },
     "/ready": {

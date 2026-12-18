@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const HTML = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const HTML = require('./page-source').pageSource();
 
 // ---- (1) the helpers ----------------------------------------------------
 function extractFn(name) {

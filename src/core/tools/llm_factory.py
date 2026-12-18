@@ -21,17 +21,32 @@
 #   - GPU overflow detection
 #   - Provider caching
 #
+# OPERATIONAL MODE (issue #185):
+#   Every LLM this factory hands out is checked against the Coordinator's
+#   operational mode (operational_mode.py) on every call, cached or not:
+#     - a provider whose base URL is outside the organisation (or a cloud
+#       SDK with no base URL) is EXTERNAL and needs Cloud;
+#     - NETTRADES.AI, including GPU overflow, is MARKETPLACE and needs
+#       Hybrid Mode or Cloud; in 100% Sovereign AI overflow is skipped and
+#       the company's own (local) provider is used;
+#     - when the mode does not allow the configured provider, get_llm()
+#       returns None, as it does for a missing configuration.
+#   The mode is read with operational_mode.cached_mode(), which falls back
+#   to 100% Sovereign AI when it has not been read recently.
+#
 # =============================================================================
 
-import os
 import logging
+import os
 import time
-from typing import Dict, Any, Optional, Union
 from functools import lru_cache
+from typing import Any, Dict, Optional, Union
 
 import requests
 from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
+
+import operational_mode
 
 # -----------------------------------------------------------------------------
 # Configuration
@@ -47,6 +62,7 @@ _logger = logging.getLogger(__name__)
 # 1. LLM Factory Class
 # =============================================================================
 
+
 class LLMFactory:
     """
     Factory for creating LLM instances based on Odoo configuration.
@@ -60,7 +76,8 @@ class LLMFactory:
     """
 
     _instance = None
-    _cache: Dict[str, BaseChatModel] = {}
+    # cache_key -> (LLM, operational-mode destination of that LLM)
+    _cache: Dict[str, tuple] = {}
 
     def __new__(cls):
         """Singleton pattern to share the cache across all instances."""
@@ -74,10 +91,7 @@ class LLMFactory:
     # -------------------------------------------------------------------------
 
     def get_llm(
-        self,
-        company_id: int,
-        intent: Optional[str] = None,
-        use_fallback: bool = False
+        self, company_id: int, intent: Optional[str] = None, use_fallback: bool = False
     ) -> Optional[BaseChatModel]:
         """
         Get an LLM instance for a company based on its configuration.
@@ -103,10 +117,17 @@ class LLMFactory:
         # Build cache key
         cache_key = f"{company_id}_{intent or 'default'}_{use_fallback}"
 
-        # Check cache
+        mode = operational_mode.cached_mode()
+
+        # Check cache. A cached LLM is re-checked against the current mode,
+        # so tightening the mode takes effect without clearing the cache.
         if cache_key in self._cache:
-            _logger.debug(f"Returning cached LLM for company {company_id}")
-            return self._cache[cache_key]
+            llm, dest = self._cache[cache_key]
+            if operational_mode.allows(mode, dest):
+                _logger.debug(f"Returning cached LLM for company {company_id}")
+                return llm
+            self._log_refused(company_id, dest, mode)
+            return None
 
         # Get configuration from Odoo
         config = self._get_config(company_id)
@@ -114,22 +135,56 @@ class LLMFactory:
             _logger.error(f"No LLM configuration found for company {company_id}")
             return None
 
-        # Check GPU overflow (for inference intents)
-        if self._check_gpu_overflow(config, company_id):
-            _logger.info(f"GPU overflow triggered for company {company_id}, routing to NETTRADES.AI")
+        # Check GPU overflow (for inference intents). Overflow goes to
+        # NETTRADES.AI, so only when the mode allows the marketplace.
+        if operational_mode.allows(
+            mode, operational_mode.MARKETPLACE
+        ) and self._check_gpu_overflow(config, company_id):
+            _logger.info(
+                f"GPU overflow triggered for company {company_id}, routing to NETTRADES.AI"
+            )
+            dest = operational_mode.MARKETPLACE
             llm = self._create_nettrades_ai_llm(config)
         else:
             # Create the primary or fallback LLM
-            if use_fallback and config.get('fallback_provider'):
-                llm = self._create_llm_from_config(config['fallback_provider'])
+            if use_fallback and config.get("fallback_provider"):
+                chosen = config["fallback_provider"]
             else:
-                llm = self._create_llm_from_config(config)
+                chosen = config
+            dest = self._destination(chosen)
+            if not operational_mode.allows(mode, dest):
+                self._log_refused(company_id, dest, mode)
+                return None
+            llm = self._create_llm_from_config(chosen)
 
         if llm:
-            self._cache[cache_key] = llm
-            _logger.info(f"Created LLM instance for company {company_id}: {config.get('provider_type')}")
+            self._cache[cache_key] = (llm, dest)
+            _logger.info(
+                f"Created LLM instance for company {company_id}: {config.get('provider_type')}"
+            )
 
         return llm
+
+    @staticmethod
+    def _destination(config: Dict[str, Any]) -> str:
+        """Where a provider configuration sends requests (operational_mode)."""
+        provider = config.get("provider_type")
+        if provider == "nettrades_ai":
+            return operational_mode.MARKETPLACE
+        url = config.get("api_base_url")
+        if provider == "ollama" and not url:
+            return operational_mode.LOCAL  # ChatOllama defaults to localhost
+        return operational_mode.destination_of_url(url)
+
+    @staticmethod
+    def _log_refused(company_id: int, dest: str, mode: str) -> None:
+        _logger.warning(
+            "LLM for company %s not used: its provider is %s, which the "
+            "operational mode (%s) does not allow",
+            company_id,
+            dest,
+            operational_mode.DISPLAY[mode],
+        )
 
     def clear_cache(self):
         """Clear the LLM cache. Useful after configuration changes."""
@@ -163,27 +218,21 @@ class LLMFactory:
                     "method": "execute_kw",
                     "args": [
                         os.getenv("ODOO_DB", "odoo"),  # Database name
-                        os.getenv("ODOO_USER", 1),    # User ID
+                        os.getenv("ODOO_USER", 1),  # User ID
                         os.getenv("ODOO_PASSWORD", "admin"),  # Password
                         "nettrades.llm.company.config",
                         "get_effective_config",
                         [company_id],
-                        {}
-                    ]
+                        {},
+                    ],
                 },
-                "id": 1
+                "id": 1,
             }
 
-            headers = {
-                "X-API-Key": ODOO_API_KEY,
-                "Content-Type": "application/json"
-            }
+            headers = {"X-API-Key": ODOO_API_KEY, "Content-Type": "application/json"}
 
             response = requests.post(
-                f"{ODOO_PROXY_URL}/jsonrpc",
-                json=payload,
-                headers=headers,
-                timeout=30
+                f"{ODOO_PROXY_URL}/jsonrpc", json=payload, headers=headers, timeout=30
             )
             response.raise_for_status()
 
@@ -194,7 +243,9 @@ class LLMFactory:
             result = response.json()
 
             if "error" in result:
-                _logger.warning(f"Odoo error fetching LLM config: {result['error'].get('message')}")
+                _logger.warning(
+                    f"Odoo error fetching LLM config: {result['error'].get('message')}"
+                )
                 return self._get_fallback_config()
 
             if result.get("result"):
@@ -204,7 +255,9 @@ class LLMFactory:
                 return None
 
         except Exception as e:
-            _logger.error(f"Failed to retrieve LLM config for company {company_id}: {e}")
+            _logger.error(
+                f"Failed to retrieve LLM config for company {company_id}: {e}"
+            )
             # Fallback to environment variables
             return self._get_fallback_config()
 
@@ -222,12 +275,12 @@ class LLMFactory:
         # The wire protocol is always OpenAI-compatible, whichever
         # local backend is actually serving (llama.cpp, vLLM, Dynamo).
         return {
-            'provider_type': 'openai',
-            'model_name': os.getenv('MODEL_NAME', 'deepseek-7b'),
-            'api_key': os.getenv('DYNAMO_API_KEY', 'dummy'),
-            'api_base_url': os.getenv(
-                'LLM_BASE_URL',
-                os.getenv('OPENAI_BASE_URL', 'http://llama-cpp:8080/v1'),
+            "provider_type": "openai",
+            "model_name": os.getenv("MODEL_NAME", "deepseek-7b"),
+            "api_key": os.getenv("DYNAMO_API_KEY", "dummy"),
+            "api_base_url": os.getenv(
+                "LLM_BASE_URL",
+                os.getenv("OPENAI_BASE_URL", "http://llama-cpp:8080/v1"),
             ),
         }
 
@@ -235,7 +288,9 @@ class LLMFactory:
     # 4. LLM Creation
     # -------------------------------------------------------------------------
 
-    def _create_llm_from_config(self, config: Dict[str, Any]) -> Optional[BaseChatModel]:
+    def _create_llm_from_config(
+        self, config: Dict[str, Any]
+    ) -> Optional[BaseChatModel]:
         """
         Create an LLM instance from configuration using init_chat_model().
 
@@ -247,19 +302,21 @@ class LLMFactory:
             Optional[BaseChatModel]: The configured LLM instance, or None if
                                      creation fails.
         """
-        provider_type = config.get('provider_type')
-        model_name = config.get('model_name')
-        api_key = config.get('api_key')
-        api_base_url = config.get('api_base_url')
+        provider_type = config.get("provider_type")
+        model_name = config.get("model_name")
+        api_key = config.get("api_key")
+        api_base_url = config.get("api_base_url")
 
         if not provider_type or not model_name:
             _logger.error(f"Invalid provider configuration: {config}")
             return None
 
         # Handle OpenAI-compatible providers (NETTRADES.AI, DeepSeek via OpenAI API)
-        if provider_type in ['openai', 'nettrades_ai']:
+        if provider_type in ["openai", "nettrades_ai"]:
             # NETTRADES.AI uses OpenAI-compatible API
-            return self._create_openai_compatible_llm(model_name, api_key, api_base_url, config)
+            return self._create_openai_compatible_llm(
+                model_name, api_key, api_base_url, config
+            )
 
         # Use init_chat_model for all other providers
         try:
@@ -270,9 +327,9 @@ class LLMFactory:
             # Prepare kwargs for init_chat_model
             kwargs = {
                 "model": provider_model,
-                "temperature": config.get('temperature', 0.7),
-                "timeout": config.get('request_timeout', 600),
-                "max_retries": config.get('max_retries', 3),
+                "temperature": config.get("temperature", 0.7),
+                "timeout": config.get("request_timeout", 600),
+                "max_retries": config.get("max_retries", 3),
             }
 
             # Add API key if provided
@@ -284,30 +341,33 @@ class LLMFactory:
                 kwargs["base_url"] = api_base_url
 
             # For Ollama, we need to use the ChatOllama class directly
-            if provider_type == 'ollama':
+            if provider_type == "ollama":
                 from langchain_ollama import ChatOllama
+
                 return ChatOllama(
                     model=model_name,
-                    temperature=config.get('temperature', 0.7),
+                    temperature=config.get("temperature", 0.7),
                     base_url=api_base_url or "http://localhost:11434",
                 )
 
             # For Anthropic, use ChatAnthropic directly
-            if provider_type == 'anthropic':
+            if provider_type == "anthropic":
                 from langchain_anthropic import ChatAnthropic
+
                 return ChatAnthropic(
                     model=model_name,
-                    temperature=config.get('temperature', 0.7),
+                    temperature=config.get("temperature", 0.7),
                     api_key=api_key,
                     max_tokens=4096,
                 )
 
             # For DeepSeek, use ChatDeepSeek directly
-            if provider_type == 'deepseek':
+            if provider_type == "deepseek":
                 from langchain_deepseek import ChatDeepSeek
+
                 return ChatDeepSeek(
                     model=model_name,
-                    temperature=config.get('temperature', 0.7),
+                    temperature=config.get("temperature", 0.7),
                     api_key=api_key,
                 )
 
@@ -323,11 +383,7 @@ class LLMFactory:
             return None
 
     def _create_openai_compatible_llm(
-        self,
-        model_name: str,
-        api_key: str,
-        api_base_url: str,
-        config: Dict[str, Any]
+        self, model_name: str, api_key: str, api_base_url: str, config: Dict[str, Any]
     ) -> Optional[BaseChatModel]:
         """
         Create an LLM using the OpenAI-compatible API.
@@ -349,11 +405,11 @@ class LLMFactory:
 
             return ChatOpenAI(
                 model=model_name,
-                temperature=config.get('temperature', 0.7),
+                temperature=config.get("temperature", 0.7),
                 api_key=api_key,
                 base_url=api_base_url,
-                timeout=config.get('request_timeout', 600),
-                max_retries=config.get('max_retries', 3),
+                timeout=config.get("request_timeout", 600),
+                max_retries=config.get("max_retries", 3),
                 output_version="v0",
             )
         except ImportError:
@@ -367,7 +423,9 @@ class LLMFactory:
     # 5. NETTRADES.AI Integration
     # -------------------------------------------------------------------------
 
-    def _create_nettrades_ai_llm(self, config: Dict[str, Any]) -> Optional[BaseChatModel]:
+    def _create_nettrades_ai_llm(
+        self, config: Dict[str, Any]
+    ) -> Optional[BaseChatModel]:
         """
         Create an LLM instance for NETTRADES.AI.
 
@@ -383,17 +441,17 @@ class LLMFactory:
         try:
             from langchain_openai import ChatOpenAI
 
-            api_key = config.get('nettrades_ai_api_key')
-            base_url = config.get('nettrades_ai_url', 'https://api.nettrades.ai')
-            model_name = config.get('model_name', 'nettrades-ai')
+            api_key = config.get("nettrades_ai_api_key")
+            base_url = config.get("nettrades_ai_url", "https://api.nettrades.ai")
+            model_name = config.get("model_name", "nettrades-ai")
 
             return ChatOpenAI(
                 model=model_name,
-                temperature=config.get('temperature', 0.7),
+                temperature=config.get("temperature", 0.7),
                 api_key=api_key,
                 base_url=f"{base_url}/v1",
-                timeout=config.get('request_timeout', 600),
-                max_retries=config.get('max_retries', 3),
+                timeout=config.get("request_timeout", 600),
+                max_retries=config.get("max_retries", 3),
                 output_version="v0",
             )
         except Exception as e:
@@ -415,10 +473,10 @@ class LLMFactory:
         Returns:
             bool: True if GPU overflow should be triggered.
         """
-        if not config.get('gpu_overflow_enabled', False):
+        if not config.get("gpu_overflow_enabled", False):
             return False
 
-        threshold = config.get('gpu_overflow_threshold', 80.0)
+        threshold = config.get("gpu_overflow_threshold", 80.0)
 
         # Check local GPU utilisation via Odoo
         try:
@@ -427,7 +485,9 @@ class LLMFactory:
                 return False
 
             if utilisation >= threshold:
-                _logger.info(f"GPU utilisation {utilisation:.2f}% >= threshold {threshold}%")
+                _logger.info(
+                    f"GPU utilisation {utilisation:.2f}% >= threshold {threshold}%"
+                )
                 return True
 
         except Exception as e:
@@ -460,22 +520,16 @@ class LLMFactory:
                         "gpu.cluster",
                         "get_gpu_utilisation",
                         [company_id],
-                        {}
-                    ]
+                        {},
+                    ],
                 },
-                "id": 1
+                "id": 1,
             }
 
-            headers = {
-                "X-API-Key": ODOO_API_KEY,
-                "Content-Type": "application/json"
-            }
+            headers = {"X-API-Key": ODOO_API_KEY, "Content-Type": "application/json"}
 
             response = requests.post(
-                f"{ODOO_PROXY_URL}/jsonrpc",
-                json=payload,
-                headers=headers,
-                timeout=10
+                f"{ODOO_PROXY_URL}/jsonrpc", json=payload, headers=headers, timeout=10
             )
             response.raise_for_status()
 
@@ -483,13 +537,16 @@ class LLMFactory:
             return result.get("result", 0.0)
 
         except Exception as e:
-            _logger.warning(f"Failed to get GPU utilisation for company {company_id}: {e}")
+            _logger.warning(
+                f"Failed to get GPU utilisation for company {company_id}: {e}"
+            )
             return None
 
 
 # =============================================================================
 # 6. Convenience Function
 # =============================================================================
+
 
 def get_llm(company_id: int, intent: Optional[str] = None) -> Optional[BaseChatModel]:
     """

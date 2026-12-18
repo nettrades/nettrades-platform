@@ -734,6 +734,17 @@ fi
 # =============================================================================
 log_step "Step 7: Installing systemd unit"
 
+# Memory cap for the unit (host safety, issue #172): total RAM minus 4 GiB,
+# but never less than half the RAM, so a small machine still runs a worker.
+# The same rule as the NODE engine (nettrades-netsvc/internal/hostsafety).
+MEM_TOTAL_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+MEM_TOTAL=$((MEM_TOTAL_KB * 1024))
+MEM_KEPT=$((4 * 1024 * 1024 * 1024))
+MEMORY_MAX=$((MEM_TOTAL - MEM_KEPT))
+if [[ $MEMORY_MAX -lt $((MEM_TOTAL / 2)) ]]; then
+    MEMORY_MAX=$((MEM_TOTAL / 2))
+fi
+
 cat > /etc/systemd/system/nettrades-spoke.service <<EOF
 [Unit]
 Description=NETTRADES Spoke Agent
@@ -754,6 +765,16 @@ Environment=RPC_CACHE_DIR=${RPC_CACHE_DIR}
 Environment=RPC_USER=${RPC_USER}
 Environment=RPC_MAX_WORKERS=${MAX_WORKERS}
 LimitNOFILE=65535
+
+# Host safety (issue #172): the agent and its rpc-server workers share this
+# unit's limits. They are stopped before the desktop when memory runs out
+# (OOMScoreAdjust), cannot take the memory the operating system needs
+# (MemoryMax = RAM - 4 GiB, at least half the RAM), and run at low CPU
+# priority so the computer stays usable (Nice, CPUWeight; default is 100).
+OOMScoreAdjust=500
+MemoryMax=${MEMORY_MAX}
+Nice=10
+CPUWeight=50
 
 # Graceful drain support (2026-10-20)
 # ------------------------------------

@@ -33,7 +33,10 @@ test('macOS packaged app updates', () => {
 });
 
 test('Linux: AppImage updates; .deb and a bare unpacked dir do not', () => {
-    assert.deepStrictEqual(up.updateSupport({ isPackaged: true, platform: 'linux', env: { APPIMAGE: '/home/u/NETTRADES.AppImage' }, resourcesPath: '/res', readFile: noFile }), { enabled: true });
+    // With a release signing key built in (#193; without one Linux updates
+    // stay off, tested in update-signature.test.js).
+    const signingKey = 'test-key';
+    assert.deepStrictEqual(up.updateSupport({ isPackaged: true, platform: 'linux', env: { APPIMAGE: '/home/u/NETTRADES.AppImage' }, resourcesPath: '/res', readFile: noFile, signingKey }), { enabled: true });
     const deb = up.updateSupport({ isPackaged: true, platform: 'linux', env: { APPIMAGE: '/x.AppImage' }, resourcesPath: '/res', readFile: fileSays('deb\n') });
     assert.strictEqual(deb.enabled, false);
     assert.match(deb.reason, /\.deb package/);

@@ -1,6 +1,10 @@
 """Guard the compose-level hardening so it cannot silently regress."""
-import yaml
+
+import re
+from pathlib import Path
+
 import pytest
+import yaml
 
 from conftest import REPO
 
@@ -53,18 +57,32 @@ def test_metrics_is_not_routed_through_traefik(services):
 
 
 def test_langgraph_only_exposes_metrics_without_a_key(services):
-    env = [e for e in services["langgraph-server"]["environment"] if e.startswith("AUTH_PUBLIC_PATHS")]
+    env = [
+        e
+        for e in services["langgraph-server"]["environment"]
+        if e.startswith("AUTH_PUBLIC_PATHS")
+    ]
     assert env == ["AUTH_PUBLIC_PATHS=/metrics"]
 
 
 def test_odoo_router_does_not_declare_middlewares_twice(services):
-    labels = [l for l in (services["odoo"].get("labels") or []) if l.split("=")[0].endswith(".middlewares")]
+    labels = [
+        l
+        for l in (services["odoo"].get("labels") or [])
+        if l.split("=")[0].endswith(".middlewares")
+    ]
     keys = [l.split("=")[0] for l in labels]
-    assert len(keys) == len(set(keys)), f"duplicate middlewares labels (last one silently wins): {labels}"
+    assert len(keys) == len(
+        set(keys)
+    ), f"duplicate middlewares labels (last one silently wins): {labels}"
 
 
 def test_ui_requires_login_for_chat_by_default(services):
-    env = {e.split("=", 1)[0]: e.split("=", 1)[1] for e in services["nettrades-ui"]["environment"] if "=" in e}
+    env = {
+        e.split("=", 1)[0]: e.split("=", 1)[1]
+        for e in services["nettrades-ui"]["environment"]
+        if "=" in e
+    }
     assert env["ALLOW_ANONYMOUS_UI"] == "${ALLOW_ANONYMOUS_UI:-false}"
     assert "MAX_UPLOAD_BYTES" in env and "COOKIE_SECURE" in env
 
@@ -77,16 +95,23 @@ def _mounts(svc):
 def test_only_the_sidecar_mounts_the_unseal_key(services):
     """`bao operator generate-root` needs only the unseal key, so any container that can
     read it can mint a new root token (reproduced on OpenBao 2.5.0)."""
-    readers = [n for n, s in services.items() if any("secrets/unseal" in m for m in _mounts(s))]
+    readers = [
+        n for n, s in services.items() if any("secrets/unseal" in m for m in _mounts(s))
+    ]
     assert readers == ["openbao-unseal"]
     for name, svc in services.items():
         for m in _mounts(svc):
             src = m.split(":")[0]
-            assert src.rstrip("/") not in ("./secrets", "secrets"), f"{name} mounts the whole secrets dir: {m}"
+            assert src.rstrip("/") not in (
+                "./secrets",
+                "secrets",
+            ), f"{name} mounts the whole secrets dir: {m}"
 
 
 def test_application_services_mount_only_the_read_only_token_directory(services):
-    users = {n: [m for m in _mounts(s) if "/run/secrets" in m] for n, s in services.items()}
+    users = {
+        n: [m for m in _mounts(s) if "/run/secrets" in m] for n, s in services.items()
+    }
     users = {n: m for n, m in users.items() if m}
     assert set(users) >= {"langgraph-server", "self-improving"}
     for name, mounts in users.items():
@@ -102,3 +127,40 @@ def test_sidecar_mounts_are_read_only_and_uid_is_configurable(services):
 def test_sidecar_renews_the_periodic_token(services):
     script = services["openbao-unseal"]["command"][0]
     assert "bao token renew" in script and "86400" in script
+
+
+def _pg_isready_calls():
+    """Every line that runs pg_isready in the compose files, scripts and
+    tests, as (path:line, text). This file is left out: it names the
+    command in its own checks."""
+    roots = [REPO / "deploy", REPO / "scripts", REPO / "src" / "core" / "tests"]
+    calls = []
+    for root in roots:
+        for path in sorted(root.rglob("*")):
+            if not path.is_file() or path.suffix not in {".yaml", ".yml", ".sh", ".py"}:
+                continue
+            if path.resolve() == Path(__file__).resolve():
+                continue
+            for n, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+                if re.search(r"\bpg_isready\b", line) and not line.lstrip().startswith(
+                    "#"
+                ):
+                    calls.append((f"{path.relative_to(REPO)}:{n}", line.strip()))
+    return calls
+
+
+def test_pg_isready_checks_over_tcp():
+    """On first start the Postgres image runs a temporary server that
+    listens only on the local socket, then restarts. A socket check can
+    pass during that temporary server, and the next command then fails.
+    Over TCP only the real server answers (#219)."""
+    calls = _pg_isready_calls()
+    assert calls, "expected pg_isready calls to check"
+    bad = [
+        f"{where}: {text}"
+        for where, text in calls
+        if "-h 127.0.0.1" not in text and "--host=127.0.0.1" not in text
+    ]
+    assert bad == [], "pg_isready must check over TCP (-h 127.0.0.1):\n" + "\n".join(
+        bad
+    )
