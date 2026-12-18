@@ -46,7 +46,7 @@
 
 ### T1.6 — AMD: spoke deployed
 
-- [ ] `sudo ./scripts/deploy-amd-spoke.sh --hub-host=xxx.xxx.x.xxx --token=<token>` prints `AMD spoke is READY`
+- [ ] `sudo ./scripts/deploy-amd-spoke.sh --hub-host=xxx.xxx.x.xxx --token-file=<FILE>` prints `AMD spoke is READY`
 - [ ] `systemctl status nettrades-spoke` reports `active (running)`
 - [ ] `journalctl -u nettrades-spoke -n 20` shows "registered with hub" and the six GPUs with `HSA_OVERRIDE=10.3.0`
 - [ ] `ss -ltnp | grep 5005` shows six `rpc-server` processes on 50052–50057
