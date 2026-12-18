@@ -1,12 +1,107 @@
 # Architectural Decisions
 
-**Format:** ADR (Architecture Decision Record), adapted from Michael Nygard.
-**Status legend:**
-- **Accepted** — the decision holds; do not change without a new ADR.
-- **Accepted — revised** — the original text was updated; this version is authoritative.
-- **Superseded by ADR-XXX** — historical only.
+This file records how NETTRADES is built and why. Each entry is an ADR
+(Architecture Decision Record), adapted from Michael Nygard's format.
 
-**Reading order:** Start with the **Strategic context** below, then read ADR-020, ADR-021, ADR-022, ADR-025, ADR-026, and ADR-028. Those six define the current product. The rest are supporting decisions or historical context.
+## How to read this file
+
+- **Start with the index below.** It gives every decision's status and its
+  current rule in one line, and says which later decision changed it.
+- **Each ADR opens with "The rule in one line".** Read that first; the
+  sections after it (Context, Decision, Consequences, Alternatives, Exit
+  criterion) explain it.
+- **A "Change proposed" note** under a rule is a change from a later review
+  that the maintainer hasn't accepted yet. Until it is accepted, the ADR's
+  own text holds.
+- **Status:**
+  - **Accepted:** the decision holds. Change it only with a new ADR.
+  - **Accepted — revised:** the text was updated; this version is
+    authoritative.
+  - **Proposed:** written and reviewed, waiting for the maintainer.
+  - **Superseded by ADR-XXX:** history only; follow the newer ADR.
+- **For agents:** an ADR outranks an issue or a code comment. If a task
+  contradicts an ADR, stop and ask (see `AGENTS.md`).
+- **Names:** HUB, Coordinator and NODE (ADR-031). File names such as
+  `hub-manifest.json` and `spoke-agent.py` keep their old names until they
+  are renamed in their own pull requests.
+
+**The current product in six decisions:** ADR-006 (tiers), ADR-025 (the
+NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
+(upgrades), with ADR-043 to ADR-048 when accepted.
+
+## Index
+
+| ADR | Decision | Status | The rule in one line | Changed by |
+|---|---|---|---|---|
+| [ADR-001](#adr-001) | Business entities live in Odoo ORM; operational state lives in `nettrades_infra` | Superseded | Replaced by ADR-020. | ADR-020 |
+| [ADR-002](#adr-002) | `nettrades_infra` is the operational system of record | Accepted | Operational state (NODEs, clusters, heartbeats, idempotency keys) lives in the `nettrades_infra` PostgreSQL database, never in Odoo. | — |
+| [ADR-003](#adr-003) | LangGraph checkpoints are independent of the ERP | Accepted | Conversation checkpoints live in their own `checkpoints` database, so losing a NODE loses at most the turn in progress. | — |
+| [ADR-004](#adr-004) | The Enterprise Gateway is the single path to any business system | Superseded | Replaced by ADR-021. | ADR-021 |
+| [ADR-005](#adr-005) | NETTRADES owns business entities; Odoo is a connector | Superseded | Replaced by ADR-020. | ADR-020 |
+| [ADR-006](#adr-006) | HUB / Coordinator / NODE physical topology | Accepted | Three tiers: the HUB (no tenant business data), the Coordinator (one per network: governance and control) and the NODE (one per computer, works on its own). | — |
+| [ADR-007](#adr-007) | Four inference tracks with session affinity and fail-loud failover | Accepted | Inference fails over between tracks, never silently to a different model, and the last step is to fail loudly. | ADR-045 (proposed) |
+| [ADR-008](#adr-008) | Health monitor in the LangGraph service, not Odoo cron | Accepted | The Coordinator's health monitor marks a NODE unhealthy after 3 failed checks or 30 s without a heartbeat, and healthy again after 2 good ones. | proposed change |
+| [ADR-009](#adr-009) | WireGuard for all cross-network traffic | Accepted | Traffic between networks goes over WireGuard. | proposed change |
+| [ADR-010](#adr-010) | Modules install in dependency order, one at a time | Accepted | Odoo modules install one at a time, in order; one failure fails the install. | ADR-043 (proposed) |
+| [ADR-011](#adr-011) | Odoo is a connector, not the platform core | Accepted | Odoo is a connector, not the platform core. | ADR-043 (proposed) |
+| [ADR-012](#adr-012) | Version-aware Odoo connector with protocol detection | Superseded | Replaced by ADR-021. | ADR-021 |
+| [ADR-013](#adr-013) | Admin console in `nettrades-ui` with step-up auth and audit | Accepted | The admin console is part of `nettrades-ui`; destructive actions need step-up sign-in and are audited. | proposed change |
+| [ADR-014](#adr-014) | Backup via restic, extended in place | Accepted | Backups use restic, to any restic repository, through `backup.sh` and `restore.sh`. | — |
+| [ADR-015](#adr-015) | Secrets in encrypted `nettrades_infra`, not `.env` or `ir.config_parameter` | Superseded | Replaced by ADR-022. | ADR-022 |
+| [ADR-016](#adr-016) | Source-Available (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) plus commercial license, with ethical override and mandatory CLA | Accepted | Source-available licence plus a commercial licence, conditioned on the ethical statement, with a CLA for contributors. `LICENSE.txt` is authoritative. | — |
+| [ADR-017](#adr-017) | Stay on Odoo 19 through 2027; upgrade only after the dependency is removed | Accepted | Stay on Odoo 19 until the platform no longer depends on Odoo. | ADR-043 (proposed: superseded) |
+| [ADR-018](#adr-018) | The Coordinator does not detect hardware locally | Accepted | The Coordinator learns hardware only from enrolled NODEs and the installer's manifest; it never detects hardware from inside a container. | — |
+| [ADR-019](#adr-019) | Two detection implementations, one data shape | Accepted | Hardware detectors share one data shape. | ADR-047 (proposed) |
+| [ADR-020](#adr-020) | Platform entities live in the Coordinator, not Odoo | Accepted | Platform entities (NODE, cluster, session, person, agent run, secret reference) belong to the Coordinator database; Odoo is only referenced. | — |
+| [ADR-021](#adr-021) | Connectors: `odoo-proxy` for Odoo, MCP for SAP/Salesforce/n8n | Accepted | Odoo through `odoo-proxy`, the fast path; SAP, Salesforce and n8n through MCP. | ADR-043 (proposed) |
+| [ADR-022](#adr-022) | Secrets: OS keychain on NODE, OpenBao on Coordinator | Accepted | Secrets: the OS keychain on the NODE, OpenBao on the Coordinator; `.env` holds bootstrap values only. | ADR-044 (proposed) |
+| [ADR-023](#adr-023) | Modules are signed child processes | Accepted | Optional capabilities are signed modules, each in its own process. | ADR-047 (proposed) |
+| [ADR-024](#adr-024) | Replica routing first, pipeline splitting second | Accepted | Distributed inference sends whole requests to NODE replicas first; splitting one model across computers is an advanced mode. | ADR-045 (proposed) |
+| [ADR-025](#adr-025) | NODE-first mass-market strategy | Accepted | The NODE is a signed desktop application: native installer, bundled engine, SQLite, no Docker, and it works without a Coordinator. | — |
+| [ADR-026](#adr-026) | Install and update mechanism | Accepted | Signed installers and signed automatic updates for the NODE and Launcher. | ADR-041 (Coordinator upgrades) |
+| [ADR-027](#adr-027) | The `odoo-proxy` is retained; MCP is the long-tail connector | Accepted | `odoo-proxy` stays as the fast Odoo path; MCP serves the long tail. | ADR-043 (proposed) |
+| [ADR-028](#adr-028) | Tenant identity: NETTRADES owns the ID, connectors translate | Accepted | NETTRADES issues the tenant ID and connectors map it to each system's IDs; one Coordinator is one tenant. | — |
+| [ADR-029](#adr-029) | Transaction control at the connector boundary | Accepted | Writes to business systems use idempotency keys, a transactional outbox, sagas with compensation, and advisory locks. | — |
+| [ADR-030](#adr-030) | Go for the NODE daemon; Python for the Coordinator control plane | Accepted | Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane. | ADR-047 (proposed) |
+| [ADR-031](#adr-031) | Names: HUB, Coordinator, NODE | Accepted | The names are HUB, Coordinator (one per network) and NODE. | proposed change |
+| [ADR-032](#adr-032) | The platform contract: versioned public APIs, SDKs and a deprecation policy | Accepted | Public interfaces are versioned, with SDKs and a deprecation policy; everything else is internal. | ADR-044 (proposed) |
+| [ADR-033](#adr-033) | NODE engines, LM Studio parity, and where the NODE goes further | Accepted | The NODE picks an engine per machine, matches LM Studio, and goes further on security and management. | proposed change |
+| [ADR-034](#adr-034) | Enterprise identity: Keycloak, brokered SSO, SCIM, roles and OAuth on the Coordinator | Accepted | Keycloak on the Coordinator, with the customer's identity provider brokered behind it; SCIM, roles and OAuth; NODEs enrol and sign their requests. | ADR-048 (proposed), proposed changes |
+| [ADR-035](#adr-035) | Release integrity, vulnerability handling and the Cyber Resilience Act | Accepted | Everything shipped is signed with keys that can't be exported; vulnerabilities are handled to the Cyber Resilience Act's timelines. | proposed change |
+| [ADR-036](#adr-036) | Coordinator operations: install tiers, high availability, recovery and air-gap | Accepted | Coordinator install tiers (single host, high availability, Kubernetes), with tested recovery and air-gapped installs. | proposed change |
+| [ADR-037](#adr-037) | The HUB and its marketplaces | Accepted | The HUB is a separate service with the marketplaces; it never holds money, and work reaches it only within its data class. | proposed change |
+| [ADR-038](#adr-038) | Compliance, audit and data governance | Accepted | One audit log, data governance and AI governance on the Coordinator; product telemetry is opt-in. | — |
+| [ADR-039](#adr-039) | Focus: the core path, the expert loop, and what is parked | Accepted | Work on the core path and the expert loop first; other features are parked. | proposed change |
+| [ADR-040](#adr-040) | Federation: one Coordinator per network, peering within an organisation, the HUB as optional broker | Accepted | Coordinators stay autonomous and federate within an organisation, by direct peering or through a broker: the organisation's own, or the HUB if it chooses. | proposed change |
+| [ADR-041](#adr-041) | Upgrades are automatic and need no data migration work: NODE, Coordinator and HUB | Accepted | Updates are automatic on every tier, under the organisation's control, and can be undone; nobody does data migration work. | proposed change |
+| ADR-042 | *Reserved for Agent Studio* | — | — | — |
+| [ADR-043](#adr-043) | Odoo exit: the platform's core leaves Odoo; Odoo is reached through the Connector Gateway | Proposed | The platform's core leaves Odoo; Odoo is one connected business system, reached through the Connector Gateway. | — |
+| [ADR-044](#adr-044) | Application access: keys, workspaces and MCP | Proposed | A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways. | — |
+| [ADR-045](#adr-045) | Inference providers, model identity and placement | Proposed | Everything that serves inference is a registered provider. The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), set only by the administrator, is a hard sovereignty limit; within it, the administrator's preferences for cost, quality and speed choose the provider. | — |
+| [ADR-046](#adr-046) | NODE host safety and idle capacity | Proposed | A NODE keeps safety limits always on, and lends more capacity when nobody uses the computer, without recording anyone's activity. | — |
+| [ADR-047](#adr-047) | One NODE daemon for every NODE role | Proposed | One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired. | — |
+| [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Proposed | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| **HUB** | nettrades.ai or a data centre running the accounts and marketplaces, and an optional broker between Coordinators. Holds no tenant business data (ADR-006, ADR-037). |
+| **Coordinator** | The control plane for one network: identity, keys, policy, routing, audit. Formerly "hub" or "Sub Hub" (ADR-031). |
+| **NODE** | One computer running the NODE daemon. It works on its own, or enrolled with one Coordinator. Formerly "spoke" (ADR-031). |
+| **GPU worker** | A NODE role that lends its GPUs to a model split across computers (`rpc-server`, ADR-024, ADR-047). |
+| **Network** | A routing and trust domain within 50 ms; not a subnet or VLAN. One Coordinator per network (ADR-031). |
+| **Tenant** | The customer that owns a Coordinator's data. One Coordinator is one tenant (ADR-028). |
+| **Organisation** | A group of Coordinators of one customer that federate (ADR-040). |
+| **Workspace** | A group inside a tenant, such as a department, with its own members, models, quotas and data (ADR-044, proposed). |
+| **Provider** | Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-centre engine, a federated peer, the marketplace or an external API (ADR-045, proposed). |
+| **Model identity** | Family and version, weights checksum and quantisation class. Two identities are the same model only if declared equivalent (ADR-045, proposed). |
+| **Data class** | How far data may travel, from the NODE to the marketplace (ADR-037, ADR-038). |
+| **Allowed jurisdictions** | Where an organisation's data may be processed outside its own computing, set in its policy: countries, or groups such as the EU/EEA. A hard limit for federation peers, the marketplace and external APIs; preferences never widen it (ADR-040, ADR-037, ADR-045). |
+| **Required standard** | A standard a marketplace site must be certified to for a request, such as an ISO standard, a national sovereign-cloud standard or a security standard. Chosen for confidential work from a catalogue NETTRADES keeps, within the organisation's policy; NETTRADES verifies each site's certifications (ADR-037). |
+| **Operational mode** | 🔴 100% Sovereign AI (all requests to local GPUs; external APIs disabled), 🟡 Hybrid Mode (local first; GPU marketplace when local capacity is exceeded) or 🟢 Cloud (local GPUs, then the GPU marketplace, then external APIs). A hard limit set only by the administrator; nothing else can loosen it. New installations start in 100% Sovereign AI, and so does a Coordinator that can't read its mode. An enrolled NODE follows its Coordinator's mode; settings on the computer can only be stricter (ADR-045). Older text calls the three buttons Red, Yellow and Green. |
+| **Own computing** | Everything the organisation runs itself: its NODEs and GPU workers, its data-centre engines and its connected Coordinators. A request stays within it when it goes to a loopback or private address, a Coordinator service, or a server the administrator registers or lists as its own. Everything else, including the nettrades.ai HUB, is outside (ADR-045). |
+| **Connector** | An adapter to one external business system, hosted by the Connector Gateway (ADR-029, ADR-043). |
 
 ---
 
@@ -14,36 +109,42 @@
 
 The platform started as an Odoo-centric sovereign AI stack. That was the wrong long-term shape, for three reasons:
 
-1. **Odoo's release cadence is incompatible with a mass-market product.** Odoo ships a major version every year. Every major version breaks custom modules. If NETTRADES' core lived in Odoo, every customer would need an Odoo migration every year. With millions of Node installs, that migration burden is unmanageable.
+1. **Odoo's release cadence is incompatible with a mass-market product.** Odoo ships a major version every year. Every major version breaks custom modules. If NETTRADES' core lived in Odoo, every customer would need an Odoo migration every year. With millions of NODE installs, that migration burden is unmanageable.
 
-2. **Odoo 20 moved AI behind IAP credits and the Custom/Enterprise plan.** On-premise customers no longer get "bring your own key" through Settings; external AI goes through MCP, and the commercial framing is IAP-first[reference:6]. Building the platform "inside Odoo" would make Odoo's AI monetisation NETTRADES' AI monetisation.
+2. **Odoo 20 moved AI behind IAP credits and the Custom/Enterprise plan.** On-premise customers no longer get "bring your own key" through Settings; external AI goes through MCP, and the commercial framing is IAP-first. Building the platform "inside Odoo" would make Odoo's AI monetisation NETTRADES' AI monetisation.
 
 3. **The product differentiators are not in the ERP layer.** Sovereign inference on the customer's own GPUs, fail-loud failover across heterogeneous hardware, and multi-ERP orchestration (Odoo, Salesforce, SAP in the same tenant) do not require Odoo to be the core.
 
-**The product strategy is therefore: Node first, Coordinator second, Odoo third.**
-- **Node** is a standalone desktop application that installs like LM Studio: signed installer, auto-update, no Docker, no WSL, no repo clone, SQLite + OS keychain, bundled inference binary.
-- **Coordinator** is the governance/control plane for a team or network. It can run on the same computer as a Node. It needs PostgreSQL and its identity service (ADR-034), not Odoo. A single user runs a Node on its own (ADR-025).
+**The product strategy is therefore: NODE first, Coordinator second, Odoo third.**
+- **NODE** is a standalone desktop application that installs like LM Studio: signed installer, auto-update, no Docker, no WSL, no repo clone, SQLite + OS keychain, bundled inference binary.
+- **Coordinator** is the governance/control plane for a team or network. It can run on the same computer as a NODE. It needs PostgreSQL and its identity service (ADR-034), not Odoo. A single user runs a NODE on its own (ADR-025).
 - **Odoo** is an optional connector. `odoo-proxy` remains the low-latency transport for Odoo; MCP is the standard connector for SAP, Salesforce, and n8n.
 
 Everything below is consistent with that strategy. ADRs that are not have been marked superseded.
 
 ---
 
+<a id="adr-001"></a>
 ## ADR-001 — Business entities live in Odoo ORM; operational state lives in `nettrades_infra`
 
 **Date:** 2026-08
 **Revised:** 2026-09-17, 2026-11-05
 **Status:** **Superseded by ADR-020**
 
+> **The rule in one line:** Replaced by ADR-020.
+
 This ADR described the Odoo-centric split. ADR-020 replaces it: platform entities (node, cluster, session, person, agent_run, secret_reference) live in the Coordinator database, and Odoo is referenced through `external_refs`. Do not implement ADR-001.
 
 ---
 
+<a id="adr-002"></a>
 ## ADR-002 — `nettrades_infra` is the operational system of record
 
 **Date:** 2026-09-17
 **Revised:** 2026-11-05, 2026-12-07
 **Status:** **Accepted — revised (2026-12-07)**
+
+> **The rule in one line:** Operational state (NODEs, clusters, heartbeats, idempotency keys) lives in the `nettrades_infra` PostgreSQL database, never in Odoo.
 
 ### Context
 
@@ -64,7 +165,7 @@ The following tables live in a separate PostgreSQL database (`nettrades_infra`),
 | `nettrades_admin_audit` | Admin console action log | 2026-11 |
 | `nettrades_egress_audit` | Outbound connection log | 2026-11 |
 
-**Revision note (2026-12-07):** `nettrades_secrets` and `nettrades_secrets_audit` are **removed from this table list**. Secrets now live in OpenBao on the Coordinator and in the OS keychain on the Node (ADR-022). If envelope-encrypted secret references are needed in `nettrades_infra`, they get a new table (`nettrades_secret_reference`) with a `key_id` column, and that change requires its own ADR.
+**Revision note (2026-12-07):** `nettrades_secrets` and `nettrades_secrets_audit` are **removed from this table list**. Secrets now live in OpenBao on the Coordinator and in the OS keychain on the NODE (ADR-022). If envelope-encrypted secret references are needed in `nettrades_infra`, they get a new table (`nettrades_secret_reference`) with a `key_id` column, and that change requires its own ADR.
 
 The schema is defined in `init-infra.sql`.
 
@@ -83,10 +184,13 @@ The schema is defined in `init-infra.sql`.
 
 ---
 
+<a id="adr-003"></a>
 ## ADR-003 — LangGraph checkpoints are independent of the ERP
 
 **Date:** 2026-09-17
 **Status:** **Accepted**
+
+> **The rule in one line:** Conversation checkpoints live in their own `checkpoints` database, so losing a NODE loses at most the turn in progress.
 
 ### Context
 
@@ -98,7 +202,7 @@ Checkpoints live in their own PostgreSQL database (`checkpoints`), managed by `A
 
 ### Consequences
 
-- A spoke failure loses only the in-flight generation. The full conversation transcript survives.
+- A NODE failure loses only the in-flight generation. The full conversation transcript survives.
 - Checkpoints have their own retention policy (default 90 days).
 - Tenants are isolated by `thread_id` namespacing (e.g. `f"{tenant_id}:{user_thread_id}"`).
 - An ERP swap does not require migrating checkpoint data.
@@ -110,29 +214,38 @@ Checkpoints live in their own PostgreSQL database (`checkpoints`), managed by `A
 
 ---
 
+<a id="adr-004"></a>
 ## ADR-004 — The Enterprise Gateway is the single path to any business system
 
 **Date:** 2026-09-17
 **Status:** **Superseded by ADR-021**
 
+> **The rule in one line:** Replaced by ADR-021.
+
 ADR-004 described a `ConnectorRegistry` that resolves connector classes per tenant. ADR-021 replaces that with MCP server manifests and a platform gateway. The gateway's role (auth, mode, sessions, audit) survives; the `ConnectorRegistry` does not. Do not implement ADR-004's registry.
 
 ---
 
+<a id="adr-005"></a>
 ## ADR-005 — NETTRADES owns business entities; Odoo is a connector
 
 **Date:** 2026-09-17
 **Status:** **Superseded by ADR-020**
 
+> **The rule in one line:** Replaced by ADR-020.
+
 ADR-005 introduced `nettrades_core` as the source of truth. ADR-020 names the Coordinator database as the owner of platform entities and keeps Odoo as an external reference. The intent is the same; the vocabulary and the ownership boundary are now in ADR-020. Do not create a parallel `nettrades_core` database.
 
 ---
 
+<a id="adr-006"></a>
 ## ADR-006 — HUB / Coordinator / NODE physical topology
 
 **Date:** 2026-08
 **Revised:** 2026-12-07
 **Status:** **Accepted — revised (2026-12-07)**
+
+> **The rule in one line:** Three tiers: the HUB (no tenant business data), the Coordinator (one per network: governance and control) and the NODE (one per computer, works on its own).
 
 ### Context
 
@@ -143,28 +256,33 @@ The platform serves multiple tenants across multiple physical sites. Centralisin
 Three-tier topology, mapped to the current vocabulary:
 
 - **Hub** (`nettrades.ai`): cross-tenant federation, marketplace, central management. Holds no tenant business data.
-- **Coordinator** (one per network; an organisation may run several, which can federate, ADR-040): governance (identity, keys, budgets, audit, tenancy) + control (node registry, model-aware routing, failover policy). Runs on any Node. **Odoo is an optional connector, not a defining component.**
-- **Node** (per computer): the standalone desktop agent. SQLite + OS keychain. Bundled inference binary. No Docker, no WSL, no repo clone. ~200 MB RAM when idle.
+- **Coordinator** (one per network; an organisation may run several, which can federate, ADR-040): governance (identity, keys, budgets, audit, tenancy) + control (node registry, model-aware routing, failover policy). Runs on any NODE. **Odoo is an optional connector, not a defining component.**
+- **NODE** (per computer): the standalone desktop agent. SQLite + OS keychain. Bundled inference binary. No Docker, no WSL, no repo clone. ~200 MB RAM when idle.
 
 ### Consequences
 
 - Client data stays on client hardware for on-prem workloads.
 - The Hub can serve tenants who want cloud deployment.
-- Nodes contribute compute without operational complexity.
+- NODEs contribute compute without operational complexity.
 - A Coordinator without Odoo is a valid, supported configuration.
 
 ### Alternatives considered
 
 - Single-tier (everything on the Hub) — rejected. Loses data sovereignty.
-- Two-tier (Hub + Node, no Coordinator) — rejected. Loses local policy and local admin.
-- Coordinator that requires Odoo — rejected. Contradicts the Node-first strategy and ADR-020.
+- Two-tier (Hub + NODE, no Coordinator) — rejected. Loses local policy and local admin.
+- Coordinator that requires Odoo — rejected. Contradicts the NODE-first strategy and ADR-020.
 
 ---
 
+<a id="adr-007"></a>
 ## ADR-007 — Four inference tracks with session affinity and fail-loud failover
 
 **Date:** 2026-09-18
 **Status:** **Accepted**
+
+> **The rule in one line:** Inference fails over between tracks, never silently to a different model, and the last step is to fail loudly.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Revised by ADR-045: providers, model identity and placement by policy. Affinity is per turn. The failover tiers below become the default policy; tier 6 stays terminal. The operational mode limits the tiers: tier 4 (the marketplace) needs Hybrid Mode or Cloud, and tier 5 (a remote API) needs Cloud; a cluster's fallback settings can only narrow this (ADR-045 decision 8).
 
 ### Context
 
@@ -195,7 +313,7 @@ Tier 6 is terminal and cannot be disabled. The platform never silently downgrade
 ### Consequences
 
 - Conversations cannot be migrated between tracks. This is a hard constraint of the KV cache.
-- A spoke power-off loses the in-flight turn, but the conversation transcript survives via the checkpointer.
+- A NODE power-off loses the in-flight turn, but the conversation transcript survives via the checkpointer.
 - `ClusterRecovering` is not counted by the circuit breaker (see `invoke.py` and `supervisor.py`).
 
 ### Alternatives considered
@@ -206,17 +324,22 @@ Tier 6 is terminal and cannot be disabled. The platform never silently downgrade
 
 ---
 
+<a id="adr-008"></a>
 ## ADR-008 — Health monitor in the LangGraph service, not Odoo cron
 
 **Date:** 2026-09-18
 **Status:** **Accepted**
 
+> **The rule in one line:** The Coordinator's health monitor marks a NODE unhealthy after 3 failed checks or 30 s without a heartbeat, and healthy again after 2 good ones.
+>
+> **Change proposed (2026-12-17, not yet accepted):** NODEs are judged by their signed heartbeats (ADR-034 decision 9). The pull probe applies only to services the Coordinator runs itself, because the NODE API is loopback-only (ADR-022, ADR-033).
+
 ### Decision
 
 The monitor runs as an asyncio task inside the LangGraph service (`src/core/node_health.py`). Two signals:
 
-- **Push heartbeat** — the Node POSTs every 10 seconds to `POST /nodes/heartbeat`.
-- **Pull probe** — the monitor HTTP-GETs each Node's `/health` every 10 seconds.
+- **Push heartbeat** — the NODE POSTs every 10 seconds to `POST /nodes/heartbeat`.
+- **Pull probe** — the monitor HTTP-GETs each NODE's `/health` every 10 seconds.
 
 Marks a node unhealthy after 3 consecutive failures (or a heartbeat older than 30 seconds). Restores it after 2 consecutive successes. Writes durable heartbeats to `nettrades_infra.nettrades_rpc_node`.
 
@@ -234,20 +357,25 @@ Marks a node unhealthy after 3 consecutive failures (or a heartbeat older than 3
 
 ---
 
+<a id="adr-009"></a>
 ## ADR-009 — WireGuard for all cross-network traffic
 
 **Date:** 2026-08
 **Status:** **Accepted**
+
+> **The rule in one line:** Traffic between networks goes over WireGuard.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Address ranges are configurable, with a /16 or an IPv6 ULA prefix by default (a /24 holds 253 peers, too few for a large site). On a local network, GPU workers may run without WireGuard, behind a firewall rule that admits only the Coordinator; WireGuard is required whenever the Coordinator is reached over the internet. A NODE's tunnel routes only its Coordinator's overlay network and uses only a DNS server on that network, unless the person at the computer chooses a full tunnel in the Launcher. A configuration received from a Coordinator can't turn a full tunnel on.
 
 ### Decision
 
 WireGuard, configured in three physically separate networks:
 
 - **Admin VPN**: `10.10.10.0/24` (operator SSH access)
-- **Internal RPC**: `10.100.0.0/24` (RPC master ↔ Node)
+- **Internal RPC**: `10.100.0.0/24` (RPC master ↔ NODE)
 - **Control plane**: `10.200.0.0/24` (heartbeat, admin API)
 
-Node private keys are generated on the Node and never leave. Registration is token-authenticated. Peer revocation on node failure is a single API call.
+NODE private keys are generated on the NODE and never leave. Registration is token-authenticated. Peer revocation on node failure is a single API call.
 
 The Windows service implements the tunnel via the official `tunnel.dll` embeddable service (`WireGuardTunnel$NETTRADES`).
 
@@ -264,11 +392,16 @@ The Windows service implements the tunnel via the official `tunnel.dll` embeddab
 
 ---
 
+<a id="adr-010"></a>
 ## ADR-010 — Modules install in dependency order, one at a time
 
 **Date:** 2026-09-17
 **Revised:** 2026-11-05
 **Status:** **Accepted — revised (2026-11-05)**
+
+> **The rule in one line:** Odoo modules install one at a time, in order; one failure fails the install.
+>
+> **Change proposed (2026-12-17, not yet accepted):** With ADR-043 the Odoo modules leave the repository, and this ADR applies only to the archive.
 
 ### Decision
 
@@ -294,14 +427,19 @@ No third-party module is required for the platform to boot. If `llm_openai` or `
 
 ---
 
+<a id="adr-011"></a>
 ## ADR-011 — Odoo is a connector, not the platform core
 
 **Date:** 2026-11-05
 **Status:** **Accepted**
 
+> **The rule in one line:** Odoo is a connector, not the platform core.
+>
+> **Change proposed (2026-12-17, not yet accepted):** ADR-043 completes this decision: the core is rebuilt in the platform, and Odoo is reached through the Connector Gateway.
+
 ### Context
 
-Odoo 20 introduced AI features that run through Odoo's IAP servers (`iap.odoo.com`) on a metered credit model, even for on-premise customers. The "bring your own key" escape hatch that Odoo 19 offered was removed. Odoo 20's AI features require IAP credits, and MCP support is tied to the Custom/Enterprise plan[reference:7][reference:8].
+Odoo 20 introduced AI features that run through Odoo's IAP servers (`iap.odoo.com`) on a metered credit model, even for on-premise customers. The "bring your own key" escape hatch that Odoo 19 offered was removed. Odoo 20's AI features require IAP credits, and MCP support is tied to the Custom/Enterprise plan.
 
 The platform's differentiators are not in the ERP layer. They are in:
 
@@ -336,19 +474,27 @@ A tenant may run Odoo 16, Odoo 19, Odoo 20, Salesforce, or SAP. The supervisor's
 
 ---
 
+<a id="adr-012"></a>
 ## ADR-012 — Version-aware Odoo connector with protocol detection
 
 **Date:** 2026-11-05
 **Status:** **Superseded by ADR-021**
 
+> **The rule in one line:** Replaced by ADR-021.
+
 ADR-012 placed version detection in `OdooConnector` inside the proxy. ADR-021 moves version negotiation into the Odoo MCP server. The `odoo-proxy` keeps the fast JSON-2 transport; it does not own protocol detection. Do not duplicate the detection logic in both places.
 
 ---
 
+<a id="adr-013"></a>
 ## ADR-013 — Admin console in `nettrades-ui` with step-up auth and audit
 
 **Date:** 2026-11-05
 **Status:** **Accepted (implementation partially complete)**
+
+> **The rule in one line:** The admin console is part of `nettrades-ui`; destructive actions need step-up sign-in and are audited.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Administrator rights come from ADR-034's roles, not an Odoo group.
 
 ### Decision
 
@@ -360,7 +506,7 @@ The admin console is an `/admin` router in `nettrades-ui`, not a separate contai
 - writes exactly one row per action to `nettrades_infra.nettrades_admin_audit`
 - uses secure session cookies (`HttpOnly`, `Secure`, `SameSite=Strict`)
 - enforces CSRF protection on all state-changing endpoints
-- is gated by `ADMIN_WEB_ENABLED` in `.env` (default `true` on Coordinators, `false` on Nodes)
+- is gated by `ADMIN_WEB_ENABLED` in `.env` (default `true` on Coordinators, `false` on NODEs)
 
 ### Consequences
 
@@ -375,10 +521,13 @@ The admin console is an `/admin` router in `nettrades-ui`, not a separate contai
 
 ---
 
+<a id="adr-014"></a>
 ## ADR-014 — Backup via restic, extended in place
 
 **Date:** 2026-11-05
 **Status:** **Accepted (implementation complete, destination not yet configured)**
+
+> **The rule in one line:** Backups use restic, to any restic repository, through `backup.sh` and `restore.sh`.
 
 ### Decision
 
@@ -407,20 +556,26 @@ Extend the existing scripts; do not create a parallel `backup-offhost.sh`.
 
 ---
 
+<a id="adr-015"></a>
 ## ADR-015 — Secrets in encrypted `nettrades_infra`, not `.env` or `ir.config_parameter`
 
 **Date:** 2026-11-05
 **Status:** **Superseded by ADR-022**
 
-ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-022 replaces that with OpenBao (Coordinator) and OS keychain (Node). The `nettrades_secrets` tables are removed from `init-infra.sql` as part of ADR-022.
+> **The rule in one line:** Replaced by ADR-022.
+
+ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-022 replaces that with OpenBao (Coordinator) and OS keychain (NODE). The `nettrades_secrets` tables are removed from `init-infra.sql` as part of ADR-022.
 
 ---
 
+<a id="adr-016"></a>
 ## ADR-016 — Source-Available (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) plus commercial license, with ethical override and mandatory CLA
 
 **Date:** 2026-11-05
 **Revised:** 2026-11-27
 **Status:** **Accepted — revised (2026-11-27)**
+
+> **The rule in one line:** Source-available licence plus a commercial licence, conditioned on the ethical statement, with a CLA for contributors. `LICENSE.txt` is authoritative.
 
 ### Decision
 
@@ -448,10 +603,15 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 
 ---
 
+<a id="adr-017"></a>
 ## ADR-017 — Stay on Odoo 19 through 2027; upgrade only after the dependency is removed
 
 **Date:** 2026-11-05
 **Status:** **Accepted**
+
+> **The rule in one line:** Stay on Odoo 19 until the platform no longer depends on Odoo.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Superseded by ADR-043: NETTRADES depends on no Odoo version, and the connector supports the versions customers run.
 
 ### Context
 
@@ -493,10 +653,13 @@ Those are all module-level rewrites, and they land at once if the upgrade is don
 
 ---
 
-## ADR-018 — The hub does not detect hardware locally
+<a id="adr-018"></a>
+## ADR-018 — The Coordinator does not detect hardware locally
 
 **Date:** 2026-11-16
 **Status:** **Accepted**
+
+> **The rule in one line:** The Coordinator learns hardware only from enrolled NODEs and the installer's manifest; it never detects hardware from inside a container.
 
 ### Context
 
@@ -504,16 +667,16 @@ Those are all module-level rewrites, and they land at once if the upgrade is don
 
 ### Decision
 
-The hub has exactly two sources of hardware truth:
+The Coordinator has exactly two sources of hardware truth:
 
-1. **Coordinator records** — `nettrades_rpc_node` rows for every registered Node.
-2. **Hub manifest** — `deploy/docker/hub-manifest.json`, generated by `scripts/lib/detect.py` on the host during `phase-deploy.sh`, mounted read-only into `langgraph-server` at `/app/hub-manifest.json`.
+1. **Coordinator records** — `nettrades_rpc_node` rows for every registered NODE.
+2. **Coordinator manifest** — `deploy/docker/hub-manifest.json`, generated by `scripts/lib/detect.py` on the host during `phase-deploy.sh`, mounted read-only into `langgraph-server` at `/app/hub-manifest.json`.
 
 `supervisor.py` reads only from the health monitor. It never calls a local detector.
 
 ### Consequences
 
-- The hub can only route to hardware that is either registered as a Node or written into the manifest. Unregistered hardware is unreachable. This is the correct security posture.
+- The Coordinator can only route to hardware that is either registered as a NODE or written into the manifest. Unregistered hardware is unreachable. This is the correct security posture.
 - `hardware_detection.py` is gone.
 
 ### Alternatives considered
@@ -523,17 +686,22 @@ The hub has exactly two sources of hardware truth:
 
 ---
 
+<a id="adr-019"></a>
 ## ADR-019 — Two detection implementations, one data shape
 
 **Date:** 2026-11-16
 **Status:** **Accepted (consolidation into a shared package is a future ADR)**
 
+> **The rule in one line:** Hardware detectors share one data shape.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Amended by ADR-047: the NODE daemon's detector (`internal/gpu`) is the runtime source of truth; `spoke-agent.py` is retired, and `scripts/lib/detect.py` stays for installer-time manifests with the shared schema.
+
 ### Decision
 
 Keep two implementations:
 
-- `scripts/lib/detect.py` + `scripts/vendor/*` — installer-time. Runs on the host. Writes the hub manifest.
-- `scripts/spoke-agent.py::detect_gpus()` — runtime. Runs on the Node. Assigns per-GPU `rpc_port`, computes `HSA_OVERRIDE_GFX_VERSION`, has the Windows WMI fallback and the Apple Metal path.
+- `scripts/lib/detect.py` + `scripts/vendor/*` — installer-time. Runs on the host. Writes the Coordinator manifest (`hub-manifest.json`).
+- `scripts/spoke-agent.py::detect_gpus()` — runtime. Runs on the NODE. Assigns per-GPU `rpc_port`, computes `HSA_OVERRIDE_GFX_VERSION`, has the Windows WMI fallback and the Apple Metal path.
 
 Extract a shared `packages/nettrades-hardware/` package that both import. Keep the **schema** in that package (`GPUInfo`, `CapabilityManifest`) so a future "add a fourth detector" is a wiring change, not a schema change.
 
@@ -551,10 +719,13 @@ Extract a shared `packages/nettrades-hardware/` package that both import. Keep t
 
 ---
 
+<a id="adr-020"></a>
 ## ADR-020 — Platform entities live in the Coordinator, not Odoo
 
 **Date:** 2026-11-16
 **Status:** **Accepted (supersedes ADR-001 and ADR-005)**
+
+> **The rule in one line:** Platform entities (NODE, cluster, session, person, agent run, secret reference) belong to the Coordinator database; Odoo is only referenced.
 
 ### Decision
 
@@ -566,15 +737,20 @@ Stop Odoo. Demo claims 2 (distributed RPC) and 4 (fail-loud failover) still pass
 
 ---
 
+<a id="adr-021"></a>
 ## ADR-021 — Connectors: `odoo-proxy` for Odoo, MCP for SAP/Salesforce/n8n
 
 **Date:** 2026-11-05
 **Revised:** 2026-12-07
 **Status:** **Accepted — revised (2026-12-07, supersedes ADR-004 and ADR-012)**
 
+> **The rule in one line:** Odoo through `odoo-proxy`, the fast path; SAP, Salesforce and n8n through MCP.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Amended by ADR-043: `odoo-proxy` becomes the `connector-gateway` in `nettrades-connectors/`; the Odoo adapter keeps the fast direct path, and MCP serves the long tail.
+
 ### Context
 
-The earlier wording said "Connectors are MCP servers" and "AbstractConnector is retired." That was too absolute. Odoo 19 MCP benchmarks show `search_records` at **9.9 ms p50** and `read_record` at **9.0 ms p50** for simple calls[reference:9]. In a multi-turn agent that makes 15–20 tool calls per turn, the per-call protocol overhead accumulates. The `odoo-proxy` exists because a pooled JSON-2 client avoids that overhead.
+The earlier wording said "Connectors are MCP servers" and "AbstractConnector is retired." That was too absolute. Odoo 19 MCP benchmarks show `search_records` at **9.9 ms p50** and `read_record` at **9.0 ms p50** for simple calls. In a multi-turn agent that makes 15–20 tool calls per turn, the per-call protocol overhead accumulates. The `odoo-proxy` exists because a pooled JSON-2 client avoids that overhead.
 
 At the same time, SAP, Salesforce, and n8n do not have an optimized proxy. MCP is the right standard for them.
 
@@ -596,19 +772,24 @@ An Odoo 19 and Odoo 20 MCP conformance suite passes. Upgrading Odoo requires onl
 
 ---
 
-## ADR-022 — Secrets: OS keychain on Node, OpenBao on Coordinator
+<a id="adr-022"></a>
+## ADR-022 — Secrets: OS keychain on NODE, OpenBao on Coordinator
 
 **Date:** 2026-11-05
 **Revised:** 2026-12-07
 **Status:** **Accepted — revised (2026-12-07, supersedes ADR-015)**
 
+> **The rule in one line:** Secrets: the OS keychain on the NODE, OpenBao on the Coordinator; `.env` holds bootstrap values only.
+>
+> **Change proposed (2026-12-17, not yet accepted):** `LANGGRAPH_API_KEY` and `PROXY_API_KEY` are replaced by service identities and application keys (ADR-044). `.env` keeps only the database password and the OpenBao bootstrap.
+
 ### Decision
 
-- **Node:** secrets in the OS keychain (Windows DPAPI, macOS Keychain, Linux Secret Service). State in SQLite.
+- **NODE:** secrets in the OS keychain (Windows DPAPI, macOS Keychain, Linux Secret Service). State in SQLite.
 - **Coordinator:** OpenBao (MPL-2.0), not HashiCorp Vault (BUSL-1.1, IBM-owned). Master key outside the data database. Envelope encryption with a `key_id` column for rotation.
 - **`.env` on the Coordinator** holds bootstrap values only: `POSTGRES_PASSWORD`, `NETTRADES_SECRETS_KEY`, `LANGGRAPH_API_KEY`, `PROXY_API_KEY`.
 - `_sync_to_env` is deleted. Plaintext secrets are never written back to `.env`.
-- The Node's local API requires a token generated on first run and shown once in the UI (Jupyter/Ollama pattern).
+- The NODE's local API requires a token generated on first run and shown once in the UI (Jupyter/Ollama pattern).
 
 **Threat-model note (2026-12-07):** The OpenBao unseal key and the recovery token both live in `secrets/unseal/` (0700, 0600) and are mounted only into the sidecar. This is strictly stronger than OpenBao 2.5.0 (where the unseal key alone could mint root), but an attacker who reads the directory gets both files. For a single-operator Coordinator this is acceptable. For enterprise, split the recovery token into a separate mount (`secrets/recovery/`) or use Shamir shares. Document the chosen model in the deployment runbook.
 
@@ -618,10 +799,15 @@ A database dump alone does not reveal secrets; the UI never sees a file path to 
 
 ---
 
+<a id="adr-023"></a>
 ## ADR-023 — Modules are signed child processes
 
 **Date:** 2026-11-16
 **Status:** **Accepted**
+
+> **The rule in one line:** Optional capabilities are signed modules, each in its own process.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Amended by ADR-047: the NODE daemon supervises modules; the Launcher shows and configures them.
 
 ### Decision
 
@@ -631,20 +817,25 @@ Optional capabilities (Odoo MCP, n8n bridge, Agent Studio) are separate signed b
 
 ### Exit criterion
 
-A module can be installed, updated, and removed without restarting the Node or affecting other modules.
+A module can be installed, updated, and removed without restarting the NODE or affecting other modules.
 
 ---
 
+<a id="adr-024"></a>
 ## ADR-024 — Replica routing first, pipeline splitting second
 
 **Date:** 2026-11-16
 **Status:** **Accepted**
 
+> **The rule in one line:** Distributed inference sends whole requests to NODE replicas first; splitting one model across computers is an advanced mode.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Revised by ADR-045: data-centre engines such as NVIDIA Dynamo are registered providers behind an authenticating gateway.
+
 ### Decision
 
-The default distributed mode is replica routing (many Nodes each serving a model, model-aware router balancing users). Pipeline/tensor splitting is an advanced mode with a planner that shows expected tokens/s before enabling. Dynamo/vLLM are `InferenceBackend` implementations, not defaults.
+The default distributed mode is replica routing (many NODEs each serving a model, model-aware router balancing users). Pipeline/tensor splitting is an advanced mode with a planner that shows expected tokens/s before enabling. Dynamo/vLLM are `InferenceBackend` implementations, not defaults.
 
-**Latency budget (2026-12-07):** Replica routing is effective when the Coordinator is within **50 ms RTT of every Node**. Beyond that, the router cannot make timely placement decisions and pipeline splitting (or a local Coordinator) is required. The "ten workstations, 100 users" exit criterion assumes a LAN or a well-connected WAN; it is not a claim about transcontinental routing.
+**Latency budget (2026-12-07):** Replica routing is effective when the Coordinator is within **50 ms RTT of every NODE**. Beyond that, the router cannot make timely placement decisions and pipeline splitting (or a local Coordinator) is required. The "ten workstations, 100 users" exit criterion assumes a LAN or a well-connected WAN; it is not a claim about transcontinental routing.
 
 ### Exit criterion
 
@@ -652,30 +843,33 @@ Ten workstations serve 100 users through the Coordinator over WireGuard/WAN, wit
 
 ---
 
-## ADR-025 — Node-first mass-market strategy
+<a id="adr-025"></a>
+## ADR-025 — NODE-first mass-market strategy
 
 **Date:** 2026-12-07
 **Status:** **Accepted**
 
+> **The rule in one line:** The NODE is a signed desktop application: native installer, bundled engine, SQLite, no Docker, and it works without a Coordinator.
+
 ### Context
 
-LM Studio reached millions of downloads in two years by making the desktop app free for work and by shipping an installer that "just works". Ollama did the same with a silent installer re-run for updates. The NETTRADES Node is currently a repo-cloned Electron shell that reads PROJECT_ROOT, COMPOSE_FILE, and .env — it assumes Docker, WSL, and a development checkout. That is not mass-market.
+LM Studio reached millions of downloads in two years by making the desktop app free for work and by shipping an installer that "just works". Ollama did the same with a silent installer re-run for updates. The NETTRADES NODE is currently a repo-cloned Electron shell that reads PROJECT_ROOT, COMPOSE_FILE, and .env — it assumes Docker, WSL, and a development checkout. That is not mass-market.
 
-LM Studio have shown that the winning pattern is: **signed installer, auto-update, no Docker, no WSL, no repo clone, no terminal.** LM Studio "updates itself" and the onboarding is "download an EXE, install it like any other Windows app, and you're in"[reference:10][reference:11]. 
+LM Studio have shown that the winning pattern is: **signed installer, auto-update, no Docker, no WSL, no repo clone, no terminal.** LM Studio "updates itself" and the onboarding is "download an EXE, install it like any other Windows app, and you're in".
 
-Ollama uses a one-line shell script on Linux and a signed installer on Windows/macOS[reference:12].
+Ollama uses a one-line shell script on Linux and a signed installer on Windows/macOS.
 
-The current `launcher/main.js` still assumes the repo is cloned (it reads `PROJECT_ROOT`, `COMPOSE_FILE`, `.env`) and `nettrades-netsvc` is built around WSL2 port forwarding. **The Node is not yet installable like LM Studio.** This ADR names the gap and the required shape.
+The current `launcher/main.js` still assumes the repo is cloned (it reads `PROJECT_ROOT`, `COMPOSE_FILE`, `.env`) and `nettrades-netsvc` is built around WSL2 port forwarding. **The NODE is not yet installable like LM Studio.** This ADR names the gap and the required shape.
 
 ### Decision
 
-The Node must ship as:
+The NODE must ship as:
 
 1. **A signed native installer** per platform: `.exe` (NSIS), `.dmg` (notarized), `.AppImage`/`.deb`. No repo clone, no terminal, no Docker, no WSL.
 
 2. **A bundled** `llama-server` **binary** in `~/.nettrades/bin/`, spawned as a sidecar via `spawn(bin, argsArray)` — never a shell string. Poll `/health` until ready.
 
-3. **SQLite (WAL) as the only Node database** (`~/.nettrades/node.db`), with `journal_mode = WAL`, `synchronous = NORMAL`, and a 5s busy timeout. No Postgres, no Odoo.
+3. **SQLite (WAL) as the only NODE database** (`~/.nettrades/node.db`), with `journal_mode = WAL`, `synchronous = NORMAL`, and a 5s busy timeout. No Postgres, no Odoo.
 
 4. **OS keychain for all secrets** (DPAPI / Keychain / Secret Service). No `.env`.
 
@@ -687,8 +881,8 @@ The Node must ship as:
 
 ### Consequences
 
-- The Node becomes a real mass-market product, not a dev artifact.
-- `nettrades-netsvc`'s WSL2 port forwarding is not part of the Node. It remains a Windows convenience for Coordinator deployments that use WSL.
+- The NODE becomes a real mass-market product, not a dev artifact.
+- `nettrades-netsvc`'s WSL2 port forwarding is not part of the NODE. It remains a Windows convenience for Coordinator deployments that use WSL.
 - Code signing is a hard dependency. Without a signed installer, `electron-updater` fails verification and the app cannot self-update
 
 
@@ -700,10 +894,13 @@ The Node must ship as:
 
 ---
 
+<a id="adr-026"></a>
 ## ADR-026 — Install and update mechanism
 
 **Date:** 2026-12-07
 **Status:** **Accepted**
+
+> **The rule in one line:** Signed installers and signed automatic updates for the NODE and Launcher.
 
 ### Decision
 
@@ -720,25 +917,30 @@ The Node must ship as:
 
 ### Consequences
 
-- The Node auto-updates without user action.
+- The NODE auto-updates without user action.
 - The Coordinator upgrades are reversible and auditable.
 - Code-signing certificates are a release dependency. An OV cert is sufficient for launch; an EV cert is a later upgrade if SmartScreen warnings become a problem.
 
 ### Alternatives considered
 
-- Docker-image-only updates for the Node — rejected. The Node is not a Docker deployment.
+- Docker-image-only updates for the NODE — rejected. The NODE is not a Docker deployment.
 - `:latest` everywhere — rejected. No rollback target.
 
 ---
 
+<a id="adr-027"></a>
 ## ADR-027 — The `odoo-proxy` is retained; MCP is the long-tail connector
 
 **Date:** 2026-12-07
 **Status:** **Accepted**
 
+> **The rule in one line:** `odoo-proxy` stays as the fast Odoo path; MCP serves the long tail.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Amended by ADR-043, as for ADR-021. The operational mode is no longer kept in the proxy: the Coordinator stores it and applies it (ADR-045 decision 8).
+
 ### Context
 
-There is a temptation to "retire `odoo-proxy` in favour of MCP" because MCP is the standard. The benchmarks do not support that for Odoo. The proxy exists because Odoo MCP is measurably slower for high-frequency calls[reference:16], and because the proxy enforces the model whitelist (BUG-001) and the Red/Yellow/Green mode.
+There is a temptation to "retire `odoo-proxy` in favour of MCP" because MCP is the standard. The benchmarks do not support that for Odoo. The proxy exists because Odoo MCP is measurably slower for high-frequency calls, and because the proxy enforces the model whitelist (BUG-001) and the Red/Yellow/Green mode.
 
 ### Decision
 
@@ -752,10 +954,13 @@ There is a temptation to "retire `odoo-proxy` in favour of MCP" because MCP is t
 
 ---
 
+<a id="adr-028"></a>
 ## ADR-028 — Tenant identity: NETTRADES owns the ID, connectors translate
 
 **Date:** 2026-12-08
 **Status:** **Accepted**
+
+> **The rule in one line:** NETTRADES issues the tenant ID and connectors map it to each system's IDs; one Coordinator is one tenant.
 
 ### Context
 
@@ -771,7 +976,7 @@ ADR-011 demoted Odoo to a connector. ADR-020 moved platform entities to the Coor
 
 Three layers of identity:
 
-**Layer 1 — NETTRADES tenant ID (`tenant_id`).** Opaque, platform-generated (UUIDv7 or ULID), stable, globally unique, and the only tenant identifier in the API. The Node local mode has no tenant ID at all — a standalone Node serves one user and has nothing to scope. When a Node joins a Coordinator, the Coordinator issues a scoped enrollment credential bound to its `tenant_id`. Several Coordinators of one organisation are grouped by an `organisation_id` (ADR-040); each keeps its own `tenant_id`, and the Hub still does not issue `tenant_id`.
+**Layer 1 — NETTRADES tenant ID (`tenant_id`).** Opaque, platform-generated (UUIDv7 or ULID), stable, globally unique, and the only tenant identifier in the API. The NODE local mode has no tenant ID at all — a standalone NODE serves one user and has nothing to scope. When a NODE joins a Coordinator, the Coordinator issues a scoped enrollment credential bound to its `tenant_id`. Several Coordinators of one organisation are grouped by an `organisation_id` (ADR-040); each keeps its own `tenant_id`, and the Hub still does not issue `tenant_id`.
 
 **Layer 2 — Connector registry (Coordinator-owned).** For each external system the tenant uses, the Coordinator stores a private mapping:
 
@@ -781,7 +986,7 @@ Three layers of identity:
 | Hub | `tenant_id → hub_account_id` | `tnt_01J...` → `hub_01J...` |
 | SAP / Salesforce (via MCP) | `tenant_id → external_id` | `tnt_01J...` → `SAP_ORG_0042` |
 
-The mapping lives only in the connector record. It is never returned in an API response, never written to a request log, and never sent to a Node.
+The mapping lives only in the connector record. It is never returned in an API response, never written to a request log, and never sent to a NODE.
 
 **Layer 3 — External systems keep their own IDs.** Odoo keeps `res.company.id`. The Hub keeps `hub_account_id`. SAP and Salesforce keep their own org identifiers. None of those identifiers is ever used as a NETTRADES identifier.
 
@@ -812,10 +1017,13 @@ Supersedes nothing. Complements ADR-006 (three-tier topology), ADR-011 (Odoo is 
 
 Related issues: #17 (decouple control plane from Odoo), #24 (move node/cluster state out of Odoo), #37 (fail-closed `company_id`, temporary).
 
+<a id="adr-029"></a>
 ## ADR-029 — Transaction control at the connector boundary
 
 **Date:** 2026-12-09
 **Status:** **Accepted**
+
+> **The rule in one line:** Writes to business systems use idempotency keys, a transactional outbox, sagas with compensation, and advisory locks.
 
 ### Context
 
@@ -898,26 +1106,31 @@ Related issues: #17 (decouple control plane), #24 (move node/cluster state),
 #56 (licensing headers), #60 (Raft leader race).
 
 
-## ADR-030 — Go for the Node daemon; Python for the Coordinator control plane
+<a id="adr-030"></a>
+## ADR-030 — Go for the NODE daemon; Python for the Coordinator control plane
 
 **Date:** 2026-12-12
-**Status:** Accepted
+**Status:** **Accepted**
+
+> **The rule in one line:** Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Amended by ADR-047: the GPU worker becomes a role of the Go daemon, as this ADR's own rules require.
 
 ### Context
 
-The Node must run as a native OS service on Windows (10/11), macOS, and Linux (Ubuntu, Jetson). It must supervise `llama-server`, collect heterogeneous GPU telemetry, manage WireGuard tunnels, and expose a localhost API for the Launcher. The current `nettrades-netsvc` contains WSL port forwarding that is no longer needed for a native Node. The Coordinator must run LangGraph, agent orchestration, and connectors—which are Python-only.
+The NODE must run as a native OS service on Windows (10/11), macOS, and Linux (Ubuntu, Jetson). It must supervise `llama-server`, collect heterogeneous GPU telemetry, manage WireGuard tunnels, and expose a localhost API for the Launcher. The current `nettrades-netsvc` contains WSL port forwarding that is no longer needed for a native NODE. The Coordinator must run LangGraph, agent orchestration, and connectors—which are Python-only.
 
 ### Decision
 
 The Go/Python boundary is fixed:
 
-- **Go (`nettrades-netsvc/`) — Node daemon.**
+- **Go (`nettrades-netsvc/`) — NODE daemon.**
   - Process supervision of `llama-server` (`os/exec`, context cancellation).
   - GPU/VRAM telemetry (NVML for NVIDIA, `rocm-smi` for AMD, sysfs for Intel, IOKit for Apple).
   - WireGuard management (kernel `wgctrl` on Linux, userspace `wireguard-go` on Windows/macOS).
   - Localhost HTTP API for the Launcher.
   - OS service registration (systemd, Windows Service, launchd).
-  - **Delete WSL port forwarding.** The native Node has no WSL/NAT dynamic IP problem.
+  - **Delete WSL port forwarding.** The native NODE has no WSL/NAT dynamic IP problem.
 
 - **Python (`src/core/`) — Coordinator control plane.**
   - LangGraph supervisor, failover routing, connectors (`odoo-proxy`, MCP), OpenBao, checkpointing, admin API.
@@ -934,22 +1147,27 @@ The Go/Python boundary is fixed:
 - Fine-tuning (torch, unsloth, axolotl).
 
 ### What Python must not do
-- Node process supervision (`subprocess.Popen` cannot cleanly manage `llama-server`; Go's `os/exec` can).
+- NODE process supervision (`subprocess.Popen` cannot cleanly manage `llama-server`; Go's `os/exec` can).
 - WireGuard tunnel management.
-- Node's local API or GPU telemetry.
+- NODE's local API or GPU telemetry.
 
 ### Consequences
-- The Node installer bundles the Go daemon and `llama-server`. No Docker, no WSL.
+- The NODE installer bundles the Go daemon and `llama-server`. No Docker, no WSL.
 - The Coordinator continues to ship in containers with Python.
 - `AGENT-DECISION-CLASSES.md` adds `nettrades-netsvc/**` to Class 3. A change to the Go daemon has the same blast radius as a Coordinator change.
 - Build targets: `linux/amd64`, `linux/arm64` (Jetson), `darwin/arm64`, `windows/amd64`. Signed via `goreleaser`.
 
 ---
 
+<a id="adr-031"></a>
 ## ADR-031 — Names: HUB, Coordinator, NODE
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** The names are HUB, Coordinator (one per network) and NODE.
+>
+> **Change proposed (2026-12-17, not yet accepted):** A **network** is a routing and trust domain within 50 ms, not a subnet or VLAN. A single site is normally one network: one Coordinator (the high-availability tier, ADR-036), with departments as workspaces (ADR-044). A separate, federated Coordinator (ADR-040) is for another site beyond 50 ms, a separate legal entity, or a security domain that must hold its own keys and administration.
 
 ### Context
 
@@ -1035,10 +1253,15 @@ returns only the compatibility wrappers.
 
 ---
 
+<a id="adr-032"></a>
 ## ADR-032 — The platform contract: versioned public APIs, SDKs and a deprecation policy
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** Public interfaces are versioned, with SDKs and a deprecation policy; everything else is internal.
+>
+> **Change proposed (2026-12-17, not yet accepted):** (a) Text fix: the decision lists five public interfaces (the Review API was added), not four. (b) The Inference API also serves the **OpenAI Responses** (`/v1/responses`) and **Anthropic Messages** (`/v1/messages`) shapes, so tools built for ChatGPT or Claude work unchanged; the pinned llama.cpp already serves both. They are served by the organisation's own models, and the administrator can switch each one off (ADR-044 decision 5). (c) Application access to the interfaces is ADR-044.
 
 ### Context
 
@@ -1177,10 +1400,15 @@ interfaces.
 
 ---
 
+<a id="adr-033"></a>
 ## ADR-033 — NODE engines, LM Studio parity, and where the NODE goes further
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** The NODE picks an engine per machine, matches LM Studio, and goes further on security and management.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Two more points where the NODE goes further. (a) The Launcher's own page runs no inline code: a Content Security Policy allows only the Launcher's own script files, and each button calls a named action from a fixed list. (b) An enrolled NODE follows its Coordinator's operational mode and policy, and settings on the computer can only make them stricter (ADR-045 decision 8).
 
 ### Context
 
@@ -1337,11 +1565,16 @@ The parity checklist in the roadmap is fully ticked.
 
 ---
 
+<a id="adr-034"></a>
 ## ADR-034 — Enterprise identity: Keycloak, brokered SSO, SCIM, roles and OAuth on the Coordinator
 
 **Date:** 2026-12-16
 **Revised:** 2026-12-16 (identity service chosen: Keycloak, with the customer's identity provider brokered behind it)
 **Status:** **Accepted**
+
+> **The rule in one line:** Keycloak on the Coordinator, with the customer's identity provider brokered behind it; SCIM, roles and OAuth; NODEs enrol and sign their requests.
+>
+> **Change proposed (2026-12-17, not yet accepted):** (a) Offline: with a brokered provider, new sign-ins need the provider to be reachable; running work and existing sessions continue until their refresh tokens expire. Organisations that must sign in offline use LDAP federation or local accounts. (b) SAML brokering comes with the first identity release, not later. (c) Workspace roles are added by ADR-044; enrolment at scale by ADR-048.
 
 ### Context
 
@@ -1694,10 +1927,15 @@ accounts.
 
 ---
 
+<a id="adr-035"></a>
 ## ADR-035 — Release integrity, vulnerability handling and the Cyber Resilience Act
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** Everything shipped is signed with keys that can't be exported; vulnerabilities are handled to the Cyber Resilience Act's timelines.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Each release publishes its publisher certificate and the hash of every executable, including the bundled engines, so IT can allow NETTRADES in application control (for example AppLocker or WDAC) and in endpoint protection by publisher rather than file by file.
 
 ### Context
 
@@ -1829,10 +2067,15 @@ In addition:
 
 ---
 
+<a id="adr-036"></a>
 ## ADR-036 — Coordinator operations: install tiers, high availability, recovery and air-gap
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** Coordinator install tiers (single host, high availability, Kubernetes), with tested recovery and air-gapped installs.
+>
+> **Change proposed (2026-12-17, not yet accepted):** A **small** profile for offices: no monitoring stack by default (a status page instead), Valkey only on the high-availability tier, speech and training services off; a published memory budget per profile; and the NODE host-safety limits (ADR-046) applied to the Coordinator's containers.
 
 ### Context
 
@@ -1947,10 +2190,15 @@ Operational commitments for every tier:
 
 ---
 
+<a id="adr-037"></a>
 ## ADR-037 — The HUB and its marketplaces
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** The HUB is a separate service with the marketplaces; it never holds money, and work reaches it only within its data class.
+>
+> **Change proposed (2026-12-17, not yet accepted):** (a) Two listing types: **reserved** (a fixed amount for a fixed period, with a service level, never reclaimed) and **interruptible** (cheaper, reclaimed when the seller's own demand returns; the buyer's next request goes elsewhere, and a request in progress finishes or fails loudly). (b) A data-processing agreement is part of every listing, because the seller processes the buyer's data. (c) Placement never buys from the same organisation's own listing (ADR-045). (d) Buying from the marketplace needs Hybrid Mode or Cloud (ADR-045 decision 8). Selling spare capacity is a separate choice of the administrator, off by default and possible in any mode, because none of the organisation's own data leaves. (e) Selling is limited to what the sandbox can protect: security and data privacy come before selling, and where they can't be guaranteed, nothing is sold. Buyers' work always runs in a gVisor sandbox, with no weaker fallback. gVisor runs on Linux, and runs GPU work only on NVIDIA GPUs whose driver version it supports, so only Linux computers with NVIDIA GPUs on a tested list, or with no GPU, can be sold. Windows and macOS computers, other GPUs, computers people use, and computers whose state can't be verified by measured boot are never sold. A computer serves the seller or buyers, never both at once: before it is sold, the seller's work on it stops and the seller's data is cleared from it, and before it goes back to the seller's own work, it is cleaned and its state is verified. Within those limits, it can be sold at any time the administrator chooses, in a fixed window or whenever capacity is spare, and the seller's own work always comes first. Requests to catalogue models are sold first. Batch and fine-tuning work comes later, only in containers that NETTRADES builds and signs; buyers bring model weights and data, and their own container images and code are never run. Sold work has no route to the seller's internal network. Design and build: #201. (f) Data residency applies to the marketplace too. Each listing records where its machines are (country and site) and the seller's jurisdiction, and NETTRADES verifies the location before the listing can take jurisdiction-restricted work. A request carries the buyer's allowed jurisdictions (ADR-040 decision 7), and the HUB places it only on listings inside them; otherwise it waits or fails loudly. The buyer's Coordinator checks each placement against its allowed jurisdictions before it sends any content. Relays, logs and metering for a request stay inside the same boundary or carry no readable content. The buyer's administrator sets the allowed jurisdictions per organisation, workspace and data class, and the marketplace isn't used until they are set. Design and build: #203. (g) For confidential work, the site's certification counts too. NETTRADES keeps a catalogue of standards, such as ISO standards, national sovereign-cloud standards and security standards. Each listing records its site's certifications, with the issuer, scope and expiry, and NETTRADES verifies them before the listing can take work that requires them; an expired, withdrawn or unverified certification takes none. The buyer's administrator sets the accepted regions and standards per organisation, workspace and data class. For `trusted-provider` and `confidential-provider` work, the person asking for the work chooses a region and a standard from what that policy allows, and can only narrow it; for `shareable` work they choose nothing and the policy applies. The HUB places the work only on listings that match both, otherwise it waits or fails loudly, and the buyer's Coordinator checks the placement before it sends any content. Design and build: #212. Open question for the maintainer: whether ADR-016's free grant to education covers selling capacity commercially.
 
 ### Context
 
@@ -2086,10 +2334,13 @@ Escrow-style holds therefore need legal advice in each target jurisdiction.
 
 ---
 
+<a id="adr-038"></a>
 ## ADR-038 — Compliance, audit and data governance
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** One audit log, data governance and AI governance on the Coordinator; product telemetry is opt-in.
 
 ### Context
 
@@ -2232,10 +2483,15 @@ rewriting the whole log, so the external checkpoints matter.
 
 ---
 
+<a id="adr-039"></a>
 ## ADR-039 — Focus: the core path, the expert loop, and what is parked
 
 **Date:** 2026-12-16 (revised 2026-12-16)
 **Status:** **Accepted**
+
+> **The rule in one line:** Work on the core path and the expert loop first; other features are parked.
+>
+> **Change proposed (2026-12-17, not yet accepted):** (a) Training jobs checkpoint regularly and resume, run in the `training` priority class (ADR-045), and prefer dedicated machines, data-centre GPUs and quiet hours (ADR-046). (b) Use of an organisation's data for NETTRADES' own models is possible only in Cloud mode, with a separate opt-in that is off by default, limited to the data classes the administrator selects, de-identified and audited (ADR-045 decision 10).
 
 > **Revision note.** The first version parked self-improvement, data
 > collection and fine-tuning until M4, and put "Ask Someone" with the other
@@ -2458,10 +2714,15 @@ contract (ADR-032), not as core code.
 
 ---
 
+<a id="adr-040"></a>
 ## ADR-040 — Federation: one Coordinator per network, peering within an organisation, the HUB as optional broker
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** Coordinators stay autonomous and federate within an organisation, by direct peering or through a broker: the organisation's own, or the HUB if it chooses.
+>
+> **Change proposed (2026-12-17, not yet accepted):** (a) Answers the open question on the default: federation never needs the nettrades.ai HUB. The default is direct peering, or the organisation's own broker, for example its main data centre acting as its private HUB, with its sites connecting to it. The administrator chooses this in the admin screens; the nettrades.ai HUB is used only if the administrator chooses it. (b) In 100% Sovereign AI (ADR-045 decision 8), work may move only between the organisation's own Coordinators that the administrator has connected, within the allowed jurisdictions, and only over direct peering or the organisation's own broker. (c) Everything between Coordinators, and between a Coordinator and any HUB or broker (the nettrades.ai HUB or the organisation's own), is encrypted: mutual TLS on every connection, inside WireGuard between Coordinators. There is no unencrypted option; a peer or broker that doesn't offer it is refused, and the blind relay only forwards traffic it can't decrypt.
 
 ### Context
 
@@ -2726,10 +2987,15 @@ Coordinator A (EU) and Coordinator B (KSA), in one organisation:
 
 ---
 
+<a id="adr-041"></a>
 ## ADR-041 — Upgrades are automatic and need no data migration work: NODE, Coordinator and HUB
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+
+> **The rule in one line:** Updates are automatic on every tier, under the organisation's control, and can be undone; nobody does data migration work.
+>
+> **Change proposed (2026-12-17, not yet accepted):** Updates, engine and model downloads, and connections to the HUB use the computer's proxy settings and its trust store, so they work behind an organisation's proxy, including one that inspects TLS with the organisation's own CA. Integrity doesn't depend on TLS: every update and engine is checked against its signature (ADR-035), and every model against its checksum.
 
 ### Context
 
@@ -2970,3 +3236,865 @@ with a new release.
 - pgautoupgrade: https://github.com/pgautoupgrade/docker-pgautoupgrade
 - electron-builder auto-update and `stagingPercentage`: https://www.electron.build/docs/features/auto-update
 - PostgreSQL versioning policy: https://www.postgresql.org/support/versioning/
+
+---
+
+<a id="adr-043"></a>
+## ADR-043 — Odoo exit: the platform's core leaves Odoo; Odoo is reached through the Connector Gateway
+
+**Date:** 2026-12-17
+**Status:** **Proposed** (supersedes ADR-017; amends ADR-010, ADR-011, ADR-021 and ADR-027)
+
+> **The rule in one line:** The platform's core leaves Odoo; Odoo is one connected business system, reached through the Connector Gateway.
+
+### Context
+
+The platform started inside Odoo. ADR-011 and ADR-020 already say Odoo is a
+connector, not the core, but the code still depends on it: routing policy is
+read from `gpu.cluster`, the routing mode lives in `odoo_proxy/mode.py`,
+provider configuration lives in Odoo, and 13 Odoo modules (about 24,000
+lines) hold prototypes. Each Odoo major version needs module and data
+migration, the opposite of ADR-041. The platform has no users and no data,
+so nothing needs migrating. The full plan, with the code survey, is
+`docs/developer/odoo-exit-plan.md`.
+
+### Decision
+
+1. **Core functionality is rebuilt in the platform:** NODE enrolment and the
+   registry, clusters and failover policy, identity (ADR-034), secrets and
+   provider configuration (OpenBao), the routing mode, WireGuard peers and
+   notifications move to the Coordinator; marketplaces move to the HUB
+   (ADR-037). The order of work is the plan's section 5.
+2. **NODEs never use Odoo.** A NODE talks only to its Coordinator.
+3. **Odoo becomes one connected business system**, like SAP or Salesforce,
+   reached through the **Connector Gateway**: a separate deployable in the
+   top-level folder `nettrades-connectors/`, running as the
+   `connector-gateway` service. It replaces `odoo-proxy` and gives every
+   connector ADR-029's transaction control, one error model, ADR-028's tenant
+   mapping, allow-lists of models and methods, and audit (ADR-038).
+4. **Vendor names belong only to adapters** (`adapters/odoo`), never to
+   platform services. The Odoo adapter uses JSON-2, with JSON-RPC for Odoo 18
+   and older until Odoo 22. The SAP and Salesforce code is rebuilt, not
+   moved.
+5. **Odoo is never an identity provider** (ADR-034). Odoo users are imported
+   and invited; Odoo can sign in through the Coordinator's Keycloak.
+6. **The Odoo modules and `third-party/` leave this repository**, to a
+   read-only archive kept for reference.
+7. **NETTRADES depends on no Odoo version.** The adapter supports the
+   versions customers run (supersedes ADR-017).
+8. **An Odoo Community add-on** (a thin client, for example `nettrades_ai`)
+   may be offered later, so Odoo Community users can run AI agents locally.
+   Its licence and store are decided when it is built.
+
+### Consequences
+
+- The Coordinator installs, upgrades and recovers without Odoo (ADR-036,
+  ADR-041).
+- Customers who use Odoo keep it, with safer writes than today.
+- The old modules stop receiving changes.
+
+### Alternatives considered
+
+- **Keep the core in Odoo.** Rejected: yearly migrations, and Odoo's AI
+  features depend on Odoo's cloud credits.
+- **Move `odoo_proxy` as it is.** Rejected: its name and folder mix platform
+  functions with one vendor's adapter.
+
+### Exit criterion
+
+- `docker compose config --services` lists neither `odoo` nor
+  `self-improving`.
+- `git grep -il odoo src/core` finds only the Odoo adapter's tests and
+  strings in documentation.
+- A fresh install enrols a NODE, signs a user in, routes a chat and runs
+  `verify-deployment.sh` with `FAIL: 0`, with no Odoo anywhere.
+---
+
+<a id="adr-044"></a>
+## ADR-044 — Application access: keys, workspaces and MCP
+
+**Date:** 2026-12-17
+**Status:** **Proposed**
+
+> **The rule in one line:** A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways.
+
+### Context
+
+Applications need to call NETTRADES: editors and agent tools on a person's
+computer, scripts and services in an organisation, and third-party apps built
+on the SDK (ADR-032). The architecture review of 2026-12-17
+(`docs/developer/architecture-review-2026-12.md`, use cases 2, 4, 9, 11, 12,
+25 and 30) found no decision on how they authenticate, what they may use, or
+how much.
+
+What exists and what others do:
+- The NODE daemon has **one** bearer token, held by the Launcher, on a
+  loopback-only API (ADR-022, ADR-033).
+- The Coordinator uses shared keys in `.env` (`LANGGRAPH_API_KEY`,
+  `PROXY_API_KEY`), one per service, shared by every caller.
+- **LM Studio:** one API token; "Require Authentication" is off by default.
+  Its chat is an MCP host using `mcp.json`. Letting API callers use those MCP
+  servers requires authentication, and LM Studio warns this is risky for
+  servers with file or private-data access.
+- **Ollama:** no authentication on the local server.
+- **llama.cpp:** `--api-key` / `--api-key-file`; its MCP proxy is marked
+  experimental and not for untrusted environments.
+- ADR-034 already decides OAuth through Keycloak for people and MCP clients,
+  service accounts for Coordinator-to-HUB traffic, and "platform-issued,
+  hashed, scoped and revocable" keys for scripts, without the details.
+
+Organisations also need a unit below the tenant (ADR-028): a department
+on the same network, with its own budget, models and data.
+
+### Decision
+
+**1. Application keys, on the NODE and on the Coordinator.**
+- A key has a name, an owner, scopes, an optional expiry, a quota (ADR-045),
+  and, on the Coordinator, a workspace.
+- Format: `ntk_` followed by 32 random bytes in base64url, so secret scanners
+  can find leaked keys. Only a SHA-256 hash and the last four characters are
+  stored. The full key is shown once, at creation.
+- Scopes, for a start: `inference` (the ADR-032 inference API), `models:read`,
+  `agents` (the Agents API), `review` (the Review API). Administration is
+  never available to a key; it needs a signed-in person with step-up
+  (ADR-034).
+- Keys are revoked one at a time, and when their owner is deprovisioned
+  (ADR-034). Each use updates "last used"; keys unused for 90 days are
+  flagged to the owner.
+- **NODE:** keys are created and revoked in the Launcher, and stored hashed
+  in the NODE's SQLite store (ADR-025). The Launcher keeps its own daemon
+  token. A key is required for every call; there is no setting to turn
+  authentication off.
+- **Coordinator:** keys are created in the admin screen or the API by a
+  signed-in person, for themselves or, with the admin role, for a workspace
+  service. They are stored hashed in the Coordinator database.
+- Services that can use OAuth should use a Keycloak service account with the
+  client-credentials grant instead (ADR-034).
+
+**2. Serving to the local network.**
+- The NODE API stays loopback-only by default. Serving to the network is
+  opt-in, per interface, and needs a key on every call and TLS.
+- **Certificates:** an enrolled NODE gets its certificate from its
+  Coordinator. A standalone NODE makes a self-signed certificate and shows its
+  fingerprint, which clients pin.
+
+**3. Workspaces.**
+- A workspace is a group inside a tenant: members, an optional quota, the
+  models it may use, and the knowledge sources and connectors it may reach.
+- Keys, agents, conversations and review items belong to one workspace.
+  Members see only their workspaces' content; tenant admins see all of it.
+- Every tenant starts with one workspace, so a small organisation never sees
+  the concept.
+- Workspaces are not tenants. One Coordinator, one tenant, one audit log
+  (ADR-028, ADR-038).
+- **Workspace roles.** A workspace admin manages that workspace's members,
+  keys, quotas, models and NODE groups, and nothing outside it. Tenant roles
+  (ADR-034) still apply across the whole Coordinator. This is how a
+  department runs its own part of a shared Coordinator.
+
+**4. MCP.**
+- **The Coordinator as an MCP server** (ADR-032): OAuth through Keycloak with
+  CIMD, as ADR-034 decides. Tools are limited by the user's role and
+  workspace.
+- **The NODE as an MCP host.** The NODE's chat can use local MCP servers, as
+  LM Studio's can. It is off by default. Each server is approved by the person
+  at the computer, with the tools it offers listed. Each tool call that
+  changes something asks for confirmation, unless the person allowed that
+  tool permanently. MCP servers are never reachable through the NODE's API by
+  other applications.
+- **The Coordinator calling external MCP servers.** It uses either:
+  - its own credentials for that system (a connector credential, ADR-034);
+    or
+  - **delegated credentials**: the user's own OAuth grant to that system,
+    obtained in the user's browser, stored in OpenBao per user and per
+    system, refreshed by the Coordinator, and revoked when the user is
+    deprovisioned.
+
+  A user's NETTRADES token is never passed to another system (ADR-034).
+
+  An external MCP server is outside the organisation, so it follows the
+  operational mode and data classes (ADR-045 decision 8). The
+  organisation's own business systems, which the administrator registers
+  as connectors, work in every mode, limited to the data classes each
+  registration allows. Any other external MCP server or tool, for example
+  web search, counts like an external API: Cloud only.
+- The NODE never runs llama.cpp's built-in web UI or MCP proxy (`--no-ui`).
+
+**5. A NETTRADES key replaces a Claude or ChatGPT key.** The purpose of
+application keys is that people use NETTRADES the way they use Anthropic's
+or OpenAI's API, in VS Code, coding agents, scripts and their own apps,
+served by the organisation's own spare GPU and CPU capacity instead of a
+paid service.
+- **Drop-in APIs.** The NODE and the Coordinator serve the same three API
+  shapes, so an application changes only the base URL and the key:
+  - OpenAI Chat Completions (`/v1/chat/completions`);
+  - OpenAI Responses (`/v1/responses`);
+  - Anthropic Messages (`/v1/messages`).
+
+  These are request formats, served by the organisation's own models.
+  Using the Anthropic or OpenAI format sends nothing to Anthropic or
+  OpenAI, so they work in every operational mode, including 100% Sovereign
+  AI. Whether work may go to an external provider is decided only by the
+  administrator, through the operational mode (ADR-045 decision 8).
+  The administrator can switch each format on or off: in the Launcher for a
+  NODE without a Coordinator, and in the Coordinator's policy for its NODEs.
+  For an enrolled NODE the Coordinator's setting is a ceiling: a person at
+  the computer can switch a format off, but not on (ADR-045 decision 8).
+
+  Each supports streaming, tool calling and structured output, and
+  `/v1/models` lists the models with their capabilities (context length,
+  tools, vision). The pinned llama.cpp already serves all three; the NODE
+  daemon and the Coordinator forward them under the key's scopes.
+- **Self-service.** Any signed-in member can create their own key in the
+  Coordinator's user portal, within limits their workspace admin sets. An
+  admin can turn self-service off. On a NODE with no Coordinator, the person
+  at the computer creates keys in the Launcher.
+- **"Connect an editor or app" page.** It shows the base URL, the models the
+  key may use, and copy-ready settings for VS Code's Custom Endpoint model
+  provider, Continue, Cline, Claude-compatible and OpenAI-compatible SDKs, and
+  `curl`. The key is shown once.
+- **Certificates.** Editors require a certificate they trust. The Coordinator
+  uses a certificate from the organisation's own CA or a public CA. A
+  standalone NODE serves on loopback, so no TLS is needed on the same
+  computer.
+- **The model behind the key** may be one NODE, replicas across many NODEs,
+  or one large model split across pooled GPUs (ADR-024, ADR-045). The
+  developer sees one endpoint.
+
+**6. Shared bootstrap keys are retired.** `LANGGRAPH_API_KEY` and
+`PROXY_API_KEY` are replaced by service identities and application keys.
+`.env` keeps only the database password and the OpenBao bootstrap (amends
+ADR-022).
+
+### Consequences
+
+- Developers get what LM Studio gives them, with a key always required and
+  one key per application.
+- Tools built for Claude or ChatGPT work with NETTRADES unchanged, so the
+  organisation can move work off paid APIs onto capacity it already owns.
+- A leaked key is limited to its scopes, quota and workspace, and revoked on
+  its own.
+- Departments share a Coordinator without seeing each other's data.
+- Delegated credentials add per-user secrets to OpenBao, and a consent flow per
+  external system.
+
+### Alternatives considered
+
+- **One key per NODE or Coordinator, as LM Studio does.** Rejected: one leak
+  exposes everything, and revoking it breaks every application.
+- **OAuth only, no keys.** Rejected: many scripts and tools only support a
+  bearer key.
+- **A Coordinator per department.** Rejected: it multiplies operations, and
+  ADR-031 defines a Coordinator per network.
+- **Passing the user's token to MCP servers.** Rejected by ADR-034 and MCP's
+  security guidance.
+
+### Exit criterion
+
+- A key created in the Launcher works from VS Code; revoking it ends access
+  at once; the NODE has no setting to drop authentication.
+- With only the base URL and key from the "Connect an editor or app" page,
+  VS Code's Custom Endpoint provider runs agent mode (streaming and tool
+  calls) against a Coordinator model split across two GPU workers, through
+  each of the three API shapes (tested).
+- The official OpenAI and Anthropic SDKs, given the NETTRADES base URL and
+  key, stream a reply and complete a tool call (tested).
+- A Coordinator key with only `inference` is refused on the Agents API; a key
+  over its quota gets 429 with `Retry-After`.
+- A member of workspace A can't read a workspace B conversation, model or
+  connector (tested).
+- A user's delegated GitHub grant is revoked when the user is removed in
+  Entra ID (tested).
+
+### References
+
+- VS Code, add model providers (Custom Endpoint): https://code.visualstudio.com/docs/agent-customization/model-providers
+- VS Code, use your own language model key: https://code.visualstudio.com/blogs/2026/06/18/byok-vscode
+- Continue, OpenAI-compatible providers: https://docs.continue.dev/customize/model-providers/top-level/openai
+- LM Studio server settings and MCP via API: https://lmstudio.ai/docs/developer/core/server/settings, https://lmstudio.ai/docs/developer/core/mcp
+- Ollama authentication: https://docs.ollama.com/api/authentication
+- llama.cpp server README: https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md
+- MCP security best practices (token passthrough): https://modelcontextprotocol.io/docs/latest/tutorials/security/security_best_practices
+
+---
+
+<a id="adr-045"></a>
+## ADR-045 — Inference providers, model identity and placement
+
+**Date:** 2026-12-17
+**Status:** **Proposed** (revises ADR-007 and ADR-024; overflow, budgets and external providers added from the large-organisation use case)
+
+> **The rule in one line:** Everything that serves inference is a registered provider. The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), set only by the administrator, is a hard sovereignty limit; within it, the administrator's preferences for cost, quality and speed choose the provider.
+
+### Context
+
+ADR-007 sets four tracks in a fixed order, with Dynamo first. ADR-024 says
+replica routing across NODEs comes first and Dynamo is one backend among
+others. The architecture review (use cases 10, 14, 15 and 16) and the
+large-organisation use case (`docs/developer/use-case-large-organisation.md`,
+steps 4, 5, 7 and 8)
+found:
+- no way to register a data-centre engine, such as NVIDIA Dynamo in an
+  organisation's own data centre, or to hold its credential;
+- no definition of "the same model". ADR-007 forbids a smaller model, but
+  doesn't say whether FP8 on Dynamo and Q4_K_M on a NODE are the same;
+- session affinity stricter than needed. The KV cache matters only within a
+  turn; the transcript survives (ADR-003), so a conversation can move between
+  turns;
+- no priorities. A batch job can slow everyone's chat.
+- no rule for "local first, data centre or marketplace at peaks", no money
+  budgets, and only one external AI provider, with its key in the
+  environment.
+
+**NVIDIA Dynamo** serves models through vLLM, SGLang or TensorRT-LLM, with an
+OpenAI-compatible frontend. NVIDIA's deployment guidance says the frontend has
+**no client authentication** and must sit behind an authenticating gateway or
+ingress, never exposed to untrusted networks.
+
+### Decision
+
+**1. Providers.** Everything that serves inference is a registered provider:
+
+| Kind | Examples |
+|---|---|
+| NODE replicas | NODEs of this Coordinator, each serving a model (ADR-024) |
+| RPC cluster | a model split across GPU workers (ADR-024, advanced) |
+| Data-centre engine | NVIDIA Dynamo, vLLM, SGLang, in the organisation's data centre |
+| Federated peer | another Coordinator's export (ADR-040) |
+| Marketplace | HUB capacity (ADR-037) |
+| External API | an outside AI service, subject to the mode |
+
+- A provider record holds: its endpoint, its kind, the models it serves, its
+  **data-class ceiling** (ADR-037), its jurisdiction (ADR-040) and its
+  credential.
+- **Data-centre engines** are registered by an admin with an endpoint and a
+  credential. The credential is kept in OpenBao, never in `.env`. The
+  endpoint must be behind an authenticating gateway (API key, mTLS or OAuth
+  client credentials). The Coordinator refuses to register an endpoint that
+  answers without authentication.
+- **NETTRADES' Dynamo install** for a customer's Kubernetes cluster includes
+  that gateway.
+- Health is checked like a NODE's (ADR-008), and fail-loud rules apply.
+
+**2. Model identity.**
+- A model is identified by: family and version, the weights checksum, and the
+  quantisation class (`bf16/fp16`, `fp8`, `int8 / Q8`, `int4 / Q4`).
+- A request names a model. It runs only on a provider serving **that
+  identity**, or one the organisation has declared **equivalent** (for
+  example, FP8 on Dynamo and Q8_0 on NODEs). Never a silently different
+  model (ADR-007).
+- Fine-tuned versions are separate identities (ADR-039).
+
+**3. Placement follows policy, not a fixed order.** For each request the
+Coordinator filters providers by:
+1. model identity;
+2. data class and jurisdiction;
+3. operational mode (100% Sovereign AI, Hybrid Mode, Cloud; decision 8);
+4. workspace (ADR-044).
+
+It then orders what is left by the administrator's preferences and rules
+(decision 9), and picks by priority class, measured latency and load.
+ADR-007's failover tiers become the default order within the mode and can
+be reordered; tier 6, fail loud, stays terminal.
+
+**4. Affinity is per turn.** A turn runs to the end on one provider. The next
+turn prefers the same provider, for its KV cache, but may move to another
+provider with the same identity, which re-processes the transcript.
+
+**5. Priority classes and quotas.**
+- Classes, highest first: `interactive` (chat), `agent` (agent runs),
+  `batch` (embeddings, bulk jobs), `training` (ADR-039).
+- A higher class takes capacity first. Training is pre-emptible and must
+  checkpoint (amends ADR-039).
+- Quotas are set per application key and per workspace (ADR-044), in
+  requests, tokens or GPU-seconds per period. Over quota gives 429 with
+  `Retry-After`; there is no silent throttling.
+- **Money budgets** for paid providers (the marketplace and external APIs),
+  per workspace, per day and per month. Use is counted per workspace
+  (showback); a provider that would exceed the budget is filtered out.
+- **Savings are shown.** The dashboard shows, per workspace and per key, the
+  tokens served on the organisation's own capacity, what the same tokens
+  would have cost at the external provider's list price the admin chooses for
+  comparison, and what paid providers actually cost. This is how an
+  organisation sees its API costs fall.
+- Paid providers are used only when the mode allows them (decision 8) and
+  the administrator's rules choose them (decision 9).
+
+**6. Overflow and time windows.**
+- Within the mode (decision 8), a workspace's policy can say "prefer local
+  providers; overflow to another provider when the expected wait for this priority class is above a target
+  (for example 2 seconds to the first token for chat), and come back when the
+  local queue clears". Per-turn affinity lets a conversation move between
+  turns.
+- A rule can have a **time window**, for example "marketplace only 08:00 to
+  18:00 on weekdays".
+- Placement **never buys from the organisation's own listing** on the
+  marketplace (ADR-037).
+- A data-centre provider publishes the limits its operators set (for example
+  the GPUs inference may use). The Coordinator never asks for more. How many
+  GPUs go to inference rather than research stays with the data-centre team,
+  through Kubernetes quotas or Slurm partitions; NETTRADES doesn't replace
+  that scheduling.
+
+**7. External AI providers** (OpenAI, Anthropic, Google and others):
+- **By default, keys live on the Coordinator only**, in OpenBao. NODEs and
+  users never receive them. Requests go through the Coordinator, which adds
+  the key, so a stolen computer holds no provider key. The administrator can
+  also allow a key on chosen computers (below).
+- A policy rule names the provider and model, and limits who may use it:
+  - by workspace, role or NODE group;
+  - by agent or task type (for example "the code review agent may use
+    Claude");
+  - by data class. An external API counts as data leaving the organisation,
+    so it is used only in Cloud mode (decision 8), and only for the classes
+    the policy allows.
+- Each provider is used under its commercial API terms with an organisation's
+  API key. Consumer subscriptions are not API keys and are never used.
+- **Two ways to give a few computers a provider:**
+  - **On the Coordinator, limited to a NODE group** (recommended). The key
+    stays in OpenBao, so it never sits on the computers, and use is metered
+    and audited centrally. For example, "the five computers in Design may use
+    Claude for the code review agent".
+  - **On the computer itself**, where the administrator allows it for chosen
+    NODEs. The key is stored in that NODE's OS keychain and used only by that
+    computer. The NODE still applies the Coordinator's mode and data
+    classes, so outside Cloud mode the key is not used. It reports usage
+    counts, never content, in its heartbeat. The dashboard lists which
+    computers hold keys, and the administrator can remove a key remotely.
+- **A NODE with no Coordinator** may hold a provider key in the OS keychain,
+  entered by the person using it, for their own use.
+- **GitHub Copilot is a client, not a provider.** It has no general model
+  API. Copilot connects **to** NETTRADES through NETTRADES' MCP server
+  (ADR-032, ADR-044); NETTRADES never routes requests to Copilot.
+
+**8. The operational mode is the sovereignty limit, and the administrator sets it.**
+
+Sovereignty is never weighed against cost, quality or speed. It is a hard
+limit, set first and set only by the administrator. The limit is the
+existing operational mode, unchanged:
+
+| Mode | Button | Behavior |
+|---|---|---|
+| **100% Sovereign AI** | 🔴 | All requests to local GPUs. External APIs disabled. |
+| **Hybrid Mode** | 🟡 | Local first. Use GPU marketplace when local capacity exceeded. |
+| **Cloud** | 🟢 | Local GPUs → GPU Marketplace → External APIs (user-selectable) |
+
+**What each mode covers:**
+- **"Local GPUs" means all the organisation's own computing:** the GPUs and
+  CPUs in its PCs and workstations (NODEs and GPU workers), and the servers
+  in its own data centre, for example H100, H200 or RTX 6000 servers running
+  NVIDIA Dynamo, vLLM or llama.cpp. An organisation with its own
+  data centre can run in 100% Sovereign AI and use all of it.
+- **An organisation with several sites** counts its own Coordinators as
+  its own computing too. In 100% Sovereign AI, work may move between them
+  only when the administrator has connected them (ADR-040). The traffic is
+  encrypted (WireGuard and mTLS), stays within the jurisdictions the
+  administrator allows, and uses only the organisation's own
+  infrastructure: direct peering, or the organisation's own broker, for
+  example its main data centre acting as its private HUB. It never passes
+  through the nettrades.ai HUB.
+- **Hybrid Mode** adds the NETTRADES GPU marketplace, used only when the
+  organisation's own capacity is exceeded.
+- **Cloud** adds external AI providers, for example Anthropic (Claude),
+  OpenAI (ChatGPT) and Google (Gemini). The administrator chooses which, and
+  users choose among those allowed, by performance and price (decision 9).
+  GitHub Copilot has no general model API, so it is never a provider; it
+  connects to NETTRADES as a client (decision 7).
+
+This decision adds only the rules that make the mode hold:
+
+- **A new installation starts in 100% Sovereign AI.** Nothing leaves
+  until an administrator chooses otherwise.
+- **The data class narrows the mode; it never widens it** (ADR-037,
+  ADR-038). In Cloud mode, work classed `network` or `organisation` still
+  never leaves. The marketplace takes only the classes its provider tier allows.
+- **Only the administrator changes the mode**, with step-up sign-in
+  (ADR-034). Each change is audited (ADR-038). Moving towards Cloud shows,
+  before it applies, what may now leave and where to.
+- **The administrator may set a different mode per workspace** (ADR-044),
+  for example one department in 100% Sovereign AI and another in
+  Hybrid Mode. A workspace admin can
+  make their workspace stricter, never looser.
+- **Nothing else can loosen the mode:** not a preference, rule, budget,
+  application key, user, agent, LangGraph workflow or tool call, and not
+  overflow at peak demand. When no allowed provider is available, the
+  request waits or fails loudly (ADR-007 tier 6). It never leaves.
+- **Enforced in one place.** The Coordinator checks the mode and data class
+  at the single point where any request leaves for a provider, outside the
+  LangGraph workflows. The NODE daemon applies the same check to any
+  provider key it holds, so outside Cloud mode a NODE-held external key
+  is not used. Until the provider gateway exists (decision 1), every
+  component that can send a request out calls the same check.
+- **Stored on the Coordinator, and it fails closed.** The mode is kept in
+  the Coordinator database (ADR-002), with a record of every change written
+  in the same transaction as the change. A change that can't be saved is
+  reported as an error, and the previous mode stays in force. If the mode is
+  unset or can't be read, 100% Sovereign AI applies.
+- **What counts as the organisation's own computing** is decided by where a
+  request goes: loopback and private addresses, single-label host names (the
+  Coordinator's own services on its internal network), and the servers the
+  administrator registers or lists as its own, such as its data-centre
+  engines (decision 1). Everything else is outside the organisation. The
+  nettrades.ai HUB is outside it too, so any of the organisation's requests
+  that would reach the HUB (the marketplace, overflow, or a request passed to
+  the HUB) needs Hybrid Mode or Cloud.
+- **The mode limits where the organisation's own requests go.** Selling
+  spare capacity on the marketplace brings other organisations' work in and
+  sends none of the organisation's data out, so it is a separate choice of the
+  administrator, off by default and possible in any mode (ADR-037). Buyers'
+  work runs only in gVisor sandboxes, on whole computers that never serve the
+  organisation at the same time, so only hardware gVisor can sandbox is sold
+  (ADR-037, #201).
+- **A tighter mode applies at once**, including to conversations already
+  running: at its next turn, a conversation that was using a destination the
+  new mode doesn't allow moves to the organisation's own computing
+  (decision 4).
+- **Enrolled NODEs: stricter wins.** For an enrolled NODE, the Coordinator's
+  mode and policy are a ceiling, and settings on the computer can only be
+  stricter:
+  - a person at the computer can switch an API format off but not on
+    (ADR-044 decision 5), and can't loosen the mode;
+  - in 100% Sovereign AI the NODE sends nothing to an external provider,
+    even if someone adds a provider key on that computer;
+  - the Launcher shows these settings greyed out, with "Set by your
+    organisation", as it does for host-safety settings (ADR-046);
+  - a NODE that can't reach its Coordinator keeps the last policy it
+    received, and never falls back to a looser one. A permission to send
+    work outside the organisation (Hybrid Mode or Cloud) lapses when the
+    NODE hasn't heard from its Coordinator for a set time (15 minutes by
+    default), so a change to a stricter mode can't be missed for long.
+    Serving on the organisation's own computing carries on.
+- **Tools follow the mode too.** An agent's call to an external MCP server
+  or tool sends data out, so it counts like an external API: Cloud only,
+  within its data classes. The organisation's own business systems,
+  registered by the administrator as connectors (ADR-043, ADR-044
+  decision 4), work in every mode, limited to the data classes each
+  registration allows.
+- **Proof of what left.** Every request, tool call or transfer that leaves
+  the organisation's own computing is recorded in the egress audit
+  (ADR-038), with the mode and the rule that allowed it. An administrator
+  can show what left, when and why, and that in 100% Sovereign AI nothing
+  went anywhere except the organisation's own computing and its registered
+  business systems.
+- **One control panel.** The Coordinator is where an organisation governs
+  all of its AI use, on the Coordinator and on every enrolled NODE: its own
+  models, the GPU marketplace and external providers.
+
+**9. Within the mode, the administrator's preferences decide.**
+- In **Cloud** mode the choice between external providers is by
+  **performance and price**: the administrator lists the providers and
+  models allowed, and sets the defaults; users pick among those allowed
+  ("user-selectable"), within budgets.
+- The administrator orders the providers the mode allows by **cost**,
+  **model quality** (scores on the organisation's evaluation suite for that
+  kind of task, ADR-039) and **speed** (time to the first token, queue
+  length), in the admin screens.
+- **Rules** narrow or change the choice per workspace, NODE group, agent or
+  task type, priority class or time window. Example, in Cloud mode: "on weekday
+  afternoons, if the local wait is over 2 seconds, use the marketplace for
+  `shareable` work, and Claude for the code review agent, up to 500 a month".
+- **The admin screens** show the mode first, then each rule in plain words,
+  with a "what would happen" preview for a sample request: the provider
+  chosen, and why each other provider was excluded (by the mode, the data
+  class, or a preference). Changes are audited and can be undone.
+- **The same settings** are in the Launcher for a NODE with no Coordinator,
+  which also starts in 100% Sovereign AI.
+
+**10. Use of an organisation's data for NETTRADES model training.**
+- **Only in Cloud mode, and only with a separate opt-in.** Choosing Cloud
+  doesn't turn it on. In 100% Sovereign AI and Hybrid Mode it is impossible.
+- **Off by default.** The administrator turns it on explicitly, under a
+  written agreement, and can turn it off at any time. Data already used is
+  handled as the agreement says.
+- **Narrowed by data class:** only the classes the administrator selects
+  (for example `shareable`). Sovereign classes (`network`, `organisation`)
+  are excluded unless the administrator gives explicit consent for that
+  class and that use, as ADR-039 requires.
+- **De-identified before it leaves**, recorded in the audit log (ADR-038),
+  and kept separate from each organisation's own fine-tuning (ADR-039),
+  which never needs this opt-in because it stays on the organisation's own
+  capacity.
+- **External providers' terms are separate.** Whether Anthropic, OpenAI or
+  Google may train on requests sent to them is set by their API terms, not
+  by this opt-in. The admin screen shows each provider's terms next to it.
+
+### Consequences
+
+- An organisation's own Dynamo becomes a governed provider, with its
+  credential in OpenBao and its data-class ceiling enforced.
+- Failover never quietly changes the model, and organisations can still
+  declare equivalents.
+- Conversations survive the loss of a provider between turns.
+- Placement needs provider and model registries in the Coordinator database
+  (ADR-041 migrations).
+
+### Alternatives considered
+
+- **Keep ADR-007's fixed order.** Rejected: an office with no data centre
+  would always start at a missing track, and policy can't express "this department
+  only on our own GPUs".
+- **Any quantisation of a model counts as the same model.** Rejected: answers
+  differ measurably, which is what ADR-007 exists to prevent.
+- **Expose Dynamo directly.** Rejected: it has no client authentication.
+
+### Exit criterion
+
+- A Dynamo endpoint behind a gateway is registered with its key in OpenBao.
+  An endpoint without authentication is refused.
+- A request for a Q4 identity never runs on an FP8 provider unless they are
+  declared equivalent (tested both ways).
+- Turn 2 of a conversation runs on another provider after turn 1's provider
+  is removed (tested).
+- Under load, a `batch` job never delays `interactive` requests beyond a set
+  target.
+- With the local queue over its target, chat overflows to the data-centre
+  provider and returns when the queue clears (tested).
+- An external provider's key held on the Coordinator is never sent to a
+  NODE, and a request whose data class the rule doesn't allow is refused
+  (tested).
+- In 100% Sovereign AI, with every local GPU down and a rule preferring the lowest
+  cost, a request fails loudly and nothing reaches the marketplace or an
+  external API, including through a NODE-held key (tested).
+- In Cloud mode, a `network`-class request never leaves the organisation
+  (tested).
+- In 100% Sovereign AI, a request is served by a data-centre engine the
+  organisation registered (for example Dynamo on its H100 servers) when the
+  NODEs are busy, and never by the marketplace (tested).
+- With Cloud mode on and the training opt-in off, no data is ever exported
+  for NETTRADES training. With the opt-in on, only the selected data classes
+  are exported, de-identified, and each export is audited (tested).
+- A workspace admin can't set a looser mode than the administrator set
+  (tested).
+- With the mode unset or unreadable, requests are handled as in 100%
+  Sovereign AI. A mode change that can't be saved is reported as an error,
+  and the previous mode stays in force (tested).
+- After the mode is tightened, the next turn of a running conversation never
+  goes to a destination the new mode forbids (tested).
+- An enrolled NODE refuses a local setting looser than its Coordinator's,
+  and keeps the last policy it received while the Coordinator can't be
+  reached. After the set time without contact it stops sending anything
+  outside the organisation, and starts again only with a current policy
+  (tested).
+- In 100% Sovereign AI an agent can't call an external MCP server or tool
+  that isn't a registered business system, and each call that leaves the
+  organisation in Cloud mode appears in the egress audit (tested).
+- An organisation in 100% Sovereign AI can sell spare capacity when the
+  administrator turns selling on. None of its own requests reach the
+  marketplace, sold work can't reach its internal network, and a computer
+  that gVisor can't sandbox, or that people use, can't be sold (tested).
+- A marketplace request allowed only in the EU/EEA is placed only on
+  listings verified to be in the EU/EEA, and fails loudly when there are
+  none. With no allowed jurisdictions set, the marketplace isn't used
+  (tested).
+- A confidential marketplace request is placed only on a listing in the
+  chosen region whose site holds a verified, unexpired certification for
+  the chosen standard, and fails loudly when there is none (tested).
+- Changing the mode needs step-up sign-in, is audited, and the next request
+  follows it. The "what would happen" preview predicted the provider
+  (tested).
+- A provider key added to one enrolled NODE, with the administrator's
+  permission, is used only by that NODE, appears in the dashboard, and is
+  removed remotely (tested).
+
+### References
+
+- NVIDIA Dynamo secure deployment guidelines: https://docs.nvidia.com/dynamo/dev/security/secure-deployment-guidelines
+- Run:ai Dynamo deployment (endpoint not protected without a gateway): https://run-ai-docs.nvidia.com/self-hosted/tutorials/inference-tutorials/disaggregated-dynamo
+- NVIDIA Slinky (Slurm on Kubernetes): https://github.com/SlinkyProject
+- Anthropic commercial terms: https://www.anthropic.com/legal/commercial-terms
+- GitHub Copilot SDK: https://docs.github.com/en/copilot
+
+---
+
+<a id="adr-046"></a>
+## ADR-046 — NODE host safety and idle capacity
+
+**Date:** 2026-12-17
+**Status:** **Proposed**
+
+> **The rule in one line:** A NODE keeps safety limits always on, and lends more capacity when nobody uses the computer, without recording anyone's activity.
+
+### Context
+
+A NODE runs on someone's computer. In the November tests, inference took the
+GPUs from the desktop until the AMD rig was switched to headless mode by hand.
+Office computers are idle for hours, so a NODE that always holds back wastes
+capacity. The full design is `docs/developer/node-host-safety.md` (#169).
+
+### Decision
+
+- **Safety limits that are always on** (#171, #172):
+  - a GPU memory reserve through llama.cpp's `--fit-target`, and no
+    hard-coded `-ngl`;
+  - small GPU batches on a display GPU;
+  - low priority, and cores left for the person;
+  - a system-memory cap, with the engine stopped first when memory runs out.
+- **Modes:**
+  - **Shared** when someone uses the computer, or when that is unknown;
+  - **Available** when it has been idle for the idle time (15 minutes; 2 in
+    quiet hours; at once when locked);
+  - **Paused** above the temperature limit, on battery, or on request.
+
+  Leaving Available takes about 2 seconds, with no reload by default.
+- **No record of anyone's activity:** signals are read live and forgotten. The
+  Coordinator sees only current capacity.
+- **Settings** on the Coordinator for the organisation, and the same settings
+  in the Launcher for a NODE with no Coordinator. On an enrolled NODE a value
+  the Coordinator sets wins, and the Launcher shows it greyed out, with "Set
+  by your organisation"; Pause is always available to the person at the
+  computer. If the Coordinator can't be reached, the last copy applies.
+
+### Consequences
+
+- NODEs can run on desktops people use, and give more capacity when nobody is
+  there.
+- Training (ADR-039) runs where capacity is idle, and must be pre-emptible
+  (ADR-045).
+
+### Exit criterion
+
+The use cases in `node-host-safety.md` section 13 pass on Windows and Linux.
+
+---
+
+<a id="adr-047"></a>
+## ADR-047 — One NODE daemon for every NODE role
+
+**Date:** 2026-12-17
+**Status:** **Proposed** (amends ADR-019, ADR-023 and ADR-030)
+
+> **The rule in one line:** One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired.
+
+### Context
+
+ADR-030 gives process supervision, GPU telemetry and WireGuard to the Go
+daemon, and forbids them to Python. The GPU worker is still
+`scripts/spoke-agent.py`, a Python program that runs `rpc-server` and
+`wg-quick`. There are three hardware detectors (`scripts/lib/detect.py`,
+`spoke-agent.py`, the daemon's `internal/gpu`), and ADR-019 knows of two.
+ADR-023 has the Launcher supervise modules, but a headless NODE has no
+Launcher running.
+
+### Decision
+
+- **The Go NODE daemon runs every NODE role:**
+  - the engine (`llama-server`);
+  - the GPU worker (`rpc-server`, under its own account, with the safety
+    limits of ADR-046);
+  - modules (ADR-023);
+  - WireGuard.
+
+  The Launcher shows and configures them; it supervises nothing.
+- **Enrolment and heartbeats** (ADR-034 decision 9) are done by the daemon,
+  for every role.
+- **`spoke-agent.py` is retired** once the daemon covers the GPU worker. Until
+  then it receives fixes only.
+- **The daemon's detector (`internal/gpu`) is the runtime source of truth.**
+  `scripts/lib/detect.py` stays only for installer-time manifests; the schema
+  is shared.
+
+### Consequences
+
+- One signed binary per platform for every NODE role, updated by ADR-041's
+  mechanism.
+- GPU workers get the same service, signing and update path as NODEs on
+  Windows, macOS and Linux.
+- The GPU worker's Python install steps (`install-spoke.sh`) become the
+  daemon's installer.
+
+### Exit criterion
+
+The AMD rig runs as GPU workers using only the NODE daemon. No Python process
+runs on it, and its GPU memory reserve and memory cap are in force.
+---
+
+<a id="adr-048"></a>
+## ADR-048 — NODE fleet: discovery, enrolment at scale, shared computers and the model cache
+
+**Date:** 2026-12-17
+**Status:** **Proposed** (extends ADR-034 decision 9)
+
+> **The rule in one line:** NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache.
+
+### Context
+
+A computer room or an office floor has dozens of identical
+computers, often re-imaged every night. ADR-034 decision 9 enrols one NODE
+with one single-use token, typed by hand. The use case in
+`docs/developer/use-case-large-organisation.md` (steps 1 and 2) found:
+- a NODE has no way to find its Coordinator, except the old `spoke-agent.py`
+  (mDNS);
+- an administrator can't see computers that aren't enrolled yet;
+- one token per computer doesn't work for a room of 40;
+- on Linux the NODE installs as a per-user service with models in the user's
+  home, so on a shared computer each person downloads every model again and
+  the service stops at sign-out;
+- a re-imaged room downloads every model from the internet again.
+
+### Decision
+
+1. **The NODE finds its Coordinator** by, in order:
+   - its configuration, set by the installer or device management;
+   - a DNS service record, `_nettrades._tcp.<domain>`, which works across
+     subnets;
+   - mDNS on the local subnet.
+2. **The Coordinator lists NODEs that aren't enrolled.** An unenrolled NODE
+   announces only its computer name, NODE version and key fingerprint, never
+   anything about its users. The dashboard shows them as "found, not
+   enrolled". Announcing can be turned off.
+3. **Three ways to add a NODE:**
+   - **Pairing code:** the NODE shows a short code (in the Launcher, or in the
+     log of a headless computer). An admin types it in the dashboard, checks
+     the computer name and fingerprint, and approves. The NODE collects its
+     credential by polling, so the Coordinator never connects to the NODE.
+   - **Fleet token**, for roll-outs by device management: it names a NODE
+     group (for example "Computer room 2"), has a maximum number of uses and
+     an expiry, is audited on each use, and can be revoked.
+   - **Single-use token** (ADR-034 decision 9), for one-off computers.
+
+   **The NODE checks the Coordinator too.** Discovery by DNS or mDNS is
+   only a hint. A fleet token or single-use token carries the fingerprint
+   of its Coordinator's key, and the NODE presents it only to a Coordinator
+   with that key. With a pairing code, the Launcher (or the log of a
+   headless computer) shows the Coordinator's name and fingerprint, and the
+   admin confirms them before approving. After enrolment the NODE pins the
+   Coordinator's certificate, and the Coordinator issues the NODE's own
+   certificate (ADR-044 decision 2).
+4. **Shared computers:** the NODE service and its model store are
+   machine-wide on every operating system. A person's chats belong to their
+   signed-in account (ADR-034), never to the computer.
+5. **The model cache:** the Coordinator keeps the models its NODEs use,
+   addressed by SHA-256 (ADR-041), and NODEs download from it on the local
+   network before trying the internet.
+6. **Silent install:** the NODE installer takes its Coordinator address and
+   fleet token as installer options, for Intune, Configuration Manager,
+   Ansible and similar tools.
+
+### Consequences
+
+- A room is added in one step; a re-imaged room is back in minutes.
+- The Coordinator needs disk space for the model cache.
+- Discovery adds a small, documented announcement on the local network.
+
+### Alternatives considered
+
+- **The Coordinator scans the network for NODEs.** Rejected: it looks like an
+  attack to security tools, and it needs the Coordinator to reach the NODE.
+- **One shared secret for all NODEs.** Rejected: one leak enrols anything
+  (this is what enrolment replaced).
+
+### Exit criterion
+
+- Forty NODEs installed silently with one fleet token appear in the
+  dashboard in the right group; the 41st use is refused.
+- A NODE with only a DNS service record finds its Coordinator on another
+  subnet.
+- A pairing code enrols a headless NODE without the Coordinator connecting
+  to it.
+- A NODE given a fleet token never presents it to a Coordinator with a
+  different key, even when that Coordinator answers discovery first
+  (tested).
+- After re-imaging, a NODE gets its model from the Coordinator's cache, and
+  the checksum matches.
+- On Linux, a second person signing in to the same computer uses the same
+  model files.
