@@ -22,16 +22,24 @@
 #   so the pin: enrolled NODEs need nothing. Replacing the authority means
 #   enrolling every NODE again.
 #
-#   Files in the TLS directory (NODE_TLS_DIR):
-#     ca.crt      the authority (public)
-#     ca.key      its private key, 0600. Only init() reads it; the running
-#                 Coordinator does not need it, so it can be kept offline.
+#   Files in the TLS directory (NODE_TLS_DIR), the only one the running
+#   Coordinator mounts:
+#     ca.crt      the authority (public); the pin is its key's hash
 #     server.crt  server certificate followed by ca.crt
 #     server.key  its private key, 0600
 #
+#   The authority's private key is in a separate directory (ca_dir, mode
+#   700), which only init-node-tls.sh mounts, for the seconds it takes to
+#   issue a certificate:
+#     ca.key      0600. A running service that is compromised can't issue
+#                 certificates. It can be kept offline between renewals:
+#                 put it back to renew. Back it up: without it, a new
+#                 authority means enrolling every NODE again.
+#
 #   Command line (run once on the Coordinator, again to renew or add names):
-#     python node_tls.py init --dir DIR --name 10.8.0.1 [--name host ...]
+#     python node_tls.py init --dir DIR [--ca-dir CA_DIR] --name 10.8.0.1 ...
 #     python node_tls.py pin --dir DIR
+#   CA_DIR defaults to DIR's name followed by "-ca", next to it.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -45,6 +53,7 @@ import ipaddress
 import logging
 import os
 import re
+import ssl
 import sys
 from pathlib import Path
 from typing import Optional
@@ -135,7 +144,9 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
-def _make_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+def _make_ca(
+    directory: Path, ca_dir: Path
+) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name(
         [x509.NameAttribute(NameOID.COMMON_NAME, "NETTRADES Coordinator NODE CA")]
@@ -170,7 +181,7 @@ def _make_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivate
         .sign(key, hashes.SHA256())
     )
     _write_private(
-        directory / CA_KEY,
+        ca_dir / CA_KEY,
         key.private_bytes(
             serialization.Encoding.PEM,
             serialization.PrivateFormat.PKCS8,
@@ -181,28 +192,59 @@ def _make_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivate
     return cert, key
 
 
-def _load_ca(directory: Path) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+def _load_ca(
+    directory: Path, ca_dir: Path
+) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
     cert = x509.load_pem_x509_certificate((directory / CA_CERT).read_bytes())
-    key = serialization.load_pem_private_key(
-        (directory / CA_KEY).read_bytes(), password=None
-    )
-    if not isinstance(key, ec.EllipticCurvePrivateKey):
-        raise ValueError(f"{directory / CA_KEY} is not the authority's key")
+    key_path = ca_dir / CA_KEY
+    if not key_path.exists():
+        raise ValueError(
+            f"the authority's private key is not in {key_path}: put it back there "
+            "(from your offline copy or backup) to renew the certificate. Making a "
+            "new authority would mean enrolling every NODE again."
+        )
+    key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or (
+        key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        != cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    ):
+        raise ValueError(f"{key_path} is not the key of {directory / CA_CERT}")
     return cert, key
 
 
-def init(directory, names: list[str]) -> str:
+def default_ca_dir(directory) -> Path:
+    """Where the authority's key is kept when no ca_dir is given: next to
+    directory, with "-ca" after its name (secrets/node-tls-ca)."""
+    directory = Path(directory)
+    return directory.with_name(directory.name + "-ca")
+
+
+def init(directory, names: list[str], ca_dir=None) -> str:
     """Make the authority if there is none, issue a server certificate for
     names, and return the pin. Running it again renews the server
-    certificate and keeps the authority, so the pin does not change."""
+    certificate and keeps the authority, so the pin does not change.
+
+    The authority's key goes to ca_dir (default_ca_dir), never to
+    directory, which is what the running Coordinator mounts."""
     directory = Path(directory)
+    ca_dir = Path(ca_dir) if ca_dir is not None else default_ca_dir(directory)
     general_names = _names(names)  # check before writing anything
-    directory.mkdir(parents=True, exist_ok=True)
-    os.chmod(directory, 0o700)
+    for d in (directory, ca_dir):
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
+    # The first layout kept the key with the served files: move it.
+    if (directory / CA_KEY).exists() and not (ca_dir / CA_KEY).exists():
+        os.replace(directory / CA_KEY, ca_dir / CA_KEY)
     if (directory / CA_CERT).exists():
-        ca_cert, ca_key = _load_ca(directory)
+        ca_cert, ca_key = _load_ca(directory, ca_dir)
     else:
-        ca_cert, ca_key = _make_ca(directory)
+        ca_cert, ca_key = _make_ca(directory, ca_dir)
 
     key = ec.generate_private_key(ec.SECP256R1())
     now = _now()
@@ -381,6 +423,11 @@ def start_node_listener(app, directory: Path, host: str, port: int):
         server_header=False,
         log_config=None,
     )
+    # Both ends of this listener are NETTRADES code, so it needs no older
+    # protocol: TLS 1.3 only. load() builds the SSL context; serve() keeps
+    # a loaded config as it is.
+    config.load()
+    config.ssl.minimum_version = ssl.TLSVersion.TLSv1_3
     server = _NodeServer(config)
     return server, asyncio.create_task(server.serve())
 
@@ -404,6 +451,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     pi = sub.add_parser("init", help="make the authority if needed; issue or renew")
     pi.add_argument("--dir", required=True)
     pi.add_argument(
+        "--ca-dir",
+        help="where the authority's private key is kept (default: DIR-ca)",
+    )
+    pi.add_argument(
         "--name",
         action="append",
         default=[],
@@ -414,7 +465,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     a = p.parse_args(argv)
     try:
         if a.cmd == "init":
-            pin = init(a.dir, a.name)
+            pin = init(a.dir, a.name, ca_dir=a.ca_dir)
         else:
             pin = pin_of(a.dir)
     except (ValueError, OSError) as e:

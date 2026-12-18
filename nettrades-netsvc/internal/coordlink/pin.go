@@ -104,7 +104,8 @@ func PinnedClient(host, pin string, timeout time.Duration) (*http.Client, error)
 	tr := &http.Transport{
 		Proxy: nil, // never through a proxy from the environment
 		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
+			// Both ends are NETTRADES code: TLS 1.3 only.
+			MinVersion: tls.VersionTLS13,
 			// The standard check against the system's authorities is
 			// replaced, not skipped: VerifyConnection checks the chain
 			// against the pinned authority and the address dialled.

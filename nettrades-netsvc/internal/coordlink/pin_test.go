@@ -56,12 +56,18 @@ func newTestCA(t *testing.T) testCA {
 // authority appended, as server.crt holds it.
 func (ca testCA) serverCert(t *testing.T, ips ...string) tls.Certificate {
 	t.Helper()
+	return ca.serverCertValid(t, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), ips...)
+}
+
+// serverCertValid is serverCert with the given validity period.
+func (ca testCA) serverCertValid(t *testing.T, notBefore, notAfter time.Time, ips ...string) tls.Certificate {
+	t.Helper()
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(2),
 		Subject:      pkix.Name{CommonName: "NETTRADES Coordinator"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 	}
@@ -227,5 +233,33 @@ func TestClientsDoNotFollowRedirects(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusTemporaryRedirect {
 		t.Errorf("redirect followed: %d", resp.StatusCode)
+	}
+}
+
+// An expired certificate, even from the pinned authority, is refused, and so
+// is a Coordinator that offers nothing newer than TLS 1.2: both ends are
+// NETTRADES code, so the link uses TLS 1.3 only.
+func TestPinnedClientRefusesExpiredCertificatesAndOldTLS(t *testing.T) {
+	ca := newTestCA(t)
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	c, err := PinnedClient("127.0.0.1", ca.pin, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	expired := tlsCoordinator(t, ca.serverCertValid(t, time.Now().Add(-48*time.Hour), time.Now().Add(-24*time.Hour), "127.0.0.1"), ok)
+	if _, err := c.Get(expired.URL); err == nil {
+		t.Error("an expired certificate was accepted")
+	}
+
+	old := httptest.NewUnstartedServer(ok)
+	old.TLS = &tls.Config{
+		Certificates: []tls.Certificate{ca.serverCert(t, "127.0.0.1")},
+		MaxVersion:   tls.VersionTLS12,
+	}
+	old.StartTLS()
+	t.Cleanup(old.Close)
+	if _, err := c.Get(old.URL); err == nil {
+		t.Error("a TLS 1.2 Coordinator was accepted")
 	}
 }

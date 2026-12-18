@@ -249,6 +249,12 @@ the token is sent. This is the same model as kubeadm's
   `scripts/init-node-tls.sh` again; it lasts 397 days) keeps the authority,
   so enrolled NODEs need nothing. A new authority means enrolling every
   NODE again.
+- The authority's private key is in `deploy/docker/secrets/node-tls-ca/`.
+  No service mounts it: only `scripts/init-node-tls.sh` does, while it
+  issues a certificate. The running Coordinator has the server certificate
+  and key and the authority's certificate only. Keep a copy of the key
+  offline; to renew, it must be back in that folder.
+- The link uses TLS 1.3 only, on both ends.
 - The Coordinator address must use `https`. Plain `http` is accepted only
   for this computer (loopback), and the Coordinator refuses enrolment and
   signed heartbeats on its plain port from anywhere else. Addresses with a

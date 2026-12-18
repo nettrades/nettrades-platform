@@ -20,8 +20,12 @@
 #           computer.
 #
 #   Files: deploy/docker/secrets/node-tls/ (mode 700, owned by this user),
-#   mounted read-only into langgraph-server at /run/node-tls. ca.key is
-#   only needed here; it can be moved offline between renewals.
+#   mounted read-only into langgraph-server at /run/node-tls: the server
+#   certificate and key, and the authority's certificate.
+#   The authority's private key is in deploy/docker/secrets/node-tls-ca/
+#   (mode 700), which no service mounts; only this script does, while it
+#   issues the certificate. Back it up. It can be kept offline between
+#   renewals: put ca.key back in that folder to renew.
 #
 #   The certificate is made inside the Coordinator's own image, so the host
 #   needs no Python packages. It prints the pin; enrolment tokens carry it.
@@ -32,6 +36,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DOCKER_DIR="$PROJECT_ROOT/deploy/docker"
 TLS_DIR="$DOCKER_DIR/secrets/node-tls"
+CA_DIR="$DOCKER_DIR/secrets/node-tls-ca"
 ENV_FILE="$DOCKER_DIR/.env"
 
 # Read one KEY=value from .env without running it as shell code.
@@ -43,8 +48,8 @@ env_value() {
 
 # Always make the folder, owned by this user: if Docker made it on first
 # start it would belong to root, and later runs could not write to it.
-mkdir -p "$TLS_DIR"
-chmod 700 "$DOCKER_DIR/secrets" "$TLS_DIR"
+mkdir -p "$TLS_DIR" "$CA_DIR"
+chmod 700 "$DOCKER_DIR/secrets" "$TLS_DIR" "$CA_DIR"
 
 names=("$@")
 if [[ ${#names[@]} -eq 0 ]]; then
@@ -65,7 +70,7 @@ if [[ ${#names[@]} -eq 0 ]]; then
     exit 0
 fi
 
-args=(init --dir /out)
+args=(init --dir /out --ca-dir /ca)
 for n in "${names[@]}"; do
     [[ -n "$n" ]] && args+=(--name "$n")
 done
@@ -74,6 +79,7 @@ cd "$DOCKER_DIR"
 pin="$(docker compose run --rm --no-deps -T \
     --user "$(id -u):$(id -g)" \
     -v "$TLS_DIR:/out" \
+    -v "$CA_DIR:/ca" \
     langgraph-server python node_tls.py "${args[@]}")"
 
 echo "NODE TLS certificate ready for: ${names[*]}"
