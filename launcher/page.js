@@ -987,6 +987,10 @@
 		    container.appendChild(available);
 		    setTimeout(() => refreshCatalog(), 0);
 
+		    // Whether this computer can be sold, and why not (#218). Last in
+		    // the view: it is greyed out unless the NODE daemon says yes.
+		    container.appendChild(renderNodeSellingSection());
+
 		    // Bind Upload button AFTER appending (so the button exists in the DOM)
 		    setTimeout(() => {
 		        document.getElementById('btn-upload-model')?.addEventListener('click', async () => {
@@ -1287,6 +1291,72 @@
                 refreshNodeModels();
             }
         }
+
+        // ─── "Can this computer be sold?" (issue #218) ───
+        // Shows the NODE daemon's answer (#214) through SellingView
+        // (selling-view.js). By default the switch is greyed out; it is
+        // never enabled here, because selling itself comes with #205.
+        // Messages from the daemon are inserted with textContent.
+        function renderNodeSellingSection() {
+            const section = document.createElement('div');
+            section.id = 'node-selling-section';
+            section.className = 'card';
+            section.style.cssText = 'margin-bottom:20px;padding:16px;';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 6px';
+            h.textContent = '🏷️ Can this computer be sold?';
+            const row = document.createElement('label');
+            row.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:13px;opacity:0.5;';
+            const toggle = document.createElement('input');
+            toggle.type = 'checkbox';
+            toggle.id = 'node-selling-toggle';
+            toggle.disabled = true;
+            toggle.checked = false;
+            const toggleText = document.createElement('span');
+            toggleText.textContent = 'Sell spare capacity on the NETTRADES marketplace';
+            row.append(toggle, toggleText);
+            const title = document.createElement('p');
+            title.id = 'node-selling-title';
+            title.style.cssText = 'margin:10px 0 4px;font-weight:600;';
+            title.textContent = 'Checking…';
+            const detail = document.createElement('p');
+            detail.id = 'node-selling-detail';
+            detail.style.cssText = 'margin:0 0 6px;font-size:12px;color:#8a9bb5;line-height:1.5;';
+            const list = document.createElement('ul');
+            list.id = 'node-selling-reasons';
+            list.style.cssText = 'margin:0;padding-left:18px;font-size:12px;line-height:1.6;';
+            const note = document.createElement('p');
+            note.style.cssText = 'margin:8px 0 0;font-size:11px;color:#8a9bb5;';
+            note.textContent = 'Selling is off by default. Computers people use are never sold.';
+            section.append(h, row, title, detail, list, note);
+            setTimeout(() => refreshNodeSelling(), 0);
+            return section;
+        }
+
+        async function refreshNodeSelling() {
+            const title = document.getElementById('node-selling-title');
+            if (!title) return;
+            let r;
+            try { r = window.api.nodeSellingEligibility ? await window.api.nodeSellingEligibility() : null; }
+            catch (e) { r = { success: false, error: e.message }; }
+            const v = SellingView.viewOf(r);
+            const section = document.getElementById('node-selling-section');
+            const toggle = document.getElementById('node-selling-toggle');
+            // The switch stays off and disabled = true in every state (see above).
+            toggle.disabled = true;
+            toggle.checked = false;
+            section.dataset.state = v.state;
+            title.textContent = (v.state === 'yes' ? '✅ ' : v.state === 'not-yet' ? '⏳ ' : '⛔ ') + v.title;
+            document.getElementById('node-selling-detail').textContent = v.detail;
+            const list = document.getElementById('node-selling-reasons');
+            list.textContent = '';
+            for (const msg of v.reasons) {
+                const li = document.createElement('li');
+                li.textContent = msg;
+                list.appendChild(li);
+            }
+        }
+        // ─── end of selling eligibility ───
 
         // ═══════════════════════════════════════════════════════════════════════════
         // GPUs VIEW — Sub Hub (local V100) + Spokes (AMD rig + others)

@@ -255,6 +255,8 @@ class NodeClient {
     shutdown() { return this._r('POST', '/v1/shutdown'); }
     // Stop the loaded model and free its memory; the daemon keeps running.
     unloadModel() { return this._r('POST', '/v1/models/unload'); }
+    // Whether this computer can be sold, and why not (#214). Read only.
+    sellingEligibility() { return this._r('GET', '/v1/selling/eligibility', undefined, 30000); }
 }
 
 /** Poll /health until it answers 200 or the deadline passes. */
