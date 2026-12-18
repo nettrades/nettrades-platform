@@ -28,7 +28,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,7 +35,6 @@ import (
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
-	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/rpcfw"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/worker"
 )
 
@@ -182,24 +180,9 @@ func startWorkers(ctx context.Context, o options, g gpu.Result, logf func(string
 	}
 	// #196: rpc-server has no authentication, so it starts only on a
 	// private (LAN or WireGuard) address, behind a firewall rule that
-	// admits the Coordinator alone (firewall.go, internal/rpcfw).
-	host, err := netip.ParseAddr(o.RPCHost)
-	if err != nil {
+	// admits the Coordinator alone (checkWorkerNetwork in firewall.go).
+	if err := checkWorkerNetwork(ctx, o, len(procs)); err != nil {
 		return nil, err
-	}
-	if err := rpcfw.CheckPrivate("rpc-server", host); err != nil {
-		return nil, err
-	}
-	allow, err := workerAllow(o)
-	if err != nil {
-		return nil, err
-	}
-	if err := rpcfw.CheckPrivate("Coordinator", allow); err != nil {
-		return nil, err
-	}
-	if err := firewallCheck(ctx, allow, o.RPCPort, len(procs)); err != nil {
-		return nil, fmt.Errorf("%w\nrpc-server is not started without it. As root, run:\n  nettrades-netsvc firewall apply --allow %s --rpc-port %d --persist",
-			err, allow, o.RPCPort)
 	}
 	prepare, err := worker.AccountFor(o.RPCAccount)
 	if err != nil {

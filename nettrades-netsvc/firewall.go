@@ -50,6 +50,37 @@ const (
 // so tests can check the refusal without being root.
 var isRoot = func() bool { return runtime.GOOS != "windows" && os.Geteuid() == 0 }
 
+// checkWorkerNetwork is what startWorkers checks before it starts
+// rpc-server (#196). rpc-server has no authentication, so it starts only
+// when all of these hold:
+//   - it listens on a private (LAN or WireGuard) address, --rpc-host;
+//   - the Coordinator it admits, workerAllow, is a private address too;
+//   - the firewall rule admits that Coordinator alone on the workers'
+//     ports, firewallCheck.
+//
+// The error for a missing rule ends with the command that adds it.
+func checkWorkerNetwork(ctx context.Context, o options, workers int) error {
+	host, err := netip.ParseAddr(o.RPCHost)
+	if err != nil {
+		return err
+	}
+	if err := rpcfw.CheckPrivate("rpc-server", host); err != nil {
+		return err
+	}
+	allow, err := workerAllow(o)
+	if err != nil {
+		return err
+	}
+	if err := rpcfw.CheckPrivate("Coordinator", allow); err != nil {
+		return err
+	}
+	if err := firewallCheck(ctx, allow, o.RPCPort, workers); err != nil {
+		return fmt.Errorf("%w\nrpc-server is not started without it. As root, run:\n  nettrades-netsvc firewall apply --allow %s --rpc-port %d --persist",
+			err, allow, o.RPCPort)
+	}
+	return nil
+}
+
 // firewallCheck checks the rule before rpc-server starts. A variable so the
 // worker's tests need neither root nor nftables.
 var firewallCheck = checkWorkerFirewall
