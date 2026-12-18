@@ -2,9 +2,11 @@ package coordlink
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,8 +42,12 @@ func TestHeartbeaterFollowsTheCoordinatorsMode(t *testing.T) {
 	if m := h.Mode(now); m != ModeSovereign {
 		t.Fatalf("before any answer: %q", m)
 	}
-	if st := h.Status(); st.OperationalMode != ModeSovereign {
+	if st := h.Status(); st.OperationalMode != ModeSovereign || !st.Enrolled {
 		t.Fatalf("status before any answer: %+v", st)
+	}
+	// The Launcher tells an enrolled NODE from one on its own by this field.
+	if b, _ := json.Marshal(h.Status()); !strings.Contains(string(b), `"enrolled":true`) {
+		t.Fatalf("status JSON %s", b)
 	}
 
 	answer.Store(`{"status":"ok","policy":{"operational_mode":"cloud"}}`)

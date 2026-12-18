@@ -269,6 +269,9 @@ const ModeLapse = 15 * time.Minute
 
 // Status is the link's state, for GET /health and the Launcher.
 type Status struct {
+	// Enrolled is always true here; a NODE on its own reports false from
+	// the daemon. The Launcher tells the two apart by it.
+	Enrolled  bool      `json:"enrolled"`
 	NodeKey   string    `json:"node_key"`
 	LastOK    time.Time `json:"last_ok"`
 	LastError string    `json:"last_error,omitempty"`
@@ -393,6 +396,7 @@ func (h *Heartbeater) Status() Status {
 	defer h.mu.Unlock()
 	s := h.status
 	s.NodeKey = h.Enrolment.NodeKey
+	s.Enrolled = true
 	s.OperationalMode = h.modeLocked(time.Now())
 	return s
 }
