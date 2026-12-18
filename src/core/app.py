@@ -838,7 +838,13 @@ async def node_heartbeat(
 
     # Signed: the node_key the Coordinator assigned. Shared secret: the
     # integer node_id as sent (unchanged for existing NODEs).
-    return {"status": "ok", "node_id": node_key if req.node_id is None else req.node_id}
+    # policy: what the NODE must follow (#185, ADR-045 decision 8). The
+    # mode is read the fail-closed way: unset or unreadable is sovereign.
+    return {
+        "status": "ok",
+        "node_id": node_key if req.node_id is None else req.node_id,
+        "policy": {"operational_mode": await operational_mode.refresh()},
+    }
 
 
 def _check_legacy_heartbeat(req: _HeartbeatRequest, token: str) -> None:

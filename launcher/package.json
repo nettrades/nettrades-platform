@@ -68,6 +68,7 @@
       "external-url.js",
       "ipc-validate.js",
       "selling-view.js",
+      "mode-view.js",
       "coordinator-url.js",
       "coordinator-settings.js",
       "app-keys.js",

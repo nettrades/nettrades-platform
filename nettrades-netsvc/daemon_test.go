@@ -285,6 +285,10 @@ func TestDaemonAPISmoke(t *testing.T) {
 	if c, b := get("/health", "GET", "", false); c != 200 || !strings.Contains(b, `"status":"ok"`) {
 		t.Fatalf("health: %d %s", c, b)
 	}
+	// A NODE that isn't enrolled is in 100% Sovereign AI (#185).
+	if _, b := get("/health", "GET", "", false); !strings.Contains(b, `"coordinator":{"enrolled":false,"error":"","operational_mode":"sovereign"}`) {
+		t.Fatalf("health should show the mode of a NODE on its own: %s", b)
+	}
 	// The engine preflight runs in the background and lands in /health.
 	checkDeadline := time.Now().Add(10 * time.Second)
 	for {

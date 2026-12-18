@@ -602,6 +602,7 @@
                         <button class="btn btn-secondary" id="node-install-service" style="display:none;">Run at startup</button>
                     </div>
                     <div id="node-detail" style="font-size:12px;color:#6a7f9a;"></div>
+                    <div id="node-mode" style="font-size:12px;color:#c8d3e0;margin-top:6px;"></div>
                     <div id="node-warning" style="font-size:12px;color:#ffbd2e;margin-top:6px;"></div>
                 `;
                 container.appendChild(nodePanel);
@@ -630,6 +631,10 @@
                         setText('node-detail', s.error || 'Unknown error.');
                         if (btn) btn.style.display = '';
                     }
+                    // The operational mode in force (#185): the Coordinator's for an
+                    // enrolled NODE, otherwise 100% Sovereign AI (mode-view.js).
+                    const mv = ModeView.modeView(s);
+                    setText('node-mode', `Operational mode: ${mv.label}. ${mv.detail}`);
                     // The daemon checks at startup that the inference engine can run
                     // on this OS; show its explanation instead of a silent crash loop.
                     const ec = s.data && s.data.engine_check;

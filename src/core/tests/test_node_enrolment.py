@@ -477,3 +477,19 @@ def test_legacy_heartbeat_can_be_switched_off(monkeypatch, infra, pg_database):
     with _client(monkeypatch, infra, pg_database, legacy="off") as c:
         r = c.post("/nodes/heartbeat", headers=LEGACY, json={"node_id": 12})
         assert r.status_code == 401
+
+
+def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_database):
+    """#185: an enrolled NODE follows its Coordinator's mode, which the
+    heartbeat answer carries. Unset means 100% Sovereign AI."""
+    priv, pub = new_key()
+    with _client(monkeypatch, infra, pg_database) as c:
+        node = _enrol(c, pub)
+        r = _signed_post(c, priv, node["node_key"], {"vram_total_mb": 0})
+        assert r.status_code == 200, r.text
+        assert r.json()["policy"] == {"operational_mode": "sovereign"}
+
+        r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
+        assert r.status_code == 200, r.text
+        r = _signed_post(c, priv, node["node_key"], {"vram_total_mb": 0})
+        assert r.json()["policy"] == {"operational_mode": "cloud"}

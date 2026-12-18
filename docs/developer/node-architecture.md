@@ -243,6 +243,20 @@ against the same test vector
 (`internal/coordlink/testdata/heartbeat_vector.json`, and
 `src/core/tests/test_node_enrolment_go_vector.py`).
 
+**The operational mode follows the Coordinator (#185, ADR-045).** Each
+heartbeat answer carries the Coordinator's operational mode,
+`{"policy": {"operational_mode": "sovereign" | "hybrid" | "cloud"}}`. The
+NODE follows it:
+- Before the first answer, and for a mode it can't read, it uses 100%
+  Sovereign AI.
+- A looser mode (Hybrid Mode or Cloud) lapses to 100% Sovereign AI after
+  15 minutes without a fresh answer, so a change to a stricter mode can't be
+  missed for long. 100% Sovereign AI never lapses.
+- A NODE that isn't enrolled uses only its own computer: 100% Sovereign AI.
+
+The Launcher's Node panel shows the mode in force, with "Set by your
+organisation" for an enrolled NODE (`launcher/mode-view.js`).
+
 **Worker role.** On a computer set aside for a Coordinator, the daemon
 also runs llama.cpp's `rpc-server`, which the Coordinator uses to spread one
 model over several computers (ADR-047). This replaces the Python
@@ -297,7 +311,8 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
 
 **`GET /health`** gains `coordinator` (the NODE key, the time of the last
 accepted heartbeat and the last error; `"enrolled": false` when not
-enrolled) and, for a worker, `worker` (each `rpc-server`, its device, port,
+enrolled; and `operational_mode`, the mode in force, with
+`mode_from_coordinator` and `mode_received_at`) and, for a worker, `worker` (each `rpc-server`, its device, port,
 state and process ID).
 
 ### Supported platforms (measured, December 2026)

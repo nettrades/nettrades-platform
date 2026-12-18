@@ -389,7 +389,9 @@ func runDaemon(ctx context.Context, o options) error {
 			if link != nil {
 				m["coordinator"] = link.Status()
 			} else {
-				m["coordinator"] = map[string]any{"enrolled": false, "error": linkErr}
+				// On its own, the NODE uses only this computer: 100%
+				// Sovereign AI (#185, ADR-045).
+				m["coordinator"] = map[string]any{"enrolled": false, "error": linkErr, "operational_mode": coordlink.ModeSovereign}
 			}
 			return m
 		},

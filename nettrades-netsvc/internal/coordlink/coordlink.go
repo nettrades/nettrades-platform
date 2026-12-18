@@ -253,11 +253,31 @@ func BeatFromGPUs(r gpu.Result) Beat {
 	return b
 }
 
+// The operational modes (ADR-045 decision 8), as the Coordinator names
+// them: 100% Sovereign AI, Hybrid Mode and Cloud.
+const (
+	ModeSovereign = "sovereign"
+	ModeHybrid    = "hybrid"
+	ModeCloud     = "cloud"
+)
+
+// ModeLapse is how long a looser mode (Hybrid Mode or Cloud) holds without a
+// fresh answer from the Coordinator. After it, the NODE follows 100%
+// Sovereign AI until the next answer, so a change to a stricter mode can't
+// be missed for long (ADR-045 decision 8).
+const ModeLapse = 15 * time.Minute
+
 // Status is the link's state, for GET /health and the Launcher.
 type Status struct {
 	NodeKey   string    `json:"node_key"`
 	LastOK    time.Time `json:"last_ok"`
 	LastError string    `json:"last_error,omitempty"`
+	// OperationalMode is the mode in force on this NODE (Mode).
+	OperationalMode string `json:"operational_mode"`
+	// ModeFromCoordinator is the mode the Coordinator last sent, and
+	// ModeReceivedAt when; both empty before its first answer.
+	ModeFromCoordinator string    `json:"mode_from_coordinator,omitempty"`
+	ModeReceivedAt      time.Time `json:"mode_received_at,omitempty"`
 }
 
 // Heartbeater sends signed heartbeats until its context ends.
@@ -271,6 +291,40 @@ type Heartbeater struct {
 
 	mu     sync.Mutex
 	status Status
+}
+
+// heartbeatAnswer is the part of the Coordinator's answer the NODE uses.
+type heartbeatAnswer struct {
+	Policy struct {
+		OperationalMode string `json:"operational_mode"`
+	} `json:"policy"`
+}
+
+// knownMode is m if it is one of the three modes, otherwise sovereign: a
+// mode the NODE can't read is never looser than 100% Sovereign AI.
+func knownMode(m string) string {
+	switch m {
+	case ModeSovereign, ModeHybrid, ModeCloud:
+		return m
+	}
+	return ModeSovereign
+}
+
+// Mode is the operational mode in force at now: the Coordinator's last
+// answer, or 100% Sovereign AI before its first answer and once a looser
+// mode has gone ModeLapse without a fresh one.
+func (h *Heartbeater) Mode(now time.Time) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.modeLocked(now)
+}
+
+func (h *Heartbeater) modeLocked(now time.Time) string {
+	m := knownMode(h.status.ModeFromCoordinator)
+	if m != ModeSovereign && now.Sub(h.status.ModeReceivedAt) > ModeLapse {
+		return ModeSovereign
+	}
+	return m
 }
 
 // Run sends a beat at once and then every Interval. A failure is logged when
@@ -317,11 +371,18 @@ func (h *Heartbeater) Beat(parent context.Context) error {
 		life = MaxTokenSeconds
 	}
 	tok := signToken(h.Key, h.Enrolment.NodeKey, h.Enrolment.Audience, body, time.Now().Unix(), life, b64.EncodeToString(jti))
-	err := postJSON(ctx, h.Client, h.Enrolment.CoordinatorURL+"/nodes/heartbeat", body, tok, nil)
+	var answer heartbeatAnswer
+	err := postJSON(ctx, h.Client, h.Enrolment.CoordinatorURL+"/nodes/heartbeat", body, tok, &answer)
 	if err != nil && parent.Err() != nil {
 		// The daemon is stopping: not a Coordinator problem, so the status
 		// keeps its last real result.
 		return err
+	}
+	if err == nil {
+		h.mu.Lock()
+		h.status.ModeFromCoordinator = knownMode(answer.Policy.OperationalMode)
+		h.status.ModeReceivedAt = time.Now().UTC()
+		h.mu.Unlock()
 	}
 	return h.done(err)
 }
@@ -332,6 +393,7 @@ func (h *Heartbeater) Status() Status {
 	defer h.mu.Unlock()
 	s := h.status
 	s.NodeKey = h.Enrolment.NodeKey
+	s.OperationalMode = h.modeLocked(time.Now())
 	return s
 }
 
