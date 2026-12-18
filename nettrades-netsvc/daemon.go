@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -305,6 +306,14 @@ func runDaemon(ctx context.Context, o options) error {
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// Work started in the background (the Coordinator link, the engine
+	// check) ends before runDaemon returns: it is cancelled, then waited
+	// for, so nothing runs or logs after the daemon has stopped (#228).
+	var background sync.WaitGroup
+	defer func() {
+		cancel()
+		background.Wait()
+	}()
 	// The Coordinator link (#181): signed heartbeats when this NODE is
 	// enrolled. A NODE that isn't enrolled works on its own, as before.
 	// The GPU worker role (#181): rpc-server, one per GPU. Nothing is
@@ -342,7 +351,7 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	if link != nil {
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
-		go link.Run(runCtx)
+		background.Go(func() { link.Run(runCtx) })
 	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
@@ -374,13 +383,15 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		Shutdown: cancel,
 	})
-	// Preflight in the background so the "listening" line is not delayed
-	// (a first-run antivirus scan or an emulator can make it slow).
-	go eng.Preflight(runCtx)
 	ln, err := api.Listen(o.Addr)
 	if err != nil {
 		return err
 	}
+	// Check the engine in the background so the "listening" line is not
+	// delayed (a first-run antivirus scan or an emulator can make it slow).
+	// It starts once the address is open: a daemon that can't listen
+	// stops at once, with nothing left running.
+	background.Go(func() { eng.Preflight(runCtx) })
 	srv := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
