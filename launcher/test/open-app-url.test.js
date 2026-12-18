@@ -19,7 +19,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { isSafeExternalUrl } = require('../external-url');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = require('./page-source').pageSource();
 
 function extractFunction(name) {
     const start = html.indexOf(`function ${name}(`);

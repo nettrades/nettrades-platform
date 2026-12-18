@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const html = require('./page-source').pageSource();
 const block = html.slice(html.indexOf('state.models.forEach(model => {'), html.indexOf('state.models.forEach(model => {') + 2500);
 
 test('a model in the Docker folder with no status counts as downloaded for the label AND the button', () => {

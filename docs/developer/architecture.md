@@ -616,7 +616,7 @@ flowchart TB
 
 * **db: checkpoints** — shipped: `checkpoints`, `checkpoint_writes`, `checkpoint_blobs`. LangGraph's `PostgresSaver` writes here; retained on crash for resume.
 
-* **Valkey** — Launcher sessions (auth.py, 24h TTL, BUG-002 fix) and operational mode (mode.py).
+* **Valkey** — Launcher sessions (auth.py, 24h TTL, BUG-002 fix). The operational mode is stored in `nettrades_infra` by the Coordinator (`src/core/operational_mode.py`, `GET`/`PUT /operational-mode`, #185).
 
 The business-vs-execution split is what makes the ERP swappable: business state is in Odoo, platform and execution state are not.
 
@@ -1056,7 +1056,7 @@ flowchart TB
             subgraph GATE["Enterprise Gateway (odoo-proxy :8090)"]
                 PROXY["odoo-proxy<br/>main.py<br/>JSON-RPC + JSON-2 API"]
                 WHITELIST["Model whitelist<br/>BUG-001 fix<br/>res.users blocked"]
-                AUTHSVC["Auth + Mode<br/>auth.py — mode.py<br/>Valkey sessions — HAS_REDIS fallback<br/>(2026-10-20 fix)"]
+                AUTHSVC["Auth<br/>auth.py<br/>Valkey sessions — HAS_REDIS fallback<br/>(2026-10-20 fix)"]
                 CONN["Connector Registry<br/>[partial — Odoo only]<br/>src/connectors/"]
                 SAGA["Saga Coordinator [planned Phase 1]"]
                 IDEM["Idempotency Keys [planned Phase 1]"]

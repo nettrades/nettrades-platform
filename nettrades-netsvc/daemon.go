@@ -30,13 +30,16 @@ import (
 	"time"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/worker"
 )
 
 // DefaultAddr is the daemon's default API address. Loopback only.
@@ -63,6 +66,14 @@ type options struct {
 	Providers []gpu.Provider
 	// ExtraEnv is added to llama-server's environment (tests).
 	ExtraEnv []string
+
+	// The GPU worker role (#181): Role "worker" also runs rpc-server, one
+	// per GPU, on RPCHost (one specific address, never every interface).
+	Role       string // "node" (default) or "worker"
+	RPCHost    string
+	RPCPort    int
+	RPCBin     string
+	RPCAccount string
 }
 
 type multiFlag []string
@@ -92,8 +103,11 @@ func defaultDataDir() string {
 
 // defaultServerBin looks for llama-server next to this executable (the
 // installer ships it there), then on PATH.
-func defaultServerBin() string {
-	name := "llama-server"
+func defaultServerBin() string { return findNextToExe("llama-server") }
+
+// findNextToExe finds a llama.cpp program: next to the daemon first (the
+// bundled build), then on PATH; otherwise the bare name, so the error names it.
+func findNextToExe(name string) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
@@ -110,6 +124,14 @@ func defaultServerBin() string {
 }
 
 func parseRunArgs(args []string) (options, error) {
+	o, _, err := parseRunFlags(args)
+	return o, err
+}
+
+// parseRunFlags parses the run flags and also reports which flags were given
+// on the command line, so `install` can tell an explicit --rpc-bin from the
+// default (installRunArgs).
+func parseRunFlags(args []string) (options, map[string]bool, error) {
 	var o options
 	var llama multiFlag
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
@@ -122,11 +144,30 @@ func parseRunArgs(args []string) (options, error) {
 	fs.BoolVar(&o.Service, "service", false, "running under the Windows SCM")
 	fs.BoolVar(&o.ExitWithParent, "exit-with-parent", false, "stop when stdin closes, i.e. when the process that spawned the daemon has gone (used by the Launcher)")
 	fs.Var(&llama, "llama-arg", "extra llama-server argument; repeat for several")
+	fs.StringVar(&o.Role, "role", "node", "node, or worker: also run rpc-server, one per GPU, for a Coordinator (#181)")
+	fs.StringVar(&o.RPCHost, "rpc-host", "", "worker: the one address rpc-server listens on (the WireGuard or LAN address)")
+	fs.IntVar(&o.RPCPort, "rpc-port", worker.DefaultBasePort, "worker: the first rpc-server port")
+	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
+	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
 	if err := fs.Parse(args); err != nil {
-		return o, err
+		return o, nil, err
+	}
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	switch o.Role {
+	case "node":
+	case "worker":
+		if o.RPCHost == "" {
+			return o, nil, fmt.Errorf("--role worker needs --rpc-host: the one address rpc-server listens on")
+		}
+		if o.RPCBin == "" {
+			o.RPCBin = findNextToExe("rpc-server")
+		}
+	default:
+		return o, nil, fmt.Errorf("--role must be node or worker, not %q", o.Role)
 	}
 	if fs.NArg() != 0 {
-		return o, fmt.Errorf("unexpected arguments: %v", fs.Args())
+		return o, nil, fmt.Errorf("unexpected arguments: %v", fs.Args())
 	}
 	if o.DataDir == "" {
 		o.DataDir = defaultDataDir()
@@ -135,7 +176,7 @@ func parseRunArgs(args []string) (options, error) {
 		o.ServerBin = defaultServerBin()
 	}
 	o.LlamaArgs = []string(llama) // empty: decided from the GPUs at startup
-	return o, nil
+	return o, given, nil
 }
 
 func runCmd(args []string) int {
@@ -262,17 +303,74 @@ func runDaemon(ctx context.Context, o options) error {
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The Coordinator link (#181): signed heartbeats when this NODE is
+	// enrolled. A NODE that isn't enrolled works on its own, as before.
+	// The GPU worker role (#181): rpc-server, one per GPU. Nothing is
+	// started if the address is wrong or, as root, the account is missing.
+	var workers *worker.Workers
+	if o.Role == "worker" {
+		w, err := startWorkers(runCtx, o, gpus.Get(runCtx), logf)
+		if err != nil {
+			return fmt.Errorf("GPU worker: %w", err)
+		}
+		workers = w
+		defer workers.Stop()
+	}
+
+	link, err := coordinatorLink(o.DataDir, gpus.Get, logf)
+	linkErr := ""
+	if err != nil {
+		linkErr = err.Error()
+		logf("WARNING: not connected to a Coordinator: %v", err)
+	}
+	if link != nil && workers != nil {
+		// A worker reports its rpc-server addresses, and offers each GPU's
+		// memory less the host safety reserve (internal/worker).
+		link.Body = func(ctx context.Context) coordlink.Beat {
+			g := gpus.Get(ctx)
+			b := coordlink.BeatFromGPUs(g)
+			b.PerGPUVRAMMB = worker.ReportedVRAM(g.GPUs)
+			b.VRAMTotalMB = 0
+			for _, v := range b.PerGPUVRAMMB {
+				b.VRAMTotalMB += v
+			}
+			b.RPCBackends = workers.Backends()
+			return b
+		}
+	}
+	if link != nil {
+		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
+		go link.Run(runCtx)
+	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		GPUs:      gpus.Get,
+		GPUs: gpus.Get,
+		// Whether this computer can be sold, and why not (issue #214). Read
+		// only; the GPUs come from the same cached detection as /v1/gpus.
+		Selling: func(ctx context.Context) selling.Decision {
+			return selling.Check(ctx, selling.DefaultEnv(), gpus.Get(ctx))
+		},
 		WireGuard: wireGuardBackend(logf),
 		HealthInfo: map[string]any{
 			"token_backend":        tok.Backend,
 			"service":              o.Service,
 			"ready_within_seconds": int(eng.ReadyWithin() / time.Second),
 		},
-		HealthDynamic: func() map[string]any { return map[string]any{"engine_check": eng.Check()} },
-		Shutdown:      cancel,
+		HealthDynamic: func() map[string]any {
+			m := map[string]any{"engine_check": eng.Check()}
+			// The Coordinator link (#181): enrolled or not, and the last
+			// heartbeat's result. No secrets.
+			if workers != nil {
+				m["worker"] = workers.Status()
+			}
+			if link != nil {
+				m["coordinator"] = link.Status()
+			} else {
+				m["coordinator"] = map[string]any{"enrolled": false, "error": linkErr}
+			}
+			return m
+		},
+		Shutdown: cancel,
 	})
 	// Preflight in the background so the "listening" line is not delayed
 	// (a first-run antivirus scan or an emulator can make it slow).

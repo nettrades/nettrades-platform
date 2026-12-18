@@ -85,6 +85,15 @@ func Collect(ctx context.Context, env Env, gpus gpu.Result, dedicated bool) Fact
 	return f
 }
 
+// Check collects this computer's facts and decides, for the daemon's
+// GET /v1/selling/eligibility (issue #214). The computer is always reported
+// as not dedicated, because the administrator's marking comes from the
+// Coordinator, which can't send it yet; so the answer is "no" for now, with
+// every other reason that applies.
+func Check(ctx context.Context, env Env, gpus gpu.Result) Decision {
+	return Decide(Collect(ctx, env, gpus, false), TestedList)
+}
+
 func hasNVIDIA(r gpu.Result) bool {
 	for _, g := range r.GPUs {
 		if g.Vendor == "nvidia" {

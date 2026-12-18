@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -31,6 +32,12 @@ func TestHelperProcess(t *testing.T) {
 	case "ignore": // ignores SIGTERM: must be killed after StopTimeout
 		signal.Ignore(syscall.SIGTERM, os.Interrupt)
 		time.Sleep(time.Minute)
+		os.Exit(0)
+	case "marker": // write NT_MARKER_VALUE to NT_MARKER, then serve
+		os.WriteFile(os.Getenv("NT_MARKER"), []byte(os.Getenv("NT_MARKER_VALUE")), 0o644)
+		c := make(chan os.Signal, 1)
+		signal.Notify(c, syscall.SIGTERM, os.Interrupt)
+		<-c
 		os.Exit(0)
 	case "crash":
 		os.Exit(3)
@@ -215,5 +222,33 @@ func TestOnStartRunsForEveryStart(t *testing.T) {
 	defer mu.Unlock()
 	if pids[0] == pids[1] || pids[1] != s.Status().PID {
 		t.Errorf("hook pids %v, running pid %d", pids, s.Status().PID)
+	}
+}
+
+// Prepare runs on every start, after the supervisor's own setup, so the
+// worker role can make rpc-server run under its own account.
+func TestPrepareChangesEveryStart(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "m")
+	c := cfg(t, "marker", "NT_MARKER="+marker)
+	calls := 0
+	c.Prepare = func(cmd *exec.Cmd) {
+		calls++
+		cmd.Env = append(cmd.Env, "NT_MARKER_VALUE=prepared")
+	}
+	s := New(c)
+	if err := s.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = s.Stop(ctx)
+	}()
+	waitFor(t, "the child to write the marker", func() bool {
+		b, err := os.ReadFile(marker)
+		return err == nil && string(b) == "prepared"
+	})
+	if calls != 1 {
+		t.Fatalf("Prepare called %d times, want 1", calls)
 	}
 }
