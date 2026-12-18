@@ -9,6 +9,9 @@ This page defines key terms and acronyms used throughout the NETTRADES.AI platfo
 ### AGPL-3.0
 **Affero General Public License version 3** – A strong copyleft open-source license. It requires that anyone who modifies the software and offers it as a network service (e.g., a cloud API) must release their modifications under the same license. This closes the "SaaS loophole" found in the standard GPL. In NETTRADES, the `src/` code is dual-licensed under `LicenseRef-NETTRADES-SourceAvailable-1.0` OR `LicenseRef-NETTRADES-Commercial` — AGPL-3.0 was considered but rejected because it prohibits the ethical-use restrictions required by [ETHICAL-STATEMENT.md](../../ETHICAL-STATEMENT.md). See [DECISIONS.md](../../DECISIONS.md) for the full rationale.
 
+### Application key
+A NETTRADES API key (`ntk_…`), used by an editor, agent, script or app in place of a Claude or ChatGPT key. It has scopes, a quota and, on a Coordinator, a workspace; only its hash is stored (ADR-044, proposed).
+
 ### Axolotl
 A multi-GPU fine-tuning framework that supports FSDP2, DeepSpeed, and sequence parallelism for fast, scalable training of large language models. It is used in NETTRADES for multi-GPU fine-tuning on company-internal trusted networks.
 
@@ -23,7 +26,7 @@ A score from 0-10 assigned by the LLM-as-Judge indicating the degree of bias in 
 The process of automatically evaluating AI responses for bias against protected attributes such as gender, race, age, disability, and religion. The fairness module uses an LLM-as-Judge to assign bias scores and flag problematic responses.
 
 ### Bridge Module (`nettrades_bridge`)
-The hub-and-spoke routing module that decides whether AI requests should be processed locally or forwarded to the remote NETTRADES.ai brain. It is the core commercial engine enabling client companies to use local AI for internal operations while seamlessly accessing global services.
+An Odoo module from the Odoo-centric design that decided whether AI requests ran locally or were forwarded. It leaves the platform with the Odoo exit (ADR-043, proposed); routing is done by the Coordinator (ADR-045, proposed).
 
 ---
 
@@ -35,12 +38,21 @@ An eBPF-based CNI (Container Network Interface) for Kubernetes that provides hig
 ### CloudNativePG (CNPG)
 A Kubernetes operator for PostgreSQL that automates deployment, high availability, backups, and failover. It is the recommended way to run PostgreSQL in the NETTRADES Kubernetes deployment.
 
+### Connector Gateway (`connector-gateway`)
+The service that hosts NETTRADES' connectors to business systems (Odoo, SAP, Salesforce, MCP servers) and applies the same transaction control, errors, allow-lists and audit to all of them. It replaces `odoo-proxy` (ADR-043, proposed).
+
 ### Contributor License Agreement (CLA)
 A legal agreement that contributors sign, granting the project the right to re-license their contributions under commercial licenses. This is essential for NETTRADES's dual-licensing model.
+
+### Coordinator
+The control plane for one network: identity, keys, policy, routing and audit. Formerly called "hub" or "Sub Hub" (ADR-031).
 
 ---
 
 ## D
+
+### Data class
+How far a piece of work's data may travel, from `network` (stays on the organisation's own network) to `shareable` (may go to the marketplace) (ADR-037).
 
 ### Data Episode (`data.episode`)
 A complete interaction record in the self-improving system. Each episode captures the user's input, the AI's output, and any subsequent feedback. Episodes are the primary data source for fine-tuning.
@@ -119,8 +131,18 @@ A self-hosted Git service (fork of Gitea). NETTRADES uses it for project collabo
 ### gVisor
 A userspace kernel that provides syscall-level container isolation. It is used in NETTRADES for untrusted public GPU worker pools to prevent container escape attacks.
 
+### GPU worker
+A NODE role that lends its GPUs to a model split across computers, by running `rpc-server` (ADR-024, ADR-047).
+
 ### Grafana
 An open-source observability platform for dashboards and visualization. It is used with Prometheus to monitor the NETTRADES platform.
+
+---
+
+## H
+
+### HUB
+nettrades.ai or a data centre running the accounts and the marketplaces, and an optional broker between Coordinators. It holds no tenant business data (ADR-006, ADR-031, ADR-037).
 
 ---
 
@@ -163,11 +185,17 @@ A bare-metal load balancer for Kubernetes. It assigns external IPs to services, 
 ### MkDocs
 A static site generator for project documentation written in Markdown. It is used to build the NETTRADES documentation site.
 
+### Model identity
+A model's family and version, weights checksum and quantisation class. A request runs only on a provider serving that identity, or one the organisation declared equivalent (ADR-045, proposed).
+
 ---
 ##  N
 
+### NODE
+One computer running the NODE daemon. It works on its own, or enrolled with one Coordinator. Formerly called "spoke" (ADR-031).
+
 ### NVIDIA dynamo
-An open-source GPU cluster manager that provides an OpenAI-compatible inference API, token metering, and support for multiple GPU vendors (NVIDIA, AMD, Apple Metal). It orchestrates GPU workers and models in NETTRADES.
+NVIDIA's open-source framework for serving models across many GPUs in a data centre, using vLLM, SGLang or TensorRT-LLM, with an OpenAI-compatible frontend. Its frontend has no client authentication, so it must sit behind an authenticating gateway. In NETTRADES it is a registered provider (ADR-045, proposed).
 
 ---
 
@@ -177,10 +205,16 @@ An open-source GPU cluster manager that provides an OpenAI-compatible inference 
 **Odoo Community Association** – A non-profit organisation that maintains a large collection of high-quality Odoo modules. NETTRADES follows OCA coding standards for its Odoo modules.
 
 ### Odoo 19 CE
-**Odoo Community Edition version 19** – The open-source ERP and business application platform that serves as the foundation of the NETTRADES business logic layer. It provides CRM, HR, Projects, Accounting, eCommerce, and more.
+**Odoo Community Edition version 19** – An open-source ERP. NETTRADES started inside Odoo; the platform's core is leaving it, and Odoo becomes one business system NETTRADES connects to through the Connector Gateway (ADR-043, proposed).
 
 ### OpenAI-Compatible API
-A REST API that follows the same request/response format as OpenAI's API, making it easy to swap inference backends. NVIDIA Dynamo and vLLM both provide such endpoints, enabling seamless switching.
+A REST API that follows the same request/response format as OpenAI's API, making it easy to swap inference backends. NETTRADES serves the OpenAI Chat Completions and Responses shapes and Anthropic's Messages shape, so tools built for ChatGPT or Claude work with a NETTRADES application key (ADR-032, ADR-044).
+
+### Operational mode
+🔴 100% Sovereign AI (all requests to local GPUs; external APIs disabled), 🟡 Hybrid Mode (local first; GPU marketplace when local capacity is exceeded) or 🟢 Cloud (local GPUs, then the GPU marketplace, then external APIs, user-selectable). A hard limit set only by the administrator; nothing else can loosen it. New installations start in 100% Sovereign AI, and so does a Coordinator that can't read its mode. An enrolled NODE follows its Coordinator's mode; settings on the computer can only be stricter (ADR-045, proposed). Older text calls the three buttons Red, Yellow and Green.
+
+### Own computing
+Everything the organisation runs itself: its NODEs and GPU workers, its data-centre engines and its connected Coordinators. A request stays within it when it goes to a loopback or private address, a Coordinator service, or a server the administrator registers or lists as its own. Everything else, including the nettrades.ai HUB, is outside (ADR-045, proposed).
 
 ---
 
@@ -194,6 +228,9 @@ A LangGraph checkpoint saver that stores state snapshots in PostgreSQL. It enabl
 
 ### Prometheus
 An open-source monitoring and alerting toolkit. It collects metrics from NETTRADES components and feeds them to Grafana.
+
+### Provider
+Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-centre engine such as Dynamo, a federated Coordinator, the marketplace or an external API (ADR-045, proposed).
 
 ### PWA
 **Progressive Web App** – A web application that can be installed on a device and work offline. NETTRADES includes a PWA manifest and service worker for mobile access.
@@ -273,6 +310,9 @@ A high-throughput inference engine with PagedAttention. It is used in NETTRADES 
 
 ### WireGuard
 A fast, modern, kernel-level VPN with minimal attack surface. It is used in NETTRADES for network isolation between GPU nodes, with AllowedIPs enforcement to prevent unauthorised communication.
+
+### Workspace
+A group inside a tenant, such as a department, with its own members, models, keys, quotas and data, managed by workspace admins (ADR-044, proposed).
 
 ---
 

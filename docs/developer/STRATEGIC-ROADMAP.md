@@ -264,6 +264,15 @@ private model in under five minutes, and it keeps itself up to date.
   - curated catalogue (#27 item 3);
   - VRAM admission with a fit badge (#28, #102).
 - **Chat:** streamed chat, presets, history in the SQLite store (#9).
+- **Host safety** (ADR-046, proposed; design in `node-host-safety.md`):
+  - safety limits that are always on: GPU memory reserve through `--fit`,
+    low priority, a memory cap (#171, done; #172 for GPU workers);
+  - the Shared, Available and Paused modes, with every setting in the
+    Launcher (#173), and the organisation schedule (#174).
+- **Application keys** (ADR-044, proposed): `ntk_` keys created in the
+  Launcher, hashed and scoped, required on every call (#178).
+- **MCP host** (ADR-044, proposed): the NODE's chat can use local MCP
+  servers the person approves; off by default.
 - **Code structure:**
   - `main.js` split into NODE-runtime and local-store modules (#7);
   - the Docker/Coordinator install path moved out of the NODE app (#100).
@@ -296,7 +305,24 @@ and a NODE joins it in two minutes.
 - **Fast path** (#26): `/v1/chat/completions` on the Coordinator, with the
   same contract as the NODE (ADR-032), and observability tables.
 - **NODE enrolment:** single-use enrolment token, then a per-NODE credential in
-  the keychain (ADR-034).
+  the keychain (ADR-034). The Coordinator side is merged (#167); the NODE
+  daemon's enrolment client comes with #181.
+- **One NODE daemon for every role** (ADR-047, proposed): the GPU worker
+  moves from `spoke-agent.py` into the Go daemon (#181).
+- **NODE fleet** (ADR-048, proposed): the NODE finds its Coordinator
+  (configuration, DNS service record, mDNS); "found, not enrolled" in the
+  dashboard; pairing codes and fleet tokens; a machine-wide service and model
+  store; the Coordinator's model cache.
+- **Providers** (ADR-045, proposed): a provider registry, with data-centre
+  engines such as NVIDIA Dynamo behind an authenticating gateway and their
+  credentials in OpenBao (#180); external AI providers (OpenAI, Anthropic,
+  Google), with keys on the Coordinator per NODE group, or on chosen
+  computers where the administrator allows it.
+- **Application keys on the Coordinator** (ADR-044, proposed): per
+  application, scoped, with quotas (#179). They replace the shared
+  `LANGGRAPH_API_KEY` and `PROXY_API_KEY`.
+- **Connector Gateway** (ADR-043, proposed): `odoo-proxy` becomes the
+  `connector-gateway` in `nettrades-connectors/`.
 - **Coordinator updater** (ADR-041, closes #11, #14, #15):
   - a signed host service (Go), installed under `/opt/nettrades`;
   - it reads a signed release manifest of digest-pinned images and applies
@@ -331,13 +357,34 @@ production without a single point of failure.
 
 - **Identity:**
   - native identity tables and row-level security (#29);
-  - OIDC SSO, then SAML;
+  - OIDC SSO and SAML brokering together (proposed change to ADR-034);
   - SCIM provisioning;
   - fixed roles;
   - step-up authentication (ADR-034).
 - **Scale:**
   - ACID wrapper, PgBouncer, OpenBao AppRole (#30);
   - HA tier (ADR-036).
+- **Workspaces** (ADR-044, proposed): departments share one Coordinator,
+  each with its own members, models, quotas and data, managed by workspace
+  admins.
+- **Placement by policy** (ADR-045, proposed):
+  - the operational mode (🔴 100% Sovereign AI, 🟡 Hybrid Mode, 🟢 Cloud,
+    unchanged) is a hard limit, set only by the administrator, 100%
+    Sovereign AI by default, per workspace if needed, and enforced where
+    requests leave the Coordinator; nothing can loosen it. "Local GPUs"
+    covers the organisation's PCs and its own data centre;
+  - in Cloud mode, users pick external providers by performance and price,
+    among those the administrator allows; NETTRADES may use the
+    organisation's data for model training only with a separate opt-in,
+    off by default;
+  - within the mode, the administrator's preferences for cost, model quality
+    and speed, and rules per workspace, NODE group, task and time window;
+  - admin screens showing the mode first, with a "what would happen"
+    preview;
+  - model identity, priority classes (`interactive`, `agent`, `batch`,
+    `training`), per-turn affinity, quotas and money budgets;
+  - provider keys on the Coordinator per NODE group, or on chosen computers
+    where the administrator allows it.
 - **Audit:** hash-chained audit with SIEM export and retention (ADR-038).
 - **Air gap:** signed offline bundle (ADR-036).
 - **Release integrity:**
@@ -413,7 +460,7 @@ source.
 ### M5 — Federation between Coordinators (Q4 2027)
 
 **Outcome:** an organisation with several networks (countries, sites,
-departments) runs one Coordinator per network and shares capacity between
+separate legal entities) runs one Coordinator per network and shares capacity between
 them under its own residency rules. NETTRADES cloud isn't required
 (ADR-040).
 
@@ -424,7 +471,18 @@ them under its own residency rules. NETTRADES cloud isn't required
   WireGuard work (#101) from M2.
 - **Brokered mode:** an organisation directory and a blind relay. It runs on
   the nettrades.ai HUB or is self-hosted by the customer, and holds no
-  content.
+  content. The organisation's own broker (for example its main data centre
+  acting as its private HUB, with its sites connecting to it) is the
+  proposed default; the nettrades.ai HUB is used only if the administrator
+  chooses it (proposed change to ADR-040).
+- **Always encrypted:** everything between Coordinators, and between a
+  Coordinator and any HUB or broker, uses mutual TLS (inside WireGuard
+  between Coordinators). There is no unencrypted option (proposed change to
+  ADR-040).
+- **100% Sovereign AI across sites:** work may move between the
+  organisation's own Coordinators that the administrator has connected,
+  encrypted, within allowed jurisdictions, and only over direct peering or
+  the organisation's own broker (ADR-045 decision 8, proposed).
 - **Exports and routing:**
   - each Coordinator exports chosen models or capacity, with quotas and time
     windows;
@@ -459,7 +517,13 @@ the HUB without giving up sovereignty.
 - **GPU marketplace:**
   - provider trust tiers;
   - measured throughput and reputation;
-  - payments through a licensed provider.
+  - payments through a licensed provider;
+  - **reserved** listings (fixed capacity and period, with a service level)
+    and **interruptible** listings (cheaper, reclaimed when the seller's own
+    demand returns), each with a data-processing agreement (proposed change
+    to ADR-037);
+  - buyers set money budgets and time windows, and never buy from their own
+    organisation's listing (ADR-045, proposed).
 - **Expert marketplace ("Ask Someone"), stage D of the expert loop**
   (ADR-037, ADR-039):
   - verified experts, with conflict checks and per-field reputation;
@@ -586,10 +650,13 @@ Agents must not do these:
 | ISO 27001 or SOC 2 first | ADR-038 | ISO 27001 first (UK, EU and Gulf markets) |
 | HA PostgreSQL tooling | ADR-036 | `pg_auto_failover`; Patroni as the alternative |
 | `confidential-provider` class at marketplace launch | ADR-037 | only once a partner with confidential-computing GPUs is signed |
-| Federation default for new organisations | ADR-040 | brokered via the nettrades.ai HUB; direct peering and a self-hosted broker documented |
+| Federation default for new organisations | ADR-040 | direct peering, or the organisation's own broker (for example its main data centre); the nettrades.ai HUB only if the administrator chooses it |
 | Federation in the Enterprise edition only | ADR-040 | — |
 | Amend ADR-006 ("one per network") and ADR-028 (`organisation_id` above `tenant_id`) | ADR-031, ADR-040 | amend both |
 | Pooling reviewed data across organisations to improve a NETTRADES base model | ADR-039 | opt-in only, contractual, de-identified; never sovereign-class data without explicit consent |
 | How to rework the recruitment, freelance and lead-generation agents | ADR-039 | candidates: expert vetting and onboarding, expert engagements, finding experts and customers |
 | First base models for organisation fine-tunes | ADR-039 | permissively licensed checkpoints (for example Apache-2.0), so adapters carry no naming or attribution duties |
 | Milestone dates | §6 | as written |
+| Accept ADR-043 to ADR-048 and the proposed changes to earlier ADRs | `DECISIONS.md` | accept; the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md` |
+| Does ADR-016's free grant to education cover selling GPU capacity commercially on the marketplace? | ADR-016, ADR-037, `LEGAL/` | — (a licensing question for the maintainer) |
+| One Coordinator for a whole site | ADR-031 | yes, with departments as workspaces; separate federated Coordinators only for other sites, legal entities or security domains |

@@ -2,6 +2,17 @@
 
 This document explains how the NETTRADES platform integrates with NVIDIA Dynamo for distributed inference.
 
+> **Direction (proposed ADR-045, 17 December 2026).** Dynamo is no longer "the primary engine". It becomes one **registered provider** among others (NODE replicas, GPU-worker clusters, federated peers, the marketplace, external APIs), chosen by policy. In an organisation's own data centre, NETTRADES installs Dynamo on the organisation's Kubernetes cluster and routes to it under rules, for example "own NODEs first, Dynamo at peak demand". Kubernetes or Slurm still decides how many GPUs inference may use; NETTRADES doesn't replace that scheduling.
+>
+> **Security.** NVIDIA's deployment guidance says Dynamo's frontend has **no client authentication**. It must sit behind an authenticating gateway (API key, mTLS or OAuth client credentials) and never be exposed to an untrusted network. The planned design:
+> - NETTRADES' Dynamo package includes that gateway;
+> - the Coordinator refuses to register an endpoint that answers without authentication;
+> - the credential lives in OpenBao, not in `.env` (ADR-022) (#180).
+>
+> The `DYNAMO_API_KEY` setting below describes today's single Compose service.
+>
+> Source: https://docs.nvidia.com/dynamo/dev/security/secure-deployment-guidelines
+
 ## Overview
 
 NVIDIA Dynamo is the primary inference engine for the NETTRADES platform. It provides:
