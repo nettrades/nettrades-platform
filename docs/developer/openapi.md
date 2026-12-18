@@ -383,6 +383,77 @@ Successful Response
 
 
 
+## GET /node-policy
+
+Get Node Policy
+
+The NODEs' policy. 503 if it can't be read (the NODEs then get every
+API format off).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /node-policy
+
+Put Node Policy
+
+Change the NODEs' policy; it reaches each NODE with its next heartbeat.
+
+
+
+
+### Request Body
+
+[_NodePolicyRequest](#_nodepolicyrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /nodes
 
 List Nodes
@@ -1031,6 +1102,17 @@ Successful Response
 | type | string |  |
 
 
+## _APIFormats
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| chat_completions | boolean |  |
+| messages | boolean |  |
+| responses | boolean |  |
+
+
 ## _EnrolRequest
 
 
@@ -1069,6 +1151,16 @@ Successful Response
 | temperature | number |  |
 | timestamp |  |  |
 | vram_total_mb | integer |  |
+
+
+## _NodePolicyRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| api_formats |  |  |
+| mode_lapse_seconds | integer |  |
 
 
 ## _OperationalModeRequest

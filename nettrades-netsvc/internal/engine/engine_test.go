@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -139,6 +140,63 @@ func TestModelsListsOnlyGGUF(t *testing.T) {
 	ms, err := m.Models()
 	if err != nil || len(ms) != 2 || ms[0].Name != "a.gguf" || ms[1].Name != "b.gguf" {
 		t.Fatalf("%v %v", ms, err)
+	}
+}
+
+// tinyGGUF is a GGUF header with an architecture, a context length and a
+// chat template, and no tensors.
+func tinyGGUF(arch string, ctx uint32, template string) []byte {
+	var b []byte
+	u32 := func(v uint32) { b = binary.LittleEndian.AppendUint32(b, v) }
+	u64 := func(v uint64) { b = binary.LittleEndian.AppendUint64(b, v) }
+	str := func(s string) { u64(uint64(len(s))); b = append(b, s...) }
+	b = append(b, "GGUF"...)
+	u32(3)
+	u64(0)
+	u64(3)
+	str("general.architecture")
+	u32(8)
+	str(arch)
+	str(arch + ".context_length")
+	u32(4)
+	u32(ctx)
+	str("tokenizer.chat_template")
+	u32(8)
+	str(template)
+	return b
+}
+
+// #184: GET /v1/models shows each model's context length and whether it
+// can call tools, read from the file's metadata.
+func TestModelsReportCapabilities(t *testing.T) {
+	m, dir := newManager(t)
+	os.WriteFile(filepath.Join(dir, "tools.gguf"), tinyGGUF("qwen3", 40960, "{% if tools %}x{% endif %}"), 0o644)
+	os.WriteFile(filepath.Join(dir, "plain.gguf"), tinyGGUF("llama", 8192, "{{ messages }}"), 0o644)
+	ms, err := m.Models()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]engine.Model{}
+	for _, x := range ms {
+		got[x.Name] = x
+	}
+	if x := got["tools.gguf"]; x.ContextLength != 40960 || !x.ToolCalls || x.Vision {
+		t.Errorf("tools.gguf: %+v", x)
+	}
+	if x := got["plain.gguf"]; x.ContextLength != 8192 || x.ToolCalls {
+		t.Errorf("plain.gguf: %+v", x)
+	}
+	// A file that isn't readable GGUF is still listed, without capabilities.
+	if x, ok := got["a.gguf"]; !ok || x.ContextLength != 0 || x.ToolCalls {
+		t.Errorf("a.gguf: %+v %v", x, ok)
+	}
+	// Replaced by another model under the same name: read again.
+	os.WriteFile(filepath.Join(dir, "plain.gguf"), tinyGGUF("llama", 4096, "{% for tool in tools %}{% endfor %}x"), 0o644)
+	ms, _ = m.Models()
+	for _, x := range ms {
+		if x.Name == "plain.gguf" && (x.ContextLength != 4096 || !x.ToolCalls) {
+			t.Errorf("after replacing plain.gguf: %+v", x)
+		}
 	}
 }
 

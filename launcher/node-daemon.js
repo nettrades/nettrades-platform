@@ -262,6 +262,10 @@ class NodeClient {
     unloadModel() { return this._r('POST', '/v1/models/unload'); }
     // Whether this computer can be sold, and why not (#214). Read only.
     sellingEligibility() { return this._r('GET', '/v1/selling/eligibility', undefined, 30000); }
+    // The operational mode and API formats in force, and the local settings
+    // (#184). PUT answers 409 when a value is looser than the organisation's.
+    policyGet() { return this._r('GET', '/v1/policy'); }
+    policySet(body) { return this._r('PUT', '/v1/policy', body); }
 }
 
 /** Poll /health until it answers 200 or the deadline passes. */

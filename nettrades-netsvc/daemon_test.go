@@ -72,6 +72,10 @@ func TestMain(m *testing.M) {
 			}
 			json.NewEncoder(w).Encode(map[string]string{"model_file": filepath.Base(*model)})
 		})
+		// The Messages format (#184), served by the engine as well.
+		mux.HandleFunc("/v1/messages", func(w http.ResponseWriter, r *http.Request) {
+			json.NewEncoder(w).Encode(map[string]string{"type": "message", "model_file": filepath.Base(*model)})
+		})
 		srv := &http.Server{Addr: *host + ":" + *port, Handler: mux}
 		go func() {
 			c := make(chan os.Signal, 1)
@@ -319,6 +323,24 @@ func TestDaemonAPISmoke(t *testing.T) {
 	}
 	if c, _ := get("/v1/chat/completions", "POST", `{"model":"missing.gguf"}`, true); c != 404 {
 		t.Errorf("missing model: %d", c)
+	}
+	// #184: the policy. On its own the NODE serves Chat Completions only
+	// until the person switches another format on; the setting is kept in
+	// the data directory.
+	if c, b := get("/v1/policy", "GET", "", true); c != 200 || !strings.Contains(b, `"api_formats":{"chat_completions":true,"responses":false,"messages":false}`) {
+		t.Errorf("policy: %d %s", c, b)
+	}
+	if c, _ := get("/v1/messages", "POST", `{"model":"tiny.gguf","max_tokens":8,"messages":[]}`, true); c != 404 {
+		t.Errorf("messages while switched off: %d", c)
+	}
+	if c, b := get("/v1/policy", "PUT", `{"operational_mode":"sovereign","api_formats":{"chat_completions":true,"responses":false,"messages":true}}`, true); c != 200 {
+		t.Errorf("switch messages on: %d %s", c, b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "settings.json")); err != nil {
+		t.Errorf("settings not kept: %v", err)
+	}
+	if c, b := get("/v1/messages", "POST", `{"model":"tiny.gguf","max_tokens":8,"messages":[]}`, true); c != 200 || !strings.Contains(b, `"type":"message"`) {
+		t.Errorf("messages: %d %s", c, b)
 	}
 	var pid int
 	{

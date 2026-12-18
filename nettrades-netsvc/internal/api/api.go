@@ -8,7 +8,17 @@
 //     GET  /v1/models              downloaded models (OpenAI list shape)
 //     POST /v1/models/download     start a model download (202 + job id)
 //     GET  /v1/models/download/{id}  download progress
-//     POST /v1/chat/completions    OpenAI-compatible, forwarded to llama-server
+//     POST /v1/chat/completions    OpenAI Chat Completions, forwarded to llama-server
+//     POST /v1/responses           OpenAI Responses, forwarded (#184)
+//     POST /v1/messages            Anthropic Messages, forwarded (#184)
+//     POST /v1/messages/count_tokens
+//                                  Each format answers 404 when switched off
+//                                  (internal/policy: local settings and, for an
+//                                  enrolled NODE, the Coordinator's policy)
+//     GET  /v1/policy              operational mode and API formats in force,
+//                                  the local settings and the organisation's
+//     PUT  /v1/policy              change the local settings; 409 when looser
+//                                  than the Coordinator's policy
 //     POST /v1/shutdown            graceful stop of daemon and llama-server
 //     GET  /v1/wireguard           tunnel status
 //     POST /v1/wireguard/install   validate + write config, install, start
@@ -32,12 +42,15 @@
 //     - Every /v1 route needs "Authorization: Bearer <token>" (constant-time
 //       compare). Default-deny: the token check wraps the whole mux and only
 //       /health is exempt (rule 19).
-//     - Application keys (internal/appkeys, issue #178) are accepted on two
-//       routes only, each needing a scope: POST /v1/chat/completions
-//       (inference) and GET /v1/models (models:read). On any other route a
+//     - Application keys (internal/appkeys, issue #178) are accepted on the
+//       inference routes (inference scope: chat completions, responses,
+//       messages) and GET /v1/models (models:read). On any other route a
 //       valid key gets 403, so keys never reach administration (downloads,
-//       shutdown, WireGuard, the keys themselves). An unknown, revoked or
-//       expired key gets 401.
+//       shutdown, WireGuard, the policy, the keys themselves). An unknown,
+//       revoked or expired key gets 401. The credential comes from
+//       "Authorization: Bearer" or, as Anthropic's SDKs send it, "x-api-key".
+//     - Inference is forwarded only to the local engine on a loopback
+//       address; the engine never sees the client's credential.
 //     - Requests with an Origin header are refused: the Launcher's main
 //       process does not send one, a web page in a browser does. Together with
 //       the Host check this blocks CSRF and DNS rebinding against localhost.
@@ -66,6 +79,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/policy"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/wgconf"
@@ -131,6 +145,11 @@ type Deps struct {
 	SellingTimeout time.Duration
 	// BaseCtx bounds background work started by requests (downloads).
 	BaseCtx context.Context
+	// Policy holds the local settings and the Coordinator's policy (#184).
+	// nil: only Chat Completions is served, and /v1/policy answers 501.
+	Policy *policy.Store
+	// Now is the clock for the policy; nil means time.Now.
+	Now func() time.Time
 }
 
 type Server struct{ d Deps }
@@ -138,6 +157,9 @@ type Server struct{ d Deps }
 func New(d Deps) http.Handler {
 	if d.BaseCtx == nil {
 		d.BaseCtx = context.Background()
+	}
+	if d.Now == nil {
+		d.Now = time.Now
 	}
 	s := &Server{d: d}
 	mux := http.NewServeMux()
@@ -148,6 +170,11 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
 	mux.HandleFunc("POST /v1/models/unload", s.unload)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
+	mux.HandleFunc("POST /v1/responses", s.chat)
+	mux.HandleFunc("POST /v1/messages", s.chat)
+	mux.HandleFunc("POST /v1/messages/count_tokens", s.chat)
+	mux.HandleFunc("GET /v1/policy", s.getPolicy)
+	mux.HandleFunc("PUT /v1/policy", s.putPolicy)
 	mux.HandleFunc("POST /v1/shutdown", s.shutdown)
 	mux.HandleFunc("GET /v1/wireguard", s.wgStatus)
 	mux.HandleFunc("POST /v1/wireguard/install", s.wgInstall)
@@ -191,14 +218,12 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path != "/health" {
-			const p = "Bearer "
-			h := r.Header.Get("Authorization")
-			if !strings.HasPrefix(h, p) {
+			presented, ok := credential(r)
+			if !ok {
 				w.Header().Set("WWW-Authenticate", "Bearer")
 				writeErr(w, http.StatusUnauthorized, "missing or invalid token")
 				return
 			}
-			presented := h[len(p):]
 			if subtle.ConstantTimeCompare([]byte(presented), []byte(s.d.Token)) != 1 {
 				// Not the Launcher's token: an application key, or nothing.
 				if code, msg := s.checkKey(presented, r); code != 0 {
@@ -218,8 +243,24 @@ func (s *Server) guard(next http.Handler) http.Handler {
 // each needs. The match is exact, so /v1/models/download isn't covered by
 // GET /v1/models.
 var keyScopes = map[string]string{
-	"POST /v1/chat/completions": appkeys.ScopeInference,
-	"GET /v1/models":            appkeys.ScopeModelsRead,
+	"POST /v1/chat/completions":      appkeys.ScopeInference,
+	"POST /v1/responses":             appkeys.ScopeInference,
+	"POST /v1/messages":              appkeys.ScopeInference,
+	"POST /v1/messages/count_tokens": appkeys.ScopeInference,
+	"GET /v1/models":                 appkeys.ScopeModelsRead,
+}
+
+// credential is the presented token or key: "Authorization: Bearer <x>",
+// or "x-api-key: <x>" as Anthropic's SDKs send it (#184).
+func credential(r *http.Request) (string, bool) {
+	const p = "Bearer "
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, p) && len(h) > len(p) {
+		return h[len(p):], true
+	}
+	if k := r.Header.Get("X-Api-Key"); k != "" {
+		return k, true
+	}
+	return "", false
 }
 
 // checkKey decides a request that didn't carry the Launcher's token. It
@@ -388,9 +429,15 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 	}
 	data := make([]map[string]any, 0, len(ms))
 	for _, m := range ms {
-		data = append(data, map[string]any{
+		item := map[string]any{
 			"id": m.Name, "object": "model", "owned_by": "nettrades", "size_bytes": m.Size,
-		})
+			// #184: for editors choosing which models agent mode may use.
+			"capabilities": map[string]bool{"tool_calling": m.ToolCalls, "vision": m.Vision},
+		}
+		if m.ContextLength > 0 {
+			item["context_length"] = m.ContextLength
+		}
+		data = append(data, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
@@ -440,7 +487,74 @@ func (s *Server) downloadStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, j)
 }
 
+// effective is the policy in force for this request. Without a store, the
+// defaults: 100% Sovereign AI and Chat Completions only.
+func (s *Server) effective() policy.Effective {
+	if s.d.Policy == nil {
+		return policy.Combine(policy.DefaultSettings(), false, nil, s.d.Now())
+	}
+	return s.d.Policy.Effective(s.d.Now())
+}
+
+// getPolicy answers what is in force, the local settings and, for an
+// enrolled NODE, the organisation's values (shown greyed out).
+func (s *Server) getPolicy(w http.ResponseWriter, _ *http.Request) {
+	if s.d.Policy == nil {
+		writeErr(w, http.StatusNotImplemented, "the policy is not available")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.effective())
+}
+
+// putPolicy changes the local settings. 409 when a value is looser than the
+// Coordinator's policy: the organisation has the last say.
+func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
+	if s.d.Policy == nil {
+		writeErr(w, http.StatusNotImplemented, "the policy is not available")
+		return
+	}
+	var next policy.Settings
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&next); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	if err := next.Validate(); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	switch err := s.d.Policy.SetSettings(next, s.d.Now()); {
+	case err == nil:
+	case errors.Is(err, policy.ErrSetByOrganisation):
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	default:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.effective())
+}
+
+// loopbackURL reports whether u points at a loopback address: the only
+// place inference is forwarded to.
+func loopbackURL(u *url.URL) bool {
+	h := u.Hostname()
+	if h == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// chat forwards an inference request in any of the API formats (Chat
+// Completions, Responses, Messages) to the local engine, which serves all
+// three. The format must be switched on.
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
+	if !s.effective().Formats.Allows(policy.FormatForPath(r.URL.Path)) {
+		writeErr(w, http.StatusNotFound, "this API format is switched off on this NODE")
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxChatBody))
 	if err != nil {
 		var mbe *http.MaxBytesError
@@ -485,14 +599,21 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	target, _ := url.Parse(base)
+	target, err := url.Parse(base)
+	if err != nil || !loopbackURL(target) {
+		// Never anything but the local engine: nothing leaves this computer.
+		writeErr(w, http.StatusBadGateway, "the local engine is not on a loopback address")
+		return
+	}
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Body = io.NopCloser(bytes.NewReader(body))
 			pr.Out.ContentLength = int64(len(body))
-			// The upstream never sees the daemon token; it gets its own key.
+			// The upstream never sees the daemon token or an application
+			// key; it gets its own key.
 			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Del("X-Api-Key")
 			if k := s.d.Engine.UpstreamKey(); k != "" {
 				pr.Out.Header.Set("Authorization", "Bearer "+k)
 			}

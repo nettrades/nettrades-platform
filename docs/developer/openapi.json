@@ -54,6 +54,30 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "_APIFormats": {
+        "additionalProperties": false,
+        "properties": {
+          "chat_completions": {
+            "title": "Chat Completions",
+            "type": "boolean"
+          },
+          "messages": {
+            "title": "Messages",
+            "type": "boolean"
+          },
+          "responses": {
+            "title": "Responses",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "chat_completions",
+          "responses",
+          "messages"
+        ],
+        "title": "_APIFormats",
+        "type": "object"
+      },
       "_EnrolRequest": {
         "properties": {
           "hostname": {
@@ -187,6 +211,26 @@
           }
         },
         "title": "_HeartbeatRequest",
+        "type": "object"
+      },
+      "_NodePolicyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "api_formats": {
+            "$ref": "#/components/schemas/_APIFormats"
+          },
+          "mode_lapse_seconds": {
+            "maximum": 86400.0,
+            "minimum": 60.0,
+            "title": "Mode Lapse Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "api_formats",
+          "mode_lapse_seconds"
+        ],
+        "title": "_NodePolicyRequest",
         "type": "object"
       },
       "_OperationalModeRequest": {
@@ -614,6 +658,58 @@
         "tags": [
           "metrics"
         ]
+      }
+    },
+    "/node-policy": {
+      "get": {
+        "description": "The NODEs' policy. 503 if it can't be read (the NODEs then get every\nAPI format off).",
+        "operationId": "get_node_policy_node_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Node Policy"
+      },
+      "put": {
+        "description": "Change the NODEs' policy; it reaches each NODE with its next heartbeat.",
+        "operationId": "put_node_policy_node_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_NodePolicyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Node Policy"
       }
     },
     "/nodes": {

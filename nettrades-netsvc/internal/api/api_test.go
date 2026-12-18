@@ -31,7 +31,10 @@ type fakeEngine struct {
 }
 
 func (f *fakeEngine) Models() ([]engine.Model, error) {
-	return []engine.Model{{Name: "a.gguf", Size: 10}}, nil
+	return []engine.Model{
+		{Name: "a.gguf", Size: 10},
+		{Name: "t.gguf", Size: 20, ContextLength: 32768, ToolCalls: true},
+	}, nil
 }
 func (f *fakeEngine) Current() string { return f.cur }
 func (f *fakeEngine) Ensure(_ context.Context, m string) (string, error) {
@@ -172,6 +175,21 @@ func TestGPUsAndModels(t *testing.T) {
 	_, b = do(t, "GET", ts.URL+"/v1/models", "", authed)
 	if !strings.Contains(b, `"object":"list"`) || !strings.Contains(b, `"id":"a.gguf"`) {
 		t.Errorf("models body: %s", b)
+	}
+	// #184: capabilities, for editors choosing models for agent mode. An
+	// unknown context length is left out rather than shown as 0.
+	var list struct {
+		Data []map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(b), &list); err != nil || len(list.Data) != 2 {
+		t.Fatalf("models body: %s", b)
+	}
+	if _, ok := list.Data[0]["context_length"]; ok {
+		t.Errorf("unknown context length shown: %v", list.Data[0])
+	}
+	caps, _ := list.Data[1]["capabilities"].(map[string]any)
+	if list.Data[1]["context_length"] != float64(32768) || caps["tool_calling"] != true || caps["vision"] != false {
+		t.Errorf("capabilities: %v", list.Data[1])
 	}
 }
 
