@@ -39,6 +39,14 @@ func TestMain(m *testing.M) {
 		fs.String("api-key-file", "", "")
 		fs.Bool("no-ui", false, "")
 		if len(os.Args) == 2 && os.Args[1] == "--version" {
+			// NT_FAKE_LLAMA_VERSION=slow-fail: a version check that takes a
+			// while and then fails, so the daemon's engine check logs late
+			// (TestDaemonBackgroundWorkEndsWithTheDaemon).
+			if os.Getenv("NT_FAKE_LLAMA_VERSION") == "slow-fail" {
+				time.Sleep(300 * time.Millisecond)
+				fmt.Fprintln(os.Stderr, "fake engine: version check failed")
+				os.Exit(1)
+			}
 			fmt.Fprintln(os.Stderr, "version: 1.1.1-fake (build 1)")
 			os.Exit(0)
 		}
@@ -95,6 +103,91 @@ func (l *lockedBuf) Write(p []byte) (int, error) {
 	return l.b.Write(p)
 }
 func (l *lockedBuf) String() string { l.mu.Lock(); defer l.mu.Unlock(); return l.b.String() }
+
+// lateLog is a Logf that keeps the lines logged after the function under
+// test has returned: only work that outlived it can log them.
+type lateLog struct {
+	mu       sync.Mutex
+	returned bool
+	late     []string
+}
+
+func (l *lateLog) logf(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.returned {
+		l.late = append(l.late, fmt.Sprintf(format, args...))
+	}
+}
+
+func (l *lateLog) markReturned() { l.mu.Lock(); defer l.mu.Unlock(); l.returned = true }
+
+func (l *lateLog) lines() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]string(nil), l.late...)
+}
+
+// Work runDaemon starts in the background (the engine check, the
+// Coordinator link) ends before runDaemon returns, so nothing is logged
+// after the daemon has stopped (#228). The fake engine's version check
+// takes 300 ms and then fails, which the engine check logs.
+func TestDaemonBackgroundWorkEndsWithTheDaemon(t *testing.T) {
+	slow := []string{"NT_FAKE_LLAMA=1", "NT_FAKE_LLAMA_VERSION=slow-fail"}
+
+	t.Run("address refused", func(t *testing.T) {
+		dir := t.TempDir()
+		log := &lateLog{}
+		err := runDaemon(context.Background(), options{
+			Addr: "0.0.0.0:0", DataDir: dir, TokenFile: filepath.Join(dir, "tok"),
+			ServerBin: os.Args[0], ExtraEnv: slow,
+			Providers: []gpu.Provider{fakeGPU{}}, Logf: log.logf, Stdout: io.Discard,
+		})
+		log.markReturned()
+		if err == nil || !strings.Contains(err.Error(), "loopback") {
+			t.Fatalf("a non-loopback address must be refused, got %v", err)
+		}
+		time.Sleep(time.Second)
+		if late := log.lines(); len(late) > 0 {
+			t.Fatalf("logged after runDaemon returned: %q", late)
+		}
+	})
+
+	t.Run("stopped during the engine check", func(t *testing.T) {
+		dir := t.TempDir()
+		log := &lateLog{}
+		out := &lockedBuf{}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- runDaemon(ctx, options{
+				Addr: "127.0.0.1:0", DataDir: dir, TokenFile: filepath.Join(dir, "tok"),
+				ServerBin: os.Args[0], ExtraEnv: slow,
+				Providers: []gpu.Provider{fakeGPU{}}, Logf: log.logf, Stdout: out,
+			})
+		}()
+		// Stop as soon as the daemon is listening, while the check runs.
+		deadline := time.Now().Add(10 * time.Second)
+		for !strings.Contains(out.String(), `"listening"`) {
+			if time.Now().After(deadline) {
+				t.Fatal("daemon never announced its address")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Fatal("runDaemon did not return after its context was cancelled")
+		}
+		log.markReturned()
+		time.Sleep(time.Second)
+		if late := log.lines(); len(late) > 0 {
+			t.Fatalf("logged after runDaemon returned: %q", late)
+		}
+	})
+}
 
 func TestParseRunArgsDefaults(t *testing.T) {
 	o, err := parseRunArgs(nil)
