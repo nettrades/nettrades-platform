@@ -346,6 +346,9 @@ services:
       # Off while secrets/node-tls has no certificate.
       - NODE_TLS_DIR=/run/node-tls
       - NODE_TLS_PORT=8443
+      # Inference provider credentials (#180): a separate token that can only
+      # manage secret/nettrades-providers/*.
+      - OPENBAO_PROVIDER_TOKEN_FILE=/run/provider/openbao_provider_token
     ports:
       # Spokes send /nodes/heartbeat here (self-authenticated with the heartbeat
       # secret). Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
@@ -365,6 +368,9 @@ services:
       - ./secrets/app:/run/secrets:ro
       # NODE TLS certificate and key (scripts/init-node-tls.sh).
       - ./secrets/node-tls:/run/node-tls:ro
+      # Mounted into this service only: the Coordinator stores provider
+      # credentials with it.
+      - ./secrets/provider:/run/provider:ro
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
@@ -1241,6 +1247,7 @@ services:
     volumes:
       - ./secrets/unseal:/openbao/unseal:ro
       - ./secrets/app:/openbao/token:ro
+      - ./secrets/provider:/openbao/provider:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -1253,6 +1260,7 @@ services:
         done
         last_renew=0
         last_recover_renew=0
+        last_provider_renew=0
         while true; do
           if bao status 2>&1 | grep -q "Initialized.*true" \
              && bao status 2>&1 | grep -q "Sealed.*true"; then
@@ -1284,6 +1292,16 @@ services:
               echo "[openbao-unseal] WARNING: recovery token renewal failed; run: scripts/init-openbao.sh rotate-recover"
             fi
             last_recover_renew=$$now
+          fi
+          # Renew the provider credential token daily (#180).
+          if [ $$((now - last_provider_renew)) -ge 86400 ] && [ -f /openbao/provider/openbao_provider_token ] \
+             && bao status 2>&1 | grep -q "Sealed.*false"; then
+            if BAO_TOKEN="$$(cat /openbao/provider/openbao_provider_token)" bao token renew >/dev/null 2>&1; then
+              echo "[openbao-unseal] provider token renewed"
+            else
+              echo "[openbao-unseal] WARNING: provider token renewal failed; run: scripts/init-openbao.sh rotate-provider-token"
+            fi
+            last_provider_renew=$$now
           fi
           sleep 30
         done

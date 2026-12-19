@@ -493,3 +493,93 @@ def test_sidecar_never_needs_anything_from_the_application_directory_but_the_tok
         script.count(str(ready.secrets / "unseal")) >= 2
         and script.count(str(ready.secrets / "app")) >= 2
     )
+
+
+# ---- provider credential token (#180) -----------------------------------------
+# The Coordinator stores the credentials of registered inference providers
+# under secret/nettrades-providers/<name>. It writes them with a separate
+# periodic token, in secrets/provider/, that can touch only that path. The
+# services' token stays read-only and can't read them.
+def provider_token(v):
+    return (v.secrets / "provider" / "openbao_provider_token").read_text()
+
+
+def test_first_run_creates_the_provider_token(ready):
+    s = ready.secrets
+    assert mode(s / "provider") == 0o700
+    assert mode(s / "provider" / "openbao_provider_token") == 0o600
+    assert [p.name for p in (s / "provider").iterdir()] == ["openbao_provider_token"]
+    info = ready.lookup(provider_token(ready))
+    assert info["period"] == 720 * 3600 and info["renewable"] is True
+    assert "nettrades-providers" in info["policies"]
+    assert "nettrades-read" not in info["policies"]
+
+
+def test_provider_token_can_only_manage_provider_credentials(ready):
+    tok = provider_token(ready)
+    put = ready.bao(
+        "kv",
+        "put",
+        "-mount=secret",
+        "nettrades-providers/dc1",
+        "api_key=k-1",
+        token=tok,
+    )
+    assert put.returncode == 0, put.stderr
+    got = ready.bao(
+        "kv",
+        "get",
+        "-mount=secret",
+        "-field=api_key",
+        "nettrades-providers/dc1",
+        token=tok,
+    )
+    assert got.stdout.strip() == "k-1"
+    gone = ready.bao(
+        "kv",
+        "metadata",
+        "delete",
+        "-mount=secret",
+        "nettrades-providers/dc1",
+        token=tok,
+    )
+    assert gone.returncode == 0, gone.stderr
+    # Nothing else: not the services' secrets, not other paths.
+    for path in ("nettrades/global", "other/path"):
+        r = ready.bao("kv", "get", "-mount=secret", path, token=tok)
+        assert "permission denied" in r.stderr, path
+    # And the services' read-only token can't read provider credentials.
+    ready.bao(
+        "kv",
+        "put",
+        "-mount=secret",
+        "nettrades-providers/dc2",
+        "api_key=k-2",
+        token=tok,
+    )
+    r = ready.bao(
+        "kv", "get", "-mount=secret", "nettrades-providers/dc2", token=ready.token()
+    )
+    assert "permission denied" in r.stderr
+
+
+def test_existing_install_without_a_provider_token_gets_one(ready):
+    p = ready.secrets / "provider" / "openbao_provider_token"
+    p.unlink()
+    r = ready.script("ensure")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert p.is_file() and mode(p) == 0o600
+    assert "nettrades-providers" in ready.lookup(p.read_text())["policies"]
+    # The services' token is unchanged.
+    assert ready.lookup(ready.token()) is not None
+
+
+def test_rotate_provider_token_revokes_the_old_one(ready):
+    old = provider_token(ready)
+    r = ready.script("rotate-provider-token")
+    assert r.returncode == 0, r.stdout + r.stderr
+    new = provider_token(ready)
+    assert new != old
+    assert ready.lookup(old) is None
+    assert ready.lookup(new) is not None
+    assert old not in r.stdout + r.stderr and new not in r.stdout + r.stderr
