@@ -74,6 +74,7 @@
       "coordinator-settings.js",
       "app-keys.js",
       "spoke-install.js",
+      "privileged-helper.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",

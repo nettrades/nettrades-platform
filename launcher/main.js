@@ -68,6 +68,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
+const { resolvePrivilegedHelper } = require('./privileged-helper');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
@@ -2846,9 +2847,10 @@ function timeAgo(date) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 registerSafe('vpn-add-peer', async (event, username, ip) => {
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'wireguard-manager.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `WireGuard script not found: ${scriptPath}` };
+    // Run with sudo only from the root-owned helper folder (#191).
+    const helper = resolvePrivilegedHelper('wireguard-manager.sh');
+    if (!helper.ok) {
+        return { success: false, error: helper.error };
     }
 
     // SECURITY: validate username and IP before passing to the script.
@@ -2867,7 +2869,7 @@ registerSafe('vpn-add-peer', async (event, username, ip) => {
     if (ip) args.push(ip);
 
     return new Promise((resolve) => {
-        const proc = spawn('sudo', [scriptPath, ...args], {
+        const proc = spawn('sudo', [helper.path, ...args], {
             cwd: PROJECT_ROOT,
             shell: false,
         });
@@ -2887,15 +2889,16 @@ registerSafe('vpn-add-peer', async (event, username, ip) => {
 });
 
 registerSafe('vpn-remove-peer', async (event, username) => {
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'wireguard-manager.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `WireGuard script not found: ${scriptPath}` };
+    // Run with sudo only from the root-owned helper folder (#191).
+    const helper = resolvePrivilegedHelper('wireguard-manager.sh');
+    if (!helper.ok) {
+        return { success: false, error: helper.error };
     }
     if (typeof username !== 'string' || !/^[A-Za-z0-9._-]{1,32}$/.test(username)) {
         return { success: false, error: `Invalid username: ${username}` };
     }
     return new Promise((resolve) => {
-        const proc = spawn('sudo', [scriptPath, 'remove', username], {
+        const proc = spawn('sudo', [helper.path, 'remove', username], {
             cwd: PROJECT_ROOT,
             shell: false,
         });

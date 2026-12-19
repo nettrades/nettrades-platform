@@ -963,12 +963,18 @@ EOF
 fi
 
 # -----------------------------------------------------------------------------
-# 11. Copy WireGuard client management script to /usr/local/bin (if available)
+# 11. Install the WireGuard client management script
 # -----------------------------------------------------------------------------
+# /opt/nettrades/libexec holds the helpers the Launcher runs with sudo
+# (#191). They and every folder above them are owned by root and writable by
+# root only; the Launcher checks this before each run and never runs the
+# copy in the repository checkout. /usr/local/bin keeps a copy for the
+# command line.
 if [[ -f "$SCRIPT_DIR/wireguard-manager.sh" ]]; then
-    sudo cp "$SCRIPT_DIR/wireguard-manager.sh" /usr/local/bin/
-    sudo chmod +x /usr/local/bin/wireguard-manager.sh
-    log_success "WireGuard manager script installed to /usr/local/bin/wireguard-manager.sh"
+    sudo install -d -o root -g root -m 0755 /opt/nettrades /opt/nettrades/libexec
+    sudo install -o root -g root -m 0755 "$SCRIPT_DIR/wireguard-manager.sh" /opt/nettrades/libexec/wireguard-manager.sh
+    sudo install -o root -g root -m 0755 "$SCRIPT_DIR/wireguard-manager.sh" /usr/local/bin/wireguard-manager.sh
+    log_success "WireGuard manager script installed to /opt/nettrades/libexec and /usr/local/bin"
 else
     log_warning "wireguard-manager.sh not found – skipping"
 fi
