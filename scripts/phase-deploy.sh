@@ -254,16 +254,16 @@ detect_environment
 if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     log_header "SPOKE Deployment - Lightweight Node"
 
-    if [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN:-}" ]]; then
-        log_error "Spoke mode requires --hub-host and --token."
-        log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<IP> --token=<TOKEN>"
+    if [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN_FILE:-}" ]]; then
+        log_error "Spoke mode requires --hub-host and --token-file."
+        log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<IP> --token-file=<FILE>"
         exit 1
     fi
 
     log_info "Delegating to install-spoke.sh..."
     exec bash "$SCRIPT_DIR/install-spoke.sh" \
         --hub-host="$HUB_HOST" \
-        --token="$TOKEN" \
+        --token-file="$TOKEN_FILE" \
         --inference-capability="${INFERENCE_CAPABILITY:-rpc_worker}" \
         --no-wireguard
 fi
@@ -1272,6 +1272,14 @@ EOF
     RUNTIME_DYNAMO="${RUNTIME_DYNAMO:-}" \
     RUNTIME_POSTGRES="${RUNTIME_POSTGRES:-}" \
     RUNTIME_VALKEY="${RUNTIME_VALKEY:-}" \
+    # NODE TLS certificate (#192): made or renewed before langgraph-server
+    # starts, because it is read at startup. Without a NODE address in .env
+    # this does nothing, and NODEs can only enrol from this computer.
+    if [[ -f "$SCRIPT_DIR/init-node-tls.sh" ]]; then
+        bash "$SCRIPT_DIR/init-node-tls.sh" \
+            || log_warning "NODE TLS certificate could not be made: NODEs on other computers cannot enrol. Run scripts/init-node-tls.sh to see why."
+    fi
+
     nettrades_compose up -d --build
 
     # -----------------------------------------------------------------------------

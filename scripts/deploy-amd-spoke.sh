@@ -21,7 +21,11 @@
 #   cd ~/nettrades-platform
 #   sudo ./scripts/deploy-amd-spoke.sh \
 #       --hub-host=192.168.1.56 \
-#       --token=<token>
+#       --token-file=token.txt
+#
+#   The token file holds the registration token on its first line and must
+#   be readable only by you (chmod 600); "-" reads it from standard input.
+#   The token is never taken on the command line (#189).
 #
 # FLAGS:
 #   --skip-build    Skip the 15-25 minute llama.cpp build (use on re-run)
@@ -41,7 +45,7 @@
 set -uo pipefail
 
 HUB_HOST=""
-TOKEN=""
+TOKEN_FILE=""
 NODE_NAME="amd-mining-rig"
 INFERENCE_CAPABILITY="rpc_worker"
 SKIP_BUILD=false
@@ -50,8 +54,12 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --hub-host=*)              HUB_HOST="${1#*=}"; shift ;;
         --hub-host)                HUB_HOST="$2"; shift 2 ;;
-        --token=*)                 TOKEN="${1#*=}"; shift ;;
-        --token)                   TOKEN="$2"; shift 2 ;;
+        --token-file=*)            TOKEN_FILE="${1#*=}"; shift ;;
+        --token-file)              TOKEN_FILE="$2"; shift 2 ;;
+        --token|--token=*)
+            echo "ERROR: --token is no longer accepted: a secret on the command line can be read by every user in the process list (ps -ef)." >&2
+            echo "ERROR: Put the token in a file only you can read (chmod 600) and use --token-file=FILE, or --token-file=- to read it from standard input." >&2
+            exit 1 ;;
         --node-name=*)             NODE_NAME="${1#*=}"; shift ;;
         --node-name)               NODE_NAME="$2"; shift 2 ;;
         --inference-capability=*)  INFERENCE_CAPABILITY="${1#*=}"; shift ;;
@@ -95,7 +103,7 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 [[ -z "$HUB_HOST" ]] && { log_error "--hub-host is required."; exit 1; }
-[[ -z "$TOKEN" ]]    && { log_error "--token is required."; exit 1; }
+[[ -z "$TOKEN_FILE" ]] && { log_error "--token-file is required."; exit 1; }
 log_info "Hub host:             $HUB_HOST"
 log_info "Node name:            $NODE_NAME"
 log_info "Inference capability: $INFERENCE_CAPABILITY"
@@ -138,12 +146,13 @@ else
 fi
 
 # --- Token sanity ---
-if [[ ${#TOKEN} -lt 16 ]]; then
-    log_error "Token '$TOKEN' is too short (${#TOKEN} chars)."
-    log_error "Expected 32-char alphanumeric. Re-run deploy-v100-hub.sh for a fresh token."
+# install-spoke.sh reads the file and checks its permissions; here only that
+# it exists, so a typo is caught before the pre-flight work.
+if [[ "$TOKEN_FILE" != "-" && ! -f "$TOKEN_FILE" ]]; then
+    log_error "Token file $TOKEN_FILE does not exist."
     exit 1
 fi
-log_success "Token looks structurally valid (${#TOKEN} chars)"
+log_success "Token file given (its contents are not shown)"
 
 # --- AMD GPU detection ---
 banner "Pre-flight: AMD GPU detection"
@@ -174,7 +183,7 @@ echo ""
 
 INSTALL_ARGS=(
     "--hub-host=$HUB_HOST"
-    "--token=$TOKEN"
+    "--token-file=$TOKEN_FILE"
     "--node-name=$NODE_NAME"
     "--inference-capability=$INFERENCE_CAPABILITY"
     "--no-wireguard"

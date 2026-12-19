@@ -2362,7 +2362,7 @@ class SpokeAgent:
                 "heartbeat_secret not configured — LangGraph heartbeats "
                 "will be rejected by /nodes/heartbeat. Set heartbeat_secret "
                 "in /etc/nettrades/spoke/config.yaml (re-run install-spoke.sh "
-                "with --heartbeat-secret=<value>) or export "
+                "with --heartbeat-secret-file=FILE) or export "
                 "LANGGRAPH_HEARTBEAT_SECRET on the spoke."
             )
 

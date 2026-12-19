@@ -77,3 +77,23 @@ func TestReportedVRAMKeepsTheReserveBack(t *testing.T) {
 		t.Fatalf("reported VRAM = %v (each GPU keeps its reserve back; never below zero)", got)
 	}
 }
+
+// Halt stops rpc-server for good and withdraws the addresses from the
+// heartbeat, so the Coordinator sends no more work (#233).
+func TestHaltWithdrawsTheBackends(t *testing.T) {
+	w := &Workers{Host: "10.44.0.7", Procs: []Proc{{Port: 50052, Device: "cpu"}}}
+	if len(w.Backends()) != 1 || w.Halted() != "" {
+		t.Fatalf("before: %v %q", w.Backends(), w.Halted())
+	}
+	w.Halt("the firewall rule is gone")
+	if b := w.Backends(); len(b) != 0 {
+		t.Fatalf("a halted worker still offers %v", b)
+	}
+	if w.Halted() != "the firewall rule is gone" {
+		t.Fatalf("reason %q", w.Halted())
+	}
+	w.Halt("again") // the first reason stays
+	if w.Halted() != "the firewall rule is gone" {
+		t.Fatalf("reason replaced: %q", w.Halted())
+	}
+}

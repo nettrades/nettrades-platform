@@ -1754,7 +1754,7 @@
                         No spokes registered yet. On the machine that will join, run:
                         <pre style="margin-top:8px;background:#0a0a0f;padding:8px;border-radius:4px;font-size:11px;color:#4a8aff;">sudo ./scripts/install-spoke.sh \\
             --hub-host=&lt;coordinator-address&gt; \\
-            --token=&lt;token-from-configure-hub-for-spokes&gt; \\
+            --token-file=&lt;file-holding-the-token (chmod 600)&gt; \\
             --node-name=&lt;this-machine-name&gt; \\
             --inference-capability=rpc_worker \\
             --no-wireguard</pre>
@@ -2682,7 +2682,7 @@
 		            <p style="font-size:13px;color:#8a9bb5;margin-bottom:12px;">
 		                Registration tokens authorise new spokes to join a cluster.
 		                The plaintext is shown <strong>once</strong> at creation — copy it
-		                immediately and paste it into <code>install-spoke.sh --token=…</code>.
+		                immediately and save it in a file only you can read (<code>chmod 600</code>) and pass it with <code>install-spoke.sh --token-file=FILE</code>.
 		                Tokens are hashed in the database and cannot be recovered.
 		            </p>
 		            ${tokens.length === 0 ? `

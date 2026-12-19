@@ -331,6 +331,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// The GPU worker role (#181): rpc-server, one per GPU. Nothing is
 	// started if the address is wrong or, as root, the account is missing.
 	var workers *worker.Workers
+	var fwGuard *firewallGuard
 	if o.Role == "worker" {
 		w, err := startWorkers(runCtx, o, gpus.Get(runCtx), logf)
 		if err != nil {
@@ -338,6 +339,12 @@ func runDaemon(ctx context.Context, o options) error {
 		}
 		workers = w
 		defer workers.Stop()
+		// While rpc-server runs, its firewall rule is checked again every
+		// 30 seconds; rpc-server stops if it can't be confirmed (#233).
+		if fwGuard, err = newWorkerFirewallGuard(o, workers, logf); err != nil {
+			return fmt.Errorf("GPU worker: %w", err)
+		}
+		background.Go(func() { fwGuard.Run(runCtx) })
 	}
 
 	link, err := coordinatorLink(o.DataDir, gpus.Get, logf)
@@ -396,6 +403,9 @@ func runDaemon(ctx context.Context, o options) error {
 			// heartbeat's result. No secrets.
 			if workers != nil {
 				m["worker"] = workers.Status()
+				fw := fwGuard.Status()
+				fw["rpc_server_stopped"] = workers.Halted()
+				m["worker_firewall"] = fw
 			}
 			if link != nil {
 				m["coordinator"] = link.Status()

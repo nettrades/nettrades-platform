@@ -450,4 +450,24 @@ echo "To restore this backup, run:"
 echo "  ./scripts/restore.sh $BACKUP_DIR/$BACKUP_NAME.tar.gz"
 echo "============================================================"
 
+# -----------------------------------------------------------------------------
+# 11. Recovery kit reminder (#235)
+# -----------------------------------------------------------------------------
+# The backup does not hold the key files in deploy/docker/secrets (OpenBao's
+# unseal files, the NODE TLS folders): they belong in a recovery kit, kept
+# apart from the backups. Remind when no kit is newer than the last change
+# to them or to .env.
+latest_kit=$(find "$BACKUP_DIR" -maxdepth 1 -name 'nettrades-recovery-kit-*.ntkit' -printf '%T@ %p\n' 2>/dev/null \
+    | sort -n | tail -1 | cut -d' ' -f2-)
+KEY_DIR="$PROJECT_ROOT/deploy/docker"
+if [[ -d "$KEY_DIR/secrets" ]]; then
+    if [[ -z "$latest_kit" ]]; then
+        log_warning "No recovery kit in $BACKUP_DIR. A backup restored on a new computer needs one to unseal OpenBao and keep NODEs enrolled:"
+        echo "  ./scripts/recovery-kit.sh create --output-dir $BACKUP_DIR"
+    elif [[ -n "$(find "$KEY_DIR/secrets" "$KEY_DIR/.env" -newer "$latest_kit" -print -quit 2>/dev/null)" ]]; then
+        log_warning "The key files changed after the last recovery kit ($(basename "$latest_kit")). Make a new one:"
+        echo "  ./scripts/recovery-kit.sh create --output-dir $BACKUP_DIR"
+    fi
+fi
+
 exit 0

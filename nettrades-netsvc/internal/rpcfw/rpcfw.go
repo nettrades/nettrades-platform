@@ -27,9 +27,11 @@
 //	internet a worker is reached only through WireGuard (ADR-009, #196).
 //
 //	Changing the firewall needs root. `nettrades-netsvc firewall apply`
-//	does it, and with --persist saves the rule and a systemd unit that
-//	loads it at boot. The worker checks the rule (Verify) before it starts
-//	rpc-server and does not start it without one.
+//	does it, and with --persist saves the rule, a systemd unit that loads
+//	it at boot, and a timer that loads it again every minute (KeepTimer,
+//	#233). The worker checks the rule (Verify) before it starts rpc-server
+//	and does not start it without one, and checks it again while
+//	rpc-server runs.
 //
 //	Windows and macOS: not implemented; the worker role is installed on
 //	Linux only.
@@ -271,5 +273,38 @@ ExecStop=` + nft + ` delete table inet ` + Table + `
 
 [Install]
 WantedBy=multi-user.target
+`
+}
+
+// KeepService is a systemd oneshot service that loads the saved rule again
+// (#233). Loading replaces the table in one transaction (see Ruleset), so it
+// changes nothing when the rule is already there. It has no ExecStop: it
+// only ever puts the rule back.
+func KeepService(nft, ruleFile string) string {
+	return `[Unit]
+Description=NETTRADES GPU worker firewall: reload the rule for the rpc-server ports
+After=nftables.service
+
+[Service]
+Type=oneshot
+ExecStart=` + nft + ` -f ` + ruleFile + `
+`
+}
+
+// KeepTimer runs service (KeepService) a minute after boot and then every
+// minute, so the rule is back within a minute if anything removes it, for
+// example a firewall tool that reloads its own configuration.
+func KeepTimer(service string) string {
+	return `[Unit]
+Description=NETTRADES GPU worker firewall: keep the rule for the rpc-server ports in force
+
+[Timer]
+OnBootSec=60s
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=` + service + `
+
+[Install]
+WantedBy=timers.target
 `
 }

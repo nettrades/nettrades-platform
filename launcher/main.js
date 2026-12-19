@@ -67,6 +67,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
+const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
@@ -538,11 +539,11 @@ function saveProxyUrlToConfig(url, backend) {
 // URLs, so the renderer may not silently point them at another machine
 // (security review H3, ADR-022). Where the host is decides the rule:
 //   this computer  - http or https, saved as it is;
-//   local network  - http or https (a LAN Node often has no certificate),
-//                    after the user confirms in a native dialog;
-//   internet       - https only, after the user confirms.
+//   anywhere else  - https only (#192: a local network or VPN is not
+//                    trusted to carry keys in the clear), after the user
+//                    confirms in a native dialog.
 // The dialog cannot be answered by a script in the page. A host name is
-// looked up now; every address it resolves to must be local for http.
+// looked up now; every address it resolves to must be loopback for http.
 // Returns { url } or { error }.
 // -----------------------------------------------------------------------------
 async function approveServiceUrl(label, currentUrl, nextUrl) {
@@ -550,14 +551,9 @@ async function approveServiceUrl(label, currentUrl, nextUrl) {
     if (checked.error) return { error: `${label}: ${checked.error}` };
     const scope = await ipcValidate.classifyHost(checked.hostname);
     if (scope === 'loopback') return { url: checked.url };
-    if (checked.plaintext && scope !== 'private') {
-        return {
-            error: scope === 'unresolved'
-                ? `${label}: cannot find ${checked.hostname}. Check the address, or use https://.`
-                : `${label}: ${checked.hostname} is on the internet, so it needs https://. `
-                  + 'Plain http:// is only allowed for this computer or your local network.',
-        };
-    }
+    // Plain http only to this computer (#192).
+    const refusal = ipcValidate.plainHttpRefusal(label, checked, scope);
+    if (refusal) return { error: refusal };
     if (!ipcValidate.needsConfirmation(currentUrl, checked.url)) return { url: checked.url };
     const where = scope === 'private' ? 'a machine on your local network' : 'a server on the internet';
     const detail = [
@@ -565,9 +561,6 @@ async function approveServiceUrl(label, currentUrl, nextUrl) {
         currentUrl ? `Current: ${currentUrl}` : null,
         '',
         'The Launcher will send its API keys and passwords to this server.',
-        checked.plaintext
-            ? 'This address uses http://, so they will travel unencrypted across your local network. Use it only on a network you trust.'
-            : null,
     ].filter((l) => l !== null).join('\n');
     const options = {
         type: 'warning',
@@ -1756,10 +1749,11 @@ registerSafe('run-install', async (event, options) => {
 // SPOKE INSTALL
 // =============================================================================
 registerSafe('run-spoke-install', async (event, options) => {
-    const { hubHost, token, nodeName, inferenceCapability = 'rpc_worker' } = options || {};
-
-    if (!hubHost || !token) {
-        return { success: false, error: 'hubHost and token are required.' };
+    // Validation and arguments live in spoke-install.js (#189): the token is
+    // written to the installer's standard input, never passed as an argument.
+    const invalid = validateSpokeInstall(options);
+    if (invalid) {
+        return { success: false, error: invalid };
     }
 
     const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-spoke.sh');
@@ -1767,31 +1761,7 @@ registerSafe('run-spoke-install', async (event, options) => {
         return { success: false, error: `Spoke installer not found: ${scriptPath}` };
     }
 
-    // SECURITY: validate all renderer-supplied values before passing them
-    // as arguments. The existing code was already using spawn/array, but
-    // an unvalidated hubHost or token could be misinterpreted by the
-    // installer script or logged in a way that leaks the token.
-    if (!/^[A-Za-z0-9.-]+$/.test(hubHost)) {
-        return { success: false, error: `Invalid hub host: ${hubHost}` };
-    }
-    if (!/^[A-Za-z0-9_-]{16,128}$/.test(token)) {
-        return { success: false, error: 'Invalid registration token format' };
-    }
-    if (!['rpc_worker', 'dynamo_worker', 'local_only'].includes(inferenceCapability)) {
-        return { success: false, error: `Invalid inference capability: ${inferenceCapability}` };
-    }
-    if (nodeName && !/^[A-Za-z0-9._-]{1,63}$/.test(nodeName)) {
-        return { success: false, error: `Invalid node name: ${nodeName}` };
-    }
-
-    const args = [
-        scriptPath,
-        `--hub-host=${hubHost}`,
-        `--token=${token}`,
-        `--inference-capability=${inferenceCapability}`,
-        '--no-wireguard',
-    ];
-    if (nodeName) args.push(`--node-name=${nodeName}`);
+    const { args, stdin } = spokeInstallArgs(scriptPath, options);
 
     logInfo(`Starting spoke install: ${args.join(' ')}`);
 
@@ -1801,6 +1771,11 @@ registerSafe('run-spoke-install', async (event, options) => {
             env: { ...process.env },
             shell: false,
         });
+        // The installer reads the token from its first line of input. If it
+        // exits before reading it (bad arguments, not root), the write fails
+        // with EPIPE; the exit code below already reports that failure.
+        proc.stdin.on('error', () => {});
+        proc.stdin.end(stdin);
         let output = '';
         proc.stdout.on('data', (data) => {
             const text = data.toString();

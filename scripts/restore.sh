@@ -26,6 +26,15 @@
 #   ./restore.sh --from-remote [--snapshot=<id>] [--auto]
 #   Add --restore-code to also restore docker-compose.yaml and the Odoo
 #   modules from the backup.
+#   Add --recovery-kit KIT to also restore the key files (deploy/docker/
+#   secrets: OpenBao's unseal files and token, the NODE TLS folders) from a
+#   recovery kit made by recovery-kit.sh (#235). Without them a backup
+#   restored on a new computer can't unseal OpenBao, and NODEs must enrol
+#   again. The kit is checked before anything is changed; its passphrase is
+#   asked for, or read from NETTRADES_RECOVERY_PASSPHRASE_FILE (needed with
+#   --auto). On a new computer with --from-remote, open the kit first
+#   (recovery-kit.sh open KIT): its .env holds the backup repository's
+#   settings.
 #
 # NEW (2026-11):
 #   --from-remote       Download the latest snapshot from BACKUP_REPOSITORY
@@ -67,6 +76,7 @@ FROM_REMOTE=false          # NEW
 SNAPSHOT_ID=""             # NEW
 RESTORE_TMP=""             # NEW
 RESTORE_CODE=false
+RECOVERY_KIT=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -82,6 +92,14 @@ while [[ $# -gt 0 ]]; do
             RESTORE_CODE=true
             shift
             ;;
+        --recovery-kit)
+            RECOVERY_KIT="${2:?--recovery-kit needs a kit file}"
+            shift 2
+            ;;
+        --recovery-kit=*)
+            RECOVERY_KIT="${1#--recovery-kit=}"
+            shift
+            ;;
         --snapshot=*)      # NEW
             SNAPSHOT_ID="${1#--snapshot=}"
             shift
@@ -93,6 +111,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --from-remote      Download from BACKUP_REPOSITORY via restic"
             echo "  --snapshot=<id>    With --from-remote, restore a specific snapshot"
             echo "  --restore-code     Also restore docker-compose.yaml and Odoo modules"
+            echo "  --recovery-kit KIT Also restore the key files from a recovery kit"
             exit 0
             ;;
         -*)
@@ -230,6 +249,31 @@ fi
 [[ -f "$BACKUP_PATH/metadata.txt" ]] && { log_info "Backup metadata:"; head -12 "$BACKUP_PATH/metadata.txt"; }
 log_success "Backup extracted (format $FORMAT)"
 
+# Recovery kit (#235): checked now, before anything changes, and opened
+# once the services are stopped. The passphrase is kept in TEMP_DIR (0700,
+# removed on exit), never on a command line.
+KIT_PASS=""
+if [[ -n "$RECOVERY_KIT" ]]; then
+    [[ -f "$RECOVERY_KIT" ]] || { log_error "No recovery kit at $RECOVERY_KIT. Nothing was changed."; exit 1; }
+    KIT_PASS="$TEMP_DIR/kit-pass"
+    if [[ -n "${NETTRADES_RECOVERY_PASSPHRASE_FILE:-}" ]]; then
+        cp "$NETTRADES_RECOVERY_PASSPHRASE_FILE" "$KIT_PASS"
+    elif [[ "$AUTO" == true || ! -t 0 ]]; then
+        log_error "--recovery-kit without a terminal needs NETTRADES_RECOVERY_PASSPHRASE_FILE. Nothing was changed."
+        exit 1
+    else
+        read -rsp "Recovery kit passphrase: " kit_pass; echo
+        printf '%s' "$kit_pass" > "$KIT_PASS"
+        unset kit_pass
+    fi
+    chmod 600 "$KIT_PASS"
+    log_step "Checking the recovery kit..."
+    if ! "$SCRIPT_DIR/recovery-kit.sh" check "$RECOVERY_KIT" --passphrase-file "$KIT_PASS"; then
+        log_error "The recovery kit can't be opened. Nothing was changed."
+        exit 1
+    fi
+fi
+
 PROJECT="$(compose_project)"
 if [[ -z "$PROJECT" ]]; then
     log_error "Cannot read the Compose project from $COMPOSE_FILE"
@@ -266,6 +310,20 @@ fi
 log_step "Stopping services..."
 docker_compose -f "$COMPOSE_FILE" down
 log_success "Services stopped"
+
+# -----------------------------------------------------------------------------
+# Key files from the recovery kit, before the backup's .env (which matches
+# the restored databases, so it is the one kept)
+# -----------------------------------------------------------------------------
+if [[ -n "$RECOVERY_KIT" ]]; then
+    log_step "Restoring key files from the recovery kit..."
+    if ! "$SCRIPT_DIR/recovery-kit.sh" open "$RECOVERY_KIT" --passphrase-file "$KIT_PASS"; then
+        log_error "The recovery kit could not be opened; the services are stopped. The previous key files, if any, are in deploy/docker/*.pre-kit-*."
+        exit 1
+    fi
+elif [[ ! -f deploy/docker/secrets/unseal/openbao_unseal ]]; then
+    log_warning "No OpenBao unseal key in deploy/docker/secrets: OpenBao restored from this backup stays sealed. Restore again with --recovery-kit KIT."
+fi
 
 # -----------------------------------------------------------------------------
 # Configuration (.env first: the restored databases need its passwords)

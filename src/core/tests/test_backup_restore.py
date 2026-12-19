@@ -227,3 +227,70 @@ def test_backup_refuses_to_start_without_enough_free_space(stack, tmp_path):
     assert r.returncode != 0
     assert "not enough free space" in (r.stdout + r.stderr).lower()
     assert not bk.exists() or not list(bk.glob("nettrades-backup-*"))
+
+
+def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
+    """#235: backup.sh reminds about the recovery kit; restore.sh
+    --recovery-kit checks the kit before changing anything, then restores
+    the key files the backup does not hold."""
+    import sys
+
+    s = stack
+    seed(s)
+    shutil.copy(REPO / "scripts" / "recovery-kit.sh", s.root / "scripts")
+    (s.root / "src" / "core").mkdir(parents=True)
+    shutil.copy(REPO / "src" / "core" / "recovery_kit.py", s.root / "src" / "core")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    (bindir / "python3").symlink_to(sys.executable)  # has cryptography
+    s.env["PATH"] = f"{bindir}:{s.env['PATH']}"
+    (s.dd / "secrets" / "unseal").mkdir(parents=True)
+    (s.dd / "secrets" / "unseal" / "openbao_unseal").write_text("unseal-key\n")
+    (s.dd / "secrets" / "node-tls-ca").mkdir()
+    (s.dd / "secrets" / "node-tls-ca" / "ca.key").write_text("ca-key\n")
+    bk = tmp_path / "backups"
+    pf = tmp_path / "pass"
+    pf.write_text("a long enough passphrase\n")
+
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "No recovery kit" in r.stdout + r.stderr
+    archive = only_backup(bk)
+    with tarfile.open(archive) as t:
+        assert not [n for n in t.getnames() if "openbao_unseal" in n]
+
+    r = s.script(
+        "recovery-kit.sh",
+        "create",
+        "--output-dir",
+        str(bk),
+        "--passphrase-file",
+        str(pf),
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    kit = next(bk.glob("nettrades-recovery-kit-*.ntkit"))
+    r = s.script("backup.sh", "--auto", "--output-dir", str(bk))
+    assert r.returncode == 0 and "recovery kit" not in (r.stdout + r.stderr).lower()
+    archive = sorted(bk.glob("nettrades-backup-*.tar.gz"))[-1]
+
+    # A new computer: no key files.
+    shutil.rmtree(s.dd / "secrets")
+
+    # A wrong passphrase stops the restore before anything changes.
+    wrong = tmp_path / "wrong"
+    wrong.write_text("not the passphrase at all\n")
+    s.env["NETTRADES_RECOVERY_PASSPHRASE_FILE"] = str(wrong)
+    r = s.script("restore.sh", str(archive), "--auto", "--recovery-kit", str(kit))
+    assert r.returncode != 0 and "Nothing was changed" in r.stdout + r.stderr
+    assert not (s.dd / "secrets").exists()
+    states = s.compose("ps", "--format", "{{.Service}} {{.State}}").stdout.split("\n")
+    assert sorted(x for x in states if x) == ["app running", "postgres running"]
+
+    s.env["NETTRADES_RECOVERY_PASSPHRASE_FILE"] = str(pf)
+    r = s.script("restore.sh", str(archive), "--auto", "--recovery-kit", str(kit))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (s.dd / "secrets/unseal/openbao_unseal").read_text() == "unseal-key\n"
+    assert (s.dd / "secrets/node-tls-ca/ca.key").read_text() == "ca-key\n"
+    assert stat.S_IMODE((s.dd / "secrets").stat().st_mode) == 0o700
+    # The backup's .env is the one kept: it matches the restored databases.
+    assert (s.dd / ".env").read_text() == "POSTGRES_PASSWORD=test-pw\n"

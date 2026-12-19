@@ -323,7 +323,7 @@ ${YELLOW}PROFILES (CLI):${NC}
     all         : Phase 0 + Phase 1 + Phase 2 + Phase 4 + Phase 5 (full deployment)
     hub         : Full stack (Odoo + LangGraph + RPC master + Launcher) – Phase 0,1,2,4,5
     sub-hub     : Same as hub but with SUB_HUB_MODE=true – Phase 0,1,2,4,5
-    spoke       : Lightweight spoke (requires --hub-host and --token) – delegates to install-spoke.sh
+    spoke       : Lightweight spoke (requires --hub-host and --token-file) – delegates to install-spoke.sh
 
 ${YELLOW}OPTIONS (CLI):${NC}
     --force               Re-run phases even if already completed.
@@ -342,7 +342,8 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --platform            Override platform detection (linux, macos, wsl).
     --validate-config     Validate all configuration files before deployment
     --hub-host=IP         Required for the 'spoke' profile. The hub's LAN IP.
-    --token=TOKEN         Required for the 'spoke' profile. Registration token from the hub's Odoo.
+    --token-file=FILE     Required for the 'spoke' profile. File holding the registration token
+                          from the hub's Odoo (chmod 600); "-" reads standard input.
     --inference-capability=rpc_worker|rpc_master|dynamo_worker|local_only
 
 ${YELLOW}EXAMPLES:${NC}
@@ -892,8 +893,13 @@ while [[ $# -gt 0 ]]; do
             ;;
         --hub-host=*)              export HUB_HOST="${1#*=}"; shift ;;
         --hub-host)                export HUB_HOST="$2"; shift 2 ;;
-        --token=*)                 export TOKEN="${1#*=}"; shift ;;
-        --token)                   export TOKEN="$2"; shift 2 ;;
+        --token-file=*)            export TOKEN_FILE="${1#*=}"; shift ;;
+        --token-file)              export TOKEN_FILE="$2"; shift 2 ;;
+        --token|--token=*)
+            # The token is passed on as a file, never as an argument (#189).
+            log_error "--token is no longer accepted: a secret on the command line can be read by every user in the process list (ps -ef)."
+            log_error "Put the token in a file only you can read (chmod 600) and use --token-file=FILE, or --token-file=- to read it from standard input."
+            exit 1 ;;
         --inference-capability=*)  export INFERENCE_CAPABILITY="${1#*=}"; shift ;;
         --inference-capability)    export INFERENCE_CAPABILITY="$2"; shift 2 ;;
         --help) show_help; exit 0 ;;
@@ -923,7 +929,7 @@ fi
 
 export ENVIRONMENT REGENERATE_SECRETS RESET_DATA WITH_FINETUNE WITH_GROVE \
        WITH_KAI WITH_ROUTER WITH_CUVS DOMAIN VENV_DIR PER_USER \
-       HUB_HOST TOKEN INFERENCE_CAPABILITY SUB_HUB_MODE
+       HUB_HOST TOKEN_FILE INFERENCE_CAPABILITY SUB_HUB_MODE
 
 # Set PLATFORM for phase scripts (override if --platform given)
 if [[ -n "$PLATFORM_OVERRIDE" ]]; then
@@ -1193,9 +1199,9 @@ else
     exit 1
 fi
 
-if [[ "$PROFILE" == "spoke" ]] && { [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN:-}" ]]; }; then
-    log_error "The 'spoke' profile requires --hub-host and --token."
-    log_info "Example: ./nettrades-setup.sh spoke --hub-host=192.168.1.10 --token=abc123"
+if [[ "$PROFILE" == "spoke" ]] && { [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN_FILE:-}" ]]; }; then
+    log_error "The 'spoke' profile requires --hub-host and --token-file."
+    log_info "Example: ./nettrades-setup.sh spoke --hub-host=192.168.1.10 --token-file=token.txt"
     exit 1
 fi
 

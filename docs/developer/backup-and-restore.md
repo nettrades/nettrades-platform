@@ -56,6 +56,31 @@ cd /root/nettrades-platform
 
 This creates a complete backup in ~/.nettrades/backups/.
 
+#### 5. Recovery kit (key files)
+
+The backup does not hold the Coordinator's key files in
+`deploy/docker/secrets/`: OpenBao's unseal files and service token, and the
+NODE TLS folders, including the NODE authority's private key. They go in a
+**recovery kit**, one passphrase-encrypted file (scrypt, then AES-256-GCM)
+that also holds `.env`. Without it, a backup restored on a new computer
+can't unseal OpenBao, and every NODE must enrol again.
+
+```bash
+./scripts/recovery-kit.sh create          # asks for the passphrase twice
+./scripts/recovery-kit.sh check KIT       # test a kit: decrypts, writes nothing
+./scripts/recovery-kit.sh info KIT        # when it was made; no passphrase
+```
+
+- Make a new kit after installing, and whenever the key files change: after
+  `init-openbao.sh`, or after renewing or replacing the NODE authority.
+  `backup.sh` reminds you when no kit in the backup folder is newer than the
+  key files.
+- Keep the kit apart from the backups (offline, for example), and the
+  passphrase apart from both. The passphrase is stored nowhere: without it
+  the kit can't be opened.
+- `--passphrase-file FILE` reads the passphrase from a file, for automation.
+  It is never taken from the command line or the environment.
+
 ### Kubernetes (CNPG)
 
 ```bash
@@ -82,6 +107,22 @@ kubectl apply -f restore-cnpg.yaml
 cd /root/nettrades-platform
 ./scripts/restore.sh ~/.nettrades/backups/nettrades-backup-YYYYMMDD_HHMMSS.tar.gz
 ```
+
+On a new computer, add the recovery kit, so OpenBao unseals and the NODEs
+stay enrolled:
+
+```bash
+./scripts/restore.sh ~/.nettrades/backups/nettrades-backup-YYYYMMDD_HHMMSS.tar.gz \
+    --recovery-kit /media/usb/nettrades-recovery-kit-YYYYMMDD_HHMMSS.ntkit
+```
+
+The kit is checked before anything changes; a wrong passphrase stops the
+restore with nothing changed. Its key files go back first, then the
+backup's `.env` (which matches the restored databases). The previous key
+files, if any, are kept as `deploy/docker/secrets.pre-kit-<time>`. With
+`--auto`, give the passphrase in a file: `NETTRADES_RECOVERY_PASSPHRASE_FILE`.
+With `--from-remote` on a new computer, run `recovery-kit.sh open KIT` first:
+the kit's `.env` holds the backup repository's settings.
 
 
 ### Manual Restore
@@ -156,6 +197,7 @@ In case of complete server failure:
 
 * **Clone the repository** and run deployment
 
-* **Restore from the latest backup** using the restore script
+* **Restore from the latest backup** using the restore script, with the
+  recovery kit (`--recovery-kit`)
 
 * **Verify all services** are operational
