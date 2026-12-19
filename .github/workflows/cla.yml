@@ -95,16 +95,6 @@ jobs:
       # issue_comment events; on other events the input text is empty and the
       # match output is empty, which is handled by the 'if' on the next step.
       # ----------------------------------------------------------------------
-      - name: "Match signing phrase with regex"
-        id: sign-or-recheck
-        uses: actions-ecosystem/action-regex-match@v2
-        with:
-          text: ${{ github.event.comment.body }}
-          # Matches either:
-          #   - "I have read the CLA Document and I hereby sign the CLA"
-          #   - "recheck"
-          # With optional leading/trailing whitespace
-          regex: '\s*(I have read the CLA Document and I hereby sign the CLA)|(recheck)\s*'
 
       # ----------------------------------------------------------------------
       # Step 2: Run the CLA Assistant
@@ -120,8 +110,9 @@ jobs:
           || (github.event_name == 'issue_comment'
               && github.event.issue.pull_request != null
               && github.event.comment.user.login != 'github-actions[bot]'
-              && steps.sign-or-recheck.outputs.match != '')
-        uses: contributor-assistant/github-action@v2.6.1
+              && (contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')
+                  || contains(github.event.comment.body, 'recheck')))
+        uses: contributor-license/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Optional: Personal Access Token for remote signature storage.

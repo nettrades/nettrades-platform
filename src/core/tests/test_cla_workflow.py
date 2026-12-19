@@ -23,7 +23,7 @@ def cla_step():
     return next(
         s
         for s in steps
-        if str(s.get("uses", "")).startswith("contributor-assistant/github-action")
+        if str(s.get("uses", "")).startswith("contributor-license/cla-action")
     )
 
 
