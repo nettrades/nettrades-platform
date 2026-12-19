@@ -38,6 +38,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/policy"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
@@ -367,13 +368,23 @@ func runDaemon(ctx context.Context, o options) error {
 			return b
 		}
 	}
+	// The policy (#184): the local settings and, for an enrolled NODE, the
+	// Coordinator's last policy, both kept in the data directory. If they
+	// can't be opened, the API serves Chat Completions only and refuses
+	// policy changes.
+	pol, err := policy.Open(o.DataDir, link != nil)
+	if err != nil {
+		logf("WARNING: the policy can't be read, so only Chat Completions is served: %v", err)
+		pol = nil
+	}
 	if link != nil {
+		link.Policy = pol
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
 		background.Go(func() { link.Run(runCtx) })
 	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys,
+		Keys: keys, Policy: pol,
 		GPUs: gpus.Get,
 		// Whether this computer can be sold, and why not (issue #214). Read
 		// only; the GPUs come from the same cached detection as /v1/gpus.
@@ -399,7 +410,14 @@ func runDaemon(ctx context.Context, o options) error {
 			if link != nil {
 				m["coordinator"] = link.Status()
 			} else {
-				m["coordinator"] = map[string]any{"enrolled": false, "error": linkErr}
+				// On its own, the NODE follows its local setting, 100%
+				// Sovereign AI unless the person chose otherwise (#184,
+				// #185, ADR-045).
+				mode := coordlink.ModeSovereign
+				if pol != nil {
+					mode = pol.Effective(time.Now()).Mode
+				}
+				m["coordinator"] = map[string]any{"enrolled": false, "error": linkErr, "operational_mode": mode}
 			}
 			return m
 		},

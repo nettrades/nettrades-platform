@@ -35,8 +35,10 @@ modules and WireGuard (#181).
 
 ## IPC between the Launcher and the daemon
 The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token generated on first run and stored in the OS keychain. Endpoints:
-- `POST /v1/chat/completions` — OpenAI-compatible, forwarded to `llama-server`.
-- `GET /v1/models` — list downloaded models.
+- `POST /v1/chat/completions` — OpenAI Chat Completions, forwarded to `llama-server`.
+- `POST /v1/responses` — OpenAI Responses; `POST /v1/messages` and `POST /v1/messages/count_tokens` — Anthropic Messages (#184). Forwarded the same way; each format can be switched off.
+- `GET /v1/policy`, `PUT /v1/policy` — the operational mode and API formats in force, and the local settings (#184).
+- `GET /v1/models` — list downloaded models, with each model's context length and tool support.
 - `POST /v1/models/download` — download a model.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
 - `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
@@ -129,7 +131,9 @@ is correct for the current code.
 
 `GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
-`POST /v1/chat/completions` (OpenAI-compatible, streamed through),
+`POST /v1/chat/completions` (OpenAI Chat Completions, streamed through),
+`POST /v1/responses` (OpenAI Responses), `POST /v1/messages` and
+`POST /v1/messages/count_tokens` (Anthropic Messages), `GET|PUT /v1/policy`,
 `POST /v1/shutdown`, `GET /v1/wireguard`, `POST /v1/wireguard/install`,
 `POST /v1/wireguard/{start,stop,uninstall}`, `GET|POST /v1/keys`, `DELETE /v1/keys/{id}`,
 `GET /v1/selling/eligibility`
@@ -139,13 +143,15 @@ for technology limits, such as Windows, macOS or a GPU that isn't NVIDIA,
 and the Launcher greys selling out; a check that can't finish answers
 `can_sell: false, supported: false`). Every `/v1` route needs
 `Authorization: Bearer <token>`; requests with an `Origin` header or a
-non-loopback `Host` are refused.
+non-loopback `Host` are refused. The credential may also come in
+`x-api-key`, as Anthropic's SDKs send it.
 
 **Application keys (#178).** Applications on the computer, such as editors
 and agent tools, use their own key (`ntk_` and 43 characters) instead of the
-Launcher's token. A key works only on `POST /v1/chat/completions` (scope
-`inference`) and `GET /v1/models` (scope `models:read`); on any other route
-it gets 403. An unknown, revoked or expired key gets 401. The daemon stores
+Launcher's token. A key works only on the inference routes (scope
+`inference`: chat completions, responses, messages) and `GET /v1/models`
+(scope `models:read`); on any other route, including `/v1/policy`, it gets
+403. An unknown, revoked or expired key gets 401. The daemon stores
 only each key's SHA-256 hash and last 4 characters, in `keys.json` in its
 data directory (mode 0600). A new key is shown once, in the Launcher. If
 `keys.json` can't be read, keys are switched off (never treated as empty),
@@ -282,6 +288,63 @@ against the same test vector
 (`internal/coordlink/testdata/heartbeat_vector.json`, and
 `src/core/tests/test_node_enrolment_go_vector.py`).
 
+**The operational mode follows the Coordinator (#185, ADR-045).** Each
+heartbeat answer carries the Coordinator's operational mode,
+`{"policy": {"operational_mode": "sovereign" | "hybrid" | "cloud"}}`. The
+NODE follows it:
+- Before the first answer, and for a mode it can't read, it uses 100%
+  Sovereign AI.
+- A looser mode (Hybrid Mode or Cloud) lapses to 100% Sovereign AI after
+  15 minutes without a fresh answer, so a change to a stricter mode can't be
+  missed for long. 100% Sovereign AI never lapses.
+- A NODE that isn't enrolled uses only its own computer: 100% Sovereign AI.
+
+The Launcher's Node panel shows the mode in force, with "Set by your
+organisation" for an enrolled NODE (`launcher/mode-view.js`).
+
+**API formats and "stricter wins" (#184, ADR-045).** Applications built for
+the OpenAI or Anthropic APIs use the NODE's own models by changing only the
+base URL and the key. The NODE serves three request formats from its local
+models: OpenAI Chat Completions, OpenAI Responses and Anthropic Messages.
+Nothing is sent to OpenAI, Anthropic or any other outside service; the
+daemon forwards inference only to the local engine on a loopback address.
+
+Each format can be switched on or off. Chat Completions is on by default;
+Responses and Messages are off until someone switches them on. A format
+that is off answers 404.
+
+Two sources decide what is in force (`internal/policy`):
+- the local settings, which the person changes in the Launcher
+  (`settings.json` in the data directory);
+- for an enrolled NODE, the Coordinator's policy, which each heartbeat
+  answer carries:
+  `{"policy": {"operational_mode", "api_formats": {"chat_completions",
+  "responses", "messages"}, "mode_lapse_seconds"}}`. The administrator sets
+  it with `PUT /node-policy` (migration 0005). The NODE keeps the last one it
+  received in `coordinator-policy.json`, so it still applies after a restart
+  without contact. A stored policy that can't be read counts as every format
+  off.
+
+Stricter wins:
+- a format is served only if both allow it;
+- the mode in force is the stricter of the two;
+- a local value looser than the organisation's is refused (409, "set by
+  your organisation");
+- an unset local value follows the organisation.
+
+A looser mode lapses after `mode_lapse_seconds` (15 minutes by default)
+without an answer. The formats keep the last policy, so local models carry
+on serving. A stricter policy applies from the next request.
+
+The Launcher's Node panel shows the formats and the mode
+(`launcher/policy-view.js`). For an enrolled NODE, what the organisation
+switched off is greyed out with "Set by your organisation".
+
+`GET /v1/models` adds each model's context length and tool support, read
+from the GGUF metadata (`internal/gguf`), so editors can choose which models
+agent mode may use. `capabilities.vision` stays false until the engine loads
+a vision projector.
+
 **Worker role.** On a computer set aside for a Coordinator, the daemon
 also runs llama.cpp's `rpc-server`, which the Coordinator uses to spread one
 model over several computers (ADR-047). This replaces the Python
@@ -347,7 +410,8 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
 
 **`GET /health`** gains `coordinator` (the NODE key, the time of the last
 accepted heartbeat and the last error; `"enrolled": false` when not
-enrolled) and, for a worker, `worker` (each `rpc-server`, its device, port,
+enrolled; and `operational_mode`, the mode in force, with
+`mode_from_coordinator` and `mode_received_at`) and, for a worker, `worker` (each `rpc-server`, its device, port,
 state and process ID).
 
 ### Supported platforms (measured, December 2026)

@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 )
 
@@ -79,6 +80,19 @@ type Check struct {
 type Model struct {
 	Name string `json:"name"`
 	Size int64  `json:"size_bytes"`
+	// From the file's GGUF metadata (#184); zero/false when it can't be
+	// read. Vision stays false until the engine loads a vision projector.
+	ContextLength uint64 `json:"context_length,omitempty"`
+	ToolCalls     bool   `json:"tool_calling"`
+	Vision        bool   `json:"vision"`
+}
+
+// metaKey identifies one version of a model file, so its metadata is read
+// once and read again when the file is replaced.
+type metaKey struct {
+	name  string
+	size  int64
+	mtime int64
 }
 
 type Config struct {
@@ -117,6 +131,10 @@ type Manager struct {
 	tail     *tailBuffer
 
 	check Check // guarded by mu
+
+	// GGUF metadata per model file version (#184), for Models.
+	metaMu sync.Mutex
+	meta   map[metaKey]gguf.Info
 
 	// llama-server API key: random per daemon run, handed to llama-server in
 	// a 0600 file inside a private 0700 directory (never on its command line,
@@ -300,10 +318,42 @@ func (m *Manager) Models() ([]Model, error) {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		out = append(out, Model{Name: e.Name(), Size: fi.Size()})
+		md := Model{Name: e.Name(), Size: fi.Size()}
+		info := m.metadata(metaKey{e.Name(), fi.Size(), fi.ModTime().UnixNano()})
+		md.ContextLength, md.ToolCalls = info.ContextLength, info.ToolCalls
+		out = append(out, md)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// metadata returns a model's GGUF metadata, read once per version of the
+// file. A file that can't be read gives empty metadata (and is read again
+// next time, in case it was still being written).
+func (m *Manager) metadata(k metaKey) gguf.Info {
+	m.metaMu.Lock()
+	if info, ok := m.meta[k]; ok {
+		m.metaMu.Unlock()
+		return info
+	}
+	m.metaMu.Unlock()
+	info, err := gguf.ReadFile(filepath.Join(m.cfg.ModelsDir, k.name))
+	if err != nil {
+		return gguf.Info{}
+	}
+	m.metaMu.Lock()
+	defer m.metaMu.Unlock()
+	if m.meta == nil {
+		m.meta = map[metaKey]gguf.Info{}
+	}
+	// Forget older versions of the same file.
+	for old := range m.meta {
+		if old.name == k.name {
+			delete(m.meta, old)
+		}
+	}
+	m.meta[k] = info
+	return info
 }
 
 // Current is the loaded model name ("" when none).

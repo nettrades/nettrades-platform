@@ -82,10 +82,11 @@ from typing import List, Literal, Optional
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 import db
 import node_enrolment
+import node_policy
 import node_store
 import node_tls
 import operational_mode
@@ -501,8 +502,10 @@ async def lifespan(app: FastAPI):
     # database cannot be reached.
     pools = await db.open_pools()
     app.state.db = pools
-    # The operational mode is read from nettrades_infra (issue #185).
+    # The operational mode is read from nettrades_infra (issue #185), and so
+    # is the rest of the NODEs' policy (issue #184).
     operational_mode.configure(pools.infra)
+    node_policy.configure(pools.infra)
     try:
         # The checkpointer shares the checkpoints pool (autocommit, dict rows,
         # no prepared statements: what AsyncPostgresSaver needs from a pool).
@@ -585,6 +588,7 @@ async def lifespan(app: FastAPI):
 
         ml_models.clear()
         operational_mode.configure(None)
+        node_policy.configure(None)
         await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")
 
@@ -865,7 +869,17 @@ async def node_heartbeat(
 
     # Signed: the node_key the Coordinator assigned. Shared secret: the
     # integer node_id as sent (unchanged for existing NODEs).
-    return {"status": "ok", "node_id": node_key if req.node_id is None else req.node_id}
+    # policy: what the NODE must follow (#184, #185, ADR-045 decision 8),
+    # each part read the fail-closed way: an unreadable mode is sovereign,
+    # an unreadable API-format policy is every format off.
+    return {
+        "status": "ok",
+        "node_id": node_key if req.node_id is None else req.node_id,
+        "policy": {
+            "operational_mode": await operational_mode.refresh(),
+            **(await node_policy.for_nodes()),
+        },
+    }
 
 
 def _check_legacy_heartbeat(req: _HeartbeatRequest, token: str) -> None:
@@ -1161,6 +1175,70 @@ async def put_operational_mode(req: _OperationalModeRequest):
             },
         ) from None
     return _mode_body(row)
+
+
+# =============================================================================
+# NODE POLICY (issue #184, ADR-045 decision 8)
+# =============================================================================
+#   GET /node-policy   {api_formats: {chat_completions, responses, messages},
+#                       mode_lapse_seconds, changed_by, changed_at}
+#   PUT /node-policy   {api_formats: {...all three...}, mode_lapse_seconds}
+#                      Stores the policy and a change record in one
+#                      transaction; 503 if it could not be saved.
+# The NODEs receive it with each heartbeat answer and apply "stricter wins"
+# with their local settings. Both need the service key.
+# =============================================================================
+class _APIFormats(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    chat_completions: bool
+    responses: bool
+    messages: bool
+
+
+class _NodePolicyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    api_formats: _APIFormats
+    mode_lapse_seconds: int = Field(ge=node_policy.LAPSE_MIN, le=node_policy.LAPSE_MAX)
+
+
+def _node_policy_body(p: dict) -> dict:
+    at = p.get("changed_at")
+    return {
+        "api_formats": p["api_formats"],
+        "mode_lapse_seconds": p["mode_lapse_seconds"],
+        "changed_by": p.get("changed_by", ""),
+        "changed_at": at.isoformat() if at else None,
+    }
+
+
+@app.get("/node-policy", dependencies=[Depends(require_api_key)])
+async def get_node_policy():
+    """The NODEs' policy. 503 if it can't be read (the NODEs then get every
+    API format off)."""
+    pool = _require_infra_pool()
+    try:
+        return _node_policy_body(await node_policy.read(pool))
+    except Exception as e:
+        _logger.error("NODE policy unreadable: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": "the NODE policy can't be read"},
+        ) from None
+
+
+@app.put("/node-policy", dependencies=[Depends(require_api_key)])
+async def put_node_policy(req: _NodePolicyRequest):
+    """Change the NODEs' policy; it reaches each NODE with its next heartbeat."""
+    pool = _require_infra_pool()
+    try:
+        row = await node_policy.set_policy(pool, req.model_dump(), changed_by="service")
+    except Exception as e:
+        _logger.error("NODE policy change not saved: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": "the NODE policy change was not saved"},
+        ) from None
+    return _node_policy_body(row)
 
 
 @app.post("/nodes/{node_key}/revoke", dependencies=[Depends(require_api_key)])
