@@ -538,6 +538,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
         r = _signed_post(c, priv, node["node_key"], {"vram_total_mb": 0})
         assert r.json()["policy"] == {"operational_mode": "cloud", **new}
 
+
 # --- #192: NODE traffic over TLS ---------------------------------------------
 def test_plain_listener_refuses_nodes_on_other_computers(
     monkeypatch, infra, pg_database
