@@ -105,7 +105,7 @@ python third-party/odoo/odoo-bin -c deploy/docker/config/odoo.conf --addons-path
 These modules form the closed-loop self-improving system and must be installed in this specific order.
 | Module | Purpose | Dependencies |
 |--------|---------|--------------|
-| `nettrades_bridge` | Hub-and-spoke routing engine | `nettrades_core, nettrades_gpu_admin` |
+| ~~`nettrades_bridge`~~ | **Retired** — not part of the current install order. Routing is the Coordinator's; Odoo is reached through `odoo-proxy`. | — |
 | `nettrades_data_collection` | Monitor phase data collection | `nettrades_core, nettrades_good_answer, nettrades_ask_someone` |
 | `nettrades_trigger` | Analyze phase trigger detection | `nettrades_data_collection` |
 | `nettrades_loop` | Plan + Execute phase orchestration | `nettrades_data_collection, nettrades_trigger, llm_training` |
@@ -113,7 +113,7 @@ These modules form the closed-loop self-improving system and must be installed i
 
 Installation Order (Critical!):
 
-* nettrades_bridge must be installed first
+* nettrades_bridge is retired and is not installed
 
 * nettrades_data_collection must be installed before nettrades_trigger
 
@@ -126,10 +126,10 @@ Installation Order (Critical!):
 ```bash
 
 # Windows PowerShell
-python .\third-party\odoo\odoo-bin -c .\deploy\docker\config\odoo.conf --addons-path=... -i nettrades_bridge,nettrades_data_collection,nettrades_trigger,nettrades_loop,nettrades_self_improving_config --stop-after-init
+python .\third-party\odoo\odoo-bin -c .\deploy\docker\config\odoo.conf --addons-path=... -i nettrades_data_collection,nettrades_trigger,nettrades_loop,nettrades_self_improving_config --stop-after-init
 
 # Linux / WSL
-python third-party/odoo/odoo-bin -c deploy/docker/config/odoo.conf --addons-path=... -i nettrades_bridge,nettrades_data_collection,nettrades_trigger,nettrades_loop,nettrades_self_improving_config --stop-after-init
+python third-party/odoo/odoo-bin -c deploy/docker/config/odoo.conf --addons-path=... -i nettrades_data_collection,nettrades_trigger,nettrades_loop,nettrades_self_improving_config --stop-after-init
 ```
 
 ### Batch 5: Additional Modules

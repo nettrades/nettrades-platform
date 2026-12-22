@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-The NETTRADES platform is a self-improving, agentic AI system built on Odoo 19 CE, LangGraph, and NVIDIA dynamo. It connects companies, freelancers, job-seekers, researchers, partners, and customers through a hub-and-spoke architecture with a unique GPU marketplace and closed-loop self-improvement.
+The NETTRADES platform is a self-improving, agentic AI system built on Odoo 19 CE, LangGraph, and NVIDIA dynamo. It connects companies, freelancers, job-seekers, researchers, partners, and customers through a three-tier Coordinator/NODE architecture with a unique GPU marketplace and closed-loop self-improvement.
 
 The platform is designed for **autonomous enterprise operations** where AI agents handle recruitment, freelancing, GPU management, and business operations, continuously learning and improving from user interactions.
 
@@ -123,7 +123,7 @@ flowchart TD
                 • Conversation session state
                 • AI response generation
                 • Context management"]
-                BridgeModel["nettrades.bridge
+                ConnectorModel["connector-gateway
                 ━━━━━━━━━━━━━━━
                 • Hub-and-spoke routing
                 • Local ↔ Remote brain routing
@@ -172,7 +172,7 @@ flowchart TD
             ━━━━━━━━━━━━━━━
             • Intent classification (LLM)
             • Medical/Legal screening (multi-turn)
-            • Bridge integration (hub-and-spoke)
+            • Connector routing (odoo-proxy + MCP)
             • Self-improving loop integration
             • Error handling & retry"]
             subgraph SubAgents["Sub-Agents"]
@@ -442,7 +442,7 @@ graph TB
         Supervisor["Supervisor Agent\n━━━━━━━━━━━━━━━━\n• Intent classification\n• Medical/legal screening\n• Multi-agent coordination"]
         Agents["Sub-Agents\n━━━━━━━━━━━━━━━━\n• Recruitment\n• Freelance\n• Lead Gen\n• GPU Management\n• Vision\n• Action"]
         MCP["MCP-Odoo Bridge\n━━━━━━━━━━━━━━━━\n• Tool execution\n• Data access\n• Odoo integration"]
-        Bridge["nettrades_bridge\n━━━━━━━━━━━━━━━━\n• Hub-and-Spoke Router\n• Intent-based routing\n• GPU overflow detection"]
+        Connector["connector-gateway\n━━━━━━━━━━━━━━━━\n• odoo-proxy\n• MCP adapters\n• Allow-listed routing"]
     end
 
     subgraph Persistence["Persistence Layer"]
@@ -596,307 +596,9 @@ graph LR
     SelfImprovingLoop --> ConfigModels
 ```
 
-### Bridge Models
+### Retired bridge models
 
-```mermaid
-graph LR
-    subgraph BridgeModels["nettrades_bridge Models"]
-        BridgeConfig["nettrades.bridge.config\n━━━━━━━━━━━━━━━━\n• bridge_mode\n• remote_brain_url\n• remote_brain_api_key\n• enable_remote_recruitment\n• enable_remote_freelance\n• enable_remote_gpu\n• gpu_overflow_enabled\n• gpu_overflow_threshold\n• request_timeout\n• max_retries\n• fallback_to_local"]
-        BridgeCompanyConfig["nettrades.bridge.company.config\n━━━━━━━━━━━━━━━━\n• company_id\n• override_bridge_mode\n• bridge_mode\n• override_features\n• enable_remote_*\n• override_gpu_overflow\n• gpu_overflow_enabled\n• gpu_overflow_threshold\n• override_remote_url\n• remote_brain_url"]
-        BridgeUsageLog["nettrades.bridge.usage.log\n━━━━━━━━━━━━━━━━\n• company_id\n• intent\n• source\n• success\n• request_data\n• response_data\n• response_time_ms\n• tokens_used"]
-        BridgeRouting["nettrades.bridge.routing\n━━━━━━━━━━━━━━━━\n• (Transient Service)\n• route_request()\n• _should_route_remote()\n• _check_gpu_overflow()\n• _call_remote_brain()\n• _call_local_brain()\n• _log_usage()"]
-    end
-```
-
-## 4. Data Flow: Self-Improving Loop
-
-```mermaid
-graph TD
-    subgraph Monitor["1. MONITOR (nettrades_data_collection)"]
-        A1["User Interactions"] --> A2["LangGraph Agents"]
-        A2 --> A3["data.episode"]
-        A3 --> A4["Quality Score"]
-        A3 --> A5["Edge Case Detection"]
-    end
-
-    subgraph Analyze["2. ANALYZE (nettrades_trigger)"]
-        B1["Trigger Evaluation"] --> B2["Quality Drop?"]
-        B2 -->|Yes| B3["Trigger Fired"]
-        B2 -->|No| B4["Data Volume?"]
-        B4 -->|Yes| B3
-        B4 -->|No| B5["Wait"]
-    end
-
-    subgraph Plan["3. PLAN (nettrades_loop)"]
-        C1["Create Training Job"] --> C2["llm_training.dataset"]
-        C2 --> C3["llm_training.job"]
-        C3 --> C4["NVIDIA dynamo Training"]
-    end
-
-    subgraph Execute["4. EXECUTE (nettrades_loop)"]
-        D1["Model Validation"] --> D2["A/B Test"]
-        D2 -->|Pass| D3["Deploy Model"]
-        D2 -->|Fail| D4["Rollback"]
-        D3 --> D5["Update LangGraph Agents"]
-        D5 --> D6["Monitor Performance"]
-    end
-
-    Monitor --> Analyze --> Plan --> Execute
-    Execute -->|Feedback Loop| Monitor
-```
-
-## 5. Application Services Layer
-
-```mermaid
-graph TB
-    subgraph ApplicationServices["Application Services"]
-        direction TB
-
-        subgraph RecruitmentServices["Recruitment Services"]
-            RecruitmentAgent["recruitment_agent\n━━━━━━━━━━━━━━━━\n• fetch_job()\n• search_candidates()\n• rank_candidates()\n• create_leads()"]
-            JobMatching["nettrades_job_matching\n━━━━━━━━━━━━━━━━\n• CV parsing\n• Skill extraction\n• Match scoring\n• Candidate ranking"]
-        end
-
-        subgraph FreelanceServices["Freelance Services"]
-            FreelanceAgent["freelance_agent\n━━━━━━━━━━━━━━━━\n• fetch_project()\n• search_freelancers()\n• rank_freelancers()\n• create_matches()"]
-            Proposals["nettrades_proposals\n━━━━━━━━━━━━━━━━\n• Proposal creation\n• Rate suggestions\n• Skills matching"]
-        end
-
-        subgraph GPUServices["GPU Services"]
-            GPUAgent["gpu_management_agent\n━━━━━━━━━━━━━━━━\n• fetch_cluster()\n• check_health()\n• generate_recommendations()"]
-            GPUAdmin["nettrades_gpu_admin\n━━━━━━━━━━━━━━━━\n• Node management\n• Utilisation monitoring\n• Overflow detection"]
-        end
-
-        subgraph SelfImprovingServices["Self-Improving Services"]
-            DataCollection["nettrades_data_collection\n━━━━━━━━━━━━━━━━\n• Episode collection\n• Feedback aggregation\n• Dataset management"]
-            Trigger["nettrades_trigger\n━━━━━━━━━━━━━━━━\n• Trigger evaluation\n• Cron jobs\n• Quality monitoring"]
-            Loop["nettrades_loop\n━━━━━━━━━━━━━━━━\n• Training orchestration\n• Deployment management\n• A/B testing"]
-            Config["nettrades_self_improving_config\n━━━━━━━━━━━━━━━━\n• Admin settings\n• Feature flags\n• Threshold configuration"]
-        end
-
-        subgraph BridgeServices["Bridge Services"]
-            Bridge["nettrades_bridge\n━━━━━━━━━━━━━━━━\n• Hub-and-spoke routing\n• Intent classification\n• GPU overflow\n• Usage logging"]
-        end
-    end
-```
-
-## 6. Technology Stack Summary
-
-| Layer | Technology | Version | Purpose |
-|-----------|----------|-------------|-------------|
-| `Frontend` | Odoo Website | 19 CE | Business portal |
-| `Mobile` | Odoo PWA | 19 CE | Mobile access |
-| `Agent Orchestration` | LangGraph | Latest | Multi-agent workflows |
-| `Agent Framework` | LangChain | Latest | Agent tools and memory |
-| `Business Logic` | Odoo 19 CE | 19.0 | ERP, CRM, HR, Accounting |
-| `Database` | PostgreSQL | 18 | Primary database |
-| `Vector Storage` | pgvector | Latest | Embedding storage |
-| `Cache` | Valkey | 8 | Session management |
-| `Object Storage` | MinIO / S3 | Latest | File and model storage |
-| `GPU Management` | NVIDIA dynamo | Latest | GPU cluster management |
-| `Fine-Tuning` | Unsloth / Axolotl | Latest | Model fine-tuning |
-| `Inference` | vLLM / llama.cpp | Latest | LLM inference |
-| `Container` | Docker / Kubernetes | Latest | Container orchestration |
-| `Security` | WireGuard / gVisor | Latest | Network and sandbox |
-| `LLM Providers` | OpenAI, Anthropic, Ollama | Various	LLM access |
-| `LLM Integration` | Apexive odoo-llm | 19.0 | LLM modules |
-
-## 7. Self-Improving System Data Flow (Detailed)
-
-```mermaid
-graph LR
-    subgraph MonitorPhase["Monitor Phase"]
-        A[User Interaction] --> B[data.episode]
-        B --> C[data.annotation]
-        B --> D[quality_score]
-    end
-
-    subgraph AnalyzePhase["Analyze Phase"]
-        E[Trigger Cron] --> F{Evaluate Triggers}
-        F -->|quality_drop| G[Trigger Fired]
-        F -->|data_volume| G
-        F -->|manual| G
-    end
-
-    subgraph PlanPhase["Plan Phase"]
-        G --> H[Create llm_training.job]
-        H --> I[Prepare Dataset]
-        I --> J[Submit to NVIDIA dynamo]
-    end
-
-    subgraph ExecutePhase["Execute Phase"]
-        J --> K[Train Model]
-        K --> L[A/B Test]
-        L -->|Pass| M[Deploy to LangGraph]
-        L -->|Fail| N[Rollback]
-        M --> O[Update Agents]
-    end
-
-    O -->|Feedback| A
-```
-
-## 8. Deployment Architecture
-
-```mermaid
-
-graph TB
-    subgraph LoadBalancer["Load Balancer"]
-        Traefik["Traefik\n━━━━━━━━━━━━━━━━\n• SSL Termination\n• Path-based routing"]
-    end
-
-    subgraph FrontendServices["Frontend Services"]
-        Web["Odoo Web\n(Port 8069)"]
-        API["REST API\n(Port 8069)"]
-        Websocket["WebSocket\n(Port 8069)"]
-    end
-
-    subgraph OdooWorkers["Odoo Workers (Multi-Worker)"]
-        Worker1["Worker 1\n(HTTP)"]
-        Worker2["Worker 2\n(HTTP)"]
-        WorkerN["Worker N\n(HTTP)"]
-        Cron["Cron Worker"]
-        QueueWorker["Queue Worker"]
-    end
-
-    subgraph AgentServices["Agent Services"]
-        LangGraph["LangGraph Supervisor"]
-        SubAgents["LangGraph Sub-Agents"]
-        MCP["MCP-Odoo Bridge"]
-        Checkpoint["LangGraph Checkpoint\n(PostgresSaver)"]
-    end
-
-    subgraph GPUCluster["GPU Cluster (NVIDIAdynamo)"]
-        GPU1["GPU Worker 1\n(NVIDIA RTX)"]
-        GPU2["GPU Worker 2\n(NVIDIA RTX)"]
-        GPUN["GPU Worker N\n(NVIDIA RTX)"]
-        GPUOp["NVIDIA GPU Operator"]
-        Ray["KubeRay"]
-    end
-
-    subgraph Storage["Storage"]
-        PG["PostgreSQL + pgvector\n(CloudNativePG)"]
-        PGR["PostgreSQL\n(Read Replicas)"]
-        Valkey["Valkey Cache"]
-        S3["MinIO/S3\n(Longhorn)"]
-    end
-
-    subgraph K8sInfra["Kubernetes Infrastructure"]
-        Talos["Talos Linux"]
-        Cilium["Cilium CNI"]
-        Longhorn["Longhorn Storage"]
-        MetalLB["MetalLB"]
-        certmgr["cert-manager"]
-    end
-
-    subgraph GitOps["GitOps"]
-        Forgejo["Forgejo"]
-        ArgoCD["Argo CD"]
-    end
-
-    subgraph Monitoring["Monitoring"]
-        Prometheus["Prometheus"]
-        Grafana["Grafana"]
-    end
-
-    subgraph Security["Security"]
-        WireGuard["WireGuard"]
-        gVisor["gVisor"]
-    end
-
-    Traefik --> Web
-    Web --> Worker1
-    Web --> Worker2
-    Web --> WorkerN
-    Worker1 --> LangGraph
-    LangGraph --> SubAgents
-    SubAgents --> MCP
-    LangGraph --> Checkpoint
-    LangGraph --> GPU1
-    GPU1 --> PG
-    GPU1 --> S3
-    Worker1 --> PG
-    Worker1 --> Valkey
-    PG --> PGR
-    Talos --> Cilium
-    Talos --> Longhorn
-    Talos --> MetalLB
-    Talos --> certmgr
-    Forgejo --> ArgoCD
-    ArgoCD --> Talos
-    Prometheus --> Talos
-    Grafana --> Prometheus
-    WireGuard --> Talos
-    gVisor --> Talos
-    GPUOp --> GPU1
-    Ray --> GPU1
-
-```
-
-## 9. Key Integration Points
-
-| Integration | Source | Target | Purpose |
-|-----------|----------|-------------|-------------|
-| `LangGraph ↔ Odoo` | LangGraph Agents | Odoo ORM | Data access via MCP-Odoo Bridge |
-| `LangGraph ↔ NVIDIA dynamo` | LangGraph Agents | NVIDIA dynamo API | LLM inference and training |
-| `Odoo ↔ NVIDIA dynamo` | Odoo Modules | NVIDIA dynamo API | GPU resource management |
-| `Odoo ↔ PostgreSQL` | Odoo ORM | PostgreSQL | Data persistence |
-| `Odoo ↔ pgvector` | Odoo ORM | pgvector | Vector embeddings |
-| `LangGraph ↔ PostgreSQL` | LangGraph Checkpointer | PostgreSQL | State persistence |
-| `nettrades_bridge ↔ LangGraph` | Bridge Service | Supervisor Agent | Hub-and-spoke routing |
-
-## 10. Security Architecture
-
-```mermaid
-graph TB
-    subgraph External["External Access"]
-        User["User (Browser)"]
-        API["API Client"]
-    end
-
-    subgraph SecurityControls["Security Controls"]
-        Firewall["Firewall\n(IP Filtering)"]
-        WAF["WAF\n(Web Application Firewall)"]
-        Auth["Authentication\n(OAuth 2.0 / JWT)"]
-        RBAC["RBAC\n(Role-Based Access)"]
-    end
-
-    subgraph Encryption["Encryption"]
-        TLS["TLS 1.3\n(Transport)"]
-        Enc["Encryption at Rest\n(AES-256)"]
-        TEE["TEE\n(Confidential Computing)"]
-    end
-
-    subgraph Internal["Internal Security"]
-        VPN["WireGuard VPN"]
-        gVisor["gVisor Sandbox"]
-        Isolation["Network Isolation\n(Kubernetes Namespaces)"]
-        Audit["Audit Logging"]
-    end
-
-    User --> Firewall --> WAF --> Auth --> RBAC --> Web
-    API --> TLS --> Auth --> RBAC --> API
-    Web --> VPN --> Internal
-    Internal --> gVisor --> Isolation
-    Isolation --> Audit
-    Enc --> TEE
-```
-
-## 11. Monitoring & Observability
-
-| Component | Monitoring Tool | Metrics |
-|-----------|----------|-------------|
-| `Odoo` | Odoo Logging, Prometheus | Request rate, error rate, response time |
-| `LangGraph` | LangSmith, OpenTelemetry | Agent traces, step duration, success rate |
-| `NVIDIA dynamo` | Grafana, Prometheus | GPU utilisation, inference latency, throughput |
-| `PostgreSQL` | pg_stat_statements, Prometheus | Query performance, connection count, replication lag |
-| `Kubernetes` | Prometheus, Grafana | Pod status, CPU/Memory usage, network I/O |
-
-## 12. Scaling Recommendations
-
-| Component | Scaling Strategy | Max Instances |
-|-----------|----------|-------------|
-| `Odoo Workers` | Horizontal (multi-worker) | 8-12 workers |
-| `LangGraph Agents` | Horizontal (Kubernetes HPA) | 5-10 pods |
-| `NVIDIA dynamo Workers` | Horizontal (add nodes) | 10-20 nodes |
-| `PostgreSQL` | Read replicas | 2-3 replicas |
-| `Valkey` | Cluster mode | 3-6 nodes |
+The old `nettrades_bridge` models (`nettrades.bridge.config`,
+`nettrades.bridge.company.config`, `nettrades.bridge.usage.log`,
+`nettrades.bridge.routing`) are retired and are not part of the current
+connector path. They are kept in old databases for audit only.

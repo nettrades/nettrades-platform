@@ -168,97 +168,9 @@ curl -X POST http://localhost:8090/api/v1/gpu/register \
 
 ```
 
-## 4. Bridge Route API
+## 4. Retired bridge endpoints
 
-
-### Endpoint
-
-```text
-
-POST /api/bridge/route/decide
-
-```
-
-### Authentication
-
-```text
-
-X-API-Key: <ODOO_API_KEY>
-
-```
-
-### Example: Get Route Decision
-
-```bash
-
-curl -X POST http://localhost:8090/api/bridge/route/decide \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-odoo-api-key" \
-  -d '{
-    "request_type": "inference",
-    "request_data": {
-        "priority": 100,
-        "gpu_memory_required": 40
-    }
-}'
-
-```
-
-### Response
-
-```json
-
-{
-    "target_url": "http://dynamo:8000/v1",
-    "target_type": "dynamo",
-    "api_key": "your-dynamo-api-key",
-    "route_id": 42,
-    "routing_mode": "local_only",
-    "fallback_url": "http://llama-cpp:8080/v1"
-}
-
-```
-
-## 5. mDNS Discovery API
-
-
-### Endpoint
-
-```text
-
-GET /api/bridge/discovery/peers
-
-```
-
-### Example: Get Discovered Peers
-
-```bash
-
-curl -X GET http://localhost:8090/api/bridge/discovery/peers \
-  -H "X-API-Key: your-odoo-api-key"
-
-```
-
-### Response
-
-```json
-
-{
-    "peers": [
-        {
-            "name": "NETTRADES-abc123",
-            "host": "192.168.1.100",
-            "port": 3002,
-            "last_seen": "2026-08-11T10:30:00",
-            "capabilities": {
-                "gpus": 2,
-                "models": ["deepseek-1.5b", "qwen-1.5b"]
-            }
-        }
-    ]
-}
-
-```
+The `/api/bridge/*` endpoints described in older versions of this page are retired. `odoo-proxy` exposes `/jsonrpc` and `/json/2/*`; use those, or the Connector Gateway.
 
 ## 6. Training API
 

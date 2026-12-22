@@ -22,7 +22,7 @@ for the map.
 | `nettrades_data_collection` | `odoo-modules/nettrades_data_collection/` | `data.episode`, `data.annotation`, `data.feedback`, `data.metric`, `data.edge_case`, `data.collector`, `simulation.dataset` |
 | `nettrades_self_improving` | `odoo-modules/nettrades_self_improving/` | `trigger.config`, `trigger.event`, `training.pipeline`, `loop.cycle`, `loop.orchestrator`, `self.improving.config` |
 | `nettrades_gpu_admin` | `odoo-modules/nettrades_gpu_admin/` | `gpu.cluster`, `gpu.node`, `gpu.cluster.subnet`, `gpu.credit`, `gpu.pricing`, `gpu.registration.token`, `gpu.sharing.schedule`, `gpu.token.economics`, `multimodal.config` |
-| `nettrades_bridge` | `odoo-modules/nettrades_bridge/` | `nettrades.bridge.config`, `nettrades.bridge.company.config`, `nettrades.bridge.routing` |
+| ~~`nettrades_bridge`~~ | `odoo-modules/nettrades_bridge/` | **Retired** — `nettrades.bridge.config`, `nettrades.bridge.company.config`, `nettrades.bridge.routing` are historical only. |
 | `nettrades_wireguard` | `odoo-modules/nettrades_wireguard/` | `wireguard.peer` |
 | `nettrades_onboarding` | `odoo-modules/nettrades_onboarding/` | (onboarding flows) |
 
@@ -71,11 +71,11 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | File | Purpose |
 |---|---|
 | `app.py` | FastAPI application. Lifespan starts the health monitor. `/nodes`, `/nodes/{id}/health` endpoints. |
-| `supervisor.py` | LangGraph supervisor graph. `classify`, `medical_screening`, `bridge_route`, `route`, `post_process`. |
+| `supervisor.py` | LangGraph supervisor graph. `classify`, `medical_screening`, `routing` (legacy node name `bridge_route`), `route`, `post_process`. |
 | `scripts/lib/detect.py` + `scripts/vendor/*` | Installer-time hardware detection. Writes the hub manifest. Two-phase PCI/software probe. |
 | `scripts/spoke-agent.py::detect_gpus()` | Runtime spoke detection. Per-GPU RPC pinning, HSA override, Windows WMI. |
 | `node_health.py` | `NodeHealthMonitor` — asyncio, Prometheus metrics, hysteresis. |
-| `bridge_integration.py` | `BridgeService` — hub-and-spoke routing. |
+| `bridge_integration.py` | **Retired** — old `BridgeService`. Use the connector gateway (`odoo-proxy` + MCP); do not add new work. |
 | `self_improving_integration.py` | `SelfImprovingService` — writes episodes to `data.episode` via proxy. |
 | `inference_tools.py` | `get_inference_route()` — calls the bridge to select a route. |
 | `discovery/gpu_scanner.py` | Subnet scan for GPU discovery. **Written as Odoo `AbstractModel` — needs restructuring.** |
