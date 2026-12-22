@@ -45,7 +45,8 @@ def test_rpc_scheduler_parses_odoo_last_seen_as_utc():
     src = _read("core/rpc_scheduler.py")
     assert "from datetime import datetime as _dt, timezone" in src
     assert "_now = _dt.now(timezone.utc)" in src
-    assert ".replace(tzinfo=timezone.utc)" in src
+    compact = "".join(src.split())
+    assert ".replace(tzinfo=timezone.utc)" in compact
 
 
 def test_supervisor_routing_event_keeps_z_suffix():
