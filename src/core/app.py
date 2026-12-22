@@ -660,7 +660,9 @@ async def list_nodes():
                 "is_healthy": n.is_healthy,
                 "draining": n.draining,
                 "last_heartbeat": (
-                    n.last_heartbeat.isoformat() if n.last_heartbeat else None
+                    n.last_heartbeat.replace(tzinfo=None).isoformat()
+                    if n.last_heartbeat
+                    else None
                 ),
                 "consecutive_failures": n.consecutive_failures,
                 "gpu_utilization": n.gpu_utilization,
@@ -691,7 +693,9 @@ async def get_node_health(node_id: str):
         "is_healthy": node.is_healthy,
         "draining": node.draining,
         "last_heartbeat": (
-            node.last_heartbeat.isoformat() if node.last_heartbeat else None
+            node.last_heartbeat.replace(tzinfo=None).isoformat()
+            if node.last_heartbeat
+            else None
         ),
         "consecutive_failures": node.consecutive_failures,
         "consecutive_successes": node.consecutive_successes,
@@ -1357,7 +1361,9 @@ async def cluster_state(cluster_id: int):
                 "model_cached": n.model_cached,
                 "rpc_backends": n.rpc_backends,
                 "last_heartbeat": (
-                    n.last_heartbeat.isoformat() if n.last_heartbeat else None
+                    n.last_heartbeat.replace(tzinfo=None).isoformat()
+                    if n.last_heartbeat
+                    else None
                 ),
             }
         )

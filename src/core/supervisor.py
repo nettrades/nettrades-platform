@@ -206,7 +206,7 @@ import threading
 #   "preflight_fail" - pre_generation_check failed
 # =============================================================================
 from collections import deque
-from datetime import datetime
+from datetime import datetime, timezone
 
 _ROUTING_EVENTS: "deque[dict]" = deque(maxlen=200)
 _ROUTING_LOCK = threading.Lock()
@@ -217,7 +217,7 @@ def record_routing_event(event: str, track: str = "", detail: str = "") -> None:
     with _ROUTING_LOCK:
         _ROUTING_EVENTS.append(
             {
-                "ts": datetime.utcnow().isoformat() + "Z",
+                "ts": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                 "event": event,
                 "track": track,
                 "detail": detail,
