@@ -43,9 +43,13 @@ def test_odoo_proxy_main_rate_limiter_uses_aware_now():
 
 def test_rpc_scheduler_parses_odoo_last_seen_as_utc():
     src = _read("core/rpc_scheduler.py")
-    assert "from datetime import datetime as _dt, timezone" in src
-    assert "_now = _dt.now(timezone.utc)" in src
     compact = "".join(src.split())
+    # Black may split the combined import into two lines; accept both forms.
+    assert "fromdatetimeimportdatetimeas_dt,timezone" in compact or (
+        "fromdatetimeimportdatetimeas_dt" in compact
+        and "fromdatetimeimporttimezone" in compact
+    ), "timezone must be imported for the aware last_seen check"
+    assert "_now = _dt.now(timezone.utc)" in src
     assert ".replace(tzinfo=timezone.utc)" in compact
 
 
