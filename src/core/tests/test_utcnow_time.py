@@ -1,5 +1,6 @@
 """Issue #248: remaining UTC clock sites are aware and format-stable."""
 
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -10,11 +11,21 @@ def _read(rel: str) -> str:
     return (SRC / rel).read_text()
 
 
-def test_no_utcnow_anywhere_in_src():
+def test_no_utcnow_anywhere_in_tracked_src():
+    """Scan only tracked Python files under src/, excluding the tests.
+
+    rglob would pick up .venv (third-party libraries still use utcnow) and
+    the two new test files (which contain the string as an assertion).
+    """
+    out = subprocess.check_output(
+        ["git", "ls-files", "src/*.py"], cwd=ROOT, text=True
+    )
     offenders = []
-    for p in SRC.rglob("*.py"):
-        if ".utcnow()" in p.read_text():
-            offenders.append(str(p.relative_to(ROOT)))
+    for rel in out.splitlines():
+        if rel.startswith("src/core/tests/"):
+            continue
+        if ".utcnow()" in (ROOT / rel).read_text():
+            offenders.append(rel)
     assert not offenders, f"utcnow() still present in: {offenders}"
 
 
