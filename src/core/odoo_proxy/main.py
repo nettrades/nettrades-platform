@@ -42,7 +42,7 @@ import os
 import sys
 from collections import defaultdict
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
@@ -164,7 +164,7 @@ async def authenticate(request: Request) -> bool:
             return True
 
     # Track failure
-    now = datetime.utcnow()
+    now = datetime.now(timezone.utc)
     failed_attempts[client_ip].append(now)
     cutoff = now - timedelta(minutes=WINDOW_MINUTES)
     failed_attempts[client_ip] = [t for t in failed_attempts[client_ip] if t > cutoff]

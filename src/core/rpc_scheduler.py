@@ -444,9 +444,9 @@ class RPCScheduler:
         # gpu.node.last_seen is updated on every /api/v1/gpu/heartbeat POST.
         # A node whose last_seen is older than 30 seconds is offline.
         # Same threshold as the health monitor's heartbeat_staleness.
-        from datetime import datetime as _dt
+        from datetime import datetime as _dt, timezone
 
-        _now = _dt.utcnow()
+        _now = _dt.now(timezone.utc)
         for n in nodes:
             _ls = n.get("last_seen")
             if not _ls:
@@ -456,7 +456,7 @@ class RPCScheduler:
                 )
                 return False
             try:
-                _ts = _dt.strptime(_ls, "%Y-%m-%d %H:%M:%S")
+                _ts = _dt.strptime(_ls, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
             except ValueError:
                 _logger.warning(
                     "pre_generation_check: node %s malformed last_seen=%r",

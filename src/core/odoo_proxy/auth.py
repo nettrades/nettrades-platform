@@ -38,7 +38,7 @@ import threading
 import time
 import uuid
 from collections import OrderedDict, deque
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import requests
@@ -375,7 +375,7 @@ async def login(request: LoginRequest, http_request: Request):
         session_data = {
             "user_id": user_id,
             "username": request.username,
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(),
         }
         _store_session(session_id, session_data)
 

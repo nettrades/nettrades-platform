@@ -67,7 +67,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Dict, List, Optional
 
 try:
@@ -354,7 +354,7 @@ class NodeHealthMonitor:
         # spoke-reported state that supersedes probe results: a node
         # that is gracefully shutting down must be marked unavailable
         # immediately, without waiting for the probe loop to notice.
-        node.last_heartbeat = datetime.utcnow()
+        node.last_heartbeat = datetime.now(timezone.utc)
 
         node.draining = draining
         if draining:
@@ -514,7 +514,7 @@ class NodeHealthMonitor:
         if not self._nodes:
             return
 
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         # Snapshot which nodes have an HTTP endpoint. Only those are pull-
         # probed. RPC workers rely on heartbeat staleness; see the push-only
         # branch below. Do NOT add `or n.rpc_backends` back — that dispatches
