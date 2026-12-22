@@ -2,7 +2,7 @@
 
 Welcome. **Read in this order on any new session:**
 
-1. **[Architecture](Architecture.md)** — the target three-tier topology.
+1. **[Architecture](architecture.md)** — the target three-tier topology.
 2. **[Strategic Roadmap](STRATEGIC-ROADMAP.md)** — the phase you are executing.
 3. **[Handoff](HANDOFF.md)** — verified current state.
 
@@ -31,7 +31,7 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 
 ### Building the Coordinator (enterprise)
 - [Getting Started — Path B](getting-started.md#path-b-the-coordinator-enterprise-server)
-- [Architecture](Architecture.md)
+- [Architecture](architecture.md)
 - [Database Schema](database-schema.md)
 - [Environment Variables](environment-variables.md)
 - [Security](../governance/security.md)

@@ -459,7 +459,7 @@ Admins can switch modes instantly from the Launcher dashboard. Changes take effe
 | **🌐 mDNS/Avahi Discovery** | Automatic discovery of other GPUs on your network. |
 | **📊 AI dashboards** | AI routing and montoring |
 | **📊 ERP, CRM, HR, business logic** | Companies could enable built in ERP, CRM, HR and business logic if required |
-| **🔌 [Configurable Hub-and-Spoke Routing - coming soon](docs/developer/connector-architecture.md)** | The **nettrades_bridge** module routes requests between local and remote brains based on intent, company policy and GPU capacity if configured to do so. |
+| **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Odoo through `odoo-proxy`; SAP, Salesforce and n8n through MCP. The retired `nettrades_bridge` addon is not used. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
 | **🧠️ Expert loop and fine tuning** - coming soon | Your experts review AI answers (Ask Someone, Good Answer); their corrections fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
@@ -1338,7 +1338,7 @@ graph TB
         Supervisor["LangGraph Supervisor Agent"]
         Agents["Specialised Sub-Agents"]
         MCP["Odoo-Proxy Bridge"]
-        Bridge["nettrades_bridge"]
+        Connector["connector-gateway (retired nettrades_bridge)"]
     end
 
     subgraph AI["AI Inference & Training Layer"]
@@ -1808,7 +1808,7 @@ For Agentic AI, NETTRADES uses LangGraph. For regulated fields like Medical or L
 graph TD
     START([Start]) --> CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification"]
     CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nClinical/Legal Screening"]
-    MEDICAL -->|"screening_done = True"| BRIDGE["bridge_route\n━━━━━━━━━━━━━━━━\nHub-and-Spoke Router"]
+    MEDICAL -->|"screening_done = True"| CONNECTOR["connector-gateway\n━━━━━━━━━━━━━━━━\nOdoo / external systems"]
     BRIDGE -->|"route_source = remote"| ROUTE
     BRIDGE -->|"route_source = local"| ROUTE
     ROUTE["route\n━━━━━━━━━━━━━━━━\nIntent Router"] --> POST["post_process\n━━━━━━━━━━━━━━━━\nSelf-Improving Loop"]
@@ -2082,7 +2082,7 @@ graph TB
     end
 
     subgraph BridgeLayer["Bridge Layer"]
-        B1["nettrades_bridge"]
+        Connector["connector-gateway (retired nettrades_bridge)"]
         B2["Local Brain Routing"]
         B3["Remote Brain Routing"]
         B4["GPU Overflow Detection"]
@@ -2165,7 +2165,7 @@ sequenceDiagram
     participant User
     participant Portal as Odoo Portal
     participant Ask as nettrades_ask_someone
-    participant Bridge as nettrades_bridge
+    participant Connector as connector-gateway
     participant Expert
     participant Payment
     participant NVIDIA Dynamo
@@ -2202,7 +2202,7 @@ sequenceDiagram
     participant Portal as Odoo Portal
     participant GPU as nettrades_gpu_admin
     participant Adapter as nettrades_gpustack_adapter
-    participant Bridge as nettrades_bridge
+    participant Connector as connector-gateway
     participant NVIDIA Dynamo
     participant Token
 
@@ -2331,17 +2331,17 @@ graph TB
 | Trigger | odoo-modules/nettrades_trigger/models/ |
 | Loop | odoo-modules/nettrades_loop/models/ |
 | Self-Improving Config | odoo-modules/nettrades_self_improving_config/models/ |
-| Bridge | odoo-modules/nettrades_bridge/models/ |
+| Retired bridge | odoo-modules/nettrades_bridge/models/ (retired — not current) |
 
 ## 8. Summary of Workflows
 
 | Workflow | Key Modules  | Key Features |
 |---------|----------|-------------|
-| `Ask Someone` | `nettrades_ask_someone, nettrades_bridge, Stripe` | Expert consultation, escrow payments, reputation |
+| `Ask Someone` | `nettrades_ask_someone, Stripe` | Expert consultation, escrow payments, reputation |
 | `Good Answer Voting` | `nettrades_good_answer, nettrades_core, nettrades_data_collection` | User feedback, karma, qualification |
 | `GPU Sharing` | `nettrades_gpu_admin, nettrades_gpustack_adapter, NVIDIA Dynamo` | GPU marketplace, token economy |
 | `Self-Improving Loop` | `nettrades_data_collection, nettrades_trigger, nettrades_loop` | Continuous learning, fine-tuning, deployment |
-| `Agent Routing` | `nettrades_bridge, LangGraph Agents` | Hub-and-spoke, local/remote routing, overflow |
+| `Agent Routing` | `connector-gateway (odoo-proxy + MCP), LangGraph Agents` | Odoo / external-system routing; Coordinator-owned failover |
 
 
 

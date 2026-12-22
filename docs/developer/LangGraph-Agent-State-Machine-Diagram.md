@@ -7,7 +7,7 @@ The NETTRADES platform uses LangGraph to orchestrate a **multi-agent state machi
 The architecture includes:
 - **Intent classification** using LLM
 - **Medical/Legal screening** with multi-turn follow-up
-- **Bridge integration** for hub-and-spoke routing
+- **Coordinator routing** — the legacy bridge step is retired
 - **Self-improving loop** integration for continuous learning
 - **Sub-agent routing** for specialised tasks
 
@@ -21,7 +21,7 @@ graph TD
 
     CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nMedical/Legal Screening\n• Check if medical/legal\n• Multi-turn follow-up\n• Max 3 rounds\n• Set screening_done"]
 
-    MEDICAL --> BRIDGE["bridge_route\n━━━━━━━━━━━━━━━━\nBridge Routing\n• Get company_id\n• Call bridge service\n• Set route_source\n• Store bridge_response"]
+    MEDICAL --> BRIDGE["bridge_route (retired)\n━━━━━━━━━━━━━━━━\nRouting\n• Get company_id\n• Coordinator chooses local or remote\n• No nettrades_bridge call"]
 
     BRIDGE --> ROUTE["route\n━━━━━━━━━━━━━━━━\nRoute to Sub-Agent\n• Check screening_done\n• Check bridge response\n• Route by intent:\n  - recruitment\n  - freelance\n  - lead_gen\n  - gpu_management\n  - vision\n  - action\n  - general"]
 
@@ -69,14 +69,14 @@ graph TD
 | `Output` | screening_done (boolean), updated messages |
 | `File` | src/core/supervisor.py |
 
-### 3.3 bridge_route – Hub-and-Spoke Routing (NEW)
+### 3.3 bridge_route — retired routing step
 
 | Field | Description |
 |-----------|----------|
 | `Input` | intent, company_id, current state |
-| `Logic` | Calls the nettrades_bridge service to decide whether to process the request locally or forward it to the remote NETTRADES.AI brain. The decision considers: company-specific feature flags, GPU overflow threshold (for GPU intents), and the global bridge mode (local, remote, or hybrid). |
+| `Logic` | Coordinator routing policy chooses local or remote; no `nettrades_bridge` call. |
 | `Output` | route_source (local / remote), bridge_response (if remote) |
-| `File` | src/core/bridge_integration.py |
+| `File` | current routing code, not `bridge_integration.py` |
 
 ### 3.4 route – Intent Router
 
@@ -186,7 +186,7 @@ graph LR
 ```mermaid
 graph LR
     START --> load_image["load_image\n━━━━━━━━━━━━━━━━\nLoad Image from Source"]
-    load_image --> call_bridge["call_bridge\n━━━━━━━━━━━━━━━━\nCheck Bridge (Vision)"]
+    load_image --> call_bridge["call_bridge\n━━━━━━━━━━━━━━━━\nCheck Coordinator Route (Vision)"]
     call_bridge -->|Remote| process_remote["process_remote\n━━━━━━━━━━━━━━━━\nUse Remote Brain"]
     call_bridge -->|Local| process_vlm["process_vlm\n━━━━━━━━━━━━━━━━\nProcess with VLM Model"]
     process_vlm --> detect_edge_case["detect_edge_case\n━━━━━━━━━━━━━━━━\nDetect Edge Cases"]
@@ -198,7 +198,7 @@ graph LR
 | Node | Description |
 |-----------|----------|
 | `load_image` | Loads the image from a path, URL, or base64 data. |
-| `call_bridge` | Checks if the vision request should be routed remotely (via nettrades_bridge). |
+| `call_bridge` | Legacy name; checks the Coordinator route for vision. No `nettrades_bridge` call. |
 | `process_vlm` | Runs the image through a Vision-Language Model (Qwen2-VL, LLaVA, etc.). |
 | `detect_edge_case` | Flags low-confidence or unusual results for the self-improving loop. |
 | `record_for_training` | Stores the image-text pair for future fine-tuning. |
@@ -324,7 +324,7 @@ text
 2. FastAPI receives the request, tracks metrics, and passes it to the Supervisor graph
 3. classify node determines the intent (or forces vision if an image is present)
 4. If medical or legal → medical_screening node engages in multi-turn dialogue (up to 3 rounds)
-5. bridge_route node decides local vs. remote execution (with GPU overflow detection)
+5. routing node decides inference track (legacy node name bridge_route; no bridge call)
 6. route node dispatches to the appropriate sub-agent (or uses bridge_response)
 7. Sub-agent processes the request and returns a result
 8. post_process node records the episode for the self-improving loop

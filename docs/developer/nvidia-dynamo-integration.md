@@ -314,7 +314,7 @@ response = await backend.invoke(messages)
 
 ## Integration with Bridge Routing
 
-The bridge routing engine (nettrades_bridge) can route requests to Dynamo:
+Routing to Dynamo is owned by the Coordinator; the retired `nettrades_bridge` addon is not used:
 
 ```python
 
