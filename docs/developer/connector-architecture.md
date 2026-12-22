@@ -11,7 +11,7 @@ the previous guidance that recommended retiring `odoo-proxy` in favour of MCP.
 The "Bridge" is now called the **Connector layer**. It is the boundary between
 NETTRADES and any external business system (Odoo, SAP, Salesforce, n8n).
 
-> **Direction (proposed ADR-043, 17 December 2026; plan in
+> **Direction (ADR-043, accepted; plan in
 > [odoo-exit-plan.md](odoo-exit-plan.md)).** The platform's core leaves Odoo,
 > and Odoo becomes one connected business system.
 > - `odoo-proxy` becomes the **`connector-gateway`**: a separate deployable in
