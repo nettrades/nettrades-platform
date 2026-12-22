@@ -45,6 +45,7 @@ import requests
 
 try:
     import redis
+
     HAS_REDIS = True
 except ImportError:
     HAS_REDIS = False
@@ -61,9 +62,11 @@ router = APIRouter(prefix="/auth", tags=["authentication"])
 # Models
 # -----------------------------------------------------------------------------
 
+
 class LoginRequest(BaseModel):
     username: str
     password: str
+
 
 class LoginResponse(BaseModel):
     success: bool
@@ -71,6 +74,7 @@ class LoginResponse(BaseModel):
     session_id: str = None
     user_id: int = None
     username: str = None
+
 
 # -----------------------------------------------------------------------------
 # Configuration
@@ -95,7 +99,9 @@ _valkey_client: Optional["redis.Redis"] = None
 # In-process fallback used only when Valkey is unavailable.  It used to be a plain
 # dict that never expired and grew without bound, silently turning every login
 # into an immortal session.  Entries now carry an expiry and the store is capped.
-_fallback_sessions: "OrderedDict[str, tuple]" = OrderedDict()   # id -> (expires_at epoch s, data)
+_fallback_sessions: "OrderedDict[str, tuple]" = (
+    OrderedDict()
+)  # id -> (expires_at epoch s, data)
 MAX_FALLBACK_SESSIONS = int(os.getenv("MAX_FALLBACK_SESSIONS", "10000"))
 _fallback_lock = threading.Lock()
 
@@ -161,13 +167,16 @@ def init_auth(
             _valkey_client = client
             _logger.info(
                 "Authentication module initialised with Valkey at %s:%s",
-                valkey_host, valkey_port,
+                valkey_host,
+                valkey_port,
             )
         except Exception as e:
             _logger.warning(
                 "Valkey not available at %s:%s (%s). "
                 "Sessions will not persist across restarts.",
-                valkey_host, valkey_port, e,
+                valkey_host,
+                valkey_port,
+                e,
             )
             _valkey_client = None
     else:
@@ -181,6 +190,7 @@ def init_auth(
 # -----------------------------------------------------------------------------
 # Session storage helpers
 # -----------------------------------------------------------------------------
+
 
 def _session_key(session_id: str) -> str:
     return f"{KEY_PREFIX}{session_id}"
@@ -265,8 +275,12 @@ _MAX_THROTTLE_KEYS = 50000
 
 
 class LoginThrottle:
-    def __init__(self, max_failures=LOGIN_MAX_FAILURES, window=LOGIN_WINDOW_SECONDS,
-                 clock=time.monotonic):
+    def __init__(
+        self,
+        max_failures=LOGIN_MAX_FAILURES,
+        window=LOGIN_WINDOW_SECONDS,
+        clock=time.monotonic,
+    ):
         self.max_failures, self.window, self._clock = max_failures, window, clock
         self._failures: "OrderedDict[str, deque]" = OrderedDict()
         self._lock = threading.Lock()
@@ -309,7 +323,11 @@ _login_throttle = LoginThrottle()
 def _client_ip(http_request: Request) -> str:
     hops = int(os.getenv("TRUSTED_PROXY_HOPS", "0") or 0)
     if hops > 0:
-        parts = [p.strip() for p in http_request.headers.get("x-forwarded-for", "").split(",") if p.strip()]
+        parts = [
+            p.strip()
+            for p in http_request.headers.get("x-forwarded-for", "").split(",")
+            if p.strip()
+        ]
         if len(parts) >= hops:
             return parts[-hops]
     return http_request.client.host if http_request.client else "unknown"
@@ -318,6 +336,7 @@ def _client_ip(http_request: Request) -> str:
 # -----------------------------------------------------------------------------
 # Endpoints
 # -----------------------------------------------------------------------------
+
 
 @router.post("/login", response_model=LoginResponse)
 async def login(request: LoginRequest, http_request: Request):
@@ -333,8 +352,11 @@ async def login(request: LoginRequest, http_request: Request):
     throttle_key = f"{_client_ip(http_request)}|{request.username.strip().lower()}"
     wait = _login_throttle.retry_after(throttle_key)
     if wait:
-        raise HTTPException(status_code=429, detail="Too many failed login attempts",
-                            headers={"Retry-After": str(wait)})
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed login attempts",
+            headers={"Retry-After": str(wait)},
+        )
 
     try:
         auth_payload = {
@@ -351,7 +373,8 @@ async def login(request: LoginRequest, http_request: Request):
         # requests is blocking: run it in the threadpool, otherwise one slow Odoo
         # call (10 s timeout) freezes the whole proxy event loop.
         response = await run_in_threadpool(
-            requests.post, f"{ODOO_URL}/jsonrpc", json=auth_payload, timeout=10)
+            requests.post, f"{ODOO_URL}/jsonrpc", json=auth_payload, timeout=10
+        )
 
         if response.status_code != 200:
             _logger.error(f"Odoo auth error: {response.status_code}")
@@ -360,13 +383,17 @@ async def login(request: LoginRequest, http_request: Request):
         result = response.json()
         if result.get("error"):
             _login_throttle.record_failure(throttle_key)
-            _logger.warning("Login failed for user %r", request.username)  # %r: no log forging
+            _logger.warning(
+                "Login failed for user %r", request.username
+            )  # %r: no log forging
             raise HTTPException(status_code=401, detail="Invalid username or password")
 
         user_id = result.get("result")
         if not user_id:
             _login_throttle.record_failure(throttle_key)
-            _logger.warning("Login failed for user %r", request.username)  # bad credentials were never logged
+            _logger.warning(
+                "Login failed for user %r", request.username
+            )  # bad credentials were never logged
             raise HTTPException(status_code=401, detail="Invalid username or password")
         _login_throttle.reset(throttle_key)
 
@@ -379,7 +406,9 @@ async def login(request: LoginRequest, http_request: Request):
         }
         _store_session(session_id, session_data)
 
-        _logger.info("User %r logged in successfully (ID: %s)", request.username, user_id)
+        _logger.info(
+            "User %r logged in successfully (ID: %s)", request.username, user_id
+        )
 
         return LoginResponse(
             success=True,
