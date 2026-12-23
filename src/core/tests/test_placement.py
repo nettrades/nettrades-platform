@@ -339,12 +339,18 @@ def test_route_records_the_old_class_as_network(monkeypatch):
 
 
 def test_route_never_calls_the_marketplace_in_sovereign(monkeypatch):
-    called = []
+    # The registered engine is reached through the MockTransport. Any request
+    # that would leave through a real transport (the HUB, the marketplace, an
+    # external API) is recorded and refused.
+    outside = []
 
-    async def route_request(self, *a):
-        called.append(a)
+    async def refuse(self, request):
+        outside.append(str(request.url))
+        raise httpx.ConnectError("no network in this test", request=request)
 
-    monkeypatch.setattr(supervisor.BridgeService, "route_request", route_request)
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", refuse)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
     state, engine, _ = _general(monkeypatch, [provider()], busy=True)
-    assert called == []
+    assert outside == []
+    assert state["analysis"] == "from dc-a"
     assert {c[0] for c in engine.calls} == {"dc-a.example.test"}
