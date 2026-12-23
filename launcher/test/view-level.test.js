@@ -78,7 +78,8 @@ test('page.js applies the level and the switch is an allowed page action', () =>
 
 test('every script index.html loads is packaged', () => {
     const files = JSON.parse(read('package.json')).build.files;
-    const scripts = [...read('index.html').matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+    // The src of every <script> start tag; end tags are not matched.
+    const scripts = [...read('index.html').matchAll(/<script\b[^>]*\bsrc="([^"]+)"/gi)].map((m) => m[1]);
     assert.ok(scripts.includes('view-level.js'));
     for (const s of scripts) assert.ok(files.includes(s), `${s} is not in build.files`);
 });
