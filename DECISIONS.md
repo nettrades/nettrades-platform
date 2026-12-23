@@ -3382,6 +3382,15 @@ so nothing needs migrating. The full plan, with the code survey, is
 8. **An Odoo Community add-on** (a thin client, for example `nettrades_ai`)
    may be offered later, so Odoo Community users can run AI agents locally.
    Its licence and store are decided when it is built.
+9. **Parity before removal** (amended 2026-12-23). Nothing is removed only
+   because it lived in Odoo. Every function of the NETTRADES Odoo modules,
+   and every Odoo framework feature they rely on (screens, access rules,
+   change history, activities, e-mail, scheduled jobs, files, settings,
+   payments, portal pages, translations), is rebuilt in the platform,
+   replaced by a function that covers the same need, or retired by an
+   explicit maintainer decision with its reason. Odoo leaves the stack only
+   when the checklist in `docs/developer/odoo-parity-and-architecture-refinement.md`
+   is complete.
 
 ### Consequences
 
