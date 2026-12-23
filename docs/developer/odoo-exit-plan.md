@@ -141,6 +141,8 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | 13 | **HUB:** marketplaces, credits, pricing and escrow (ADR-037) | the Odoo marketplace prototypes | M6 |
 | 14 | **Odoo Community offering** (§8) | — | after #9 |
 
+**Parity before removal (2026-12-23):** nothing is removed only because it lived in Odoo. The checklist in `odoo-parity-and-architecture-refinement.md` must show every function rebuilt, replaced or retired by the maintainer's decision before item 11.
+
 **Exit criterion for the Coordinator** (end of M2):
 - `docker compose config --services` lists neither `odoo` nor `self-improving`;
 - `git grep -il odoo src/core` finds only the Odoo adapter tests and docs strings;
