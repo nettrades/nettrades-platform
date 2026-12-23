@@ -101,6 +101,7 @@ is generated on first Coordinator start. They are **not** the same value.
 | `MAX_CONCURRENT_AGENTS` | Agent concurrency cap | `32` | FastAPI |
 | `HEARTBEAT_TIMEOUT_SECONDS` | Mark node unhealthy after N s | `30` | `node_health` |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
+| `NETTRADES_TENANT_NAME` | Name of this Coordinator's tenant, set when it is created at first start; later changes don't rename it | empty | `src/core/tenancy.py` |
 
 ### 2.4 Inference engine env vars
 
