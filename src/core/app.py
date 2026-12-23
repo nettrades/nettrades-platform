@@ -91,6 +91,7 @@ import node_policy
 import node_store
 import node_tls
 import operational_mode
+import placement
 import tenancy
 from identity import access as identity_access
 from identity import principals as identity_principals
@@ -525,6 +526,9 @@ async def lifespan(app: FastAPI):
         inference_providers.OpenBaoCredentialStore.from_env(os.environ)
     )
     await inference_providers.refresh_hosts(pools.infra)
+    # Placement of general requests (#250): reads the provider registry from
+    # nettrades_infra; a wrong NETTRADES_LOCAL_QUEUE_TARGET stops the start.
+    placement.configure(pools.infra)
     # This Coordinator's tenant and default workspace (#29, ADR-028), created
     # at first start. A failure is logged, not fatal: nothing needs it yet,
     # and it is created at the next start.
@@ -626,6 +630,7 @@ async def lifespan(app: FastAPI):
         operational_mode.configure(None)
         node_policy.configure(None)
         inference_providers.configure(None)
+        placement.configure(None)
         operational_mode.set_registered_hosts(set())
         await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")

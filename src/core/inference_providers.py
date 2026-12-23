@@ -660,10 +660,15 @@ def choose(
     data_class: str,
     mode: str,
     jurisdictions: Optional[set] = None,
+    prefer: Optional[str] = None,
 ) -> dict:
     """The provider for a request, or NoProvider saying why none may serve it.
 
-    Deterministic: of the providers that may serve, the first by name.
+    Deterministic: of the providers that may serve, the one named ``prefer``
+    if it is among them (per-turn affinity, ADR-045: the previous turn's
+    engine still holds the conversation's cache), otherwise the first by name.
+    ``prefer`` never widens the choice; a preferred provider that no longer
+    qualifies is simply not chosen.
     """
     if data_class not in DATA_CLASSES:
         raise NoProvider(f"unknown data class {data_class!r}")
@@ -694,6 +699,9 @@ def choose(
             raise NoProvider(
                 f"no provider of model {model!r} is in the allowed jurisdictions"
             )
+    for p in usable:
+        if prefer is not None and p["name"] == prefer:
+            return p
     return sorted(usable, key=lambda p: p["name"])[0]
 
 
@@ -705,9 +713,11 @@ async def resolve(
     data_class: str = DEFAULT_DATA_CLASS,
     mode: Optional[str] = None,
     jurisdictions: Optional[set] = None,
+    prefer: Optional[str] = None,
 ) -> dict:
     """The chosen provider's endpoint and key, for the caller to send the
-    request to. ``mode`` defaults to the Coordinator's current mode."""
+    request to. ``mode`` defaults to the Coordinator's current mode;
+    ``prefer`` is passed to choose()."""
     if mode is None:
         mode = operational_mode.cached_mode()
     p = choose(
@@ -716,6 +726,7 @@ async def resolve(
         data_class=data_class,
         mode=mode,
         jurisdictions=jurisdictions,
+        prefer=prefer,
     )
     return {
         "provider": p["name"],
