@@ -232,7 +232,31 @@ def test_a_pin_the_mode_no_longer_allows_is_dropped(monkeypatch, mode, pinned, k
 
 
 def _bridge_route(monkeypatch, mode):
-    calls = []
+    """Run bridge_route() in ``mode`` and return the state and every URL it
+    tried to reach, through httpx or aiohttp (the hardware query is faked)."""
+    import aiohttp
+    import httpx
+
+    urls = []
+
+    class Recorder:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        def _record(self, url, *a, **kw):
+            urls.append(str(url))
+            raise httpx.ConnectError("no network in this test")
+
+        def __getattr__(self, name):
+            if name in ("get", "post", "put", "request", "stream"):
+                return self._record
+            raise AttributeError(name)
 
     async def hardware(company_id):
         return {
@@ -246,31 +270,26 @@ def _bridge_route(monkeypatch, mode):
     async def refresh():
         return mode
 
-    async def route_request(self, intent, state, company_id):
-        calls.append(intent)
-        return {"source": "remote", "analysis": "from the HUB"}
-
     monkeypatch.setattr(supervisor, "_get_available_hardware", hardware)
     monkeypatch.setattr(supervisor.operational_mode, "refresh", refresh)
-    monkeypatch.setattr(supervisor.BridgeService, "route_request", route_request)
     monkeypatch.setattr(supervisor, "record_routing_event", lambda *a: None)
+    monkeypatch.setattr(httpx, "AsyncClient", Recorder)
+    monkeypatch.setattr(aiohttp, "ClientSession", Recorder)
     state = asyncio.run(
         supervisor.bridge_route({"intent": "general", "company_id": 1, "messages": []})
     )
-    return state, calls
+    return state, urls
 
 
-def test_sovereign_does_not_call_the_bridge(monkeypatch):
-    state, calls = _bridge_route(monkeypatch, "sovereign")
-    assert calls == []
+@pytest.mark.parametrize("mode", ["sovereign", "hybrid", "cloud"])
+def test_no_mode_sends_the_request_anywhere_from_bridge_route(monkeypatch, mode):
+    # The retired bridge (#259) is gone: in every mode the request stays on
+    # the local track, and bridge_route() makes no outbound call of its own.
+    # Remote placement is ADR-045's (#250), under the same mode limit.
+    state, urls = _bridge_route(monkeypatch, mode)
+    assert urls == []
     assert state["route_source"] == "local"
-    assert state["bridge_response"] is None
-
-
-def test_hybrid_may_call_the_bridge(monkeypatch):
-    state, calls = _bridge_route(monkeypatch, "hybrid")
-    assert calls == ["general"]
-    assert state["route_source"] == "remote"
+    assert not any("/api/bridge/" in u for u in urls)
 
 
 # =============================================================================
