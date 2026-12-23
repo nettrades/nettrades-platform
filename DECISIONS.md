@@ -75,13 +75,14 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-039](#adr-039) | Focus: the core path, the expert loop, and what is parked | Accepted | Work on the core path and the expert loop first; the loop runs on the organisation's own computing in every operational mode; other features are parked. | revised 2026-12-18 |
 | [ADR-040](#adr-040) | Federation: one Coordinator per network, peering within an organisation, the HUB as optional broker | Accepted | Coordinators stay autonomous and federate within an organisation, by direct peering or through a broker: the organisation's own, or the HUB if it chooses. | change accepted |
 | [ADR-041](#adr-041) | Upgrades are automatic and need no data migration work: NODE, Coordinator and HUB | Accepted | Updates are automatic on every tier, under the organisation's control, and can be undone; nobody does data migration work. | change accepted |
-| ADR-042 | *Reserved for Agent Studio* | — | — | — |
-| [ADR-043](#adr-043) | Odoo exit: the platform's core leaves Odoo; Odoo is reached through the Connector Gateway | Accepted | The platform's core leaves Odoo; Odoo is one connected business system, reached through the Connector Gateway. | — |
+| [ADR-042](#adr-042) | Agent Studio: assistants and skills | Proposed | People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel. | — |
+| [ADR-043](#adr-043) | Odoo exit: the platform's core leaves Odoo; Odoo is reached through the Connector Gateway | Accepted | The platform's core leaves Odoo; Odoo is one connected business system, reached through the Connector Gateway. | decisions 8–11 amended 2026-12-23 |
 | [ADR-044](#adr-044) | Application access: keys, workspaces and MCP | Accepted | A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways. | — |
 | [ADR-045](#adr-045) | Inference providers, model identity and placement | Accepted | Everything that serves inference is a registered provider. The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), set only by the administrator, is a hard sovereignty limit; within it, the administrator's preferences for cost, quality and speed choose the provider. | — |
 | [ADR-046](#adr-046) | NODE host safety and idle capacity | Accepted | A NODE keeps safety limits always on, and lends more capacity when nobody uses the computer, without recording anyone's activity. | — |
 | [ADR-047](#adr-047) | One NODE daemon for every NODE role | Accepted | One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired. | — |
 | [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Accepted | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
+| [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Proposed | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
 
 ## Glossary
 
@@ -94,9 +95,12 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | **Network** | A routing and trust domain within 50 ms; not a subnet or VLAN. One Coordinator per network (ADR-031). |
 | **Tenant** | The customer that owns a Coordinator's data. One Coordinator is one tenant (ADR-028). |
 | **Organisation** | A group of Coordinators of one customer that federate (ADR-040). |
-| **Workspace** | A group inside a tenant, such as a department, with its own members, models, quotas and data (ADR-044, proposed). |
-| **Provider** | Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-centre engine, a federated peer, the marketplace or an external API (ADR-045, proposed). |
-| **Model identity** | Family and version, weights checksum and quantisation class. Two identities are the same model only if declared equivalent (ADR-045, proposed). |
+| **Workspace** | A group inside a tenant, such as a department, with its own members, models, quotas and data (ADR-044). |
+| **Provider** | Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-centre engine, a federated peer, the marketplace or an external API (ADR-045). |
+| **Model identity** | Family and version, weights checksum and quantisation class. Two identities are the same model only if declared equivalent (ADR-045). |
+| **Assistant** | A reusable definition built in Agent Studio: instructions, a model, tools, knowledge and skills, versioned and scoped to a workspace (ADR-042). |
+| **Agent principal** | The identity an assistant or automation acts as: its own roles, limits, budget and owner, never a person's credentials (ADR-049). |
+| **Engagement** | A piece of work an organisation offers to a person, inside the organisation or, through the HUB, outside it. Formerly the Odoo `nettrades.project` record; not the same as a project in a workspace (ADR-043 decision 10). |
 | **Data class** | How far data may travel, from the NODE to the marketplace (ADR-037, ADR-038). |
 | **Allowed jurisdictions** | Where an organisation's data may be processed outside its own computing, set in its policy: countries, or groups such as the EU/EEA. A hard limit for federation peers, the marketplace and external APIs; preferences never widen it (ADR-040, ADR-037, ADR-045). |
 | **Required standard** | A standard a marketplace site must be certified to for a request, such as an ISO standard, a national sovereign-cloud standard or a security standard. Chosen for confidential work from a catalogue NETTRADES keeps, within the organisation's policy; NETTRADES verifies each site's certifications (ADR-037). |
@@ -3336,6 +3340,112 @@ with a new release.
 
 ---
 
+<a id="adr-042"></a>
+## ADR-042 — Agent Studio: assistants and skills
+
+**Date:** 2026-12-23
+**Status:** **Proposed** (builds on ADR-044 and ADR-045; acts through ADR-049)
+
+> **The rule in one line:** People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel.
+
+### Context
+
+Hosted assistants let people build custom assistants and share skills
+(`docs/developer/capabilities-and-use-cases.md` §2, UC-7). NETTRADES has
+agents written in code (recruitment, freelance, lead generation, ask
+someone, good answer, GPU management), and nothing a person can build
+without a developer. Capability epic #288 asks for Agent Studio. This
+number was reserved for it.
+
+Agent Studio depends on decisions already taken: workspaces and keys
+(ADR-044), model identity and placement (ADR-045), the Connector Gateway
+and its transaction control (ADR-029, ADR-043), the audit (ADR-038), and
+the evaluation gate (ADR-039). How an assistant is allowed to act, and who
+it acts as, is the autonomy kernel (ADR-049). This ADR does not invent its
+own identity or policy.
+
+### Decision
+
+1. **An assistant is a definition, not code:**
+   - instructions and starter prompts;
+   - a model identity (ADR-045), or "best available" within the workspace's
+     placement rules;
+   - tools: connector actions through the Connector Gateway and MCP
+     servers (ADR-044), each named on an allow-list;
+   - knowledge: projects and knowledge sets in the workspace (#281), with
+     their own access rules;
+   - skills (decision 4);
+   - a memory setting and a data class (ADR-037), which limit where its
+     requests may run.
+
+   Definitions are stored in `nettrades_infra` and scoped to a workspace
+   (ADR-044). A definition can be exported as a signed file and imported on
+   another Coordinator or on a NODE on its own, where it runs with the
+   NODE's local models and only the tools the NODE has.
+2. **Every run acts as the assistant's agent principal** (ADR-049), never
+   with the credentials of the person who built it or uses it. The person
+   using an assistant can make it do only what both the person's roles
+   and the agent principal's policy allow.
+3. **Versions:** every change makes a new version. A run records the
+   version it used. Rolling back is one action, and the previous version
+   stays available.
+4. **Skills are signed, versioned packages** of instructions, resources and
+   optional scripts:
+   - scripts run only in the code runner (gVisor sandbox, #284), with no
+     network unless the skill declares it and the administrator allows it;
+   - an unsigned skill can't be installed. An administrator installs a
+     skill per workspace, pinned to a version;
+   - a skill asks for tools and data classes; it gets no more than the
+     assistant that uses it.
+5. **Testing before release:** an assistant can have test cases (questions
+   and expected behaviour). A new version that fails them does not replace
+   the old one (the evaluation gate of ADR-039, applied to assistants).
+6. **Sharing, phase 1:** private, the workspace, or the whole organisation.
+   Nothing is shared outside the tenant. Each assistant has an owner and
+   usage statistics.
+7. **Every setting is visible and adjustable** by the assistant's owner,
+   within the limits the administrator sets: model, tools, knowledge,
+   memory, budget.
+8. **Audit and budgets:** every run is recorded in the audit (ADR-038),
+   with the version, model identity and tools used. Spend is charged to the
+   assistant's budget (ADR-049 decision 4, ADR-045 quotas).
+9. **The existing agents are kept.** Over time they are re-expressed as
+   assistant definitions with skills; none is removed, and a parked agent
+   stays parked until it is reworked (ADR-039 decision 6).
+
+### Consequences
+
+- People build assistants without code, and an administrator still
+  controls what they can reach.
+- A bad change is caught by its tests, or undone in one action.
+- Skills add a signing step, and a sandbox for their scripts.
+
+### Alternatives considered
+
+- **Assistants run with the user's own credentials.** Rejected: an
+  assistant shared with a team would act with whoever built it, and
+  nothing would limit it separately.
+- **Skills as plain code in the Coordinator.** Rejected: one bad skill
+  could reach every tenant's data. Scripts run only in the sandbox.
+- **A public marketplace of assistants now.** Rejected for phase 1: it
+  needs review, licensing and trust that the HUB provides later
+  (ADR-037).
+
+### Exit criterion
+
+- A person builds an assistant without code, shares it with their
+  workspace, and a colleague uses it.
+- The assistant's connector write is refused when its agent principal's
+  policy does not allow it, even though the colleague's own roles would
+  (tested).
+- An unsigned skill can't be installed; a skill's script runs in the
+  sandbox with no network (tested).
+- A new version that fails its test cases is not released, and a rollback
+  restores the previous version in one action.
+- An exported assistant runs on a NODE on its own with a local model.
+
+---
+
 <a id="adr-043"></a>
 ## ADR-043 — Odoo exit: the platform's core leaves Odoo; Odoo is reached through the Connector Gateway
 
@@ -3379,9 +3489,22 @@ so nothing needs migrating. The full plan, with the code survey, is
    read-only archive kept for reference.
 7. **NETTRADES depends on no Odoo version.** The adapter supports the
    versions customers run (supersedes ADR-017).
-8. **An Odoo Community add-on** (a thin client, for example `nettrades_ai`)
-   may be offered later, so Odoo Community users can run AI agents locally.
-   Its licence and store are decided when it is built.
+8. **An Odoo Community add-on** (a thin client) may be offered later, so
+   Odoo Community users can run AI agents locally, on their own NODE or
+   Coordinator (amended 2026-12-23):
+   - **Its technical name must not suggest the HUB.** Not `nettrades_ai`:
+     it reads as nettrades.ai, the HUB's domain, and the code already uses
+     `nettrades_ai` for the HUB provider. The proposed name is
+     `nettrades_assistant`. Odoo needs the same technical name for every
+     Odoo version, so it is fixed before the first release.
+   - **Its store name follows the Odoo Apps vendor guidelines:** at most 25
+     characters, no company name and no adjectives.
+   - **It says plainly that it needs the customer's own NODE or
+     Coordinator,** explains what it sends there, and asks the user's
+     consent before sending anything, as the guidelines require. It needs
+     no activation key: the key it holds signs in to the customer's own
+     NODE or Coordinator (ADR-044) and unlocks nothing.
+   - Its licence and store are decided when it is built.
 9. **Parity before removal** (amended 2026-12-23). Nothing is removed only
    because it lived in Odoo. Every function of the NETTRADES Odoo modules,
    and every Odoo framework feature they rely on (screens, access rules,
@@ -3391,6 +3514,48 @@ so nothing needs migrating. The full plan, with the code survey, is
    explicit maintainer decision with its reason. Odoo leaves the stack only
    when the checklist in `docs/developer/odoo-parity-and-architecture-refinement.md`
    is complete.
+10. **The Odoo records of the parked agents are rebuilt with those agents,
+    not dropped** (amended 2026-12-23). `nettrades_core` holds three records
+    that only the parked recruitment and freelance agents use (ADR-039
+    decision 6). The agents are kept, so their data gets a home:
+    - **`nettrades.project`** (a piece of work with a budget, required skills
+      and a status, which the freelance agent matches people to) becomes an
+      **engagement**. Inside an organisation it is a Coordinator record in a
+      workspace; with an outside expert it is the HUB engagement and contract
+      of ADR-037 decision 5. It is not the same as a *project* in a workspace
+      (files, instructions and chats, capability epic #281), and the two
+      names are kept apart.
+    - **`nettrades.review`** (a rating of a person on a project) becomes part
+      of **per-field reputation**: on the Coordinator for the organisation's
+      own people (ADR-037 decision 6, ADR-039 stage A), on the HUB for outside
+      experts (ADR-037 decision 5). A rating is tied to an engagement or a
+      reviewed answer, never free-standing.
+    - **`nettrades.experience`** (a person's work history) becomes part of the
+      **expert profile** used for vetting (ADR-037 decision 5) and for routing
+      questions to reviewers. It is personal data: the person sees and edits
+      it, only what vetting needs is kept, and it is deleted with the
+      profile (ADR-038).
+
+    These are rebuilt when the agents are reworked (ADR-039 decision 6).
+    Until then the agents stay parked, and an organisation that keeps the
+    records in its own Odoo reaches them through the Connector Gateway
+    (decision 3), like any other business data. Odoo's removal (#269) does
+    not wait for this rework: a parked agent is not core functionality, and
+    parity (decision 9) is met by this decision.
+11. **Onboarding is four things, each decided in one place** (amended
+    2026-12-23):
+    - **A person on a NODE:** the first-run welcome in the Launcher (#302,
+      ADR-033): hardware check, a recommended model, chat.
+    - **A NODE joining a Coordinator:** enrolment by pairing code, fleet
+      token or single-use token (ADR-048).
+    - **A person joining an organisation:** an invitation, accepted at the
+      first Keycloak sign-in (ADR-034, #261).
+    - **An expert joining the marketplace:** vetting and an expert profile
+      (ADR-037 decision 5). The Odoo `nettrades_onboarding` module (CV
+      parsing and a profile wizard) is the prototype of this one. It is
+      parked with the recruitment agent (ADR-039 decision 6) and rebuilt with
+      stage D of the expert loop. The CV parsing runs on the organisation's
+      own computing, and the person confirms every field it fills in.
 
 ### Consequences
 
@@ -4204,3 +4369,135 @@ with one single-use token, typed by hand. The use case in
   the checksum matches.
 - On Linux, a second person signing in to the same computer uses the same
   model files.
+
+---
+
+<a id="adr-049"></a>
+## ADR-049 — The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch
+
+**Date:** 2026-12-23
+**Status:** **Proposed** (builds on ADR-029, ADR-034, ADR-038, ADR-044 and ADR-045)
+
+> **The rule in one line:** Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch.
+
+### Context
+
+NETTRADES is meant to grow from an assistant into an Autonomous Enterprise
+Platform, one supervised step at a time
+(`docs/developer/capabilities-and-use-cases.md` §5). Autonomy grows in
+levels, chosen per process: L0 assist, L1 act on request, L2 delegated
+tasks, L3 supervised processes, L4 goal-driven, L5 self-improving. Every
+level above L0 needs the same foundations, the **autonomy kernel**
+(issue #293). Agent Studio (ADR-042) needs the kernel's identity and
+policy before an assistant can act.
+
+Today an agent acts with the service key, and nothing checks, limits,
+pauses or explains what it does. That is acceptable for answering
+questions (L0). It is not acceptable once an agent writes to a business
+system.
+
+This ADR decides what L1 and L2 need. L3 to L5 (process definitions,
+limits that rise with evidence, simulation, outcome evaluation, goals) get
+their own ADRs when they are built.
+
+### Decision
+
+1. **Agent principals.** Every assistant, automation and built-in agent
+   acts as an agent principal: a NETTRADES principal (ADR-034) of kind
+   `agent`, with its own roles, limits, budget and a named owner, scoped to
+   a workspace (ADR-044). Never a person's credentials, and never the
+   service key. When a person starts an action, both the person's roles and
+   the agent's policy must allow it.
+2. **One policy engine: Cedar, in process.**
+   - Policies are declarative rules over principal, action, resource and
+     context (amount, data class, time, autonomy level). They are versioned
+     in `nettrades_infra`, and every change is audited.
+   - Every action is checked before it runs: each connector write (through
+     the Connector Gateway, ADR-043), each tool call, each spend. The
+     decision and the IDs of the policies that decided it are recorded.
+   - The engine runs inside the Coordinator through its Rust core's Python
+     binding. A Coordinator gets no extra service (small profile, R10).
+     Cedar can be analysed: the platform can prove that a policy change
+     grants nothing beyond what it intends before it is enabled.
+   - **Fail closed:** if a policy can't be evaluated, the action is denied
+     and the reason recorded (ADR-007).
+   - The engine sits behind one interface, so it can be replaced without
+     changing the policies' meaning for callers.
+3. **Approvals.** An action above a limit (amount, quantity, data class,
+   time window, or a type the policy marks) waits for approval. Approval
+   chains are set by amount and type. Approvers are notified (#266) and
+   approve in the admin console (#272) or on a phone. **A time-out denies**;
+   nothing is approved by waiting. Each approval is audited with who
+   approved and what they saw.
+4. **Budgets.** Compute, money and API spend have limits per agent, per
+   process and per workspace (ADR-045 quotas). An action that would exceed
+   a budget is refused or sent for approval, as the policy says. Spend is
+   recorded when it happens, not estimated afterwards.
+5. **Events.** Agents subscribe to events; they don't poll.
+   - Events are written through the transactional outbox (ADR-029), in the
+     same transaction as the change, in a CloudEvents envelope.
+   - On the Coordinator: PostgreSQL `LISTEN/NOTIFY` wakes listeners, and
+     Valkey Streams carry durable queues with consumer groups. **No Kafka
+     on the Coordinator**: one organisation's volume doesn't need it, and a
+     Kafka cluster would undo the small profile (R10) and complicate
+     upgrades (ADR-041).
+   - The HUB may choose NATS JetStream or a Kafka-compatible broker later,
+     by measured load. The envelope stays the same, so producers and
+     consumers don't change.
+6. **Kill switch.** A stop per agent, per workspace and for the whole
+   Coordinator. It refuses new actions at once and finishes or compensates
+   the ones in flight (ADR-029 sagas). Stopping is audited, and restarting
+   needs an administrator.
+7. **Explainability.** Every action records its inputs (or their hashes,
+   for data the audit must not hold), the policy decision and policy IDs,
+   the model identity and version (ADR-045), the assistant version
+   (ADR-042), the approval if any, and the result, in the hash-chained audit
+   (ADR-038). The question "why did this happen?" is answered from the
+   audit alone.
+8. **Autonomy level per process.** An administrator sets the highest level
+   each agent or process may use, from L0 to L2 in this phase. The default
+   for a new agent is L1 (it asks before it acts). A level can be lowered
+   at any time; raising it is audited.
+9. **Every limit is visible and adjustable** by an administrator: policies,
+   approval chains, budgets, levels and the kill switch, in the admin
+   console, with a test run of a policy change against recorded actions
+   before it is enabled.
+
+### Consequences
+
+- No connector write happens without a policy decision, and every write
+  can be explained.
+- An agent can be stopped in one action, and what it was doing is
+  completed or undone.
+- Policies are a new thing for administrators to write. The console
+  offers templates for common limits (amount, data class, working hours).
+- Cedar is a dependency of the Coordinator, pinned like any other, with
+  its Rust core built for each platform the Coordinator supports.
+
+### Alternatives considered
+
+- **Open Policy Agent (Rego) as a sidecar.** Rejected: another service in
+  every Coordinator, against the small profile (R10). Rego is harder to
+  analyse for "what can this change grant", and each check becomes a
+  network call.
+- **Keycloak authorization services.** Rejected: the policies need the
+  request's amount, data class and autonomy level, which Keycloak does not
+  see; and authorization would depend on the identity server being up for
+  every action.
+- **Rules written in Python in each agent.** Rejected: they can't be
+  reviewed, versioned or analysed in one place, and an agent could skip
+  them.
+- **Kafka for events.** Rejected for the Coordinator (decision 5).
+
+### Exit criterion
+
+- No connector write happens without an allowing policy decision; a write
+  attempted with no matching policy is refused and recorded (tested).
+- A policy that can't be evaluated denies the action (tested).
+- An action above its limit waits for approval; a time-out denies it.
+- The kill switch refuses new actions from all agents within one second,
+  and in-flight transactions are completed or compensated.
+- Every action in a test run can be explained from the audit alone: who,
+  which policy, which model and version, which approval.
+- A Coordinator on the small profile runs the kernel with no extra
+  service.
