@@ -69,6 +69,7 @@ Each use case names the people involved, what they do, and what the platform nee
 ### 3.1 People and small offices
 
 - **UC-1: Private assistant on a laptop.** A person installs the NODE. They chat, attach a PDF, ask by voice and get an answer read aloud, all offline. *Needs:* chat, files, voice in and out, a model picked by the hardware (have/partly).
+- **UC-1a: Installed as easily as LM Studio.** The same person downloads one signed installer and opens it. The NODE checks the hardware, recommends the best model that fits, and downloads it with one click; they are chatting within minutes. They see only Chat, Models, Local server and Settings until they choose Advanced. A developer does the same headless with `nettrades get` and `nettrades chat`. There is no account, no Docker and no terminal. *Needs:* first-run welcome, Simple and Advanced modes, model search with a fit estimate, a CLI and headless service, automatic runtime selection (#296).
 - **UC-2: Personal knowledge.** The same person points the NODE at a folder of notes. They ask questions and get answers with citations, and the index stays on the laptop. *Needs:* local RAG on the NODE.
 - **UC-3: Memory that the person controls.** The assistant remembers their preferences and projects. The person sees each memory, edits it, turns memory off, and imports their memory from another assistant. *Needs:* memory.
 - **UC-4: A small office.** Eight people share one Coordinator on a desktop that is also a NODE. They have projects with shared files, and a meeting is transcribed and summarised. *Needs:* projects, the small profile (R10), meeting notes.
@@ -176,9 +177,10 @@ These are possible enhancements in later years. Each is weighed against the prin
 | #291 | HUB: Ask Someone expert marketplace |
 | #292 | HUB: GPU marketplace buyer side |
 | #293 | Autonomy kernel (L1–L2) |
+| #296 | NODE as easy to install, set up and use as LM Studio |
 
 Each epic starts with its own design note and acceptance criteria before code. The order follows ADR-039:
-1. The NODE and the Coordinator's core path (identity, providers, Connector Gateway, scheduler, file store).
+1. The NODE's ease of use (#296), then the Coordinator's core path (identity, providers, Connector Gateway, scheduler, file store).
 2. The assistant features: #281, #282, #284, #286 first, because the others build on them.
 3. The autonomy kernel (#293).
 4. The HUB marketplaces (#291, #292).
