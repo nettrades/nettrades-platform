@@ -113,3 +113,35 @@ test('evaluateCatalog: GPU telemetry failure gives "unknown", never throws', asy
     assert.deepStrictEqual(r.map((x) => [x.badge, x.decision]), [['unknown', 'allow'], ['unknown', 'allow']]);
     assert.ok(logs.some((l) => /timed out/.test(l)));
 });
+
+// The recommended family (#302): Qwen3 Q4_K_M from unsloth, Apache-2.0.
+// Digests and sizes from the Hugging Face Git LFS pointers, read 2026-12-23.
+const QWEN3 = {
+    '0.6b': ['ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a', 396705472],
+    '1.7b': ['b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897', 1107409472],
+    '4b': ['f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a', 2497281312],
+    '8b': ['120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4', 5027784512],
+    '14b': ['5eaa0870bd81ed3b58a630a271234cfa604e43ffb3a19cd68e54a80dd9d52a66', 9001753984],
+    '32b': ['8df67573b2c23484e02ec7af295e39bed7ee774f3771d5fda2978265b59370e7', 19762150048],
+};
+
+test('the recommended Qwen3 models carry their pinned digest, size and licence', () => {
+    for (const [size, [sha, bytes]] of Object.entries(QWEN3)) {
+        const e = cat.byId(`qwen3-${size}-q4_k_m`);
+        assert.ok(e, size);
+        assert.strictEqual(e.sha256, sha, size);
+        assert.strictEqual(e.approx_size_bytes, bytes, size);
+        assert.strictEqual(e.recommended, true, size);
+        assert.strictEqual(e.licence, 'Apache-2.0', size);
+        assert.strictEqual(e.docker.model, `qwen3-${size}`, size);
+    }
+});
+
+test('every recommended model is pinned and has a licence', () => {
+    const rec = cat.CATALOG.filter((e) => e.recommended);
+    assert.ok(rec.length >= 6);
+    for (const e of rec) {
+        assert.match(e.sha256 || '', /^[0-9a-f]{64}$/, e.id);
+        assert.ok(typeof e.licence === 'string' && e.licence, e.id);
+    }
+});

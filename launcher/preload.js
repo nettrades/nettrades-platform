@@ -402,6 +402,9 @@ contextBridge.exposeInMainWorld('api', {
     // Simple or Advanced view (#300).
     viewLevelGet: () => ipcRenderer.invoke('view-level-get'),
     viewLevelSet: (level) => ipcRenderer.invoke('view-level-set', level),
+    // First-run welcome (#302).
+    firstRunGet: () => ipcRenderer.invoke('first-run-get'),
+    firstRunSet: (done) => ipcRenderer.invoke('first-run-set', done),
     // Model catalogue: the renderer sends an id, never a URL.
     nodeCatalog: () => ipcRenderer.invoke('node-catalog'),
     nodeCatalogDownload: (id, sourceId) => ipcRenderer.invoke('node-catalog-download', id, sourceId),

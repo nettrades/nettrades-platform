@@ -1607,6 +1607,18 @@
         body.view-simple .advanced-only { display: none !important; }
         .sidebar .view-level-switch { margin: 12px 8px 8px; }
         .sidebar .view-level-switch button { width: 100%; }
+        /* First-run welcome (#302). */
+        .welcome-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 1000; display: flex; align-items: center; justify-content: center; }
+        .welcome-card { background: #141b26; border: 1px solid #1e2a3a; border-radius: 12px; padding: 28px 32px; width: min(560px, 92vw); max-height: 90vh; overflow-y: auto; color: #e0e6ed; }
+        .welcome-card h2 { margin: 0 0 4px; }
+        .welcome-card h3 { margin: 18px 0 6px; font-size: 15px; }
+        .welcome-card p { margin: 4px 0; font-size: 14px; }
+        .welcome-muted { color: #8a9bb5; }
+        .welcome-model { font-weight: 600; }
+        .welcome-warning { color: #f0b429; }
+        .welcome-source { margin-top: 10px; width: 100%; padding: 8px 10px; background: #1a2636; border: 1px solid #1e2a3a; border-radius: 6px; color: #e0e6ed; }
+        .welcome-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+        .welcome-status { margin-top: 12px; min-height: 1.2em; }
     </style>
 </head>
 <body>

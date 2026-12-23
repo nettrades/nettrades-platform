@@ -89,7 +89,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--model deepseek-1.5b|deepseek-7b|fanar-9b|audar-asr|qwen3-asr] [--format gguf|hf] [--dir /path/to/models] [--output /path/to/file]"
+            echo "Usage: $0 [--model deepseek-1.5b|deepseek-7b|qwen3-0.6b|qwen3-1.7b|qwen3-4b|qwen3-8b|qwen3-14b|qwen3-32b|fanar-9b|audar-asr|qwen3-asr] [--format gguf|hf] [--dir /path/to/models] [--output /path/to/file]"
             exit 1
             ;;
     esac
@@ -110,6 +110,16 @@ case "$MODEL_NAME" in
         GGUF_URL="https://www.modelscope.cn/models/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF/resolve/master/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
         DEFAULT_FILE_GGUF="deepseek-r1-distill-qwen-7b-q4_k_m.gguf"
         HF_MODELSCOPE_URL="https://www.modelscope.cn/models/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B.git"
+        ;;
+    qwen3-0.6b|qwen3-1.7b|qwen3-4b|qwen3-8b|qwen3-14b|qwen3-32b)
+        # Qwen3 (Apache-2.0), the Launcher's recommended family (#302):
+        # qwen3-8b -> Qwen3-8B. The same files as launcher/model-catalog.js.
+        # tr rather than ${var^^}, which macOS's bash 3.2 does not have.
+        QWEN3_SIZE=$(printf '%s' "${MODEL_NAME#qwen3-}" | tr '[:lower:]' '[:upper:]')
+        HF_REPO="Qwen/Qwen3-${QWEN3_SIZE}"
+        GGUF_URL="https://www.modelscope.cn/models/unsloth/Qwen3-${QWEN3_SIZE}-GGUF/resolve/master/Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
+        DEFAULT_FILE_GGUF="Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
+        HF_MODELSCOPE_URL="https://www.modelscope.cn/models/Qwen/Qwen3-${QWEN3_SIZE}.git"
         ;;
     fanar-9b|fanar)
         HF_REPO="QCRI/Fanar-1-9B-Instruct"
