@@ -818,7 +818,7 @@ Verified dependency edges:
                                      nettrades_data_collection,
                                      nettrades_loop
   nettrades_gpu_admin     → nettrades_core
-  nettrades_bridge        → nettrades_core, nettrades_gpu_admin
+  nettrades_bridge (retired) → nettrades_core, nettrades_gpu_admin
   nettrades_trigger       → nettrades_data_collection
   nettrades_wireguard     → nettrades_core
   nettrades_onboarding    → nettrades_core

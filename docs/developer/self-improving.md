@@ -205,4 +205,4 @@ Navigate to Settings ? Technical ? Self-Improving AI ? Dashboard to view:
 
 [Odoo Connector](odoo-connector.md)
 
-[Architecture Overview](Architecture.md)
+[Architecture Overview](architecture.md)

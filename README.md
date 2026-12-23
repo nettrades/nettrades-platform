@@ -169,7 +169,7 @@ existing Coordinator or follow the Node onboarding flow.
 
 # Documentation
 
-    [Architecture](docs/developer/Architecture.md)
+    [Architecture](docs/developer/architecture.md)
 
     [Strategic Roadmap](docs/developer/STRATEGIC-ROADMAP.md)
 
@@ -643,7 +643,7 @@ There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 |---------|-------------|-------------|----------|
 | `dev` | Sets up a development environment (Python dependencies, .env, Odoo deps)   | Phase 1 only | Development Environment |
 | `deploy` | Sovereign AI in a Box |  Phases 0, 1, 2 | Single Computer or VM |
-| `router` | Sovereign AI Router (adds bridge config) |  Phases 0, 1, 2 | Single Computer or VM |
+| `router` | Sovereign AI Router (adds connector/routing config) |  Phases 0, 1, 2 | Single Computer or VM |
 | `k8s` | Kubernetes deployment (Talos, Argo CD, manifests) – advanced | Phases 0, 1, 3  | Kubernetes |
 | `modules` | Installs or upgrades all NETTRADES Odoo modules |  Phase 4 | Any |
 | `monitoring` | Deploys Prometheus + Grafana (on existing stack) | Phase 5  | Any |
@@ -1185,7 +1185,7 @@ Full documentation is available at: [Full Documentation](docs/index.md).
 | `[Developer Guide](docs/developer/index.md)`	| For developers extending the platform | 
 | `[Operations Guide](docs/developer/index.md)`	| For system administrators and DevOps |
 | `[API Reference](docs/developer/api-reference.md)`	| Complete API documentation |
-| `[Architecture Overview](docs/developer/Architecture.md)`	| System architecture diagrams and explanations	|
+| `[Architecture Overview](docs/developer/architecture.md)`	| System architecture diagrams and explanations	|
 | `[Core Models](docs/developer/core-models.md)`	| Reference for all custom Odoo models |
 | `[Database Schema](docs/developer/database-schema.md)`	| Complete database schema |
 | `[Glossary](docs/developer/glossary.md)`	| Key terms and definitions |
@@ -1391,7 +1391,7 @@ graph TB
 
 Detailed architecture diagrams are available in the [docs/developer/](docs/developer/index.md) folder.
 
-### Bridge Architecture 
+### Connector Architecture 
 
 There is a three-tier model (Node → Coordinator → Hub) 
 
@@ -2359,10 +2359,10 @@ graph TB
 | 6 | Odoo | MCP-Odoo Bridge | Odoo communicates with LangGraph via the bridge. |
 | 7 | MCP-Odoo Bridge | Supervisor Agent | The bridge forwards to the supervisor for intent classification. |
 | 8 | Supervisor | Sub-Agents | Supervisor routes to specialised sub-agents (Recruitment, Freelance, GPU Management, Vision, Action). |
-| 9 | Sub-Agents | nettrades_bridge | Sub-agents use the bridge to decide local vs remote routing. |
-| 10 | nettrades_bridge | Local Brain | If local processing is chosen, the request is processed by local LangGraph agents. |
-| 11 | nettrades_bridge | Remote Brain | If remote processing is chosen, the request is forwarded to NETTRADES.AI. |
-| 12 | nettrades_bridge | NVIDIA Dynamo | If local GPU capacity is exceeded, requests overflow to NVIDIA Dynamo. |
+| 9 | Sub-Agents | Coordinator routing | Sub-agents use Coordinator routing for local vs remote. |
+| 10 | Coordinator | Local Brain | If local processing is chosen, the request is processed by local LangGraph agents. |
+| 11 | Coordinator | Remote Brain | If remote processing is chosen, the request is forwarded to NETTRADES.AI. |
+| 12 | Coordinator | NVIDIA Dynamo | If local GPU capacity is exceeded, requests overflow to NVIDIA Dynamo. |
 | 13 | Odoo | nettrades_data_collection | All interactions are recorded as data episodes. |
 | 14 | data_collection | nettrades_trigger | Trigger module evaluates quality scores and data volume. |
 | 15 | nettrades_trigger | nettrades_loop | If triggers fire, the loop initiates self-improvement. |

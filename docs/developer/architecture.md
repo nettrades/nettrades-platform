@@ -208,7 +208,7 @@ Odoo is one optional connector. It is not the identity provider, not the secrets
 | expert.session | Odoo model | Coordinator DB (sessions with external_refs) |
 | res.partner extensions | Odoo res.partner | Coordinator people entity; Odoo is one external_ref |
 | Secrets | .env + ir.config_parameter | OS keychain (Node) / OpenBao (Coordinator) |
-| Spoke registration / heartbeat | Odoo and LangGraph | Coordinator only |
+| NODE registration / heartbeat | Odoo and LangGraph | Coordinator only |
 
 ## 5. Diagram 3 — Supervisor graph (internal)
 
@@ -404,7 +404,7 @@ flowchart TB
 
 | Tier | Fires? | Why |
 |---|---|---|
-| Tier 1 — warm spare | No | Only one spoke registered. `_find_warm_spare` returns None. |
+| Tier 1 — warm spare | No | Only one NODE registered. `_find_warm_spare` returns None. |
 | Tier 2 — dynamo fallback | Yes, if `allow_dynamo_fallback=True` and the vLLM probe succeeded | Requires `LLM_BASE_URL=http://192.168.1.212:8001/v1`, not `localhost`. |
 | Tier 3 — partial RPC | No by default | `allow_rpc_partial_fallback=False` is the default. Enabling it would need a way to rebuild with fewer workers, which requires the master to survive a partial loss. |
 | Tier 4 — marketplace | No | No marketplace. |
@@ -714,7 +714,7 @@ flowchart TB
         APGA[("odoo A")]
         APGC[("checkpoints A")]
         AINF[("nettrades_infra A")]
-        ASPOKES["Local spokes<br/>N servers / PCs"]
+        ASPOKES["Local NODEs<br/>N servers / PCs"]
     end
 
     subgraph SUBB["COORDINATOR B — Research Lab Y"]
@@ -726,7 +726,7 @@ flowchart TB
         BINF[("nettrades_infra B")]
     end
 
-    subgraph SPOKES["Spokes (anywhere)"]
+    subgraph SPOKES["NODEs (anywhere)"]
         S1["Windows workstation<br/>RTX 4090"]
         S2["Ubuntu server<br/>RTX 6000"]
         S3["Jetson Orin<br/>edge"]
@@ -879,7 +879,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | V100 LangGraph API key | LANGGRAPH_API_KEY in .env |
 | V100 vLLM API key | DYNAMO_API_KEY in .env (printed by deploy-v100-vllm.sh) |
 | V100 odoo-proxy API key | ODOO_API_KEY in .env (= PROXY_API_KEY) |
-| AMD spoke registration token | One-time, printed by configure-hub-for-spokes.sh |
+| AMD NODE registration token | One-time, printed by configure-hub-for-spokes.sh |
 
 ## 14. What is shipped, what is designed, what is planned
 
@@ -912,7 +912,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 |---|---|---|
 | Full Coordinator Docker stack | scripts/nettrades-setup.sh sub-hub | Has run on WSL; has not run on V100 |
 | vLLM deployment | scripts/deploy-v100-vllm.sh | Has run on the Contabo V100 box (different hardware); has not run on this DL580 |
-| AMD spoke installer | scripts/install-spoke.sh | Has run on the AMD rig once, but with an old binary name; the current RPC_BIN search will pick up ggml-rpc-server if rpc-server is missing |
+| AMD NODE installer | scripts/install-spoke.sh | Has run on the AMD rig once, but with an old binary name; the current RPC_BIN search will pick up ggml-rpc-server if rpc-server is missing |
 | RPC track end-to-end | llama-rpc-master + rpc-server | Never served a request |
 | Failover hierarchy | supervisor.py::_select_inference_track | Never fired |
 
@@ -962,7 +962,7 @@ The four claims (§4) are what the demo proves. Everything else is supporting ev
 
 * "We have multi-tenancy." The demo is single-tenant. Say "single-tenant for this demo; multi-tenant is the next phase."
 
-* "The platform scales to thousands of nodes." The demo has six GPUs on one spoke. Say "the architecture supports it; the demo is a two-machine proof of concept."
+* "The platform scales to thousands of nodes." The demo has six GPUs on one NODE. Say "the architecture supports it; the demo is a two-machine proof of concept."
 
 * Any specific dollar figure for the company's valuation. Those are internal.
 
@@ -1049,7 +1049,7 @@ flowchart TB
                 SCHED["RPCScheduler<br/>rpc_scheduler.py<br/>_find_warm_spare async<br/>(2026-10-20 fix)"]
                 LLMFAC["LLMFactory<br/>tools/llm_factory.py"]
                 INFSEL["make_llm_for_track<br/>tools/inference.py"]
-                BRIDGE["BridgeService<br/>bridge_integration.py"]
+                BRIDGE["Retired BridgeService<br/>bridge_integration.py (do not use)"]
                 SI["SelfImprovingService<br/>self_improving_integration.py"]
             end
 
@@ -1089,7 +1089,7 @@ flowchart TB
         subgraph L1["L1 — Inference Fabric"]
             DYN["Dynamo track<br/>vLLM :8001/v1<br/>V100 NVLink — TP=4<br/>--dtype half — --enforce-eager<br/>(H200 target upgrade)"]
             RPCM["llama-rpc-master :8082<br/>pipeline parallel — --rpc"]
-            RPCW["RPC spokes — N GPUs<br/>spoke-agent.py<br/>rpc-server :50052..N"]
+            RPCW["RPC NODEs — N GPUs<br/>spoke-agent.py<br/>rpc-server :50052..N"]
             LCPP["llama-cpp :8080<br/>single node — CPU or 1 GPU<br/>(baseline)"]
             VENDORS["Mixed vendor RPC (shipped)<br/>NVIDIA CUDA — AMD ROCm gfx1031<br/>+ HSA_OVERRIDE=10.3.0<br/>Intel SYCL (shipped)<br/>Apple Metal [planned]"]
             MKTGPU["Rented GPU [planned Phase 2]<br/>(marketplace tier)"]
@@ -1192,7 +1192,7 @@ flowchart TB
     RPCW --> VENDORS
 
     %% ========================================================================
-    %% EDGES — spoke to hub (three endpoints, three purposes)
+    %% EDGES — NODE to hub (three endpoints, three purposes)
     %% ========================================================================
     RPCW -.->|"POST /api/v1/gpu/register<br/>(token auth)"| ODOO
     RPCW -.->|"POST /api/v1/gpu/heartbeat<br/>(durable)"| ODOO
@@ -1238,7 +1238,7 @@ The diagram is designed to be understood in five reads:
 
 * Third band ? business. Odoo holds the tenant's data. gpu.cluster and inference.model.policy hold the failover configuration. Splitting db: nettrades_infra out (planned) makes the ERP swappable.
 
-* Fourth band ? inference. Four tracks, all served from this Coordinator's own hardware or from the spoke fabric: dynamo (vLLM), rpc (the pipeline across N NODEs), local (single-node fallback), remote_marketplace / remote_external (opt-in). Failover is enforced at the router; local single-node is never a failover tier.
+* Fourth band ? inference. Four tracks, all served from this Coordinator's own hardware or from the NODE fabric: dynamo (vLLM), rpc (the pipeline across N NODEs), local (single-node fallback), remote_marketplace / remote_external (opt-in). Failover is enforced at the router; local single-node is never a failover tier.
 
 * Bottom band ? NODEs. Every contributing machine runs rpc-server (one per GPU) and a lightweight heartbeat agent. The six AMD GPUs on the demo rig contribute to the pipeline via six processes on ports 50052–50057, each pinned with HIP_VISIBLE_DEVICES and given the correct HSA_OVERRIDE_GFX_VERSION.
 
@@ -1288,7 +1288,7 @@ The hub holds no tenant business data. It holds federation metadata, marketplace
 
 * L2 — business systems and storage. Odoo holds business entities; gpu.cluster, gpu.node, and inference.model.policy hold the failover configuration. db: odoo is the current single database. db: nettrades_infra and db: checkpoints are the planned splits.
 
-* L1 — inference fabric on the Coordinator. Four tracks the Coordinator can serve from its own hardware: dynamo (vLLM on :8001), rpc (the RPC master on :8082, which connects to the spokes), local (llama.cpp on :8080), and the external API client [planned].
+* L1 — inference fabric on the Coordinator. Four tracks the Coordinator can serve from its own hardware: dynamo (vLLM on :8001), rpc (the RPC master on :8082, which connects to the NODEs), local (llama.cpp on :8080), and the external API client [planned].
 
 #### Band 3 — NODEs. Every machine that contributes compute. Each NODE runs rpc-server (one process per GPU) and spoke-agent.py (heartbeat and registration). No Odoo, no LangGraph, no database. The NODEs are the only band that does work rather than governing it.
 
@@ -1321,7 +1321,7 @@ SPOKE ? SUB (consolidated dashed): the register + heartbeat path. Three endpoint
 | POST /api/v1/gpu/heartbeat (Odoo) | Updates last_seen, gpu_utilisation_pct, status | durable |
 | POST /nodes/heartbeat (LangGraph) | Updates the in-memory NodeHealth that the supervisor reads | real-time only |
 
-The three-endpoint split is the reason a NODE can appear "registered" in Odoo but "unhealthy" in LangGraph, or vice versa. Both signals must agree for the supervisor to route to the spoke.
+The three-endpoint split is the reason a NODE can appear "registered" in Odoo but "unhealthy" in LangGraph, or vice versa. Both signals must agree for the supervisor to route to the NODE.
 What is shipped vs. planned
 
 The colour coding is load-bearing:
@@ -1444,7 +1444,7 @@ Gaps:
 
 * Routing. A booked node needs to appear in `/nodes` with `role='rpc_worker'` so the health monitor sees it. Today the health monitor only sees registered NODEs; a rented node is registered the same way, so this may be a code change in `_load_node_inventory_into_monitor` to also read marketplace bookings.
 
-Verification: a booking from a fresh sub-hub serves a real inference request, and settlement is recorded.
+Verification: a booking from a fresh Coordinator serves a real inference request, and settlement is recorded.
 
 ### Phase 7 — Compliance
 
@@ -1469,7 +1469,7 @@ Verification: an external auditor's report.
 
 ## Part 3 — Graceful shutdown extension: research and design
 
-This is the gap you identified: if a NODE is switched off mid-generation, the tokens generated so far are lost and the user has to re-ask. The checkpointer preserves the conversation up to the last checkpoint, but not the tokens generated since. The solution is to give the spoke time to notify the hub and finish or checkpoint its work before it powers off.
+This is the gap you identified: if a NODE is switched off mid-generation, the tokens generated so far are lost and the user has to re-ask. The checkpointer preserves the conversation up to the last checkpoint, but not the tokens generated since. The solution is to give the NODE time to notify the hub and finish or checkpoint its work before it powers off.
 
 #### How Windows handles shutdown
 
@@ -1481,7 +1481,7 @@ Services receive `SERVICE_CONTROL_SHUTDOWN` with a default grace period of about
 
 `ShutdownBlockReasonCreate` registers a string that appears on the "this app is preventing shutdown" screen. It does not reliably block the shutdown — the user can override — but it is the correct way to tell the user why the app needs a moment.
 
-The constraint that matters for NETTRADES: a Windows service can get up to 125 seconds of additional time, which is enough for a 60-second drain plus margin. A GUI application cannot; it gets about 5 seconds. So the spoke agent on Windows must run as a service, not as a GUI process. The existing Go service `nettrades-netsvc` is already a Windows service and already has a `preshutdown` path (`SERVICE_ACCEPT_PRESHUTDOWN` is available in the Windows service framework). It can be extended to call the spoke agent's drain endpoint before the agent is killed.
+The constraint that matters for NETTRADES: a Windows service can get up to 125 seconds of additional time, which is enough for a 60-second drain plus margin. A GUI application cannot; it gets about 5 seconds. So the NODE agent on Windows must run as a service, not as a GUI process. The existing Go service `nettrades-netsvc` is already a Windows service and already has a `preshutdown` path (`SERVICE_ACCEPT_PRESHUTDOWN` is available in the Windows service framework). It can be extended to call the spoke agent's drain endpoint before the agent is killed.
 
 #### How Ubuntu/systemd handles shutdown
 
@@ -1498,7 +1498,7 @@ A oneshot service with `Before=shutdown.target` can deliberately delay the shutd
 ```ini
 
 [Unit]
-Description=NETTRADES spoke graceful drain
+Description=NETTRADES NODE graceful drain
 DefaultDependencies=no
 Before=shutdown.target
 Conflicts=shutdown.target
@@ -1553,9 +1553,9 @@ How the hub reacts:
 
 * src/core/supervisor.py::_get_available_hardware` already filters on `get_healthy_nodes_by_role('rpc_worker')`. A draining node is not healthy, so it drops out of `rpc_nodes` automatically. No supervisor change needed.
 
-What this buys: the moment the NODE decides to shut down, the hub stops routing new requests to it. In-flight requests on that spoke still complete (the RPC master does not kill them), but new requests go elsewhere. The token generation that was already running is not interrupted.
+What this buys: the moment the NODE decides to shut down, the hub stops routing new requests to it. In-flight requests on that NODE still complete (the RPC master does not kill them), but new requests go elsewhere. The token generation that was already running is not interrupted.
 
-What it does not buy: if the spoke is powered off without warning (power cut, forced reset), this change has no effect. That is why Changes 2 and 3 exist.
+What it does not buy: if the NODE is powered off without warning (power cut, forced reset), this change has no effect. That is why Changes 2 and 3 exist.
 
 Verification: `systemctl stop nettrades-spoke` on the AMD rig, then immediately `curl http://localhost:8000/nodes` on the V100. The node should show `is_healthy: false` within one heartbeat interval (10 seconds), not 30 seconds.
 
@@ -1602,7 +1602,7 @@ exit 0
 
 The `TimeoutStopSec=90` gives the script 90 seconds. The `sleep 30` is the grace window. If a generation is still running after 30 seconds, it is lost — but that is the trade-off, and 30 seconds is longer than most generations on the demo model.
 
-On Windows: the spoke agent must run as a service. There are two paths:
+On Windows: the NODE agent must run as a service. There are two paths:
 
 Option A — extend the existing Go service (`nettrades-netsvc`). The Go service already runs as `LocalSystem` and already has a named-pipe server. It can be extended to:
 
@@ -1612,7 +1612,7 @@ Option A — extend the existing Go service (`nettrades-netsvc`). The Go service
 
 * Call `RequestAdditionalTime(60000)` to get 60 seconds.
 
-* Wait for the Python spoke agent to exit (or kill it after 60 seconds).
+* Wait for the Python NODE agent to exit (or kill it after 60 seconds).
 
 This is the cleanest path on Windows, because the Go service is already the Windows-native component and is already trusted with `LocalSystem`. It is a one-day change to `nettrades-netsvc/main.go` plus a small addition to the pipe protocol (a `drain` command).
 
@@ -1630,7 +1630,7 @@ What this means for NETTRADES: there is no way to resume a partial generation fr
 
 A future option: if llama.cpp adds disk-backed checkpoints, the supervisor could resume a generation from the last checkpoint after a failover. That would require:
 
-* The spoke agent to periodically flush the checkpoint to disk.
+* The NODE agent to periodically flush the checkpoint to disk.
 
 * The hub to know where the checkpoint lives (a new field on `gpu.node`).
 
@@ -1647,6 +1647,6 @@ Summary of the graceful shutdown design
 | 2. `PRESHUTDOWN` in the Go service (Windows) | one day | The drain completing on Windows | change 1 |
 | 3. Disk-backed checkpoints | blocked on upstream | Power cut, forced reset | llama.cpp #20697 |
 
-For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a NODE is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the spoke or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
+For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a NODE is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the NODE or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
 
 Changes 2 and 3 are for the production state, after the demo. They belong in `FUTURE-STATE.md` as an addendum to Phase 3 (inference fabric extensions), not in the current milestone.

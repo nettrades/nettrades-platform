@@ -122,7 +122,7 @@ The NETTRADES platform is designed with a "scale-out first" philosophy, leveragi
 | **Active-Active** | Multiple regions with load balancing | 10,000-100,000 users |
 | **Edge Computing** | Deploy at the edge for low latency | 100,000+ users |
 
-The hub and spoke architecture expands this further. Growing out like a tree, with branches and sub branches, with each joint being a hub. 
+The HUB and NODE architecture expands this further. Growing out like a tree, with branches and sub branches, with each joint being a hub. 
 
 
 ## Scaling Dimensions
