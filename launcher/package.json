@@ -71,6 +71,7 @@
       "mode-view.js",
       "view-level.js",
       "first-run.js",
+      "hf-search.js",
       "policy-view.js",
       "coordinator-url.js",
       "coordinator-settings.js",

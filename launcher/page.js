@@ -1044,6 +1044,9 @@
 		    }
 		    container.appendChild(list);
 
+		    // Search Hugging Face (#308).
+		    container.appendChild(renderModelSearch());
+
 		    // Available models: the catalogue in model-catalog.js. "Download to this
 		    // computer" goes through the Node daemon (verified download, issue #28
 		    // badges); "Docker stack" runs scripts/download-model.sh as before.
@@ -1194,6 +1197,133 @@
 
         function gbText(bytes) { return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'; }
 
+        // ─── Model search on Hugging Face (#308, part of #296) ───
+        // The page sends search words, a repository name and a file name;
+        // the main process makes the requests, and downloads only a file it
+        // listed itself, with its SHA-256 pinned. Everything from Hugging
+        // Face is inserted with textContent.
+        function renderModelSearch() {
+            const section = document.createElement('div');
+            section.className = 'card';
+            section.id = 'model-search-section';
+            section.style.cssText = 'margin:20px 0;padding:16px;';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 6px';
+            h.textContent = '🔎 Search Hugging Face';
+            const note = document.createElement('div');
+            note.className = 'helper-text';
+            note.textContent = 'Find GGUF models. Your search words are sent to Hugging Face; nothing else is. Every download is checked against the checksum Hugging Face publishes.';
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:8px;margin:10px 0;';
+            const input = document.createElement('input');
+            input.type = 'search';
+            input.maxLength = 100;
+            input.placeholder = 'For example: qwen3, llama, mistral';
+            input.setAttribute('aria-label', 'Search Hugging Face for models');
+            input.style.cssText = 'flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;';
+            const go = document.createElement('button');
+            go.className = 'btn btn-primary';
+            go.type = 'button';
+            go.textContent = 'Search';
+            const results = document.createElement('div');
+            results.id = 'model-search-results';
+            results.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+            const run = () => runModelSearch(input.value, results, go);
+            go.addEventListener('click', run);
+            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+            row.append(input, go);
+            section.append(h, note, row, results);
+            return section;
+        }
+
+        async function runModelSearch(words, results, go) {
+            if (!words || !words.trim()) return;
+            go.disabled = true;
+            results.textContent = 'Searching…';
+            let r;
+            try { r = await window.api.hfSearch(words); } catch (e) { r = { success: false, error: e.message }; }
+            go.disabled = false;
+            results.textContent = '';
+            if (!r || !r.success) { results.textContent = (r && r.error) || 'Search failed.'; return; }
+            if (!r.results.length) { results.textContent = 'No GGUF models found.'; return; }
+            for (const m of r.results) results.appendChild(modelSearchCard(m));
+        }
+
+        function modelSearchCard(m) {
+            const card = document.createElement('div');
+            card.className = 'card model-search-item';
+            card.style.cssText = 'padding:12px 14px;';
+            const title = document.createElement('div');
+            title.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
+            const name = document.createElement('strong');
+            name.textContent = m.id;
+            const stats = document.createElement('span');
+            stats.style.cssText = 'font-size:12px;color:#8a9bb5;';
+            stats.textContent = `⬇ ${Number(m.downloads).toLocaleString()} · ♥ ${Number(m.likes).toLocaleString()} · ${m.licence ? `licence ${m.licence}` : 'licence not stated: check before use'}`;
+            const show = document.createElement('button');
+            show.className = 'btn btn-secondary';
+            show.type = 'button';
+            show.textContent = 'Show files';
+            const files = document.createElement('div');
+            files.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:8px;';
+            show.addEventListener('click', () => showModelFiles(m.id, files, show));
+            title.append(name, stats, show);
+            card.append(title, files);
+            return card;
+        }
+
+        async function showModelFiles(repo, box, btn) {
+            btn.disabled = true;
+            box.textContent = 'Reading the file list…';
+            let r;
+            try { r = await window.api.hfFiles(repo); } catch (e) { r = { success: false, error: e.message }; }
+            btn.disabled = false;
+            box.textContent = '';
+            if (!r || !r.success) { box.textContent = (r && r.error) || 'Could not read the file list.'; return; }
+            if (!r.files.length) { box.textContent = 'No single-file GGUF models here (split and vision-projector files are not offered yet).'; return; }
+            for (const f of r.files) {
+                const line = document.createElement('div');
+                line.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;';
+                const fname = document.createElement('span');
+                fname.textContent = f.filename;
+                const size = document.createElement('span');
+                size.style.color = '#8a9bb5';
+                size.textContent = `${f.quant || ''} ${gbText(f.size_bytes)}`.trim();
+                const badge = NODE_BADGES[f.badge] || NODE_BADGES.unknown;
+                const pill = document.createElement('span');
+                pill.className = 'tag node-vram-badge';
+                pill.dataset.badge = f.badge || 'unknown';
+                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
+                pill.textContent = badge.text;
+                if (f.message) pill.title = f.message;
+                const pinned = document.createElement('span');
+                pinned.textContent = '🔒 checksum pinned';
+                const dl = document.createElement('button');
+                dl.className = 'btn btn-primary';
+                dl.type = 'button';
+                dl.textContent = f.downloaded ? '✅ On this computer' : 'Download';
+                dl.disabled = !!f.downloaded;
+                dl.addEventListener('click', async () => {
+                    dl.disabled = true;
+                    dl.textContent = '⏳ Starting…';
+                    let d;
+                    try { d = await window.api.hfDownload(repo, f.filename); } catch (e) { d = { success: false, error: e.message }; }
+                    if (!d || !d.success) {
+                        dl.disabled = false;
+                        dl.textContent = 'Download';
+                        showToast(`❌ Download failed: ${(d && d.error) || 'unknown error'}`, 'error', 10000);
+                        return;
+                    }
+                    nodeDownloads[f.filename] = d.data.id;
+                    const end = await pollNodeDownload({ id: f.filename, name: f.filename }, dl, d.data.id);
+                    dl.textContent = end === 'done' ? '✅ On this computer' : 'Download';
+                    dl.disabled = end === 'done';
+                });
+                line.append(fname, size, pill, pinned, dl);
+                box.appendChild(line);
+            }
+        }
+
         async function refreshCatalog() {
             const body = document.getElementById('node-catalog-body');
             if (!body || !window.api.nodeCatalog) return;
@@ -1304,8 +1434,10 @@
             pollNodeDownload(e, btn, r.data.id);
         }
 
+        // Returns how the download ended: 'done', 'failed' or 'lost'.
         async function pollNodeDownload(e, btn, jobId) {
             btn.disabled = true;
+            let end = 'lost';
             for (;;) {
                 let r;
                 try { r = await window.api.nodeModelDownloadStatus(jobId); } catch (err) { r = { success: false, error: err.message }; }
@@ -1318,11 +1450,13 @@
                 if (j.state === 'done') {
                     delete nodeDownloads[e.id];
                     showToast(`✅ ${e.name} downloaded to this computer`, 'success', 6000);
+                    end = 'done';
                     break;
                 }
                 if (j.state === 'failed') {
                     delete nodeDownloads[e.id];
                     showToast(`❌ ${e.name} download failed: ${j.error || 'unknown error'}`, 'error', 12000);
+                    end = 'failed';
                     break;
                 }
                 const pct = j.total_bytes > 0 ? ` ${Math.floor(100 * j.downloaded_bytes / j.total_bytes)}%` : ` ${gbText(j.downloaded_bytes)}`;
@@ -1331,6 +1465,7 @@
             }
             // Re-render both lists from the daemon's view.
             if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
+            return end;
         }
 
         // ─── First-run welcome (#302, part of #296) ───
@@ -3028,6 +3163,13 @@
                     <div class="helper-text">Checks this computer and recommends a model again.</div>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
+                    <h4 style="margin-bottom:8px;">Model search</h4>
+                    <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
+                        <input type="checkbox" id="settings-model-search" checked /> Search Hugging Face for models in Models
+                    </label>
+                    <div class="helper-text">When on, your search words are sent to Hugging Face. When off, nothing is sent; the built-in catalogue still works.</div>
+                </div>
+                <div class="card" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Screens</h4>
                     <select id="settings-view-level" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
                         <option value="simple">Simple: chat and models on this computer</option>
@@ -3093,6 +3235,24 @@
                     <button class="btn btn-primary" data-action="saveHubSettings">Save Hub Config</button>
                 </div>
             `;
+            // Model search (#308): saved as soon as it changes.
+            setTimeout(async () => {
+                const box = document.getElementById('settings-model-search');
+                if (!box || !window.api.hfSearchSettingsGet) return;
+                try {
+                    const cur = await window.api.hfSearchSettingsGet();
+                    box.checked = !(cur && cur.enabled === false);
+                } catch (_) { /* leave the default */ }
+                box.addEventListener('change', async () => {
+                    const r = await window.api.hfSearchSettingsSet(box.checked);
+                    if (r && r.success) {
+                        showToast(box.checked ? 'Model search on Hugging Face is on' : 'Model search is off: nothing is sent to Hugging Face', 'info');
+                    } else {
+                        box.checked = !box.checked;
+                        showToast(`❌ ${r && r.error ? r.error : 'Could not save the setting'}`, 'error');
+                    }
+                });
+            }, 0);
             // Screens (#300): saved as soon as it changes.
             setTimeout(() => {
                 const select = document.getElementById('settings-view-level');

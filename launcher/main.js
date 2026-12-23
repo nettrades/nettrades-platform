@@ -47,7 +47,7 @@
 //   npm start
 // =============================================================================
 
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, net } = require('electron');
 const { coordinatorUrl, seg } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
 const updateSignature = require('./update-signature');
@@ -63,6 +63,7 @@ const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const ViewLevel = require('./view-level');
 const firstRun = require('./first-run');
+const hfSearch = require('./hf-search');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
@@ -1515,6 +1516,96 @@ registerSafe('first-run-set', async (_, done) => {
         return { success: true, done };
     } catch (e) {
         logError(`Saving the first-run setting failed: ${e.message}`);
+        return { success: false, error: e.message };
+    }
+});
+
+// Model search on Hugging Face (#308). hf-search.js makes every request
+// (https://huggingface.co only, no redirects, time-out, size limit) through
+// Electron's net.fetch, which uses the computer's proxy settings. The page
+// sends search words, a repository name and a file name, never a URL or a
+// checksum: hf-download takes both from hfSearch.pick, which reads the
+// repository's listing here and now. modelSearchEnabled in config.json
+// (default on) turns all three off; then nothing is sent to Hugging Face.
+const hfFetchJson = hfSearch.makeFetchJson({ fetch: (url, opts) => net.fetch(url, opts) });
+
+function modelSearchEnabled() {
+    try {
+        return readLauncherConfig().modelSearchEnabled !== false;
+    } catch (e) {
+        logError(`Reading the model search setting failed (search off): ${e.message}`);
+        return false;
+    }
+}
+
+const SEARCH_OFF = { success: false, off: true, error: 'Model search is turned off in Settings.' };
+
+registerSafe('hf-search', async (_, query) => {
+    if (!modelSearchEnabled()) return SEARCH_OFF;
+    try {
+        return { success: true, results: await hfSearch.search(query, { fetchJson: hfFetchJson }) };
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+});
+
+registerSafe('hf-files', async (_, repo) => {
+    if (!modelSearchEnabled()) return SEARCH_OFF;
+    let listing;
+    try {
+        listing = await hfSearch.files(repo, { fetchJson: hfFetchJson });
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+    // Fit badges by the VRAM admission rules (#28), as for the catalogue.
+    let fit = [];
+    try {
+        const h = await startNodeDaemon();
+        fit = await vramAdmission.evaluateCatalog(h.client,
+            listing.files.map((f) => ({ id: f.filename, filename: f.filename, approx_size_bytes: f.size_bytes })),
+            { override: nodeAdmissionOverride(), totalRamBytes: os.totalmem(), log: (l) => logInfo(`[node] ${l}`) });
+    } catch (e) {
+        logInfo(`[hf] fit not checked: ${e.message}`);
+    }
+    const byName = new Map(fit.map((x) => [x.id, x]));
+    return { success: true, repo: listing.repo, licence: listing.licence,
+        files: listing.files.map((f) => {
+            const b = byName.get(f.filename) || { badge: 'unknown', downloaded: false, message: '' };
+            return { filename: f.filename, size_bytes: f.size_bytes, quant: f.quant,
+                badge: b.badge, downloaded: !!b.downloaded, message: b.message || '' };
+        }) };
+});
+
+registerSafe('hf-download', async (_, repo, filename) => {
+    if (!modelSearchEnabled()) return SEARCH_OFF;
+    let f;
+    try {
+        f = await hfSearch.pick(repo, filename, { fetchJson: hfFetchJson });
+    } catch (e) {
+        return { success: false, error: e.message };
+    }
+    const r = await nodeCall((c) => c.download(f.url, f.filename, f.sha256, false));
+    if (!r.success && !r.error) r.error = nodeErrorMessage(r);
+    if (r.success && r.data && typeof r.data.id === 'string') {
+        nodeDownloadIds.add(r.data.id); // an automatic update waits for it
+        logInfo(`[node] download ${r.data.id} started: ${f.filename} from ${f.repo} at ${f.url.split('/resolve/')[1].split('/')[0]} (sha256 pinned)`);
+    }
+    return r;
+});
+
+registerSafe('hf-search-settings-get', async () => ({ success: true, enabled: modelSearchEnabled() }));
+
+registerSafe('hf-search-settings-set', async (_, enabled) => {
+    if (typeof enabled !== 'boolean') return { success: false, error: 'enabled must be true or false' };
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        const existing = readLauncherConfig();
+        existing.modelSearchEnabled = enabled;
+        fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
+        logInfo(`Model search on Hugging Face turned ${enabled ? 'on' : 'off'}`);
+        return { success: true, enabled };
+    } catch (e) {
+        logError(`Saving the model search setting failed: ${e.message}`);
         return { success: false, error: e.message };
     }
 });

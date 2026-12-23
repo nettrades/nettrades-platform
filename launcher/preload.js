@@ -405,6 +405,12 @@ contextBridge.exposeInMainWorld('api', {
     // First-run welcome (#302).
     firstRunGet: () => ipcRenderer.invoke('first-run-get'),
     firstRunSet: (done) => ipcRenderer.invoke('first-run-set', done),
+    // Model search on Hugging Face (#308): words, a repository and a file name only.
+    hfSearch: (query) => ipcRenderer.invoke('hf-search', query),
+    hfFiles: (repo) => ipcRenderer.invoke('hf-files', repo),
+    hfDownload: (repo, filename) => ipcRenderer.invoke('hf-download', repo, filename),
+    hfSearchSettingsGet: () => ipcRenderer.invoke('hf-search-settings-get'),
+    hfSearchSettingsSet: (enabled) => ipcRenderer.invoke('hf-search-settings-set', enabled),
     // Model catalogue: the renderer sends an id, never a URL.
     nodeCatalog: () => ipcRenderer.invoke('node-catalog'),
     nodeCatalogDownload: (id, sourceId) => ipcRenderer.invoke('node-catalog-download', id, sourceId),
