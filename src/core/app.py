@@ -91,6 +91,7 @@ import node_policy
 import node_store
 import node_tls
 import operational_mode
+import tenancy
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
 
@@ -513,6 +514,15 @@ async def lifespan(app: FastAPI):
         inference_providers.OpenBaoCredentialStore.from_env(os.environ)
     )
     await inference_providers.refresh_hosts(pools.infra)
+    # This Coordinator's tenant and default workspace (#29, ADR-028), created
+    # at first start. A failure is logged, not fatal: nothing needs it yet,
+    # and it is created at the next start.
+    try:
+        await tenancy.ensure_tenant(
+            pools.infra, name=os.environ.get("NETTRADES_TENANT_NAME", "")
+        )
+    except Exception as e:
+        logger.error("tenant not created: %s", type(e).__name__)
     try:
         # The checkpointer shares the checkpoints pool (autocommit, dict rows,
         # no prepared statements: what AsyncPostgresSaver needs from a pool).
