@@ -29,6 +29,16 @@
 #   role on every run, and never printed. langgraph-server reads it through
 #   NETTRADES_DB_PASSWORD_FILE (db.py).
 #
+#   Keycloak (#261) gets its own database and role, set up by
+#   ensure_keycloak_database():
+#     nettrades_keycloak LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+#                        NOBYPASSRLS. Owns the keycloak database and its
+#                        schema, so Keycloak's own migrations run; can't
+#                        connect to any other database, and no other role
+#                        but the bootstrap account can connect to keycloak.
+#                        Its password is a second file beside the first,
+#                        read by the keycloak service at start.
+#
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 from __future__ import annotations
@@ -37,11 +47,13 @@ import os
 import secrets
 import stat
 from pathlib import Path
+from typing import Optional
 
 APP_ROLE = "nettrades_app"
 MIGRATE_ROLE = "nettrades_migrate"
 SCOPE_ROLE = "nettrades_workspace_scope"
 MIGRATIONS_TABLE = "nettrades_schema_migrations"
+KEYCLOAK_ROLE = "nettrades_keycloak"
 
 
 class RoleError(Exception):
@@ -284,3 +296,69 @@ def ensure_roles(
                 log(f"[db-roles] {moved} checkpoints objects now owned by {APP_ROLE}")
             conn.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM PUBLIC"))
     log(f"[db-roles] {APP_ROLE}, {MIGRATE_ROLE} and {SCOPE_ROLE} are set up")
+
+
+# -----------------------------------------------------------------------------
+# Keycloak's database (#261)
+# -----------------------------------------------------------------------------
+def ensure_keycloak_database(
+    keycloak_dsn: str, password_file, log=print, file_owner: Optional[tuple] = None
+) -> None:
+    """Create Keycloak's role and database, or bring them back to this setup.
+    keycloak_dsn names the Keycloak database and uses the bootstrap account.
+    file_owner (uid, gid) hands the password file and its folder to the user
+    the keycloak container runs as. Idempotent; the password is never
+    printed."""
+    from psycopg import errors, sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    password = read_or_create_password(Path(password_file))
+    if file_owner is not None:
+        uid, gid = file_owner
+        os.chown(Path(password_file).parent, uid, gid)
+        os.chown(password_file, uid, gid)
+    dbname = conninfo_to_dict(keycloak_dsn).get("dbname")
+    if not dbname:
+        raise RoleError("the Keycloak database URL names no database")
+    role, db = sql.Identifier(KEYCLOAK_ROLE), sql.Identifier(dbname)
+
+    with _connect(
+        make_conninfo(keycloak_dsn, dbname="postgres"), autocommit=True
+    ) as conn:
+        is_super = conn.execute(
+            "SELECT rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()[0]
+        if not is_super:
+            raise RoleError(
+                "setting up the roles needs the PostgreSQL bootstrap account"
+            )
+        with conn.transaction():
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext('nettrades_db_roles'))")
+            if _ensure_role(
+                conn,
+                KEYCLOAK_ROLE,
+                "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION",
+            ):
+                log(f"[db-roles] created role {KEYCLOAK_ROLE}")
+            _set_password(conn, KEYCLOAK_ROLE, password)
+        exists = conn.execute(
+            "SELECT 1 FROM pg_database WHERE datname = %s", (dbname,)
+        ).fetchone()
+        if not exists:
+            try:
+                # CREATE DATABASE can't run inside a transaction.
+                conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(db, role))
+                log(f"[db-roles] created database {dbname}")
+            except errors.DuplicateDatabase:
+                pass  # another runner created it first
+        conn.execute(sql.SQL("ALTER DATABASE {} OWNER TO {}").format(db, role))
+
+    with _connect(keycloak_dsn) as conn:
+        with conn.transaction():
+            _limit_connect(conn, (KEYCLOAK_ROLE,))
+            conn.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(role))
+            moved = _reassign(conn, KEYCLOAK_ROLE)
+            if moved:
+                log(f"[db-roles] {moved} {dbname} objects now owned by {KEYCLOAK_ROLE}")
+            conn.execute(sql.SQL("REVOKE CREATE ON SCHEMA public FROM PUBLIC"))
+    log(f"[db-roles] {KEYCLOAK_ROLE} and its database are set up")

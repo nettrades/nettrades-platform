@@ -99,6 +99,8 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_tenant_role` | Principal → the seven ADR-034 tenant roles | Shipped (0007) |
 | `nettrades_workspace_membership` | Principal ↔ workspace, `admin` or `member` | Shipped (0007) |
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
+| `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
+| `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
 | `application_key` | Hashed application keys with workspace, scopes and quotas | #179 |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
@@ -119,6 +121,7 @@ migrations as `nettrades_migrate`.
 | `nettrades_app` | Login; no superuser, `CREATEDB`, `CREATEROLE` or `BYPASSRLS`. Rows of `nettrades_infra` (read only on `nettrades_schema_migrations`); owns the `checkpoints` tables | `langgraph-server` |
 | `nettrades_migrate` | No login; owns `nettrades_infra`'s objects; default privileges grant new tables to `nettrades_app` | `infra-migrate` (`SET ROLE`) |
 | `nettrades_workspace_scope` | No login; the RLS role of `tenancy.workspace_scope()` | `nettrades_app`, for one transaction |
+| `nettrades_keycloak` | Login; no superuser, `CREATEDB`, `CREATEROLE` or `BYPASSRLS`. Owns the `keycloak` database only, and is the only role that may connect to it (#261) | `keycloak` |
 
 Only these roles may connect to `nettrades_infra` and `checkpoints`. The
 password of `nettrades_app` is generated once into

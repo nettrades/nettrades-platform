@@ -84,6 +84,20 @@ run_check "nettrades_app has no superuser, CREATEROLE, CREATEDB or BYPASSRLS rig
 run_check "langgraph-server connects to nettrades_infra as nettrades_app" \
     bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT count(*) FROM pg_stat_activity WHERE datname='nettrades_infra' AND usename='odoo' AND application_name NOT LIKE 'psql%' AND pid <> pg_backend_pid()\" | grep -qx 0"
 
+# Keycloak (#261): its own role without special rights, owning only its
+# database; the admin console only on this computer's loopback address.
+run_check "nettrades_keycloak has no superuser, CREATEROLE, CREATEDB or BYPASSRLS right" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls FROM pg_roles WHERE rolname='nettrades_keycloak'\" | grep -qx f"
+
+run_check "the keycloak database is owned by nettrades_keycloak" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname='keycloak'\" | grep -qx nettrades_keycloak"
+
+run_check "Keycloak's admin port is bound to 127.0.0.1 only" \
+    bash -c "out=\$(docker compose port keycloak 8080) && [[ \$out == 127.0.0.1:* ]]"
+
+run_check "Keycloak is ready" \
+    bash -c "docker compose exec -T keycloak bash -c \"exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3\""
+
 INFRA_TABLES=$(docker compose exec -T postgres psql -U odoo -d nettrades_infra -tAc \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';" 2>/dev/null | tr -d ' ')
 # ADR-020 adds tables (nettrades_secret_reference etc.). Check is a

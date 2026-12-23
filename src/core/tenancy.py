@@ -49,11 +49,11 @@ TENANT_ROLES = (
 WORKSPACE_ROLES = ("admin", "member")
 KINDS = ("user", "service_account")
 SCOPED_ROLE = "nettrades_workspace_scope"
-PREFIXES = ("tnt", "wsp", "prn")
+PREFIXES = ("tnt", "wsp", "prn", "inv")  # inv: invitations (#261)
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_ID = re.compile(r"^(tnt|wsp|prn)_[0-9A-HJKMNP-TV-Z]{26}$")
+_ID = re.compile(r"^(tnt|wsp|prn|inv)_[0-9A-HJKMNP-TV-Z]{26}$")
 
 
 # -----------------------------------------------------------------------------
@@ -110,11 +110,17 @@ def _text(value: Any, what: str, limit: int = 200) -> str:
 # Change records
 # -----------------------------------------------------------------------------
 async def _record(cur, action: str, target: str, detail: dict, changed_by: str) -> None:
+    """Write one change record with the cursor's transaction."""
     await cur.execute(
         "INSERT INTO nettrades_tenancy_change (action, target, detail, changed_by)"
         " VALUES (%s, %s, %s, %s)",
         (action, target, json.dumps(detail), changed_by),
     )
+
+
+# Other modules that change tenancy rows (identity.principals) record their
+# changes in the same table and transaction.
+record_change = _record
 
 
 # -----------------------------------------------------------------------------
@@ -264,35 +270,29 @@ async def link_identity(
         raise NotFound(f"no principal {principal_id}") from None
 
 
-async def resolve(pool, issuer: str, subject: str) -> Optional[dict]:
-    """The principal for (issuer, subject), with its roles and workspaces, or
-    None. A disabled principal is returned with disabled=True: the caller
-    refuses it."""
-    async with pool.connection() as conn:
-        async with conn.cursor(row_factory=dict_row) as cur:
-            await cur.execute(
-                "SELECT p.principal_id, p.kind, p.display_name, p.disabled_at"
-                " FROM nettrades_principal_identity i"
-                " JOIN nettrades_principal p ON p.principal_id = i.principal_id"
-                " WHERE i.issuer = %s AND i.subject = %s",
-                (issuer, subject),
-            )
-            p = await cur.fetchone()
-            if p is None:
-                return None
-            await cur.execute(
-                "SELECT role FROM nettrades_tenant_role WHERE principal_id = %s ORDER BY role",
-                (p["principal_id"],),
-            )
-            roles = [r["role"] for r in await cur.fetchall()]
-            await cur.execute(
-                "SELECT m.workspace_id, m.role FROM nettrades_workspace_membership m"
-                " JOIN nettrades_workspace w ON w.workspace_id = m.workspace_id"
-                " WHERE m.principal_id = %s AND w.archived_at IS NULL"
-                " ORDER BY m.workspace_id",
-                (p["principal_id"],),
-            )
-            workspaces = {r["workspace_id"]: r["role"] for r in await cur.fetchall()}
+async def _load_principal(cur, where: str, args: tuple) -> Optional[dict]:
+    """The principal matching where, with its roles and workspaces, or None."""
+    await cur.execute(
+        "SELECT p.principal_id, p.kind, p.display_name, p.disabled_at"
+        f" FROM nettrades_principal p {where}",
+        args,
+    )
+    p = await cur.fetchone()
+    if p is None:
+        return None
+    await cur.execute(
+        "SELECT role FROM nettrades_tenant_role WHERE principal_id = %s ORDER BY role",
+        (p["principal_id"],),
+    )
+    roles = [r["role"] for r in await cur.fetchall()]
+    await cur.execute(
+        "SELECT m.workspace_id, m.role FROM nettrades_workspace_membership m"
+        " JOIN nettrades_workspace w ON w.workspace_id = m.workspace_id"
+        " WHERE m.principal_id = %s AND w.archived_at IS NULL"
+        " ORDER BY m.workspace_id",
+        (p["principal_id"],),
+    )
+    workspaces = {r["workspace_id"]: r["role"] for r in await cur.fetchall()}
     return {
         "principal_id": p["principal_id"],
         "kind": p["kind"],
@@ -301,6 +301,29 @@ async def resolve(pool, issuer: str, subject: str) -> Optional[dict]:
         "roles": roles,
         "workspaces": workspaces,
     }
+
+
+async def resolve(pool, issuer: str, subject: str) -> Optional[dict]:
+    """The principal for (issuer, subject), with its roles and workspaces, or
+    None. A disabled principal is returned with disabled=True: the caller
+    refuses it."""
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            return await _load_principal(
+                cur,
+                "JOIN nettrades_principal_identity i ON i.principal_id = p.principal_id"
+                " WHERE i.issuer = %s AND i.subject = %s",
+                (issuer, subject),
+            )
+
+
+async def resolve_principal(pool, principal_id: str) -> Optional[dict]:
+    """The principal by its ID, as resolve() returns it, or None."""
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            return await _load_principal(
+                cur, "WHERE p.principal_id = %s", (principal_id,)
+            )
 
 
 async def disable_principal(

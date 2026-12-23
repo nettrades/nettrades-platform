@@ -92,6 +92,9 @@ import node_store
 import node_tls
 import operational_mode
 import tenancy
+from identity import access as identity_access
+from identity import principals as identity_principals
+from identity import tokens as identity_tokens
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
 
@@ -133,6 +136,14 @@ from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddlewa
     key_is_weak,
     key_matches,
 )
+
+# Administration routes accept the service key or a Keycloak access token
+# (#261, identity/access.py). Reading needs one of READ_ROLES, changing
+# needs admin; owner holds every role.
+READ_ROLES = ("admin", "operator", "auditor")
+_reader = identity_access.require_principal(*READ_ROLES)
+_admin = identity_access.require_principal("admin")
+_operator = identity_access.require_principal("admin", "operator")
 
 
 async def require_api_key(request: Request):
@@ -523,6 +534,14 @@ async def lifespan(app: FastAPI):
         )
     except Exception as e:
         logger.error("tenant not created: %s", type(e).__name__)
+    # Keycloak sign-in (#261): tokens are checked offline against the
+    # realm's keys. Not configured -> service key only. A wrong setting
+    # stops the start, so it is noticed.
+    app.state.token_verifier = identity_tokens.TokenVerifier.from_env()
+    if app.state.token_verifier is None:
+        logger.info(
+            "sign-in not configured (NETTRADES_OIDC_ISSUER unset): service key only"
+        )
     try:
         # The checkpointer shares the checkpoints pool (autocommit, dict rows,
         # no prepared statements: what AsyncPostgresSaver needs from a pool).
@@ -1022,17 +1041,20 @@ async def _verify_signed_heartbeat(
 # How a NODE gets its own credential; the whole flow is described at the top
 # of node_enrolment.py.
 #
-#   POST /nodes/enrolment-tokens   service key. Returns a single-use token,
-#                                  once; only its hash is stored.
+#   POST /nodes/enrolment-tokens   service key, or a signed-in admin or
+#                                  operator (#261). Returns a single-use
+#                                  token, once; only its hash is stored.
 #   POST /nodes/enrol              the token is the authentication
 #                                  (middleware/auth.py
 #                                  SELF_AUTHENTICATED_PATHS). Records the
 #                                  NODE's public key; returns its node_key.
-#   POST /nodes/{node_key}/revoke  service key. The NODE's signed heartbeats
-#                                  are refused from then on.
+#   POST /nodes/{node_key}/revoke  service key, or a signed-in admin or
+#                                  operator (#261). The NODE's signed
+#                                  heartbeats are refused from then on.
 #
 # The service-key routes are protected twice: by ServiceKeyAuthMiddleware,
-# like every route, and by Depends(require_api_key).
+# like every route, and by their dependency (require_api_key, or
+# identity_access.require_principal, which also accepts the service key).
 # =============================================================================
 class _EnrolmentTokenRequest(BaseModel):
     ttl_seconds: int = node_enrolment.TOKEN_TTL_DEFAULT_SECONDS
@@ -1078,9 +1100,10 @@ def _require_infra_pool():
 @app.post(
     "/nodes/enrolment-tokens",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_api_key)],
 )
-async def create_enrolment_token(req: _EnrolmentTokenRequest):
+async def create_enrolment_token(
+    req: _EnrolmentTokenRequest, caller: identity_access.Caller = Depends(_operator)
+):
     """Create a single-use enrolment token for one NODE.
 
     The token is in this response only; it cannot be read back later.
@@ -1088,7 +1111,10 @@ async def create_enrolment_token(req: _EnrolmentTokenRequest):
     pool = _require_infra_pool()
     try:
         token, expires_at = await node_enrolment.create_token(
-            pool, created_by="service", ttl_seconds=req.ttl_seconds, role=req.role
+            pool,
+            created_by=caller.changed_by,
+            ttl_seconds=req.ttl_seconds,
+            role=req.role,
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
@@ -1168,7 +1194,7 @@ def _mode_body(row: dict) -> dict:
     return body
 
 
-@app.get("/operational-mode", dependencies=[Depends(require_api_key)])
+@app.get("/operational-mode", dependencies=[Depends(_reader)])
 async def get_operational_mode():
     """The operational mode in force. Unreadable means 100% Sovereign AI."""
     pool = _require_infra_pool()
@@ -1180,12 +1206,16 @@ async def get_operational_mode():
     return _mode_body(row)
 
 
-@app.put("/operational-mode", dependencies=[Depends(require_api_key)])
-async def put_operational_mode(req: _OperationalModeRequest):
+@app.put("/operational-mode")
+async def put_operational_mode(
+    req: _OperationalModeRequest, caller: identity_access.Caller = Depends(_admin)
+):
     """Change the operational mode; the response is the mode now in force."""
     pool = _require_infra_pool()
     try:
-        row = await operational_mode.set_mode(pool, req.mode, changed_by="service")
+        row = await operational_mode.set_mode(
+            pool, req.mode, changed_by=caller.changed_by
+        )
     except Exception as e:
         _logger.error("Operational mode change to %s not saved: %s", req.mode, e)
         in_force = await operational_mode.refresh()
@@ -1234,7 +1264,7 @@ def _node_policy_body(p: dict) -> dict:
     }
 
 
-@app.get("/node-policy", dependencies=[Depends(require_api_key)])
+@app.get("/node-policy", dependencies=[Depends(_reader)])
 async def get_node_policy():
     """The NODEs' policy. 503 if it can't be read (the NODEs then get every
     API format off)."""
@@ -1249,12 +1279,16 @@ async def get_node_policy():
         ) from None
 
 
-@app.put("/node-policy", dependencies=[Depends(require_api_key)])
-async def put_node_policy(req: _NodePolicyRequest):
+@app.put("/node-policy")
+async def put_node_policy(
+    req: _NodePolicyRequest, caller: identity_access.Caller = Depends(_admin)
+):
     """Change the NODEs' policy; it reaches each NODE with its next heartbeat."""
     pool = _require_infra_pool()
     try:
-        row = await node_policy.set_policy(pool, req.model_dump(), changed_by="service")
+        row = await node_policy.set_policy(
+            pool, req.model_dump(), changed_by=caller.changed_by
+        )
     except Exception as e:
         _logger.error("NODE policy change not saved: %s", e)
         raise HTTPException(
@@ -1328,7 +1362,7 @@ def _provider_error(e: Exception) -> HTTPException:
     return HTTPException(status_code=code, detail={"error": str(e)})
 
 
-@app.get("/inference-providers", dependencies=[Depends(require_api_key)])
+@app.get("/inference-providers", dependencies=[Depends(_reader)])
 async def list_inference_providers():
     pool = _require_infra_pool()
     try:
@@ -1340,9 +1374,10 @@ async def list_inference_providers():
 @app.post(
     "/inference-providers",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_api_key)],
 )
-async def register_inference_provider(request: Request):
+async def register_inference_provider(
+    request: Request, caller: identity_access.Caller = Depends(_admin)
+):
     # Validated here, not by FastAPI: its 422 answer would echo the body,
     # and the body holds the provider's API key.
     try:
@@ -1371,15 +1406,17 @@ async def register_inference_provider(request: Request):
             store,
             spec,
             req.api_key.get_secret_value(),
-            changed_by="service",
+            changed_by=caller.changed_by,
             transport=inference_providers.transport(),
         )
     except Exception as e:
         raise _provider_error(e) from None
 
 
-@app.post("/inference-providers/{name}/test", dependencies=[Depends(require_api_key)])
-async def test_inference_provider(name: str):
+@app.post("/inference-providers/{name}/test")
+async def test_inference_provider(
+    name: str, caller: identity_access.Caller = Depends(_operator)
+):
     pool = _require_infra_pool()
     store = _provider_store()
     try:
@@ -1387,47 +1424,55 @@ async def test_inference_provider(name: str):
             pool,
             store,
             name,
-            changed_by="service",
+            changed_by=caller.changed_by,
             transport=inference_providers.transport(),
         )
     except Exception as e:
         raise _provider_error(e) from None
 
 
-async def _set_provider_enabled(name: str, enabled: bool):
+async def _set_provider_enabled(name: str, enabled: bool, changed_by: str):
     pool = _require_infra_pool()
     try:
         return await inference_providers.set_enabled(
-            pool, name, enabled, changed_by="service"
+            pool, name, enabled, changed_by=changed_by
         )
     except Exception as e:
         raise _provider_error(e) from None
 
 
-@app.post("/inference-providers/{name}/enable", dependencies=[Depends(require_api_key)])
-async def enable_inference_provider(name: str):
-    return await _set_provider_enabled(name, True)
+@app.post("/inference-providers/{name}/enable")
+async def enable_inference_provider(
+    name: str, caller: identity_access.Caller = Depends(_admin)
+):
+    return await _set_provider_enabled(name, True, caller.changed_by)
 
 
-@app.post(
-    "/inference-providers/{name}/disable", dependencies=[Depends(require_api_key)]
-)
-async def disable_inference_provider(name: str):
-    return await _set_provider_enabled(name, False)
+@app.post("/inference-providers/{name}/disable")
+async def disable_inference_provider(
+    name: str, caller: identity_access.Caller = Depends(_admin)
+):
+    return await _set_provider_enabled(name, False, caller.changed_by)
 
 
-@app.delete("/inference-providers/{name}", dependencies=[Depends(require_api_key)])
-async def remove_inference_provider(name: str):
+@app.delete("/inference-providers/{name}")
+async def remove_inference_provider(
+    name: str, caller: identity_access.Caller = Depends(_admin)
+):
     pool = _require_infra_pool()
     store = _provider_store()
     try:
-        return await inference_providers.remove(pool, store, name, changed_by="service")
+        return await inference_providers.remove(
+            pool, store, name, changed_by=caller.changed_by
+        )
     except Exception as e:
         raise _provider_error(e) from None
 
 
-@app.post("/nodes/{node_key}/revoke", dependencies=[Depends(require_api_key)])
-async def revoke_node(node_key: str):
+@app.post("/nodes/{node_key}/revoke")
+async def revoke_node(
+    node_key: str, caller: identity_access.Caller = Depends(_operator)
+):
     """Revoke one NODE's credential; 404 if it has none or is already revoked."""
     pool = _require_infra_pool()
     revoked = await node_enrolment.revoke(pool, node_key)
@@ -1439,8 +1484,100 @@ async def revoke_node(node_key: str):
             detail="No active credential for this node",
         )
     get_health_monitor().unregister_node(node_key)
-    _logger.warning("NODE %s revoked", node_key)
+    _logger.warning("NODE %s revoked by %s", node_key, caller.changed_by)
     return {"status": "revoked", "node_key": node_key}
+
+
+# =============================================================================
+# IDENTITY (issue #261, ADR-034)
+# =============================================================================
+#   GET    /identity/me                       the signed-in principal: ID,
+#                                             name, roles, workspaces. 403 for
+#                                             the service key (no principal).
+#   GET    /identity/invitations              open invitations (admin)
+#   POST   /identity/invitations              {email, role, days?} -> 201
+#                                             (admin). Replaces an open
+#                                             invitation for the same address.
+#   DELETE /identity/invitations/{id}         revoke an open one -> 204, or 404
+# An invited person signs in through Keycloak; their first request with a
+# verified e-mail address that matches uses the invitation (identity/
+# principals.py). There is no automatic sign-up.
+# =============================================================================
+class _InvitationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    email: str = Field(min_length=3, max_length=320)
+    role: Literal[
+        "owner", "admin", "operator", "developer", "reviewer", "member", "auditor"
+    ]
+    days: int = Field(
+        default=identity_principals.INVITATION_DAYS,
+        ge=1,
+        le=identity_principals.MAX_INVITATION_DAYS,
+    )
+
+
+def _invitation_body(row: dict) -> dict:
+    return {
+        k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()
+    }
+
+
+@app.get("/identity/me")
+async def identity_me(
+    request: Request,
+    caller: identity_access.Caller = Depends(identity_access.require_principal()),
+):
+    if caller.principal_id is None:
+        raise HTTPException(status_code=403, detail="no principal: sign in to use this")
+    p = await tenancy.resolve_principal(_require_infra_pool(), caller.principal_id)
+    if p is None:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return p
+
+
+@app.get("/identity/invitations")
+async def list_invitations(caller: identity_access.Caller = Depends(_admin)):
+    rows = await identity_principals.list_invitations(_require_infra_pool())
+    return [_invitation_body(r) for r in rows]
+
+
+@app.post("/identity/invitations", status_code=status.HTTP_201_CREATED)
+async def create_invitation(
+    req: _InvitationRequest, caller: identity_access.Caller = Depends(_admin)
+):
+    # Only an owner may invite another owner.
+    if (
+        req.role == "owner"
+        and "owner" not in caller.roles
+        and caller.kind == "principal"
+    ):
+        raise HTTPException(status_code=403, detail="only an owner may invite an owner")
+    try:
+        row = await identity_principals.create_invitation(
+            _require_infra_pool(),
+            req.email,
+            req.role,
+            invited_by=caller.changed_by,
+            days=req.days,
+        )
+    except tenancy.Invalid as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    _logger.info("invitation %s created by %s", row["invitation_id"], caller.changed_by)
+    return _invitation_body(row)
+
+
+@app.delete(
+    "/identity/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT
+)
+async def revoke_invitation(
+    invitation_id: str, caller: identity_access.Caller = Depends(_admin)
+):
+    try:
+        await identity_principals.revoke_invitation(
+            _require_infra_pool(), invitation_id, revoked_by=caller.changed_by
+        )
+    except (tenancy.NotFound, tenancy.Invalid):
+        raise HTTPException(status_code=404, detail="no open invitation") from None
 
 
 # =============================================================================
