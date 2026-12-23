@@ -8,15 +8,14 @@
 # PURPOSE:
 #   The supervisor agent is the orchestrator for all LangGraph agents.
 #   It routes requests to the appropriate sub-agent based on intent,
-#   handles error recovery, and integrates with the bridge and self-improving
-#   systems.
+#   handles error recovery, and integrates with the self-improving system.
 #
 # KEY FUNCTIONALITY:
 #   1. Intent classification (recruitment, freelance, lead_gen, gpu_management,
 #      medical, legal, action, vision, general)
 #   2. Medical/legal multi-turn screening with follow-up questions
 #   3. Routing to sub-agents (recruitment_agent, freelance_agent, etc.)
-#   4. Bridge integration for hub-and-spoke routing
+#   4. (retired: the Hub-and-Spoke bridge route, removed in #259)
 #   5. Self-improving loop integration for continuous learning
 #   6. Episode recording for training data
 #   7. Post-processing for self-improving loop after routing
@@ -28,7 +27,6 @@
 #
 # INTEGRATION POINTS:
 #   - Odoo: Reads company-specific LLM configuration via LLMFactory
-#   - Bridge: Routes requests to local or remote brain based on company settings
 #   - Self-Improving: Records episodes for fine-tuning models
 #   - Dynamo: Primary inference for GPU data centre nodes
 #   - llama.cpp RPC: Distributed inference for office PCs
@@ -108,11 +106,6 @@ from agents.lead_gen_agent import create_lead_gen_agent
 # -----------------------------------------------------------------------------
 from agents.recruitment_agent import create_recruitment_agent
 from agents.vision_agent import create_vision_agent
-
-# -----------------------------------------------------------------------------
-# Import bridge integration (hub-and-spoke routing)
-# -----------------------------------------------------------------------------
-from bridge_integration import BridgeService
 
 # -----------------------------------------------------------------------------
 # Import node health monitor (src/core/node_health.py)
@@ -1069,10 +1062,10 @@ async def medical_screening(state: dict) -> dict:
 # =============================================================================
 async def bridge_route(state: dict) -> dict:
     """
-    Check if the request should be routed to the remote brain via the bridge,
-    AND decide which inference track should handle it.
+    Decide which inference track should handle the request, within the
+    operational mode. The name is kept for the graph; the retired bridge
+    route it once called is gone (#259).
     """
-    intent = state.get("intent", "general")
     company_id = state.get("company_id")
 
     # The administrator's operational mode, read once per request. Every
@@ -1125,34 +1118,11 @@ async def bridge_route(state: dict) -> dict:
         _logger.warning(f"Hardware-aware routing failed, defaulting to local: {e}")
         state["inference_track"] = "local"
 
-    # --- Hub-and-spoke routing via bridge ---
-    # The bridge can hand the request to the HUB, which is outside the
-    # organisation, so it is used only when the mode allows the marketplace
-    # (Hybrid Mode or Cloud). In 100% Sovereign AI the request stays local.
-    if not operational_mode.allows(mode, operational_mode.MARKETPLACE):
-        state["route_source"] = "local"
-        state["bridge_response"] = None
-        _logger.info(
-            "Bridge not used: operational mode is %s", operational_mode.DISPLAY[mode]
-        )
-        return state
-
-    bridge = BridgeService()
-    try:
-        bridge_result = await bridge.route_request(intent, state, company_id)
-        if bridge_result and bridge_result.get("source") != "local":
-            state["route_source"] = "remote"
-            state["bridge_response"] = bridge_result
-            _logger.info(f"Request routed remotely via bridge for intent: {intent}")
-        else:
-            state["route_source"] = "local"
-            state["bridge_response"] = None
-            _logger.info(f"Request routed locally for intent: {intent}")
-    except Exception as e:
-        _logger.warning(f"Bridge route failed: {e}. Falling back to local.")
-        state["route_source"] = "local"
-        state["bridge_response"] = None
-
+    # The request stays on the local tracks chosen above. The retired
+    # Hub-and-Spoke bridge no longer exists (#259); remote placement (the
+    # marketplace, other providers) is ADR-045's, under the same mode limit.
+    state["route_source"] = "local"
+    state["bridge_response"] = None
     return state
 
 
@@ -1176,8 +1146,7 @@ async def route(state: dict) -> dict:
 
     This node is the main dispatcher. It checks:
     1. If screening is complete (for medical/legal intents)
-    2. If the bridge already handled the request (use bridge_response)
-    3. If not, it dispatches to the appropriate sub-agent based on intent
+    2. Then it dispatches to the appropriate sub-agent based on intent
 
     The mapping of intents to sub-agents is:
     - recruitment -> Recruitment Agent
@@ -1189,20 +1158,11 @@ async def route(state: dict) -> dict:
     - medical/legal -> General LLM (after screening)
     - general -> General LLM (fallback)
 
-    If the bridge already provided a response, it is used directly without
-    calling a sub-agent.
-
     Returns:
-        dict: Updated state with the result from the sub-agent or bridge.
+        dict: Updated state with the result from the sub-agent.
     """
     # If screening is not complete, don't route yet (graph will loop back)
     if not state.get("screening_done", True):
-        return state
-
-    # If the bridge already handled it, use that response
-    if state.get("route_source") == "remote" and state.get("bridge_response"):
-        _logger.info("Using bridge response for intent: %s", state.get("intent"))
-        state.update(state["bridge_response"])
         return state
 
     # --- Fallback detection and notification ---
@@ -1345,12 +1305,6 @@ async def post_process(state: dict) -> dict:
     learn which track works best for which intent.
 
     """
-    # Only record local requests for self-improving
-    # (remote requests are recorded at the hub)
-    if state.get("route_source") == "remote":
-        _logger.info("Skipping self-improving recording for remote request")
-        return state
-
     intent = state.get("intent", "general")
 
     # Calculate a quality score (simplified heuristic)
@@ -1523,7 +1477,7 @@ def build_supervisor_workflow():
     The workflow flow:
     1. classify -> classify the user's intent
     2. medical_screening -> multi-turn screening for medical/legal (loops back if needed)
-    3. bridge_route -> check if request should go remote (hub-and-spoke routing)
+    3. bridge_route -> choose the inference track within the operational mode
     4. route -> route to appropriate sub-agent (with fallback notification)
     5. post_process -> record for self-improving loop
 

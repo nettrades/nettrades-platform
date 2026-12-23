@@ -32,10 +32,8 @@ graph TD
     MEDICAL -->|"screening_done = False"| MEDICAL
     MEDICAL -->|"screening_done = True"| BRIDGE
 
-    BRIDGE -->|"route_source = 'remote'"| ROUTE
-    BRIDGE -->|"route_source = 'local'"| ROUTE
+    BRIDGE -->|"inference track chosen"| ROUTE
 
-    ROUTE -->|"Bridge handled"| POST
     ROUTE -->|"Error"| ERROR["error_handler\n━━━━━━━━━━━━━━━━\nError Handling\n• Increment retry\n• Check max retries\n• Fallback to general"]
 
     ERROR -->|"retry_count < max"| CLASSIFY
@@ -74,16 +72,16 @@ graph TD
 | Field | Description |
 |-----------|----------|
 | `Input` | intent, company_id, current state |
-| `Logic` | Coordinator routing policy chooses local or remote; no `nettrades_bridge` call. |
-| `Output` | route_source (local / remote), bridge_response (if remote) |
-| `File` | current routing code, not `bridge_integration.py` |
+| `Logic` | Chooses the inference track (Dynamo, RPC cluster, local) within the operational mode. It makes no bridge call (#259); remote placement is ADR-045's (#250). |
+| `Output` | inference_track; route_source is always `local` and bridge_response always empty, kept so stored episodes keep their shape |
+| `File` | src/core/supervisor.py (`bridge_route`) |
 
 ### 3.4 route – Intent Router
 
 | Field | Description |
 |-----------|----------|
-| `Input` | intent, screening_done, bridge_response |
-| `Logic` | If the bridge already handled the request remotely, it uses the bridge_response directly. Otherwise, it dispatches to the appropriate sub-agent based on intent. If no matching agent is found, it falls back to a general LLM. |
+| `Input` | intent, screening_done |
+| `Logic` | Dispatches to the appropriate sub-agent based on intent. If no matching agent is found, it falls back to a general LLM. |
 | `Output` | Result from the sub-agent (e.g., analysis, action_plan) |
 | `File` | src/core/supervisor.py |
 
@@ -92,7 +90,7 @@ graph TD
 | Field | Description |
 |-----------|----------|
 | `Input` | Entire state (includes intent, messages, output) |
-| `Logic` | Skips if route_source == 'remote'. Calculates a quality_score (from confidence or analysis length). Extracts input_text and output_text, then calls SelfImprovingService.record_episode() to create a data.episode record in Odoo. If trigger conditions are met (e.g., quality drop, data volume threshold), it initiates a fine-tuning job via llm_training and NVIDIA Dynamo. |
+| `Logic` | Calculates a quality_score (from confidence or analysis length). Extracts input_text and output_text, then calls SelfImprovingService.record_episode() to create a data.episode record in Odoo. If trigger conditions are met (e.g., quality drop, data volume threshold), it initiates a fine-tuning job via llm_training and NVIDIA Dynamo. |
 | `Output` | None (episode recorded asynchronously) |
 | `File` | src/core/self_improving_integration.py |
 
@@ -234,9 +232,9 @@ interface SupervisorState {
     screening_done: boolean;
     followup_count: number;
 
-    // Bridge routing
-    route_source: 'local' | 'remote' | 'bridge';
-    bridge_response: Record<string, any> | null;
+    // Kept for stored episodes; always 'local' and null since #259
+    route_source: 'local';
+    bridge_response: null;
 
     // Self-improving loop
     self_improving_data: Record<string, any> | null;
@@ -266,31 +264,24 @@ All sub-agents are registered in src/core/agents/__init__.py.
 | `Vision` | create_vision_agent() | src.core.agents.vision_agent |
 | `Action` | create_action_agent() | src.core.agents.action_agent |
 
-## 7. Bridge Integration (Sequence Diagram)
+## 7. Inference Track Selection (Sequence Diagram)
+
+The retired bridge route is gone (#259); `bridge_route` keeps its name in the
+graph and only chooses the inference track.
 
 ```mermaid
 sequenceDiagram
     participant User
     participant Supervisor
-    participant Bridge
-    participant RemoteBrain
     participant LocalAgent
 
     User->>Supervisor: Request
     Supervisor->>Supervisor: classify(intent)
-    Supervisor->>Bridge: route_request(intent, company_id)
-    alt Remote
-        Bridge->>RemoteBrain: Forward Request
-        RemoteBrain-->>Bridge: Response
-        Bridge-->>Supervisor: bridge_response
-        Supervisor->>User: Response
-    else Local
-        Bridge-->>Supervisor: route_source = 'local'
-        Supervisor->>LocalAgent: Process Request
-        LocalAgent-->>Supervisor: Result
-        Supervisor->>Supervisor: post_process()
-        Supervisor->>User: Response
-    end
+    Supervisor->>Supervisor: bridge_route (choose the inference track)
+    Supervisor->>LocalAgent: Process Request
+    LocalAgent-->>Supervisor: Result
+    Supervisor->>Supervisor: post_process()
+    Supervisor->>User: Response
 ```
 
 ## 8. Self-Improving Loop Integration (Sequence Diagram)
@@ -325,7 +316,7 @@ text
 3. classify node determines the intent (or forces vision if an image is present)
 4. If medical or legal → medical_screening node engages in multi-turn dialogue (up to 3 rounds)
 5. routing node decides inference track (legacy node name bridge_route; no bridge call)
-6. route node dispatches to the appropriate sub-agent (or uses bridge_response)
+6. route node dispatches to the appropriate sub-agent
 7. Sub-agent processes the request and returns a result
 8. post_process node records the episode for the self-improving loop
 9. The final response is sent back to the user

@@ -1809,8 +1809,7 @@ graph TD
     START([Start]) --> CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification"]
     CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nClinical/Legal Screening"]
     MEDICAL -->|"screening_done = True"| CONNECTOR["connector-gateway\n━━━━━━━━━━━━━━━━\nOdoo / external systems"]
-    BRIDGE -->|"route_source = remote"| ROUTE
-    BRIDGE -->|"route_source = local"| ROUTE
+    BRIDGE -->|"inference track chosen"| ROUTE
     ROUTE["route\n━━━━━━━━━━━━━━━━\nIntent Router"] --> POST["post_process\n━━━━━━━━━━━━━━━━\nSelf-Improving Loop"]
     POST --> END([End])
     MEDICAL -->|"screening_done = False"| MEDICAL

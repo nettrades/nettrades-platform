@@ -9,8 +9,8 @@ import supervisor
 def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     """POST /invoke through bridge_route with the given operational mode.
 
-    The default is Hybrid Mode, where the bridge to the HUB may be used;
-    in 100% Sovereign AI it is not (issue #185).
+    The default is Hybrid Mode; the same request in 100% Sovereign AI
+    keeps the same local track (issues #185, #259).
     """
     api_key = "policy-test-api-key-16"
     monkeypatch.setenv("LANGGRAPH_API_KEY", api_key)
@@ -22,7 +22,7 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     from rpc_scheduler import RPCScheduler
 
     odoo_reads = []
-    bridge_calls = []
+    tracks = []  # the inference track bridge_route() chose, per request
     routing_events = []
 
     class OdooClient:
@@ -63,11 +63,9 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
 
     class Graph:
         async def ainvoke(self, state, config=None):
-            return await supervisor.bridge_route(state)
-
-    async def route_request(self, intent, state, company_id):
-        bridge_calls.append(state.get("inference_track"))
-        return {"source": "local"}
+            result = await supervisor.bridge_route(state)
+            tracks.append(result.get("inference_track"))
+            return result
 
     async def pre_generation_check(self, cluster_id):
         return False
@@ -80,7 +78,6 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     )
     monkeypatch.setattr(supervisor.httpx, "AsyncClient", OdooClient)
     monkeypatch.setattr(supervisor, "get_health_monitor", lambda: HealthMonitor())
-    monkeypatch.setattr(supervisor.BridgeService, "route_request", route_request)
     monkeypatch.setattr(RPCScheduler, "pre_generation_check", pre_generation_check)
     monkeypatch.setattr(
         supervisor,
@@ -105,11 +102,11 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
             }
         },
     )
-    return response, bridge_calls, routing_events, odoo_reads, invoke_route
+    return response, tracks, routing_events, odoo_reads, invoke_route
 
 
 def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
-    response, bridge_calls, routing_events, odoo_reads, invoke_route = (
+    response, tracks, routing_events, odoo_reads, invoke_route = (
         _invoke_with_policy_read(monkeypatch, fail_policy_read=True)
     )
 
@@ -118,7 +115,7 @@ def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
         invoke_route.CLUSTER_RECOVERY_RETRY_AFTER_SECONDS
     )
     assert len(odoo_reads) == 1
-    assert bridge_calls == []
+    assert tracks == []
     assert ("failover_tier6", "cluster_recovering") in routing_events
     fallback_events = {event for event, _ in routing_events}
     assert fallback_events.isdisjoint(
@@ -131,21 +128,22 @@ def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
     )
 
 
-def test_allowed_dynamo_fallback_calls_bridge_and_returns_200(monkeypatch):
-    response, bridge_calls, _, odoo_reads, _ = _invoke_with_policy_read(
+def test_allowed_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
+    response, tracks, _, odoo_reads, _ = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False
     )
 
     assert response.status_code == 200
     assert len(odoo_reads) == 1
-    assert bridge_calls == ["dynamo"]
+    assert tracks == ["dynamo"]
 
 
-def test_sovereign_dynamo_fallback_returns_200_without_the_bridge(monkeypatch):
-    response, bridge_calls, _, odoo_reads, _ = _invoke_with_policy_read(
+def test_sovereign_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
+    # Dynamo is the organisation's own computing, so 100% Sovereign AI keeps it.
+    response, tracks, _, odoo_reads, _ = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False, mode="sovereign"
     )
 
     assert response.status_code == 200
     assert len(odoo_reads) == 1
-    assert bridge_calls == []
+    assert tracks == ["dynamo"]

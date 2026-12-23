@@ -48,7 +48,7 @@ The repository still contains historical bridge code:
 - `odoo-modules/nettrades_bridge/` — the old addon
 - `src/core/bridge_integration.py` — `BridgeService`, which calls
   `{ODOO_PROXY_URL}/api/bridge/route`
-- `src/core/supervisor.py` imports `BridgeService`
+- `src/core/supervisor.py` no longer calls it (#259); the file goes in a follow-up
 - `src/core/agents/vision_agent.py` still has `_call_bridge`
 - `deploy/docker/nettrades-ui/app/main.py` still calls `/api/bridge/discovery/peers`
 
