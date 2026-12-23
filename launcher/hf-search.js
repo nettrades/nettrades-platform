@@ -23,15 +23,19 @@
 //   file name.
 //
 //   makeFetchJson builds the only network function: https://huggingface.co
-//   only, no redirects, a 15 s time-out and a 2 MiB limit per answer.
+//   only, no redirects, a 15 s time-out and a 2 MiB limit per answer
+//   (site-fetch.js, shared with modelscope-mirror.js).
+//
+//   SHA256_RE, COMMIT_RE and isOfferedFile are exported for
+//   modelscope-mirror.js, which checks the same things on ModelScope.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
 
+const { makeSiteFetchJson, MAX_ANSWER_BYTES } = require('./site-fetch');
+
 const HOST = 'huggingface.co';
-const MAX_ANSWER_BYTES = 2 * 1024 * 1024;
-const TIMEOUT_MS = 15000;
 const SEARCH_LIMIT = 30;
 const EXPAND = ['downloads', 'likes', 'tags', 'gated', 'private'].map((f) => `&expand%5B%5D=${f}`).join('');
 
@@ -64,22 +68,9 @@ function licenceOf(meta) {
 
 const isOpen = (meta) => meta && meta.gated === false && meta.private !== true;
 
-/** The only network function: https://huggingface.co, no redirects, time-out, size limit. */
+/** The only network function: https://huggingface.co, no redirects, time-out, size limit (site-fetch.js). */
 function makeFetchJson({ fetch = globalThis.fetch } = {}) {
-    return async function fetchJson(url) {
-        let u;
-        try { u = new URL(url); } catch (_) { throw new Error('only https://huggingface.co may be asked'); }
-        if (u.protocol !== 'https:' || u.hostname !== HOST || u.port !== '' || u.username || u.password) {
-            throw new Error('only https://huggingface.co may be asked');
-        }
-        const res = await fetch(u.href, { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json' } });
-        if (!res.ok) throw new Error(`Hugging Face answered HTTP ${res.status}`);
-        const declared = Number(res.headers.get('content-length'));
-        if (Number.isFinite(declared) && declared > MAX_ANSWER_BYTES) throw new Error('the answer from Hugging Face is too large');
-        const text = await res.text();
-        if (text.length > MAX_ANSWER_BYTES) throw new Error('the answer from Hugging Face is too large');
-        return JSON.parse(text);
-    };
+    return makeSiteFetchJson({ host: HOST, siteName: 'Hugging Face', fetch });
 }
 
 async function search(words, { fetchJson }) {
@@ -124,4 +115,4 @@ async function pick(repo, filename, { fetchJson }) {
     return { ...f, repo, licence: listing.licence };
 }
 
-module.exports = { search, files, pick, makeFetchJson, validRepoId, isOfferedFile, quantOf, MAX_ANSWER_BYTES };
+module.exports = { search, files, pick, makeFetchJson, validRepoId, isOfferedFile, quantOf, MAX_ANSWER_BYTES, SHA256_RE, COMMIT_RE };

@@ -408,7 +408,9 @@ contextBridge.exposeInMainWorld('api', {
     // Model search on Hugging Face (#308): words, a repository and a file name only.
     hfSearch: (query) => ipcRenderer.invoke('hf-search', query),
     hfFiles: (repo) => ipcRenderer.invoke('hf-files', repo),
-    hfDownload: (repo, filename) => ipcRenderer.invoke('hf-download', repo, filename),
+    hfDownload: (repo, filename, site) => ipcRenderer.invoke('hf-download', repo, filename, site),
+    downloadSitesGet: () => ipcRenderer.invoke('download-sites-get'),
+    downloadSitesSet: (prefs) => ipcRenderer.invoke('download-sites-set', prefs),
     hfSearchSettingsGet: () => ipcRenderer.invoke('hf-search-settings-get'),
     hfSearchSettingsSet: (enabled) => ipcRenderer.invoke('hf-search-settings-set', enabled),
     // Model catalogue: the renderer sends an id, never a URL.

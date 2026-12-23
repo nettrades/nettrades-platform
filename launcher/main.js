@@ -64,6 +64,8 @@ const vramAdmission = require('./vram-admission');
 const ViewLevel = require('./view-level');
 const firstRun = require('./first-run');
 const hfSearch = require('./hf-search');
+const downloadSites = require('./download-sites');
+const modelscopeMirror = require('./modelscope-mirror');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
@@ -1528,6 +1530,7 @@ registerSafe('first-run-set', async (_, done) => {
 // repository's listing here and now. modelSearchEnabled in config.json
 // (default on) turns all three off; then nothing is sent to Hugging Face.
 const hfFetchJson = hfSearch.makeFetchJson({ fetch: (url, opts) => net.fetch(url, opts) });
+const msFetchJson = modelscopeMirror.makeFetchJson({ fetch: (url, opts) => net.fetch(url, opts) });
 
 function modelSearchEnabled() {
     try {
@@ -1576,19 +1579,29 @@ registerSafe('hf-files', async (_, repo) => {
         }) };
 });
 
-registerSafe('hf-download', async (_, repo, filename) => {
+// site (#313) is where the file comes from: 'huggingface' (the default, as
+// before) or 'modelscope'. The URL and SHA-256 still come from
+// hfSearch.pick; for ModelScope, modelscopeMirror.mirrorOf swaps the URL for
+// one at ModelScope's commit, and only if ModelScope publishes the same
+// file (name, size, SHA-256). ModelScope is asked only here, when the person
+// downloads from it, and never with model search off.
+registerSafe('hf-download', async (_, repo, filename, site) => {
     if (!modelSearchEnabled()) return SEARCH_OFF;
+    const from = site === undefined ? 'huggingface' : site;
+    if (!downloadSites.validSite(from)) return { success: false, error: 'unknown download site' };
     let f;
+    let url;
     try {
         f = await hfSearch.pick(repo, filename, { fetchJson: hfFetchJson });
+        url = from === 'modelscope' ? (await modelscopeMirror.mirrorOf(repo, f, { fetchJson: msFetchJson })).url : f.url;
     } catch (e) {
         return { success: false, error: e.message };
     }
-    const r = await nodeCall((c) => c.download(f.url, f.filename, f.sha256, false));
+    const r = await nodeCall((c) => c.download(url, f.filename, f.sha256, false));
     if (!r.success && !r.error) r.error = nodeErrorMessage(r);
     if (r.success && r.data && typeof r.data.id === 'string') {
         nodeDownloadIds.add(r.data.id); // an automatic update waits for it
-        logInfo(`[node] download ${r.data.id} started: ${f.filename} from ${f.repo} at ${f.url.split('/resolve/')[1].split('/')[0]} (sha256 pinned)`);
+        logInfo(`[node] download ${r.data.id} started: ${f.filename} from ${f.repo} on ${downloadSites.siteLabel(from)} at ${url.split('/resolve/')[1].split('/')[0]} (sha256 pinned)`);
     }
     return r;
 });
@@ -1606,6 +1619,40 @@ registerSafe('hf-search-settings-set', async (_, enabled) => {
         return { success: true, enabled };
     } catch (e) {
         logError(`Saving the model search setting failed: ${e.message}`);
+        return { success: false, error: e.message };
+    }
+});
+
+// Download sites (#313): the preferred site (downloadSite in config.json)
+// and whether a failed download is retried once from the other site
+// automatically (downloadAutoFallback, default off). The page decides with
+// download-sites.js; these two only store the choice. A config that can't
+// be read gives the defaults: Hugging Face first, no automatic retry.
+function downloadPrefs() {
+    try {
+        const cfg = readLauncherConfig();
+        return downloadSites.normalisePrefs({ preferred: cfg.downloadSite, autoFallback: cfg.downloadAutoFallback });
+    } catch (e) {
+        logError(`Reading the download site setting failed (defaults used): ${e.message}`);
+        return downloadSites.normalisePrefs(null);
+    }
+}
+
+registerSafe('download-sites-get', async () => ({ success: true, ...downloadPrefs(),
+    sites: Object.values(downloadSites.SITES).map((x) => ({ id: x.id, label: downloadSites.siteLabel(x.id) })) }));
+
+registerSafe('download-sites-set', async (_, prefs) => {
+    if (!downloadSites.validPrefs(prefs)) return { success: false, error: 'a known site and a true/false retry are needed' };
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        const existing = readLauncherConfig();
+        existing.downloadSite = prefs.preferred;
+        existing.downloadAutoFallback = prefs.autoFallback;
+        fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
+        logInfo(`Download site: ${downloadSites.siteLabel(prefs.preferred)} first; automatic retry from the other site ${prefs.autoFallback ? 'on' : 'off'}`);
+        return { success: true, preferred: prefs.preferred, autoFallback: prefs.autoFallback };
+    } catch (e) {
+        logError(`Saving the download site setting failed: ${e.message}`);
         return { success: false, error: e.message };
     }
 });
