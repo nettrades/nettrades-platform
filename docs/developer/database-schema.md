@@ -110,6 +110,23 @@ role `nettrades_workspace_scope` and sets `nettrades.workspace_id`. That role
 sees and changes only that workspace's rows, and nothing when no workspace is
 set. Workspace-owned tables get the same policy as they are added.
 
+**Roles (#262):** `infra-migrate` sets these up on every start with the
+PostgreSQL bootstrap account (`src/core/db_roles.py`), then applies the
+migrations as `nettrades_migrate`.
+
+| Role | Rights | Used by |
+| :--- | :--- | :--- |
+| `nettrades_app` | Login; no superuser, `CREATEDB`, `CREATEROLE` or `BYPASSRLS`. Rows of `nettrades_infra` (read only on `nettrades_schema_migrations`); owns the `checkpoints` tables | `langgraph-server` |
+| `nettrades_migrate` | No login; owns `nettrades_infra`'s objects; default privileges grant new tables to `nettrades_app` | `infra-migrate` (`SET ROLE`) |
+| `nettrades_workspace_scope` | No login; the RLS role of `tenancy.workspace_scope()` | `nettrades_app`, for one transaction |
+
+Only these roles may connect to `nettrades_infra` and `checkpoints`. The
+password of `nettrades_app` is generated once into
+`deploy/docker/secrets/db/nettrades_app_password` (0600). `langgraph-server`
+reads it through `NETTRADES_DB_PASSWORD_FILE`. An administrator can always
+reach the databases with `docker exec postgres psql -U odoo`, which uses the
+local socket and needs no password.
+
 ---
 
 ## 3. Database `checkpoints` — LangGraph State

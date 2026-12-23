@@ -20,6 +20,9 @@
 #     INFRA_DATABASE_URL, CHECKPOINT_DATABASE_URL   connection strings,
 #                                    REQUIRED: there is no default (a built-in
 #                                    URL would carry a guessable password)
+#     NETTRADES_DB_PASSWORD_FILE     file holding the password of the role
+#                                    in those URLs (nettrades_app, #262); the
+#                                    URLs then carry no password
 #     NETTRADES_DB_CHECK_TIMEOUT     seconds /ready waits per database
 #                                    (default 5)
 #     NETTRADES_DB_POOL_MAX          connections per pool (default 10)
@@ -35,6 +38,7 @@ import logging
 import os
 from dataclasses import dataclass
 
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
@@ -52,6 +56,26 @@ def _required_url(name: str) -> str:
             "(docker-compose.yaml sets it from POSTGRES_PASSWORD)"
         )
     return value
+
+
+def with_password(url: str) -> str:
+    """``url`` with the password from NETTRADES_DB_PASSWORD_FILE, if set.
+
+    The password never goes into an environment variable or a log.
+    """
+    path = os.environ.get("NETTRADES_DB_PASSWORD_FILE", "").strip()
+    if not path:
+        return url
+    try:
+        with open(path) as f:
+            password = f.read().strip()
+    except OSError as e:
+        raise RuntimeError(
+            f"NETTRADES_DB_PASSWORD_FILE can't be read: {e.strerror}"
+        ) from None
+    if not password:
+        raise RuntimeError("NETTRADES_DB_PASSWORD_FILE is empty")
+    return make_conninfo(url, password=password)
 
 
 def check_timeout() -> float:
@@ -87,8 +111,8 @@ async def open_pools() -> Pools:
     Raises if a database cannot be reached within NETTRADES_DB_CONNECT_TIMEOUT:
     the control plane must not serve without its state (fail loud, ADR-007).
     """
-    infra_url = _required_url("INFRA_DATABASE_URL")
-    checkpoint_url = _required_url("CHECKPOINT_DATABASE_URL")
+    infra_url = with_password(_required_url("INFRA_DATABASE_URL"))
+    checkpoint_url = with_password(_required_url("CHECKPOINT_DATABASE_URL"))
     max_size = _int_env("NETTRADES_DB_POOL_MAX", 10)
     timeout = float(_int_env("NETTRADES_DB_CONNECT_TIMEOUT", 30))
     infra = AsyncConnectionPool(

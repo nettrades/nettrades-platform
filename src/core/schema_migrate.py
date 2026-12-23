@@ -172,12 +172,26 @@ def applied_versions(conn, create: bool = True) -> dict[int, str]:
     return {int(v): c for v, c in rows}
 
 
-def migrate(dsn: str, folder: Path, status_only: bool = False, log=print) -> int:
-    """Apply pending migrations. Returns the number applied (0 for --status)."""
+def migrate(
+    dsn: str,
+    folder: Path,
+    status_only: bool = False,
+    log=print,
+    as_role: str | None = None,
+) -> int:
+    """Apply pending migrations. Returns the number applied (0 for --status).
+
+    With ``as_role``, the session switches to that role first (SET ROLE), so
+    the objects the migrations create belong to it (#262: nettrades_migrate).
+    """
     migrations = load_migrations(folder)
     if not status_only and ensure_database(dsn):
         log("[schema-migrate] created the database")
     with _connect(dsn, autocommit=True) as conn:
+        if as_role:
+            from psycopg import sql
+
+            conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(as_role)))
         conn.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
         conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_KEY,))
         try:
@@ -220,13 +234,38 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--status", action="store_true", help="report the state; change nothing"
     )
+    ap.add_argument(
+        "--roles",
+        action="store_true",
+        help="set up the least-privilege roles first (db_roles.py, #262) and run "
+        "the migrations as nettrades_migrate; needs MIGRATIONS_CHECKPOINT_DATABASE_URL "
+        "and NETTRADES_DB_PASSWORD_FILE",
+    )
     args = ap.parse_args(argv)
     dsn = os.environ.get("MIGRATIONS_DATABASE_URL", "")
     if not dsn:
         print("[schema-migrate] MIGRATIONS_DATABASE_URL is not set", file=sys.stderr)
         return 2
+    as_role = None
     try:
-        migrate(dsn, args.dir, status_only=args.status)
+        if args.roles and not args.status:
+            import db_roles
+
+            checkpoint_dsn = os.environ.get("MIGRATIONS_CHECKPOINT_DATABASE_URL", "")
+            password_file = os.environ.get("NETTRADES_DB_PASSWORD_FILE", "")
+            if not checkpoint_dsn or not password_file:
+                print(
+                    "[schema-migrate] --roles needs MIGRATIONS_CHECKPOINT_DATABASE_URL "
+                    "and NETTRADES_DB_PASSWORD_FILE",
+                    file=sys.stderr,
+                )
+                return 2
+            for d in (dsn, checkpoint_dsn):
+                if ensure_database(d):
+                    print("[schema-migrate] created a database")
+            db_roles.ensure_roles(dsn, checkpoint_dsn, Path(password_file))
+            as_role = db_roles.MIGRATE_ROLE
+        migrate(dsn, args.dir, status_only=args.status, as_role=as_role)
     except MigrationError as e:
         print(f"[schema-migrate] FAILED: {e}", file=sys.stderr)
         return 1

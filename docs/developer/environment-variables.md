@@ -102,6 +102,7 @@ is generated on first Coordinator start. They are **not** the same value.
 | `HEARTBEAT_TIMEOUT_SECONDS` | Mark node unhealthy after N s | `30` | `node_health` |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 | `NETTRADES_TENANT_NAME` | Name of this Coordinator's tenant, set when it is created at first start; later changes don't rename it | empty | `src/core/tenancy.py` |
+| `NETTRADES_DB_PASSWORD_FILE` | File with the database password of `nettrades_app` (#262); `INFRA_DATABASE_URL` and `CHECKPOINT_DATABASE_URL` then name the role without a password | `/run/db/nettrades_app_password` in compose | `src/core/db.py`, `infra-migrate` |
 
 ### 2.4 Inference engine env vars
 
