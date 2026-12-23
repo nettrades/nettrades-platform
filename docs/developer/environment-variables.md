@@ -96,7 +96,7 @@ is generated on first Coordinator start. They are **not** the same value.
 | `LOG_LEVEL` | Log level | `info` (prod: `warn`) | All |
 | `DOMAIN` | Public domain | — | Traefik, UI |
 | `ADMIN_EMAIL` | Let's Encrypt email | — | Traefik |
-| `HOST_IP` | Host IP for spoke registration | auto-detect | `spoke-agent` |
+| `HOST_IP` | Host IP for NODE registration | auto-detect | `spoke-agent` |
 | `ALLOW_EXTERNAL_API_FALLBACK` | Allow fallback to external LLM APIs | **`false`** (Invariant #2) | `src/core/` |
 | `MAX_CONCURRENT_AGENTS` | Agent concurrency cap | `32` | FastAPI |
 | `HEARTBEAT_TIMEOUT_SECONDS` | Mark node unhealthy after N s | `30` | `node_health` |
@@ -196,7 +196,7 @@ variables in §2.6.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `HOST_IP` | Host address for spoke registration | auto-detect | setup scripts |
+| `HOST_IP` | Host address for NODE registration | auto-detect | setup scripts |
 | `PUBLIC_IP` | Public IP for Let's Encrypt | auto-detect | installer |
 | `DEFAULT_LANDING_PAGE` | `coordinator` / `ui` / `custom` | `ui` | redirector |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |

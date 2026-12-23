@@ -96,13 +96,13 @@ Log in as User A (Company A). Create a project. Log in as User B
 (Company B). Search for projects. User B should NOT see User A's
 project.
 
-## Level 9 — Spoke failure recovery
+## Level 9 — NODE failure recovery
 
-(Requires a working RPC cluster with at least 2 spokes.)
+(Requires a working RPC cluster with at least 2 NODEs.)
 
 1. Start a conversation in the AI Chat UI. Send several messages so
    the thread has history.
-2. In another terminal, stop one spoke's `rpc-server`.
+2. In another terminal, stop one NODE's `rpc-server`.
 3. Send the next message.
 
 Expect:
