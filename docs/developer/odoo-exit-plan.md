@@ -1,6 +1,6 @@
 # Odoo exit plan
 
-**Status:** proposed, for the maintainer's review (16 December 2026).
+**Status:** accepted as ADR-043 (18 December 2026); decisions 9–11 proposed as amendments on 23 December 2026.
 **Scope:** the Coordinator first, then the HUB. The NODE never used Odoo.
 
 ## 1. Decision in one paragraph
@@ -53,7 +53,7 @@ and the Odoo code is removed.
 |---|---|---|---|
 | `nettrades_gpu_admin` | 6,422 | `gpu.node`, `gpu.cluster`, subnets, **NODE registration** (`/api/v1/gpu/register`, `gpu.registration.token`), network scan, install/remove node, fine-tune admin routes, pricing, credits, token economics, sharing schedule, model routing policy (`multimodal.config`, `inference.model.policy`) | **Coordinator:** NODE enrolment and registry (#24, ADR-034), clusters (#24 part 2). **HUB:** pricing, credits, token economics, sharing (ADR-037, M6). Network scan and install/remove routes are dropped, because NODEs enrol themselves. Model routing policy moves to the Coordinator. |
 | `nettrades_bridge` | 3,921 | Hub-and-spoke routing, rate-limit cache, usage and audit logs, discovery routes | **Dropped.** Routing is the Coordinator's (ADR-007). The control plane's `bridge_integration.py` already points at routes that don't exist. Usage logs go to `nettrades_infra` and audit to ADR-038. |
-| `nettrades_core` | 3,594 | Companies and users, **secrets API** (`/api/secrets`), skills, fields, reputation, expert profiles, good answers, sandbox policy | **Coordinator:** identity (ADR-034), secrets through OpenBao (ADR-022), sandbox policy. **Expert loop (ADR-039):** fields, skills, reputation and qualified professionals. Projects, experience and reviews are dropped (ADR-018 marked them for deletion). |
+| `nettrades_core` | 3,594 | Companies and users, **secrets API** (`/api/secrets`), skills, fields, reputation, expert profiles, good answers, sandbox policy | **Coordinator:** identity (ADR-034), secrets through OpenBao (ADR-022), sandbox policy. **Expert loop (ADR-039):** fields, skills, reputation and qualified professionals. Projects, experience and reviews are rebuilt with the parked agents that use them: projects become *engagements*, reviews become per-field reputation, experience becomes part of the expert profile (ADR-043 decision 10, proposed). |
 | `nettrades_fairness` | 2,390 | Fairness audits, flags, metrics | **Coordinator, M3**, as part of AI governance (ADR-038, ADR-039) |
 | `nettrades_data_collection` | 1,910 | Episodes, feedback, annotations, edge cases | **Coordinator:** expert loop stages A–B (ADR-039, M3–M4) |
 | `nettrades_self_improving` | 1,837 | Loop orchestration, triggers, training pipeline | **Coordinator:** expert loop stages B–C (M4), behind the evaluation gate |
@@ -263,7 +263,7 @@ agents locally against their Odoo.
 
 ## 9. Decisions and ADR changes
 
-**New ADR (proposed number ADR-043; ADR-042 is reserved for Agent Studio):**
+**New ADR (ADR-043; ADR-042 is Agent Studio):**
 *"Odoo exit: core functionality in the platform; Odoo through the Connector
 Gateway".* It records §1–§8.
 
@@ -275,7 +275,6 @@ Gateway".* It records §1–§8.
 | ADR-012 | The version-aware Odoo connector becomes the gateway's Odoo adapter: JSON-2 first, JSON-RPC until Odoo 22 |
 | ADR-017 | Superseded: no platform dependency on any Odoo version; the adapter supports the versions customers run |
 | ADR-021, ADR-027 | `odoo-proxy` becomes the `connector-gateway`; the Odoo direct path stays (performance); MCP for the long tail |
-| ADR-018 | The deletions it lists are covered by §7 |
 | ADR-034 | Revised: Keycloak as the identity service, with the customer's identity provider brokered behind it; Odoo is never an identity provider. Patch prepared separately (`DECISIONS-ADR-034-identity.patch`) |
 | ADR-036, ADR-041 | Remove the Odoo service from install tiers, backups and upgrades; add Keycloak (memory, upgrade snapshot) |
 

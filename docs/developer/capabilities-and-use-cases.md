@@ -25,7 +25,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | Chat with reasoning, long context | Yes; up to 1M tokens | Open-weight models on llama.cpp and data-centre engines; context limited by the model and VRAM; admission by VRAM (#102) | N, C | partly |
 | Model choice | Yes | Model catalogue with model identity (ADR-045); per-workspace allow-lists | N, C | partly |
 | Files and documents in chat | Yes | Text extraction exists (`/api/attachments/extract`); add the file store (#274), parsing of PDF, office documents and spreadsheets, and citations | C | partly |
-| **Projects** with shared files and instructions | Yes | Workspaces (#29) plus projects inside them: files, instructions, members, chats | C | new |
+| **Projects** with shared files and instructions | Yes | Workspaces (#29) plus projects inside them: files, instructions, members, chats. Not the old Odoo `nettrades.project`, which becomes an *engagement* (ADR-043 decision 10) | C | new |
 | **Knowledge base and search** over the organisation's documents (RAG) | Yes, through connectors and projects | Ingestion from the file store and connectors, chunking, embeddings on local GPUs, pgvector (already in the postgres image), hybrid search, citations, per-document access through RLS | C | new |
 | **Memory** across conversations | Yes; summaries and import | Per-person memory, visible and editable, off by default per workspace, never shared across workspaces, export and import (including from other assistants) | C, N | new |
 | **Web search and deep research** | Yes | A local search gateway (a self-hosted meta-search engine) with allow-lists; a deep-research agent that plans, reads, cites and reports. Off in 100% Sovereign AI 🔴 unless the organisation allows an egress path (ADR-004) | C | new |
@@ -35,7 +35,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **Vision**: images in, screenshots, documents | Yes | `vision_agent.py`; multimodal open-weight models on the NODE | N, C | partly |
 | **Image generation and editing** | Yes | Open image models on local GPUs as a provider type; content credentials on outputs | C | new |
 | **Video generation** | Yes (some) | Later, through the marketplace's batch capacity (#207) | C, H | new (later) |
-| **Custom assistants, skills, plugins** | Yes | Agent Studio (ADR-042, reserved): instructions, tools, knowledge and a model per assistant; shared in the workspace; skills as versioned packages | C | new |
+| **Custom assistants, skills, plugins** | Yes | Agent Studio (ADR-042, proposed): instructions, tools, knowledge and a model per assistant; shared in the workspace; skills as versioned packages | C | new |
 | **Connectors and MCP** | Yes | Connector Gateway (#267) and MCP: the Coordinator as MCP host and server (ADR-044, #31) | C | planned |
 | **Agent mode**: browser and computer use | Yes | A browser agent in a sandboxed browser container; computer use on a person's own computer only through the Launcher, with each action shown and approvable | C, N | new |
 | **Desktop agent on local files** | Yes | The Launcher and the NODE: work on folders the person chooses, with a dry-run and undo | N | new |
@@ -128,7 +128,7 @@ Autonomy grows in levels. An organisation chooses a level per process, never glo
 | **L4 Goal-driven** | Pursues goals, plans and adapts within policy | Goals, simulation, evaluation of outcomes, kill switch |
 | **L5 Self-improving enterprise** | Proposes process changes, tests them in simulation, rolls them out under review | All of the above, plus the expert loop applied to processes |
 
-**The foundations every level needs (the "autonomy kernel"):**
+**The foundations every level needs (the "autonomy kernel", ADR-049, proposed):**
 
 - **Agent identity.** Each agent is a service principal (#29, ADR-044) with its own roles and limits, never a person's credentials.
 - **Policy engine.** Declarative rules (who, what, how much, when, which data class), checked before every action and versioned.
