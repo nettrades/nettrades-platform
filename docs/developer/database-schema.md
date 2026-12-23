@@ -89,16 +89,46 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_agent_runs` | One row per agent invocation | Phase 1 |
 | `nettrades_agent_steps` | LangGraph step trace | Phase 1 |
 | `nettrades_tool_calls` | MCP / tool-call audit | Phase 1 |
-| `nettrades_tenants` | Tenant registry | Phase 3 |
-| `nettrades_users` | Native identity. `password_hash_algorithm ∈ {pbkdf2_sha512, argon2id}` | Phase 3 |
-| `nettrades_api_keys` | Hashed API keys | Phase 3 |
-| `nettrades_usage_ledger` | Token / cost accounting | Phase 3 |
-| `nettrades_saga_log` | Distributed saga state | Phase 3 |
-| `nettrades_idempotency_keys` | ACID idempotency for retried requests | Phase 3 |
+| `nettrades_saga_log` | Distributed saga state | Shipped (0001) |
+| `nettrades_idempotency_keys` | ACID idempotency for retried requests | Shipped (0001) |
+| `nettrades_inference_provider` | Data-centre inference engines; keys in OpenBao, never here (#180) | Shipped (0006) |
+| `nettrades_tenant` | The one tenant of this Coordinator (ADR-028) | Shipped (0007) |
+| `nettrades_workspace` | Workspaces inside the tenant, one default (ADR-044) | Shipped (0007) |
+| `nettrades_principal` | Users and service accounts, keyed by NETTRADES' own ID | Shipped (0007) |
+| `nettrades_principal_identity` | (issuer, subject) → principal; the only place Keycloak IDs appear (ADR-034) | Shipped (0007) |
+| `nettrades_tenant_role` | Principal → the seven ADR-034 tenant roles | Shipped (0007) |
+| `nettrades_workspace_membership` | Principal ↔ workspace, `admin` or `member` | Shipped (0007) |
+| `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
+| `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
+| `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
+| `application_key` | Hashed application keys with workspace, scopes and quotas | #179 |
 
-**Row-Level Security (Phase 3):** every table is keyed by `tenant_id`.
-FastAPI connects as `nettrades_app`, a restricted role that can only see rows
-matching the current tenant session.
+No table holds a password: sign-in stays in Keycloak (ADR-034).
+
+**Row-Level Security (0007):** one Coordinator is one tenant, so rows are
+scoped by workspace. The application connects as a role that bypasses RLS;
+`tenancy.workspace_scope(conn, workspace_id)` switches one transaction to the
+role `nettrades_workspace_scope` and sets `nettrades.workspace_id`. That role
+sees and changes only that workspace's rows, and nothing when no workspace is
+set. Workspace-owned tables get the same policy as they are added.
+
+**Roles (#262):** `infra-migrate` sets these up on every start with the
+PostgreSQL bootstrap account (`src/core/db_roles.py`), then applies the
+migrations as `nettrades_migrate`.
+
+| Role | Rights | Used by |
+| :--- | :--- | :--- |
+| `nettrades_app` | Login; no superuser, `CREATEDB`, `CREATEROLE` or `BYPASSRLS`. Rows of `nettrades_infra` (read only on `nettrades_schema_migrations`); owns the `checkpoints` tables | `langgraph-server` |
+| `nettrades_migrate` | No login; owns `nettrades_infra`'s objects; default privileges grant new tables to `nettrades_app` | `infra-migrate` (`SET ROLE`) |
+| `nettrades_workspace_scope` | No login; the RLS role of `tenancy.workspace_scope()` | `nettrades_app`, for one transaction |
+| `nettrades_keycloak` | Login; no superuser, `CREATEDB`, `CREATEROLE` or `BYPASSRLS`. Owns the `keycloak` database only, and is the only role that may connect to it (#261) | `keycloak` |
+
+Only these roles may connect to `nettrades_infra` and `checkpoints`. The
+password of `nettrades_app` is generated once into
+`deploy/docker/secrets/db/nettrades_app_password` (0600). `langgraph-server`
+reads it through `NETTRADES_DB_PASSWORD_FILE`. An administrator can always
+reach the databases with `docker exec postgres psql -U odoo`, which uses the
+local socket and needs no password.
 
 ---
 

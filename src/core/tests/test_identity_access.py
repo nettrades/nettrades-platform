@@ -1,0 +1,315 @@
+"""#261: administration routes accept a Keycloak access token or the service key.
+
+The real app, its lifespan run against fresh databases, with a token
+verifier whose JWKS comes from a fake endpoint (tokens are signed with a
+locally generated key).
+
+Covered here:
+  - GET /node-policy answers 200 to an invited operator; PUT /node-policy
+    answers 403 to the operator and 200 to an admin, and the change record
+    names the admin's principal ID;
+  - a token is refused (401) on a route that does not declare
+    require_principal, even when it is valid;
+  - not invited -> 403; disabled -> 401; a bad signature -> 401;
+  - the service key keeps working on the converted routes;
+  - many requests fetch the JWKS once (no call to Keycloak per request);
+  - one sign-in event per Keycloak session;
+  - the exact list of routes that accept sign-in, so it cannot grow by
+    accident;
+  - /identity/me and the invitations API.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from pathlib import Path
+
+import httpx
+import jwt
+import psycopg
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+
+import schema_migrate as sm
+import tenancy
+from identity import access, principals, tokens
+
+INFRA = (
+    Path(__file__).resolve().parents[3]
+    / "deploy"
+    / "docker"
+    / "migrations"
+    / "nettrades_infra"
+)
+KEY = "test-service-key-0123456789"
+ISSUER = "https://id.coordinator.example/realms/nettrades"
+AUDIENCE = "nettrades-api"
+
+_PRIV = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_OTHER = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_JWK = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(_PRIV.public_key()))
+_JWK.update({"kid": "k1", "use": "sig", "alg": "RS256"})
+
+
+class FakeJWKS:
+    calls = 0
+
+    def __call__(self, request):
+        FakeJWKS.calls += 1
+        return httpx.Response(200, json={"keys": [_JWK]})
+
+
+def token(sub, email=None, sid="s1", key=_PRIV, **extra):
+    now = int(time.time())
+    c = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": sub,
+        "typ": "Bearer",
+        "sid": sid,
+        "iat": now,
+        "exp": now + 300,
+        "email": email or f"{sub}@example.org",
+        "email_verified": True,
+        "name": sub,
+    }
+    c.update(extra)
+    return jwt.encode(c, key, algorithm="RS256", headers={"kid": "k1"})
+
+
+def bearer(t):
+    return {"Authorization": f"Bearer {t}"}
+
+
+def with_pool(dsn, fn):
+    from psycopg_pool import AsyncConnectionPool
+
+    async def main():
+        pool = AsyncConnectionPool(dsn, min_size=1, max_size=2, open=False)
+        await pool.open()
+        try:
+            return await fn(pool)
+        finally:
+            await pool.close()
+
+    return asyncio.run(main())
+
+
+def invite(dsn, sub, role):
+    return with_pool(
+        dsn,
+        lambda pool: principals.create_invitation(
+            pool, f"{sub}@example.org", role, invited_by="test"
+        ),
+    )
+
+
+def rows(dsn, sql, *args):
+    with psycopg.connect(dsn) as conn:
+        return conn.execute(sql, args).fetchall()
+
+
+@pytest.fixture
+def coordinator(monkeypatch, pg_database):
+    infra, ckpt = pg_database(), pg_database()
+    sm.migrate(infra, INFRA, log=lambda *_: None)
+    monkeypatch.setenv("INFRA_DATABASE_URL", infra)
+    monkeypatch.setenv("CHECKPOINT_DATABASE_URL", ckpt)
+    monkeypatch.setenv("ODOO_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("ODOO_PROXY_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("LANGGRAPH_API_KEY", KEY)
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.delenv("AUTH_ENABLED", raising=False)
+    monkeypatch.delenv("NETTRADES_OIDC_ISSUER", raising=False)
+    monkeypatch.setattr(access, "_recorder", access._Recorder())
+    import app as app_module
+
+    with TestClient(app_module.app, raise_server_exceptions=False) as client:
+        FakeJWKS.calls = 0
+        app_module.app.state.token_verifier = tokens.TokenVerifier(
+            issuer=ISSUER, audience=AUDIENCE, transport=httpx.MockTransport(FakeJWKS())
+        )
+        yield client, infra
+        app_module.app.state.token_verifier = None
+
+
+def _policy_body(client, headers):
+    body = client.get("/node-policy", headers=headers).json()
+    return {
+        "api_formats": body["api_formats"],
+        "mode_lapse_seconds": body["mode_lapse_seconds"],
+    }
+
+
+def test_roles_decide_what_a_signed_in_principal_may_do(coordinator):
+    client, infra = coordinator
+    invite(infra, "olga", "operator")
+    invite(infra, "adam", "admin")
+    op, admin = bearer(token("olga")), bearer(token("adam"))
+
+    r = client.get("/node-policy", headers=op)
+    assert r.status_code == 200, r.text
+    body = _policy_body(client, op)
+    assert client.put("/node-policy", headers=op, json=body).status_code == 403
+    r = client.put("/node-policy", headers=admin, json=body)
+    assert r.status_code == 200, r.text
+    (adam,) = rows(
+        infra,
+        "SELECT p.principal_id FROM nettrades_principal p WHERE p.display_name = 'adam'",
+    )[0]
+    assert r.json()["changed_by"] == adam
+
+
+def test_a_token_is_refused_on_routes_that_do_not_accept_sign_in(coordinator):
+    client, infra = coordinator
+    invite(infra, "adam", "owner")
+    t = bearer(token("adam"))
+    assert client.get("/node-policy", headers=t).status_code == 200
+    for method, path in [
+        ("GET", "/nodes"),
+        ("GET", "/assistants"),
+        ("POST", "/rpc/relaunch"),
+    ]:
+        r = client.request(method, path, headers=t, json={})
+        assert r.status_code == 401, (method, path, r.status_code)
+
+
+def test_refusals(coordinator):
+    client, infra = coordinator
+    assert (
+        client.get("/node-policy", headers=bearer(token("nobody"))).status_code == 403
+    )
+    invite(infra, "dora", "admin")
+    assert client.get("/node-policy", headers=bearer(token("dora"))).status_code == 200
+    (pid,) = rows(infra, "SELECT principal_id FROM nettrades_principal")[0]
+    with_pool(
+        infra,
+        lambda pool: tenancy.disable_principal(
+            pool, pid, reason="left", changed_by="test"
+        ),
+    )
+    r = client.get("/node-policy", headers=bearer(token("dora")))
+    assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
+    r = client.get("/node-policy", headers=bearer(token("dora", key=_OTHER)))
+    assert r.status_code == 401
+    outcomes = [
+        r[0]
+        for r in rows(infra, "SELECT outcome FROM nettrades_signin_event ORDER BY id")
+    ]
+    assert outcomes == ["refused", "first_signin", "refused", "refused"]
+
+
+def test_the_service_key_still_works(coordinator):
+    client, _ = coordinator
+    for h in ({"X-API-Key": KEY}, bearer(KEY)):
+        assert client.get("/node-policy", headers=h).status_code == 200
+        body = _policy_body(client, h)
+        r = client.put("/node-policy", headers=h, json=body)
+        assert r.status_code == 200 and r.json()["changed_by"] == "service"
+    assert (
+        client.get(
+            "/node-policy", headers={"X-API-Key": "wrong-key-123456789"}
+        ).status_code
+        == 401
+    )
+    assert client.get("/node-policy").status_code == 401
+
+
+def test_keys_fetched_once_and_one_event_per_session(coordinator):
+    client, infra = coordinator
+    invite(infra, "olga", "operator")
+    for _ in range(10):
+        assert (
+            client.get("/node-policy", headers=bearer(token("olga"))).status_code == 200
+        )
+    assert (
+        client.get("/node-policy", headers=bearer(token("olga", sid="s2"))).status_code
+        == 200
+    )
+    assert FakeJWKS.calls == 1
+    outcomes = [
+        r[0]
+        for r in rows(infra, "SELECT outcome FROM nettrades_signin_event ORDER BY id")
+    ]
+    assert outcomes == ["first_signin", "signed_in"]
+
+
+def test_the_routes_that_accept_sign_in_are_exactly_these():
+    import app as app_module
+
+    got = sorted(
+        (sorted(r.methods)[0], r.path)
+        for r in app_module.app.routes
+        if access.accepts_signin(r)
+    )
+    assert got == sorted(
+        [
+            ("GET", "/identity/me"),
+            ("GET", "/identity/invitations"),
+            ("POST", "/identity/invitations"),
+            ("DELETE", "/identity/invitations/{invitation_id}"),
+            ("GET", "/operational-mode"),
+            ("PUT", "/operational-mode"),
+            ("GET", "/node-policy"),
+            ("PUT", "/node-policy"),
+            ("GET", "/inference-providers"),
+            ("POST", "/inference-providers"),
+            ("POST", "/inference-providers/{name}/test"),
+            ("POST", "/inference-providers/{name}/enable"),
+            ("POST", "/inference-providers/{name}/disable"),
+            ("DELETE", "/inference-providers/{name}"),
+            ("POST", "/nodes/enrolment-tokens"),
+            ("POST", "/nodes/{node_key}/revoke"),
+        ]
+    )
+
+
+def test_me_and_invitations_api(coordinator):
+    client, infra = coordinator
+    invite(infra, "adam", "admin")
+    invite(infra, "olga", "operator")
+    admin, op = bearer(token("adam")), bearer(token("olga"))
+    me = client.get("/identity/me", headers=admin).json()
+    assert me["roles"] == ["admin"] and me["principal_id"].startswith("prn_")
+    assert client.get("/identity/me", headers={"X-API-Key": KEY}).status_code == 403
+
+    assert (
+        client.post(
+            "/identity/invitations",
+            headers=op,
+            json={"email": "x@example.org", "role": "member"},
+        ).status_code
+        == 403
+    )
+    r = client.post(
+        "/identity/invitations",
+        headers=admin,
+        json={"email": "Xu@Example.org", "role": "member"},
+    )
+    assert r.status_code == 201, r.text
+    inv = r.json()
+    assert inv["email"] == "xu@example.org" and inv["invited_by"] == me["principal_id"]
+    r = client.post(
+        "/identity/invitations",
+        headers=admin,
+        json={"email": "x@example.org", "role": "root"},
+    )
+    assert r.status_code == 422
+    listed = client.get("/identity/invitations", headers=admin).json()
+    assert [i["invitation_id"] for i in listed] == [inv["invitation_id"]]
+    assert (
+        client.delete(
+            f"/identity/invitations/{inv['invitation_id']}", headers=admin
+        ).status_code
+        == 204
+    )
+    assert (
+        client.delete(
+            f"/identity/invitations/{inv['invitation_id']}", headers=admin
+        ).status_code
+        == 404
+    )
+    assert client.get("/identity/invitations", headers=admin).json() == []

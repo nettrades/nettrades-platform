@@ -101,6 +101,15 @@ is generated on first Coordinator start. They are **not** the same value.
 | `MAX_CONCURRENT_AGENTS` | Agent concurrency cap | `32` | FastAPI |
 | `HEARTBEAT_TIMEOUT_SECONDS` | Mark node unhealthy after N s | `30` | `node_health` |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
+| `NETTRADES_TENANT_NAME` | Name of this Coordinator's tenant, set when it is created at first start; later changes don't rename it | empty | `src/core/tenancy.py` |
+| `NETTRADES_DB_PASSWORD_FILE` | File with the database password of `nettrades_app` (#262); `INFRA_DATABASE_URL` and `CHECKPOINT_DATABASE_URL` then name the role without a password | `/run/db/nettrades_app_password` in compose | `src/core/db.py`, `infra-migrate` |
+| `NETTRADES_OIDC_ISSUER` | Keycloak realm URL that issues access tokens (#261); https, or http only for localhost. Unset: the API accepts the service key only | `https://id.${DOMAIN}/realms/nettrades` in compose | `src/core/identity/tokens.py` |
+| `NETTRADES_OIDC_AUDIENCE` | Audience access tokens must carry; required with the issuer | `nettrades-api` in compose | `src/core/identity/tokens.py` |
+| `NETTRADES_OIDC_JWKS_URL` | Where the realm's signing keys are fetched, if not the issuer's public URL | `http://keycloak:8080/realms/nettrades/protocol/openid-connect/certs` in compose | `src/core/identity/tokens.py` |
+| `MIGRATIONS_KEYCLOAK_DATABASE_URL` | Keycloak's database, with the bootstrap account; infra-migrate creates it and its role (#261) | set in compose | `src/core/schema_migrate.py`, `src/core/db_roles.py` |
+| `NETTRADES_KEYCLOAK_DB_PASSWORD_FILE` | File with the password of `nettrades_keycloak`, generated once (0600) | `/run/keycloak-db/keycloak_db_password` in compose | `infra-migrate`, `keycloak` |
+| `NETTRADES_KEYCLOAK_DB_PASSWORD_OWNER` | `uid:gid` the password file is handed to (the keycloak image's user) | `1000:0` in compose | `src/core/schema_migrate.py` |
+| `KEYCLOAK_ADMIN_PORT` | Host port of Keycloak's admin console, bound to 127.0.0.1 only | `8081` | `docker-compose.yaml` |
 
 ### 2.4 Inference engine env vars
 

@@ -301,9 +301,13 @@ services:
     environment:
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
-      - CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
+      # The control plane connects as nettrades_app, a role with no special
+      # rights (#262); its password is in a file only this service and
+      # infra-migrate mount.
+      - CHECKPOINT_DATABASE_URL=postgresql://nettrades_app@postgres:5432/checkpoints
       # Platform state (issue #23); schema applied by infra-migrate.
-      - INFRA_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
+      - INFRA_DATABASE_URL=postgresql://nettrades_app@postgres:5432/nettrades_infra
+      - NETTRADES_DB_PASSWORD_FILE=/run/db/nettrades_app_password
       - LANGGRAPH_API_KEY=${LANGGRAPH_API_KEY}
       - AUTH_PUBLIC_PATHS=/metrics   # internal Prometheus scrape; blocked at Traefik below
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -349,6 +353,12 @@ services:
       # Inference provider credentials (#180): a separate token that can only
       # manage secret/nettrades-providers/*.
       - OPENBAO_PROVIDER_TOKEN_FILE=/run/provider/openbao_provider_token
+      # Keycloak sign-in (#261): access tokens are checked offline against
+      # the realm's keys, fetched from keycloak on the internal network. The
+      # API does not wait for Keycloak: while it is down only sign-ins wait.
+      - NETTRADES_OIDC_ISSUER=https://id.${DOMAIN}/realms/nettrades
+      - NETTRADES_OIDC_AUDIENCE=nettrades-api
+      - NETTRADES_OIDC_JWKS_URL=http://keycloak:8080/realms/nettrades/protocol/openid-connect/certs
     ports:
       # Spokes send /nodes/heartbeat here (self-authenticated with the heartbeat
       # secret). Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
@@ -368,6 +378,8 @@ services:
       - ./secrets/app:/run/secrets:ro
       # NODE TLS certificate and key (scripts/init-node-tls.sh).
       - ./secrets/node-tls:/run/node-tls:ro
+      # nettrades_app's database password (#262), written by infra-migrate.
+      - ./secrets/db:/run/db:ro
       # Mounted into this service only: the Coordinator stores provider
       # credentials with it.
       - ./secrets/provider:/run/provider:ro
@@ -430,15 +442,102 @@ services:
       context: ../../
       dockerfile: deploy/docker/Dockerfile.langgraph
     container_name: infra-migrate
-    command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra"]
+    # --roles: first set up the least-privilege roles (db_roles.py, #262) with
+    # the bootstrap account, then apply the migrations as nettrades_migrate.
+    command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra", "--roles"]
     restart: "no"
     networks:
       - internal
     environment:
       - MIGRATIONS_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
+      - MIGRATIONS_CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
+      - NETTRADES_DB_PASSWORD_FILE=/run/db/nettrades_app_password
+      # Keycloak's own database and role (#261), no superuser rights. The
+      # password file is handed to the keycloak image's user (1000:0).
+      - MIGRATIONS_KEYCLOAK_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/keycloak
+      - NETTRADES_KEYCLOAK_DB_PASSWORD_FILE=/run/keycloak-db/keycloak_db_password
+      - NETTRADES_KEYCLOAK_DB_PASSWORD_OWNER=1000:0
+    volumes:
+      # Writes nettrades_app's password here once (0600 in a 0700 folder).
+      - ./secrets/db:/run/db
+      # Keycloak's database password, in its own folder: only keycloak
+      # mounts it.
+      - ./secrets/keycloak-db:/run/keycloak-db
     depends_on:
       postgres:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # 6b. KEYCLOAK - sign-in for the Coordinator (#261, ADR-034)
+  # =========================================================================
+  # The official image, pinned by version and digest. Its own database and
+  # role (infra-migrate, db_roles.ensure_keycloak_database), no superuser.
+  # People sign in at https://id.${DOMAIN}; Traefik routes only /realms/ and
+  # /resources/ there. The admin console is NOT routed: it is on
+  # 127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8081} only (an SSH tunnel from
+  # elsewhere). scripts/init-keycloak.sh configures it, makes the break-glass
+  # administrator (its credentials only in OpenBao) and deletes the
+  # temporary bootstrap one.
+  # langgraph-server does not depend on it: a restart delays sign-ins only.
+  # =========================================================================
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    container_name: keycloak
+    restart: unless-stopped
+    entrypoint: ["/opt/nettrades/entrypoint.sh"]
+    networks:
+      - web
+      - internal
+    environment:
+      - KC_DB=postgres
+      - KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak
+      - KC_DB_USERNAME=nettrades_keycloak
+      - KC_DB_PASSWORD_FILE=/run/keycloak-db/keycloak_db_password
+      - KC_HOSTNAME=https://id.${DOMAIN}
+      - KC_HOSTNAME_ADMIN=http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8081}
+      # TLS ends at Traefik; Keycloak trusts its X-Forwarded-* headers.
+      - KC_HTTP_ENABLED=true
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_HEALTH_ENABLED=true
+      - KC_METRICS_ENABLED=true
+      # One Keycloak per Coordinator: no cluster cache.
+      - KC_CACHE=local
+      - JAVA_OPTS_KC_HEAP=-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=30
+    ports:
+      - "127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8081}:8080"
+    volumes:
+      - ./keycloak/entrypoint.sh:/opt/nettrades/entrypoint.sh:ro
+      - ./secrets/keycloak-db:/run/keycloak-db:ro
+    deploy:
+      resources:
+        limits:
+          memory: 1536M
+    healthcheck:
+      # The image has no curl: ask the management port with bash.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      infra-migrate:
+        condition: service_completed_successfully
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=web
+      - traefik.http.routers.keycloak.rule=Host(`id.${DOMAIN}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))
+      - traefik.http.routers.keycloak.entrypoints=websecure
+      - traefik.http.routers.keycloak.tls=true
+      - traefik.http.services.keycloak.loadbalancer.server.port=8080
     security_opt:
       - no-new-privileges:true
     logging:

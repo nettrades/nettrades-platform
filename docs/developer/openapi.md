@@ -279,6 +279,133 @@ Successful Response
 
 
 
+## GET /identity/invitations
+
+List Invitations
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /identity/invitations
+
+Create Invitation
+
+
+
+
+
+### Request Body
+
+[_InvitationRequest](#_invitationrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /identity/invitations/{invitation_id}
+
+Revoke Invitation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| invitation_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /identity/me
+
+Identity Me
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /inference-providers
 
 List Inference Providers
@@ -1359,6 +1486,17 @@ Successful Response
 | temperature | number |  |
 | timestamp |  |  |
 | vram_total_mb | integer |  |
+
+
+## _InvitationRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| days | integer |  |
+| email | string |  |
+| role | string |  |
 
 
 ## _NodePolicyRequest

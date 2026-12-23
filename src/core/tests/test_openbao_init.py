@@ -583,3 +583,65 @@ def test_rotate_provider_token_revokes_the_old_one(ready):
     assert ready.lookup(old) is None
     assert ready.lookup(new) is not None
     assert old not in r.stdout + r.stderr and new not in r.stdout + r.stderr
+
+
+# -----------------------------------------------------------------------------
+# #261: administrator secrets (Keycloak's break-glass administrator), under
+# secret/nettrades-admin/, readable by no service token
+# -----------------------------------------------------------------------------
+def test_admin_secrets_round_trip_and_leave_no_root(ready):
+    assert (
+        ready.script(
+            "admin-put", "KEYCLOAK_BREAK_GLASS_PASSWORD", stdin="glass-1"
+        ).returncode
+        == 0
+    )
+    r = ready.script("admin-get", "KEYCLOAK_BREAK_GLASS_PASSWORD")
+    assert r.returncode == 0 and r.stdout == "glass-1"
+    assert "glass-1" not in r.stderr
+    assert (
+        ready.script(
+            "admin-put", "KEYCLOAK_BREAK_GLASS_USER", stdin="nettrades-break-glass"
+        ).returncode
+        == 0
+    )
+    # Merged, not replaced.
+    assert (
+        ready.script("admin-get", "KEYCLOAK_BREAK_GLASS_PASSWORD").stdout == "glass-1"
+    )
+    assert ready.script("admin-delete", "KEYCLOAK_BREAK_GLASS_PASSWORD").returncode == 0
+    r = ready.script("admin-get", "KEYCLOAK_BREAK_GLASS_PASSWORD")
+    assert r.returncode != 0 and r.stdout == ""
+    assert (
+        ready.script("admin-get", "KEYCLOAK_BREAK_GLASS_USER").stdout
+        == "nettrades-break-glass"
+    )
+    status = ready.bao(
+        "operator",
+        "generate-root",
+        "-status",
+        "-format=json",
+        token=ready.recovery_token(),
+    )
+    assert json.loads(status.stdout)["started"] is False
+
+
+def test_no_service_token_can_read_admin_secrets(ready):
+    assert (
+        ready.script(
+            "admin-put", "KEYCLOAK_BREAK_GLASS_PASSWORD", stdin="glass-2"
+        ).returncode
+        == 0
+    )
+    provider = (ready.secrets / "provider" / "openbao_provider_token").read_text()
+    for tok in (ready.token(), provider):
+        r = ready.bao(
+            "kv", "get", "-mount=secret", "nettrades-admin/keycloak", token=tok
+        )
+        assert r.returncode != 0 and "glass-2" not in r.stdout
+
+
+def test_admin_secret_names_are_checked(ready):
+    for bad in ("1bad", "a b", "x;y", ""):
+        r = ready.script("admin-put", bad, stdin="v")
+        assert r.returncode != 0 and "invalid" in r.stderr
