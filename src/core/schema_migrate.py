@@ -239,7 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="set up the least-privilege roles first (db_roles.py, #262) and run "
         "the migrations as nettrades_migrate; needs MIGRATIONS_CHECKPOINT_DATABASE_URL "
-        "and NETTRADES_DB_PASSWORD_FILE",
+        "and NETTRADES_DB_PASSWORD_FILE; with MIGRATIONS_KEYCLOAK_DATABASE_URL and "
+        "NETTRADES_KEYCLOAK_DB_PASSWORD_FILE also Keycloak's database (#261)",
     )
     args = ap.parse_args(argv)
     dsn = os.environ.get("MIGRATIONS_DATABASE_URL", "")
@@ -264,6 +265,27 @@ def main(argv: list[str] | None = None) -> int:
                 if ensure_database(d):
                     print("[schema-migrate] created a database")
             db_roles.ensure_roles(dsn, checkpoint_dsn, Path(password_file))
+            # Keycloak's own database and role (#261), when it is deployed.
+            kc_dsn = os.environ.get("MIGRATIONS_KEYCLOAK_DATABASE_URL", "")
+            kc_password = os.environ.get("NETTRADES_KEYCLOAK_DB_PASSWORD_FILE", "")
+            if bool(kc_dsn) != bool(kc_password):
+                print(
+                    "[schema-migrate] MIGRATIONS_KEYCLOAK_DATABASE_URL and "
+                    "NETTRADES_KEYCLOAK_DB_PASSWORD_FILE go together",
+                    file=sys.stderr,
+                )
+                return 2
+            if kc_dsn:
+                # "uid:gid" of the keycloak container's user, which must read
+                # the password file (the image runs as 1000:0).
+                owner = os.environ.get("NETTRADES_KEYCLOAK_DB_PASSWORD_OWNER", "")
+                file_owner = None
+                if owner:
+                    uid, _, gid = owner.partition(":")
+                    file_owner = (int(uid), int(gid or 0))
+                db_roles.ensure_keycloak_database(
+                    kc_dsn, Path(kc_password), file_owner=file_owner
+                )
             as_role = db_roles.MIGRATE_ROLE
         migrate(dsn, args.dir, status_only=args.status, as_role=as_role)
     except MigrationError as e:

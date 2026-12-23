@@ -13,6 +13,16 @@
 #           init-openbao.sh rotate-provider-token
 #                                           issue a fresh provider credential token
 #           printf %s "$VALUE" | init-openbao.sh put NAME [TENANT]
+#           printf %s "$VALUE" | init-openbao.sh admin-put NAME [GROUP]
+#           init-openbao.sh admin-get NAME [GROUP]     value on stdout, no newline
+#           init-openbao.sh admin-delete NAME [GROUP]
+#
+#   ADMINISTRATOR SECRETS (#261): admin-* keep credentials that only
+#   administrators use, such as Keycloak's break-glass administrator, under
+#   secret/nettrades-admin/<GROUP> (default group: keycloak). No token any
+#   service holds can read that path (the services' token reads
+#   secret/nettrades/*, the provider token secret/nettrades-providers/*);
+#   each call derives a short-lived root token and revokes it.
 #
 #   Runs from phase-deploy.sh after `docker compose up -d`. The openbao-unseal
 #   sidecar unseals and renews on its own; it does NOT call this script.
@@ -320,6 +330,50 @@ put_secret() {  # NAME [TENANT]; value on stdin
     release_root
 }
 
+check_admin_args() {  # NAME GROUP
+    [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_]{0,127}$ ]] || die "invalid secret name: '$1'"
+    [[ "$2" =~ ^[a-z0-9][a-z0-9_-]{0,62}$ ]] || die "invalid group: '$2'"
+}
+
+admin_put() {  # NAME [GROUP]; value on stdin
+    local name="${1:-}" group="${2:-keycloak}" value
+    check_admin_args "$name" "$group"
+    value="$(cat)"
+    [[ -n "$value" ]] || die "no value on stdin"
+    acquire_root
+    # `NAME=-` reads the value from stdin, so it never appears in a process list.
+    if ! printf '%s' "$value" | bao env BAO_TOKEN="$ROOT_TOKEN" bao kv patch \
+            -mount=secret "nettrades-admin/$group" "$name=-" >/dev/null 2>&1; then
+        printf '%s' "$value" | bao env BAO_TOKEN="$ROOT_TOKEN" bao kv put \
+            -mount=secret "nettrades-admin/$group" "$name=-" >/dev/null
+    fi
+    log "stored administrator secret $name ($group)"
+    release_root
+}
+
+admin_get() {  # NAME [GROUP]
+    local name="${1:-}" group="${2:-keycloak}" value
+    check_admin_args "$name" "$group"
+    acquire_root
+    if ! value="$(bao env BAO_TOKEN="$ROOT_TOKEN" bao kv get -mount=secret \
+            -field="$name" "nettrades-admin/$group" 2>/dev/null)"; then
+        release_root
+        die "no administrator secret $name ($group)"
+    fi
+    release_root
+    printf '%s' "$value"
+}
+
+admin_delete() {  # NAME [GROUP]
+    local name="${1:-}" group="${2:-keycloak}"
+    check_admin_args "$name" "$group"
+    acquire_root
+    bao env BAO_TOKEN="$ROOT_TOKEN" bao kv patch -mount=secret \
+        -remove-data="$name" "nettrades-admin/$group" >/dev/null 2>&1 || true
+    log "removed administrator secret $name ($group)"
+    release_root
+}
+
 # wait_active: after unseal, a single-node Raft server answers reads but
 # refuses every write with "local node not active but active cluster node not
 # found" until it has elected itself leader (issue #60): milliseconds on an
@@ -432,5 +486,8 @@ case "${1:-ensure}" in
     rotate-recover) prepare_dirs; migrate_legacy; rotate_recover ;;
     rotate-provider-token) prepare_dirs; migrate_legacy; issue_provider_token ;;
     put)            shift; put_secret "$@" ;;
-    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|put NAME [TENANT]]" ;;
+    admin-put)      shift; admin_put "$@" ;;
+    admin-get)      shift; admin_get "$@" ;;
+    admin-delete)   shift; admin_delete "$@" ;;
+    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]]" ;;
 esac

@@ -1299,6 +1299,21 @@ EOF
         log_warning "init-openbao.sh not found — skipping OpenBao bootstrap"
     fi
 
+    # -----------------------------------------------------------------------------
+    # Phase 1b — Keycloak sign-in (#261)
+    # -----------------------------------------------------------------------------
+    # Idempotent. Configures the realm and clients, creates the break-glass
+    # administrator (password only in OpenBao) and removes the temporary
+    # one. Needs OpenBao, so it runs after Phase 1a. If it fails, the
+    # Coordinator still works with the service key; re-run the script.
+    log_step "Setting up Keycloak sign-in..."
+    if [[ -f "$SCRIPT_DIR/init-keycloak.sh" ]]; then
+        bash "$SCRIPT_DIR/init-keycloak.sh" \
+            || log_warning "Keycloak set-up failed: sign-in is unavailable until scripts/init-keycloak.sh succeeds (the service key still works)."
+    else
+        log_warning "init-keycloak.sh not found — skipping Keycloak set-up"
+    fi
+
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
         log_info "Starting Grove observability stack..."
         if [[ -f "$DEPLOY_DIR/docker-compose.grove.yaml" ]]; then

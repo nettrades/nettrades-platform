@@ -25,6 +25,10 @@ Behaviour
   the service answers 503 (fail closed).
 * The only bypass is an explicit developer opt-out: ``AUTH_ENABLED=false``
   **and** ``ENVIRONMENT=development``.  It is never honoured otherwise.
+* Keycloak sign-in (#261): a Bearer value shaped like a JWT is let through
+  only to routes that declare ``identity.access.require_principal``. That
+  dependency checks the token, the principal and its role on every request.
+  On any other route a JWT is just a wrong key (401).
 """
 
 import hmac
@@ -32,6 +36,10 @@ import json
 import logging
 import os
 from typing import Iterable, Optional
+
+from starlette.routing import Match
+
+from identity.tokens import looks_like_jwt
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +120,27 @@ async def _deny(send, status: int, detail: str, www_authenticate: bool) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
+def _route_accepts_signin(scope) -> bool:
+    """True when the route this request goes to declares require_principal.
+    The answer per route is worked out once and kept on the app."""
+    app = scope.get("app")
+    router = getattr(app, "router", None)
+    if router is None:
+        return False
+    cache = getattr(app.state, "_signin_routes", None)
+    if cache is None or cache[0] is not router.routes or cache[1] != len(router.routes):
+        from identity.access import accepts_signin
+
+        routes = [r for r in router.routes if accepts_signin(r)]
+        cache = (router.routes, len(router.routes), routes)
+        app.state._signin_routes = cache
+    for route in cache[2]:
+        match, _ = route.matches(scope)
+        if match == Match.FULL:
+            return True
+    return False
+
+
 class ServiceKeyAuthMiddleware:
     """ASGI middleware enforcing the service API key on every route."""
 
@@ -155,6 +184,14 @@ class ServiceKeyAuthMiddleware:
             return
 
         presented = extract_presented_key(scope.get("headers", []))
+        if (
+            scope["type"] == "http"
+            and looks_like_jwt(presented)
+            and _route_accepts_signin(scope)
+        ):
+            # The route's require_principal dependency checks the token.
+            await self.app(scope, receive, send)
+            return
         if not key_matches(presented, expected):
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1008})
