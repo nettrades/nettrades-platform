@@ -104,6 +104,7 @@ nav:
       - Logical: developer/solution-architecture-logical.md
       - Technical: developer/technical-solution-architecture.md
       - Odoo exit plan: developer/odoo-exit-plan.md
+      - 'Odoo exit: parity and refinements': developer/odoo-parity-and-architecture-refinement.md
       - Selling spare capacity: developer/marketplace-selling-capacity.md
       - Architecture review (2026-12): developer/architecture-review-2026-12.md
       - 'Use case: a large organisation': developer/use-case-large-organisation.md
