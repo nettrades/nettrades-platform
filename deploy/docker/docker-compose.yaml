@@ -301,9 +301,13 @@ services:
     environment:
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
-      - CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
+      # The control plane connects as nettrades_app, a role with no special
+      # rights (#262); its password is in a file only this service and
+      # infra-migrate mount.
+      - CHECKPOINT_DATABASE_URL=postgresql://nettrades_app@postgres:5432/checkpoints
       # Platform state (issue #23); schema applied by infra-migrate.
-      - INFRA_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
+      - INFRA_DATABASE_URL=postgresql://nettrades_app@postgres:5432/nettrades_infra
+      - NETTRADES_DB_PASSWORD_FILE=/run/db/nettrades_app_password
       - LANGGRAPH_API_KEY=${LANGGRAPH_API_KEY}
       - AUTH_PUBLIC_PATHS=/metrics   # internal Prometheus scrape; blocked at Traefik below
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
@@ -368,6 +372,8 @@ services:
       - ./secrets/app:/run/secrets:ro
       # NODE TLS certificate and key (scripts/init-node-tls.sh).
       - ./secrets/node-tls:/run/node-tls:ro
+      # nettrades_app's database password (#262), written by infra-migrate.
+      - ./secrets/db:/run/db:ro
       # Mounted into this service only: the Coordinator stores provider
       # credentials with it.
       - ./secrets/provider:/run/provider:ro
@@ -430,12 +436,19 @@ services:
       context: ../../
       dockerfile: deploy/docker/Dockerfile.langgraph
     container_name: infra-migrate
-    command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra"]
+    # --roles: first set up the least-privilege roles (db_roles.py, #262) with
+    # the bootstrap account, then apply the migrations as nettrades_migrate.
+    command: ["python", "schema_migrate.py", "--dir", "/app/deploy/docker/migrations/nettrades_infra", "--roles"]
     restart: "no"
     networks:
       - internal
     environment:
       - MIGRATIONS_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/nettrades_infra
+      - MIGRATIONS_CHECKPOINT_DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/checkpoints
+      - NETTRADES_DB_PASSWORD_FILE=/run/db/nettrades_app_password
+    volumes:
+      # Writes nettrades_app's password here once (0600 in a 0700 folder).
+      - ./secrets/db:/run/db
     depends_on:
       postgres:
         condition: service_healthy
