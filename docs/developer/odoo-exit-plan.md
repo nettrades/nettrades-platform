@@ -255,6 +255,38 @@ agents locally against their Odoo.
 - **A hoster channel:** Odoo hosting partners can offer it to Community
   customers as a sovereign alternative to Odoo's cloud AI.
 
+**What it replaces, and what it doesn't:**
+- It gives Odoo Community the **AI and agent features**: questions about the
+  business's data, summaries and drafts on the record in view, assistants
+  built in Agent Studio (ADR-042), and, with a Coordinator, agent actions in
+  Odoo with approvals, undo and audit (ADR-029, ADR-049).
+- It does **not** replace Odoo Enterprise. Customers buy Enterprise for other
+  apps and features, for Odoo's support and for hosted upgrades; the add-on
+  adds none of these, and it works with Enterprise as well as Community.
+- **With a NODE only:** chat, summaries and drafts; the person applies the
+  result in Odoo. **With a Coordinator:** agents also act in Odoo, through the
+  Connector Gateway, under a dedicated Odoo user with limited rights.
+
+**Positioning:** "local AI agents for Odoo, running on your own NODE or
+Coordinator". Not "avoid paying for Odoo Enterprise". The listing says what
+the add-on does, not what it saves against Odoo's products.
+
+**The Odoo Apps rules on Enterprise** (vendor guidelines, "Functionalities"
+and "Additional Rules"). The add-on:
+- must not break the Odoo Enterprise Subscription Agreement;
+- must not alter the code that checks Enterprise licences and collects usage
+  statistics, or the separation between portal and internal users;
+- must not be a clone of an Enterprise module, built to duplicate its
+  functions. Odoo can unpublish such an app at any time;
+- must not be advertised in a way that hurts another vendor's reputation or
+  business.
+
+The add-on meets these by staying what it is: a client for a separate
+platform, with its work done in NETTRADES on the customer's hardware, not a
+copy of Odoo's AI app. Before it is published or marketed, the current Odoo
+agreements are checked by someone qualified; the guidelines page is not the
+agreement itself.
+
 **Decisions it needs:**
 - **The add-on's licence:** add-ons on the Odoo Apps store are commonly LGPL-3
   or OPL-1. A thin client can be permissive or LGPL without exposing
@@ -269,6 +301,17 @@ agents locally against their Odoo.
     the outside service is the customer's own NODE or Coordinator;
   - no activation key: the key the add-on holds signs in to the customer's
     own NODE or Coordinator (ADR-044) and unlocks nothing.
+- **Reaching a NODE from Odoo on another computer:** today the NODE's API
+  serves programs on the same computer. An opt-in setting to accept requests
+  from the local network (HTTPS, the application key, an allow-list of
+  addresses) is a NODE security change with its own issue.
+- **Who a request acts for:** one key for the whole Odoo, or each Odoo user's
+  identity through the Coordinator's Keycloak (ADR-034), which gives audit
+  per person.
+- **Installation:** by copying the add-on into Odoo's addons path, with no
+  Python dependencies beyond Odoo's own (a store rule); also through OCA
+  packaging, Odoo.sh, or a hosting partner. Odoo Online can't install
+  third-party apps.
 
 ## 9. Decisions and ADR changes
 
