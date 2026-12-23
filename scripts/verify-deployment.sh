@@ -77,6 +77,13 @@ run_check "nettrades_infra database exists" \
 run_check "checkpoints database exists" \
     bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='checkpoints'\" | grep -q 1"
 
+# Least-privilege roles (#262): the control plane's role has no special rights.
+run_check "nettrades_app has no superuser, CREATEROLE, CREATEDB or BYPASSRLS right" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls FROM pg_roles WHERE rolname='nettrades_app'\" | grep -qx f"
+
+run_check "langgraph-server connects to nettrades_infra as nettrades_app" \
+    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT count(*) FROM pg_stat_activity WHERE datname='nettrades_infra' AND usename='odoo' AND application_name NOT LIKE 'psql%' AND pid <> pg_backend_pid()\" | grep -qx 0"
+
 INFRA_TABLES=$(docker compose exec -T postgres psql -U odoo -d nettrades_infra -tAc \
     "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE';" 2>/dev/null | tr -d ' ')
 # ADR-020 adds tables (nettrades_secret_reference etc.). Check is a
