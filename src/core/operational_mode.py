@@ -36,7 +36,9 @@
 #               host names (Compose service names such as llama-cpp), and
 #               hosts the administrator lists in
 #               NETTRADES_LOCAL_INFERENCE_HOSTS (comma separated), for the
-#               organisation's own data-centre servers.
+#               organisation's own data-centre servers, and the hosts of
+#               the data-centre engines registered as inference providers
+#               (set_registered_hosts, from inference_providers.py).
 #     EXTERNAL  everything else, including an empty or unparseable URL
 #               (a provider SDK with no base URL calls its vendor's cloud).
 #
@@ -118,6 +120,18 @@ def _local_hosts() -> set[str]:
     return {h.strip().lower() for h in raw.split(",") if h.strip()}
 
 
+# Hosts of the data-centre engines the administrator registered
+# (inference_providers.py, #180). ADR-045 decision 8 counts them as the
+# organisation's own computing. Replaced as a whole on every change.
+_registered_hosts: frozenset = frozenset()
+
+
+def set_registered_hosts(hosts) -> None:
+    """Set the hosts of the registered data-centre engines."""
+    global _registered_hosts
+    _registered_hosts = frozenset(h.lower() for h in hosts)
+
+
 def destination_of_url(url: Any) -> str:
     """LOCAL if ``url`` points inside the organisation, otherwise EXTERNAL."""
     if not isinstance(url, str) or not url:
@@ -128,7 +142,7 @@ def destination_of_url(url: Any) -> str:
         return EXTERNAL
     if not host:
         return EXTERNAL
-    if host == "localhost" or host in _local_hosts():
+    if host == "localhost" or host in _local_hosts() or host in _registered_hosts:
         return LOCAL
     try:
         ip = ipaddress.ip_address(host)

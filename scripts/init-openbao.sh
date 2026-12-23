@@ -10,6 +10,8 @@
 #           init-openbao.sh renew           renew the services' token now
 #           init-openbao.sh rotate-token    issue a fresh periodic service token
 #           init-openbao.sh rotate-recover  issue a fresh periodic recovery token
+#           init-openbao.sh rotate-provider-token
+#                                           issue a fresh provider credential token
 #           printf %s "$VALUE" | init-openbao.sh put NAME [TENANT]
 #
 #   Runs from phase-deploy.sh after `docker compose up -d`. The openbao-unseal
@@ -20,6 +22,16 @@
 #   deploy/docker/secrets/unseal/openbao_recover_token  mounted ONLY into openbao-unseal
 #   deploy/docker/secrets/app/openbao_token             read-only token mounted into
 #                                                       the services that read secrets
+#   deploy/docker/secrets/provider/openbao_provider_token
+#                                                       mounted ONLY into langgraph-server
+#                                                       (the Coordinator) and the
+#                                                       openbao-unseal sidecar (renewal)
+#
+#   The provider token (#180) may create, read, update and delete only
+#   secret/nettrades-providers/*: the credentials of the inference providers
+#   the administrator registers on the Coordinator. The services' token stays
+#   read-only and cannot read them; the provider token cannot read anything
+#   else.
 #
 #   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
 #   unseal key, so anything that could read that key could mint a new root
@@ -67,6 +79,8 @@ TOKEN_DIR="$SECRETS_DIR/app"
 UNSEAL_FILE="$UNSEAL_DIR/openbao_unseal"
 RECOVER_FILE="$UNSEAL_DIR/openbao_recover_token"
 TOKEN_FILE="$TOKEN_DIR/openbao_token"
+PROVIDER_DIR="$SECRETS_DIR/provider"
+PROVIDER_TOKEN_FILE="$PROVIDER_DIR/openbao_provider_token"
 TOKEN_PERIOD="${OPENBAO_TOKEN_PERIOD:-720h}"
 
 # -----------------------------------------------------------------------------
@@ -93,8 +107,8 @@ json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 # Directories, legacy migration, host uid
 # -----------------------------------------------------------------------------
 prepare_dirs() {
-    mkdir -p "$UNSEAL_DIR" "$TOKEN_DIR"
-    chmod 700 "$SECRETS_DIR" "$UNSEAL_DIR" "$TOKEN_DIR"
+    mkdir -p "$UNSEAL_DIR" "$TOKEN_DIR" "$PROVIDER_DIR"
+    chmod 700 "$SECRETS_DIR" "$UNSEAL_DIR" "$TOKEN_DIR" "$PROVIDER_DIR"
 }
 
 migrate_legacy() {
@@ -131,6 +145,14 @@ path "secret/metadata/nettrades/*" {
   capabilities = ["read", "list"]
 }'
 
+# Provider credentials (#180): this path only, and nothing else.
+PROVIDER_POLICY='path "secret/data/nettrades-providers/*" {
+  capabilities = ["create", "update", "read", "delete"]
+}
+path "secret/metadata/nettrades-providers/*" {
+  capabilities = ["read", "list", "delete"]
+}'
+
 # Narrow recovery policy. On OpenBao 2.7.3+ the `generate-root` flow requires
 # a token with sudo on sys/generate-root-token/*; this policy grants exactly
 # that and nothing else. The token still needs the unseal key to advance the
@@ -164,6 +186,7 @@ create_policy_token() {  # root_token policy display_name
 
 create_service_token()  { create_policy_token "$1" nettrades-read    nettrades-services; }
 create_recovery_token() { create_policy_token "$1" nettrades-recover nettrades-recover; }
+create_provider_token() { create_policy_token "$1" nettrades-providers nettrades-providers; }
 
 token_is_periodic() {  # token -> exit 0 if it has a period (renewable forever)
     local p
@@ -253,6 +276,24 @@ rotate_recover() {
     fi
     log "issued a periodic recovery token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
     release_root
+}
+
+# Writes the provider policy and issues a fresh provider token, revoking the
+# old one. With a root token already held ($1), it uses it; otherwise it
+# derives and releases one.
+issue_provider_token() {
+    local root="${1:-}" own=0 old="" new
+    if [[ -z "$root" ]]; then acquire_root; root="$ROOT_TOKEN"; own=1; fi
+    printf '%s\n' "$PROVIDER_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-providers - >/dev/null
+    [[ -f "$PROVIDER_TOKEN_FILE" ]] && old="$(cat "$PROVIDER_TOKEN_FILE")"
+    new="$(create_provider_token "$root")"
+    write_secret_file "$PROVIDER_TOKEN_FILE" "$new"
+    if [[ -n "$old" ]]; then
+        bao env BAO_TOKEN="$root" bao token revoke "$old" >/dev/null 2>&1 || true
+    fi
+    log "issued a periodic provider credential token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
+    [[ $own -eq 1 ]] && release_root
+    return 0
 }
 
 renew_token() {
@@ -345,6 +386,8 @@ ensure() {
         write_secret_file "$TOKEN_FILE" "$(create_service_token "$root")"
         log "creating periodic recovery token"
         write_secret_file "$RECOVER_FILE" "$(create_recovery_token "$root")"
+        log "writing nettrades-providers policy and its token"
+        issue_provider_token "$root"
         log "revoking root token"
         bao env BAO_TOKEN="$root" bao token revoke "$root" >/dev/null 2>&1 || \
             warn "root token could not be revoked; revoke manually"
@@ -367,6 +410,13 @@ ensure() {
         rotate_token
     fi
 
+    # An install from before #180 has no provider token yet; a token that is
+    # no longer periodic (or has expired) is replaced.
+    if [[ ! -f "$PROVIDER_TOKEN_FILE" ]] || ! token_is_periodic "$(cat "$PROVIDER_TOKEN_FILE")"; then
+        warn "provider credential token is missing or not periodic: issuing one"
+        issue_provider_token
+    fi
+
     if [[ ! -f "$RECOVER_FILE" ]]; then
         warn "recovery token is missing ($RECOVER_FILE): rotate-token and put will fail on 2.7.3+ until it exists"
         warn "  if you upgraded from 2.5.x, see docs/developer/rpc-fabric.md for manual recovery"
@@ -380,6 +430,7 @@ case "${1:-ensure}" in
     renew)          renew_token ;;
     rotate-token)   prepare_dirs; migrate_legacy; rotate_token ;;
     rotate-recover) prepare_dirs; migrate_legacy; rotate_recover ;;
+    rotate-provider-token) prepare_dirs; migrate_legacy; issue_provider_token ;;
     put)            shift; put_secret "$@" ;;
-    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|put NAME [TENANT]]" ;;
+    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|put NAME [TENANT]]" ;;
 esac

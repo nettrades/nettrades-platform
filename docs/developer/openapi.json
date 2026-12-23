@@ -590,6 +590,184 @@
         ]
       }
     },
+    "/inference-providers": {
+      "get": {
+        "operationId": "list_inference_providers_inference_providers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Inference Providers"
+      },
+      "post": {
+        "operationId": "register_inference_provider_inference_providers_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Register Inference Provider"
+      }
+    },
+    "/inference-providers/{name}": {
+      "delete": {
+        "operationId": "remove_inference_provider_inference_providers__name__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Inference Provider"
+      }
+    },
+    "/inference-providers/{name}/disable": {
+      "post": {
+        "operationId": "disable_inference_provider_inference_providers__name__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Inference Provider"
+      }
+    },
+    "/inference-providers/{name}/enable": {
+      "post": {
+        "operationId": "enable_inference_provider_inference_providers__name__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Inference Provider"
+      }
+    },
+    "/inference-providers/{name}/test": {
+      "post": {
+        "operationId": "test_inference_provider_inference_providers__name__test_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Test Inference Provider"
+      }
+    },
     "/invoke": {
       "post": {
         "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- Requires the 'X-API-Key' header with a valid API key.\n- The API key must match the LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: the pinned inference track is temporarily unreachable\n       (see ClusterRecovering below). The response carries a\n       Retry-After header so the client can back off and retry.\n\nCLUSTER RECOVERY POLICY (2026-10):\nWhen a session is pinned to the RPC track (state[\"inference_track\"]\n== \"rpc\") and the RPC cluster is temporarily unreachable, the\nsupervisor raises ClusterRecovering rather than silently falling\nback to local inference.\n\nSilent fallback was rejected because:\n  - The RPC cluster serves a larger model than the local fallback.\n  - Mid-conversation downgrade produces visibly worse answers and\n    can introduce factual inconsistencies between turns.\n  - Users cannot tell that the backend changed, so they interpret\n    the quality drop as a bug.\n\nFailing loudly is the correct behaviour. The user sees a clear\nmessage, retries once the cluster has recovered (typically within\ntens of seconds, because the supervisor promotes a warm spare or\nthe master restarts with a reduced topology), and the conversation\ncontinues from the last checkpoint.",

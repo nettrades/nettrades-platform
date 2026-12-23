@@ -82,9 +82,10 @@ from typing import List, Literal, Optional
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 import db
+import inference_providers
 import node_enrolment
 import node_policy
 import node_store
@@ -506,6 +507,12 @@ async def lifespan(app: FastAPI):
     # is the rest of the NODEs' policy (issue #184).
     operational_mode.configure(pools.infra)
     node_policy.configure(pools.infra)
+    # Data-centre inference providers (#180): their keys are in OpenBao under
+    # the provider token; their hosts count as the organisation's own.
+    inference_providers.configure(
+        inference_providers.OpenBaoCredentialStore.from_env(os.environ)
+    )
+    await inference_providers.refresh_hosts(pools.infra)
     try:
         # The checkpointer shares the checkpoints pool (autocommit, dict rows,
         # no prepared statements: what AsyncPostgresSaver needs from a pool).
@@ -589,6 +596,8 @@ async def lifespan(app: FastAPI):
         ml_models.clear()
         operational_mode.configure(None)
         node_policy.configure(None)
+        inference_providers.configure(None)
+        operational_mode.set_registered_hosts(set())
         await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")
 
@@ -1243,6 +1252,168 @@ async def put_node_policy(req: _NodePolicyRequest):
             detail={"error": "the NODE policy change was not saved"},
         ) from None
     return _node_policy_body(row)
+
+
+# =============================================================================
+# INFERENCE PROVIDERS (issue #180, ADR-045 decision 1)
+# =============================================================================
+#   GET    /inference-providers               the providers (never their keys)
+#   POST   /inference-providers               register: {name, kind, endpoint,
+#                                             models: [{name, identity}],
+#                                             data_class_ceiling, jurisdiction,
+#                                             api_key}. 201; 422 if a check
+#                                             fails (an endpoint that answers
+#                                             without a key, or with a made-up
+#                                             one, is refused); 409 if the name
+#                                             is taken.
+#   POST   /inference-providers/{name}/test   auth, model list, one completion
+#   POST   /inference-providers/{name}/enable | /disable
+#   DELETE /inference-providers/{name}        the provider, then its key
+# All need the service key, and answer 503 while OpenBao's provider token is
+# not configured. The key goes to OpenBao and never into the database or logs.
+# =============================================================================
+class _ProviderModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str
+    identity: str
+
+
+class _ProviderRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str
+    kind: str
+    endpoint: str
+    models: list[_ProviderModel]
+    data_class_ceiling: str
+    jurisdiction: str
+    api_key: SecretStr
+
+
+def _provider_store():
+    s = inference_providers.store()
+    if s is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": "OpenBao's provider token is not configured"},
+        )
+    return s
+
+
+def _provider_error(e: Exception) -> HTTPException:
+    """The HTTP answer for a provider error; the message never holds a key."""
+    ip = inference_providers
+    code = {
+        ip.Invalid: status.HTTP_422_UNPROCESSABLE_ENTITY,
+        ip.Refused: status.HTTP_422_UNPROCESSABLE_ENTITY,
+        ip.Exists: status.HTTP_409_CONFLICT,
+        ip.NotFound: status.HTTP_404_NOT_FOUND,
+        ip.CredentialStoreError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    }.get(type(e))
+    if code is None:
+        _logger.error("inference provider change not saved: %s", type(e).__name__)
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": "the change was not saved"},
+        )
+    return HTTPException(status_code=code, detail={"error": str(e)})
+
+
+@app.get("/inference-providers", dependencies=[Depends(require_api_key)])
+async def list_inference_providers():
+    pool = _require_infra_pool()
+    try:
+        return {"providers": await inference_providers.list_providers(pool)}
+    except Exception as e:
+        raise _provider_error(e) from None
+
+
+@app.post(
+    "/inference-providers",
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_api_key)],
+)
+async def register_inference_provider(request: Request):
+    # Validated here, not by FastAPI: its 422 answer would echo the body,
+    # and the body holds the provider's API key.
+    try:
+        req = _ProviderRequest.model_validate(await request.json())
+    except ValidationError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "error": "the provider is not valid",
+                "fields": e.errors(
+                    include_input=False, include_url=False, include_context=False
+                ),
+            },
+        ) from None
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": "the body must be JSON"},
+        ) from None
+    pool = _require_infra_pool()
+    store = _provider_store()
+    spec = req.model_dump(exclude={"api_key"})
+    try:
+        return await inference_providers.register(
+            pool,
+            store,
+            spec,
+            req.api_key.get_secret_value(),
+            changed_by="service",
+            transport=inference_providers.transport(),
+        )
+    except Exception as e:
+        raise _provider_error(e) from None
+
+
+@app.post("/inference-providers/{name}/test", dependencies=[Depends(require_api_key)])
+async def test_inference_provider(name: str):
+    pool = _require_infra_pool()
+    store = _provider_store()
+    try:
+        return await inference_providers.test(
+            pool,
+            store,
+            name,
+            changed_by="service",
+            transport=inference_providers.transport(),
+        )
+    except Exception as e:
+        raise _provider_error(e) from None
+
+
+async def _set_provider_enabled(name: str, enabled: bool):
+    pool = _require_infra_pool()
+    try:
+        return await inference_providers.set_enabled(
+            pool, name, enabled, changed_by="service"
+        )
+    except Exception as e:
+        raise _provider_error(e) from None
+
+
+@app.post("/inference-providers/{name}/enable", dependencies=[Depends(require_api_key)])
+async def enable_inference_provider(name: str):
+    return await _set_provider_enabled(name, True)
+
+
+@app.post(
+    "/inference-providers/{name}/disable", dependencies=[Depends(require_api_key)]
+)
+async def disable_inference_provider(name: str):
+    return await _set_provider_enabled(name, False)
+
+
+@app.delete("/inference-providers/{name}", dependencies=[Depends(require_api_key)])
+async def remove_inference_provider(name: str):
+    pool = _require_infra_pool()
+    store = _provider_store()
+    try:
+        return await inference_providers.remove(pool, store, name, changed_by="service")
+    except Exception as e:
+        raise _provider_error(e) from None
 
 
 @app.post("/nodes/{node_key}/revoke", dependencies=[Depends(require_api_key)])
