@@ -256,3 +256,90 @@ def test_db_py_reads_the_password_from_its_file(tmp_path, monkeypatch):
     monkeypatch.delenv("NETTRADES_DB_PASSWORD_FILE")
     plain = "postgresql://nettrades_app@postgres:5432/nettrades_infra"
     assert db.with_password(plain) == plain
+
+
+# -----------------------------------------------------------------------------
+# #261: Keycloak's own database and role
+# -----------------------------------------------------------------------------
+@pytest.fixture
+def keycloak_db(pg_database, tmp_path):
+    """A Keycloak database set up as infra-migrate does, beside the
+    Coordinator's own (setup)."""
+    dsn = pg_database()
+    password_file = tmp_path / "db" / "keycloak_password"
+    out = []
+    db_roles.ensure_keycloak_database(dsn, password_file, log=out.append)
+    return {
+        "dsn": dsn,
+        "as_keycloak": make_conninfo(dsn, user=db_roles.KEYCLOAK_ROLE),
+        "password_file": password_file,
+        "log": out,
+    }
+
+
+def test_keycloak_has_its_own_role_without_special_rights(keycloak_db):
+    with psycopg.connect(keycloak_db["as_keycloak"]) as c:
+        row = c.execute(
+            "SELECT rolsuper, rolbypassrls, rolcreatedb, rolcreaterole, rolreplication"
+            " FROM pg_roles WHERE rolname = current_user"
+        ).fetchone()
+        assert row == (False, False, False, False, False)
+        # It owns its database's schema, so its own migrations can run.
+        c.execute("CREATE TABLE kc_probe (id int)")
+        c.execute("DROP TABLE kc_probe")
+        owner = c.execute(
+            "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = current_database()"
+        ).fetchone()[0]
+        assert owner == db_roles.KEYCLOAK_ROLE
+
+
+def test_keycloak_and_the_coordinator_cant_reach_each_others_database(
+    setup, keycloak_db
+):
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(
+            make_conninfo(setup["infra"], user=db_roles.KEYCLOAK_ROLE)
+        ).close()
+    with pytest.raises(psycopg.OperationalError):
+        psycopg.connect(
+            make_conninfo(keycloak_db["dsn"], user=db_roles.APP_ROLE)
+        ).close()
+
+
+def test_keycloak_password_file_is_private_and_setup_is_repeatable(keycloak_db):
+    pf = keycloak_db["password_file"]
+    mode = stat.S_IMODE(pf.stat().st_mode)
+    assert mode == 0o600
+    before = pf.read_text()
+    out = []
+    db_roles.ensure_keycloak_database(keycloak_db["dsn"], pf, log=out.append)
+    assert pf.read_text() == before
+    assert not any(before in line for line in keycloak_db["log"] + out)
+    assert not any("created" in line for line in out)
+
+
+def test_keycloak_database_is_created_when_missing(pg_server, tmp_path):
+    import uuid
+
+    name = "nt_kc_" + uuid.uuid4().hex[:10]
+    dsn = f"{pg_server}/{name}"
+    try:
+        db_roles.ensure_keycloak_database(dsn, tmp_path / "kc", log=lambda *_: None)
+        with psycopg.connect(make_conninfo(dsn, user=db_roles.KEYCLOAK_ROLE)) as c:
+            assert c.execute("SELECT current_database()").fetchone()[0] == name
+    finally:
+        with psycopg.connect(f"{pg_server}/postgres", autocommit=True) as c:
+            c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+def test_keycloak_password_file_can_be_handed_to_the_containers_user(
+    pg_database, tmp_path
+):
+    pf = tmp_path / "kc" / "keycloak_db_password"
+    me = (os.getuid(), os.getgid())
+    db_roles.ensure_keycloak_database(
+        pg_database(), pf, log=lambda *_: None, file_owner=me
+    )
+    st = pf.stat()
+    assert (st.st_uid, st.st_gid) == me and stat.S_IMODE(st.st_mode) == 0o600
+    assert stat.S_IMODE(pf.parent.stat().st_mode) == 0o700
