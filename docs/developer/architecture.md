@@ -487,7 +487,7 @@ Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially 
 
 > **Being replaced.** This section shows the old `spoke-agent.py` registration. New NODEs enrol with a single-use token and a per-NODE key pair, and sign their heartbeats (ADR-034 decision 9, #167). The proposed ADR-047 and ADR-048 move the GPU worker into the NODE daemon, and add discovery, pairing codes and fleet tokens.
 
-A NODE talks to three different endpoints with three different purposes. Confusing them is a common source of "the spoke registered but the platform doesn't see it" bugs.
+A NODE talks to three different endpoints with three different purposes. Confusing them is a common source of "the NODE registered but the platform doesn't see it" bugs.
 
 ```mermaid
 flowchart TB
@@ -948,7 +948,7 @@ The four claims (§4) are what the demo proves. Everything else is supporting ev
 
 * "The data-centre tier. The full model, entirely in VRAM, tensor-parallel across four NVLink-connected GPUs." (Claim 3)
 
-* "When a spoke fails, the platform evaluates the failover hierarchy. It either promotes a same-model spare, routes to the data-centre tier, or fails loudly with HTTP 503. It never silently downgrades to a smaller model." (Claim 4, with the code visible)
+* "When a NODE fails, the platform evaluates the failover hierarchy. It either promotes a same-model spare, routes to the data-centre tier, or fails loudly with HTTP 503. It never silently downgrades to a smaller model." (Claim 4, with the code visible)
 
 * "The failover hierarchy is designed and testable. It is being exercised live for the first time today."
 
@@ -1392,7 +1392,7 @@ Gaps:
 
 * External API adapter (Tier 5). `allow_external_api_fallback` is a config flag. No code implements the adapter. The adapter needs to be a new module (`src/core/agents/external_api_agent.py` or similar) that speaks OpenAI-compatible and Anthropic-compatible protocols, and the supervisor's Tier 5 branch in `_select_inference_track` needs to call it.
 
-* Apple Silicon spoke. `scripts/spoke-agent.py::_detect_apple_gpus()` exists and reports the GPU's unified memory budget. `install-spoke.sh` has no Metal build path. Apple Silicon spoke. spoke-agent.py::_detect_apple_gpus()` exists. `install-spoke.sh` has no Metal build path. The gap is the installer: add `-DGGML_METAL=ON` when `HAS_APPLE` is true, and add a `SK_AP` vendor branch to the installer's detection.
+* Apple Silicon NODE. `scripts/spoke-agent.py::_detect_apple_gpus()` exists and reports the GPU's unified memory budget. `install-spoke.sh` has no Metal build path. Apple Silicon NODE. spoke-agent.py::_detect_apple_gpus()` exists. `install-spoke.sh` has no Metal build path. The gap is the installer: add `-DGGML_METAL=ON` when `HAS_APPLE` is true, and add a `SK_AP` vendor branch to the installer's detection.
 
 * Hub inference pool (H200). The `dynamo` track currently points at the V100 vLLM on the same host. The H200 target is an upgrade of the same track: the same `LLM_BASE_URL` env var points at the H200 pool instead. No code change; a deployment change.
 
@@ -1647,6 +1647,6 @@ Summary of the graceful shutdown design
 | 2. `PRESHUTDOWN` in the Go service (Windows) | one day | The drain completing on Windows | change 1 |
 | 3. Disk-backed checkpoints | blocked on upstream | Power cut, forced reset | llama.cpp #20697 |
 
-For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a NODE is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the NODE or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
+For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a NODE is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the NODE or fails over to Tier 2 without losing the conversation. The user experience is: "the NODE went away, the platform fell back, the conversation continued." That is the claim.
 
 Changes 2 and 3 are for the production state, after the demo. They belong in `FUTURE-STATE.md` as an addendum to Phase 3 (inference fabric extensions), not in the current milestone.
