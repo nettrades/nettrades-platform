@@ -1505,7 +1505,7 @@ graph TB
                                           │                                     │
                                           ▼                                     │
 ┌───────────────────────────────────────────────────────────────────────┐       │
-│                          CLIENT COMPANY (Sub Hub)                       │       │
+│                          CLIENT COMPANY (Coordinator)                       │       │
 │                                                                       │       │
 │ ┌───────────┐ ┌───────────┐ ┌───────────┐ ┌───────────┐ ┌───────────┐ │       │
 │ │   ODOO    │ │ LANGGRAPH │ │ DYNAMO    │ │ LLAMA.CPP │ │ POSTGRES  │ │       │
@@ -1600,7 +1600,7 @@ graph TB
 │                                    │                              │
 │                                    ▼                              │
 │  ┌─────────────────────────────────────────────────────────────┐  │
-│  │               COMPANIES/ORGANISATIONS SUB-HUBS              │  │
+│  │               COMPANIES/ORGANISATIONS COORDINATORS              │  │
 │  │                                                             │  │
 │  │  • Full NETTRADES stack (Odoo, Dynamo, etc.)                │  │
 │  │  • Admin manages with root/sudo                             │  │

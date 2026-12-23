@@ -79,7 +79,7 @@ For the Node binary, use the version endpoint; for the Docker Coordinator, use -
 
 21. **Bind every service except Traefik to** `127.0.0.1`. LAN exposure is opt-in (WireGuard / mTLS) and never the default.
 
-22. **Spoke RPC binds to the WireGuard interface address, never** `0.0.0.0`.
+22. **NODE RPC binds to the WireGuard interface address, never** `0.0.0.0`.
 
 23. **Do not add a second orchestration runtime**. LangGraph is the execution engine. React Flow is a canvas that compiles to LangGraph JSON. LangFlow is not embedded.
 
@@ -936,7 +936,7 @@ The Launcher's **Deploy** tab offers five profiles (Sovereign in a Box, Sovereig
 | Bridge architecture | `docs/developer/bridge-architecture.md` |
 | LangGraph supervisor | `src/core/supervisor.py, docs/developer/langgraph-supervisor-state-machine.md` |
 | Enterprise gateway | `src/core/odoo_proxy/main.py, src/connectors/*.py` |
-| Hub/spoke topology | `docs/operations/deployment-perspective-network-diagram.md` |
+| HUB/NODE topology | `docs/operations/deployment-perspective-network-diagram.md` |
 | GPU admin | `odoo-modules/nettrades_gpu_admin/, docs/developer/nvidia-dynamo-integration.md` |
 | Self-improving loop | `docs/developer/self-improving-loop.md` |
 | Overall deployment | `deploy/docker/docker-compose.yaml`, `deploy/docker/Dockerfile.odoo` |

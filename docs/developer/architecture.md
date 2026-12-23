@@ -137,7 +137,7 @@ flowchart TB
   class ODOO,SAP,SF,N8N,STUDIO opt
 ```
 
-### Compatibility with Hub / Sub-Hub / Spoke
+### Compatibility with HUB / Coordinator / NODE (formerly Hub / Sub-Hub / Spoke)
 
 | Existing topology	| New vocabulary	| What it maps to |
 |---|---|---|
@@ -145,9 +145,9 @@ flowchart TB
 | Sub-Hub (one per client)	| Coordinator role	| Governance (identity, keys, budgets, audit, tenancy) + Control (registry, routing, failover). Runs on any Node. Still one per tenant/network. |
 | Spoke (per computer)	| Node	| The machine running the NETTRADES Node agent. Still one per computer. |
 
-The four-plane model (Surface / Governance / Control / Data) lives inside each Sub-Hub. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
+The four-plane model (Surface / Governance / Control / Data) lives inside each Coordinator. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
 
-The graceful-shutdown extension: the Node (spoke) sends a `draining: true` heartbeat to the Coordinator, not to Odoo and LangGraph separately. The file-based drain trigger (`drain.requested`/`drain.complete`) remains transport-agnostic; only the heartbeat endpoint changes when Odoo is removed from the control plane.
+The graceful-shutdown extension: the NODE sends a `draining: true` heartbeat to the Coordinator, not to Odoo and LangGraph separately. The file-based drain trigger (`drain.requested`/`drain.complete`) remains transport-agnostic; only the heartbeat endpoint changes when Odoo is removed from the control plane.
 
 One caution: the Hub should still hold no tenant business data. The cross-tenant checkpoint sync remains the hard jurisdictional problem, and the Node/Coordinator split does not solve it — it only makes the tenant-side boundary cleaner.
 
@@ -479,15 +479,15 @@ How the split is computed (`rpc_scheduler.py::compute_layer_assignment`):
 
 The resulting strings are written to `rpc.env` as `RPC_BACKENDS`, `RPC_SPLIT`, and `RPC_N_GPU_LAYERS`, and the master is recreated with `docker compose --profile rpc up -d --force-recreate llama-rpc-master`.
 
-Why the pipeline is per-GPU, not per-machine. A machine with six GPUs does not present one 72 GB device; it presents six 12 GB devices. rpc-server must be started once per device, with `HIP_VISIBLE_DEVICES=<n>` (or `CUDA_VISIBLE_DEVICES=<n>`, or `ONEAPI_DEVICE_SELECTOR=level_zero:<n>`). The `spoke-agent.py` starts one `RpcWorker` per GPU, each with its own environment. If the installer started a single `rpc-server`, only one GPU would be used.
+Why the pipeline is per-GPU, not per-machine. A machine with six GPUs does not present one 72 GB device; it presents six 12 GB devices. rpc-server must be started once per device, with `HIP_VISIBLE_DEVICES=<n>` (or `CUDA_VISIBLE_DEVICES=<n>`, or `ONEAPI_DEVICE_SELECTOR=level_zero:<n>`). The The NODE daemon starts one `RpcWorker` per GPU, each with its own environment. If the installer started a single `rpc-server`, only one GPU would be used.
 
-Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially support it. Without `HSA_OVERRIDE_GFX_VERSION=10.3.0`, ROCm silently ignores the card and llama.cpp falls back to CPU. The spoke agent sets this env var per worker. If the AMD rig contributes layers but the GPU utilisation stays at 0%, the HSA override did not apply — check `journalctl -u nettrades-spoke | grep HSA`.
+Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially support it. Without `HSA_OVERRIDE_GFX_VERSION=10.3.0`, ROCm silently ignores the card and llama.cpp falls back to CPU. The NODE daemon sets this env var per worker. If the AMD rig contributes layers but the GPU utilisation stays at 0%, the HSA override did not apply — check `journalctl -u nettrades-spoke | grep HSA`.
 
-## 9. Diagram 7 — Spoke registration and heartbeat paths
+## 9. Diagram 7 — NODE registration and heartbeat paths
 
 > **Being replaced.** This section shows the old `spoke-agent.py` registration. New NODEs enrol with a single-use token and a per-NODE key pair, and sign their heartbeats (ADR-034 decision 9, #167). The proposed ADR-047 and ADR-048 move the GPU worker into the NODE daemon, and add discovery, pairing codes and fleet tokens.
 
-A spoke talks to three different endpoints with three different purposes. Confusing them is a common source of "the spoke registered but the platform doesn't see it" bugs.
+A NODE talks to three different endpoints with three different purposes. Confusing them is a common source of "the spoke registered but the platform doesn't see it" bugs.
 
 ```mermaid
 flowchart TB
@@ -498,7 +498,7 @@ flowchart TB
         LOOP["run_heartbeat_loop()<br/>(rediscovery on failure)"]
     end
 
-    subgraph V100["V100 (sub-hub)"]
+    subgraph V100["V100 (Coordinator)"]
         ODOO_REG["Odoo :8069<br/>POST /api/v1/gpu/register"]
         ODOO_HB["Odoo :8069<br/>POST /api/v1/gpu/heartbeat"]
         LG_HB["LangGraph :8000<br/>POST /nodes/heartbeat"]
@@ -542,9 +542,9 @@ The three paths:
 
 Why both Odoo and LangGraph heartbeats. They serve different concerns. Odoo is the durable record — it survives a LangGraph restart, and it's what the operator sees in the Odoo UI. LangGraph is the real-time signal — it feeds the supervisor's _get_available_hardware(), which sets rpc_vram_mb. If only Odoo heartbeat worked, the supervisor would see the cluster as empty on the next routing decision. If only LangGraph heartbeat worked, a LangGraph restart would lose the node until its next heartbeat.
 
-Why the register path sends subnet_ip rather than public_key. The demo topology uses LAN mode (use_wireguard=false). The spoke registers with its LAN IP; the RPC master connects over plain TCP. WireGuard is present in the code and tested, but it is not part of the demo. See DEMO-STATE.md §1.
+Why the register path sends subnet_ip rather than public_key. The demo topology uses LAN mode (use_wireguard=false). The NODE registers with its LAN IP; the RPC master connects over plain TCP. WireGuard is present in the code and tested, but it is not part of the demo. See DEMO-STATE.md §1.
 
-Why the mDNS rediscovery path is a risk. If the spoke's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first hub it finds. If both the V100 and the WSL dev PC are advertising at that moment, the spoke might find WSL first and register with the wrong hub. This is why the WSL stack must be stopped before the demo (see ROLES.md §"Retiring the WSL sub-hub").
+Why the mDNS rediscovery path is a risk. If the NODE's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first hub it finds. If both the V100 and the WSL dev PC are advertising at that moment, the NODE might find WSL first and register with the wrong hub. This is why the WSL stack must be stopped before the demo (see ROLES.md §"Retiring the WSL sub-hub" (historical name)).
 
 ## 10. Diagram 8 — Data ownership (three databases, one Valkey)
 
@@ -707,7 +707,7 @@ flowchart TB
         HMKT["Marketplace<br/>[planned]<br/>bookings — settlement"]
     end
 
-    subgraph SUBA["SUB-HUB A — University X"]
+    subgraph SUBA["COORDINATOR A — University X"]
         AO["Odoo :8069<br/>tenant A"]
         AG["LangGraph :8000<br/>tenant A"]
         AR["RPC master<br/>(local office cluster)"]
@@ -717,7 +717,7 @@ flowchart TB
         ASPOKES["Local spokes<br/>N servers / PCs"]
     end
 
-    subgraph SUBB["SUB-HUB B — Research Lab Y"]
+    subgraph SUBB["COORDINATOR B — Research Lab Y"]
         BO["Odoo :8069<br/>tenant B"]
         BG["LangGraph :8000<br/>tenant B"]
         BD["Dynamo + vLLM<br/>(local GPU pool)"]
@@ -750,7 +750,7 @@ flowchart TB
 
     HMKT -.->|"rents spare capacity"| ASPOKES
 
-    S1 -.->|"registers with<br/>nearest sub-hub"| AG
+    S1 -.->|"registers with<br/>nearest Coordinator"| AG
     S2 -.->|"registers"| BG
     S3 -.->|"registers"| AG
 
@@ -765,11 +765,11 @@ Design invariants that must hold in the future state:
 
 * Data stays within the tenant by default. Cross-tenant traffic happens only through the marketplace (renting capacity) or through explicit, admin-configurable federation (signed invites).
 
-* Every spoke belongs to exactly one sub-hub. A spoke can migrate (via registration token reissuance), but it never serves two sub-hubs simultaneously.
+* Every NODE belongs to exactly one Coordinator. A NODE can migrate (via registration token reissuance), but it never serves two Coordinators simultaneously.
 
 * The hub does not hold tenant business data. Its Odoo holds federation metadata and marketplace settlement records, not tenant ORM rows.
 
-* Federation is opt-in. A sub-hub that does not wish to federate must be fully functional on its own. This is already true; keep it that way.
+* Federation is opt-in. A Coordinator that does not wish to federate must be fully functional on its own. This is already true; keep it that way.
 
 ### Secrets flow
 
@@ -892,7 +892,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | `src/core/rpc_scheduler.py` (with `_find_warm_spare` async fix) | git log | `ast.parse` OK |
 | `src/core/odoo_proxy/auth.py` (with parameter list fix) | git log | `ast.parse` OK |
 | `scripts/phase-scale.sh` (with `COMPOSE_ARGS` fix) | git log | `bash -n` OK |
-| WSL sub-hub fully stopped | `docker ps -a` empty | — |
+| WSL Coordinator fully stopped | `docker ps -a` empty | — |
 | OpenBao (Coordinator secrets, ADR-022) | `docker-compose.yaml`, `scripts/init-openbao.sh` | `verify-deployment.sh` |
 | `db: nettrades_infra` (core tables, ADR-002) | `deploy/docker/migrations/nettrades_infra/` (applied by the `infra-migrate` service) | `verify-deployment.sh` Milestone 2 |
 | `db: checkpoints` (ADR-003) | `app.py` checkpointer DSN | `verify-deployment.sh` Milestone 2 |
@@ -910,7 +910,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 
 | Item | Where | Notes |
 |---|---|---|
-| Full sub-hub Docker stack | scripts/nettrades-setup.sh sub-hub | Has run on WSL; has not run on V100 |
+| Full Coordinator Docker stack | scripts/nettrades-setup.sh sub-hub | Has run on WSL; has not run on V100 |
 | vLLM deployment | scripts/deploy-v100-vllm.sh | Has run on the Contabo V100 box (different hardware); has not run on this DL580 |
 | AMD spoke installer | scripts/install-spoke.sh | Has run on the AMD rig once, but with an old binary name; the current RPC_BIN search will pick up ggml-rpc-server if rpc-server is missing |
 | RPC track end-to-end | llama-rpc-master + rpc-server | Never served a request |
@@ -988,7 +988,7 @@ When you start a new session:
 
 * Read the file named for that work item. Do not read the whole codebase before acting.
 
-* Do not make architectural decisions in this session that are not already in the handoff. If the handoff says "deploy the sub-hub on the V100", deploy the sub-hub on the V100. Do not decide, mid-session, to also build the marketplace.
+* Do not make architectural decisions in this session that are not already in the handoff. If the handoff says "deploy the Coordinator on the V100", deploy the Coordinator on the V100. Do not decide, mid-session, to also build the marketplace.
 
 * Update this document if and only if a diagram is now wrong. Diagrams get updated when the code they describe changes, in the same commit. Never let a diagram drift from the code.
 
@@ -1010,18 +1010,18 @@ flowchart TB
         direction LR
         FEDREG["Federation registry [planned]<br/>gossip discovery — signed invites<br/>(mTLS + WireGuard)"]
         MKT["Marketplace [planned]<br/>listing — booking — settlement<br/>(credits — fiat — token)"]
-        XCKPT[("Cross-tenant checkpoint sync [planned]<br/>thread recovery across sub-hubs")]
+        XCKPT[("Cross-tenant checkpoint sync [planned]<br/>thread recovery across Coordinators")]
         HBRAIN["Hub inference pool [planned]<br/>Dynamo + vLLM (H200 target)<br/>(Contabo llama.cpp :8080 today)"]
         HWATCH["Federation health watchdog [planned]<br/>cross-tenant node inventory"]
         COMPLY["Compliance [planned Phase 5]<br/>SOC2 — ISO27001 — GDPR — QFC"]
     end
 
     %% ========================================================================
-    %% SUB-HUB — one instance per tenant, — N.
-    %% Every sub-hub is self-contained. It functions without the hub.
+    %% COORDINATOR — one instance per tenant, — N.
+    %% Every Coordinator is self-contained. It functions without the hub.
     %% The — N annotation is the multi-tenant story: this box repeats.
     %% ========================================================================
-    subgraph SUB["SUB-HUB — one per tenant — × N"]
+    subgraph SUB["COORDINATOR — one per tenant — × N"]
 
         %% -------------------------------------------------------------------
         %% LAYER 4 — User interfaces (entry points)
@@ -1098,7 +1098,7 @@ flowchart TB
     end
 
     %% ========================================================================
-    %% CROSS-CUTTING — applies to every sub-hub
+    %% CROSS-CUTTING — applies to every Coordinator
     %% ========================================================================
     subgraph XC["Cross-cutting"]
         WG["WireGuard<br/>admin :51821 — internal :51820<br/>(code present; not in demo)"]
@@ -1109,7 +1109,7 @@ flowchart TB
     end
 
     %% ========================================================================
-    %% EDGES — hub to sub-hub
+    %% EDGES — hub to Coordinator
     %% ========================================================================
     FEDREG -.->|"signed invite (mTLS+WG)"| BRIDGE
     FEDREG -.->|"signed invite"| FEDUI
@@ -1238,11 +1238,11 @@ The diagram is designed to be understood in five reads:
 
 * Third band ? business. Odoo holds the tenant's data. gpu.cluster and inference.model.policy hold the failover configuration. Splitting db: nettrades_infra out (planned) makes the ERP swappable.
 
-* Fourth band ? inference. Four tracks, all served from this sub-hub's own hardware or from the spoke fabric: dynamo (vLLM), rpc (the pipeline across N spokes), local (single-node fallback), remote_marketplace / remote_external (opt-in). Failover is enforced at the router; local single-node is never a failover tier.
+* Fourth band ? inference. Four tracks, all served from this Coordinator's own hardware or from the spoke fabric: dynamo (vLLM), rpc (the pipeline across N NODEs), local (single-node fallback), remote_marketplace / remote_external (opt-in). Failover is enforced at the router; local single-node is never a failover tier.
 
-* Bottom band ? spokes. Every contributing machine runs rpc-server (one per GPU) and a lightweight heartbeat agent. The six AMD GPUs on the demo rig contribute to the pipeline via six processes on ports 50052–50057, each pinned with HIP_VISIBLE_DEVICES and given the correct HSA_OVERRIDE_GFX_VERSION.
+* Bottom band ? NODEs. Every contributing machine runs rpc-server (one per GPU) and a lightweight heartbeat agent. The six AMD GPUs on the demo rig contribute to the pipeline via six processes on ports 50052–50057, each pinned with HIP_VISIBLE_DEVICES and given the correct HSA_OVERRIDE_GFX_VERSION.
 
-The band above the middle (HUB) is what the platform operator runs once for all tenants. The band below (SUB-HUB) is what each tenant runs. The bottom band (spokes) is what each tenant's network contributes. The hub holds no tenant business data; the sub-hub holds no cross-tenant state; the spokes hold no governance state.
+The band above the middle (HUB) is what the platform operator runs once for all tenants. The band below (COORDINATOR) is what each tenant runs. The bottom band (NODEs) is what each tenant's network contributes. The hub holds no tenant business data; the Coordinator holds no cross-tenant state; the NODEs hold no governance state.
 
 Every component is colour-coded: green shipped, yellow partial, red planned. When a red box turns green, the roadmap phase that produced it is complete. When all six hub boxes are green, the platform has reached the final state described in FUTURE-STATE.md
 
@@ -1263,7 +1263,7 @@ This document has three parts:
 
 ## Part 1 — Reading the diagram
 
-The diagram is a single-tenant slice of the final platform. The — N annotations on the sub-hub and the spoke band are not decoration: every box marked — N is repeated once per tenant or once per machine. The hub is the only band that is not repeated. That is the entire multi-tenant story in one picture.
+The diagram is a single-tenant slice of the final platform. The — N annotations on the Coordinator and the NODE band are not decoration: every box marked — N is repeated once per tenant or once per machine. The hub is the only band that is not repeated. That is the entire multi-tenant story in one picture.
 
 ### The four bands, top to bottom
 
@@ -1271,16 +1271,16 @@ The diagram is a single-tenant slice of the final platform. The — N annotation
 
 | Service | Purpose | Phase  |
 |---|---|---|
-| Federation registry | Decides which sub-hubs trust each other, issues signed invites | Phase 5 (federation) |
+| Federation registry | Decides which Coordinators trust each other, issues signed invites | Phase 5 (federation) |
 | Marketplace | Listing, booking, settlement | Phase 6 (marketplace) |
-| Cross-tenant checkpoint sync | Thread recovery when a conversation moves between sub-hubs | Phase 5 (the hardest problem) |
-| Hub inference pool | The H200 dynamo pool that any sub-hub can overflow to | Phase 3+ (currently Contabo llama.cpp is the stand-in) |
+| Cross-tenant checkpoint sync | Thread recovery when a conversation moves between Coordinators | Phase 5 (the hardest problem) |
+| Hub inference pool | The H200 dynamo pool that any Coordinator can overflow to | Phase 3+ (currently Contabo llama.cpp is the stand-in) |
 | Federation health watchdog | Cross-tenant node inventory and alerting | Phase 5 |
 | Compliance | SOC 2, ISO 27001, GDPR, QFC alignment | Phase 7 (deferred) |
 
 The hub holds no tenant business data. It holds federation metadata, marketplace settlement records, and (once built) cross-tenant checkpoint state. The last of those is the reason the problem is hard: the hub is holding a copy of a tenant's conversation, which is a jurisdictional question as much as a technical one.
 
-#### Band 2 — SUB-HUB. Four layers, entry points at the top. This is what a client runs inside their own network. The layers are stacked vertically because that is the direction of dependency:
+#### Band 2 — COORDINATOR. Four layers, entry points at the top. This is what a client runs inside their own network. The layers are stacked vertically because that is the direction of dependency:
 
 * L4 — entry points. The Launcher (desktop app), Odoo Web UI, AI Chat UI, Redirector, and the Federation Dashboard [planned]. A user arriving at the system starts here.
 
@@ -1288,9 +1288,9 @@ The hub holds no tenant business data. It holds federation metadata, marketplace
 
 * L2 — business systems and storage. Odoo holds business entities; gpu.cluster, gpu.node, and inference.model.policy hold the failover configuration. db: odoo is the current single database. db: nettrades_infra and db: checkpoints are the planned splits.
 
-* L1 — inference fabric on the sub-hub. Four tracks the sub-hub can serve from its own hardware: dynamo (vLLM on :8001), rpc (the RPC master on :8082, which connects to the spokes), local (llama.cpp on :8080), and the external API client [planned].
+* L1 — inference fabric on the Coordinator. Four tracks the Coordinator can serve from its own hardware: dynamo (vLLM on :8001), rpc (the RPC master on :8082, which connects to the spokes), local (llama.cpp on :8080), and the external API client [planned].
 
-#### Band 3 — SPOKES. Every machine that contributes compute. Each spoke runs rpc-server (one process per GPU) and spoke-agent.py (heartbeat and registration). No Odoo, no LangGraph, no database. The spokes are the only band that does work rather than governing it.
+#### Band 3 — NODEs. Every machine that contributes compute. Each NODE runs rpc-server (one process per GPU) and spoke-agent.py (heartbeat and registration). No Odoo, no LangGraph, no database. The NODEs are the only band that does work rather than governing it.
 
 The vendor sub-bands are not cosmetic. spoke-agent.py distinguishes vendors because each requires a different pinning mechanism:
 
@@ -1311,7 +1311,7 @@ Only three edges cross a band boundary. Everything else is inside a band.
 
 HUB ? SUB (dashed, all [planned]): federation invite, marketplace booking and settlement, remote-track fallback, cross-tenant thread recovery, federation health. Each dashed edge corresponds to one of the six hub services. When all six are solid, the hub is built.
 
-SUB ? SPOKE: the RPC master's --rpc connections to the spoke workers, on ports 50052..N. One line per vendor for clarity; in reality there are six connections to the six AMD GPUs on the demo rig.
+SUB ? SPOKE: the RPC master's --rpc connections to the NODE workers, on ports 50052..N. One line per vendor for clarity; in reality there are six connections to the six AMD GPUs on the demo rig.
 
 SPOKE ? SUB (consolidated dashed): the register + heartbeat path. Three endpoints, three purposes:
 
@@ -1321,7 +1321,7 @@ SPOKE ? SUB (consolidated dashed): the register + heartbeat path. Three endpoint
 | POST /api/v1/gpu/heartbeat (Odoo) | Updates last_seen, gpu_utilisation_pct, status | durable |
 | POST /nodes/heartbeat (LangGraph) | Updates the in-memory NodeHealth that the supervisor reads | real-time only |
 
-The three-endpoint split is the reason a spoke can appear "registered" in Odoo but "unhealthy" in LangGraph, or vice versa. Both signals must agree for the supervisor to route to the spoke.
+The three-endpoint split is the reason a NODE can appear "registered" in Odoo but "unhealthy" in LangGraph, or vice versa. Both signals must agree for the supervisor to route to the spoke.
 What is shipped vs. planned
 
 The colour coding is load-bearing:
@@ -1332,7 +1332,7 @@ The colour coding is load-bearing:
 
 * Red (planned): no code, or code exists as a model with no flow. Every red box has a phase number in FUTURE-STATE.md.
 
-The single most important reading rule: a red box turning green is the definition of progress. When all six hub boxes are green, the platform has reached the final state. When the red boxes inside the sub-hub turn green, the tenant-side platform is complete. When the [planned] spoke boxes turn green, the fabric is complete.
+The single most important reading rule: a red box turning green is the definition of progress. When all six hub boxes are green, the platform has reached the final state. When the red boxes inside the Coordinator turn green, the tenant-side platform is complete. When the [planned] NODE boxes turn green, the fabric is complete.
 
 ## Part 2 — What has to change to complete the solution
 
@@ -1396,7 +1396,7 @@ Gaps:
 
 * Hub inference pool (H200). The `dynamo` track currently points at the V100 vLLM on the same host. The H200 target is an upgrade of the same track: the same `LLM_BASE_URL` env var points at the H200 pool instead. No code change; a deployment change.
 
-Verification: Tier 5 fires when `allow_external_api_fallback=True` and all local tracks are unavailable. An Apple spoke registers and appears in `/nodes` with `vendor='apple'`.
+Verification: Tier 5 fires when `allow_external_api_fallback=True` and all local tracks are unavailable. An Apple NODE registers and appears in `/nodes` with `vendor='apple'`.
 
 ### Phase 4 — ERP adapters
 
@@ -1426,9 +1426,9 @@ Gaps:
 
 * Cross-tenant checkpoint sync. No code. This is the hardest problem in the roadmap, because it requires the hub to hold a copy of a tenant's conversation state, which is a data-residency question. The design question is jurisdictional before it is technical.
 
-* Federation `health` watchdog. No code. A new service on the hub that polls every sub-hub's /health and raises alerts.
+* Federation `health` watchdog. No code. A new service on the hub that polls every Coordinator's /health and raises alerts.
 
-Verification: two sub-hubs on the same network can see each other's marketplace listings and one can rent capacity from the other.
+Verification: two Coordinators on the same network can see each other's marketplace listings and one can rent capacity from the other.
 
 ### Phase 6 — Marketplace
 
@@ -1442,7 +1442,7 @@ Gaps:
 
 * Settlement. `gpu.cluster.platform_fee_percent` exists (default 5%). No payment code. Needs three paths: internal credits (simplest, demo-first), fiat (Stripe), token (USDC on Solana).
 
-* Routing. A booked node needs to appear in `/nodes` with `role='rpc_worker'` so the health monitor sees it. Today the health monitor only sees registered spokes; a rented node is registered the same way, so this may be a code change in `_load_node_inventory_into_monitor` to also read marketplace bookings.
+* Routing. A booked node needs to appear in `/nodes` with `role='rpc_worker'` so the health monitor sees it. Today the health monitor only sees registered NODEs; a rented node is registered the same way, so this may be a code change in `_load_node_inventory_into_monitor` to also read marketplace bookings.
 
 Verification: a booking from a fresh sub-hub serves a real inference request, and settlement is recorded.
 
@@ -1469,7 +1469,7 @@ Verification: an external auditor's report.
 
 ## Part 3 — Graceful shutdown extension: research and design
 
-This is the gap you identified: if a spoke is switched off mid-generation, the tokens generated so far are lost and the user has to re-ask. The checkpointer preserves the conversation up to the last checkpoint, but not the tokens generated since. The solution is to give the spoke time to notify the hub and finish or checkpoint its work before it powers off.
+This is the gap you identified: if a NODE is switched off mid-generation, the tokens generated so far are lost and the user has to re-ask. The checkpointer preserves the conversation up to the last checkpoint, but not the tokens generated since. The solution is to give the spoke time to notify the hub and finish or checkpoint its work before it powers off.
 
 #### How Windows handles shutdown
 
@@ -1553,7 +1553,7 @@ How the hub reacts:
 
 * src/core/supervisor.py::_get_available_hardware` already filters on `get_healthy_nodes_by_role('rpc_worker')`. A draining node is not healthy, so it drops out of `rpc_nodes` automatically. No supervisor change needed.
 
-What this buys: the moment the spoke decides to shut down, the hub stops routing new requests to it. In-flight requests on that spoke still complete (the RPC master does not kill them), but new requests go elsewhere. The token generation that was already running is not interrupted.
+What this buys: the moment the NODE decides to shut down, the hub stops routing new requests to it. In-flight requests on that spoke still complete (the RPC master does not kill them), but new requests go elsewhere. The token generation that was already running is not interrupted.
 
 What it does not buy: if the spoke is powered off without warning (power cut, forced reset), this change has no effect. That is why Changes 2 and 3 exist.
 
@@ -1647,6 +1647,6 @@ Summary of the graceful shutdown design
 | 2. `PRESHUTDOWN` in the Go service (Windows) | one day | The drain completing on Windows | change 1 |
 | 3. Disk-backed checkpoints | blocked on upstream | Power cut, forced reset | llama.cpp #20697 |
 
-For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a spoke is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the spoke or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
+For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a NODE is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the spoke or fails over to Tier 2 without losing the conversation. The user experience is: "the spoke went away, the platform fell back, the conversation continued." That is the claim.
 
 Changes 2 and 3 are for the production state, after the demo. They belong in `FUTURE-STATE.md` as an addendum to Phase 3 (inference fabric extensions), not in the current milestone.

@@ -54,7 +54,7 @@
 | Traefik HTTPS | 443 | 443 | HTTPS |
 | WireGuard (hub) | 51820 | 51820 | UDP |
 | WireGuard (admin) | 51821 | (n/a) | UDP |
-| RPC worker (per spoke) | 50052 | 50052 | TCP |
+| RPC worker (per NODE) | 50052 | 50052 | TCP |
 
 ## Database
 
@@ -78,6 +78,6 @@ Created by the seed script (if run):
 | Dependency | Purpose | Where configured |
 |---|---|---|
 | ModelScope mirror | HF and GGUF model downloads | `scripts/download-model.sh` |
-| WireGuard tools | Spoke tunnel management | system apt |
+| WireGuard tools | NODE tunnel management | system apt |
 | NVIDIA Container Toolkit | GPU access in containers | system config |
 | bcrypt (Python) | Prometheus password hashing | venv |

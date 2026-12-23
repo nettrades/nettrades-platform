@@ -125,13 +125,13 @@ Organisations can decide to keep everything local or decide which types of reque
 
 ---
 
-## Hub-and-Spoke Architecture
+## HUB / Coordinator / NODE Architecture
 
-The NETTRADES platform uses a hub-and-spoke architecture:
+The NETTRADES platform uses a three-tier architecture:
 
-- **Hub (nettrades.ai)**: Runs the full platform with GPU marketplace, training, and global services
-- **Client Company Spokes**: Full platform installation managed by company administrators
-- **Home User Spokes**: Mini-hub with launcher for distributed inference
+- **HUB (nettrades.ai)**: Cross-tenant services — federation registry, marketplace, and global services
+- **Coordinator**: Per-network governance and control plane, managed by company administrators
+- **NODE**: The per-computer agent and inference engine; works standalone or enrolled with one Coordinator
 
 All communication is secured via WireGuard VPN, ensuring data never leaves the trusted network.
 
