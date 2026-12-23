@@ -128,7 +128,7 @@ Business Dashboard
 
 ## Next Steps
 
-* [Architecture](Architecture.md)
+* [Architecture](architecture.md)
 
 * [Monitoring](performance-tuning.md)  – Performance monitoring
 

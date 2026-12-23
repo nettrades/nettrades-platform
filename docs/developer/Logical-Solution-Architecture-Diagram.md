@@ -125,7 +125,7 @@ flowchart TD
                 • Context management"]
                 ConnectorModel["connector-gateway
                 ━━━━━━━━━━━━━━━
-                • Hub-and-spoke routing
+                • Coordinator/NODE routing
                 • Local ↔ Remote brain routing
                 • GPU overflow detection
                 • Intent-based routing

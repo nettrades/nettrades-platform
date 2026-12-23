@@ -91,7 +91,7 @@ nav:
       - Building Agents: developer/building-agents.md
       - Building Odoo Modules: developer/building-odoo-modules.md
       - LangGraph Supervisor: developer/langgraph-supervisor-state-machine.md
-      - MCP Gateway: developer/bridge-architecture.md
+      - Connector Architecture: developer/connector-architecture.md
       - API Reference: developer/api-reference.md
       - API Examples: developer/api-examples.md
       - Troubleshooting: developer/troubleshooting.md
