@@ -13,7 +13,7 @@
 | State | Document | What it covers |
 |---|---|---|
 | **Current** | `CURRENT-STATE.md` | What exists today  |
-| **Demo** | `DEMO-STATE.md` | V100 sub-hub + dynamo, AMD spoke. |
+| **Demo** | `DEMO-STATE.md` | V100 Coordinator + dynamo, AMD NODE. |
 | **Future** | `FUTURE-STATE.md` | The product roadmap beyond the demo: data separation, federation, marketplace, multi-tenancy, certification. |
 
 The bridge documents are:
@@ -58,8 +58,8 @@ Do not read the whole codebase before acting. Read the specific files named for 
 | Understand the demo architecture | `DEMO-STATE.md` |
 | Understand the long-term roadmap | `FUTURE-STATE.md` |
 | Know the current milestone's checklist | `TRANSITIONS.md` § T1 |
-| Install the V100 sub-hub and dynamo | `scripts/deploy-v100-hub.sh` (one command), then `ROLES.md` § V100 for diagnosis |
-| Install the AMD spoke | `scripts/deploy-amd-spoke.sh` (one command), then `ROLES.md` § AMD for diagnosis |
+| Install the V100 Coordinator and dynamo | `scripts/deploy-v100-hub.sh` (one command), then `ROLES.md` § V100 for diagnosis |
+| Install the AMD NODE | `scripts/deploy-amd-spoke.sh` (one command), then `ROLES.md` § AMD for diagnosis |
 | Understand failover | `FAILOVER-HIERARCHY.md` |
 | Find a specific bug | [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues) (historical reasoning: `docs/archive/BUG-CATALOG-2026-12-07.md`) |
 | Find a design decision | `../../DECISIONS.md` |

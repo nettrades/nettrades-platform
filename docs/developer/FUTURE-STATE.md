@@ -14,7 +14,7 @@ Already tested distributed sovereign inference across heterogeneous hardware, wi
 Now addresses five additional problems, in dependency order:
 
 1. **Database separation** — split business state (Odoo), execution state (LangGraph checkpoints), and operational telemetry (heartbeats, saga log, idempotency) into three databases so that the "swap Odoo for Salesforce" story is a connection-string change, not a data migration.
-2. **Multi-tenant federation** — two sub-hubs on the same network, one federation registry, cross-tenant marketplace listings.
+2. **Multi-tenant federation** — two Coordinators on the same network, one federation registry, cross-tenant marketplace listings.
 3. **Marketplace** — a real booking lifecycle for renting GPU capacity, with payment, so the "overflow Tier 4" failover tier is exercised against real capacity.
 4. **Multi-tenancy at the platform level** — one `nettrades.ai` hub, many tenants, each with isolated data and isolated fallback policies.
 5. **Compliance and certification** — SOC 2, ISO 27001, GDPR data-residency guarantees, sovereign-AI attestations.
@@ -41,18 +41,18 @@ Each of the five is a substantial project. Doing them in this order means the ea
 
 ## D2 — Multi-tenant federation
 
-**Goal:** two sub-hubs, one federation registry, cross-tenant marketplace.
+**Goal:** two Coordinators, one federation registry, cross-tenant marketplace.
 
-The current architecture has one hub. The demo has one hub (V100) and one spoke (AMD). The future has N hubs, each with its own Odoo instance, discovering each other over mDNS or gossip, exchanging signed invites, and (optionally) sharing capacity through a marketplace.
+The current architecture has one hub. The demo has one Coordinator (V100) and one NODE (AMD). The future has N Coordinators, each with its own Odoo instance, discovering each other over mDNS or gossip, exchanging signed invites, and (optionally) sharing capacity through a marketplace.
 
 **Design invariants:**
 
 - Data stays within the tenant by default.
 - Cross-tenant traffic only flows through the marketplace or through explicit admin-configurable federation.
-- Every spoke belongs to exactly one sub-hub; migration is possible but never simultaneous.
+- Every NODE belongs to exactly one Coordinator; migration is possible but never simultaneous.
 - The hub does not hold tenant business data. Federation metadata only.
 
-**Verification:** a scripted scenario where two sub-hubs, each with one spoke, agree to a marketplace listing and one rents capacity from the other.
+**Verification:** a scripted scenario where two Coordinators, each with one NODE, agree to a marketplace listing and one rents capacity from the other.
 
 ---
 
@@ -68,7 +68,7 @@ The current architecture has one hub. The demo has one hub (V100) and one spoke 
 - **Settlement.** At the end of the booking, payment settles to the node owner, minus the platform fee (default 5%, see `gpu.cluster.platform_fee_percent`).
 - **Fail-loud.** If the rented node fails mid-request, the request fails with 503 and a refund is issued per the SLA in `UPSTREAM-TECHNICAL-SLA.md`.
 
-**Verification:** an end-to-end script that books capacity from a fresh sub-hub, routes a request to it, and settles payment. This is the first milestone where the marketplace is real.
+**Verification:** an end-to-end script that books capacity from a fresh Coordinator, routes a request to it, and settles payment. This is the first milestone where the marketplace is real.
 
 ---
 

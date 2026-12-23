@@ -137,7 +137,7 @@ flowchart TB
   class ODOO,SAP,SF,N8N,STUDIO opt
 ```
 
-### Compatibility with Hub / Sub-Hub / Spoke
+### Compatibility with HUB / Coordinator / NODE (formerly Hub / Sub-Hub / Spoke)
 
 | Existing topology	| New vocabulary	| What it maps to |
 |---|---|---|
@@ -145,9 +145,9 @@ flowchart TB
 | Sub-Hub (one per client)	| Coordinator role	| Governance (identity, keys, budgets, audit, tenancy) + Control (registry, routing, failover). Runs on any Node. Still one per tenant/network. |
 | Spoke (per computer)	| Node	| The machine running the NETTRADES Node agent. Still one per computer. |
 
-The four-plane model (Surface / Governance / Control / Data) lives inside each Sub-Hub. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
+The four-plane model (Surface / Governance / Control / Data) lives inside each Coordinator. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
 
-The graceful-shutdown extension: the Node (spoke) sends a `draining: true` heartbeat to the Coordinator, not to Odoo and LangGraph separately. The file-based drain trigger (`drain.requested`/`drain.complete`) remains transport-agnostic; only the heartbeat endpoint changes when Odoo is removed from the control plane.
+The graceful-shutdown extension: the NODE sends a `draining: true` heartbeat to the Coordinator, not to Odoo and LangGraph separately. The file-based drain trigger (`drain.requested`/`drain.complete`) remains transport-agnostic; only the heartbeat endpoint changes when Odoo is removed from the control plane.
 
 One caution: the Hub should still hold no tenant business data. The cross-tenant checkpoint sync remains the hard jurisdictional problem, and the Node/Coordinator split does not solve it — it only makes the tenant-side boundary cleaner.
 
@@ -498,7 +498,7 @@ flowchart TB
         LOOP["run_heartbeat_loop()<br/>(rediscovery on failure)"]
     end
 
-    subgraph V100["V100 (sub-hub)"]
+    subgraph V100["V100 (Coordinator)"]
         ODOO_REG["Odoo :8069<br/>POST /api/v1/gpu/register"]
         ODOO_HB["Odoo :8069<br/>POST /api/v1/gpu/heartbeat"]
         LG_HB["LangGraph :8000<br/>POST /nodes/heartbeat"]
@@ -544,7 +544,7 @@ Why both Odoo and LangGraph heartbeats. They serve different concerns. Odoo is t
 
 Why the register path sends subnet_ip rather than public_key. The demo topology uses LAN mode (use_wireguard=false). The spoke registers with its LAN IP; the RPC master connects over plain TCP. WireGuard is present in the code and tested, but it is not part of the demo. See DEMO-STATE.md §1.
 
-Why the mDNS rediscovery path is a risk. If the spoke's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first hub it finds. If both the V100 and the WSL dev PC are advertising at that moment, the spoke might find WSL first and register with the wrong hub. This is why the WSL stack must be stopped before the demo (see ROLES.md §"Retiring the WSL sub-hub").
+Why the mDNS rediscovery path is a risk. If the spoke's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first hub it finds. If both the V100 and the WSL dev PC are advertising at that moment, the spoke might find WSL first and register with the wrong hub. This is why the WSL stack must be stopped before the demo (see ROLES.md §"Retiring the WSL sub-hub" (historical name)).
 
 ## 10. Diagram 8 — Data ownership (three databases, one Valkey)
 
