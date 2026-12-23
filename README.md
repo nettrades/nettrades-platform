@@ -372,7 +372,7 @@ In WSL on a windows machine the files will be in the folder:
 
 \\wsl.localhost\Ubuntu-24.04\home\owner\nettrades-platform
 
-For security, on a server the scripts block the default SSH port 22 and allow SSH access over port 2222
+For security, on a server Phase 0 makes SSH on port 22 key-only (no root login) once your user has an SSH key in `~/.ssh/authorized_keys`. Password sign-in then works only over the WireGuard admin VPN. Add your key before running Phase 0, or re-run it with `--force` after adding it.
 
 So you may need to run:
 
@@ -386,7 +386,7 @@ to remove an old key if you have issues and then run:
 
 ```bash
 
-ssh -p 2222 root@ServerIPaddress
+ssh youruser@ServerIPaddress
 
 ```
 

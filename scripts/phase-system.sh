@@ -457,7 +457,6 @@ if command -v ufw &>/dev/null; then
 
     # Ensure all required rules exist (idempotent)
     sudo ufw allow 22/tcp comment 'SSH (main)' 2>/dev/null || true
-    sudo ufw allow 2222/tcp comment 'SSH (rescue)' 2>/dev/null || true
     sudo ufw allow 80/tcp comment 'HTTP' 2>/dev/null || true
     sudo ufw allow 443/tcp comment 'HTTPS' 2>/dev/null || true
     sudo ufw allow 51820/udp comment 'WireGuard (internal)' 2>/dev/null || true
@@ -563,16 +562,12 @@ else
         log_warning "No SSH public key found in /root/.ssh/"
 
         if [[ "$AUTO" == true ]]; then
-            log_info "Auto mode: generating a new Ed25519 SSH key without a passphrase..."
-            sudo ssh-keygen -t ed25519 -C "root@$(hostname)" -f /root/.ssh/id_ed25519 -N ""
-            sudo cat /root/.ssh/id_ed25519.pub | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-            sudo chmod 600 /root/.ssh/authorized_keys
-            log_success "New key generated and added to authorized_keys"
-            echo ""
-            echo "Your new public key is:"
-            sudo cat /root/.ssh/id_ed25519.pub
-            echo ""
-            echo "Save this key on your local machine if you need it elsewhere."
+            # No key is created in auto mode: a key made here, without a
+            # passphrase, would sit on this server, and nobody asked for it.
+            # Section 12 keeps password sign-in on port 22 until someone has
+            # a key (ssh_login_key_present).
+            log_warning "Auto mode: no SSH key was created. Add your public key to ~/.ssh/authorized_keys of your sign-in user,"
+            log_warning "then re-run Phase 0 with --force to make port 22 key-only."
         else
             echo ""
             echo "To avoid being locked out after SSH hardening, you need an SSH key."
@@ -617,23 +612,20 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 8. Rescue SSH Port (always allows password auth, as a safety net)
+# 8. OpenSSH server, and removal of the earlier rescue listener
 # -----------------------------------------------------------------------------
-log_step "Setting up rescue SSH port (2222)..."
+# Phase 0 runs one SSH service: port 22 (section 12). Earlier versions also
+# ran a second sshd on port 2222 ("ssh-rescue"); on a machine that has it,
+# it is stopped and removed here, with its UFW rule. Rescue access is the
+# WireGuard admin VPN (section 10): port 22 accepts password sign-in from
+# the admin network (10.10.10.0/24) only.
+log_step "Checking the OpenSSH server..."
 
-# Ensure OpenSSH server is installed
 if ! command -v sshd &>/dev/null; then
     log_info "OpenSSH server not found. Installing..."
     sudo apt-get update -qq
     sudo apt-get install -y openssh-server
     log_success "OpenSSH server installed"
-fi
-
-# Get the full path of sshd
-SSHD_PATH=$(command -v sshd)
-if [[ -z "$SSHD_PATH" ]]; then
-    log_error "sshd not found in PATH. Cannot set up rescue SSH server."
-    exit 1
 fi
 
 # Create /run/sshd if it doesn't exist (needed on WSL)
@@ -643,48 +635,19 @@ if [[ ! -d /run/sshd ]]; then
     log_success "Created /run/sshd directory"
 fi
 
-# Create the rescue SSH configuration file
-sudo tee /etc/ssh/sshd_config_rescue > /dev/null << EOF
-Port 2222
-PasswordAuthentication yes
-PermitRootLogin yes
-PubkeyAuthentication yes
-LogLevel INFO
-UsePAM yes
-EOF
-
-# Create a systemd service for the rescue SSH server
-sudo tee /etc/systemd/system/ssh-rescue.service > /dev/null << EOF
-[Unit]
-Description=Rescue SSH server on port 2222
-After=network.target
-
-[Service]
-ExecStart=$SSHD_PATH -f /etc/ssh/sshd_config_rescue -D
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl daemon-reload
-sudo systemctl enable ssh-rescue.service
-sudo systemctl start ssh-rescue.service
-
-# Verify it's running
-if systemctl is-active --quiet ssh-rescue.service; then
-    log_success "Rescue SSH server started on port 2222 (password auth allowed) and enabled at boot"
-else
-    log_warning "Failed to start rescue SSH server via systemd. Trying to start manually..."
-    sudo "$SSHD_PATH" -f /etc/ssh/sshd_config_rescue -D &
-    sleep 2
-    if pgrep -f "sshd.*rescue" > /dev/null; then
-        log_success "Rescue SSH server started manually on port 2222"
-    else
-        log_error "Rescue SSH server could not be started. Please investigate."
-        exit 1
-    fi
+if [[ -f /etc/systemd/system/ssh-rescue.service || -f /etc/ssh/sshd_config_rescue ]]; then
+    log_info "Removing the rescue SSH listener set up by an earlier version..."
+    sudo systemctl disable --now ssh-rescue.service 2>/dev/null || true
+    sudo rm -f /etc/systemd/system/ssh-rescue.service
+    sudo rm -f /etc/ssh/sshd_config_rescue
+    sudo systemctl daemon-reload 2>/dev/null || true
+    # One started by hand, without systemd, by an earlier version.
+    sudo pkill -f "sshd.*sshd_config_rescue" 2>/dev/null || true
+    log_success "Rescue SSH listener removed"
+fi
+if command -v ufw &>/dev/null && sudo ufw status 2>/dev/null | grep -q '^2222/tcp'; then
+    sudo ufw delete allow 2222/tcp >/dev/null 2>&1 || true
+    log_success "UFW rule for the rescue SSH port removed"
 fi
 
 # -----------------------------------------------------------------------------
@@ -984,6 +947,24 @@ fi
 # -----------------------------------------------------------------------------
 log_step "Hardening SSH configuration (main port 22)..."
 
+# ssh_login_key_present: true when a user other than root (root can't sign in
+# over SSH, PermitRootLogin no) has at least one key in authorized_keys.
+# Until then password sign-in stays on for port 22, so nobody is locked out.
+ssh_login_key_present() {
+    local home f
+    for home in /home/*; do
+        f="$home/.ssh/authorized_keys"
+        if sudo test -s "$f" && sudo grep -qE '^(ssh-|ecdsa-|sk-)' "$f"; then
+            return 0
+        fi
+    done
+    return 1
+}
+SSH_KEY_ONLY=false
+if ssh_login_key_present; then
+    SSH_KEY_ONLY=true
+fi
+
 # Backup current config
 sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
 
@@ -992,9 +973,16 @@ if [[ -f /etc/ssh/sshd_config ]]; then
     sudo sed -i 's/^#PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
     sudo sed -i 's/^PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
 
-    # Disable password authentication globally (will be overridden for VPN)
-    sudo sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
-    sudo sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
+    # Disable password authentication globally (will be overridden for VPN),
+    # once a user has a key; until then, say so and leave it as it is.
+    if [[ "$SSH_KEY_ONLY" == true ]]; then
+        sudo sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
+        sudo sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
+        log_success "Port 22 is key-only (password sign-in only from the admin VPN)"
+    else
+        log_warning "No user has an SSH key in ~/.ssh/authorized_keys: password sign-in on port 22 is left on, so you aren't locked out."
+        log_warning "Add your public key, then re-run Phase 0 with --force to make port 22 key-only."
+    fi
 
     # Allow password authentication from the WireGuard admin VPN subnet
     if ! grep -q "Match Address 10.10.10.0/24" /etc/ssh/sshd_config; then
@@ -1023,14 +1011,13 @@ sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/nul
 # -----------------------------------------------------------------------------
 log_step "Verifying SSH access (to prevent lockout)..."
 
-# Test SSH from localhost using password (rescue port)
-# if ssh -o ConnectTimeout=5 -o PasswordAuthentication=yes -o BatchMode=no -p 2222 localhost "echo OK" 2>/dev/null | grep -q OK; then
-if grep -q ':2222 ' < <(ss -ltn); then
-    log_success "Rescue SSH port (2222) is listening"
+# The main port must be listening after the restart.
+if grep -q ':22 ' < <(ss -ltn); then
+    log_success "SSH (port 22) is listening"
 else
-    log_error "Rescue SSH port is not listening — reverting"
+    log_error "SSH is not listening on port 22 after the restart — reverting"
     sudo cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
-    sudo systemctl restart ssh
+    sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true
     exit 1
 fi
 
@@ -1039,11 +1026,11 @@ if grep -q OK < <(ssh -o ConnectTimeout=5 -o PasswordAuthentication=no -p 22 loc
 # if ss -ltn | grep -q ':22 '; then
     log_success "Main SSH port (22) is accessible with key auth"
 else
-    log_warning "Main SSH port key auth test failed. Check your SSH key setup."
-    log_info "The rescue port (2222) is still available with password auth."
+    log_warning "Main SSH port key auth test from this machine failed. Check your SSH key setup."
+    log_info "The admin VPN (WireGuard, port 51821) still allows password sign-in on port 22."
 fi
 
-log_success "SSH hardening complete – both main and rescue ports are accessible"
+log_success "SSH hardening complete"
 
 # -----------------------------------------------------------------------------
 # 14. Install fail2ban
@@ -1165,9 +1152,13 @@ echo "============================================================"
 echo "Security Notes"
 echo "============================================================"
 echo "Your server is now accessible via:"
-echo "  1. SSH (port 22) – requires SSH key (root login disabled)"
-echo "  2. SSH (port 2222) – rescue port, always allows password auth"
-echo "  3. WireGuard admin VPN (port 51821) – for secure remote access"
+if [[ "$SSH_KEY_ONLY" == true ]]; then
+    echo "  1. SSH (port 22) – SSH key only (root login disabled); password only from the admin VPN"
+else
+    echo "  1. SSH (port 22) – password sign-in still on: no user has an SSH key yet (root login disabled)."
+    echo "     Add your key to ~/.ssh/authorized_keys and re-run Phase 0 with --force."
+fi
+echo "  2. WireGuard admin VPN (port 51821) – for secure remote access and rescue"
 echo ""
 echo "The admin VPN is isolated from the internal WireGuard subnet (10.0.0.0/16)."
 echo ""
