@@ -242,8 +242,9 @@ their data to stay on their own hardware, have no supported way to run AI
 agents locally against their Odoo.
 
 **The offering:**
-- **A thin Odoo Community add-on**, for example `nettrades_ai`, for Odoo 19
-  and 20 Community:
+- **A thin Odoo Community add-on**, proposed technical name `nettrades_assistant`, for Odoo 19
+  and 20 Community. Not `nettrades_ai`: it reads as nettrades.ai, the HUB, and the code already uses
+  `nettrades_ai` for the HUB provider (ADR-043 decision 8, proposed):
   - a chat panel and agent actions inside Odoo;
   - it calls the customer's NETTRADES NODE or Coordinator;
   - it holds no AI logic and no platform data.
@@ -260,6 +261,14 @@ agents locally against their Odoo.
   platform code.
 - **Where it's published:** the Odoo Apps store, OCA, or both.
 - **The minimum Odoo version:** 19, because JSON-2 is in Community.
+- **The Odoo Apps vendor guidelines** (https://apps.odoo.com/apps/vendor-guidelines):
+  - the store name has at most 25 characters, no company name and no adjectives;
+  - the technical name stays the same for every Odoo version;
+  - an app that needs an outside service says so, explains what it sends,
+    and asks the user's consent before sending anything. For this add-on,
+    the outside service is the customer's own NODE or Coordinator;
+  - no activation key: the key the add-on holds signs in to the customer's
+    own NODE or Coordinator (ADR-044) and unlocks nothing.
 
 ## 9. Decisions and ADR changes
 
@@ -284,7 +293,7 @@ Gateway".* It records §1–§8.
 |---|---|
 | Gateway name | `connector-gateway` service in `nettrades-connectors/` |
 | Where the old modules go | a separate read-only repository |
-| Odoo add-on name, licence and store | `nettrades_ai`, LGPL-3, Odoo Apps store and OCA |
+| Odoo add-on name, licence and store | Technical name `nettrades_assistant` (the same for every Odoo version); store name of at most 25 characters with no company name; LGPL-3; Odoo Apps store and OCA |
 | PRs #35 and #143 (`audit-views.py`) | close or move with the Odoo code |
 
 ## 10. Sources
