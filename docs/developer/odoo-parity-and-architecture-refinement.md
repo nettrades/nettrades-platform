@@ -49,7 +49,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | core: companies and users | Tenant, workspaces, principals, roles | #29, #261 | in progress |
 | core: skills, fields, reputation, qualified professionals, votes, good answers | Expert loop stage A | #238 | planned |
 | core: sandbox policy | Coordinator policy (gVisor sandbox, ADR-037 classes) | #207 | planned |
-| core: projects, experience, reviews | ADR-018 marked them for deletion | — | **decision needed** |
+| core: projects, experience, reviews | Rebuilt with the parked recruitment and freelance agents: `nettrades.project` becomes an *engagement* (Coordinator workspace record, or a HUB engagement with an outside expert), `nettrades.review` becomes per-field reputation, `nettrades.experience` becomes part of the expert profile. Until then, an organisation that keeps them in Odoo reaches them through the Connector Gateway | ADR-043 decision 10 (proposed), ADR-037, ADR-039 | decided (proposed) |
 | **bridge:** routing between sites | Coordinator routing (ADR-007, ADR-045); federation (ADR-040) | #259 | in progress |
 | bridge: usage log, audit log, rate-limit cache | Usage in `nettrades_infra`; audit (ADR-038); quotas (ADR-045) | ADR-045 | planned |
 | bridge: mDNS discovery and peers | NODE discovery (ADR-048); peering between Coordinators (ADR-040) | ADR-048, ADR-040 | planned |
@@ -62,7 +62,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | ask_someone: Stripe escrow | HUB payments and escrow (ADR-037) | HUB | planned (M6) |
 | **wireguard:** peers | Peers table and the existing routes | #265 | planned |
 | **notifications:** user notifications | Notifications table, routes, e-mail channel | #266 | planned |
-| **onboarding:** CV parsing, profile wizard | Expert profiles and the recruitment agent (the agents stay), with uploads in the file store | #268, #274 | **decision needed** (ADR-039 parked it) |
+| **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11 (proposed), #268, #274 | decided (proposed), parked |
 | **queue:** `queue_job` | Job scheduler and outbox (ADR-029) | #273 | planned |
 | **Agents** using `odoo_tools.py` | Platform modules for platform data; Connector Gateway tools for business data | #268 | planned |
 
@@ -99,4 +99,4 @@ The 2026-12-17 review found the direction right; that still holds. These refinem
 
 R19 (routes out of `app.py`), R22 (PgBouncer), R23 (HUB tenancy), R24 (one setup entry point) and R25 (generated clients) are follow-ups for the issues they touch. R24 starts in #261: `phase-deploy.sh` runs `init-keycloak.sh` after `init-openbao.sh`.
 
-The maintainer decides on the two **decision needed** rows: projects, experience and reviews (ADR-018), and onboarding (ADR-039).
+The two rows that needed a decision are proposed as ADR-043 decisions 10 and 11. An earlier version of this page and of `odoo-exit-plan.md` said ADR-018 marked projects, experience and reviews for deletion. That was wrong: ADR-018 is about hardware detection, and the agents that use these records are kept.
