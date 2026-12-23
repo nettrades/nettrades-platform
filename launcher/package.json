@@ -69,6 +69,7 @@
       "ipc-validate.js",
       "selling-view.js",
       "mode-view.js",
+      "view-level.js",
       "policy-view.js",
       "coordinator-url.js",
       "coordinator-settings.js",

@@ -18,6 +18,7 @@
 
         // ─── State ───
         let state = {
+            viewLevel: 'simple', // #300: set from config.json by loadViewLevel()
             currentView: 'dashboard',
             isAuthenticated: false,
             backend: null,
@@ -329,8 +330,9 @@
                 urlInput.value = url || 'http://localhost';
             }
 
-            // Render initial view
-            switchTab('dashboard');
+            // Simple or Advanced view (#300), then its start screen.
+            await loadViewLevel();
+            switchTab(ViewLevel.startTab(state.viewLevel));
 
             // Auto-refresh
             setInterval(() => {
@@ -458,6 +460,62 @@
                     item.style.display = flags[key] ? '' : 'none';
                 }
             }
+            refreshNavSections();
+        }
+
+        // ─── Simple and Advanced views (#300, view-level.js) ───
+        // Simple hides sidebar entries and "advanced-only" parts of screens;
+        // it turns nothing off, and a link to another screen still opens it.
+        function refreshNavSections() {
+            document.querySelectorAll('.sidebar .nav-section').forEach(section => {
+                const shown = [...section.querySelectorAll('.nav-item[data-tab]')].some(
+                    item => !item.classList.contains('hidden-by-view') && item.style.display !== 'none');
+                section.classList.toggle('hidden-by-view', !shown);
+            });
+        }
+
+        function applyViewLevel(level) {
+            state.viewLevel = ViewLevel.normaliseLevel(level);
+            const simple = state.viewLevel === 'simple';
+            document.body.classList.toggle('view-simple', simple);
+            document.querySelectorAll('.nav-item[data-tab]').forEach(item => {
+                item.classList.toggle('hidden-by-view', !ViewLevel.isVisible(state.viewLevel, item.dataset.tab));
+            });
+            refreshNavSections();
+            const toggle = document.getElementById('view-level-toggle');
+            if (toggle) toggle.textContent = simple ? 'Show advanced screens' : 'Simple view';
+            const select = document.getElementById('settings-view-level');
+            if (select) select.value = state.viewLevel;
+        }
+
+        async function loadViewLevel() {
+            let level = 'simple';
+            try {
+                const r = await window.api.viewLevelGet();
+                if (r && r.success) level = r.level;
+            } catch (_) { /* the Simple view */ }
+            applyViewLevel(level);
+        }
+
+        async function setViewLevel(level) {
+            const r = await window.api.viewLevelSet(level);
+            if (!r || !r.success) {
+                showToast(`❌ ${r && r.error ? r.error : 'Could not save the view'}`, 'error');
+                applyViewLevel(state.viewLevel);
+                return;
+            }
+            // main.js accepted it (and checked it): show the level asked for.
+            applyViewLevel(level);
+            // The screen on show may be hidden now: go to the level's start.
+            const current = document.querySelector('.nav-item.active[data-tab]');
+            if (!current || current.classList.contains('hidden-by-view')) {
+                switchTab(ViewLevel.startTab(state.viewLevel));
+            }
+            showToast(state.viewLevel === 'simple' ? 'Simple view' : 'All screens shown', 'info');
+        }
+
+        function toggleViewLevel() {
+            return setViewLevel(state.viewLevel === 'advanced' ? 'simple' : 'advanced');
         }
 
         // ─── Backend Indicator ───
@@ -474,7 +532,7 @@
             if (!badge) return;
             const labels = { hub: '🌐 Hub', spoke: '🔄 Spoke', addon: '📦 Add-on' };
             badge.textContent = labels[mode] || mode;
-            badge.className = `deployment-mode-badge ${mode}`;
+            badge.className = `deployment-mode-badge advanced-only ${mode}`;
             badge.style.display = 'inline-block';
         }
 
@@ -2823,6 +2881,14 @@
             container.innerHTML = `
                 <h2 style="margin-bottom:20px;">⚙️ Settings</h2>
                 <div class="card" style="margin-bottom:16px;">
+                    <h4 style="margin-bottom:8px;">Screens</h4>
+                    <select id="settings-view-level" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
+                        <option value="simple">Simple: chat and models on this computer</option>
+                        <option value="advanced">Advanced: every screen (Coordinator, network, operations)</option>
+                    </select>
+                    <div class="helper-text">Simple hides screens; it turns nothing off. You can switch at any time.</div>
+                </div>
+                <div class="card advanced-only" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Enterprise Backend</h4>
                     <select id="settings-enterprise-backend" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
                         <option value="odoo">🔷 Odoo</option>
@@ -2832,14 +2898,14 @@
                     </select>
                     <div class="helper-text">Select the enterprise backend to use for data storage and authentication.</div>
                 </div>
-                <div class="card" style="margin-bottom:16px;">
+                <div class="card advanced-only" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Proxy URL</h4>
                     <div style="display:flex;gap:8px;">
                         <input type="text" id="settings-server-url" placeholder="http://localhost:8080" style="flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
                         <button class="btn btn-primary" data-action="saveSettings">Save</button>
                     </div>
                 </div>
-                <div class="card" style="margin-bottom:16px;">
+                <div class="card advanced-only" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Tenant Type</h4>
                     <p style="font-size:13px;color:#8a9bb5;">${escapeHtml(state.featureFlags?.tenantType || 'enterprise')}</p>
                     <p style="font-size:12px;color:#6a7f9a;">Controls runtime isolation (enterprise, freelancer, home)</p>
@@ -2857,13 +2923,13 @@
                     </label>
                     <div class="helper-text">Off by default. When on, a model larger than the free GPU memory can still be started; it may run out of memory or swap.</div>
                 </div>
-                <div class="card">
+                <div class="card advanced-only">
                     <h4 style="margin-bottom:8px;">Node Discovery</h4>
                     <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
                         <input type="checkbox" id="settings-node-discovery" checked /> Enable mDNS discovery
                     </label>
                 </div>
-                <div class="card" style="margin-bottom:16px;">
+                <div class="card advanced-only" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Hub Endpoints</h4>
                     <div class="form-group">
                         <label>Dynamo / vLLM base URL</label>
@@ -2880,6 +2946,13 @@
                     <button class="btn btn-primary" data-action="saveHubSettings">Save Hub Config</button>
                 </div>
             `;
+            // Screens (#300): saved as soon as it changes.
+            setTimeout(() => {
+                const select = document.getElementById('settings-view-level');
+                if (!select) return;
+                select.value = state.viewLevel;
+                select.addEventListener('change', () => setViewLevel(select.value));
+            }, 0);
             // Model-size override (issue #28): saved as soon as it changes.
             setTimeout(async () => {
                 const box = document.getElementById('settings-allow-oversized-models');
@@ -5207,6 +5280,7 @@
 
         // ─── Expose to window ───
         window.switchTab = switchTab;
+        window.toggleViewLevel = toggleViewLevel;
         window.openApp = openApp;
         window.refreshAll = function() { refreshDashboard(); refreshGPUs(); refreshModels(); discoverNodes(); refreshVPN(); refreshQueue(); refreshMonitor(); refreshBackups(); refreshMarketplace(); refreshContainers(); };
         window.detectGPUs = refreshGPUs;

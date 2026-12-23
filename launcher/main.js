@@ -61,6 +61,7 @@ const crypto = require('crypto');
 const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
+const ViewLevel = require('./view-level');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
@@ -1431,6 +1432,37 @@ registerSafe('node-admission-settings-set', async (_, settings) => {
         return { success: true, allowOversizedModels: settings.allowOversizedModels };
     } catch (e) {
         logError(`Saving the model-size override failed: ${e.message}`);
+        return { success: false, error: e.message };
+    }
+});
+
+// Simple or Advanced view (#300). Stored in <userData>/config.json as
+// viewLevel; see view-level.js. No saved value, or an unreadable file, is
+// the Simple view.
+registerSafe('view-level-get', async () => {
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        const saved = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')).viewLevel : undefined;
+        return { success: true, level: ViewLevel.normaliseLevel(saved) };
+    } catch (e) {
+        logError(`Reading the view setting failed (Simple view used): ${e.message}`);
+        return { success: true, level: 'simple' };
+    }
+});
+
+registerSafe('view-level-set', async (_, level) => {
+    if (!ViewLevel.validLevel(level)) {
+        return { success: false, error: `the view must be one of ${ViewLevel.LEVELS.join(', ')}` };
+    }
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        const existing = fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+        existing.viewLevel = level;
+        fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
+        logInfo(`View set to ${level}`);
+        return { success: true, level };
+    } catch (e) {
+        logError(`Saving the view setting failed: ${e.message}`);
         return { success: false, error: e.message };
     }
 });
