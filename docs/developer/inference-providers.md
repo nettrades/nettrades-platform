@@ -134,3 +134,34 @@ Nothing falls back to another destination.
 The hosts of registered providers count as the organisation's own in
 `operational_mode.destination_of_url`, so the operational mode lets requests
 reach them in 100% Sovereign AI.
+
+## Where a general request runs
+
+`src/core/placement.py` decides, for each general request, whether a NODE or
+a registered engine serves it (#250, ADR-045). It checks in this order:
+
+1. **The previous turn's engine**, if the previous turn ran on a registered
+   engine and that engine still qualifies. The conversation's cache is
+   still there.
+2. **The NODEs**, when they serve the requested model and fewer than
+   `NETTRADES_LOCAL_QUEUE_TARGET` requests (default 4) are in flight on them.
+3. **A registered engine**, chosen by the rules above. This happens when the
+   NODEs are busy (overflow) or when no NODE serves the model
+   (`NETTRADES_LOCAL_MODELS`).
+4. If no engine qualifies:
+   - when the NODEs are busy, the request waits for a NODE;
+   - when no NODE serves the model, the request fails, and the answer gives
+     the reason.
+
+The marketplace and external APIs are never used here. Placement follows the
+same rules in all three modes, including 100% Sovereign AI.
+
+The request's data class is one of ADR-037's names. The older names
+(`restricted`, `confidential`, `internal`, `public`), an unknown name or no
+class at all count as `network`, the most restricted class.
+
+Only the provider's *name* is stored in the conversation state
+(`inference_provider`), together with the data class. The key is read from
+OpenBao for the request. It is held only by the chat client for that call,
+and it is sent only to the provider's endpoint, with redirects not followed.
+A NODE never receives it.

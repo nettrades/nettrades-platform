@@ -1,0 +1,350 @@
+"""
+Placement of a general request on a NODE or a registered engine (issue #250).
+
+These tests cover the acceptance criteria of #250:
+  1. In 100% Sovereign AI, with the NODEs busy, a request is served by a
+     registered engine, never the marketplace or an external API.
+  2. A network-class request never goes to a provider whose ceiling is a less
+     restricted class.
+  3. The provider's key is not in the checkpointed state, the logs or any
+     request to a NODE.
+  4. With nothing qualifying, the request fails with the reason.
+
+The registered providers are plain records passed to
+inference_providers.choose(); the engine is an httpx.MockTransport, so no
+database, OpenBao or network is needed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+
+import httpx
+import pytest
+
+import inference_providers as ip
+import placement
+import supervisor
+
+KEY = "nt-placement-test-key-51c0de"
+MODEL = "llama-3.1-70b"
+
+
+def provider(name="dc-a", *, ceiling="network", models=(MODEL,), **extra):
+    record = {
+        "name": name,
+        "endpoint": f"https://{name}.example.test",
+        "kind": "vllm",
+        "models": [{"name": m, "identity": f"{m}@1"} for m in models],
+        "data_class_ceiling": ceiling,
+        "jurisdiction": "GB",
+        "enabled": True,
+        "status": "ok",
+    }
+    record.update(extra)
+    return record
+
+
+def resolver_for(providers, calls=None):
+    """A stand-in for inference_providers.resolve() bound to a pool and a
+    store: the real choose(), and the key from a dict."""
+
+    async def resolve(*, model, data_class, mode, jurisdictions=None, prefer=None):
+        if calls is not None:
+            calls.append({"model": model, "data_class": data_class, "mode": mode})
+        p = ip.choose(
+            providers,
+            model=model,
+            data_class=data_class,
+            mode=mode,
+            jurisdictions=jurisdictions,
+            prefer=prefer,
+        )
+        return {
+            "provider": p["name"],
+            "endpoint": p["endpoint"],
+            "model": model,
+            "api_key": KEY,
+        }
+
+    return resolve
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+# =============================================================================
+# Data classes
+# =============================================================================
+@pytest.mark.parametrize("value", ip.DATA_CLASSES)
+def test_adr037_classes_pass_through(value):
+    assert placement.normalise_data_class(value) == value
+
+
+@pytest.mark.parametrize(
+    "value", ["restricted", "confidential", "internal", "public", None, "", "nope"]
+)
+def test_old_unknown_or_missing_classes_are_the_most_restricted(value):
+    assert placement.normalise_data_class(value) == "network"
+
+
+# =============================================================================
+# The local queue
+# =============================================================================
+def test_local_queue_is_busy_at_its_target():
+    q = placement.LocalQueue(target=2)
+
+    async def go():
+        async with q.slot():
+            assert not q.busy()
+            async with q.slot():
+                assert q.busy()
+            assert not q.busy()
+        assert q.in_flight == 0
+
+    run(go())
+
+
+def test_local_queue_target_from_the_environment(monkeypatch):
+    monkeypatch.setenv("NETTRADES_LOCAL_QUEUE_TARGET", "7")
+    assert placement.LocalQueue.from_env().target == 7
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "many"])
+def test_local_queue_target_must_be_a_positive_number(monkeypatch, value):
+    monkeypatch.setenv("NETTRADES_LOCAL_QUEUE_TARGET", value)
+    with pytest.raises(ValueError, match="NETTRADES_LOCAL_QUEUE_TARGET"):
+        placement.LocalQueue.from_env()
+
+
+# =============================================================================
+# Placement
+# =============================================================================
+def place(providers=(), *, busy=False, local=(MODEL,), **kw):
+    q = placement.LocalQueue(target=1)
+    if busy:
+        q.in_flight = 1
+    kw.setdefault("model", MODEL)
+    kw.setdefault("data_class", "network")
+    kw.setdefault("mode", "sovereign")
+    return run(
+        placement.place(
+            resolver=resolver_for(list(providers)),
+            local_models=set(local),
+            queue=q,
+            **kw,
+        )
+    )
+
+
+def test_a_free_node_serves_first():
+    p = place([provider()])
+    assert p.kind == "local"
+    assert p.provider is None
+    assert p.api_key is None
+
+
+def test_sovereign_with_busy_nodes_overflows_to_a_registered_engine():
+    p = place([provider()], busy=True)
+    assert p.kind == "provider"
+    assert p.provider == "dc-a"
+    assert p.endpoint == "https://dc-a.example.test"
+    assert p.api_key == KEY
+    assert "overflow" in p.reason
+
+
+def test_busy_nodes_with_no_qualifying_engine_queue_locally():
+    p = place([provider(ceiling="shareable")], busy=True)
+    assert p.kind == "local"
+    assert "no provider" in p.reason
+
+
+def test_a_model_no_node_serves_goes_to_an_engine():
+    p = place([provider()], local=("small-1b",))
+    assert p.kind == "provider"
+    assert "no NODE serves" in p.reason
+
+
+def test_network_class_never_reaches_a_less_restricted_ceiling():
+    for ceiling in ip.DATA_CLASSES[1:]:
+        with pytest.raises(placement.NoPlacement, match="data class 'network'"):
+            place([provider(ceiling=ceiling)], local=())
+
+
+def test_old_class_names_are_treated_as_network():
+    with pytest.raises(placement.NoPlacement, match="data class 'network'"):
+        place([provider(ceiling="organisation")], local=(), data_class="public")
+
+
+def test_a_less_restricted_request_may_use_a_more_restricted_ceiling():
+    p = place([provider(ceiling="network")], local=(), data_class="shareable")
+    assert p.provider == "dc-a"
+
+
+def test_nothing_qualifying_fails_with_the_reason():
+    with pytest.raises(placement.NoPlacement) as e:
+        place([], local=())
+    assert f"no registered provider serves model {MODEL!r}" in str(e.value)
+
+
+def test_the_previous_turns_provider_is_preferred_while_it_qualifies():
+    both = [provider("dc-a"), provider("dc-b")]
+    assert place(both, busy=True).provider == "dc-a"
+    assert place(both, busy=True, previous="dc-b").provider == "dc-b"
+    # It no longer qualifies: the next by name serves.
+    gone = [provider("dc-a"), provider("dc-b", enabled=False)]
+    assert place(gone, busy=True, previous="dc-b").provider == "dc-a"
+
+
+def test_a_turn_on_an_engine_stays_there_while_it_qualifies():
+    p = place([provider()], previous="dc-a")
+    assert p.kind == "provider"
+    assert "previous turn" in p.reason
+
+
+def test_no_model_named_and_no_default_stays_local(monkeypatch):
+    monkeypatch.delenv("NETTRADES_DEFAULT_MODEL", raising=False)
+    p = place([provider()], busy=True, model=None)
+    assert p.kind == "local"
+
+
+def test_the_default_model_comes_from_the_environment(monkeypatch):
+    monkeypatch.setenv("NETTRADES_DEFAULT_MODEL", MODEL)
+    p = place([provider()], busy=True, model=None, local=())
+    assert p.provider == "dc-a"
+    assert p.model == MODEL
+
+
+def test_the_key_is_not_in_the_repr_or_the_public_record():
+    p = place([provider()], busy=True)
+    assert KEY not in repr(p)
+    assert KEY not in json.dumps(p.public())
+    assert p.public() == {"kind": "provider", "provider": "dc-a", "model": MODEL}
+
+
+# =============================================================================
+# The general route in the supervisor
+# =============================================================================
+class Engine:
+    """An OpenAI-compatible engine that answers only the right key."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(
+            (request.url.host, request.url.path, request.headers.get("authorization"))
+        )
+        if request.headers.get("authorization") != f"Bearer {KEY}":
+            return httpx.Response(401, json={"error": "bad key"})
+        body = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "id": "c1",
+                "object": "chat.completion",
+                "created": 0,
+                "model": body["model"],
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "from dc-a"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+
+class LocalNode:
+    """The NODE's chat model as get_llm() returns it, recording what it got."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def ainvoke(self, message):
+        self.calls.append(message)
+
+        class R:
+            content = "from the NODE"
+
+        return R()
+
+
+def _general(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
+    engine, node = Engine(), LocalNode()
+    q = placement.LocalQueue(target=1)
+    if busy:
+        q.in_flight = 1
+    monkeypatch.setattr(placement, "_queue", q)
+    monkeypatch.setattr(placement, "_transport", httpx.MockTransport(engine))
+    monkeypatch.setattr(placement, "resolver", lambda: resolver_for(providers))
+    monkeypatch.setattr(placement, "local_models", lambda: set(local))
+    monkeypatch.setattr(supervisor.operational_mode, "cached_mode", lambda: "sovereign")
+    monkeypatch.setattr(supervisor, "get_llm", lambda **kw: node)
+    monkeypatch.setattr(
+        supervisor, "get_inference_backend", lambda: {"type": "gpu"}, raising=False
+    )
+    s = {
+        "intent": "general",
+        "company_id": 1,
+        "model": MODEL,
+        "data_class": "network",
+        "messages": [{"role": "user", "content": "hello"}],
+    }
+    s.update(state or {})
+    return run(supervisor.route(s)), engine, node
+
+
+def test_route_overflows_to_the_engine_and_keeps_the_key_out(monkeypatch, caplog):
+    caplog.set_level(logging.DEBUG)
+    state, engine, node = _general(monkeypatch, [provider()], busy=True)
+    assert state["analysis"] == "from dc-a"
+    assert state["inference_provider"] == "dc-a"
+    assert node.calls == []
+    assert engine.calls == [
+        ("dc-a.example.test", "/v1/chat/completions", f"Bearer {KEY}")
+    ]
+    # Not in the checkpointed state, not in any log record.
+    assert KEY not in json.dumps(state, default=str)
+    assert all(KEY not in r.getMessage() for r in caplog.records)
+
+
+def test_route_on_a_free_node_never_sees_a_key(monkeypatch):
+    state, engine, node = _general(monkeypatch, [provider()], busy=False)
+    assert state["analysis"] == "from the NODE"
+    assert state["inference_provider"] is None
+    assert engine.calls == []
+    assert node.calls == ["hello"]
+    assert KEY not in json.dumps(state, default=str)
+
+
+def test_route_with_nothing_qualifying_fails_with_the_reason(monkeypatch):
+    state, engine, node = _general(
+        monkeypatch, [provider(ceiling="shareable")], busy=False, local=()
+    )
+    assert engine.calls == [] and node.calls == []
+    assert "data class 'network'" in state["error"]
+    assert "data class 'network'" in state["analysis"]
+
+
+def test_route_records_the_old_class_as_network(monkeypatch):
+    state, _, _ = _general(
+        monkeypatch, [provider()], busy=True, state={"data_class": "confidential"}
+    )
+    assert state["data_class"] == "network"
+
+
+def test_route_never_calls_the_marketplace_in_sovereign(monkeypatch):
+    called = []
+
+    async def route_request(self, *a):
+        called.append(a)
+
+    monkeypatch.setattr(supervisor.BridgeService, "route_request", route_request)
+    state, engine, _ = _general(monkeypatch, [provider()], busy=True)
+    assert called == []
+    assert {c[0] for c in engine.calls} == {"dc-a.example.test"}

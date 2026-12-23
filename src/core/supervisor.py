@@ -93,6 +93,7 @@ from tenacity import (
 )
 
 import operational_mode
+import placement
 from agents.action_agent import create_action_agent
 from agents.ask_someone_agent import create_ask_someone_agent
 from agents.freelance_agent import create_freelance_agent
@@ -1212,15 +1213,16 @@ async def route(state: dict) -> dict:
         elif "good" in intent and "answer" in intent:
             result = await good_answer_agent.ainvoke(state)
         else:
-            # Fallback to the company-specific LLM for unclassified intents
+            # General requests are placed by placement.answer() (#250): on a
+            # NODE first, on a registered data-centre engine when the NODEs
+            # are busy or do not serve the model, never on the marketplace or
+            # an external API. It records only the provider's name and the
+            # ADR-037 data class in the state; NoPlacement (nothing may
+            # serve) is reported by the handler below, with its reason.
             company_id = state.get("company_id", 1)
-            llm = get_llm(company_id=company_id, intent="general")
-            if llm:
-                user_msg = state.get("messages", [{}])[-1].get("content", "")
-                response = await llm.ainvoke(user_msg)
-                result = {"analysis": response.content}
-            else:
-                result = {"analysis": "I'm sorry, I couldn't process your request."}
+            result = await placement.answer(
+                state, lambda: get_llm(company_id=company_id, intent="general")
+            )
 
         # Merge the result into the state.
         #
@@ -1403,6 +1405,10 @@ async def post_process(state: dict) -> dict:
                 "intent": intent,
                 "route_source": state.get("route_source", "local"),
                 "inference_track": state.get("inference_track", "local"),
+                # Where placement.answer() ran the request (#250): the
+                # provider's name, or None for a NODE, and the ADR-037 class.
+                "inference_provider": state.get("inference_provider"),
+                "data_class": state.get("data_class"),
                 "fallback_used": state.get("fallback_used", False),
                 "thread_id": thread_id,
             },
