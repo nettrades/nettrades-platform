@@ -32,7 +32,7 @@ Follow the [Developer Getting Started Guide](getting-started.md). It covers ever
 
 ### What are the licensing requirements?
 
-- `src/` is dual-licensed under `LicenseRef-NETTRADES-SourceAvailable-1.0` OR `LicenseRef-NETTRADES-Commercial` (see [Licensing](../../README.md#-licensing)).
+- `src/` is dual-licensed under `LicenseRef-NETTRADES-SourceAvailable-1.0` OR `LicenseRef-NETTRADES-Commercial` (see [Licensing](../governance/index.md)).
 - `odoo-modules/` is LGPL-3.0.
 - Third-party dependencies retain their own licenses.
 - All contributors must sign a CLA. See the [License Information](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt) for details.

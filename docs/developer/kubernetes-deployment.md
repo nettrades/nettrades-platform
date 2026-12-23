@@ -49,3 +49,5 @@ graph TB
     CP1 & CP2 & CP3 --> TalosCluster
     W1 & W2 & W3 --> TalosCluster
     Longhorn --> PG & Valkey & Odoo
+
+```

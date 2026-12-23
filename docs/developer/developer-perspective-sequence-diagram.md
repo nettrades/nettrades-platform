@@ -96,3 +96,5 @@ sequenceDiagram
     Odoo->>PostgreSQL: 33. Save Updated Conversation
     Odoo-->>Traefik: 34. Return Response
     Traefik-->>User: 35. Return Response (JSON)
+
+```

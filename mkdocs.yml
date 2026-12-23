@@ -1,0 +1,198 @@
+#  FILE: docs/mkdocs.yaml
+#
+# Documentation build and validation configuration.
+#
+# Important:
+#   - docs_dir is "." because this config lives inside docs/.
+#   - MkDocs requires the config file itself to be excluded from the build;
+#     otherwise a strict build warns that docs_dir is the parent of the config.
+#   - validation.links.* is set to warn so `mkdocs build --strict` fails on
+#     missing links and anchors.  Without this block, --strict is only a
+#     "theme renders" smoke test.
+#   - Any nav label that contains a colon MUST be quoted.  Unquoted
+#     `Label: with: colon: path.md` is a YAML syntax error.
+site_name: NETTRADES.AI Documentation
+site_description: Documentation for the NETTRADES.AI autonomous enterprise platform
+#   - docs_dir is docs (the config is at the repo root).
+#   - The validation.links.* block is what makes `mkdocs build --strict`
+#     fail on missing links and anchors.  Without it, --strict only
+#     promotes MkDocs' generic warnings; missing links stay at INFO.
+docs_dir: docs
+site_dir: site
+edit_uri: edit/main/docs/
+site_url: https://nettrades.github.io/nettrades-platform/
+repo_url: https://github.com/nettrades/nettrades-platform
+repo_name: nettrades/nettrades-platform
+
+# Files under docs_dir that are not documentation pages.  Archive and reviews
+# contain historical links written for GitHub's file browser, not for the
+# MkDocs site; they must not be built with the public docs.
+exclude_docs: |
+  /archive/**
+  /developer/reviews/**
+
+# MkDocs >= 1.6.  --strict escalates WARNING to failure; these settings make
+# missing links and anchors WARNING-level so --strict actually gates them.
+validation:
+  nav:
+    omitted_files: info
+    not_found: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: relative_to_docs
+    unrecognized_links: warn
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.instant
+    - navigation.tracking
+    - navigation.top
+    - navigation.sections
+    - navigation.expand
+    - search.highlight
+    - search.share
+    - content.code.annotate
+    - content.code.copy
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [../src]
+          options:
+            docstring_style: google
+            show_source: true
+            show_root_heading: true
+            members_order: source
+            separate_signature: true
+  - mike:
+      version_selector: true
+      canonical_version: null
+      css_dir: css
+      javascript_dir: js
+
+markdown_extensions:
+  - pymdownx.snippets:
+      base_path: ['docs']
+  - pymdownx.superfences
+  - attr_list
+
+nav:
+  - Home: index.md
+  - 📖 Getting Started: developer/getting-started.md
+  - Handoff: developer/HANDOFF.md
+  - Roadmap: developer/STRATEGIC-ROADMAP.md
+
+  - Architecture:
+      - Overview: developer/architecture.md
+      - Logical: developer/solution-architecture-logical.md
+      - Technical: developer/technical-solution-architecture.md
+      - Odoo exit plan: developer/odoo-exit-plan.md
+      - Selling spare capacity: developer/marketplace-selling-capacity.md
+      - Architecture review (2026-12): developer/architecture-review-2026-12.md
+      - 'Use case: a large organisation': developer/use-case-large-organisation.md
+      - "Use case: NETTRADES API keys": developer/use-case-api-keys.md
+      - NODE host safety and idle capacity: developer/node-host-safety.md
+
+  - 👤 User:
+      - Overview: user/index.md
+      - Getting Started: user/getting-started.md
+      - Job Matching: user/job-matching.md
+      - Ask Someone: user/ask-someone.md
+      - GPU Marketplace: user/gpu-marketplace.md
+      - FAQ: user/faq.md
+
+  - 👨‍💻 Developer:
+      - Index: developer/index.md
+      - Getting Started: developer/getting-started.md
+      - Architecture: developer/architecture.md
+      - Launcher: developer/launcher-architecture.md
+      - Database Schema: developer/database-schema.md
+      - Environment Variables: developer/environment-variables.md
+      - Building Agents: developer/building-agents.md
+      - Building Odoo Modules: developer/building-odoo-modules.md
+      - LangGraph Supervisor: developer/langgraph-supervisor-state-machine.md
+      - Connector Architecture: developer/connector-architecture.md
+      - Odoo Connector: developer/odoo-connector.md
+      - API Reference: developer/api-reference.md
+      - API Examples: developer/api-examples.md
+      - Troubleshooting: developer/troubleshooting.md
+      - Core Models: developer/core-models.md
+      - Style Guide: developer/style-guide.md
+      - FAQ: developer/faq.md
+      - System Requirements: developer/system-requirements.md
+      - Single VM Deployment: developer/single-vm-deployment.md
+      - Kubernetes Deployment: developer/kubernetes-deployment.md
+      - GPU Node Deployment: developer/gpu-node-deployment.md
+      - Backup & Restore: developer/backup-and-restore.md
+      - Performance Tuning: developer/performance-tuning.md
+
+      # Any label containing a colon MUST be quoted.
+      - More developer docs:
+          - Node architecture: developer/node-architecture.md
+          - Node / Coordinator split: developer/node-coordinator-split.md
+          - Coordinator minimal: developer/coordinator-minimal.md
+          - RPC fabric: developer/rpc-fabric.md
+          - WireGuard: developer/wireguard.md
+          - ROLES: developer/ROLES.md
+          - TRANSITIONS: developer/TRANSITIONS.md
+          - WORKFLOW: developer/WORKFLOW.md
+          - Failover hierarchy: developer/FAILOVER-HIERARCHY.md
+          - Future state: developer/FUTURE-STATE.md
+          - Module installation order: developer/module-installation-order.md
+          - OpenAPI: developer/openapi.md
+          - "Runbook: PostgreSQL": developer/runbook-postgres.md
+          - VS Code setup: developer/vscode-setup.md
+          - Self-improving: developer/self-improving.md
+          - Self-improving loop: developer/self-improving-loop.md
+          - Grove integration: developer/grove-integration.md
+          - Kai scheduler: developer/kai-scheduler-integration.md
+          - NVIDIA Dynamo: developer/nvidia-dynamo-integration.md
+          - Distributed GPU network: developer/distributed-gpu-network-trusted-vs-untrusted.md
+          - "Diagram: LangGraph state machine": developer/LangGraph-Agent-State-Machine-Diagram.md
+          - "Diagram: logical solution": developer/Logical-Solution-Architecture-Diagram.md
+          - "Diagram: use cases": developer/use-case-diagram.md
+          - "Diagram: CI/CD pipeline": developer/deployment-perspective-CICD-pipeline-diagram.md
+          - "Diagram: Kubernetes deployment": developer/deployment-perspective-deployment-diagram-kubernetes.md
+          - "Diagram: infrastructure": developer/deployment-perspective-infrastructure-diagram.md
+          - "Diagram: network": developer/deployment-perspective-network-diagram.md
+          - "Diagram: developer component": developer/developer-perspective-component-diagram.md
+          - "Diagram: developer sequence": developer/developer-perspective-sequence-diagram.md
+          - Ask Someone architecture: developer/ask-someone-architecture.md
+          - Business solution value chain: developer/businesss-solution-architecture-value-chain.md
+          - CV submission to candidate notification: developer/cv-submission-to-candidate-notification.md
+          - Good-answer fine-tuning loop: developer/good-answer-fine-tuning-loop.md
+
+  - 📋 Governance:
+      - Overview: governance/index.md
+      - Contributor Quick Start: governance/CONTRIBUTOR-QUICKSTART.md
+      - Code of Conduct: governance/code-of-conduct.md
+      - Privacy Policy: governance/privacy.md
+      - Security Policy: governance/security.md
+      - Roadmap: governance/roadmap.md
+      - Changelog: governance/changelog.md
+
+  - 📚 Reference:
+      - Overview: developer/index.md
+      - Glossary: developer/glossary.md
+      - Environment Variables: developer/environment-variables.md
+      - Database Schema: developer/database-schema.md
+      - OpenAPI: developer/openapi.md
+
+  - 🌐 Community: https://github.com/nettrades/nettrades-platform

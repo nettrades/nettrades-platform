@@ -93,7 +93,7 @@ cd /root/nettrades-platform/deploy/docker
 # 8. Show all services and their status
 docker compose ps
 
-# 9. Show all container logs (combined) � last 100 lines each
+# 9. Show all container logs (combined) — last 100 lines each
 docker compose logs --tail=100 2>&1 | tee /root/all-logs.txt
 
 # 10. Check which services failed to start
@@ -497,8 +497,8 @@ docker compose exec odoo bash
 
 Next Steps
 
-Quick Start � Deployment guide
+Quick Start — Deployment guide
 
-Single VM Deployment � Detailed deployment
+Single VM Deployment — Detailed deployment
 
-System Requirements � Requirements
+System Requirements — Requirements

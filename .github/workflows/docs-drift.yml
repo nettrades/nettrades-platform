@@ -5,23 +5,57 @@ on:
       - 'docs/**'
       - 'src/**'
       - 'scripts/docs/**'
+      - 'scripts/verify-docs.sh'
+      - 'scripts/fix-docs.sh'
+      - '.github/workflows/docs-drift.yml'
       - 'src/core/requirements.txt'
-
+  schedule:
+    - cron: '0 6 * * 1'   # weekly external-link check
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  drift:
+  docs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
-      - run: pip install -r docs/requirements.txt -r src/core/requirements.txt
-      - name: Verify tools are on PATH
+        with:
+          python-version: '3.12'
+      - name: Install documentation tools
         run: |
-          command -v python3
-          command -v openapi2markdown
-          python3 -c 'import psycopg; print("psycopg", psycopg.__version__)'
-      - run: bash ./scripts/docs/regenerate-api.sh --check
-      - run: mkdocs build -f docs/mkdocs.yaml
+          python -m pip install --upgrade pip
+          pip install -r docs/requirements.txt -r src/core/requirements.txt
+      - name: Verify generated API documentation is current
+        run: bash ./scripts/docs/regenerate-api.sh --check
+      - name: Verify documentation structure, links, anchors and fences
+        run: bash ./scripts/verify-docs.sh --strict --no-orphans
+      - name: Fail if the mechanical fixer would change files
+        run: |
+          bash ./scripts/fix-docs.sh --dry-run > /tmp/fix-docs.out
+          cat /tmp/fix-docs.out
+          if grep -qE '^(FENCE|NAV|LINK) ' /tmp/fix-docs.out; then
+            echo "::error::docs contain mechanically fixable problems; run scripts/fix-docs.sh"
+            exit 1
+          fi
+
+  external-links:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check external links
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --verbose
+            --no-progress
+            --exclude-loopback
+            --exclude '^https?://(localhost|127\.0\.0\.1)'
+            'docs/**/*.md'
+            'README.md'
+          fail: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

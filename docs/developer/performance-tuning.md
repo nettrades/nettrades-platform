@@ -22,3 +22,5 @@ Odoo uses `workers` to handle concurrent requests.
 ```ini
 # In odoo.conf
 workers = 4  # Number of worker processes
+
+```

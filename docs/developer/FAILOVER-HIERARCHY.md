@@ -353,3 +353,5 @@ Say it exactly this way:
     "When a spoke fails, the scheduler first tries to promote a warm spare — a machine with the same model already cached and with at least as much VRAM as the failed node. If a spare with sufficient VRAM is available, the cluster rebuilds and inference continues. If not, the platform evaluates the failover policy. The last resort is failing loudly with HTTP 503 and a Retry-After header, never silently downgrading to a smaller model."
 
 Do not claim the failover hierarchy "works" until every tier has been exercised on real hardware. Say it is "designed and testable". Update this document when the tests pass.
+
+```
