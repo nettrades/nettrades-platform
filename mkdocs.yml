@@ -108,6 +108,7 @@ nav:
       - Architecture review (2026-12): developer/architecture-review-2026-12.md
       - 'Use case: a large organisation': developer/use-case-large-organisation.md
       - "Use case: NETTRADES API keys": developer/use-case-api-keys.md
+      - Capabilities and use cases: developer/capabilities-and-use-cases.md
       - NODE host safety and idle capacity: developer/node-host-safety.md
 
   - 👤 User:
