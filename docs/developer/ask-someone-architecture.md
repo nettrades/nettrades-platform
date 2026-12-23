@@ -25,3 +25,5 @@ graph LR
     API --> WebSocket[WebSocket]
     WebSocket --> Chat
     WebSocket --> Valkey[(Valkey/Redis)]
+
+```

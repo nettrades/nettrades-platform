@@ -45,3 +45,5 @@ graph TB
     DynamoCentral --> NodeF1 & NodeF2 & DynamoCompanyA
     NodeF1 & NodeF2 --> WGCtrl
     NodeA1 & NodeA2 --> DynamoCompanyA
+
+```

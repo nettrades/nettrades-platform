@@ -176,3 +176,5 @@ When T1, T2, or T3 completes, append a file `TRANSITIONS-COMPLETED-YYYY-MM-DD.md
 ## Outstanding concerns
 
 [list, or "none"]
+
+```

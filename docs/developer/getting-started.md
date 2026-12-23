@@ -169,7 +169,7 @@ The --force overwrites everything so don't use this on an existing system.
 | **Phase 0** | System Preparation & Hardening (Docker, UFW, SSH, WireGuard, fail2ban) |
 | **Phase 1** | Development Environment (Python virtual environment, dependencies) |
 | **Phase 2** | Single-VM Deployment (Docker Compose, Odoo, LangGraph, Dynamo, llama.cpp) |
-| **Phase 3** | Kubernetes Scaling (optional � future) |
+| **Phase 3** | Kubernetes Scaling (optional — future) |
 | **Phase 4** | Module Installation (NETTRADES Odoo modules) |
 | **Phase 5** | Monitoring Setup (Prometheus, Grafana) |
 
@@ -416,18 +416,18 @@ curl -s http://localhost:8000/health
 
 ## Next Steps
 
-[Single VM Deployment](single-vm-deployment.md) � Detailed deployment guide
+[Single VM Deployment](single-vm-deployment.md) — Detailed deployment guide
 
-[GPU Node Deployment](gpu-node-deployment.md) � Add GPU nodes
+[GPU Node Deployment](gpu-node-deployment.md) — Add GPU nodes
 
-[Backup & Restore](backup-and-restore.md) � Backup your data
+[Backup & Restore](backup-and-restore.md) — Backup your data
 
-[Performance Tuning](performance-tuning.md) � Optimise performance
+[Performance Tuning](performance-tuning.md) — Optimise performance
 
-[Troubleshooting](troubleshooting.md) � Common issues and solutions
+[Troubleshooting](troubleshooting.md) — Common issues and solutions
 
-[Building Agents](building-agents.md) � Create custom LangGraph agents
+[Building Agents](building-agents.md) — Create custom LangGraph agents
 
-[Building Odoo Modules](building-odoo-modules.md) � Extend the platform
+[Building Odoo Modules](building-odoo-modules.md) — Extend the platform
 
-[API Reference](api-reference.md) � API documentation
+[API Reference](api-reference.md) — API documentation

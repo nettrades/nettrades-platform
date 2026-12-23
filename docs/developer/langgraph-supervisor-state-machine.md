@@ -26,3 +26,5 @@ stateDiagram-v2
     route --> vision_agent: vision
     route --> action_agent: action
     route --> general_inference: general
+
+```

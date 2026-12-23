@@ -31,3 +31,5 @@ def calculate_match_score(candidate, job):
 # Bad
 def calculate_match_score( candidate, job ):
     pass
+
+```
