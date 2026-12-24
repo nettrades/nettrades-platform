@@ -203,6 +203,16 @@
   "overrides": {
     "electron-updater": {
       "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "tar": "^8.0.2",
+      "minimatch": "^11.0.8"
+    },
+    "node-gyp": {
+      "tar": "^8.0.2"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.8"
     }
   }
 }
