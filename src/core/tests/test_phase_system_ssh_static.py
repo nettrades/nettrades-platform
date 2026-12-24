@@ -8,16 +8,17 @@ earlier second listener removed.
 """
 
 import re
+import subprocess
 
 from conftest import REPO
-
-import subprocess
 
 TEXT = (REPO / "scripts" / "phase-system.sh").read_text()
 LIB_PATH = REPO / "scripts" / "lib" / "ssh-hardening.sh"
 LIB = LIB_PATH.read_text() if LIB_PATH.exists() else ""
 # Comment lines are left out: only what the script runs or writes counts.
-CODE = "\n".join(line for line in TEXT.splitlines() if not line.lstrip().startswith("#"))
+CODE = "\n".join(
+    line for line in TEXT.splitlines() if not line.lstrip().startswith("#")
+)
 
 
 def test_no_root_login_is_ever_written():
@@ -91,13 +92,21 @@ def test_password_networks_are_the_admin_vpn_and_this_machines_private_lan():
     code, out = _lib("ssh_password_networks", IP_ADDR)
     assert code == 0
     assert out == "10.10.10.0/24,192.168.1.0/24"
-    code, out = _lib("ssh_password_networks", "2: eth0    inet 203.0.113.7/24 scope global eth0\n")
+    code, out = _lib(
+        "ssh_password_networks", "2: eth0    inet 203.0.113.7/24 scope global eth0\n"
+    )
     assert out == "10.10.10.0/24"
 
 
 def test_the_client_address_comes_from_the_ssh_session():
-    assert _lib("ssh_client_address", env={"SSH_CONNECTION": "198.51.100.4 50000 203.0.113.7 22"}) == (0, "198.51.100.4")
-    assert _lib("ssh_client_address", env={"SSH_CLIENT": "192.168.1.9 50000 22"}) == (0, "192.168.1.9")
+    assert _lib(
+        "ssh_client_address",
+        env={"SSH_CONNECTION": "198.51.100.4 50000 203.0.113.7 22"},
+    ) == (0, "198.51.100.4")
+    assert _lib("ssh_client_address", env={"SSH_CLIENT": "192.168.1.9 50000 22"}) == (
+        0,
+        "192.168.1.9",
+    )
 
 
 def test_address_in_networks():
@@ -113,7 +122,12 @@ def test_the_dropin_turns_passwords_and_root_off_everywhere_but_the_listed_netwo
     assert code == 0
     lines = [l.strip() for l in out.splitlines() if l.strip() and not l.startswith("#")]
     head = lines[: lines.index("Match Address 10.10.10.0/24,192.168.1.0/24")]
-    for want in ("PermitRootLogin no", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "MaxAuthTries 3"):
+    for want in (
+        "PermitRootLogin no",
+        "PasswordAuthentication no",
+        "KbdInteractiveAuthentication no",
+        "MaxAuthTries 3",
+    ):
         assert want in head, want
     assert lines[-2:] == ["PasswordAuthentication yes", "Match All"]
 
