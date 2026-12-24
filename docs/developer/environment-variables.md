@@ -79,7 +79,7 @@ into containers at runtime via AppRole (Phase 3) or a scoped token (current).
 | :--- | :--- | :--- |
 | `secret/nettrades/db/infra_dsn` | PostgreSQL DSN for `nettrades_infra` | `src/core/` |
 | `secret/nettrades/db/checkpoint_dsn` | PostgreSQL DSN for `checkpoints` | `langgraph-server` |
-| `secret/nettrades/providers/*` | LLM provider endpoints + API keys | `src/core/tools/llm_factory.py` |
+| `secret/nettrades-providers/<name>` | A registered inference provider's API key (ADR-045); its endpoint and models are in `nettrades_infra` | `src/core/inference_providers.py` |
 | `secret/nettrades/connectors/odoo` | `odoo-proxy` API key (`PROXY_API_KEY`) | `src/core/`, `nettrades-ui` |
 | `secret/nettrades/connectors/mcp/*` | MCP connector credentials (Phase 4) | MCP Gateway |
 | `secret/nettrades/langgraph/api_key` | `LANGGRAPH_API_KEY` | `src/core/app.py` |
