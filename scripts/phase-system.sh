@@ -35,6 +35,7 @@ source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/node-version.sh"
+source "$SCRIPT_DIR/lib/apt-repo.sh"
 
 # -----------------------------------------------------------------------------
 # Parse arguments
@@ -78,6 +79,25 @@ fi
 # -----------------------------------------------------------------------------
 # 1. Install Docker (cross-platform)
 # -----------------------------------------------------------------------------
+
+# install_docker_packages PACKAGE...
+# Installs packages from Docker's repository; stops the phase with the reason
+# and the next step when that fails.
+install_docker_packages() {
+    sudo apt-get update -qq
+    # What reading the repository's key needs, on a minimal system.
+    sudo apt-get install -y --no-install-recommends ca-certificates curl gpg
+    if ! nettrades_add_docker_repository; then
+        exit 1
+    fi
+    if ! sudo apt-get update -qq || ! sudo apt-get install -y "$@"; then
+        log_error "Docker could not be installed from https://download.docker.com (see the messages above)."
+        log_error "Check that this computer can reach that address, or install Docker yourself"
+        log_error "(https://docs.docker.com/engine/install/), then run the same command again."
+        exit 1
+    fi
+}
+
 install_docker() {
     if command -v docker &>/dev/null; then
         log_success "Docker already installed"
@@ -86,8 +106,13 @@ install_docker() {
     log_info "Installing Docker..."
     case "$PLATFORM" in
         linux|wsl)
-            curl -fsSL https://get.docker.com | sh
+            # From Docker's own signed repository, so apt checks every
+            # package now and updates it later. The major version is not
+            # pinned: Docker fixes only its latest release.
+            install_docker_packages docker-ce docker-ce-cli containerd.io \
+                docker-buildx-plugin docker-compose-plugin
             sudo usermod -aG docker "$USER"
+            log_success "Docker installed"
             ;;
         macos)
             log_info "Please install Docker Desktop for macOS from https://www.docker.com/products/docker-desktop"
@@ -114,17 +139,7 @@ install_docker_compose() {
     log_info "Installing Docker Compose..."
     case "$PLATFORM" in
         linux|wsl)
-            # Add Docker's official repository if not already present
-            if [[ ! -f /etc/apt/sources.list.d/docker.list ]]; then
-                log_info "Adding Docker's official repository..."
-                sudo install -m 0755 -d /etc/apt/keyrings
-                sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-                sudo chmod a+r /etc/apt/keyrings/docker.asc
-                # shellcheck source=/dev/null
-                echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
-                sudo apt-get update -qq
-            fi
-            sudo apt-get install -y docker-compose-plugin
+            install_docker_packages docker-compose-plugin
             log_success "Docker Compose plugin installed"
             ;;
         macos)
