@@ -1010,10 +1010,11 @@ Node Heartbeat
 
 Record an inbound heartbeat from a NODE.
 
-Called every 10 seconds by enrolled NODEs (signed) and, while the
-legacy form is switched on, by spoke-agent.py. Updates the in-memory
-NodeHealth entry for this node. A legacy heartbeat is accepted only for
-a node an operator registered.
+Sent every 10 seconds by enrolled NODEs (the Go daemon's coordlink,
+signed form) and, while the legacy form is switched on, for a node an
+operator registered. Updates the in-memory NodeHealth entry for this
+node. A legacy heartbeat is accepted only for a node an operator
+registered.
 
 Which node it is comes from the authentication (see the section
 comment above): the verified node_key of a signed heartbeat, or, for

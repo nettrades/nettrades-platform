@@ -771,9 +771,9 @@ async def get_node_health(node_id: str):
 #      NODE's recorded worker address.
 #   2. Shared secret (NODEs that joined through Odoo):
 #      `Authorization: Bearer <LANGGRAPH_HEARTBEAT_SECRET>` with an integer
-#      node_id in the body. Transitional: only for spoke-agent.py GPU
-#      workers, until they move to the Go daemon and enrol (ADR-047), then
-#      removed. Off unless NODE_LEGACY_HEARTBEAT=on. It accepts only:
+#      node_id in the body. Transitional: its only sender, the Python GPU
+#      worker agent, is retired (ADR-047), so this form is removed in the
+#      next change. Off unless NODE_LEGACY_HEARTBEAT=on. It accepts only:
 #        - a node an operator registered (an active nettrades_rpc_node row
 #          with source 'odoo'; never one first seen through a heartbeat);
 #        - over the NODE TLS listener, or from this computer;
@@ -853,10 +853,11 @@ async def node_heartbeat(
     """
     Record an inbound heartbeat from a NODE.
 
-    Called every 10 seconds by enrolled NODEs (signed) and, while the
-    legacy form is switched on, by spoke-agent.py. Updates the in-memory
-    NodeHealth entry for this node. A legacy heartbeat is accepted only for
-    a node an operator registered.
+    Sent every 10 seconds by enrolled NODEs (the Go daemon's coordlink,
+    signed form) and, while the legacy form is switched on, for a node an
+    operator registered. Updates the in-memory NodeHealth entry for this
+    node. A legacy heartbeat is accepted only for a node an operator
+    registered.
 
     Which node it is comes from the authentication (see the section
     comment above): the verified node_key of a signed heartbeat, or, for

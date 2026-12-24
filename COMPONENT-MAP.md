@@ -73,7 +73,7 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `app.py` | FastAPI application. Lifespan starts the health monitor. `/nodes`, `/nodes/{id}/health` endpoints. |
 | `supervisor.py` | LangGraph supervisor graph. `classify`, `medical_screening`, `routing` (legacy node name `bridge_route`), `route`, `post_process`. |
 | `scripts/lib/detect.py` + `scripts/vendor/*` | Installer-time hardware detection. Writes the hub manifest. Two-phase PCI/software probe. |
-| `scripts/spoke-agent.py::detect_gpus()` | Runtime NODE detection. Per-GPU RPC pinning, HSA override, Windows WMI. |
+| `nettrades-netsvc/internal/gpu` + `internal/worker` | Runtime NODE detection in the Go NODE daemon (ADR-047): `gpu` finds the GPUs (nvidia-smi, rocm-smi, sysfs, system_profiler); `worker` gives each GPU its own `rpc-server` port and device pinning, and the HSA override. |
 | `node_health.py` | `NodeHealthMonitor` — asyncio, Prometheus metrics, hysteresis. |
 | `self_improving_integration.py` | `SelfImprovingService` — writes episodes to `data.episode` via proxy. |
 | `discovery/gpu_scanner.py` | Subnet scan for GPU discovery. **Written as Odoo `AbstractModel` — needs restructuring.** |

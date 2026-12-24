@@ -71,6 +71,18 @@ curl -s http://127.0.0.1:47800/health | jq .coordinator
 
 `last_ok` is the time of the last heartbeat the Coordinator accepted. The worker also appears in the Coordinator's NODE list with its `rpc_backends`.
 
+## Stopping a worker
+
+`systemctl stop nettrades-node`, a shutdown or a restart first *drains* the worker:
+
+1. The daemon tells the Coordinator the worker is stopping (a heartbeat marked `draining`). The Coordinator sends it no new work.
+2. `rpc-server` keeps running for up to 30 seconds, so work already on it can finish. The firewall check goes on in that time.
+3. Then `rpc-server` and the daemon stop.
+
+Work still running after the 30 seconds is lost, and the person has to ask again: llama.cpp can't move a running answer to another computer. To change the wait, add `--drain-seconds N` (0 to 40) to `ExecStart` in `/etc/systemd/system/nettrades-node.service`, then run `systemctl daemon-reload`. The unit allows 90 seconds for the stop (`TimeoutStopSec=90`).
+
+If the Coordinator can't be reached, the daemon still waits, then stops. The Coordinator stops sending work once the heartbeats stop.
+
 ## Not yet covered
 
 - **Discovery:** a worker can't find its Coordinator by DNS or mDNS yet (ADR-048 decision 1). It is given the address.
