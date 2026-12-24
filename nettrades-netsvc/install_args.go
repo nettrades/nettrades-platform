@@ -41,7 +41,7 @@ func installRunArgs(bin string, extra []string, exists func(string) bool) ([]str
 	}
 	if o.Role != "worker" {
 		// rpc-server flags on a node would be ignored silently; say so now.
-		for _, f := range []string{"rpc-host", "rpc-port", "rpc-bin", "rpc-account", "rpc-allow"} {
+		for _, f := range []string{"rpc-host", "rpc-port", "rpc-bin", "rpc-account", "rpc-allow", "drain-seconds"} {
 			if given[f] {
 				return nil, fmt.Errorf("--%s needs --role worker", f)
 			}

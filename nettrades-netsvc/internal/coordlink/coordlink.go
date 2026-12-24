@@ -394,10 +394,24 @@ func (h *Heartbeater) Run(ctx context.Context) {
 }
 
 // Beat sends one heartbeat.
-func (h *Heartbeater) Beat(parent context.Context) error {
+func (h *Heartbeater) Beat(parent context.Context) error { return h.send(parent, false) }
+
+// Drain sends one heartbeat marked "draining": true, signed like every other.
+// A GPU worker sends it when it is stopping: the Coordinator then marks it
+// unavailable and sends it no new work (src/core/node_health.py), while
+// work already on its rpc-server can finish. The figures are the same as an
+// ordinary beat's, so the Coordinator keeps its record of the worker.
+//
+// Send it only after Run has returned, so no ordinary beat follows it and
+// marks the worker available again (drain.go in the daemon does this).
+func (h *Heartbeater) Drain(parent context.Context) error { return h.send(parent, true) }
+
+// send signs and posts one heartbeat; draining sets the drain flag.
+func (h *Heartbeater) send(parent context.Context, draining bool) error {
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
 	beat := h.Body(ctx)
+	beat.Draining = draining
 	beat.Timestamp = time.Now().UTC().Format(time.RFC3339)
 	body, _ := json.Marshal(beat)
 	jti := make([]byte, 16)

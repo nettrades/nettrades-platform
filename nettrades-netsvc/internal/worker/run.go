@@ -34,7 +34,7 @@ type ProcStatus struct {
 // AccountFor, may be nil) runs each under its own account. Every process
 // gets the host safety memory cap (#171) on each start, including restarts
 // after a crash. Output goes to out, continuously, so a full pipe can never
-// block rpc-server (the problem seen with spoke-agent.py on 2026-10-28).
+// block rpc-server (the problem the retired Python agent had on 2026-10-28).
 func Start(ctx context.Context, bin, host string, procs []Proc, prepare func(*exec.Cmd), out io.Writer, logf func(string, ...any)) (*Workers, error) {
 	w := &Workers{Host: host, Procs: procs}
 	total := hostsafety.TotalRAM()
