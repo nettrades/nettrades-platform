@@ -70,6 +70,7 @@
       "selling-view.js",
       "mode-view.js",
       "view-level.js",
+      "first-run.js",
       "policy-view.js",
       "coordinator-url.js",
       "coordinator-settings.js",

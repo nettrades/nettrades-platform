@@ -333,6 +333,9 @@
             // Simple or Advanced view (#300), then its start screen.
             await loadViewLevel();
             switchTab(ViewLevel.startTab(state.viewLevel));
+            // First start: the welcome (#302). Not awaited: the page is usable
+            // while the NODE reports its hardware.
+            maybeShowWelcome();
 
             // Auto-refresh
             setInterval(() => {
@@ -1328,6 +1331,145 @@
             }
             // Re-render both lists from the daemon's view.
             if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
+        }
+
+        // ─── First-run welcome (#302, part of #296) ───
+        // Three steps: this computer, the recommended model (first-run.js in
+        // the main process), then download → start → AI Chat. The download
+        // uses the catalogue path (an id and a source id; the main process
+        // holds the URL and the SHA-256, the daemon checks it). Everything
+        // from the main process is inserted with textContent.
+        function welcomeEl(tag, text, className) {
+            const n = document.createElement(tag);
+            if (text !== undefined && text !== null) n.textContent = text;
+            if (className) n.className = className;
+            return n;
+        }
+
+        function welcomeButton(text, className, onClick) {
+            const b = welcomeEl('button', text, `btn ${className}`);
+            b.type = 'button';
+            b.addEventListener('click', onClick);
+            return b;
+        }
+
+        function closeWelcome() {
+            const o = document.getElementById('welcome-overlay');
+            if (o) o.remove();
+        }
+
+        async function finishWelcome() {
+            try { await window.api.firstRunSet(true); } catch (_) { /* shown again next start */ }
+            closeWelcome();
+        }
+
+        async function maybeShowWelcome() {
+            let r;
+            try { r = await window.api.firstRunGet(); } catch (e) { return; }
+            if (r && r.success && r.done === false) openWelcome(r);
+        }
+
+        async function openWelcome(known) {
+            closeWelcome();
+            const overlay = welcomeEl('div', null, 'welcome-overlay');
+            overlay.id = 'welcome-overlay';
+            const card = welcomeEl('div', null, 'welcome-card');
+            card.setAttribute('role', 'dialog');
+            card.setAttribute('aria-label', 'Welcome to NETTRADES');
+            overlay.appendChild(card);
+            document.body.appendChild(overlay);
+            card.appendChild(welcomeEl('p', 'Checking this computer…', 'welcome-muted'));
+            let r = known && known.success ? known : null;
+            if (!r) {
+                try { r = await window.api.firstRunGet(); } catch (e) { r = { success: false, error: e.message }; }
+            }
+            renderWelcome(card, r);
+        }
+
+        function renderWelcome(card, r) {
+            card.textContent = '';
+            card.appendChild(welcomeEl('h2', 'Welcome to NETTRADES'));
+            card.appendChild(welcomeEl('p', 'Your own AI assistant, running on this computer.', 'welcome-muted'));
+
+            const hw = (r && r.hardware) || {};
+            const step1 = welcomeEl('div', null, 'welcome-step');
+            step1.appendChild(welcomeEl('h3', '1. This computer'));
+            step1.appendChild(welcomeEl('p', `GPU: ${hw.gpu || 'unknown'}`));
+            step1.appendChild(welcomeEl('p', `Memory: ${hw.ram || 'unknown'}`));
+            step1.appendChild(welcomeEl('p', '🔴 100% Sovereign AI: your questions and files stay on this computer.'));
+            card.appendChild(step1);
+
+            const rec = r && r.recommendation;
+            const entry = rec && rec.entry;
+            const step2 = welcomeEl('div', null, 'welcome-step');
+            step2.appendChild(welcomeEl('h3', '2. Your model'));
+            const actions = welcomeEl('div', null, 'welcome-actions');
+            const status = welcomeEl('p', '', 'welcome-status');
+            if (!r || !r.success || !entry) {
+                step2.appendChild(welcomeEl('p', (r && (r.error || (rec && rec.reason))) || 'No model could be recommended.'));
+                actions.append(
+                    welcomeButton('Open Models', 'btn-primary', async () => { await finishWelcome(); switchTab('models'); }),
+                    welcomeButton('Close', 'btn-secondary', finishWelcome));
+                card.append(step2, actions);
+                return;
+            }
+            step2.appendChild(welcomeEl('p', `${entry.name} (${entry.quant}), ${gbText(entry.approx_size_bytes)} download, licence ${entry.licence}`, 'welcome-model'));
+            step2.appendChild(welcomeEl('p', rec.reason, 'welcome-muted'));
+            if (!rec.fits) step2.appendChild(welcomeEl('p', '⚠️ This computer may not have enough memory for it.', 'welcome-warning'));
+            const source = document.createElement('select');
+            source.className = 'welcome-source';
+            source.setAttribute('aria-label', 'Download from');
+            for (const src of entry.sources || []) {
+                const o = document.createElement('option');
+                o.value = src.id;
+                o.textContent = `Download from ${src.label}`;
+                source.appendChild(o);
+            }
+            step2.appendChild(source);
+            const start = welcomeButton('Download and start', 'btn-primary', () => welcomeDownload(entry, source.value, card, status, [start, other, skip, source]));
+            const other = welcomeButton('Choose another model', 'btn-secondary', async () => { await finishWelcome(); switchTab('models'); });
+            const skip = welcomeButton('Skip', 'btn-secondary', finishWelcome);
+            actions.append(start, other, skip);
+            card.append(step2, actions, status);
+        }
+
+        async function welcomeDownload(entry, sourceId, card, status, controls) {
+            controls.forEach((c) => { c.disabled = true; });
+            const fail = (msg) => {
+                status.textContent = `❌ ${msg}`;
+                controls.forEach((c) => { c.disabled = false; });
+            };
+            status.textContent = '3. Starting the download…';
+            let r;
+            try { r = await window.api.nodeCatalogDownload(entry.id, sourceId); } catch (e) { r = { success: false, error: e.message }; }
+            if (!r || !r.success) {
+                if (r && r.cancelled) { controls.forEach((c) => { c.disabled = false; }); status.textContent = ''; return; }
+                fail(`The download did not start: ${(r && r.error) || 'unknown error'}`);
+                return;
+            }
+            const jobId = r.data && r.data.id;
+            nodeDownloads[entry.id] = jobId;
+            for (;;) {
+                let j;
+                try { j = await window.api.nodeModelDownloadStatus(jobId); } catch (e) { j = { success: false, error: e.message }; }
+                const d = j && j.data;
+                if (!j || !j.success || !d) { delete nodeDownloads[entry.id]; fail(`Lost track of the download: ${(j && j.error) || 'unknown'}`); return; }
+                if (d.state === 'failed') { delete nodeDownloads[entry.id]; fail(`The download failed: ${d.error || 'unknown error'}`); return; }
+                if (d.state === 'done') break;
+                const pct = d.total_bytes > 0 ? `${Math.floor(100 * d.downloaded_bytes / d.total_bytes)}%` : gbText(d.downloaded_bytes);
+                status.textContent = `3. Downloading ${entry.name}… ${pct}`;
+                await new Promise((res) => setTimeout(res, 1000));
+            }
+            delete nodeDownloads[entry.id];
+            status.textContent = `3. Starting ${entry.name}…`;
+            let l;
+            try { l = await window.api.nodeLoadModel(entry.filename); } catch (e) { l = { success: false, error: e.message }; }
+            if (!l || !l.success) { fail(`${entry.name} was downloaded but did not start: ${(l && l.error) || 'unknown error'}. You can start it from Models.`); return; }
+            await finishWelcome();
+            state.chatModelList = null;
+            state.selectedModel = `node:${entry.filename}`;
+            switchTab('chat');
+            showToast(`✅ ${entry.name} is ready. Ask it anything.`, 'success', 6000);
         }
 
         // ─── Application keys for the NODE's local API (issue #178) ───
@@ -2880,6 +3022,11 @@
             const container = document.createElement('div');
             container.innerHTML = `
                 <h2 style="margin-bottom:20px;">⚙️ Settings</h2>
+                <div class="card" style="margin-bottom:16px;">
+                    <h4 style="margin-bottom:8px;">Welcome</h4>
+                    <button class="btn btn-secondary" data-action="showWelcome">Run the welcome again</button>
+                    <div class="helper-text">Checks this computer and recommends a model again.</div>
+                </div>
                 <div class="card" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Screens</h4>
                     <select id="settings-view-level" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
@@ -5281,6 +5428,9 @@
         // ─── Expose to window ───
         window.switchTab = switchTab;
         window.toggleViewLevel = toggleViewLevel;
+        // Settings' button: a new check of this computer (no answer passed in).
+        // page.js's functions are page globals, hence a different name.
+        window.showWelcome = () => openWelcome();
         window.openApp = openApp;
         window.refreshAll = function() { refreshDashboard(); refreshGPUs(); refreshModels(); discoverNodes(); refreshVPN(); refreshQueue(); refreshMonitor(); refreshBackups(); refreshMarketplace(); refreshContainers(); };
         window.detectGPUs = refreshGPUs;

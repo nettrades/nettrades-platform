@@ -62,6 +62,7 @@ const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
 const ViewLevel = require('./view-level');
+const firstRun = require('./first-run');
 const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
@@ -1463,6 +1464,57 @@ registerSafe('view-level-set', async (_, level) => {
         return { success: true, level };
     } catch (e) {
         logError(`Saving the view setting failed: ${e.message}`);
+        return { success: false, error: e.message };
+    }
+});
+
+// First-run welcome (#302). first-run-get reads the hardware from the NODE
+// daemon and recommends a model (first-run.js); the renderer then downloads
+// it by catalogue id through node-catalog-download, as the Models screen
+// does. firstRunDone in <userData>/config.json records that the welcome
+// was finished or skipped; Settings can show it again.
+function readLauncherConfig() {
+    const configPath = path.join(app.getPath('userData'), 'config.json');
+    return fs.existsSync(configPath) ? JSON.parse(fs.readFileSync(configPath, 'utf8')) : {};
+}
+
+registerSafe('first-run-get', async () => {
+    let done = false;
+    try {
+        done = readLauncherConfig().firstRunDone === true;
+    } catch (e) {
+        logError(`Reading the first-run setting failed (welcome shown): ${e.message}`);
+    }
+    let gpuResult = null;
+    let gpuError = '';
+    try {
+        const r = await nodeCall((c) => c.gpus());
+        if (r && r.success) gpuResult = r.data;
+        else gpuError = (r && r.error) || 'the NODE did not answer';
+    } catch (e) {
+        gpuError = e.message;
+    }
+    const totalRamBytes = os.totalmem();
+    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes });
+    const entry = rec.entry && { id: rec.entry.id, name: rec.entry.name, quant: rec.entry.quant,
+        filename: rec.entry.filename, licence: rec.entry.licence, approx_size_bytes: rec.entry.approx_size_bytes,
+        sources: rec.entry.sources.map((x) => ({ id: x.id, label: x.label })) };
+    logInfo(`[first-run] recommended ${entry ? entry.id : 'nothing'} (${rec.kind}, budget ${rec.budgetMiB} MiB)`);
+    return { success: true, done, hardware: firstRun.hardwareSummary({ gpuResult, gpuError, totalRamBytes }),
+        recommendation: { entry, fits: rec.fits, reason: rec.reason } };
+});
+
+registerSafe('first-run-set', async (_, done) => {
+    if (typeof done !== 'boolean') return { success: false, error: 'done must be true or false' };
+    try {
+        const configPath = path.join(app.getPath('userData'), 'config.json');
+        const existing = readLauncherConfig();
+        existing.firstRunDone = done;
+        fs.writeFileSync(configPath, JSON.stringify(existing, null, 2));
+        logInfo(`[first-run] welcome ${done ? 'finished' : 'reset'}`);
+        return { success: true, done };
+    } catch (e) {
+        logError(`Saving the first-run setting failed: ${e.message}`);
         return { success: false, error: e.message };
     }
 });

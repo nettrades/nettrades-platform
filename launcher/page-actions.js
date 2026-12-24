@@ -74,6 +74,7 @@
         'saveSettings',
         'sendMessage',
         'showListGPU',
+        'showWelcome',
         'startAllContainers',
         'startContainer',
         'startTraining',
