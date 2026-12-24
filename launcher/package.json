@@ -64,6 +64,7 @@
       "page.js",
       "compose-gpu.js",
       "log-throttle.js",
+      "markdown.js",
       "node-daemon.js",
       "updater.js",
       "update-signature.js",

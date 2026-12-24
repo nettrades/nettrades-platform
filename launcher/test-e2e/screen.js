@@ -1,0 +1,92 @@
+// =============================================================================
+// FILE: launcher/test-e2e/screen.js
+// PURPOSE:
+//   What the screen tests share. Each one opens the real Launcher page
+//   (index.html, under its Content Security Policy) in Electron, with a
+//   preload that stands in for the main process, and looks at what the page
+//   shows:
+//
+//     const { app, open, finish } = require('./screen');
+//     app.whenReady().then(async () => {
+//         const page = await open('tokens-stub-preload.js');
+//         await page.js("switchTab('tokens'); 0;");
+//         await page.until('the tokens are listed', "!!document.querySelector('.token-table')");
+//         finish({ ok: true });
+//     });
+//
+//   A screen test never waits a fixed time for something to appear. It waits
+//   until it is there (until), so it gives the same result on a slow or busy
+//   computer; what never comes fails the test, which then says what was
+//   missing.
+//
+//   Run one with its npm script (package.json, "test:..."), on a computer
+//   with a display. test/screens.test.js runs them all on a virtual display.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const { app, BrowserWindow } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ROOT = path.join(__dirname, '..');
+const PAGE = path.join(ROOT, 'index.html');
+const PATIENCE_MS = 20_000; // how long until() waits for something that should take well under a second
+const LIMIT_MS = 90_000; // for a whole test, which takes a few seconds
+
+// The names of the methods the real preload has (lines like
+// "    name: (...) =>"), so a stand-in has them all.
+const preload = fs.readFileSync(path.join(ROOT, 'preload.js'), 'utf8');
+process.env.NT_API_NAMES = JSON.stringify([...new Set([...preload.matchAll(/^\s{4}(\w+)\s*:/gm)].map((m) => m[1]))]);
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Any error fails the test: a page that does not load, a script that throws,
+// and anything that never ends.
+process.on('unhandledRejection', (e) => { console.error(e); app.exit(1); });
+setTimeout(() => { console.error(`the test did not end within ${LIMIT_MS / 1000} s`); app.exit(1); }, LIMIT_MS);
+// A test may open one window after another: closing one must not end it.
+app.on('window-all-closed', () => {});
+
+/**
+ * Opens the page with a stand-in for the main process. prepare(win) can set
+ * the window up before the page loads.
+ */
+async function open(preloadFile, { prepare = () => {} } = {}) {
+    const win = new BrowserWindow({
+        show: false,
+        webPreferences: { preload: path.join(__dirname, preloadFile), contextIsolation: true, sandbox: false },
+    });
+    const violations = [];
+    win.webContents.on('console-message', (event) => {
+        if (/Content Security Policy/i.test(event.message)) violations.push(event.message);
+    });
+    await prepare(win);
+    await win.loadFile(PAGE);
+    const js = (code) => win.webContents.executeJavaScript(code);
+    const until = async (what, code) => {
+        for (const end = Date.now() + PATIENCE_MS; Date.now() < end; await wait(25)) {
+            if (await js(`!!(${code})`)) return;
+        }
+        throw new Error(`the page never showed this: ${what}`);
+    };
+    // A dialog would wait for a person.
+    await js('window.confirm = () => false; window.alert = () => {}; window.prompt = () => null; 0;');
+    // The page asks the main process a few things first, and then opens the
+    // tab it starts on: AI Chat, in the Simple view.
+    await until('its start tab', "document.querySelector('#tab-chat.active #chat-input')");
+    return {
+        win, js, until, violations,
+        /** A click by a person: some things, such as the clipboard, need one. */
+        click: (what) => win.webContents.executeJavaScript(`${what}.click(); 0;`, true),
+    };
+}
+
+/** Ends the test: every check must be true. */
+function finish(checks, more = {}) {
+    const ok = Object.values(checks).every((c) => c === true);
+    console.log(JSON.stringify({ ok, checks, ...more }, null, 2));
+    app.exit(ok ? 0 : 1);
+}
+
+module.exports = { app, open, finish, wait, ROOT, PAGE };
