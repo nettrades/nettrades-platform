@@ -185,22 +185,69 @@ func (s Settings) standalone() (string, Formats) {
 	return mode, f
 }
 
+// Model sources (#310, ADR-048 decision 5): where the NODE may get models.
+// SourceInternet allows Hugging Face search and the NETTRADES catalogue;
+// SourceCatalogue the catalogue only; SourceCache the Coordinator's model
+// cache only, so nothing comes from the internet.
+const (
+	SourceInternet  = "internet"
+	SourceCatalogue = "catalogue"
+	SourceCache     = "cache"
+)
+
+// sourceRank orders the sources from strictest (0) to loosest.
+func sourceRank(s string) int {
+	switch s {
+	case SourceInternet:
+		return 2
+	case SourceCatalogue:
+		return 1
+	}
+	return 0
+}
+
+// KnownSource is s if it is one of the three sources, otherwise cache: a
+// source the NODE can't read never allows more than the cache.
+func KnownSource(s string) string {
+	switch s {
+	case SourceInternet, SourceCatalogue:
+		return s
+	}
+	return SourceCache
+}
+
+// SourceAllows reports whether the source in force allows getting a model
+// from want (SourceInternet for a search or an address the person typed,
+// SourceCatalogue for a catalogue entry).
+func SourceAllows(inForce, want string) bool {
+	return sourceRank(KnownSource(want)) <= sourceRank(KnownSource(inForce)) &&
+		KnownSource(inForce) != SourceCache
+}
+
 // Org is the Coordinator's policy, as last received.
 type Org struct {
 	Mode    string  `json:"operational_mode"`
 	Formats Formats `json:"api_formats"`
+	// ModelSource is where the NODE may get models (#310). Empty or
+	// unknown means cache (KnownSource).
+	ModelSource string `json:"model_source,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
 }
 
 // strictest is the policy used when the stored one can't be read: 100%
-// Sovereign AI and every format off, until the Coordinator's next answer.
-func strictest() *Org { return &Org{Mode: ModeSovereign} }
+// Sovereign AI, every format off and models from the cache only, until the
+// Coordinator's next answer.
+func strictest() *Org { return &Org{Mode: ModeSovereign, ModelSource: SourceCache} }
 
 // beforeFirstAnswer is the ceiling of an enrolled NODE that hasn't had an
-// answer yet: 100% Sovereign AI and the default formats.
-func beforeFirstAnswer() *Org { return &Org{Mode: ModeSovereign, Formats: DefaultFormats()} }
+// answer yet: 100% Sovereign AI, the default formats, and models from the
+// cache only, so a NODE at a site without internet access never downloads
+// in the seconds before its Coordinator first answers.
+func beforeFirstAnswer() *Org {
+	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache}
+}
 
 func (o Org) lapse() time.Duration {
 	if o.LapseSeconds > 0 {
@@ -222,17 +269,21 @@ func (o Org) ModeAt(now time.Time) (string, bool) {
 // OrgView is the Coordinator's policy as the Launcher shows it, greyed out
 // with "Set by your organisation".
 type OrgView struct {
-	Mode       string    `json:"operational_mode"`
-	Formats    Formats   `json:"api_formats"`
-	ReceivedAt time.Time `json:"received_at,omitzero"`
+	Mode        string    `json:"operational_mode"`
+	Formats     Formats   `json:"api_formats"`
+	ModelSource string    `json:"model_source"`
+	ReceivedAt  time.Time `json:"received_at,omitzero"`
 }
 
 // Effective is what is in force.
 type Effective struct {
-	Mode       string  `json:"operational_mode"`
-	Formats    Formats `json:"api_formats"`
-	ModeLapsed bool    `json:"mode_lapsed"`
-	Enrolled   bool    `json:"enrolled"`
+	Mode    string  `json:"operational_mode"`
+	Formats Formats `json:"api_formats"`
+	// ModelSource is where models may come from (#310): internet on a NODE
+	// on its own, the Coordinator's choice on an enrolled one.
+	ModelSource string `json:"model_source"`
+	ModeLapsed  bool   `json:"mode_lapsed"`
+	Enrolled    bool   `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
 	// ceiling (nil when not enrolled).
 	Local        Settings `json:"local"`
@@ -251,7 +302,7 @@ func ceiling(org *Org) *Org {
 func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
-		return Effective{Mode: mode, Formats: f, Local: local}
+		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -262,14 +313,16 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if local.Formats != nil {
 		f = local.Formats.And(c.Formats)
 	}
+	src := KnownSource(c.ModelSource)
 	return Effective{
-		Mode:       mode,
-		Formats:    f,
-		ModeLapsed: lapsed,
-		Enrolled:   true,
-		Local:      local,
+		Mode:        mode,
+		Formats:     f,
+		ModelSource: src,
+		ModeLapsed:  lapsed,
+		Enrolled:    true,
+		Local:       local,
 		Organisation: &OrgView{
-			Mode: m, Formats: c.Formats, ReceivedAt: c.ReceivedAt,
+			Mode: m, Formats: c.Formats, ModelSource: src, ReceivedAt: c.ReceivedAt,
 		},
 	}
 }

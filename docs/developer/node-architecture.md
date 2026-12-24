@@ -37,12 +37,12 @@ modules and WireGuard (#181).
 The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token generated on first run and stored in the OS keychain. Endpoints:
 - `POST /v1/chat/completions` — OpenAI Chat Completions, forwarded to `llama-server`.
 - `POST /v1/responses` — OpenAI Responses; `POST /v1/messages` and `POST /v1/messages/count_tokens` — Anthropic Messages (#184). Forwarded the same way; each format can be switched off.
-- `GET /v1/policy`, `PUT /v1/policy` — the operational mode and API formats in force, and the local settings (#184).
+- `GET /v1/policy`, `PUT /v1/policy` — the operational mode, the API formats and the model source in force, and the local settings (#184, #310).
   `PUT` takes a JSON Merge Patch (RFC 7396). A field left out keeps its value, `null` removes the local limit, and
   `api_formats` changes only the formats it names, for example `{"api_formats":{"responses":true}}`.
   On an enrolled NODE, a body that loosens the organisation's policy is refused with 409 and changes nothing (#324).
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
-- `POST /v1/models/download` — download a model.
+- `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
 - `GET /v1/gpus` — GPU/VRAM telemetry.
 - `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
 - `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
@@ -322,11 +322,11 @@ Two sources decide what is in force (`internal/policy`):
 - for an enrolled NODE, the Coordinator's policy, which each heartbeat
   answer carries:
   `{"policy": {"operational_mode", "api_formats": {"chat_completions",
-  "responses", "messages"}, "mode_lapse_seconds"}}`. The administrator sets
-  it with `PUT /node-policy` (migration 0005). The NODE keeps the last one it
-  received in `coordinator-policy.json`, so it still applies after a restart
-  without contact. A stored policy that can't be read counts as every format
-  off.
+  "responses", "messages"}, "mode_lapse_seconds", "model_source"}}`. The
+  administrator sets it with `PUT /node-policy` (migrations 0005 and 0010).
+  The NODE keeps the last one it received in `coordinator-policy.json`, so
+  it still applies after a restart without contact. A stored policy that
+  can't be read counts as every format off and models from the cache only.
 
 Stricter wins:
 - a format is served only if both allow it;
@@ -342,6 +342,29 @@ on serving. A stricter policy applies from the next request.
 The Launcher's Node panel shows the formats and the mode
 (`launcher/policy-view.js`). For an enrolled NODE, what the organisation
 switched off is greyed out with "Set by your organisation".
+
+### Where models come from (#310, ADR-048 decision 5)
+
+`model_source` is the organisation's choice for its enrolled NODEs:
+
+| Value | The NODE may get models from |
+|---|---|
+| `internet` | Hugging Face search, an address the person types, and the NETTRADES catalogue |
+| `catalogue` (the default) | the NETTRADES catalogue only: known sources and pinned checksums |
+| `cache` | the Coordinator's model cache only: nothing from the internet, for sites without internet access |
+
+- **A NODE on its own** uses `internet`.
+- **An enrolled NODE** uses its Coordinator's value. Some answers count as `cache`, the strictest:
+  - an unknown value;
+  - a stored policy that can't be read;
+  - no answer from the Coordinator yet.
+- **A Coordinator from before #310** sends no value. Its NODEs use `catalogue`, the Coordinator's default.
+
+The rule is enforced twice:
+- **The Launcher** (`launcher/model-source.js`) asks the daemon's policy before each download. It refuses what the source doesn't allow, with the organisation's rule as the message. The Models screen hides those download buttons and shows "Set by your organisation".
+- **The daemon** refuses every download from the internet under `cache` (403), whoever asks.
+
+Downloads from the Coordinator's model cache come with the cache itself (ADR-048 decision 5). Until then, `cache` means this computer downloads no models.
 
 `GET /v1/models` adds each model's context length and tool support, read
 from the GGUF metadata (`internal/gguf`), so editors can choose which models

@@ -1,0 +1,94 @@
+// =============================================================================
+// FILE: launcher/test/model-source.test.js
+// PURPOSE:
+//   #310: the organisation decides where an enrolled NODE gets models. The
+//   daemon's GET /v1/policy reports model_source: internet (Hugging Face
+//   search and the catalogue), catalogue (the catalogue only) or cache (the
+//   Coordinator's model cache only). Checks:
+//     - model-source.js: what each source allows, the strictest when the
+//       policy can't be read, and the words shown;
+//     - main.js: every handler that starts a NODE download asks the gate
+//       first, with the right kind of source;
+//     - page.js: the catalogue hides its download buttons when the source
+//       doesn't allow them, and says the organisation set it.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const ms = require('../model-source');
+
+const ok = (src) => ({ success: true, data: { model_source: src, enrolled: true } });
+
+test('what each source allows', () => {
+    assert.deepStrictEqual(ms.SOURCES, ['internet', 'catalogue', 'cache']);
+    assert.ok(ms.allows('internet', 'internet'));
+    assert.ok(ms.allows('internet', 'catalogue'));
+    assert.ok(!ms.allows('catalogue', 'internet'));
+    assert.ok(ms.allows('catalogue', 'catalogue'));
+    assert.ok(!ms.allows('cache', 'catalogue'));
+    assert.ok(!ms.allows('cache', 'internet'));
+    assert.ok(!ms.allows('nonsense', 'catalogue'));
+});
+
+test('the source in force; anything unreadable is cache only', () => {
+    assert.strictEqual(ms.inForce(ok('internet')), 'internet');
+    assert.strictEqual(ms.inForce(ok('catalogue')), 'catalogue');
+    for (const r of [null, undefined, { success: false, error: 'down' }, { success: true }, { success: true, data: {} },
+        ok('everything'), ok(''), ok(3)]) {
+        assert.strictEqual(ms.inForce(r), 'cache', JSON.stringify(r));
+    }
+});
+
+test('a refusal names the organisation and what is allowed', () => {
+    assert.strictEqual(ms.refusal('internet', 'internet'), null);
+    assert.strictEqual(ms.refusal('catalogue', 'catalogue'), null);
+    const cat = ms.refusal('catalogue', 'internet');
+    assert.match(cat, /organisation/);
+    assert.match(cat, /NETTRADES catalogue/);
+    const cache = ms.refusal('cache', 'catalogue');
+    assert.match(cache, /organisation/);
+    assert.match(cache, /model cache/);
+    assert.match(ms.describe('cache'), /model cache/);
+    assert.match(ms.describe('catalogue'), /catalogue/);
+    assert.match(ms.describe('internet'), /Hugging Face/);
+});
+
+const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+
+function handlerBody(name) {
+    const start = main.indexOf(`registerSafe('${name}'`);
+    assert.ok(start >= 0, `${name} handler not found`);
+    const next = main.indexOf('\nregisterSafe(', start + 1);
+    return main.slice(start, next < 0 ? undefined : next);
+}
+
+test('every NODE download handler asks the gate first', () => {
+    const wants = { 'node-model-download': "'internet'", 'node-catalog-download': "'catalogue'" };
+    for (const [name, want] of Object.entries(wants)) {
+        const body = handlerBody(name);
+        const gate = body.indexOf(`modelSourceGate(${want})`);
+        const dl = body.indexOf('.download(');
+        assert.ok(gate >= 0, `${name} must call modelSourceGate(${want})`);
+        assert.ok(dl > gate, `${name} must ask the gate before it downloads`);
+    }
+    // No other handler starts a NODE download without the gate.
+    const re = /registerSafe\('([\w-]+)'/g;
+    let m;
+    while ((m = re.exec(main))) {
+        const body = handlerBody(m[1]);
+        if (/\bc\.download\(/.test(body)) assert.match(body, /modelSourceGate\(/, `${m[1]} downloads without the gate`);
+    }
+    assert.match(handlerBody('node-catalog'), /modelSource/);
+});
+
+test('the catalogue hides its download buttons when the source does not allow them', () => {
+    const page = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+    assert.match(html, /<script src="model-source.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
+    assert.match(page, /ModelSource\.allows\(r\.modelSource, 'catalogue'\)/);
+    assert.match(page, /node-catalog-source-note/);
+});

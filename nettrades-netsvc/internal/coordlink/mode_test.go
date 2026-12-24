@@ -140,3 +140,32 @@ func TestHeartbeaterRecordsTheCoordinatorsPolicy(t *testing.T) {
 		t.Fatalf("formats without api_formats = %+v", got)
 	}
 }
+
+// #310: the answer's policy carries the model source. An unknown value is
+// cache only. An answer without it (a Coordinator from before #310) is the
+// Coordinator's default, the catalogue, as missing api_formats are the
+// default formats.
+func TestHeartbeaterRecordsTheModelSource(t *testing.T) {
+	var answer atomic.Value
+	h := modeServer(t, &answer)
+	store, err := policy.Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Policy = store
+	for _, c := range []struct{ answer, want string }{
+		{`{"status":"ok","policy":{"operational_mode":"sovereign","model_source":"internet"}}`, policy.SourceInternet},
+		{`{"status":"ok","policy":{"operational_mode":"sovereign","model_source":"cache"}}`, policy.SourceCache},
+		{`{"status":"ok","policy":{"operational_mode":"sovereign","model_source":"everything"}}`, policy.SourceCache},
+		{`{"status":"ok","policy":{"operational_mode":"sovereign","model_source":""}}`, policy.SourceCache},
+		{`{"status":"ok","policy":{"operational_mode":"sovereign"}}`, policy.SourceCatalogue},
+	} {
+		answer.Store(c.answer)
+		if err := h.Beat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := store.Effective(time.Now()).ModelSource; got != c.want {
+			t.Fatalf("%s: model source %q, want %q", c.answer, got, c.want)
+		}
+	}
+}

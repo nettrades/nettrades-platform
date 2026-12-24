@@ -72,6 +72,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
+const modelSource = require('./model-source');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
 const emergencyAccess = require('./emergency-access');
@@ -1246,10 +1247,25 @@ registerSafe('node-status', async () => {
 registerSafe('node-start', async () => nodeCall((c) => c.health()));
 registerSafe('node-gpus', async () => nodeCall((c) => c.gpus()));
 registerSafe('node-models', async () => nodeCall((c) => c.models()));
+// Where this NODE may get models (#310): the daemon's policy, read for each
+// download, so a change from the Coordinator applies to the next one. A
+// refused download answers with the organisation's rule (model-source.js);
+// an unreadable policy is cache only, so nothing downloads.
+async function modelSourceGate(want) {
+    const source = modelSource.inForce(await nodeCall((c) => c.policyGet()));
+    const refused = modelSource.refusal(source, want);
+    if (!refused) return null;
+    logInfo(`[node] download refused by the model source in force (${source})`);
+    return { success: false, setByOrganisation: true, modelSource: source, error: refused };
+}
+
 registerSafe('node-model-download', async (_, req) => {
     if (!req || typeof req.url !== 'string' || typeof req.filename !== 'string') {
         return { success: false, error: 'url and filename are required' };
     }
+    // A download by address is a download from the internet.
+    const refused = await modelSourceGate('internet');
+    if (refused) return refused;
     const sha = typeof req.sha256 === 'string' ? req.sha256 : '';
     // allow_unverified must be an explicit user choice in the UI, never a default.
     const r = await nodeCall((c) => c.download(req.url, req.filename, sha, req.allowUnverified === true));
@@ -1387,7 +1403,10 @@ registerSafe('node-catalog', async () => {
             override: nodeAdmissionOverride(), totalRamBytes: os.totalmem(), log: (l) => logInfo(`[node] ${l}`),
         });
         const byId = new Map(evals.map((x) => [x.id, x]));
-        return { success: true, entries: base.map((e) => ({ ...e, ...byId.get(e.id) })), dockerOnly, dockerAvailable };
+        // The source in force, so the page shows only the downloads it allows (#310).
+        const source = modelSource.inForce(await nodeCall((c) => c.policyGet()));
+        return { success: true, entries: base.map((e) => ({ ...e, ...byId.get(e.id) })), dockerOnly, dockerAvailable,
+            modelSource: source, modelSourceText: modelSource.describe(source) };
     } catch (e) {
         // No daemon: still show the catalogue, unchecked.
         return { success: true, nodeError: e.message, entries: base.map((x) => ({ ...x, badge: 'unknown', downloaded: false,
@@ -1400,6 +1419,8 @@ registerSafe('node-catalog-download', async (_, id, sourceId) => {
     if (!entry) return { success: false, error: 'unknown catalogue model' };
     const source = modelCatalog.sourceOf(id, sourceId);
     if (!source) return { success: false, error: 'unknown download source' };
+    const refused = await modelSourceGate('catalogue');
+    if (refused) return refused;
     let allowUnverified = false;
     if (!entry.sha256) {
         const choice = await dialog.showMessageBox(mainWindow || undefined, {

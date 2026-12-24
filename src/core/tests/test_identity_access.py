@@ -141,6 +141,7 @@ def _policy_body(client, headers):
     return {
         "api_formats": body["api_formats"],
         "mode_lapse_seconds": body["mode_lapse_seconds"],
+        "model_source": body["model_source"],
     }
 
 

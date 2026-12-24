@@ -30,7 +30,8 @@
     "release": "electron-builder -mwl --publish always",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test \"test/*.test.js\"",
-    "test:csp": "electron test-e2e/csp-smoke.js"
+    "test:csp": "electron test-e2e/csp-smoke.js",
+    "test:model-source": "electron test-e2e/model-source-screen.js"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -79,6 +80,7 @@
       "download-sites.js",
       "modelscope-mirror.js",
       "policy-view.js",
+      "model-source.js",
       "coordinator-url.js",
       "coordinator-settings.js",
       "app-keys.js",

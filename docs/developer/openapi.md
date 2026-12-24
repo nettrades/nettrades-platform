@@ -1507,6 +1507,7 @@ Successful Response
 |-------|------|-------------|
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
+| model_source | string |  |
 
 
 ## _OperationalModeRequest

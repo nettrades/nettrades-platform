@@ -39,10 +39,12 @@ INFRA = (
 DEFAULT = {
     "api_formats": {"chat_completions": True, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
+    "model_source": "catalogue",
 }
 STRICTEST = {
     "api_formats": {"chat_completions": False, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
+    "model_source": "cache",
 }
 
 
@@ -121,6 +123,7 @@ def test_change_is_stored_recorded_and_read_back(infra):
     new = {
         "api_formats": {"chat_completions": True, "responses": True, "messages": True},
         "mode_lapse_seconds": 300,
+        "model_source": "internet",
     }
 
     async def go(pool):
@@ -144,17 +147,11 @@ def test_change_is_stored_recorded_and_read_back(infra):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"api_formats": {"chat_completions": True}, "mode_lapse_seconds": 900},
-        {
-            "api_formats": {**DEFAULT["api_formats"], "other": True},
-            "mode_lapse_seconds": 900,
-        },
-        {"api_formats": DEFAULT["api_formats"], "mode_lapse_seconds": 30},
-        {"api_formats": DEFAULT["api_formats"], "mode_lapse_seconds": "900"},
-        {
-            "api_formats": {**DEFAULT["api_formats"], "messages": "yes"},
-            "mode_lapse_seconds": 900,
-        },
+        {**DEFAULT, "api_formats": {"chat_completions": True}},
+        {**DEFAULT, "api_formats": {**DEFAULT["api_formats"], "other": True}},
+        {**DEFAULT, "mode_lapse_seconds": 30},
+        {**DEFAULT, "mode_lapse_seconds": "900"},
+        {**DEFAULT, "api_formats": {**DEFAULT["api_formats"], "messages": "yes"}},
     ],
 )
 def test_bad_values_are_refused_and_nothing_changes(infra, bad):
@@ -221,6 +218,7 @@ def test_get_and_put_node_policy(monkeypatch, infra, pg_database):
                 "messages": True,
             },
             "mode_lapse_seconds": 600,
+            "model_source": "cache",
         }
         r = c.put("/node-policy", headers=KEY, json=new)
         assert r.status_code == 200, r.text
