@@ -914,11 +914,10 @@ function startNodeDiscovery() {
             txt: {
                 version: app.getVersion(),
                 platform: process.platform,
-                // role=hub tells spokes that this service is a hub, not
-                // another spoke. spoke-agent.py's mDNS discovery picks
-                // the first hub it finds. Without this key, spokes would
-                // need a different heuristic (e.g. "the service with
-                // port 3002"), which is less reliable.
+                // role=hub tells other Launchers on the network that this
+                // service is a Coordinator, not another NODE. GPU workers
+                // don't use mDNS: they are given the Coordinator's address
+                // and pin its certificate at enrolment (#322).
                 role: 'hub',
                 gpus: '0',
                 backend: ENTERPRISE_BACKEND,
@@ -2026,7 +2025,7 @@ registerSafe('run-spoke-install', async (event, options) => {
 
     const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-spoke.sh');
     if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `Spoke installer not found: ${scriptPath}` };
+        return { success: false, error: `GPU worker installer not found: ${scriptPath}` };
     }
 
     const { args, stdin } = spokeInstallArgs(scriptPath, options);

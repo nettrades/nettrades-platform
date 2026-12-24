@@ -10,8 +10,9 @@
 - **Master** — `llama-rpc-master` container on the Coordinator. Runs
   `llama-server` linked statically against `ggml` with `-DGGML_RPC=ON`.
   Holds the model file and shards it across workers.
-- **Workers** — `rpc-server` processes on remote GPUs (one per GPU), spawned by
-  `spoke-agent.py`. Listen on `50052`, `50053`, … (one per GPU).
+- **Workers** — `rpc-server` processes on remote GPUs (one per GPU), started
+  by the NODE daemon in the worker role ([Installing a GPU worker](gpu-worker.md)).
+  Listen on `50052`, `50053`, … (one per GPU).
 - **Split** — `rpc.env` lists `host:port` pairs and a fractional `RPC_SPLIT`
   that must sum to 1.0.
 

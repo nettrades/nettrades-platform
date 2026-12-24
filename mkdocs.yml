@@ -150,6 +150,7 @@ nav:
       # Any label containing a colon MUST be quoted.
       - More developer docs:
           - Node architecture: developer/node-architecture.md
+          - Installing a GPU worker: developer/gpu-worker.md
           - Node / Coordinator split: developer/node-coordinator-split.md
           - Coordinator minimal: developer/coordinator-minimal.md
           - RPC fabric: developer/rpc-fabric.md

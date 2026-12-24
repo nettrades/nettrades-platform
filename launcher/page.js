@@ -234,14 +234,15 @@
                 // path entirely, because the spoke installer is a different
                 // script with a different contract.
                 if (state.mode === 'spoke') {
-                    const hubHost = document.getElementById('spoke-hub-host')?.value?.trim();
+                    // A GPU worker (#322): the Coordinator's address and the
+                    // join token from configure-hub-for-spokes.sh. The token
+                    // goes to the installer's standard input (main.js).
+                    const coordinator = document.getElementById('spoke-hub-host')?.value?.trim();
                     const token = document.getElementById('spoke-token')?.value?.trim();
                     const nodeName = document.getElementById('spoke-node-name')?.value?.trim();
-                    const inferenceCapability =
-                        document.getElementById('spoke-inference-capability')?.value || 'rpc_worker';
 
-                    if (!hubHost || !token) {
-                        showToast('Hub host and token are required for spoke deployment', 'warning');
+                    if (!coordinator || !token) {
+                        showToast('The Coordinator address and the enrolment token are required for a GPU worker', 'warning');
                         return;
                     }
 
@@ -249,7 +250,7 @@
                     document.getElementById('install-status-badge').textContent = '⏳ Installing spoke...';
                     document.getElementById('install-status-badge').className = 'status-badge status-unknown';
 
-                    window.api.runSpokeInstall({ hubHost, token, nodeName, inferenceCapability })
+                    window.api.runSpokeInstall({ coordinator, token, nodeName })
                         .then((result) => {
                             if (result.success) {
                                 showToast('✅ Spoke installed successfully', 'success');
@@ -2228,13 +2229,11 @@
                         <span style="font-size:13px;color:#8a9bb5;">0 nodes</span>
                     </div>
                     <div class="card" style="padding:20px;color:#6a7f9a;">
-                        No spokes registered yet. On the machine that will join, run:
+                        No GPU workers yet. Create an enrolment token on the Coordinator with
+                        <code>./scripts/configure-hub-for-spokes.sh</code>, copy the file to the worker, and run there:
                         <pre style="margin-top:8px;background:#0a0a0f;padding:8px;border-radius:4px;font-size:11px;color:#4a8aff;">sudo ./scripts/install-spoke.sh \\
-            --hub-host=&lt;coordinator-address&gt; \\
-            --token-file=&lt;file-holding-the-token (chmod 600)&gt; \\
-            --node-name=&lt;this-machine-name&gt; \\
-            --inference-capability=rpc_worker \\
-            --no-wireguard</pre>
+            --coordinator=&lt;coordinator-address&gt; \\
+            --token-file=&lt;the-token-file (chmod 600)&gt;</pre>
                     </div>
                 `;
                 return;
@@ -2394,9 +2393,9 @@
 		            <div class="empty-state">
 		                <div class="icon">🔍</div>
 		                <h3>No nodes registered</h3>
-		                <p>Install a spoke and it will register with the hub within 30 seconds.</p>
+		                <p>Install a GPU worker and it appears here with its first heartbeat.</p>
 		                <p style="font-size:12px;color:#6a6a7a;margin-top:8px;">
-		                    Run <code>./scripts/configure-hub-for-spokes.sh</code> on the hub to get a token.
+		                    Run <code>./scripts/configure-hub-for-spokes.sh</code> on the Coordinator to create its enrolment token.
 		                </p>
 		            </div>
 		        `;
@@ -3877,32 +3876,24 @@
 
                 <!-- SPOKE INPUTS — shown only when mode === 'spoke' -->
                 <div id="spoke-config-panel" style="display:none;margin-bottom:16px;padding:16px;background:rgba(255,255,255,0.04);border-radius:12px;border:1px solid rgba(255,255,255,0.06);">
-                    <h4 style="margin-bottom:12px;">🔄 Spoke Configuration</h4>
+                    <h4 style="margin-bottom:12px;">🔄 GPU worker</h4>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                         <div class="form-group">
-                            <label for="spoke-hub-host">Hub Host (IP or hostname)</label>
-                            <input type="text" id="spoke-hub-host" placeholder="192.168.1.10" />
+                            <label for="spoke-hub-host">Coordinator address</label>
+                            <input type="text" id="spoke-hub-host" placeholder="192.168.1.10 or https://coordinator.example.org:8443" />
                         </div>
                         <div class="form-group">
-                            <label for="spoke-token">Registration Token</label>
-                            <input type="text" id="spoke-token" placeholder="Paste token from hub Odoo" />
+                            <label for="spoke-node-name">Name on the Coordinator (optional)</label>
+                            <input type="text" id="spoke-node-name" placeholder="Defaults to the host name" />
                         </div>
-                        <div class="form-group">
-                            <label for="spoke-node-name">Node Name (optional)</label>
-                            <input type="text" id="spoke-node-name" placeholder="Defaults to hostname" />
-                        </div>
-                        <div class="form-group">
-                            <label for="spoke-inference-capability">Inference Capability</label>
-                            <select id="spoke-inference-capability">
-                                <option value="rpc_worker">rpc_worker</option>
-                                <option value="rpc_master">rpc_master</option>
-                                <option value="dynamo_worker">dynamo_worker</option>
-                                <option value="local_only">local_only</option>
-                            </select>
+                        <div class="form-group" style="grid-column:1 / -1;">
+                            <label for="spoke-token">Enrolment token</label>
+                            <textarea id="spoke-token" style="min-height:4.5em;width:100%;" spellcheck="false" autocomplete="off" placeholder="Paste the whole token (it starts with nte2.)"></textarea>
                         </div>
                     </div>
                     <p class="helper-text" style="margin-top:8px;">
-                        Run <code>./scripts/configure-hub-for-spokes.sh</code> on the hub to generate the token.
+                        On the Coordinator, run <code>./scripts/configure-hub-for-spokes.sh</code>: it writes a single-use token to a private file.
+                        The token is passed to the installer on its standard input, never as an argument.
                     </p>
                 </div>
 

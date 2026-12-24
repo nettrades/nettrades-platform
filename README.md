@@ -207,11 +207,11 @@ A production hub should run on Ubuntu bare metal or on a partitian, because:
 
 * The Configured hub in phase-deploy.sh installs wireguard-tools and expects wg-quick up to succeed.
 
-A WSL NODE is a soft-fail. The NODE code (spoke-agent.py) will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and register with the hub. But:
+A WSL GPU worker is a soft-fail. The NODE daemon will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and enrol with the Coordinator. But:
 
 * rpc-server (the compute process) will receive CUDA_VISIBLE_DEVICES=0 and will try to allocate GPU memory. WSL2's /dev/dxg paravirtualisation works for NVIDIA CUDA but the latency and memory model are different from bare metal. Large model weights may fail to allocate.
 
-* On AMD, the NODE's _detect_amd_gpus() calls rocminfo, which will fail inside WSL because ROCm cannot see the GPU. The NODE will fall back to the generic sysfs path, which finds nothing on WSL, and register as CPU-only. It will silently contribute zero GPU layers.
+* On AMD, the daemon's GPU detection (rocm-smi, then sysfs) finds nothing inside WSL, because ROCm cannot see the GPU there. The worker reports itself as CPU-only and contributes zero GPU layers.
 
 * WireGuard for the NODE tunnel will fail for the same kernel-config reason.
 
