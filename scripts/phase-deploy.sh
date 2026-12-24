@@ -1870,7 +1870,7 @@ EOF
     echo "1. Odoo Emergency User:      login='emergency'"
     echo "   Password: $EMERGENCY_DIR/credentials.txt"
     echo "   Valid until: $VALID_UNTIL"
-    echo "2. Rescue SSH:               ssh -p 2222 localhost (password auth)"
+    echo "2. Rescue SSH:               connect the WireGuard admin VPN, then ssh <user>@10.10.10.1 (password allowed there)"
     echo "3. Admin Password Reset:     $EMERGENCY_DIR/reset_admin_password.sh"
     echo "============================================================"
 
@@ -2218,7 +2218,7 @@ EOF
     echo "Use this if you get locked out of admin."
     if [[ "$ENVIRONMENT" == "production" ]]; then
         echo ""
-        echo "Production mode: SSH is key-only on port 22. Use port 2222 for password auth."
+        echo "Production mode: SSH on port 22 needs a key, except from the WireGuard admin VPN and the private LAN."
         echo "SSH keys are stored in: $PROJECT_ROOT/ssh-keys/"
     fi
 

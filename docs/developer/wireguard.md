@@ -254,10 +254,9 @@ This rule blocks traffic from the Admin VPN interface (wg0) to the internal Wire
 | 51820 | UDP | Internal WireGuard |
 | 51821 | UDP | Admin VPN |
 | 22 | TCP | SSH (main) – key-only |
-| 2222 | TCP | SSH (rescue) – password auth |
 
 
-UFW is configured to allow these ports. The rescue SSH port (2222) is a fallback if you lose access to the main SSH port.
+UFW is configured to allow these ports. If you lose your SSH key, connect the admin VPN: port 22 accepts password sign-in only from the admin network (10.10.10.0/24) and the server's own private LAN. On a cloud server that LAN is the VPC subnet, which other machines may share: set `NETTRADES_SSH_LAN_PASSWORDS=off` when running Phase 0 to allow passwords from the admin VPN only. Earlier versions also ran a rescue SSH server on port 2222; Phase 0 removes it.
 
 #### Key Management
 
