@@ -34,7 +34,8 @@
     "test:model-source": "electron test-e2e/model-source-screen.js",
     "test:tokens": "electron test-e2e/tokens-tab.js",
     "test:chat-stream": "electron test-e2e/chat-stream.js",
-    "test:update-notice": "electron test-e2e/update-notice.js"
+    "test:update-notice": "electron test-e2e/update-notice.js",
+    "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {
     "electron": "^45.8.2",

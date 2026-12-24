@@ -77,6 +77,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: launcher/package-lock.json
+      # Electron, for the test that starts the real Launcher on a virtual
+      # display (test/first-start-requests.test.js).
+      - name: Install Launcher dependencies
+        run: npm --prefix launcher ci
       - name: Syntax + unit tests
         working-directory: launcher
         run: |
