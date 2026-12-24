@@ -389,6 +389,9 @@ safe_sed_replace "$ENV_FILE" "SESSION_SECRET" "$SESSION_SECRET"
 safe_sed_replace "$ENV_FILE" "ODOO_API_KEY" "$PROXY_API_KEY"  # Ensure sync
 # Ensure ODOO_API_KEY and PROXY_API_KEY are identical
 safe_sed_replace "$ENV_FILE" "ODOO_API_KEY" "$PROXY_API_KEY"
+# Record --production / --development, so the scripts that read .env
+# (destroy-rebuild.sh, rebuild-odoo.sh) and the services see the real one.
+safe_sed_replace "$ENV_FILE" "ENVIRONMENT" "${ENVIRONMENT:-development}"
 
 # Reset the service user fields to empty. The real values are populated
 # by phase-deploy.sh (Phase 2) and phase-modules.sh (Phase 4) after
@@ -509,7 +512,12 @@ echo "  1) Odoo homepage (recommended)  - /odoo"
 echo "  2) AI Chat UI                   - http://localhost:3002"
 echo "  3) Custom landing page          - a simple HTML page (you can edit later)"
 echo ""
-read -rp "Enter 1, 2, or 3 (default: 1): " landing_choice
+if [[ "$AUTO" == true ]]; then
+    landing_choice=1
+    log_info "Auto mode: using the default landing page (1)."
+else
+    read -rp "Enter 1, 2, or 3 (default: 1): " landing_choice
+fi
 
 case "$landing_choice" in
     2) DEFAULT_LANDING_PAGE="ui" ;;

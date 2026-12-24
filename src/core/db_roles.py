@@ -346,14 +346,23 @@ def ensure_keycloak_database(
         ).fetchone()
         if not exists:
             try:
-                # CREATE DATABASE can't run inside a transaction.
-                conn.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(db, role))
+                # CREATE DATABASE can't run inside a transaction. Always
+                # UTF-8, whatever template1's encoding (schema_migrate).
+                from schema_migrate import create_database_sql
+
+                conn.execute(create_database_sql(conn, dbname, owner=KEYCLOAK_ROLE))
                 log(f"[db-roles] created database {dbname}")
             except errors.DuplicateDatabase:
                 pass  # another runner created it first
         conn.execute(sql.SQL("ALTER DATABASE {} OWNER TO {}").format(db, role))
 
     with _connect(keycloak_dsn) as conn:
+        from schema_migrate import MigrationError, check_utf8
+
+        try:
+            check_utf8(conn, "Keycloak's database")
+        except MigrationError as e:
+            raise RoleError(str(e)) from None
         with conn.transaction():
             _limit_connect(conn, (KEYCLOAK_ROLE,))
             conn.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(role))
