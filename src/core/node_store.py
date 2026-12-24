@@ -13,6 +13,8 @@
 #       still register through Odoo until NODE enrolment moves (roadmap M2).
 #     - record_heartbeat(): every heartbeat, saved; a node first seen
 #       through a heartbeat is registered with source 'heartbeat'.
+#     - legacy_address(): whether an operator registered a node, and its
+#       address, for the shared-secret heartbeat (only source 'odoo').
 #     - load_active(): what the health monitor is filled from, with or
 #       without Odoo.
 #
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import json
 from typing import Any, Iterable, Optional
+from urllib.parse import urlsplit
 
 from psycopg.rows import dict_row
 
@@ -160,6 +163,33 @@ async def record_heartbeat(
                 rpc_backends is not None,
             ),
         )
+
+
+async def legacy_address(pool, node_key: str) -> Optional[str]:
+    """The registered address of a node an operator registered, for the
+    shared-secret heartbeat (app.py): its wg_ip, else the host of its
+    endpoint, else "" (no address: no rpc_backends are kept). None when
+    there is no active row with source 'odoo' for node_key: nodes first
+    seen through a heartbeat, and enrolled NODEs, are not accepted there.
+    """
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT endpoint, wg_ip FROM nettrades_rpc_node "
+            "WHERE node_key = %s AND state = 'active' AND source = 'odoo'",
+            (str(node_key),),
+        )
+        row = await cur.fetchone()
+    if row is None:
+        return None
+    if row["wg_ip"]:
+        return str(row["wg_ip"]).strip()
+    endpoint = str(row["endpoint"] or "").strip()
+    if "://" in endpoint:
+        endpoint = urlsplit(endpoint).hostname or ""
+    elif endpoint.count(":") == 1:
+        endpoint = endpoint.split(":", 1)[0]
+    return endpoint
 
 
 async def load_active(pool) -> list[dict[str, Any]]:

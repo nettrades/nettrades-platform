@@ -111,6 +111,8 @@ is generated on first Coordinator start. They are **not** the same value.
 | `NETTRADES_KEYCLOAK_DB_PASSWORD_OWNER` | `uid:gid` the password file is handed to (the keycloak image's user) | `1000:0` in compose | `src/core/schema_migrate.py` |
 | `KEYCLOAK_ADMIN_PORT` | Host port of Keycloak's admin console, bound to 127.0.0.1 only | `8081` | `docker-compose.yaml` |
 | `NETTRADES_LOCAL_QUEUE_TARGET` | Requests in flight on the NODEs (per service replica) at which general requests overflow to a registered data-centre engine (#250); a positive whole number, or the service does not start | `4` | `src/core/placement.py` |
+| `NODE_LEGACY_HEARTBEAT` | Shared-secret heartbeats to `/nodes/heartbeat` from `spoke-agent.py` GPU workers (transitional, ADR-047; enrolled NODEs sign their own). `on`, `true`, `1` or `yes` turns them on; they are then accepted only for nodes an operator registered, over the NODE TLS listener or from this computer, with `rpc_backends` on the node's registered address | `off` | `src/core/app.py` |
+| `LANGGRAPH_HEARTBEAT_SECRET` | The shared secret for those heartbeats. Without it they are refused; `LANGGRAPH_API_KEY` is never used instead | — | required for `NODE_LEGACY_HEARTBEAT=on` | `src/core/app.py` |
 | `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the NODEs serve whatever is asked | empty | `src/core/placement.py` |
 | `NETTRADES_DEFAULT_MODEL` | The model a general request uses when it names none, so it can overflow to an engine serving that model (#250). Unset: such requests stay on the NODEs | empty | `src/core/placement.py` |
 
