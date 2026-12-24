@@ -63,7 +63,7 @@ sudo apt update
 sudo apt install -y nvidia-driver-550 nvidia-utils-550
 
 # 2. Install WireGuard
-sudo apt install -y wireguard
+sudo apt install -y --no-install-recommends wireguard-tools iptables
 
 # 3. Install Python and pip
 sudo apt install -y python3 python3-pip python3-venv
