@@ -9,6 +9,7 @@ from .threads import router as threads_router
 from .assistants import router as assistants_router
 from .wireguard import router as wireguard_router
 from .inference import router as inference_router
+from .notifications import router as notifications_router
 
 __all__ = [
     'health_router',
@@ -18,4 +19,5 @@ __all__ = [
     'assistants_router',
     'wireguard_router',
     'inference_router',
+    'notifications_router',
 ]

@@ -165,6 +165,7 @@ Set only when this Coordinator is federating with nettrades.ai.
 | `GRAFANA_PASSWORD` | Grafana admin (**OpenBao**) | — | Grafana |
 | `PROMETHEUS_URL` | Prometheus URL | `http://prometheus:9090` | Grafana |
 | `LOG_LEVEL` | Log level | `info` | All |
+| `NETTRADES_NOTIFICATION_DAYS` | Days a notification is kept before it is deleted (1–3650) | `90` | `notifications.py` |
 
 ### 2.8 WireGuard (when Coordinator runs a mesh)
 

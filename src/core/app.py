@@ -92,6 +92,7 @@ import node_enrolment
 import node_policy
 import node_store
 import node_tls
+import notifications
 import operational_mode
 import placement
 import tenancy
@@ -116,6 +117,7 @@ from routes import (
     inference_router,
     invoke_router,
     metrics_router,
+    notifications_router,
     threads_router,
     wireguard_router,
 )
@@ -502,6 +504,17 @@ async def _node_inventory_loop(interval_seconds: int = 60):
 # =============================================================================
 # APPLICATION LIFESPAN (Startup / Shutdown)
 # =============================================================================
+async def _notification_prune_loop(pool, every_seconds: int = 24 * 3600) -> None:
+    """Delete notifications older than NETTRADES_NOTIFICATION_DAYS: once at
+    start, then daily (#266). A failure is logged and tried again next time."""
+    while True:
+        try:
+            await notifications.prune(pool)
+        except Exception as e:
+            logger.error("old notifications not deleted: %s", e)
+        await asyncio.sleep(every_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -543,6 +556,8 @@ async def lifespan(app: FastAPI):
     # Placement of general requests (#250): reads the provider registry from
     # nettrades_infra; a wrong NETTRADES_LOCAL_QUEUE_TARGET stops the start.
     placement.configure(pools.infra)
+    # Notifications (#266): the NODE health callbacks write with this pool.
+    notifications.configure(pools.infra)
     # This Coordinator's tenant and default workspace (#29, ADR-028), created
     # at first start. A failure is logged, not fatal: nothing needs it yet,
     # and it is created at the next start.
@@ -582,6 +597,10 @@ async def lifespan(app: FastAPI):
         monitor = get_health_monitor()
         monitor.start()
         logger.info("Node health monitor started")
+        # Admins and operators are told when a NODE goes offline and when
+        # it is back (#266). Registered once per process.
+        notifications.watch_node_health(monitor)
+        prune_task = asyncio.create_task(_notification_prune_loop(pools.infra))
 
         # Start the periodic inventory refresh (every 60 seconds).
         inventory_task = asyncio.create_task(_node_inventory_loop())
@@ -607,6 +626,7 @@ async def lifespan(app: FastAPI):
         app.state.ml_models = ml_models
         app.state.health_monitor = monitor
         app.state.inventory_task = inventory_task
+        app.state.notification_prune_task = prune_task
 
         yield
 
@@ -628,6 +648,15 @@ async def lifespan(app: FastAPI):
                 await node_tls.stop_node_listener(*listener)
             except Exception as e:
                 logger.warning(f"Error stopping NODE TLS listener: {e}")
+
+        # Stop deleting old notifications.
+        task = getattr(app.state, "notification_prune_task", None)
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
         # Cancel the periodic inventory loop.
         try:
@@ -653,6 +682,7 @@ async def lifespan(app: FastAPI):
         cluster_store.configure(None)
         inference_providers.configure(None)
         placement.configure(None)
+        notifications.configure(None)
         operational_mode.set_registered_hosts(set())
         await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")
@@ -720,6 +750,8 @@ app.include_router(inference_router)
 # roles, so a signed-in administrator or operator, or the service key, may
 # use them.
 app.include_router(wireguard_router)
+# Notifications (#266): each route declares require_principal.
+app.include_router(notifications_router)
 
 
 # =============================================================================
