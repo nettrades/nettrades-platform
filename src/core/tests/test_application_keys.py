@@ -682,6 +682,8 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
             ("POST", "/threads/{thread_id}/runs"),
             ("POST", "/runs"),
             ("GET", "/assistants"),
+            ("POST", "/v1/chat/completions"),
+            ("GET", "/v1/models"),
         ]
     )
     # No route accepts both a sign-in and an application key.
