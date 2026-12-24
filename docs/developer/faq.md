@@ -342,7 +342,7 @@ After deploying, consider:
 
 * Configuring self-service onboarding: Settings → General Settings → Sign Up → Allow external users to sign up
 
-* Installing all NETTRADES modules: `./scripts/install-modules.sh --force`
+* Installing the default NETTRADES modules: `./scripts/install-modules.sh --force` (add `--with-parked` for the parked Odoo prototypes, ADR-039 §6)
 
 #### Support
 
