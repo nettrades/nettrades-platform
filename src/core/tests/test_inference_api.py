@@ -190,7 +190,9 @@ def rows_when(dsn, count, sql, *args, within=10.0):
 
 
 @pytest.fixture
-def coordinator(monkeypatch, pg_database):
+def settings(monkeypatch, pg_database):
+    """The service's settings, with two fresh databases. Returns the DSN of
+    nettrades_infra."""
     infra, ckpt = pg_database(), pg_database()
     sm.migrate(infra, INFRA, log=lambda *_: None)
     monkeypatch.setenv("INFRA_DATABASE_URL", infra)
@@ -207,6 +209,12 @@ def coordinator(monkeypatch, pg_database):
     monkeypatch.delenv("AUTH_ENABLED", raising=False)
     monkeypatch.delenv("NETTRADES_OIDC_ISSUER", raising=False)
     monkeypatch.setattr(access, "_recorder", access._Recorder())
+    return infra
+
+
+@pytest.fixture
+def coordinator(settings, monkeypatch):
+    infra = settings
     import app as app_module
 
     engine = Engine()
@@ -310,6 +318,128 @@ def test_the_openai_client_works_streamed(coordinator):
     )
     assert (status, stream, prompt, completion) == ("ok", True, 11, 7)
     assert first is not None and first >= 0
+    assert placement.queue().in_flight == 0
+
+
+@pytest.mark.parametrize("how", ["task.cancel", "cancel scope"])
+def test_a_cancelled_request_still_finishes_its_clean_up(how):
+    """A server can cancel the request's task while the clean-up runs: at a
+    forced shutdown, or when the caller closes the stream after the last
+    byte. The queue slot and the record must not depend on that."""
+    import anyio
+
+    from routes import inference as route
+
+    done = []
+
+    async def main():
+        started = asyncio.Event()
+
+        async def body():
+            yield b"data: [DONE]\n\n"
+
+        async def cleanup():
+            started.set()
+            await asyncio.sleep(0.05)
+            done.append("recorded")
+
+        async def receive():
+            await asyncio.Event().wait()
+
+        async def send(message):
+            pass
+
+        stream = route._Stream(body(), cleanup, media_type="text/event-stream")
+        scope = {"type": "http", "asgi": {"spec_version": "2.3"}}
+        if how == "task.cancel":
+            task = asyncio.create_task(stream(scope, receive, send))
+            await started.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(stream, scope, receive, send)
+                await started.wait()
+                tg.cancel_scope.cancel()
+        # What the service does before it closes its database pools.
+        await route.finish_cleanups()
+
+    asyncio.run(main())
+    assert done == ["recorded"]
+
+
+def test_the_service_waits_for_the_last_records_before_it_closes(settings):
+    """A record still being written when the service stops is written: the
+    lifespan waits for it before it closes the database pools."""
+    import app as app_module
+    import inference_api
+    from routes import inference as route
+
+    async def request_ending_at_shutdown():
+        async def body():
+            yield b"data: [DONE]\n\n"
+
+        async def cleanup():
+            await asyncio.sleep(0.3)
+            await inference_api.write(app_module.app.state.db.infra, record)
+
+        async def receive():
+            await asyncio.Event().wait()
+
+        async def send(message):
+            if message["type"] == "http.response.body" and not message.get("more_body"):
+                asyncio.current_task().cancel()
+
+        record = inference_api.Record(
+            request_id=inference_api.new_request_id(),
+            key_id=None,
+            principal_id=None,
+            workspace_id=None,
+            model="qwen3-0.6b",
+            data_class="network",
+            stream=True,
+            started=time.monotonic(),
+        )
+        stream = route._Stream(body(), cleanup, media_type="text/event-stream")
+        scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+        try:
+            await stream(scope, receive, send)
+        except asyncio.CancelledError:
+            asyncio.current_task().uncancel()
+
+    with TestClient(app_module.app) as client:
+        client.portal.call(request_ending_at_shutdown)
+        assert rows(settings, "SELECT 1 FROM nettrades_inference_request") == []
+    assert len(rows(settings, "SELECT 1 FROM nettrades_inference_request")) == 1
+
+
+def test_a_stream_the_caller_closes_after_done_is_recorded_as_complete(coordinator):
+    """OpenAI clients close the connection as soon as they read [DONE], which
+    can stop the request before the engine's stream is read to its end. The
+    answer was complete, so the record says so."""
+    client, dsn, engine = coordinator
+    key = make_key(client, dsn)
+    with client.stream(
+        "POST",
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {key}"},
+        json={
+            "model": "qwen3-0.6b",
+            "messages": [{"role": "user", "content": PROMPT}],
+            "stream": True,
+        },
+    ) as r:
+        for line in r.iter_lines():
+            if line == "data: [DONE]":
+                break
+    ((status, prompt, completion),) = rows_when(
+        dsn,
+        1,
+        "SELECT status, prompt_tokens, completion_tokens"
+        " FROM nettrades_inference_request",
+    )
+    assert (status, prompt, completion) == ("ok", 11, 7)
     assert placement.queue().in_flight == 0
 
 
