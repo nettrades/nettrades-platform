@@ -9,6 +9,8 @@
 # USAGE:
 #   ./scripts/verify-deployment.sh
 #   ./scripts/verify-deployment.sh --verbose   # show full pass/fail detail
+#   DOCTOR=1 ./scripts/verify-deployment.sh    # also print a fix under each failure
+#                                              # (what `nettrades doctor` runs)
 #
 # EXITS:
 #   0 - all checks pass
@@ -28,13 +30,22 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 
+# shellcheck source=lib/doctor-hints.sh
+source "$SCRIPT_DIR/lib/doctor-hints.sh"
+
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'; NC='\033[0m'
 PASS=0; FAIL=0; WARN=0
 VERBOSE="${1:-}"
 
 section() { echo; echo -e "${BLUE}═══ $* ═══${NC}"; }
 pass()    { PASS=$((PASS+1)); echo -e "  ${GREEN}✓${NC} $*"; }
-fail()    { FAIL=$((FAIL+1)); echo -e "  ${RED}✗${NC} $*"; }
+fail()    {
+    FAIL=$((FAIL+1)); echo -e "  ${RED}✗${NC} $*"
+    # `nettrades doctor` (DOCTOR=1): the remediation step for this failure.
+    # Output only; the count and the exit code are the same either way.
+    [[ "${DOCTOR:-}" == "1" ]] && echo -e "      ${YELLOW}Fix:${NC} $(doctor_hint "$*")"
+    return 0
+}
 warn()    { WARN=$((WARN+1)); echo -e "  ${YELLOW}⚠${NC} $*"; }
 
 run_check() {
