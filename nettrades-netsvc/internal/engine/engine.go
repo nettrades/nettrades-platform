@@ -107,6 +107,13 @@ type Config struct {
 	RunDir string
 	Logf   func(string, ...any)
 	Super  supervisor.Config // template: timeouts
+	// Admit is the memory check (#102, internal/admission), asked before
+	// llama-server is started or swapped to another model: path is the
+	// model to load, releasing the model it replaces ("" when none is
+	// running, so its memory isn't counted as freed). An error refuses the
+	// load: nothing starts, and a running model keeps running. nil: no
+	// check (tests).
+	Admit func(ctx context.Context, path, releasing string) error
 }
 
 // Manager locking:
@@ -402,9 +409,21 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 	sup, cur, url := m.sup, m.cur, m.url
 	m.mu.Unlock()
 
-	if sup != nil && cur == model && sup.Status().State == supervisor.StateRunning {
+	running := sup != nil && cur != "" && sup.Status().State == supervisor.StateRunning
+	if running && cur == model {
 		if err := waitReady(wctx, url, m.cfg.ReadyWithin, sup); err == nil {
 			return url, nil
+		}
+	}
+	if m.cfg.Admit != nil {
+		releasing := ""
+		if running && cur != model {
+			if p, err := m.ModelPath(cur); err == nil {
+				releasing = p
+			}
+		}
+		if err := m.cfg.Admit(ctx, path, releasing); err != nil {
+			return "", err
 		}
 	}
 	port, err := freePort()

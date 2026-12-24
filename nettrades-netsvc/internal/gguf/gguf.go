@@ -4,7 +4,8 @@
 //   Reads the metadata at the start of a GGUF model file: the model's
 //   architecture, its context length and whether its chat template handles
 //   tools (#184: GET /v1/models shows these so editors can choose which
-//   models agent mode may use).
+//   models agent mode may use), and the attention shape the KV cache size
+//   is estimated from (the memory check before a model loads, #102).
 //
 //   Only the header and the key/value metadata are read, never the tensor
 //   data. Every length in the file is checked against a limit before
@@ -65,6 +66,64 @@ type Info struct {
 	// ToolCalls: the chat template takes a list of tools, so the engine can
 	// offer tool calling with this model.
 	ToolCalls bool
+	// The attention shape, from "<architecture>.*" keys (0: not in the
+	// file): layers, model width, attention heads, key/value heads, and
+	// the per-head key and value sizes when the model states them.
+	BlockCount      uint64
+	EmbeddingLength uint64
+	HeadCount       uint64
+	HeadCountKV     uint64
+	KeyLength       uint64
+	ValueLength     uint64
+}
+
+// KVBytes estimates the KV cache for ctx tokens (ctx 0: the model's own
+// context) at llama.cpp's default cache type, f16 (2 bytes a value): for
+// each layer, a key and a value of the head size for each key/value head
+// and token. 0 when the shape isn't in the file. Models whose head counts
+// differ per layer (arrays in the file) are reported as unknown.
+func (i Info) KVBytes(ctx uint64) uint64 {
+	if ctx == 0 {
+		ctx = i.ContextLength
+	}
+	kvHeads := i.HeadCountKV
+	if kvHeads == 0 {
+		kvHeads = i.HeadCount // no grouped-query attention
+	}
+	keyLen, valLen := i.KeyLength, i.ValueLength
+	if (keyLen == 0 || valLen == 0) && i.HeadCount > 0 {
+		head := i.EmbeddingLength / i.HeadCount
+		if keyLen == 0 {
+			keyLen = head
+		}
+		if valLen == 0 {
+			valLen = head
+		}
+	}
+	if ctx == 0 || i.BlockCount == 0 || kvHeads == 0 || keyLen == 0 || valLen == 0 {
+		return 0
+	}
+	return i.BlockCount * ctx * kvHeads * (keyLen + valLen) * 2
+}
+
+// archKeys are the "<architecture>.<suffix>" keys read, by suffix.
+var archKeys = []string{
+	".context_length",
+	".block_count",
+	".embedding_length",
+	".attention.head_count",
+	".attention.head_count_kv",
+	".attention.key_length",
+	".attention.value_length",
+}
+
+func archKey(key string) (arch, suffix string, ok bool) {
+	for _, s := range archKeys {
+		if strings.HasSuffix(key, s) && len(key) > len(s) {
+			return strings.TrimSuffix(key, s), s, true
+		}
+	}
+	return "", "", false
 }
 
 // ReadFile reads the metadata of the GGUF file at path.
@@ -218,7 +277,9 @@ func Read(src io.Reader) (Info, error) {
 	}
 	var info Info
 	var template string
-	ctxByArch := map[string]uint64{}
+	// Values by architecture, then suffix: the architecture key may come
+	// after them.
+	byArch := map[string]map[string]uint64{}
 	for i := uint64(0); i < n; i++ {
 		key, err := r.str(maxKeyLen, true)
 		if err != nil {
@@ -237,7 +298,7 @@ func Read(src io.Reader) (Info, error) {
 			if template, err = r.str(maxStringLen, true); err != nil {
 				return Info{}, wrap(err)
 			}
-		case strings.HasSuffix(key, ".context_length"):
+		case isArchKey(key):
 			v, ok, err := r.uint(t)
 			if err != nil {
 				return Info{}, wrap(err)
@@ -248,17 +309,30 @@ func Read(src io.Reader) (Info, error) {
 				}
 				continue
 			}
-			ctxByArch[strings.TrimSuffix(key, ".context_length")] = v
+			arch, suffix, _ := archKey(key)
+			if byArch[arch] == nil {
+				byArch[arch] = map[string]uint64{}
+			}
+			byArch[arch][suffix] = v
 		default:
 			if err := r.skipValue(t, 0); err != nil {
 				return Info{}, wrap(err)
 			}
 		}
 	}
-	info.ContextLength = ctxByArch[info.Architecture]
+	a := byArch[info.Architecture]
+	info.ContextLength = a[".context_length"]
+	info.BlockCount = a[".block_count"]
+	info.EmbeddingLength = a[".embedding_length"]
+	info.HeadCount = a[".attention.head_count"]
+	info.HeadCountKV = a[".attention.head_count_kv"]
+	info.KeyLength = a[".attention.key_length"]
+	info.ValueLength = a[".attention.value_length"]
 	info.ToolCalls = templateTakesTools(template)
 	return info, nil
 }
+
+func isArchKey(key string) bool { _, _, ok := archKey(key); return ok }
 
 // templateTakesTools: the Jinja chat template uses the "tools" variable,
 // which is how templates for tool-calling models receive the tool list.
