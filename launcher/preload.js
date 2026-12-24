@@ -379,7 +379,16 @@ contextBridge.exposeInMainWorld('api', {
     nodeModels: () => ipcRenderer.invoke('node-models'),
     nodeModelDownload: (req) => ipcRenderer.invoke('node-model-download', req),
     nodeModelDownloadStatus: (id) => ipcRenderer.invoke('node-model-download-status', id),
-    nodeChat: (body) => ipcRenderer.invoke('node-chat', body),
+    // Streamed chat (#347): text arrives through onNodeChatText as
+    // { id, text, reasoning } until nodeChatStream resolves with the whole
+    // answer.
+    nodeChatStream: (id, body) => ipcRenderer.invoke('node-chat-stream', id, body),
+    nodeChatStop: (id) => ipcRenderer.invoke('node-chat-stop', id),
+    onNodeChatText: (callback) => {
+        const listener = (event, data) => callback(data);
+        ipcRenderer.on('node-chat-text', listener);
+        return () => ipcRenderer.removeListener('node-chat-text', listener);
+    },
     nodeWireGuardStatus: () => ipcRenderer.invoke('node-wireguard-status'),
     nodeWireGuardInstall: (cfg) => ipcRenderer.invoke('node-wireguard-install', cfg),
     nodeWireGuardAction: (action) => ipcRenderer.invoke('node-wireguard-action', action),

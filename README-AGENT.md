@@ -679,7 +679,7 @@ Symptom → action. Ordered by frequency across the session.
 | Symptom | First check | Likely cause |
 |---|---|---|
 | `manifest not found` for a module with a visible manifest | `ast.literal_eval` UTF-8 check (see below) | Non-UTF-8 byte (Windows-1252 em-dash, etc.) |
-| `AttributeError: module 'lib' has no attribute 'GEN_EMAIL'` |	`docker exec odoo python3 -c "import cryptography, OpenSSL; print(cryptography.__version__, OpenSSL.__version__)"` | `cryptography 50.x` shadowing `pyOpenSSL 23.2.0`. See `HANDOFF.md §2` for the fix — never re-add `--ignore-installed` to stage 2 of `Dockerfile.odoo`. |
+| `AttributeError: module 'lib' has no attribute 'GEN_EMAIL'` |	`docker exec odoo python3 -c "import cryptography, OpenSSL; print(cryptography.__version__, OpenSSL.__version__)"` | `cryptography 50.x` shadowing `pyOpenSSL 23.2.0`. See [Dockerfile.odoo structure](#dockerfileodoo-structure) and mistake 5 below for the fix — never re-add `--ignore-installed` to stage 2 of `Dockerfile.odoo`. |
 | `ParseError: Since 17.0, the "attrs" and "states" attributes are no longer used` | grep for `attrs=` in the offending file | Migrate to `invisible="not x"` |
 | `RELAXNG_ERR_INVALIDATTR: Invalid attribute expand for element group` | Search for `<group expand=` inside `<search>` | Remove the `<group>` wrapper; promote filters to top level |
 | `External ID not found in the system: <module>.<action>` | Check if the `<menuitem>` appears before its `<action>` in the same file, or if the action is in a later-loaded file | Move menuitems to end of file or to a dedicated `menu_views.xml` loaded last |

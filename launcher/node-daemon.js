@@ -43,6 +43,11 @@ const KEYCHAIN_ACCOUNT = 'daemon-api-token';
 const SHORT_TIMEOUT_MS = 5000;
 const CHAT_TIMEOUT_MS = 180000;
 const CHAT_MARGIN_MS = 120000;
+// A streamed answer (#347) that sends nothing for this long has stalled.
+const STREAM_IDLE_MS = 60000;
+// The most text one streamed answer may hold: far above any real answer,
+// low enough that a runaway stream cannot exhaust the Launcher's memory.
+const STREAM_MAX_BYTES = 8 * 1024 * 1024;
 
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
@@ -217,6 +222,147 @@ function request(addr, method, urlPath, { token, body, timeoutMs = SHORT_TIMEOUT
     });
 }
 
+/**
+ * A streamed chat (#347): POST /v1/chat/completions with stream:true, and
+ * read the daemon's Server-Sent Events as they arrive. The daemon forwards
+ * llama-server's stream unchanged: each event is `data: <chunk JSON>`, an
+ * OpenAI chat.completion.chunk whose choices[0].delta.content is the next
+ * piece of text, and the stream ends with `data: [DONE]`.
+ *
+ *   onText(piece)  called for each piece of text, in order
+ *   onReasoning(piece)  called for each piece of a reasoning model's
+ *                  thinking (llama-server sends it as
+ *                  delta.reasoning_content, apart from the answer)
+ *   signal         an AbortSignal: aborting ends the request (Stop), so the
+ *                  daemon and llama-server stop generating
+ *   firstMs        the wait for the response headers; allows for a model
+ *                  load (default: the client's chat timeout)
+ *   idleMs         the longest silence once the stream has started
+ *   maxBytes       the most text kept, thinking and answer together;
+ *                  more fails the answer
+ *
+ * Resolves (never rejects) with { success, content, reasoning, finishReason }
+ * or { success:false, error, status?, stopped?, content, reasoning }:
+ * content (and reasoning) are always the text received so far, so a stopped or failed answer can still be
+ * shown. Lines that are not `data:` (comments, keep-alives, other events)
+ * and data that is not JSON are skipped. The token is sent only in the
+ * Authorization header and never appears in the result.
+ */
+function chatStream(addr, token, body, { onText = () => {}, onReasoning = () => {}, signal, firstMs = CHAT_TIMEOUT_MS, idleMs = STREAM_IDLE_MS,
+    maxBytes = STREAM_MAX_BYTES, httpImpl = http } = {}) {
+    return new Promise((resolve) => {
+        let target;
+        try { target = parseAddr(addr); } catch (e) { resolve({ success: false, error: e.message, content: '' }); return; }
+        const payload = JSON.stringify({ ...body, stream: true });
+        const headers = {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+            Accept: 'text/event-stream',
+        };
+        if (token) headers.Authorization = 'Bearer ' + token;
+
+        let content = '';
+        let reasoning = '';
+        let kept = 0; // bytes of content + reasoning
+        let finishReason = null;
+        let settled = false;
+        let timer = null;
+        let req = null;
+        const finish = (r) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (signal) signal.removeEventListener('abort', onAbort);
+            if (req) req.destroy();
+            resolve({ ...r, content, reasoning });
+        };
+        const arm = (ms, why) => {
+            clearTimeout(timer);
+            timer = setTimeout(() => finish({ success: false, error: why }), ms);
+        };
+        const onAbort = () => finish({ success: false, stopped: true, error: 'stopped' });
+        if (signal) {
+            if (signal.aborted) { finish({ success: false, stopped: true, error: 'stopped' }); return; }
+            signal.addEventListener('abort', onAbort);
+        }
+
+        // One SSE event's data line. Returns false when the stream is over.
+        const onData = (data) => {
+            if (data === '[DONE]') { finish({ success: true, finishReason }); return false; }
+            let j;
+            try { j = JSON.parse(data); } catch (_) { return true; }
+            if (j && j.error) {
+                const m = typeof j.error === 'string' ? j.error : j.error.message;
+                finish({ success: false, error: typeof m === 'string' && m ? m : 'the model stopped with an error' });
+                return false;
+            }
+            const choice = j && Array.isArray(j.choices) ? j.choices[0] : null;
+            if (!choice) return true;
+            if (choice.finish_reason) finishReason = choice.finish_reason;
+            const d = choice.delta || {};
+            const think = typeof d.reasoning_content === 'string' ? d.reasoning_content : '';
+            const piece = typeof d.content === 'string' ? d.content : '';
+            if (!think && !piece) return true;
+            const more = Buffer.byteLength(think) + Buffer.byteLength(piece);
+            if (kept + more > maxBytes) {
+                finish({ success: false, error: 'the answer is too long: stopped at ' + Math.round(maxBytes / 1048576) + ' MiB' });
+                return false;
+            }
+            kept += more;
+            // A page that went away must not break the stream.
+            if (think) { reasoning += think; try { onReasoning(think); } catch (_) { /* ignore */ } }
+            if (piece) { content += piece; try { onText(piece); } catch (_) { /* ignore */ } }
+            return true;
+        };
+
+        arm(firstMs, 'the model on this computer did not start answering within ' + Math.round(firstMs / 1000) + ' s');
+        req = httpImpl.request({ host: target.host, port: target.port, method: 'POST', path: '/v1/chat/completions', headers, agent: false }, (res) => {
+            res.setEncoding('utf8');
+            if (res.statusCode !== 200) {
+                // A refusal or an error is a JSON body, not a stream.
+                let text = '';
+                res.on('data', (c) => { if (text.length < 65536) text += c; });
+                res.on('end', () => {
+                    let msg = 'HTTP ' + res.statusCode;
+                    try {
+                        const j = JSON.parse(text);
+                        const m = j && j.error ? (typeof j.error === 'string' ? j.error : j.error.message) : null;
+                        if (typeof m === 'string' && m) msg = m;
+                    } catch (_) { /* keep HTTP <status> */ }
+                    finish({ success: false, status: res.statusCode, error: msg });
+                });
+                return;
+            }
+            // Until the first data arrives the first-answer timer keeps
+            // running: a long prompt can take a while before the first
+            // token. After that, a silence longer than idleMs is a stall.
+            const idleWhy = 'the model on this computer stopped sending for ' + Math.round(idleMs / 1000) + ' s';
+            let buf = '';
+            res.on('data', (c) => {
+                if (settled) return;
+                arm(idleMs, idleWhy);
+                buf += c;
+                // A line may arrive split across reads: handle whole lines only.
+                let nl;
+                while (!settled && (nl = buf.indexOf('\n')) >= 0) {
+                    const line = buf.slice(0, nl).replace(/\r$/, '');
+                    buf = buf.slice(nl + 1);
+                    if (line.startsWith('data:') && !onData(line.slice(5).trim())) return;
+                }
+                if (buf.length > 1048576) finish({ success: false, error: 'the daemon sent a line over 1 MiB' });
+            });
+            res.on('end', () => {
+                if (!settled && buf.startsWith('data:')) onData(buf.slice(5).trim());
+                // No [DONE]: the text that arrived is the answer.
+                finish({ success: true, finishReason });
+            });
+            res.on('error', (e) => finish({ success: false, error: e.message }));
+        });
+        req.on('error', (e) => finish({ success: false, error: e.message }));
+        req.end(payload);
+    });
+}
+
 /** Chat timeout from the daemon's advertised ReadyWithin. */
 function chatTimeoutFor(health) {
     const s = health && Number(health.ready_within_seconds);
@@ -246,6 +392,11 @@ class NodeClient {
     downloadStatus(id) { return this._r('GET', '/v1/models/download/' + encodeURIComponent(id)); }
     // Non-streaming chat; long timeout because the first call may load the model.
     chat(body) { return this._r('POST', '/v1/chat/completions', { ...body, stream: false }, this.chatTimeoutMs); }
+    // Streamed chat (#347); see chatStream. The wait for the first answer is
+    // the chat timeout, which allows for a model load.
+    chatStream(body, opts = {}) {
+        return chatStream(this.addr, this.token, body, { firstMs: this.chatTimeoutMs, httpImpl: this.httpImpl || http, ...opts });
+    }
     wireguardStatus() { return this._r('GET', '/v1/wireguard'); }
     wireguardInstall(cfg) { return this._r('POST', '/v1/wireguard/install', cfg, 60000); }
     wireguardAction(action) {
@@ -434,8 +585,8 @@ function runCapture(cmd, args, opts = {}) {
 
 module.exports = {
     DEFAULT_ADDR, KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, DPAPI_SCRIPT, ELEVATE_SCRIPT,
-    SHORT_TIMEOUT_MS, CHAT_TIMEOUT_MS,
+    SHORT_TIMEOUT_MS, CHAT_TIMEOUT_MS, STREAM_IDLE_MS, STREAM_MAX_BYTES,
     daemonBinary, bundledVersion, serviceUpdateAvailable, parseAddr, tokenLocations, readTokenCandidates, readToken, request,
-    chatTimeoutFor, NodeClient, waitHealthy, selectToken, startDaemon, ensureDaemon,
+    chatTimeoutFor, chatStream, NodeClient, waitHealthy, selectToken, startDaemon, ensureDaemon,
     winQuoteArg, installService,
 };

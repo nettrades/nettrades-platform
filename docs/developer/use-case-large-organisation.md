@@ -39,7 +39,7 @@
 | | |
 |---|---|
 | **Decisions** | ADR-034 decision 9: an admin issues a single-use enrolment token; the NODE makes a key pair; requests are signed. |
-| **Code** | The Coordinator side is merged (#167): tokens, enrolment, signed heartbeats, revocation. The NODE daemon has **no enrolment client** yet, and the GPU worker still uses the old registration. Only `spoke-agent.py` can discover a Coordinator (mDNS). The dashboard can't find computers. |
+| **Code** | The Coordinator side is merged (#167): tokens, enrolment, signed heartbeats, revocation. The NODE daemon enrols with a join token and pins the Coordinator (#181, #192), and GPU workers are installed with it (#322). No NODE can discover a Coordinator yet (DNS or mDNS), and the dashboard can't find computers. |
 | **Gap** | One token typed per computer doesn't work for a room of 40 computers, and nothing lets an admin see computers that are not yet enrolled. |
 
 **ADR-048 (new): NODE fleet: discovery, enrolment at scale, shared computers and the model cache**

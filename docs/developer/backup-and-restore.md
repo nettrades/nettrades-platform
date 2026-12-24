@@ -18,9 +18,30 @@ A robust backup strategy is essential for production deployments.
 
 ### Single VM (Docker Compose)
 
-#### 1. Database Backup (PostgreSQL)
+#### Nightly backups (scheduled automatically)
 
-A daily cron job is automatically configured to dump the database at 2 AM with 7-day retention.
+Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13). The full backup covers:
+- every database;
+- the Compose volumes;
+- the configuration.
+
+It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`.
+
+- **With systemd:**
+  - `nettrades-backup.timer` and `nettrades-backup.service` (`deploy/systemd/`) are installed and enabled;
+  - a night missed while the machine was off is caught up at the next boot;
+  - the service runs as the deploy user at low CPU and I/O priority;
+  - a cron line for `backup.sh` added by earlier versions is removed, so the backup never runs twice.
+- **Without systemd** (for example WSL without systemd): a cron line does the same.
+- **Commands:**
+  - see the next run: `systemctl list-timers nettrades-backup.timer`;
+  - run one now: `sudo systemctl start nettrades-backup.service`;
+  - read its log: `journalctl -u nettrades-backup.service`;
+  - change the time: `sudo systemctl edit nettrades-backup.timer`, then `OnCalendar=` (empty) and the new `OnCalendar=`.
+- **Older installations:** `source scripts/lib/backup-timer.sh && nettrades_schedule_backups "$PWD" "$USER"` from the install folder.
+- **Monitoring:** a successful backup updates the metric `nettrades_backup_last_success_timestamp`, and the `BackupTooOld` alert fires when it is more than a day old.
+
+#### 1. Database Backup (PostgreSQL)
 
 **Manual backup:**
 

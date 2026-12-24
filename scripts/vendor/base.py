@@ -13,7 +13,7 @@
 #
 #   Do NOT put vendor-specific assumptions anywhere outside a vendor
 #   handler. No `if vendor == 'amd'` in install-spoke.sh. No
-#   `if gfx in ('gfx1031',)` in spoke-agent.py. The handler owns all
+#   `if gfx in ('gfx1031',)` in the scheduler. The handler owns all
 #   vendor knowledge; the rest of the system only knows about the
 #   CapabilityManifest contract.
 # =============================================================================
@@ -25,10 +25,11 @@ from dataclasses import dataclass
 @dataclass
 class RawPCIDevice:
     """A single PCI device. Populated by Phase 1 detection only."""
-    pci_vendor: str            # "0x1002"
-    pci_device: str            # "0x73df"
-    pci_bus_id: str            # "0000:0b:00.0" (stable, from /sys/.../uevent)
-    sysfs_card: str            # "/sys/class/drm/card0" (for probe phase)
+
+    pci_vendor: str  # "0x1002"
+    pci_device: str  # "0x73df"
+    pci_bus_id: str  # "0000:0b:00.0" (stable, from /sys/.../uevent)
+    sysfs_card: str  # "/sys/class/drm/card0" (for probe phase)
 
 
 @dataclass
@@ -42,7 +43,7 @@ class InstallResult:
 @dataclass
 class VerificationResult:
     success: bool
-    checks: list = None          # [(name, ok, detail), ...]
+    checks: list = None  # [(name, ok, detail), ...]
 
 
 class VendorHandler(ABC):

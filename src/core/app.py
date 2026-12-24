@@ -103,6 +103,7 @@ from middleware.auth import ServiceKeyAuthMiddleware
 # Node health monitor
 # -----------------------------------------------------------------------------
 from node_health import get_health_monitor
+from odoo_service_user import NOT_CONFIGURED, service_credentials
 
 # -----------------------------------------------------------------------------
 # Route modules (preserved from original)
@@ -244,11 +245,15 @@ async def _copy_odoo_inventory(pool) -> Optional[int]:
         )
         return None
 
+    # Only the scoped service user, never an administrator (#3).
+    creds = service_credentials()
+    if creds is None:
+        logger.warning("Node inventory not copied from Odoo: %s", NOT_CONFIGURED)
+        return None
+    odoo_user, odoo_password = creds
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
     odoo_db = os.getenv("ODOO_DB", "odoo")
-    odoo_user = int(os.getenv("ODOO_USER", "1"))
-    odoo_password = os.getenv("ODOO_PASSWORD", "admin")
 
     payload = {
         "jsonrpc": "2.0",
@@ -762,9 +767,9 @@ async def get_node_health(node_id: str):
 #      NODE's recorded worker address.
 #   2. Shared secret (NODEs that joined through Odoo):
 #      `Authorization: Bearer <LANGGRAPH_HEARTBEAT_SECRET>` with an integer
-#      node_id in the body. Transitional: only for spoke-agent.py GPU
-#      workers, until they move to the Go daemon and enrol (ADR-047), then
-#      removed. Off unless NODE_LEGACY_HEARTBEAT=on. It accepts only:
+#      node_id in the body. Transitional: its only sender, the Python GPU
+#      worker agent, is retired (ADR-047), so this form is removed in the
+#      next change. Off unless NODE_LEGACY_HEARTBEAT=on. It accepts only:
 #        - a node an operator registered (an active nettrades_rpc_node row
 #          with source 'odoo'; never one first seen through a heartbeat);
 #        - over the NODE TLS listener, or from this computer;
@@ -844,10 +849,11 @@ async def node_heartbeat(
     """
     Record an inbound heartbeat from a NODE.
 
-    Called every 10 seconds by enrolled NODEs (signed) and, while the
-    legacy form is switched on, by spoke-agent.py. Updates the in-memory
-    NodeHealth entry for this node. A legacy heartbeat is accepted only for
-    a node an operator registered.
+    Sent every 10 seconds by enrolled NODEs (the Go daemon's coordlink,
+    signed form) and, while the legacy form is switched on, for a node an
+    operator registered. Updates the in-memory NodeHealth entry for this
+    node. A legacy heartbeat is accepted only for a node an operator
+    registered.
 
     Which node it is comes from the authentication (see the section
     comment above): the verified node_key of a signed heartbeat, or, for
@@ -1717,11 +1723,14 @@ async def cluster_state(cluster_id: int):
 
     from rpc_scheduler import RPCScheduler
 
+    # Only the scoped service user, never an administrator (#3).
+    creds = service_credentials()
+    if creds is None:
+        raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
+    odoo_user, odoo_password = creds
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
     odoo_db = os.getenv("ODOO_DB", "odoo")
-    odoo_user = int(os.getenv("ODOO_USER", "1"))
-    odoo_password = os.getenv("ODOO_PASSWORD", "admin")
 
     payload = {
         "jsonrpc": "2.0",

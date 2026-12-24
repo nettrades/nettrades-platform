@@ -111,8 +111,9 @@ Restart=on-failure
 RestartSec=5
 # The daemon stops llama-server itself (SIGTERM, then kill after 10s).
 # mixed: SIGTERM to the daemon only, SIGKILL to anything left after the timeout.
+# 90 s: a GPU worker first drains, up to 40 s (--drain-seconds, drain.go).
 KillMode=mixed
-TimeoutStopSec=30
+TimeoutStopSec=90
 UMask=0077
 
 # Host safety: the Node is stopped before the desktop when memory runs out,
@@ -166,6 +167,8 @@ func LaunchdPlist(exe string, args []string, logPath string) (string, error) {
 	<true/>
 	<key>ProcessType</key>
 	<string>Interactive</string>
+	<key>ExitTimeOut</key>
+	<integer>90</integer>
 	<key>StandardOutPath</key>
 	<string>` + html.EscapeString(logPath) + `</string>
 	<key>StandardErrorPath</key>

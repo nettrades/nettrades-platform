@@ -12,10 +12,10 @@ Three processes:
 The Launcher spawns the daemon. The daemon spawns `llama-server`. Python is not present.
 
 A NODE can also be a **GPU worker**: it lends its GPUs to a model split
-across computers by running `rpc-server` (ADR-024). Today that role is
-`scripts/spoke-agent.py`. The proposed ADR-047 moves it into the Go daemon,
-so one signed daemon runs every NODE role: the engine, the GPU worker,
-modules and WireGuard (#181).
+across computers by running `rpc-server` (ADR-024). The Go daemon runs that
+role too (ADR-047, #181), so one daemon runs every NODE role: the engine
+and the GPU worker. `scripts/install-spoke.sh` installs a GPU worker with
+it (#322; [Installing a GPU worker](gpu-worker.md)).
 
 ## What the Go daemon does (and does not do)
 **Go daemon:**
@@ -391,8 +391,12 @@ a vision projector.
 
 **Worker role.** On a computer set aside for a Coordinator, the daemon
 also runs llama.cpp's `rpc-server`, which the Coordinator uses to spread one
-model over several computers (ADR-047). This replaces the Python
-`spoke-agent.py` service.
+model over several computers (ADR-047). This replaces the Python agent.
+On a dedicated Linux computer, `scripts/install-spoke.sh` builds the daemon
+and `rpc-server`, enrols the computer and runs the daemon as the system
+service `nettrades-node` ([Installing a GPU worker](gpu-worker.md)). By
+hand, for a computer someone signs in to, `install` writes a per-user
+service:
 
 ```bash
 nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
@@ -437,6 +441,16 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   heartbeat stops offering them, and `GET /health` (`worker_firewall`) and
   the log say why. Restore the rule and restart the service to start them
   again.
+- **Stopping (#322).** On a stop (SIGTERM, Ctrl+C or `POST /v1/shutdown`)
+  an enrolled worker first *drains* (`nettrades-netsvc/drain.go`): it waits
+  for the heartbeat loop to end, sends one heartbeat marked `draining`, so
+  the Coordinator marks it unavailable and sends it no new work, and keeps
+  `rpc-server` running for `--drain-seconds` (default 30, at most 40) so
+  work already on it can finish. The firewall check goes on meanwhile.
+  There is no wait if `rpc-server` has already been stopped, if no
+  Coordinator is enrolled, or under the Windows service manager, whose
+  preshutdown window has no room for it. The service units allow 90 seconds
+  for the stop (systemd `TimeoutStopSec=90`, launchd `ExitTimeOut` 90).
 - The memory reported to the Coordinator is the GPU memory minus the host
   safety reserve. No `--mem` flag is passed, because its meaning differs
   between llama.cpp builds.
@@ -482,15 +496,12 @@ The following are not implemented:
 - Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
   files must be signed with the app.
 - The `nettrades-node` rename.
-- The SQLite store.
-- VRAM admission.
+- The SQLite store, so the Launcher's chat keeps no history yet.
+- VRAM admission in the daemon itself: the Launcher checks the fit before a
+  load (#28).
 - WireGuard on Linux and macOS.
-- Streaming chat to the Launcher UI (IPC returns complete responses).
 - An Intel macOS bundle (`mac-x64`).
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
-- The enrolment client and the GPU worker role in the daemon (#181).
-- Application keys (#178).
 - Host-safety modes and settings (#173 to #175).
-- Discovery, pairing codes, fleet tokens and the model cache (ADR-048,
-  proposed).
+- Discovery, pairing codes, fleet tokens and the model cache (ADR-048).

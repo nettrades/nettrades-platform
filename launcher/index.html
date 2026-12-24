@@ -378,21 +378,23 @@
             max-height: 500px;
         }
 
-        .chat-message {
+        /* views.chat (page.js) renders messages as .message.message-user and
+           .message.message-assistant; .chat-message is the older name. */
+        .chat-message, .message {
             max-width: 80%;
             padding: 12px 16px;
             border-radius: 12px;
             animation: fadeIn 0.3s ease;
         }
 
-        .chat-message.user {
+        .chat-message.user, .message.message-user {
             align-self: flex-end;
             background: linear-gradient(135deg, #4a8aff, #6a5aff);
             color: #fff;
             border-bottom-right-radius: 4px;
         }
 
-        .chat-message.assistant {
+        .chat-message.assistant, .message.message-assistant {
             align-self: flex-start;
             background: rgba(255, 255, 255, 0.05);
             border: 1px solid rgba(255, 255, 255, 0.06);
@@ -410,6 +412,16 @@
 
         .chat-message.user .role { color: rgba(255, 255, 255, 0.6); }
         .chat-message .content { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
+        /* An answer keeps its line breaks, as it streams and after (#347). */
+        .message .message-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .message .message-note { font-size: 12px; color: #8a9bb5; margin-top: 6px; }
+        /* A reasoning model's thinking, folded under its answer (#347). */
+        .message .message-thinking { margin-bottom: 8px; font-size: 12px; color: #8a9bb5; }
+        .message .message-thinking summary { cursor: pointer; user-select: none; }
+        .message .message-thinking-text {
+            white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 4px; padding-left: 8px;
+            border-left: 2px solid rgba(255, 255, 255, 0.1); max-height: 240px; overflow-y: auto;
+        }
 
         .chat-input-container {
             display: flex;

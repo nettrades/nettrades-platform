@@ -158,8 +158,9 @@ def sign_heartbeat(
 ) -> str:
     """Make the token a NODE sends as `Authorization: Bearer <token>`.
 
-    The NODE side (spoke-agent.py, the Launcher) does the same in its own
-    code; this one is the reference and is used by the tests.
+    The NODE side (the Go NODE daemon, nettrades-netsvc/internal/coordlink)
+    does the same in its own code; this one is the reference and is used by
+    the tests.
     """
     iat = int(time.time() if now is None else now)
     header = {"alg": "EdDSA", "typ": "JWT"}

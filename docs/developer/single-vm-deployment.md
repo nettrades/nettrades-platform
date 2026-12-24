@@ -153,7 +153,7 @@ The deployment automatically applies security hardening:
 
 | Security Feature | Description |
 |---------|-------------|
-| **SSH Hardening** | Root login disabled, key-based authentication, port 2222 rescue port |
+| **SSH Hardening** | Root login disabled; SSH key from anywhere, password sign-in only from the admin VPN and the server's private LAN; fail2ban on port 22 |
 | **UFW Firewall** | Only necessary ports open (22, 80, 443, 51821) |
 | **WireGuard VPN** | Secure admin VPN server on port 51821 |
 | **gVisor** | Container isolation for CPU services (Odoo, LangGraph) |

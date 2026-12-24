@@ -172,9 +172,13 @@ def _start(monkeypatch, infra, ckpt, proxy_url):
     monkeypatch.setenv("ODOO_URL", proxy_url)
     monkeypatch.setenv("LANGGRAPH_API_KEY", "test-service-key-0123456789")
     monkeypatch.setenv("LANGGRAPH_HEARTBEAT_SECRET", "test-heartbeat-secret")
-    # These nodes send the shared-secret heartbeat (spoke-agent.py), from
+    # These nodes send the legacy shared-secret heartbeat form, from
     # this computer: NODE routes on the plain listener answer loopback only.
     monkeypatch.setenv("NODE_LEGACY_HEARTBEAT", "on")
+    # The scoped Odoo service user (#3): the node inventory copy reads Odoo
+    # only with it.
+    monkeypatch.setenv("ODOO_USER", "7")
+    monkeypatch.setenv("ODOO_PASSWORD", "service-test-password")
     import app as app_module
     from node_health import get_health_monitor
 

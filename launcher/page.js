@@ -34,6 +34,7 @@
             selectedModel: '',
             temperature: 0.7,
             isLoading: false,
+            chatStreamId: null, // the streamed answer being written (#347)
             setupProgress: 0,
             setupRunning: false,
             nodes: [],
@@ -234,14 +235,15 @@
                 // path entirely, because the spoke installer is a different
                 // script with a different contract.
                 if (state.mode === 'spoke') {
-                    const hubHost = document.getElementById('spoke-hub-host')?.value?.trim();
+                    // A GPU worker (#322): the Coordinator's address and the
+                    // join token from configure-hub-for-spokes.sh. The token
+                    // goes to the installer's standard input (main.js).
+                    const coordinator = document.getElementById('spoke-hub-host')?.value?.trim();
                     const token = document.getElementById('spoke-token')?.value?.trim();
                     const nodeName = document.getElementById('spoke-node-name')?.value?.trim();
-                    const inferenceCapability =
-                        document.getElementById('spoke-inference-capability')?.value || 'rpc_worker';
 
-                    if (!hubHost || !token) {
-                        showToast('Hub host and token are required for spoke deployment', 'warning');
+                    if (!coordinator || !token) {
+                        showToast('The Coordinator address and the enrolment token are required for a GPU worker', 'warning');
                         return;
                     }
 
@@ -249,7 +251,7 @@
                     document.getElementById('install-status-badge').textContent = '⏳ Installing spoke...';
                     document.getElementById('install-status-badge').className = 'status-badge status-unknown';
 
-                    window.api.runSpokeInstall({ hubHost, token, nodeName, inferenceCapability })
+                    window.api.runSpokeInstall({ coordinator, token, nodeName })
                         .then((result) => {
                             if (result.success) {
                                 showToast('✅ Spoke installed successfully', 'success');
@@ -925,9 +927,29 @@
                              · intent: <span style="color:#8a9bb5;">${escapeHtml(msg.meta.intent)}</span>
                            </div>`
                         : '';
-                    div.innerHTML = `<div>${escapeHtml(msg.content)}</div>
+                    div.innerHTML = `<div class="message-text">${escapeHtml(msg.content)}</div>
+                                     ${msg.note ? `<div class="message-note">${escapeHtml(msg.note)}</div>` : ''}
                                      <div class="time" style="font-size:10px;color:#4a5f7a;margin-top:4px;">${escapeHtml(msg.time || 'Just now')}</div>
                                      ${meta}`;
+                    // The answer being written (#347): showStreamText puts
+                    // each new piece of text here, as text, never as HTML.
+                    if (msg.streaming) div.querySelector('.message-text').id = 'chat-stream-text';
+                    // A reasoning model's thinking, apart from the answer
+                    // (#347): open while it thinks, folded once it answers.
+                    // Built with DOM calls, and its text set as text.
+                    if (msg.reasoning) {
+                        const details = document.createElement('details');
+                        details.className = 'message-thinking';
+                        details.open = !!(msg.streaming && !msg.content);
+                        const summary = document.createElement('summary');
+                        summary.textContent = 'Thinking';
+                        const thought = document.createElement('div');
+                        thought.className = 'message-thinking-text';
+                        thought.textContent = msg.reasoning;
+                        if (msg.streaming) thought.id = 'chat-stream-thinking';
+                        details.append(summary, thought);
+                        div.prepend(details);
+                    }
                     messages.appendChild(div);
                 });
             }
@@ -937,7 +959,9 @@
             inputArea.className = 'chat-input-container';
             inputArea.innerHTML = `
                 <input type="text" id="chat-input" placeholder="Type your message..." ${state.isLoading ? 'disabled' : ''}>
-                <button data-action="sendMessage" ${state.isLoading ? 'disabled' : ''}>Send</button>
+                ${state.chatStreamId
+                    ? '<button data-action="stopMessage" id="chat-stop">Stop</button>'
+                    : `<button data-action="sendMessage" ${state.isLoading ? 'disabled' : ''}>Send</button>`}
             `;
             container.appendChild(inputArea);
 
@@ -2228,13 +2252,11 @@
                         <span style="font-size:13px;color:#8a9bb5;">0 nodes</span>
                     </div>
                     <div class="card" style="padding:20px;color:#6a7f9a;">
-                        No spokes registered yet. On the machine that will join, run:
+                        No GPU workers yet. Create an enrolment token on the Coordinator with
+                        <code>./scripts/configure-hub-for-spokes.sh</code>, copy the file to the worker, and run there:
                         <pre style="margin-top:8px;background:#0a0a0f;padding:8px;border-radius:4px;font-size:11px;color:#4a8aff;">sudo ./scripts/install-spoke.sh \\
-            --hub-host=&lt;coordinator-address&gt; \\
-            --token-file=&lt;file-holding-the-token (chmod 600)&gt; \\
-            --node-name=&lt;this-machine-name&gt; \\
-            --inference-capability=rpc_worker \\
-            --no-wireguard</pre>
+            --coordinator=&lt;coordinator-address&gt; \\
+            --token-file=&lt;the-token-file (chmod 600)&gt;</pre>
                     </div>
                 `;
                 return;
@@ -2394,9 +2416,9 @@
 		            <div class="empty-state">
 		                <div class="icon">🔍</div>
 		                <h3>No nodes registered</h3>
-		                <p>Install a spoke and it will register with the hub within 30 seconds.</p>
+		                <p>Install a GPU worker and it appears here with its first heartbeat.</p>
 		                <p style="font-size:12px;color:#6a6a7a;margin-top:8px;">
-		                    Run <code>./scripts/configure-hub-for-spokes.sh</code> on the hub to get a token.
+		                    Run <code>./scripts/configure-hub-for-spokes.sh</code> on the Coordinator to create its enrolment token.
 		                </p>
 		            </div>
 		        `;
@@ -3877,32 +3899,24 @@
 
                 <!-- SPOKE INPUTS — shown only when mode === 'spoke' -->
                 <div id="spoke-config-panel" style="display:none;margin-bottom:16px;padding:16px;background:rgba(255,255,255,0.04);border-radius:12px;border:1px solid rgba(255,255,255,0.06);">
-                    <h4 style="margin-bottom:12px;">🔄 Spoke Configuration</h4>
+                    <h4 style="margin-bottom:12px;">🔄 GPU worker</h4>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                         <div class="form-group">
-                            <label for="spoke-hub-host">Hub Host (IP or hostname)</label>
-                            <input type="text" id="spoke-hub-host" placeholder="192.168.1.10" />
+                            <label for="spoke-hub-host">Coordinator address</label>
+                            <input type="text" id="spoke-hub-host" placeholder="192.168.1.10 or https://coordinator.example.org:8443" />
                         </div>
                         <div class="form-group">
-                            <label for="spoke-token">Registration Token</label>
-                            <input type="text" id="spoke-token" placeholder="Paste token from hub Odoo" />
+                            <label for="spoke-node-name">Name on the Coordinator (optional)</label>
+                            <input type="text" id="spoke-node-name" placeholder="Defaults to the host name" />
                         </div>
-                        <div class="form-group">
-                            <label for="spoke-node-name">Node Name (optional)</label>
-                            <input type="text" id="spoke-node-name" placeholder="Defaults to hostname" />
-                        </div>
-                        <div class="form-group">
-                            <label for="spoke-inference-capability">Inference Capability</label>
-                            <select id="spoke-inference-capability">
-                                <option value="rpc_worker">rpc_worker</option>
-                                <option value="rpc_master">rpc_master</option>
-                                <option value="dynamo_worker">dynamo_worker</option>
-                                <option value="local_only">local_only</option>
-                            </select>
+                        <div class="form-group" style="grid-column:1 / -1;">
+                            <label for="spoke-token">Enrolment token</label>
+                            <textarea id="spoke-token" style="min-height:4.5em;width:100%;" spellcheck="false" autocomplete="off" placeholder="Paste the whole token (it starts with nte2.)"></textarea>
                         </div>
                     </div>
                     <p class="helper-text" style="margin-top:8px;">
-                        Run <code>./scripts/configure-hub-for-spokes.sh</code> on the hub to generate the token.
+                        On the Coordinator, run <code>./scripts/configure-hub-for-spokes.sh</code>: it writes a single-use token to a private file.
+                        The token is passed to the installer on its standard input, never as an argument.
                     </p>
                 </div>
 
@@ -4665,6 +4679,29 @@
 
         // ─── Actions ───
 
+        // The answer being written (#347): its text, set as text. The view
+        // follows the answer only while the person is at the bottom, so
+        // scrolling up to read is not undone by each new piece.
+        function showStreamText(text, reasoning) {
+            const el = document.getElementById('chat-stream-text');
+            if (!el) return;
+            const box = document.getElementById('chat-messages');
+            const atBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+            el.textContent = text;
+            const think = document.getElementById('chat-stream-thinking');
+            if (think && typeof reasoning === 'string') think.textContent = reasoning;
+            if (box && atBottom) box.scrollTop = box.scrollHeight;
+        }
+
+        // Stop (#347): ends the answer being written. The text so far stays.
+        window.stopMessage = async function() {
+            const id = state.chatStreamId;
+            if (!id) return;
+            const btn = document.getElementById('chat-stop');
+            if (btn) btn.disabled = true;
+            try { await window.api.nodeChatStop(id); } catch (_) { /* the answer may already have ended */ }
+        };
+
         // ═══════════════════════════════════════════════════════════════════════════
 		// CHAT INVOCATION — real POST to LangGraph, with thread affinity
 		// ═══════════════════════════════════════════════════════════════════════════
@@ -4699,43 +4736,77 @@
 		    }
 
 		    // A model on this computer: the Node daemon's OpenAI-compatible chat,
-		    // behind the Launcher's VRAM admission check (A1).
+		    // behind the Launcher's VRAM admission check (A1), streamed (#347):
+		    // the answer appears as it is written, and Stop ends it.
 		    if ((state.selectedModel || '').startsWith('node:')) {
 		        const model = state.selectedModel.slice('node:'.length);
+		        const history = state.messages.filter(m => (m.role === 'user' || m.role === 'assistant') && !m.isError)
+		            .map(m => ({ role: m.role, content: m.content }));
+		        const msg = {
+		            role: 'assistant',
+		            content: '',
+		            reasoning: '',
+		            time: new Date().toLocaleTimeString(),
+		            meta: { track: 'this computer', intent: model },
+		            streaming: true,
+		        };
+		        const streamId = crypto.randomUUID();
+		        state.messages.push(msg);
+		        state.chatStreamId = streamId;
+		        if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
+		        const off = window.api.onNodeChatText((d) => {
+		            if (!d || d.id !== streamId || typeof d.text !== 'string') return;
+		            const firstThought = !msg.reasoning && typeof d.reasoning === 'string' && d.reasoning;
+		            const firstWord = !msg.content && d.text;
+		            if (typeof d.reasoning === 'string') msg.reasoning += d.reasoning;
+		            msg.content += d.text;
+		            // The thinking section appears with the first thought, and
+		            // folds with the first word of the answer: redraw then.
+		            if ((firstThought || (firstWord && msg.reasoning)) && container) {
+		                container.innerHTML = '';
+		                container.appendChild(views.chat());
+		            }
+		            showStreamText(msg.content, msg.reasoning);
+		        });
+		        let r;
 		        try {
-		            const r = await window.api.nodeChat({
+		            r = await window.api.nodeChatStream(streamId, {
 		                model,
 		                temperature: Number.isFinite(state.temperature) ? state.temperature : 0.7,
-		                messages: state.messages.filter(m => (m.role === 'user' || m.role === 'assistant') && !m.isError)
-		                    .map(m => ({ role: m.role, content: m.content })),
+		                messages: history,
 		            });
-		            const reply = r && r.success && r.data && Array.isArray(r.data.choices) && r.data.choices[0]
-		                && r.data.choices[0].message ? r.data.choices[0].message.content : null;
-		            if (typeof reply === 'string') {
-		                state.messages.push({
-		                    role: 'assistant',
-		                    content: reply || '(empty response)',
-		                    time: new Date().toLocaleTimeString(),
-		                    meta: { track: 'this computer', intent: model },
-		                });
-		            } else {
-		                const why = (r && (r.error || (r.data && r.data.error && (r.data.error.message || r.data.error))))
-		                    || (r && r.status ? `HTTP ${r.status}` : 'no answer');
-		                state.messages.push({
-		                    role: 'assistant',
-		                    content: `❌ The model on this computer did not answer: ${typeof why === 'string' ? why : JSON.stringify(why)}`,
-		                    time: new Date().toLocaleTimeString(),
-		                    isError: true,
-		                });
-		            }
 		        } catch (e) {
-		            state.messages.push({ role: 'assistant', content: `❌ Error: ${e.message || e}`, time: new Date().toLocaleTimeString(), isError: true });
+		            r = { success: false, error: e.message || String(e), content: msg.content };
 		        } finally {
-		            state.isLoading = false;
-		            if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
-		            const msgContainer = document.getElementById('chat-messages');
-		            if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
+		            off();
 		        }
+		        // The main process's copy is the whole answer: it includes any
+		        // text sent in the last batch.
+		        if (r && typeof r.content === 'string' && r.content.length >= msg.content.length) msg.content = r.content;
+		        if (r && typeof r.reasoning === 'string' && r.reasoning.length >= msg.reasoning.length) msg.reasoning = r.reasoning;
+		        msg.streaming = false;
+		        if (r && r.success) {
+		            if (!msg.content && msg.reasoning && r.finishReason === 'length') {
+		                msg.note = 'The model used all its room thinking and did not answer. Ask again, or allow longer answers.';
+		            } else if (!msg.content) {
+		                msg.content = '(empty response)';
+		            }
+		        } else if (r && r.stopped) {
+		            msg.note = 'Stopped';
+		        } else {
+		            const why = (r && r.error) || (r && r.status ? `HTTP ${r.status}` : 'no answer');
+		            if (msg.content) {
+		                msg.note = `❌ The answer stopped: ${why}`;
+		            } else {
+		                msg.content = `❌ The model on this computer did not answer: ${why}`;
+		                msg.isError = true;
+		            }
+		        }
+		        state.chatStreamId = null;
+		        state.isLoading = false;
+		        if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
+		        const msgContainer = document.getElementById('chat-messages');
+		        if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
 		        return;
 		    }
 
@@ -4801,6 +4872,8 @@
         };
 
         window.clearChat = function() {
+            // An answer still being written is stopped first (#347).
+            if (state.chatStreamId) window.stopMessage();
             state.messages = [];
             const container = document.getElementById('tab-chat');
             if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }

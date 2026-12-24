@@ -207,11 +207,11 @@ A production hub should run on Ubuntu bare metal or on a partitian, because:
 
 * The Configured hub in phase-deploy.sh installs wireguard-tools and expects wg-quick up to succeed.
 
-A WSL NODE is a soft-fail. The NODE code (spoke-agent.py) will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and register with the hub. But:
+A WSL GPU worker is a soft-fail. The NODE daemon will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and enrol with the Coordinator. But:
 
 * rpc-server (the compute process) will receive CUDA_VISIBLE_DEVICES=0 and will try to allocate GPU memory. WSL2's /dev/dxg paravirtualisation works for NVIDIA CUDA but the latency and memory model are different from bare metal. Large model weights may fail to allocate.
 
-* On AMD, the NODE's _detect_amd_gpus() calls rocminfo, which will fail inside WSL because ROCm cannot see the GPU. The NODE will fall back to the generic sysfs path, which finds nothing on WSL, and register as CPU-only. It will silently contribute zero GPU layers.
+* On AMD, the daemon's GPU detection (rocm-smi, then sysfs) finds nothing inside WSL, because ROCm cannot see the GPU there. The worker reports itself as CPU-only and contributes zero GPU layers.
 
 * WireGuard for the NODE tunnel will fail for the same kernel-config reason.
 
@@ -372,7 +372,7 @@ In WSL on a windows machine the files will be in the folder:
 
 \\wsl.localhost\Ubuntu-24.04\home\owner\nettrades-platform
 
-For security, on a server the scripts block the default SSH port 22 and allow SSH access over port 2222
+For security, Phase 0 sets SSH on port 22 to no root login, with password sign-in only from the WireGuard admin VPN and the server's own private LAN; from anywhere else you need an SSH key. Add your key to `~/.ssh/authorized_keys` of your user before running Phase 0 (`ssh-copy-id youruser@ServerIPaddress`): if you're connected from outside those networks without a key, Phase 0 stops before changing SSH. Root can't sign in over SSH afterwards, so on a new server where only root has a key, first create your own user and give it the key (`adduser youruser`, `usermod -aG sudo youruser`, then copy `/root/.ssh/authorized_keys` to `/home/youruser/.ssh/` and `chown -R youruser: /home/youruser/.ssh`). On a cloud server, set `NETTRADES_SSH_LAN_PASSWORDS=off` to allow passwords from the admin VPN only.
 
 So you may need to run:
 
@@ -386,7 +386,7 @@ to remove an old key if you have issues and then run:
 
 ```bash
 
-ssh -p 2222 root@ServerIPaddress
+ssh youruser@ServerIPaddress
 
 ```
 
@@ -2314,7 +2314,6 @@ graph TB
 | Component | File Path |
 |---------|-------------|
 | Supervisor Agent | src/core/supervisor.py |
-| Bridge Integration | src/core/bridge_integration.py |
 | Self-Improving Integration | src/core/self_improving_integration.py |
 | Recruitment Agent | src/core/agents/recruitment_agent.py |
 | Freelance Agent | src/core/agents/freelance_agent.py |

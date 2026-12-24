@@ -481,7 +481,6 @@ if command -v ufw &>/dev/null; then
 
     # Ensure all required rules exist (idempotent)
     sudo ufw allow 22/tcp comment 'SSH (main)' 2>/dev/null || true
-    sudo ufw allow 2222/tcp comment 'SSH (rescue)' 2>/dev/null || true
     sudo ufw allow 80/tcp comment 'HTTP' 2>/dev/null || true
     sudo ufw allow 443/tcp comment 'HTTPS' 2>/dev/null || true
     sudo ufw allow 51820/udp comment 'WireGuard (internal)' 2>/dev/null || true
@@ -576,16 +575,12 @@ else
         log_warning "No SSH public key found in /root/.ssh/"
 
         if [[ "$AUTO" == true ]]; then
-            log_info "Auto mode: generating a new Ed25519 SSH key without a passphrase..."
-            sudo ssh-keygen -t ed25519 -C "root@$(hostname)" -f /root/.ssh/id_ed25519 -N ""
-            sudo cat /root/.ssh/id_ed25519.pub | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-            sudo chmod 600 /root/.ssh/authorized_keys
-            log_success "New key generated and added to authorized_keys"
-            echo ""
-            echo "Your new public key is:"
-            sudo cat /root/.ssh/id_ed25519.pub
-            echo ""
-            echo "Save this key on your local machine if you need it elsewhere."
+            # No key is created in auto mode: a key made here, without a
+            # passphrase, would sit on this server, and nobody asked for it.
+            # Section 12 keeps password sign-in on port 22 until someone has
+            # a key (ssh_login_key_present).
+            log_warning "Auto mode: no SSH key was created. Add your public key to ~/.ssh/authorized_keys of your sign-in user,"
+            log_warning "then re-run Phase 0 with --force to make port 22 key-only."
         else
             echo ""
             echo "To avoid being locked out after SSH hardening, you need an SSH key."
@@ -630,23 +625,20 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# 8. Rescue SSH Port (always allows password auth, as a safety net)
+# 8. OpenSSH server, and removal of the earlier rescue listener
 # -----------------------------------------------------------------------------
-log_step "Setting up rescue SSH port (2222)..."
+# Phase 0 runs one SSH service: port 22 (section 12). Earlier versions also
+# ran a second sshd on port 2222 ("ssh-rescue"); on a machine that has it,
+# it is stopped and removed here, with its UFW rule. Rescue access is the
+# WireGuard admin VPN (section 10): port 22 accepts password sign-in from
+# the admin network (10.10.10.0/24) only.
+log_step "Checking the OpenSSH server..."
 
-# Ensure OpenSSH server is installed
 if ! command -v sshd &>/dev/null; then
     log_info "OpenSSH server not found. Installing..."
     sudo apt-get update -qq
     sudo apt-get install -y openssh-server
     log_success "OpenSSH server installed"
-fi
-
-# Get the full path of sshd
-SSHD_PATH=$(command -v sshd)
-if [[ -z "$SSHD_PATH" ]]; then
-    log_error "sshd not found in PATH. Cannot set up rescue SSH server."
-    exit 1
 fi
 
 # Create /run/sshd if it doesn't exist (needed on WSL)
@@ -656,48 +648,19 @@ if [[ ! -d /run/sshd ]]; then
     log_success "Created /run/sshd directory"
 fi
 
-# Create the rescue SSH configuration file
-sudo tee /etc/ssh/sshd_config_rescue > /dev/null << EOF
-Port 2222
-PasswordAuthentication yes
-PermitRootLogin yes
-PubkeyAuthentication yes
-LogLevel INFO
-UsePAM yes
-EOF
-
-# Create a systemd service for the rescue SSH server
-sudo tee /etc/systemd/system/ssh-rescue.service > /dev/null << EOF
-[Unit]
-Description=Rescue SSH server on port 2222
-After=network.target
-
-[Service]
-ExecStart=$SSHD_PATH -f /etc/ssh/sshd_config_rescue -D
-Restart=always
-RestartSec=10
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl daemon-reload
-sudo systemctl enable ssh-rescue.service
-sudo systemctl start ssh-rescue.service
-
-# Verify it's running
-if systemctl is-active --quiet ssh-rescue.service; then
-    log_success "Rescue SSH server started on port 2222 (password auth allowed) and enabled at boot"
-else
-    log_warning "Failed to start rescue SSH server via systemd. Trying to start manually..."
-    sudo "$SSHD_PATH" -f /etc/ssh/sshd_config_rescue -D &
-    sleep 2
-    if pgrep -f "sshd.*rescue" > /dev/null; then
-        log_success "Rescue SSH server started manually on port 2222"
-    else
-        log_error "Rescue SSH server could not be started. Please investigate."
-        exit 1
-    fi
+if [[ -f /etc/systemd/system/ssh-rescue.service || -f /etc/ssh/sshd_config_rescue ]]; then
+    log_info "Removing the rescue SSH listener set up by an earlier version..."
+    sudo systemctl disable --now ssh-rescue.service 2>/dev/null || true
+    sudo rm -f /etc/systemd/system/ssh-rescue.service
+    sudo rm -f /etc/ssh/sshd_config_rescue
+    sudo systemctl daemon-reload 2>/dev/null || true
+    # One started by hand, without systemd, by an earlier version.
+    sudo pkill -f "sshd.*sshd_config_rescue" 2>/dev/null || true
+    log_success "Rescue SSH listener removed"
+fi
+if command -v ufw &>/dev/null && grep -q '^2222/tcp' < <(sudo ufw status 2>/dev/null); then
+    sudo ufw delete allow 2222/tcp >/dev/null 2>&1 || true
+    log_success "UFW rule for the rescue SSH port removed"
 fi
 
 # -----------------------------------------------------------------------------
@@ -995,37 +958,116 @@ fi
 # -----------------------------------------------------------------------------
 # 12. SSH hardening (with self-test to prevent lockout)
 # -----------------------------------------------------------------------------
-log_step "Hardening SSH configuration (main port 22)..."
+# One SSH service, port 22. The settings are in
+# /etc/ssh/sshd_config.d/00-nettrades.conf (scripts/lib/ssh-hardening.sh),
+# read before every other sshd setting, so a file such as
+# 50-cloud-init.conf can't change them:
+#   - no root login, no password sign-in, at most 3 tries per connection;
+#   - password sign-in only from the WireGuard admin VPN (10.10.10.0/24) and
+#     this machine's own private LAN (ssh_password_networks).
+# Before writing them, Phase 0 checks that the person running it can still
+# sign in: if no user has a key and this session comes from outside those
+# networks, it stops without changing SSH. After writing them, it checks
+# the settings sshd actually uses (sshd -T) and restores the earlier ones
+# if they differ.
+log_step "Hardening SSH configuration (port 22)..."
+# shellcheck source=lib/ssh-hardening.sh
+source "$SCRIPT_DIR/lib/ssh-hardening.sh"
 
-# Backup current config
-sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
-
-if [[ -f /etc/ssh/sshd_config ]]; then
-    # Disable root login globally
-    sudo sed -i 's/^#PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
-    sudo sed -i 's/^PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
-
-    # Disable password authentication globally (will be overridden for VPN)
-    sudo sed -i 's/^#PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config
-    sudo sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-
-    # Allow password authentication from the WireGuard admin VPN subnet
-    if ! grep -q "Match Address 10.10.10.0/24" /etc/ssh/sshd_config; then
-        echo "" | sudo tee -a /etc/ssh/sshd_config
-        echo "Match Address 10.10.10.0/24" | sudo tee -a /etc/ssh/sshd_config
-        echo "    PasswordAuthentication yes" | sudo tee -a /etc/ssh/sshd_config
-        echo "Match All" | sudo tee -a /etc/ssh/sshd_config
-        log_success "SSH will allow password authentication from 10.10.10.0/24"
-    fi
+# ssh_login_key_present: true when a user other than root (root can't sign in
+# over SSH) has at least one key in ~/.ssh/authorized_keys.
+ssh_login_key_present() {
+    local home f
+    for home in /home/*; do
+        f="$home/.ssh/authorized_keys"
+        if sudo test -s "$f" && sudo grep -qE '^(ssh-|ecdsa-|sk-)' "$f"; then
+            return 0
+        fi
+    done
+    return 1
+}
+SSH_USER_KEY=false
+if ssh_login_key_present; then
+    SSH_USER_KEY=true
 fi
+# Password sign-in networks: the admin VPN and this machine's private LAN.
+# NETTRADES_SSH_LAN_PASSWORDS=off allows the admin VPN only (for example on
+# a VPS whose "LAN" is a cloud VPC subnet shared with other machines).
+SSH_PASSWORD_NETS=$(ip -o -4 addr show scope global 2>/dev/null | ssh_password_networks)
+SSH_SESSION_FROM=$(ssh_client_address)
+if [[ "$SSH_USER_KEY" != true && -n "$SSH_SESSION_FROM" ]] \
+        && ! address_in_networks "$SSH_SESSION_FROM" "$SSH_PASSWORD_NETS"; then
+    log_error "No user on this machine has an SSH key, and this session comes from $SSH_SESSION_FROM."
+    log_error "After hardening, password sign-in works only from $SSH_PASSWORD_NETS, so you would be locked out."
+    log_error "Add your public key first (from your own computer: ssh-copy-id <user>@<this server>),"
+    log_error "then re-run Phase 0 with --force. SSH was not changed."
+    exit 1
+fi
+# Run from the console or cloud-init, with a key for root only: root login is
+# turned off below, so that key stops working. Say so now, while the person
+# can still add a key for a user before relying on remote access.
+if [[ "$SSH_USER_KEY" != true ]] \
+        && sudo test -s /root/.ssh/authorized_keys \
+        && sudo grep -qE '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys; then
+    log_warning "Only root has an SSH key, and root login is being turned off: root's SSH key will stop working."
+    log_warning "Add the key for a user (copy it to /home/<user>/.ssh/authorized_keys) to keep signing in with it."
+fi
+
+SSHD_DROPIN=/etc/ssh/sshd_config.d/00-nettrades.conf
+sudo mkdir -p /etc/ssh/sshd_config.d
+sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+SSHD_DROPIN_HAD=false
+if [[ -f "$SSHD_DROPIN" ]]; then
+    sudo cp "$SSHD_DROPIN" "$SSHD_DROPIN.bak"
+    SSHD_DROPIN_HAD=true
+fi
+# ssh_restore: back to the settings from before this section.
+ssh_restore() {
+    sudo cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
+    if [[ "$SSHD_DROPIN_HAD" == true ]]; then
+        sudo cp "$SSHD_DROPIN.bak" "$SSHD_DROPIN"
+    else
+        sudo rm -f "$SSHD_DROPIN"
+    fi
+    sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true
+}
+
+# sshd_config must read sshd_config.d (Ubuntu 22.04+ and Debian 12 do).
+if ! sudo grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
+    sudo sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
+fi
+nettrades_sshd_dropin "$SSH_PASSWORD_NETS" | sudo tee "$SSHD_DROPIN" > /dev/null
+sudo chmod 644 "$SSHD_DROPIN"
+
+# Settings earlier versions wrote into sshd_config itself: the same values,
+# and their admin VPN Match block, which the drop-in now holds.
+sudo sed -i 's/^#PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
+sudo sed -i 's/^PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
+sudo sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
+sudo sed -i '/^Match Address 10\.10\.10\.0\/24$/,/^Match All$/d' /etc/ssh/sshd_config
 
 # Test SSH config before restart
 if ! sudo sshd -t; then
-    log_error "SSH config test failed. Restoring backup..."
-    sudo cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
-    sudo systemctl restart ssh
-    log_error "SSH config reverted. Please fix manually."
+    log_error "SSH config test failed. Restoring the earlier settings..."
+    ssh_restore
     exit 1
+fi
+
+# The settings sshd will use, for a connection from outside and from the
+# admin VPN: sshd -T -C prints the effective value of each keyword.
+ssh_effective() { # <addr=...> <keyword>
+    sudo sshd -T -C "user=nettrades-check,host=check,$1" 2>/dev/null | awk -v k="$2" '$1 == k { print $2 }'
+}
+if [[ "$(ssh_effective addr=203.0.113.1 passwordauthentication)" != "no" \
+        || "$(ssh_effective addr=203.0.113.1 permitrootlogin)" != "no" \
+        || "$(ssh_effective addr=10.10.10.2 passwordauthentication)" != "yes" ]]; then
+    log_error "sshd does not use the settings in $SSHD_DROPIN (another file sets them first?). Restoring the earlier settings."
+    ssh_restore
+    exit 1
+fi
+log_success "Port 22: no root login; password sign-in only from $SSH_PASSWORD_NETS"
+if [[ "$SSH_USER_KEY" != true ]]; then
+    log_warning "No user has an SSH key yet: from outside $SSH_PASSWORD_NETS, sign-in needs one."
 fi
 
 # Restart SSH
@@ -1036,14 +1078,12 @@ sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/nul
 # -----------------------------------------------------------------------------
 log_step "Verifying SSH access (to prevent lockout)..."
 
-# Test SSH from localhost using password (rescue port)
-# if ssh -o ConnectTimeout=5 -o PasswordAuthentication=yes -o BatchMode=no -p 2222 localhost "echo OK" 2>/dev/null | grep -q OK; then
-if grep -q ':2222 ' < <(ss -ltn); then
-    log_success "Rescue SSH port (2222) is listening"
+# The main port must be listening after the restart.
+if grep -q ':22 ' < <(ss -ltn); then
+    log_success "SSH (port 22) is listening"
 else
-    log_error "Rescue SSH port is not listening — reverting"
-    sudo cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
-    sudo systemctl restart ssh
+    log_error "SSH is not listening on port 22 after the restart — restoring the earlier settings"
+    ssh_restore
     exit 1
 fi
 
@@ -1052,11 +1092,11 @@ if grep -q OK < <(ssh -o ConnectTimeout=5 -o PasswordAuthentication=no -p 22 loc
 # if ss -ltn | grep -q ':22 '; then
     log_success "Main SSH port (22) is accessible with key auth"
 else
-    log_warning "Main SSH port key auth test failed. Check your SSH key setup."
-    log_info "The rescue port (2222) is still available with password auth."
+    log_warning "Main SSH port key auth test from this machine failed. Check your SSH key setup."
+    log_info "From the admin VPN (WireGuard, port 51821) and this machine's LAN, password sign-in on port 22 still works."
 fi
 
-log_success "SSH hardening complete – both main and rescue ports are accessible"
+log_success "SSH hardening complete"
 
 # -----------------------------------------------------------------------------
 # 14. Install fail2ban
@@ -1067,11 +1107,23 @@ if command -v fail2ban-client &>/dev/null; then
 else
     if [[ "$OS" == "linux" ]]; then
         sudo apt-get install -y fail2ban
-        sudo systemctl enable fail2ban
-        sudo systemctl start fail2ban
         log_success "fail2ban installed"
     else
         log_warning "Please install fail2ban manually"
+    fi
+fi
+# The sshd jail on port 22, reading the systemd journal (python3-systemd).
+if command -v fail2ban-client &>/dev/null && [[ "$OS" == "linux" ]]; then
+    sudo apt-get install -y python3-systemd >/dev/null 2>&1 || log_warning "python3-systemd could not be installed"
+    sudo mkdir -p /etc/fail2ban/jail.d
+    nettrades_fail2ban_jail | sudo tee /etc/fail2ban/jail.d/nettrades-sshd.conf > /dev/null
+    sudo systemctl enable fail2ban >/dev/null 2>&1 || true
+    sudo systemctl restart fail2ban || true
+    sleep 2
+    if sudo fail2ban-client status sshd >/dev/null 2>&1; then
+        log_success "fail2ban watches SSH on port 22"
+    else
+        log_error "fail2ban's sshd jail is not running: check 'sudo fail2ban-client status sshd' and 'journalctl -u fail2ban'"
     fi
 fi
 
@@ -1178,9 +1230,11 @@ echo "============================================================"
 echo "Security Notes"
 echo "============================================================"
 echo "Your server is now accessible via:"
-echo "  1. SSH (port 22) – requires SSH key (root login disabled)"
-echo "  2. SSH (port 2222) – rescue port, always allows password auth"
-echo "  3. WireGuard admin VPN (port 51821) – for secure remote access"
+echo "  1. SSH (port 22) – no root login; SSH key from anywhere, password only from $SSH_PASSWORD_NETS"
+if [[ "$SSH_USER_KEY" != true ]]; then
+    echo "     No user has an SSH key yet: add yours to ~/.ssh/authorized_keys to sign in from elsewhere."
+fi
+echo "  2. WireGuard admin VPN (port 51821) – for secure remote access and rescue"
 echo ""
 echo "The admin VPN is isolated from the internal WireGuard subnet (10.0.0.0/16)."
 echo ""

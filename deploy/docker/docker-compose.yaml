@@ -230,7 +230,8 @@ services:
       # Odoo's own /api/v1/gpu/heartbeat continues to use the registration
       # token. Never log this value.
       - LANGGRAPH_HEARTBEAT_SECRET=${LANGGRAPH_HEARTBEAT_SECRET:-}
-      # Shared-secret heartbeats (spoke-agent.py only): off unless "on".
+      # Shared-secret heartbeats, the legacy form whose only sender (the
+      # Python GPU worker agent) is retired (ADR-047): off unless "on".
       - NODE_LEGACY_HEARTBEAT=${NODE_LEGACY_HEARTBEAT:-off}
       # OpenBLAS thread caps — REQUIRED for nettrades_fairness.
       # pandas imports NumPy, which imports OpenBLAS, which by default
@@ -323,15 +324,14 @@ services:
       - DYNAMO_API_KEY=${DYNAMO_API_KEY:-dummy}
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}
-      # FIX (2026-10): prefer the scoped service user, but fall back to
-      # the admin user on a fresh install where configure-odoo-admin.sh
-      # has not yet run (it runs after `docker compose up`). Once
-      # NETTRADES_SERVICE_UID and NETTRADES_SERVICE_PASSWORD are written
-      # into .env, the service user takes over on the next restart.
-      # Use the scoped service user. Falls back to the
-      # admin UID (2) only if the service user has not been created yet.
-      - ODOO_USER=${NETTRADES_SERVICE_UID:-${ODOO_USER:-2}}
-      - ODOO_PASSWORD=${NETTRADES_SERVICE_PASSWORD:-${ODOO_ADMIN_PASSWORD}}
+      # The scoped Odoo service user only, never the administrator (#3).
+      # configure-odoo-admin.sh creates it after `docker compose up`, and
+      # phase-deploy.sh writes NETTRADES_SERVICE_UID and
+      # NETTRADES_SERVICE_PASSWORD to .env and recreates this service.
+      # Until then the Odoo calls answer "not set up"
+      # (src/core/odoo_service_user.py).
+      - ODOO_USER=${NETTRADES_SERVICE_UID:-}
+      - ODOO_PASSWORD=${NETTRADES_SERVICE_PASSWORD:-}
       - ODOO_PROXY_URL=${ODOO_PROXY_URL:-http://odoo-proxy:8080}
       - ODOO_API_KEY=${PROXY_API_KEY:-${ODOO_API_KEY}}
       - USE_ODOO_PROXY=${USE_ODOO_PROXY:-true}
@@ -698,8 +698,9 @@ services:
     environment:
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}
-      - ODOO_USER=${ODOO_USER:-2}
-      - ODOO_PASSWORD=${ODOO_ADMIN_PASSWORD}
+      # The scoped Odoo service user only, as for langgraph-server (#3).
+      - ODOO_USER=${NETTRADES_SERVICE_UID:-}
+      - ODOO_PASSWORD=${NETTRADES_SERVICE_PASSWORD:-}
       - PROXY_API_KEY=${PROXY_API_KEY:-${ODOO_API_KEY}}
       - ODOO_API_KEY=${PROXY_API_KEY}
       - LOG_LEVEL=${LOG_LEVEL:-info}

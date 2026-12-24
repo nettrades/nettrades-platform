@@ -20,7 +20,7 @@
 - [ ] `nvidia-smi` reports 4× Tesla V100-SXM2-16GB
 - [ ] `nvidia-smi nvlink --status | grep -c Active` returns > 0
 
-### T1.2 — V100: sub-hub deployment
+### T1.2 — V100: Coordinator deployment
 
 - [ ] `./scripts/deploy-v100-hub.sh` prints `V100 hub is READY`
 - [ ] `docker compose -f deploy/docker/docker-compose.yaml ps` shows 15 containers, all Up
@@ -39,19 +39,19 @@
 - [ ] `docker compose up -d --force-recreate langgraph-server` exits 0
 - [ ] `curl -s -H "X-API-Key: $LANGGRAPH_API_KEY" -X POST http://localhost:8000/invoke -d '{"input":{"messages":[{"role":"user","content":"hi"}]},"config":{"configurable":{"thread_id":"t14"}}}' -H "Content-Type: application/json"` returns a JSON body with an `analysis` field that is not the fallback message
 
-### T1.5 — V100: spoke token generated
+### T1.5 — V100: NODE token generated
 
 - [ ] `./scripts/configure-hub-for-spokes.sh` prints a token starting with `nt-`
 - [ ] Token is recorded in a password manager or a local file outside the repo
 
-### T1.6 — AMD: spoke deployed
+### T1.6 — AMD: GPU-worker NODE deployed
 
 - [ ] `sudo ./scripts/deploy-amd-spoke.sh --hub-host=xxx.xxx.x.xxx --token-file=<FILE>` prints `AMD spoke is READY`
 - [ ] `systemctl status nettrades-spoke` reports `active (running)`
 - [ ] `journalctl -u nettrades-spoke -n 20` shows "registered with hub" and the six GPUs with `HSA_OVERRIDE=10.3.0`
 - [ ] `ss -ltnp | grep 5005` shows six `rpc-server` processes on 50052–50057
 
-### T1.7 — V100: spoke visible
+### T1.7 — V100: NODE visible
 
 - [ ] `curl -s -H "X-API-Key: $LANGGRAPH_API_KEY" http://localhost:8000/nodes` returns one node with `gpu_count=6`, `vram_total_mb=73728`
 - [ ] After 30 seconds, `is_healthy=true`
@@ -115,24 +115,24 @@
 
 This transition is not fully specified because it is the future, not the current milestone. The high-level shape is:
 
-### T3.1 — second sub-hub provisioned
+### T3.1 — second Coordinator provisioned
 
-- [ ] Second V100 or equivalent is deployed as a sub-hub
+- [ ] Second V100 or equivalent is deployed as a Coordinator
 - [ ] It has its own Odoo instance, its own `nettrades_infra`, its own `checkpoints`
 - [ ] It advertises on mDNS with a distinct hostname
 
 ### T3.2 — federation registry
 
 - [ ] Design and implement a signed-invite flow (mTLS + WireGuard)
-- [ ] Two sub-hubs discover each other through mDNS
+- [ ] Two Coordinators discover each other through mDNS
 - [ ] Each trusts the other's signed invite
 - [ ] Cross-tenant checkpoint sync is designed (this is the hard part)
 
 ### T3.3 — marketplace
 
-- [ ] `gpu.sharing.schedule` can be created on sub-hub A
-- [ ] Sub-hub B can see the listing
-- [ ] Sub-hub B can book capacity
+- [ ] `gpu.sharing.schedule` can be created on Coordinator A
+- [ ] Coordinator B can see the listing
+- [ ] Coordinator B can book capacity
 - [ ] A request on B routed to A's spare capacity succeeds
 - [ ] Settlement happens
 

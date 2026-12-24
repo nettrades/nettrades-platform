@@ -154,7 +154,7 @@ Every PR and agent session must keep these:
 **Shipped:**
 
 - 3-database PostgreSQL split, OpenBao with auto-unseal, LangGraph
-  supervisor, baseline `PASS: 32 FAIL: 0`.
+  supervisor, baseline `verify-deployment.sh` at `WARN: 0  FAIL: 0`.
 - Phase 0: draining heartbeats.
 - The NODE daemon (`nettrades-netsvc`, Go):
   - loopback-only token API;

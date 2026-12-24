@@ -64,11 +64,15 @@ is mandatory for Raft. Do not remove it.
 ./scripts/verify-deployment.sh
 ```
 
-Must output exactly:
+The last line must show no failures and no warnings:
 
 ```text
-PASS: 32  WARN: 0  FAIL: 0
+PASS: <n>  WARN: 0  FAIL: 0
 ```
+
+The number of passing checks changes as checks are added (the Keycloak
+checks, for example), so the target is `FAIL: 0` and `WARN: 0`, not a
+fixed `PASS` count.
 
 If it does not, your change regressed something. Fix it or revert. Do not
 commit a regression with a note saying "will fix later" — that is how the
@@ -82,7 +86,7 @@ Only if your issue requires it:
 
 [connector-architecture.md](connector-architecture.md) — Odoo proxy + MCP
 
-[DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) — ADRs 020, 021, 022 define current product
+[DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) — the current product is defined by ADR-006, ADR-025, ADR-031, ADR-034, ADR-040, ADR-041 and ADR-043 to ADR-049
 
 [docs/archive/BUG-CATALOG-2026-12-07.md](../archive/BUG-CATALOG-2026-12-07.md) — reasoning for past fixes
 
