@@ -9,6 +9,7 @@ checked; the service key also works. Every answer carries X-Request-Id, the
 ID of the request's record in nettrades_inference_request.
 """
 
+import asyncio
 import json
 import logging
 import time
@@ -32,11 +33,29 @@ def _pool(request: Request):
     return pools.infra if pools is not None else None
 
 
+# Clean-ups still running. asyncio itself keeps only a weak reference to a
+# task, so one that outlives its request is held here until it is done.
+_cleanups: set[asyncio.Task] = set()
+
+
+async def finish_cleanups(within: float = 5.0) -> None:
+    """Wait for the clean-ups still running, at most ``within`` seconds. The
+    lifespan calls this before it closes the database pools."""
+    loop = asyncio.get_running_loop()
+    pending = {t for t in _cleanups if t.get_loop() is loop}
+    if pending:
+        await asyncio.wait(pending, timeout=within)
+
+
 class _Stream(StreamingResponse):
     """A streamed answer whose clean-up always runs once the response is
     over: when the stream ends, breaks, or the caller goes away before the
     first chunk (then the body is never read, and a generator's own
-    clean-up would never run)."""
+    clean-up would never run).
+
+    The clean-up is a task of its own, so it also finishes when the server
+    cancels the request's task: at a forced shutdown, or, on some servers,
+    as soon as the caller closes the stream."""
 
     def __init__(self, content, cleanup, **kw):
         super().__init__(content, **kw)
@@ -46,7 +65,10 @@ class _Stream(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            await self._cleanup()
+            task = asyncio.create_task(self._cleanup())
+            _cleanups.add(task)
+            task.add_done_callback(_cleanups.discard)
+            await asyncio.shield(task)
 
 
 @router.post("/v1/chat/completions")
@@ -128,8 +150,10 @@ async def chat_completions(
         return JSONResponse(err, status_code=status, headers=headers)
 
     async def cleanup():
-        await close()
-        await inference_api.write(pool, record)
+        try:
+            await close()
+        finally:
+            await inference_api.write(pool, record)
 
     return _Stream(
         chunks,
