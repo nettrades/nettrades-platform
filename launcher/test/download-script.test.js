@@ -11,8 +11,9 @@ const { spawnSync } = require('node:child_process');
 const cat = require('../model-catalog');
 
 const SCRIPT = path.join(__dirname, '..', '..', 'scripts', 'download-model.sh');
-const HF = 'https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf';
-const MS = 'https://www.modelscope.cn/models/unsloth/Qwen3-0.6B-GGUF/resolve/master/Qwen3-0.6B-Q4_K_M.gguf';
+// The small model the staging test installs; not in the Launcher's catalogue.
+const HF = 'https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_K_M.gguf';
+const MS = 'https://www.modelscope.cn/models/unsloth/Qwen3-0.6B-GGUF/resolve/6091bc857fe0dffa19c581a7ccc7def1b126ff54/Qwen3-0.6B-Q4_K_M.gguf';
 
 function run(args, env = {}) {
     return spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf8', timeout: 30000, env: { ...process.env, ...env } });
@@ -40,6 +41,15 @@ test('--site modelscope puts ModelScope first; an unknown site is refused', () =
     const bad = run(['--model', 'qwen3-0.6b', '--site', 'elsewhere', '--print-sources']);
     assert.notStrictEqual(bad.status, 0);
     assert.match(bad.stdout + bad.stderr, /Unknown site/);
+});
+
+test('a name that is not in the table is refused, an empty one too', () => {
+    for (const name of ['', ' ', 'no-such-model', 'qwen3.5', 'google/gemma-4-12B-it', '|']) {
+        const r = run(['--model', name, '--print-sources']);
+        assert.strictEqual(r.status, 1, `${JSON.stringify(name)}: ${r.stdout}`);
+        assert.match(r.stdout, /Unknown model/);
+        assert.doesNotMatch(r.stdout, /https:/);
+    }
 });
 
 // A stand-in for wget and curl: records each URL, then serves wrong bytes,
