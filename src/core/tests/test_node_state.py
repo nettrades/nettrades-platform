@@ -171,10 +171,6 @@ def _start(monkeypatch, infra, ckpt, proxy_url):
     monkeypatch.setenv("ODOO_PROXY_URL", proxy_url)
     monkeypatch.setenv("ODOO_URL", proxy_url)
     monkeypatch.setenv("LANGGRAPH_API_KEY", "test-service-key-0123456789")
-    monkeypatch.setenv("LANGGRAPH_HEARTBEAT_SECRET", "test-heartbeat-secret")
-    # These nodes send the legacy shared-secret heartbeat form, from
-    # this computer: NODE routes on the plain listener answer loopback only.
-    monkeypatch.setenv("NODE_LEGACY_HEARTBEAT", "on")
     # The scoped Odoo service user (#3): the node inventory copy reads Odoo
     # only with it.
     monkeypatch.setenv("ODOO_USER", "7")
@@ -190,6 +186,8 @@ def _start(monkeypatch, infra, ckpt, proxy_url):
 
 
 KEY = {"X-API-Key": "test-service-key-0123456789"}
+# The shared secret a node copied from Odoo used to send; refused since
+# ADR-047 (#322): only enrolled NODEs' signed heartbeats are accepted.
 HB = {"Authorization": "Bearer test-heartbeat-secret"}
 
 
@@ -220,34 +218,28 @@ def test_nodes_survive_odoo_stopping_and_a_restart(
             headers=HB,
             json={"node_id": 11, "vram_total_mb": 24000, "gpu_count": 1},
         )
-        assert r.status_code == 200
+        assert r.status_code == 401
     assert q(infra, "SELECT node_key, source FROM nettrades_rpc_node") == [
         ("11", "odoo")
     ]
     assert q(
         infra,
-        "SELECT last_heartbeat IS NOT NULL FROM nettrades_rpc_node WHERE node_key='11'",
+        "SELECT last_heartbeat IS NULL FROM nettrades_rpc_node WHERE node_key='11'",
     ) == [(True,)]
 
-    # 2. Odoo stopped, Coordinator restarted: the node is still known and its
-    #    heartbeat is saved; a node no operator registered is refused, and
-    #    nothing is saved for it.
+    # 2. Odoo stopped, Coordinator restarted: the node is still known;
+    #    shared-secret heartbeats stay refused, and nothing is saved.
     with _start(monkeypatch, infra, ckpt, "http://127.0.0.1:9") as c:
         assert [n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]] == [
             "11"
         ]
-        r = c.post(
-            "/nodes/heartbeat",
-            headers=HB,
-            json={"node_id": 11, "vram_total_mb": 24000, "gpu_count": 1},
-        )
-        assert r.status_code == 200
-        r = c.post(
-            "/nodes/heartbeat",
-            headers=HB,
-            json={"node_id": 12, "vram_total_mb": 8000, "gpu_count": 1},
-        )
-        assert r.status_code == 403
+        for node_id in (11, 12):
+            r = c.post(
+                "/nodes/heartbeat",
+                headers=HB,
+                json={"node_id": node_id, "vram_total_mb": 24000, "gpu_count": 1},
+            )
+            assert r.status_code == 401
         assert sorted(
             n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]
         ) == ["11"]

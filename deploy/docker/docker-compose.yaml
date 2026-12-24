@@ -224,15 +224,6 @@ services:
       - ADMIN_PASSWORD=${DB_MANAGER_UI_PASSWORD}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      # Option B (2026-11-16): delivered to spokes in the registration
-      # response so they don't need a separate --heartbeat-secret flag.
-      # The spoke uses this only for /nodes/heartbeat on langgraph-server;
-      # Odoo's own /api/v1/gpu/heartbeat continues to use the registration
-      # token. Never log this value.
-      - LANGGRAPH_HEARTBEAT_SECRET=${LANGGRAPH_HEARTBEAT_SECRET:-}
-      # Shared-secret heartbeats, the legacy form whose only sender (the
-      # Python GPU worker agent) is retired (ADR-047): off unless "on".
-      - NODE_LEGACY_HEARTBEAT=${NODE_LEGACY_HEARTBEAT:-off}
       # OpenBLAS thread caps — REQUIRED for nettrades_fairness.
       # pandas imports NumPy, which imports OpenBLAS, which by default
       # spawns one worker thread per CPU core. Under a low RLIMIT_NPROC
@@ -362,8 +353,7 @@ services:
       - NETTRADES_OIDC_AUDIENCE=nettrades-api
       - NETTRADES_OIDC_JWKS_URL=http://keycloak:8080/realms/nettrades/protocol/openid-connect/certs
     ports:
-      # Spokes send /nodes/heartbeat here (self-authenticated with the heartbeat
-      # secret). Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
+      # NODEs on this computer send their signed /nodes/heartbeat here. Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
       # join token use 8443 below; on this port their requests are refused
       # unless they come from this computer.
       - "${HUB_BIND_IP:-127.0.0.1}:8000:8000"

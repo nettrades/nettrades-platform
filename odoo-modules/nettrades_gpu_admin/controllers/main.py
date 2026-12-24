@@ -490,39 +490,8 @@ class GpuAdminController(http.Controller):
                     "dns_servers": wg_block['dns_servers'],
                 }
 
-            # Option B (2026-11-16): deliver the heartbeat secret to the
-            # spoke in the registration response. The spoke uses this
-            # only for /nodes/heartbeat on langgraph-server. Odoo's own
-            # /api/v1/gpu/heartbeat continues to use the registration
-            # token, which is why the secret is never confused with the
-            # token that authorised this call.
-            #
-            # Security boundary: this response is only produced after
-            # _validate_token() succeeded (see Step 1 above). The caller
-            # already holds a valid registration token, so returning the
-            # heartbeat secret to them does not expand the trust boundary
-            # — a compromised token already allows full node registration.
-            #
-            # Delivery conditions:
-            #   - Only include the field if the hub actually has a secret
-            #     configured. If it is empty, omit the key entirely so
-            #     the spoke falls through to its own environment / config
-            #     and warns visibly, rather than persisting an empty
-            #     string that would then mask later changes.
-            #   - Never log the value. The token name and ID are already
-            #     logged at Step 1; those are sufficient for audit.
-            _hb_secret = os.getenv('LANGGRAPH_HEARTBEAT_SECRET', '').strip()
-            if _hb_secret:
-                response_node["heartbeat_secret"] = _hb_secret
-            else:
-                _logger.warning(
-                    "Registration succeeded but LANGGRAPH_HEARTBEAT_SECRET is "
-                    "not set on the hub. Spoke %r will not receive a heartbeat "
-                    "secret and will fail /nodes/heartbeat with 401 until one "
-                    "is configured and the spoke re-registers.",
-                    node_name,
-                )
-
+            # No heartbeat secret is handed out: the Coordinator accepts only
+            # signed heartbeats from enrolled NODEs (ADR-047, #322).
             return {"status": "success", "node": response_node}
 
         except Exception as e:
