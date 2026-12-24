@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,11 +21,19 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/proctest"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/sandbox"
 )
 
 // The daemon test spawns this test binary as a fake llama-server, the same
 // technique os/exec's own tests use. NT_FAKE_LLAMA switches TestMain into it.
 func TestMain(m *testing.M) {
+	// The daemon starts the fake engine through `sandbox-exec` (#190) on a
+	// kernel with Landlock, with this test binary as "this program": so
+	// every daemon test below also runs the engine confined.
+	if len(os.Args) > 1 && os.Args[1] == sandbox.Command {
+		fmt.Fprintln(os.Stderr, sandbox.Main(os.Args[2:]))
+		os.Exit(70)
+	}
 	if os.Getenv("NT_FAKE_LLAMA") != "" {
 		fs := flag.NewFlagSet("llama", flag.ExitOnError)
 		model := fs.String("model", "", "")
@@ -353,6 +362,22 @@ func TestDaemonAPISmoke(t *testing.T) {
 		if pid == 0 {
 			t.Errorf("health should show llama-server pid: %s", b)
 		}
+		// The engine sandbox (#190): /health reports the level, and on a
+		// kernel with Landlock the engine runs confined. no_new_privs is
+		// set only by sandbox-exec, so it shows the engine went through it.
+		var hs struct {
+			Sandbox string `json:"engine_sandbox"`
+		}
+		json.Unmarshal([]byte(b), &hs)
+		if want := string(sandbox.Detect(true)); hs.Sandbox != want {
+			t.Errorf("engine_sandbox = %q, want %q", hs.Sandbox, want)
+		}
+		if runtime.GOOS == "linux" && sandbox.ABI() >= 1 && pid != 0 {
+			st, _ := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+			if !strings.Contains(string(st), "NoNewPrivs:\t1") {
+				t.Errorf("the engine (pid %d) is not running under sandbox-exec", pid)
+			}
+		}
 	}
 
 	if c, _ := get("/v1/shutdown", "POST", "", true); c != 202 {
@@ -511,4 +536,21 @@ func waitListening(t *testing.T, out *lockedBuf) string {
 	}
 	t.Fatal("daemon never announced its address")
 	return ""
+}
+
+// --engine-sandbox (#190): auto by default, off on request, nothing else.
+func TestEngineSandboxFlag(t *testing.T) {
+	o, _, err := parseRunFlags(nil)
+	if err != nil || o.EngineSandbox != "auto" {
+		t.Fatalf("default: %q, %v", o.EngineSandbox, err)
+	}
+	if o, _, err := parseRunFlags([]string{"--engine-sandbox", "off"}); err != nil || o.EngineSandbox != "off" {
+		t.Fatalf("off: %q, %v", o.EngineSandbox, err)
+	}
+	if _, _, err := parseRunFlags([]string{"--engine-sandbox", "maybe"}); err == nil {
+		t.Fatal("accepted --engine-sandbox maybe")
+	}
+	if _, err := installRunArgs("nettrades-netsvc", []string{"--engine-sandbox", "off"}, func(string) bool { return true }); err != nil {
+		t.Fatalf("install refused --engine-sandbox off: %v", err)
+	}
 }

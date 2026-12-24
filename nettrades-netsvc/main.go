@@ -40,6 +40,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/sandbox"
 )
 
 // Version is stamped at build time: -ldflags "-X main.Version=1.2.3".
@@ -68,6 +70,11 @@ func realMain(args []string) int {
 		return enrolCmd(args, os.Stdin, os.Stdout)
 	case "install", "uninstall":
 		return serviceCmd(cmd, args)
+	case sandbox.Command:
+		// Hidden: how the daemon starts the engine with reduced rights
+		// (#190). It returns only if the engine could not be started.
+		fmt.Fprintln(os.Stderr, sandbox.Main(args))
+		return 70
 	default:
 		if code, ok := platformCmd(cmd, args); ok {
 			return code

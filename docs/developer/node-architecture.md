@@ -271,6 +271,39 @@ not fit** in Settings sets `memory_check` to `off`, and clearing it sets it
 back to the default. An organisation that requires the check refuses the
 change.
 
+#### Reduced rights (#190, Linux)
+
+On Linux the daemon starts the engine with reduced rights, using Landlock,
+which needs no privileges. The daemon starts itself again as the hidden
+`sandbox-exec` command. That command confines itself and then replaces itself
+with `llama-server`, so the engine is confined from its first instruction and
+keeps the process ID that the supervisor and the host safety limits know
+(`internal/sandbox`).
+
+| The engine may | What |
+|---|---|
+| read | the models folder, its own folder, its run folder (the per-run API key), shared libraries, GPU driver files, and the parts of `/sys` and `/proc` that GPU and CPU detection read |
+| read and write | `/dev/shm` and the GPU device nodes (`/dev/dri`, `/dev/kfd`, `/dev/nvidia*`, `/dev/dxg`) |
+| run | `llama-server` itself, and the dynamic loader |
+| network (Linux 6.7 and later) | bind its own port only; no outgoing TCP connection, and no UDP on kernels that can restrict it |
+
+Everything else is refused, including the person's home folder. Device
+ioctls are not restricted, so the GPU drivers keep working.
+
+`/health` reports the level as `engine_sandbox`:
+
+| Level | Kernel |
+|---|---|
+| `full` | Landlock ABI 4 and later (Linux 6.7): files and network |
+| `partial` | ABI 1 to 3 (Linux 5.13 to 6.6, for example Ubuntu 22.04): files only |
+| `unavailable` | no Landlock; also Windows and macOS, which have their own issues |
+| `off` | `--engine-sandbox off` |
+
+The daemon starts at every level. On a kernel with Landlock, a policy that
+can't be applied stops the engine from starting: it never falls back to
+running unconfined. `scripts/test-engine-sandbox-gpu.sh` shows on a GPU
+computer that the confined engine still uses the GPU (NVIDIA or AMD).
+
 ### Model downloads
 
 HTTPS only. A SHA-256 is required unless the request sets `allow_unverified`
