@@ -842,7 +842,7 @@ async def node_heartbeat(
     authorization: Optional[str] = Header(None),
 ):
     """
-    Record an inbound heartbeat from a spoke agent.
+    Record an inbound heartbeat from a NODE.
 
     Called every 10 seconds by enrolled NODEs (signed) and, while the
     legacy form is switched on, by spoke-agent.py. Updates the in-memory
