@@ -15,6 +15,10 @@
 //   by your organisation" and offers no control here. A NODE on its own uses
 //   only this computer. Anything unclear (no answer, an unknown mode) is
 //   shown as 100% Sovereign AI, never as a looser mode.
+//
+//   welcomeLine is the first-run welcome's sentence about where questions
+//   and files go (#302), from the same answer. It promises nothing when the
+//   mode could not be read.
 // =============================================================================
 
 (function (root) {
@@ -46,7 +50,23 @@
         return { mode, label: LABELS[mode], setByOrganisation: true, detail };
     }
 
-    const api = { modeView };
+    const GOES = {
+        sovereign: 'your questions and files stay on computers your organisation runs.',
+        hybrid: "your organisation's own computers come first. When they are busy, work can go to the GPU marketplace.",
+        cloud: "your organisation's own computers come first, then the GPU marketplace, then the outside AI services it allows.",
+    };
+
+    function welcomeLine(r) {
+        const c = r && r.success === true && r.data && typeof r.data === 'object' ? r.data.coordinator : null;
+        if (!c || typeof c !== 'object') {
+            return 'The privacy mode could not be read, because the NODE did not answer. The Node panel shows it once the NODE runs.';
+        }
+        const v = modeView(r);
+        if (!v.setByOrganisation) return `${v.label}: your questions and files stay on this computer.`;
+        return `${v.label}, set by your organisation: ${GOES[v.mode]}`;
+    }
+
+    const api = { modeView, welcomeLine };
     root.ModeView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

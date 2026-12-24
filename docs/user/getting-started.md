@@ -5,9 +5,9 @@
 NETTRADES gives you sovereign AI. Your data stays on your hardware.
 
 1. **Download the App:** Get the Launcher for Windows, Mac, or Linux from our website.
-2. **First Run:** Open the Launcher. It will scan your computer to see which GPUs you have.
-3. **Pick a Model:** Go to the Model Store. We recommend starting with a 7B or 8B model (look for the green "Fits in VRAM" badge).
-4. **Chat:** Open the Chat tab and ask a question. All processing happens locally on your machine.
+2. **First Run:** Open the Launcher. The welcome shows your GPU, your memory, and where your questions and files go.
+3. **Pick a Model:** The welcome suggests the largest model that suits your computer. Press **Download and start**, or **Choose another model**. If other programs are using much of the memory, it says so; close them before you start the model.
+4. **Chat:** Open **AI Chat** and ask a question. On a computer on its own, all processing happens on that computer. If your organisation connected it to its Coordinator, the administrator there sets the mode, and the welcome says what it means.
 
 *Need help? See the [FAQ](faq.md).*
 

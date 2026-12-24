@@ -58,6 +58,56 @@ test('nothing fits: the smallest recommended model, with a warning', () => {
     assert.match(r.reason, /may not fit|smallest/i);
 });
 
+test('the advice is for what the computer has, not for what happens to be free', () => {
+    // A 24 GB GPU with a game open: still the 32B model, and what to do first.
+    const busy = pick({ gpuResult: nvidia(24, 2), totalRamBytes: 64 * GiB });
+    assert.strictEqual(busy.entry.id, 'qwen3-32b-q4_k_m');
+    assert.strictEqual(busy.fits, true);
+    assert.match(busy.reason, /This computer has 24\.0 GB of GPU memory/);
+    assert.match(busy.now, /Only 2\.0 GB is free right now/);
+    assert.match(busy.now, /[Cc]lose other programs/);
+    // The same computer with nothing open: the same model, no remark.
+    const idle = pick({ gpuResult: nvidia(24, 23), totalRamBytes: 64 * GiB });
+    assert.strictEqual(idle.entry.id, busy.entry.id);
+    assert.strictEqual(idle.now, '');
+    // A tool that does not report free memory gives no remark either.
+    const quiet = pick({ gpuResult: { gpus: [{ vendor: 'intel', name: 'A770', unified_memory: false,
+        vram_total_mib: 16384, vram_free_mib: -1 }], errors: {} }, totalRamBytes: 32 * GiB });
+    assert.strictEqual(quiet.entry.id, 'qwen3-14b-q4_k_m');
+    assert.strictEqual(quiet.now, '');
+    // On the CPU: free system memory, when it is known.
+    const cpu = { gpus: [], errors: {} };
+    assert.match(pick({ gpuResult: cpu, totalRamBytes: 16 * GiB, freeRamBytes: 1 * GiB }).now, /Only 1\.0 GB is free right now/);
+    assert.strictEqual(pick({ gpuResult: cpu, totalRamBytes: 16 * GiB, freeRamBytes: 12 * GiB }).now, '');
+    assert.strictEqual(pick({ gpuResult: cpu, totalRamBytes: 16 * GiB }).now, '');
+});
+
+test('some GPU memory is kept for the screen and the engine', () => {
+    // 20 GB: the 32B needs about 19.4 GB, more than 20 GB less 1 GB.
+    assert.strictEqual(pick({ gpuResult: nvidia(20, 20), totalRamBytes: 64 * GiB }).entry.id, 'qwen3-14b-q4_k_m');
+    // Per GPU: 2 x 10 GB leaves 18 GB.
+    const two = { gpus: [nvidia(10, 10).gpus[0], nvidia(10, 10).gpus[0]], errors: {} };
+    assert.strictEqual(pick({ gpuResult: two, totalRamBytes: 64 * GiB }).entry.id, 'qwen3-14b-q4_k_m');
+});
+
+test('every reason is made of whole sentences', () => {
+    const apple = { gpus: [{ vendor: 'apple', name: 'M3', unified_memory: true, vram_total_mib: 0, vram_free_mib: -1 }], errors: {} };
+    const cpu = { gpus: [], errors: {} };
+    const reasons = {
+        cpu: pick({ gpuResult: cpu, totalRamBytes: 8 * GiB }).reason,
+        tiny: pick({ gpuResult: cpu, totalRamBytes: 512 * MiB }).reason,
+        gpu: pick({ gpuResult: nvidia(24, 23), totalRamBytes: 64 * GiB }).reason,
+        apple: pick({ gpuResult: apple, totalRamBytes: 18 * GiB }).reason,
+    };
+    assert.strictEqual(reasons.cpu, 'The largest recommended model that fits: it needs about 3.3 GB. '
+        + 'No GPU was found, so it runs on the CPU, in up to 4.0 GB of this computer\'s 8.0 GB of memory.');
+    assert.strictEqual(reasons.gpu, 'The largest recommended model that fits: it needs about 19.4 GB. This computer has 24.0 GB of GPU memory.');
+    assert.strictEqual(reasons.apple, 'The largest recommended model that fits: it needs about 9.4 GB. This computer has '
+        + '13.5 GB of memory for the GPU (shared with the system).');
+    assert.match(reasons.tiny, /^Even the smallest model may not fit: it needs about 1\.4 GB\. No GPU was found/);
+    for (const [k, r] of Object.entries(reasons)) assert.doesNotMatch(r, /has no GPU was found|: no GPU/, k);
+});
+
 test('hardware that cannot be read: the 1.7B model, saying why', () => {
     for (const args of [{ gpuError: 'daemon not running' }, { gpuResult: { gpus: [], errors: { nvidia: 'nvidia-smi failed' } } }]) {
         const r = pick({ totalRamBytes: 16 * GiB, ...args });
@@ -106,4 +156,33 @@ test('the page shows the welcome, and Settings can run it again', () => {
     // The download goes through the catalogue path: an id, never a URL.
     assert.match(page, /window\.api\.nodeCatalogDownload\(/);
     assert.ok(JSON.parse(read('package.json')).build.files.includes('first-run.js'));
+});
+
+test('the welcome says where questions go, from the mode in force', () => {
+    const { welcomeLine } = require('../mode-view');
+    const health = (coordinator) => ({ success: true, data: { coordinator } });
+    assert.strictEqual(welcomeLine(health({ enrolled: false })),
+        '🔴 100% Sovereign AI: your questions and files stay on this computer.');
+    // A NODE with a Coordinator may use the organisation's other computers.
+    const line = (mode) => welcomeLine(health({ enrolled: true, operational_mode: mode }));
+    assert.strictEqual(line('sovereign'), '🔴 100% Sovereign AI, set by your organisation: '
+        + 'your questions and files stay on computers your organisation runs.');
+    assert.match(line('hybrid'), /^🟡 Hybrid Mode, set by your organisation: .*GPU marketplace/);
+    assert.match(line('cloud'), /^🟢 Cloud, set by your organisation: .*GPU marketplace.*outside AI services/);
+    for (const m of ['hybrid', 'cloud']) assert.doesNotMatch(line(m), /stay on/);
+    // An unknown mode is the strictest one, as everywhere else.
+    assert.strictEqual(line('something-new'), line('sovereign'));
+    // No answer: no promise about a mode that could not be read.
+    for (const none of [null, { success: false, error: 'x' }, { success: true, data: {} }]) {
+        assert.match(welcomeLine(none), /could not be read/);
+        assert.doesNotMatch(welcomeLine(none), /stay on/);
+    }
+});
+
+test('the page shows the line it is given and has no mode text of its own', () => {
+    const page = read('page.js');
+    const welcome = page.slice(page.indexOf('function renderWelcome('), page.indexOf('async function welcomeDownload('));
+    assert.doesNotMatch(welcome, /Sovereign/);
+    assert.match(welcome, /r\.privacy/);
+    assert.match(read('main.js'), /privacy: modeView\.welcomeLine\(/);
 });

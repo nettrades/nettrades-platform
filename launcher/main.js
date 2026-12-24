@@ -72,6 +72,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
+const modeView = require('./mode-view');
 const modelSource = require('./model-source');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
@@ -1680,14 +1681,26 @@ registerSafe('first-run-get', async () => {
     } catch (e) {
         gpuError = e.message;
     }
+    // The operational mode, for the welcome's sentence about where questions
+    // go. A failure is shown as such; it never becomes a promise.
+    let health = null;
+    try {
+        health = await nodeCall((c) => c.health());
+    } catch (e) {
+        health = { success: false, error: e.message };
+    }
     const totalRamBytes = os.totalmem();
-    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes });
+    // macOS counts memory it can give back at once as used, so its free
+    // figure would raise a false alarm there.
+    const freeRamBytes = process.platform === 'darwin' ? undefined : os.freemem();
+    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes, freeRamBytes });
     const entry = rec.entry && { id: rec.entry.id, name: rec.entry.name, quant: rec.entry.quant,
         filename: rec.entry.filename, licence: rec.entry.licence, approx_size_bytes: rec.entry.approx_size_bytes,
         sources: rec.entry.sources.map((x) => ({ id: x.id, label: x.label })) };
     logInfo(`[first-run] recommended ${entry ? entry.id : 'nothing'} (${rec.kind}, budget ${rec.budgetMiB} MiB)`);
     return { success: true, done, hardware: firstRun.hardwareSummary({ gpuResult, gpuError, totalRamBytes }),
-        recommendation: { entry, fits: rec.fits, reason: rec.reason } };
+        privacy: modeView.welcomeLine(health),
+        recommendation: { entry, fits: rec.fits, reason: rec.reason, now: rec.now } };
 });
 
 registerSafe('first-run-set', async (_, done) => {
