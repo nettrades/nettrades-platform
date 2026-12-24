@@ -52,7 +52,7 @@ services:
     networks:
       - internal
     ports:
-      - "8081:8080"
+      - "8084:8080"  # 8081 is Keycloak's admin console
     environment:
       - PROMETHEUS_URL=http://prometheus:9090
       - LOKI_URL=http://loki:3100

@@ -16,6 +16,9 @@ import re
 import sys
 
 CLASS4 = [
+    # The agent constitution (#94): it sets the rules agents follow, so a
+    # change to it is authored and opened by a human, like the documents below.
+    re.compile(r"^AGENTS\.md$"),
     re.compile(r"^DECISIONS\.md$"),
     re.compile(r"^ETHICAL-STATEMENT\.md$"),
     re.compile(r"^LEGAL/"),
@@ -79,7 +82,7 @@ CLASS3 = [
 ]
 
 DOC_PREFIXES = ("docs/", "README")
-DOC_FILES = ("AGENTS.md", "CODEOWNERS")
+DOC_FILES = ("CODEOWNERS",)
 TEST_PREFIX = "src/core/tests/"
 
 

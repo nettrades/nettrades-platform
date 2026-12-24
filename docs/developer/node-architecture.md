@@ -17,18 +17,48 @@ role too (ADR-047, #181), so one daemon runs every NODE role: the engine
 and the GPU worker. `scripts/install-spoke.sh` installs a GPU worker with
 it (#322; [Installing a GPU worker](gpu-worker.md)).
 
+## Where a NODE connects
+
+Every outbound connection a NODE makes, and what decides whether it is
+made. The daemon's local API listens on `127.0.0.1` only; nothing on the
+network can reach it.
+
+| Connection | Made by | On its own | Enrolled | Model source `cache` |
+|---|---|---|---|---|
+| The Coordinator: enrolment, signed heartbeats, the policy (`internal/coordlink`) | daemon | never | always | always |
+| WireGuard to the Coordinator (#181) | daemon | never | when the Coordinator gives it a tunnel | as enrolled |
+| `huggingface.co`: model search, file lists, downloads (#308) | Launcher main process; the daemon downloads the URL the Launcher picked | when model search is on (Settings) | when the organisation's model source is `internet` (#310) and search is on | never |
+| `www.modelscope.cn`: the other download site (#313) | Launcher main process, then the daemon | only for a download the person sends there, or the automatic retry they allowed | as on its own, within the model source | never |
+| NETTRADES catalogue downloads | Launcher, then the daemon | yes | when the model source is `internet` or `catalogue` | never |
+| Launcher updates: the GitHub release feed (ADR-041, #321) | Launcher | yes | yes, within the Coordinator's update policy | yes |
+
+- **The HUB.** A NODE never connects to the HUB. Selling capacity and
+  buying from the marketplace go through the organisation's Coordinator
+  (ADR-037, #201); the NODE's selling check (`GET /v1/selling/eligibility`,
+  #214) runs locally and sends nothing.
+- **Inference.** Requests are answered by `llama-server` on the same
+  computer. In the GPU worker role, `rpc-server` accepts connections only
+  from the Coordinator's addresses (the worker firewall, #196, #233).
+- **External AI APIs.** A NODE has none. External providers, where the
+  operational mode allows them, are called by the Coordinator (ADR-045).
+- **Every request goes to one named host**, over HTTPS, with no redirects
+  to another host, a time limit and a size limit; a model file must match
+  the SHA-256 pinned before the download starts.
+
 ## What the Go daemon does (and does not do)
 **Go daemon:**
 - Spawns and supervises `llama-server` (`os/exec`, context cancellation).
-- Collects GPU/VRAM telemetry (NVML, `rocm-smi`, sysfs, IOKit).
+- Collects GPU/VRAM telemetry from the vendor tools (`nvidia-smi`, `rocm-smi`, sysfs, `system_profiler`), not NVML or IOKit bindings: see [GPU telemetry](#gpu-telemetry).
 - Manages the WireGuard tunnel (kernel `wgctrl` on Linux, userspace `wireguard-go` on Windows/macOS).
 - Exposes `127.0.0.1:<port>` HTTP API for the Launcher.
 - Registers as a systemd unit, Windows Service, or launchd plist.
 
 **Go daemon does NOT:**
 - Run the LangGraph supervisor.
-- Talk to Odoo or any connector. A NODE talks only to its Coordinator
-  (ADR-043, proposed).
+- Talk to Odoo or any connector (ADR-043). Business systems are reached
+  through the Coordinator's Connector Gateway, never from a NODE. The
+  connections a NODE does make are listed in
+  [Where a NODE connects](#where-a-node-connects).
 - Serve the admin console.
 - Run fine-tuning.
 - **Do WSL port forwarding** (the NODE runs natively, no WSL).
@@ -78,19 +108,18 @@ Joined NODE (enrolled with a Coordinator): the Coordinator's policy selects the 
 - WireGuard private key generated on the NODE, never leaves.
 - Model downloads verified by checksum (SHA-256).
 - Signed installer (see ADR-026).
-- **Application keys** (ADR-044, proposed; #178): other applications on the
+- **Application keys** (ADR-044; #178): other applications on the
   computer, such as an editor, call the NODE with their own `ntk_` key,
   created and revoked in the Launcher and stored hashed. A key is required on
   every call. Serving to the local network is opt-in, and needs a key and
   TLS.
-- **MCP host** (ADR-044, proposed): the NODE's chat can use local MCP servers
+- **MCP host** (ADR-044): the NODE's chat can use local MCP servers
   that the person approves. It is off by default, and those servers are never
   reachable through the NODE's API.
 
 ## Host safety
 A NODE runs on someone's computer, so it must never make that computer
-unusable. The design is `node-host-safety.md` (PR #170; ADR-046,
-proposed).
+unusable. The design is `node-host-safety.md` (PR #170; ADR-046).
 - **Always on (merged, #176):** a GPU memory reserve through llama.cpp's
   `--fit` and `--fit-target` (more on a GPU that drives a display), small GPU
   batches on a display GPU, low CPU priority with cores left for the person,
@@ -177,8 +206,12 @@ Uses the vendor tools rather than NVML/IOKit bindings, so the daemon stays a
 static, cgo-free binary: `nvidia-smi`, `rocm-smi --json`, sysfs for Intel,
 `system_profiler` for Apple. Results are cached for 3 s, and each detection is
 capped at 8 s. A value of `-1` means unknown (for example free VRAM on Apple
-unified memory). **VRAM-based admission control is not implemented yet**: the
-daemon does not refuse a model that will not fit.
+unified memory). **The fit check is in the Launcher** (`launcher/vram-admission.js`,
+#28): before the Launcher asks the daemon to load a model, it compares the
+model's size with the free GPU memory (green fits, amber fits with a smaller
+context, red does not fit). It refuses only a measured shortfall, unless the
+person allows it in Settings, and never blocks because a reading failed. The
+catalogue and model search show the same badge before a download. The daemon itself does not refuse a model that will not fit.
 
 ### Engine
 
