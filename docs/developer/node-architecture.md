@@ -285,7 +285,7 @@ keeps the process ID that the supervisor and the host safety limits know
 | read | the models folder, its own folder, its run folder (the per-run API key), shared libraries, GPU driver files, and the parts of `/sys` and `/proc` that GPU and CPU detection read |
 | read and write | `/dev/shm` and the GPU device nodes (`/dev/dri`, `/dev/kfd`, `/dev/nvidia*`, `/dev/dxg`) |
 | run | `llama-server` itself, and the dynamic loader |
-| network (Linux 6.7 and later) | bind its own port only; no outgoing TCP connection, and no UDP on kernels that can restrict it |
+| network | open plain TCP sockets only: no UDP, Multipath TCP or other Internet socket, and no io_uring (a seccomp filter); on Linux 6.7 and later, bind its own port only and make no outgoing connection (Landlock) |
 
 Everything else is refused, including the person's home folder. Device
 ioctls are not restricted, so the GPU drivers keep working.
@@ -294,7 +294,7 @@ ioctls are not restricted, so the GPU drivers keep working.
 
 | Level | Kernel |
 |---|---|
-| `full` | Landlock ABI 4 and later (Linux 6.7): files and network |
+| `full` | Landlock ABI 4 and later (Linux 6.7), with the socket filter: files and network |
 | `partial` | ABI 1 to 3 (Linux 5.13 to 6.6, for example Ubuntu 22.04): files only |
 | `unavailable` | no Landlock; also Windows and macOS, which have their own issues |
 | `off` | `--engine-sandbox off` |

@@ -10,7 +10,8 @@
 #   answer, and then checks:
 #     1. /health reports engine_sandbox = full or partial;
 #     2. the llama-server process went through sandbox-exec (no_new_privs
-#        is set, which only sandbox-exec does);
+#        is set, which only sandbox-exec does; at the full level its socket
+#        filter is on too);
 #     3. the GPU is used: the vendor tool lists the engine's process ID with
 #        GPU memory (nvidia-smi on NVIDIA, amd-smi or rocm-smi on AMD).
 #   The daemon and the engine are stopped at the end, and the temporary
@@ -96,7 +97,12 @@ echo "engine pid: $ENGINE_PID ($(readlink "/proc/$ENGINE_PID/exe"))"
 [[ "$LEVEL" == full || "$LEVEL" == partial ]] || fail "engine_sandbox is '$LEVEL': this kernel can't confine the engine"
 # 2. The engine went through sandbox-exec.
 grep -q $'^NoNewPrivs:\t1' "/proc/$ENGINE_PID/status" || fail "the engine is not running under sandbox-exec"
-echo "engine confined: no_new_privs set"
+if [[ "$LEVEL" == full ]]; then
+    grep -q $'^Seccomp:\t2' "/proc/$ENGINE_PID/status" || fail "the engine has no socket filter"
+    echo "engine confined: no_new_privs set, socket filter on"
+else
+    echo "engine confined: no_new_privs set"
+fi
 
 # 3. The GPU is used by that process.
 used=""

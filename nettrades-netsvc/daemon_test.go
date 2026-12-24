@@ -377,6 +377,9 @@ func TestDaemonAPISmoke(t *testing.T) {
 			if !strings.Contains(string(st), "NoNewPrivs:\t1") {
 				t.Errorf("the engine (pid %d) is not running under sandbox-exec", pid)
 			}
+			if sandbox.Detect(true) == sandbox.LevelFull && !strings.Contains(string(st), "Seccomp:\t2") {
+				t.Errorf("the engine (pid %d) has no socket filter", pid)
+			}
 		}
 	}
 

@@ -22,8 +22,9 @@
 //     - read/write: /dev/shm and the GPU device nodes;
 //     - execute:    llama-server itself and the dynamic loader;
 //     - network:    bind its own port only, and no outgoing TCP connection
-//                   (Landlock ABI 4, Linux 6.7, and later). UDP is refused
-//                   too on kernels that can restrict it.
+//                   (Landlock ABI 4, Linux 6.7, and later); no Internet
+//                   socket other than plain TCP, and no io_uring (a seccomp
+//                   filter, seccomp_linux.go).
 //   Device ioctls are not restricted (LANDLOCK_ACCESS_FS_IOCTL_DEV is never
 //   handled), so the GPU drivers keep working.
 //

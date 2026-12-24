@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 // The test binary doubles as the program sandbox-exec runs, and as
@@ -52,6 +55,25 @@ func child(action, arg string) int {
 		}
 	case "exec":
 		err = exec.Command(arg).Run()
+	case "socket": // arg: mptcp, udp, udp6 or tcp
+		kind := map[string][3]int{
+			"mptcp": {unix.AF_INET, unix.SOCK_STREAM, unix.IPPROTO_MPTCP},
+			"udp":   {unix.AF_INET, unix.SOCK_DGRAM, 0},
+			"udp6":  {unix.AF_INET6, unix.SOCK_DGRAM, unix.IPPROTO_UDP},
+			"tcp":   {unix.AF_INET, unix.SOCK_STREAM | unix.SOCK_CLOEXEC, 0},
+		}[arg]
+		var fd int
+		if fd, err = unix.Socket(kind[0], kind[1], kind[2]); err == nil {
+			unix.Close(fd)
+		}
+	case "io_uring":
+		var params [120]byte // struct io_uring_params
+		r, _, errno := unix.Syscall(unix.SYS_IO_URING_SETUP, 1, uintptr(unsafe.Pointer(&params[0])), 0)
+		if errno != 0 {
+			err = errno
+		} else {
+			unix.Close(int(r))
+		}
 	}
 	if err != nil {
 		fmt.Println("refused:", err)
@@ -193,6 +215,29 @@ func TestAtTheFullLevelTheEngineOnlyBindsItsOwnPort(t *testing.T) {
 	}
 	if ok, out := run(t, p, "listen", strconv.Itoa(other)); ok {
 		t.Errorf("the engine bound port %d, which is not its own: %s", other, out)
+	}
+}
+
+// The engine may open plain TCP sockets only: Landlock's network rules
+// cover TCP, so every other Internet socket (Multipath TCP, UDP) is refused
+// by the socket filter, and so is io_uring, which can open sockets without
+// the socket() system call. Refused means EACCES, not "not supported".
+func TestTheEngineOpensNoInternetSocketButPlainTCP(t *testing.T) {
+	needLandlock(t, 1)
+	if !socketFilterSupported() {
+		t.Skip("no socket filter on this architecture or kernel")
+	}
+	p, _ := testPolicy(t)
+	if ok, out := run(t, p, "socket", "tcp"); !ok {
+		t.Errorf("the engine could not open a TCP socket: %s", out)
+	}
+	for _, kind := range []string{"mptcp", "udp", "udp6"} {
+		if ok, out := run(t, p, "socket", kind); ok || !strings.Contains(out, "permission denied") {
+			t.Errorf("%s socket: %s", kind, out)
+		}
+	}
+	if ok, out := run(t, p, "io_uring", "-"); ok || !strings.Contains(out, "permission denied") {
+		t.Errorf("io_uring: %s", out)
 	}
 }
 

@@ -105,8 +105,16 @@ func ABI() int {
 	return int(v)
 }
 
-// Detect is the level this computer gives the engine.
-func Detect(enabled bool) Level { return LevelFor(ABI(), enabled) }
+// Detect is the level this computer gives the engine. "full" needs both
+// Landlock's network rules (ABI 4) and the socket filter, which keeps every
+// Internet socket the engine opens within those rules.
+func Detect(enabled bool) Level {
+	l := LevelFor(ABI(), enabled)
+	if l == LevelFull && !socketFilterSupported() {
+		l = LevelPartial
+	}
+	return l
+}
 
 func createRuleset(attr rulesetAttr, size uintptr) (int, error) {
 	fd, _, errno := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET,
@@ -255,6 +263,14 @@ func Apply(p Policy, abi int) error {
 	}
 	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, uintptr(ruleset), 0, 0); errno != 0 {
 		return fmt.Errorf("landlock_restrict_self: %w", errno)
+	}
+	// Internet sockets other than plain TCP are outside Landlock's network
+	// rules, so they are refused outright (seccomp_linux.go). Where the
+	// filter can't be installed, Detect reports at most "partial".
+	if socketFilterSupported() {
+		if err := installSocketFilter(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
