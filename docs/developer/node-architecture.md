@@ -38,6 +38,9 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `POST /v1/chat/completions` — OpenAI Chat Completions, forwarded to `llama-server`.
 - `POST /v1/responses` — OpenAI Responses; `POST /v1/messages` and `POST /v1/messages/count_tokens` — Anthropic Messages (#184). Forwarded the same way; each format can be switched off.
 - `GET /v1/policy`, `PUT /v1/policy` — the operational mode and API formats in force, and the local settings (#184).
+  `PUT` takes a JSON Merge Patch (RFC 7396). A field left out keeps its value, `null` removes the local limit, and
+  `api_formats` changes only the formats it names, for example `{"api_formats":{"responses":true}}`.
+  On an enrolled NODE, a body that loosens the organisation's policy is refused with 409 and changes nothing (#324).
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
 - `POST /v1/models/download` — download a model.
 - `GET /v1/gpus` — GPU/VRAM telemetry.

@@ -74,12 +74,16 @@ test('anything unclear is shown as sovereign, with an error', () => {
     }
 });
 
-test('the body sent: locked formats stay unrestricted locally, so the organisation decides them', () => {
+test('the body sent: locked formats are left out, so the organisation decides them', () => {
+    // PUT /v1/policy is a merge patch: a format left out keeps its value,
+    // and sending a locked format as on would be refused (409) because it
+    // loosens the organisation's policy.
     const v = policyView(enrolled);
     const body = settingsBody(v, { mode: '', formats: { chat_completions: true, responses: false, messages: false } });
-    assert.deepStrictEqual(body, { api_formats: { chat_completions: true, responses: false, messages: true } });
+    assert.deepStrictEqual(body, { operational_mode: null, api_formats: { chat_completions: true, responses: false } });
     const withMode = settingsBody(v, { mode: 'sovereign', formats: { chat_completions: false, responses: true, messages: false } });
-    assert.deepStrictEqual(withMode, { operational_mode: 'sovereign', api_formats: { chat_completions: false, responses: true, messages: true } });
+    assert.deepStrictEqual(withMode, { operational_mode: 'sovereign', api_formats: { chat_completions: false, responses: true } });
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(withMode.api_formats, 'messages'), false);
 });
 
 test('the body for a NODE on its own is what was chosen', () => {
@@ -123,8 +127,16 @@ test('validBody accepts only the settings shape', () => {
     const { validBody } = require('../policy-view');
     assert.strictEqual(validBody({}), true);
     assert.strictEqual(validBody({ operational_mode: 'cloud' }), true);
+    // null removes the local limit (follow the organisation).
+    assert.strictEqual(validBody({ operational_mode: null }), true);
+    assert.strictEqual(validBody({ api_formats: null }), true);
     assert.strictEqual(validBody({ api_formats: { chat_completions: true, responses: false, messages: false } }), true);
-    for (const b of [null, [], { operational_mode: 'turbo' }, { api_formats: { chat_completions: true } }, { extra: 1 }, { api_formats: { chat_completions: 1, responses: false, messages: false } }]) {
+    // A merge patch may name only some formats.
+    assert.strictEqual(validBody({ api_formats: { chat_completions: true } }), true);
+    assert.strictEqual(validBody({ api_formats: {} }), true);
+    for (const b of [null, [], { operational_mode: 'turbo' }, { operational_mode: 3 }, { extra: 1 },
+        { api_formats: { chat_completions: 1, responses: false, messages: false } },
+        { api_formats: { other: true } }, { api_formats: { responses: null } }, { api_formats: [] }, { api_formats: true }]) {
         assert.strictEqual(validBody(b), false, JSON.stringify(b));
     }
 });

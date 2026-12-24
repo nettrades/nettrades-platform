@@ -26,6 +26,7 @@
 package policy
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -297,6 +298,156 @@ func CheckLocal(next Settings, enrolled bool, org *Org, now time.Time) error {
 	return nil
 }
 
+// Patch is a change to the local settings, in the form of a JSON Merge
+// Patch (RFC 7396), which is what PUT /v1/policy takes:
+//
+//   - a field left out keeps its value;
+//   - "operational_mode": a mode sets it, and null or "" removes the local
+//     limit (an enrolled NODE then follows its Coordinator, a NODE on its
+//     own uses 100% Sovereign AI);
+//   - "api_formats": an object changes only the formats it names, each to
+//     true or false; null removes the local limit for every format.
+//
+// Any other field, or a value of the wrong type, is refused.
+type Patch struct {
+	modeSet    bool
+	mode       string
+	formatsSet bool // api_formats was given: as an object or as null
+	formatsNil bool // api_formats was null
+	formats    map[string]bool
+}
+
+// formatKeys are the JSON names of the formats, as in Formats.
+var formatKeys = []string{FormatChatCompletions, FormatResponses, FormatMessages}
+
+// UnmarshalJSON reads a patch, refusing unknown fields and wrong types.
+// encoding/json's DisallowUnknownFields doesn't reach a type with its own
+// UnmarshalJSON, so the fields are checked here.
+func (p *Patch) UnmarshalJSON(b []byte) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(b, &top); err != nil || top == nil {
+		return errors.New("the body must be a JSON object")
+	}
+	*p = Patch{}
+	for k, v := range top {
+		switch k {
+		case "operational_mode":
+			p.modeSet = true
+			if isNull(v) {
+				continue
+			}
+			if err := json.Unmarshal(v, &p.mode); err != nil {
+				return errors.New("operational_mode must be a string or null")
+			}
+		case "api_formats":
+			p.formatsSet = true
+			if isNull(v) {
+				p.formatsNil = true
+				continue
+			}
+			var f map[string]json.RawMessage
+			if err := json.Unmarshal(v, &f); err != nil || f == nil {
+				return errors.New("api_formats must be an object or null")
+			}
+			p.formats = make(map[string]bool, len(f))
+			for name, raw := range f {
+				if !knownFormat(name) {
+					return fmt.Errorf("unknown API format %q", name)
+				}
+				var on bool
+				if isNull(raw) || json.Unmarshal(raw, &on) != nil {
+					return fmt.Errorf("api_formats.%s must be true or false", name)
+				}
+				p.formats[name] = on
+			}
+		default:
+			return fmt.Errorf("unknown field %q", k)
+		}
+	}
+	if p.modeSet && p.mode != "" && KnownMode(p.mode) != p.mode {
+		return fmt.Errorf("unknown operational mode %q (use sovereign, hybrid or cloud)", p.mode)
+	}
+	return nil
+}
+
+func isNull(v json.RawMessage) bool { return string(bytes.TrimSpace(v)) == "null" }
+
+func knownFormat(name string) bool {
+	for _, k := range formatKeys {
+		if k == name {
+			return true
+		}
+	}
+	return false
+}
+
+// set switches one named format on or off.
+func (f *Formats) set(name string, on bool) {
+	switch name {
+	case FormatChatCompletions:
+		f.ChatCompletions = on
+	case FormatResponses:
+		f.Responses = on
+	case FormatMessages:
+		f.Messages = on
+	}
+}
+
+// apply is base with the patch applied. Formats with no local limit yet
+// start from what "no local limit" means: the defaults on a NODE on its
+// own, every format on (the Coordinator decides) on an enrolled NODE.
+func (p Patch) apply(base Settings, enrolled bool) Settings {
+	next := base
+	if base.Formats != nil {
+		f := *base.Formats
+		next.Formats = &f
+	}
+	if p.modeSet {
+		next.Mode = p.mode
+	}
+	switch {
+	case p.formatsNil:
+		next.Formats = nil
+	case p.formatsSet && len(p.formats) > 0:
+		f := DefaultFormats()
+		if enrolled {
+			f = Formats{ChatCompletions: true, Responses: true, Messages: true}
+		}
+		if next.Formats != nil {
+			f = *next.Formats
+		}
+		for name, on := range p.formats {
+			f.set(name, on)
+		}
+		next.Formats = &f
+	}
+	return next
+}
+
+// check refuses a patch that loosens a setting the Coordinator set: a mode
+// looser than the Coordinator's, or a format it switched off being switched
+// on. Only what the patch names is checked, so a setting the Coordinator
+// tightened later doesn't stop the person changing another one.
+func (p Patch) check(enrolled bool, org *Org) error {
+	if !enrolled {
+		return nil
+	}
+	c := ceiling(org)
+	if p.modeSet && p.mode != "" && rank(p.mode) > rank(KnownMode(c.Mode)) {
+		return fmt.Errorf("the operational mode is %w (the Coordinator allows at most %q)", ErrSetByOrganisation, KnownMode(c.Mode))
+	}
+	var on []string
+	for _, name := range formatKeys {
+		if p.formats[name] && !c.Formats.Allows(name) {
+			on = append(on, name)
+		}
+	}
+	if len(on) > 0 {
+		return fmt.Errorf("API formats %s are switched off: %w", strings.Join(on, ", "), ErrSetByOrganisation)
+	}
+	return nil
+}
+
 // File names in the data directory.
 const (
 	settingsFile = "settings.json"
@@ -357,6 +508,30 @@ func (s *Store) SetSettings(next Settings, now time.Time) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := CheckLocal(next, s.enrolled, s.org, now); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeAtomic(filepath.Join(s.dir, settingsFile), b); err != nil {
+		return err
+	}
+	s.settings = next
+	return nil
+}
+
+// Apply checks a patch against the Coordinator's policy, then merges it
+// into the local settings and saves them, all under one lock so two
+// changes at once can't lose each other. A refused patch changes nothing.
+func (s *Store) Apply(p Patch) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := p.check(s.enrolled, s.org); err != nil {
+		return err
+	}
+	next := p.apply(s.settings, s.enrolled)
+	if err := next.Validate(); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(next, "", "  ")
