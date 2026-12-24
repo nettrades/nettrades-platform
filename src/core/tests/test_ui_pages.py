@@ -137,7 +137,9 @@ def test_nothing_personal_is_kept_and_scripts_are_never_out_of_date(answers):
 
 def test_the_app_has_no_page_about_its_own_api():
     # FastAPI's own pages for this load their scripts from another site.
-    for status, _, _ in get(("/docs", ADMIN), ("/redoc", ADMIN), ("/openapi.json", None)):
+    for status, _, _ in get(
+        ("/docs", ADMIN), ("/redoc", ADMIN), ("/openapi.json", None)
+    ):
         assert status == 404
 
 

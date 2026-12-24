@@ -271,7 +271,9 @@ async def admin_index(request: Request, user=Depends(require_admin)):
         {
             "user_name": user["username"],
             "asr_service_url": ASR_SERVICE_URL,
-            "studio_url": LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else "",
+            "studio_url": (
+                LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else ""
+            ),
         },
     )
 
