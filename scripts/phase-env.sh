@@ -82,7 +82,10 @@ confirm_force_production "1"
 # -----------------------------------------------------------------------------
 # Phase marker
 # -----------------------------------------------------------------------------
-if phase_completed 1; then
+# Skip only when the secrets are already written: nettrades-setup.sh marks
+# phase 1 done after the development environment, which doesn't write .env,
+# so the marker alone doesn't mean .env exists.
+if phase_completed 1 && [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then
     log_warning "Phase 1 already completed. Use --force to re-run."
     exit 0
 fi

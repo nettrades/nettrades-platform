@@ -72,3 +72,16 @@ def test_phase_deploy_uses_it_before_reading_env():
     assert use < text.index('log_error ".env not found. Please run Phase 1 first."')
     # The old condition that skipped it once phase 1 was marked done is gone.
     assert 'log_info "Phase 1 not completed. Running Phase 1 first..."' not in text
+
+
+def test_phase_env_skips_only_when_env_exists():
+    """phase-env.sh used to exit at the phase 1 marker alone, so the call
+    above wrote nothing on a fresh install (found by the second staging
+    run)."""
+    text = (REPO / "scripts" / "phase-env.sh").read_text()
+    lines = [l.strip() for l in text.splitlines()]
+    assert "if phase_completed 1; then" not in lines
+    assert (
+        'if phase_completed 1 && [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then'
+        in lines
+    )
