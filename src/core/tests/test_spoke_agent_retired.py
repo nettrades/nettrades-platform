@@ -86,3 +86,18 @@ def test_host_ip_is_not_listed_as_a_setting():
     # settings reference must not tell anyone to set it.
     text = (REPO / "docs" / "developer" / "environment-variables.md").read_text()
     assert "`HOST_IP`" not in text
+
+
+def test_no_setting_of_the_shared_secret_heartbeat_is_left():
+    """Its settings went with it (#322): nothing reads or sets them."""
+    names = ("NODE_LEGACY_HEARTBEAT", "LANGGRAPH_HEARTBEAT_SECRET")
+    found = []
+    for p in _code_files():
+        if p.name == "test_spoke_agent_retired.py":
+            continue
+        text = p.read_text(errors="replace")
+        found += [f"{p.relative_to(REPO)}: {n}" for n in names if n in text]
+    for extra in ("deploy/docker/.env.example",):
+        text = (REPO / extra).read_text()
+        found += [f"{extra}: {n}" for n in names if n in text]
+    assert found == []
