@@ -1,0 +1,86 @@
+# =============================================================================
+# FILE: .github/dependabot.yml
+# =============================================================================
+# PURPOSE:
+#   Weekly version updates for every dependency manifest we build and ship
+#   (#345). Each entry is one ecosystem in one directory.
+#
+#   - Minor and patch updates are grouped into one pull request per entry,
+#     so a week's updates are reviewed and tested together.
+#   - Major updates are never grouped: each comes as its own pull request,
+#     because a major bump is a separate decision (AGENTS.md, Agent
+#     Workflow 3).
+#   - Dependabot's pull requests run the same required checks as any other
+#     and are merged only by the maintainer.
+#   - src/core/tests/test_dependabot_config.py checks that every directory
+#     below holds a manifest of its ecosystem, and that every shipped
+#     manifest has an entry.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+version: 2
+updates:
+  # The Coordinator's Python services (LangGraph server, nettrades-ui).
+  - package-ecosystem: pip
+    directory: /src/core
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      python-core-minor-patch:
+        update-types: [minor, patch]
+
+  # The development and CI requirements (pip-compile .in -> .txt).
+  - package-ecosystem: pip
+    directory: /requirements
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      python-dev-minor-patch:
+        update-types: [minor, patch]
+
+  # The Electron Launcher.
+  - package-ecosystem: npm
+    directory: /launcher
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      launcher-minor-patch:
+        update-types: [minor, patch]
+
+  # The NODE daemon.
+  - package-ecosystem: gomod
+    directory: /nettrades-netsvc
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 5
+    groups:
+      netsvc-minor-patch:
+        update-types: [minor, patch]
+
+  # The WireGuard peer manager for the Kubernetes deployment.
+  - package-ecosystem: gomod
+    directory: /deploy/kubernetes/distributed-gpu/controller/wg-peer-manager
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      wg-peer-manager-minor-patch:
+        update-types: [minor, patch]
+
+  # The Coordinator's container base image.
+  - package-ecosystem: docker
+    directory: /src/core
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      core-image-minor-patch:
+        update-types: [minor, patch]
+
+  # Actions used by the workflows. A pull request here changes
+  # .github/workflows/, which only the maintainer approves.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
