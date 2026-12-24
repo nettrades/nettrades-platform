@@ -5,6 +5,18 @@
 #          in GGUF (llama.cpp) or HF (vLLM) format.
 # USAGE:   ./download-model.sh [--model <name>] [--format <gguf|hf>]
 #                              [--dir <path>] [--output <file>]
+#                              [--site huggingface|modelscope]
+#                              [--print-sources]
+#
+# SITES AND CHECKSUMS (GGUF models of the Launcher catalogue):
+#   deepseek-* and qwen3-* come from Hugging Face or ModelScope, the same
+#   files as launcher/model-catalog.js, under the same pinned SHA-256
+#   (launcher/test/download-script.test.js checks that the two agree).
+#   --site (or MODEL_SITE) chooses the site tried first, default Hugging
+#   Face; the other site is tried when the first fails. Each download is
+#   checked against the pinned SHA-256 before it is renamed into place.
+#   --print-sources prints "<url> <sha256>" per site in that order, and
+#   exits without downloading.
 #
 # NOTE ON MULTI-FILE MODELS (audar-asr, qwen3-asr):
 #   These ASR models need TWO files for llama.cpp: the decoder GGUF and the
@@ -58,6 +70,21 @@
 #                 Launcher), no --break-system-packages;
 #               - git clone needs git-lfs and the result is checked for LFS
 #                 pointer files instead of weights.
+#   2026-12-23: Two sites and a SHA-256 check for the catalogue GGUF models
+#               (#314):
+#               - deepseek-* and qwen3-* list Hugging Face and ModelScope
+#                 (--site / MODEL_SITE choose the first); when a site fails,
+#                 the next one is tried;
+#               - the download is checked against the pinned SHA-256 before
+#                 it is renamed into place; a mismatch is deleted and the
+#                 next site tried. With no sha256sum or shasum the script
+#                 stops before downloading;
+#               - an HTTP error from a site (wget 8, curl 22) moves to the
+#                 next site at once, without the five retries;
+#               - a file already there is checked by its SHA-256, not its
+#                 size; one that does not match is moved aside to
+#                 <file>.mismatch-<time>, never deleted. (The size check
+#                 refused qwen3-0.6b, 397 MB, as "too small".)
 # =============================================================================
 
 set -euo pipefail
@@ -67,6 +94,8 @@ MODEL_NAME="${MODEL_NAME:-deepseek-1.5b}"
 FORMAT="${FORMAT:-gguf}"   # gguf or hf
 OUTPUT_DIR="${OUTPUT_DIR:-}"
 OUTPUT_FILE=""
+MODEL_SITE="${MODEL_SITE:-huggingface}"   # the site tried first
+PRINT_SOURCES=0
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -87,9 +116,17 @@ while [[ $# -gt 0 ]]; do
             OUTPUT_DIR="$2"
             shift 2
             ;;
+        --site)
+            MODEL_SITE="$2"
+            shift 2
+            ;;
+        --print-sources)
+            PRINT_SOURCES=1
+            shift
+            ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--model deepseek-1.5b|deepseek-7b|qwen3-0.6b|qwen3-1.7b|qwen3-4b|qwen3-8b|qwen3-14b|qwen3-32b|fanar-9b|audar-asr|qwen3-asr] [--format gguf|hf] [--dir /path/to/models] [--output /path/to/file]"
+            echo "Usage: $0 [--model deepseek-1.5b|deepseek-7b|qwen3-0.6b|qwen3-1.7b|qwen3-4b|qwen3-8b|qwen3-14b|qwen3-32b|fanar-9b|audar-asr|qwen3-asr] [--format gguf|hf] [--dir /path/to/models] [--output /path/to/file] [--site huggingface|modelscope] [--print-sources]"
             exit 1
             ;;
     esac
@@ -101,13 +138,17 @@ done
 case "$MODEL_NAME" in
     deepseek-1.5b|1.5b)
         HF_REPO="deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B"
-        GGUF_URL="https://www.modelscope.cn/models/unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/master/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
+        HF_GGUF_URL="https://huggingface.co/unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
+        MS_GGUF_URL="https://www.modelscope.cn/models/unsloth/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/master/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
+        GGUF_SHA256="f3bdf9cf31dee4b57ae4e455a1cb0d01b5c2c1b50d72d3112141c195506c2840"
         DEFAULT_FILE_GGUF="DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf"
         HF_MODELSCOPE_URL="https://www.modelscope.cn/models/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B.git"
         ;;
     deepseek-7b|7b)
         HF_REPO="deepseek-ai/DeepSeek-R1-Distill-Qwen-7B"
-        GGUF_URL="https://www.modelscope.cn/models/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF/resolve/master/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
+        HF_GGUF_URL="https://huggingface.co/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
+        MS_GGUF_URL="https://www.modelscope.cn/models/unsloth/DeepSeek-R1-Distill-Qwen-7B-GGUF/resolve/master/DeepSeek-R1-Distill-Qwen-7B-Q4_K_M.gguf"
+        GGUF_SHA256="78272d8d32084548bd450394a560eb2d70de8232ab96a725769b1f9171235c1c"
         DEFAULT_FILE_GGUF="deepseek-r1-distill-qwen-7b-q4_k_m.gguf"
         HF_MODELSCOPE_URL="https://www.modelscope.cn/models/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B.git"
         ;;
@@ -117,7 +158,18 @@ case "$MODEL_NAME" in
         # tr rather than ${var^^}, which macOS's bash 3.2 does not have.
         QWEN3_SIZE=$(printf '%s' "${MODEL_NAME#qwen3-}" | tr '[:lower:]' '[:upper:]')
         HF_REPO="Qwen/Qwen3-${QWEN3_SIZE}"
-        GGUF_URL="https://www.modelscope.cn/models/unsloth/Qwen3-${QWEN3_SIZE}-GGUF/resolve/master/Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
+        HF_GGUF_URL="https://huggingface.co/unsloth/Qwen3-${QWEN3_SIZE}-GGUF/resolve/main/Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
+        MS_GGUF_URL="https://www.modelscope.cn/models/unsloth/Qwen3-${QWEN3_SIZE}-GGUF/resolve/master/Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
+        # The SHA-256 of each file, from Hugging Face's Git LFS metadata; the
+        # same values as model-catalog.js (ModelScope publishes the same).
+        case "$QWEN3_SIZE" in
+            0.6B) GGUF_SHA256="ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a" ;;
+            1.7B) GGUF_SHA256="b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897" ;;
+            4B)   GGUF_SHA256="f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a" ;;
+            8B)   GGUF_SHA256="120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4" ;;
+            14B)  GGUF_SHA256="5eaa0870bd81ed3b58a630a271234cfa604e43ffb3a19cd68e54a80dd9d52a66" ;;
+            32B)  GGUF_SHA256="8df67573b2c23484e02ec7af295e39bed7ee774f3771d5fda2978265b59370e7" ;;
+        esac
         DEFAULT_FILE_GGUF="Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
         HF_MODELSCOPE_URL="https://www.modelscope.cn/models/Qwen/Qwen3-${QWEN3_SIZE}.git"
         ;;
@@ -158,6 +210,58 @@ case "$MODEL_NAME" in
 esac
 
 # -----------------------------------------------------------------------------
+# The sites for the GGUF file, in the order they are tried (#314).
+# -----------------------------------------------------------------------------
+# A pinned model has HF_GGUF_URL and MS_GGUF_URL; the others have one
+# GGUF_URL and no checksum. GGUF_URLS is the list the single-file download
+# tries, the site chosen by --site / MODEL_SITE first.
+case "$MODEL_SITE" in
+    huggingface|modelscope) ;;
+    *)
+        echo "ERROR: Unknown site '$MODEL_SITE'. Use 'huggingface' or 'modelscope'."
+        exit 1
+        ;;
+esac
+GGUF_SHA256="${GGUF_SHA256:-}"
+if [[ -n "${HF_GGUF_URL:-}" ]]; then
+    if [[ "$MODEL_SITE" == "modelscope" ]]; then
+        GGUF_URLS=("$MS_GGUF_URL" "$HF_GGUF_URL")
+    else
+        GGUF_URLS=("$HF_GGUF_URL" "$MS_GGUF_URL")
+    fi
+    GGUF_URL="${GGUF_URLS[0]}"
+else
+    GGUF_URLS=("$GGUF_URL")
+fi
+
+if [[ "$PRINT_SOURCES" -eq 1 ]]; then
+    for url in "${GGUF_URLS[@]}"; do echo "$url ${GGUF_SHA256:--}"; done
+    exit 0
+fi
+
+# site_label <url>: the site and the country of the company that runs it,
+# as the Launcher names them (launcher/download-sites.js).
+site_label() {
+    case "$1" in
+        https://huggingface.co/*) echo "Hugging Face (United States)" ;;
+        https://www.modelscope.cn/*) echo "ModelScope (China)" ;;
+        *) local h="${1#*://}"; echo "${h%%/*}" ;;
+    esac
+}
+
+# file_sha256 <file>: its SHA-256 in lower-case hex, by sha256sum (Linux)
+# or shasum -a 256 (macOS). Returns 1 if neither tool exists.
+file_sha256() {
+    if command -v sha256sum &>/dev/null; then
+        sha256sum "$1" | cut -d' ' -f1
+    elif command -v shasum &>/dev/null; then
+        shasum -a 256 "$1" | cut -d' ' -f1
+    else
+        return 1
+    fi
+}
+
+# -----------------------------------------------------------------------------
 # Helper: a private Python environment for the HF download tools
 # -----------------------------------------------------------------------------
 # Ubuntu 24.04 / Debian 12 refuse "pip install" into the system Python
@@ -181,9 +285,17 @@ tools_venv() { # <pip requirement>...: make sure the private venv has these
 # -----------------------------------------------------------------------------
 # Helper: Download with retries and timeout (used for GGUF format)
 # -----------------------------------------------------------------------------
+# download_with_retries <url> <output> [<sha256>]
+#   0  downloaded (and, with <sha256>, matching it) to <output>
+#   1  failed after the retries
+#   3  with <sha256>: the site answered an HTTP error (wget 8, curl 22);
+#      not retried, the caller tries the next site
+#   4  with <sha256>: the file does not match it; deleted, not retried
+#      (the same site would serve the same file again)
 download_with_retries() {
     local url="$1"
     local output="$2"
+    local sha="${3:-}"
     local part="${output}.part"
     local max_retries=5
     local retry_delay=10
@@ -195,21 +307,41 @@ download_with_retries() {
         # Both tools verify TLS certificates (never --no-check-certificate) and
         # give up only on a stalled transfer, never on total time. The file is
         # written to $part and renamed only on success.
+        local rc=0 http_error=0
         if command -v wget &>/dev/null; then
             # --timeout is per network operation (connect, read), not total.
-            if wget --tries=1 --timeout=120 -O "$part" "$url" --progress=dot:giga; then
-                mv -f "$part" "$output"
-                return 0
-            fi
+            wget --tries=1 --timeout=120 -O "$part" "$url" --progress=dot:giga || rc=$?
+            [[ $rc -eq 8 ]] && http_error=1
         elif command -v curl &>/dev/null; then
-            if curl -L --fail --retry 1 --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
-                    -o "$part" "$url" --progress-bar; then
-                mv -f "$part" "$output"
-                return 0
-            fi
+            curl -L --fail --retry 1 --connect-timeout 30 --speed-limit 1024 --speed-time 120 \
+                    -o "$part" "$url" --progress-bar || rc=$?
+            [[ $rc -eq 22 ]] && http_error=1
         else
             echo "ERROR: Neither wget nor curl found. Please install one."
             return 1
+        fi
+        if [[ $rc -eq 0 ]]; then
+            if [[ -z "$sha" ]]; then
+                mv -f "$part" "$output"
+                return 0
+            fi
+            local got
+            got=$(file_sha256 "$part") || got=""
+            if [[ "$got" == "$sha" ]]; then
+                echo "SHA-256 matches the pinned value: $sha"
+                mv -f "$part" "$output"
+                return 0
+            fi
+            echo "ERROR: the SHA-256 does not match the pinned value; the file is deleted."
+            echo "       pinned:     $sha"
+            echo "       downloaded: ${got:-(could not be computed)}"
+            rm -f "$part"
+            return 4
+        fi
+        if [[ -n "$sha" && $http_error -eq 1 ]]; then
+            echo "The site answered an HTTP error (exit $rc)."
+            rm -f "$part"
+            return 3
         fi
         echo "Download failed. Removing partial file..."
         rm -f "$part"
@@ -305,7 +437,7 @@ if [[ "$FORMAT" == "gguf" ]]; then
     fi
 
     # -------------------------------------------------------------------------
-    # Single-file models — deepseek-*, fanar-*
+    # Single-file models — deepseek-*, qwen3-*, fanar-*
     # -------------------------------------------------------------------------
     if [[ -z "$OUTPUT_FILE" ]]; then
         if [[ -n "$OUTPUT_DIR" ]]; then
@@ -318,6 +450,41 @@ if [[ "$FORMAT" == "gguf" ]]; then
         mkdir -p "$(dirname "$OUTPUT_FILE")"
     fi
 
+    # A pinned model (deepseek-*, qwen3-*): checked by its SHA-256, tried
+    # on each site in turn (#314).
+    if [[ -n "$GGUF_SHA256" ]]; then
+        if ! file_sha256 /dev/null >/dev/null; then
+            echo "ERROR: sha256sum (or shasum on macOS) is needed to check the download; nothing was downloaded."
+            echo "       Ubuntu/Debian: sudo apt install coreutils"
+            exit 1
+        fi
+        if [[ -f "$OUTPUT_FILE" ]]; then
+            if [[ "$(file_sha256 "$OUTPUT_FILE")" == "$GGUF_SHA256" ]]; then
+                echo "GGUF model already at $OUTPUT_FILE and its SHA-256 matches – skipping download."
+                exit 0
+            fi
+            ASIDE="${OUTPUT_FILE}.mismatch-$(date +%Y%m%d-%H%M%S)"
+            echo "WARNING: $OUTPUT_FILE does not match the pinned SHA-256."
+            echo "         Moving it to $ASIDE; delete it once the new download works."
+            mv "$OUTPUT_FILE" "$ASIDE"
+        fi
+        echo "Target: $OUTPUT_FILE"
+        for url in "${GGUF_URLS[@]}"; do
+            echo "Downloading from $(site_label "$url"): $url"
+            rc=0
+            download_with_retries "$url" "$OUTPUT_FILE" "$GGUF_SHA256" || rc=$?
+            if [[ $rc -eq 0 ]]; then
+                echo "Download complete: $OUTPUT_FILE"
+                exit 0
+            fi
+            echo "The download from $(site_label "$url") failed."
+        done
+        echo "ERROR: the model could not be downloaded from any site."
+        if [[ -n "${ASIDE:-}" ]]; then echo "The earlier file is in $ASIDE"; fi
+        exit 1
+    fi
+
+    # Other single-file models (fanar-*): one site, no pinned checksum.
     if [[ -f "$OUTPUT_FILE" ]]; then
         size=$(stat -c%s "$OUTPUT_FILE" 2>/dev/null || stat -f%z "$OUTPUT_FILE" 2>/dev/null || echo 0)
         if [[ "$size" -gt 500000000 ]]; then
