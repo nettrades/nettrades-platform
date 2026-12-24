@@ -97,6 +97,7 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `routes/assistants.py` | `/assistants`. |
 | `routes/wireguard.py` | `/api/wireguard/*`: add, list and revoke WireGuard peers, and the `[Peer]` text for the interface. |
 | `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migration 0015). |
+| `notifications.py`, `routes/notifications.py` | Notifications in `nettrades_infra` (migration 0016); `/notifications` for the signed-in principal. |
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
 | `tools/__init__.py` | Exports `get_inference_backend`. |
 | `tools/inference.py` | Detects Dynamo health in a background thread; returns GPU or CPU. |

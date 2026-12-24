@@ -62,7 +62,7 @@ and the Odoo code is removed.
 | `nettrades_ask_someone` | 803 | Expert sessions, agreements, Stripe escrow | **Coordinator:** internal review (ADR-039 A). **HUB:** paid outside experts and escrow (ADR-037, M6) |
 | `nettrades_wireguard` | 594 | WireGuard peers (`/wireguard` routes in the control plane store them in Odoo) | **Coordinator: done** (#265): `nettrades_wireguard_peer` (migration 0015, `wireguard_peers.py`) behind the same `/api/wireguard` routes (ADR-009) |
 | `nettrades_onboarding` | 328 | CV parsing, profile wizard | **Parked** with the recruitment agents, to be reworked (ADR-039) |
-| `nettrades_notifications` | 47 | User notifications | **Coordinator:** a notifications table (small) |
+| `nettrades_notifications` | 47 | User notifications | **Coordinator: done** (#266): `nettrades_notification` (migration 0016, `notifications.py`, `/notifications`) |
 | `nettrades_queue` | 18 | `queue_job` dependency | **Dropped:** the control plane's own jobs and outbox (ADR-029) |
 
 **`third-party/`** (1.5 GB on disk) holds only Odoo add-ons: the Apexive
@@ -133,7 +133,7 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | 5 | **Secrets and provider config** in OpenBao through Coordinator APIs; the Launcher credentials view uses them | Odoo `/api/secrets`, `nettrades.llm.company.config` | M2 (#25) |
 | 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` (removed in #185: the mode is in `nettrades_infra`, `src/core/operational_mode.py`; data classes still to come) | M2 |
 | 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard`: **done** (#265; `wireguard_peers.py`, migration 0015) | M2 |
-| 8 | **Notifications** in a Coordinator table | `user.notification` | M2 |
+| 8 | **Notifications** in a Coordinator table | `user.notification`: **done** (#266; `notifications.py`, migration 0016) | M2 |
 | 9 | **Connector Gateway** (§6): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
 | 10 | **Agent tools** use the gateway (`crm`, `partner` and other tools become connector tools) | `odoo_tools.py`, direct-Odoo fallbacks (C7.1) | M4 |
 | 11 | **Remove Odoo from the stack:** Compose, scripts, CI, Launcher Odoo features, `third-party/` | — | M2 exit |
