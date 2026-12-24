@@ -1,39 +1,46 @@
 'use strict';
-// The spoke installer is given the registration token on its standard
-// input (--token-file=-), never on the command line, and the line the
-// Launcher logs never contains it (#189).
+// The GPU worker installer (install-spoke.sh, #322) is given the
+// Coordinator's join token on its standard input (--token-file=-), never on
+// the command line, and the line the Launcher logs never contains it (#189).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spokeInstallArgs, validateSpokeInstall } = require('../spoke-install');
 
-const TOKEN = 'abcdefghijklmnop0123456789';
+// A join token: nte2.<enrolment token>.<the NODE authority's certificate>.
+const TOKEN = `nte2.${'a'.repeat(43)}.${'B'.repeat(600)}`;
 
 test('the token is not an argument; the installer reads it from standard input', () => {
     const { args, stdin } = spokeInstallArgs('/x/install-spoke.sh', {
-        hubHost: '10.0.0.2', token: TOKEN, nodeName: 'gpu-1', inferenceCapability: 'rpc_worker',
+        coordinator: '10.0.0.2', token: TOKEN, nodeName: 'gpu-1',
     });
     assert.ok(args.includes('--token-file=-'));
     assert.ok(!args.join(' ').includes(TOKEN));
     assert.ok(!args.some((a) => a.startsWith('--token=') || a === '--token'));
     assert.strictEqual(stdin, TOKEN + '\n');
     assert.deepStrictEqual(args, [
-        '/x/install-spoke.sh', '--hub-host=10.0.0.2', '--token-file=-',
-        '--inference-capability=rpc_worker', '--no-wireguard', '--node-name=gpu-1',
+        '/x/install-spoke.sh', '--coordinator=10.0.0.2', '--token-file=-', '--node-name=gpu-1',
     ]);
+    const https = spokeInstallArgs('/x/install-spoke.sh', { coordinator: 'https://coord.example.org:8443', token: TOKEN });
+    assert.deepStrictEqual(https.args, ['/x/install-spoke.sh', '--coordinator=https://coord.example.org:8443', '--token-file=-']);
 });
 
 test('the validation refuses bad values and never echoes the token', () => {
-    assert.strictEqual(validateSpokeInstall({ hubHost: 'h', token: TOKEN }), null);
-    assert.match(validateSpokeInstall({ hubHost: '', token: TOKEN }), /required/);
-    assert.match(validateSpokeInstall({ hubHost: 'a b', token: TOKEN }), /hub host/);
-    const bad = 'short;rm -rf';
-    const err = validateSpokeInstall({ hubHost: 'h', token: bad });
-    assert.match(err, /token/);
-    assert.ok(!err.includes(bad));
-    assert.match(validateSpokeInstall({ hubHost: 'h', token: TOKEN, inferenceCapability: 'x' }), /capability/);
-    assert.match(validateSpokeInstall({ hubHost: 'h', token: TOKEN, nodeName: 'a/b' }), /node name/);
+    for (const coordinator of ['h', '10.0.0.2', 'coord.example.org', 'https://coord.example.org', 'https://10.44.0.1:9443']) {
+        assert.strictEqual(validateSpokeInstall({ coordinator, token: TOKEN }), null, coordinator);
+    }
+    assert.match(validateSpokeInstall({ coordinator: '', token: TOKEN }), /required/);
+    for (const coordinator of ['a b', 'http://10.0.0.1:8000', 'https://h/x', 'h;reboot', '-h']) {
+        assert.match(validateSpokeInstall({ coordinator, token: TOKEN }), /Coordinator address/, coordinator);
+    }
+    // Anything but a join token is refused, and the message never repeats it.
+    for (const bad of ['short;rm -rf', 'abcdefghijklmnop0123456789', `nte2.${'a'.repeat(43)}`, `nte2.a b.${'B'.repeat(600)}`]) {
+        const err = validateSpokeInstall({ coordinator: 'h', token: bad });
+        assert.match(err, /token/);
+        assert.ok(!err.includes(bad));
+    }
+    assert.match(validateSpokeInstall({ coordinator: 'h', token: TOKEN, nodeName: 'a/b' }), /node name/);
 });
 
 test('main.js uses the helper and writes the token to the installer\'s standard input', () => {

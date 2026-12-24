@@ -1,4 +1,6 @@
-"""spoke-agent.py and install-spoke.sh: the NODE GPU worker.
+"""spoke-agent.py: the Python GPU worker agent, retired by ADR-047 (#322).
+The installer no longer uses it (its tests: test_gpu_worker_installer.py);
+this file and the agent go in the follow-up PR.
 
 Covers:
   - the address rpc-server listens on (never every interface);
@@ -272,49 +274,6 @@ def test_worker_refuses_to_start_when_the_account_is_missing(sa, monkeypatch, ca
     assert any("nettrades-rpc" in r.message for r in caplog.records)
 
 
-# ---- installer -------------------------------------------------------------
-# install-spoke.sh needs root, apt and a GPU, so it is not run here. These
-# tests read the script text and check the pieces that matter are present;
-# the shell itself is checked by shellcheck in CI.
-INSTALLER = (REPO / "scripts" / "install-spoke.sh").read_text()
-
-
-def _sh_var(name):
-    """Value of a top-level NAME="value" assignment in install-spoke.sh."""
-
-    import re
-
-    m = re.search(rf'^{name}="([^"]+)"$', INSTALLER, re.MULTILINE)
-    assert m, f"{name} not set in install-spoke.sh"
-    return m.group(1)
-
-
-# The installer builds from source; the Launcher's bundle uses the release
-# binaries. Both must be the same llama.cpp release, so a NODE never runs two
-# versions. Upgrading one without the other fails here.
-def test_installer_llama_pin_matches_the_node_runtime_lock():
-    import json
-
-    lock = json.loads((REPO / "launcher" / "node-runtime.lock.json").read_text())
-    build = lock["llama_cpp"]["assets"]["linux-arm64"]["build"]
-    assert _sh_var("LLAMA_CPP_TAG") == lock["llama_cpp"]["tag"] == build["tag"]
-    assert _sh_var("LLAMA_CPP_COMMIT") == build["commit"]
-
-
-def test_installer_never_builds_unpinned_master():
-    assert "git clone --depth 1 https://github.com/ggml-org/llama.cpp" not in INSTALLER
-    assert '"$LLAMA_CPP_COMMIT"' in INSTALLER  # checked-out commit is compared
-    assert "refs/tags/${LLAMA_CPP_TAG}" in INSTALLER
-
-
-def test_installer_creates_the_rpc_account_and_hands_it_the_cache():
-    assert _sh_var("RPC_USER") == "nettrades-rpc"
-    assert "useradd --system" in INSTALLER
-    assert "/usr/sbin/nologin" in INSTALLER
-    assert 'chown "$RPC_USER:$RPC_USER" "$RPC_CACHE_DIR"' in INSTALLER
-    assert "Environment=RPC_USER=${RPC_USER}" in INSTALLER
-
-
 # ---------------------------------------------------------------------------
 # GPU worker safety limits (issue #172, docs/developer/node-host-safety.md
 # sections 7 and 9). rpc-server (llama.cpp b13047) has no memory option, so
@@ -348,15 +307,3 @@ def test_offered_vram_never_negative(sa):
 )
 def test_display_driven(sa, states, wsl, want):
     assert sa.display_driven(states, wsl) is want
-
-
-def test_installer_unit_has_memory_and_priority_limits():
-    text = (REPO / "scripts" / "install-spoke.sh").read_text()
-    unit = text[text.index("[Service]") : text.index("[Install]")]
-    for line in (
-        "OOMScoreAdjust=500",
-        "MemoryMax=${MEMORY_MAX}",
-        "Nice=10",
-        "CPUWeight=50",
-    ):
-        assert line in unit, line

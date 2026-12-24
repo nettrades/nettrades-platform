@@ -261,18 +261,20 @@ detect_environment
 if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     log_header "SPOKE Deployment - Lightweight Node"
 
+    # A GPU worker (ADR-047): install-spoke.sh builds rpc-server and the NODE
+    # daemon, enrols with the Coordinator named by --hub-host, and runs the
+    # daemon in the worker role. The enrolment token comes from
+    # configure-hub-for-spokes.sh on the Coordinator.
     if [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN_FILE:-}" ]]; then
-        log_error "Spoke mode requires --hub-host and --token-file."
-        log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<IP> --token-file=<FILE>"
+        log_error "A GPU worker needs --hub-host (the Coordinator's address) and --token-file (its enrolment token)."
+        log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<COORDINATOR> --token-file=<FILE>"
         exit 1
     fi
 
     log_info "Delegating to install-spoke.sh..."
     exec bash "$SCRIPT_DIR/install-spoke.sh" \
-        --hub-host="$HUB_HOST" \
-        --token-file="$TOKEN_FILE" \
-        --inference-capability="${INFERENCE_CAPABILITY:-rpc_worker}" \
-        --no-wireguard
+        --coordinator="$HUB_HOST" \
+        --token-file="$TOKEN_FILE"
 fi
 
 # -----------------------------------------------------------------------------

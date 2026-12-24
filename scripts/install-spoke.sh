@@ -3,74 +3,96 @@
 # FILE: scripts/install-spoke.sh
 # =============================================================================
 # PURPOSE:
-#   One-command installer for a NETTRADES spoke on Ubuntu Linux.
+#   Installs a NETTRADES GPU worker on Ubuntu or Debian Linux (ADR-047): a
+#   computer whose GPUs a Coordinator uses to split large models across
+#   several machines (llama.cpp RPC).
 #
-#   After Ubuntu is installed on a machine, run:
+#   On the Coordinator, create an enrolment token for the worker:
 #
-#       git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
-#       cd nettrades-platform
-#       chmod +x scripts/*.sh
-#       sudo ./scripts/install-spoke.sh --hub-host=<HUB_IP> --token-file=token.txt
+#       ./scripts/configure-hub-for-spokes.sh --out=worker-token.txt
 #
-#   The script installs every dependency, builds llama.cpp with the correct
-#   backend for every GPU on the host, installs the spoke agent, and starts
-#   the systemd unit. No manual steps.
+#   Copy worker-token.txt to the worker (it is private: chmod 600), then on
+#   the worker, from a copy of this repository:
+#
+#       sudo ./scripts/install-spoke.sh --coordinator=<COORDINATOR> \
+#           --token-file=worker-token.txt
+#
+#   The installer:
+#     1. installs the build tools and the GPU toolkits it needs;
+#     2. builds rpc-server from the pinned llama.cpp release, with a backend
+#        for every GPU found (CUDA, HIP, SYCL, Vulkan);
+#     3. builds the NODE daemon (nettrades-netsvc, installed as
+#        /opt/nettrades/node/nettrades-node) from this repository;
+#     4. enrols the computer with the Coordinator: `nettrades-node enrol`
+#        reads the token from standard input and pins the Coordinator's
+#        certificate, so later connections go only to that Coordinator;
+#     5. runs the daemon as the system service nettrades-node in the worker
+#        role: one rpc-server per GPU, under its own account, listening on
+#        one private address and admitting only the Coordinator; signed
+#        heartbeats report the GPUs and the rpc-server addresses;
+#     6. waits for the first signed heartbeat to be accepted.
+#
+#   An older install (the Python agent, nettrades-spoke.service) is stopped
+#   and removed, with its configuration.
 #
 # MULTI-VENDOR BUILD:
-#   The script detects every GPU vendor present (NVIDIA, AMD, Intel) and
-#   builds llama.cpp with every matching backend. A build can carry CUDA,
-#   HIP and Vulkan simultaneously — this is exactly what lets the AMD
-#   mining rig and the Radeon laptop build once and work everywhere, and
-#   lets the CUDA and ROCm RPC workers join the same pipeline because the
-#   RPC wire protocol is vendor-agnostic.
-#
-#   Vendor → CMake flag mapping:
+#   rpc-server is built with every backend that matches a GPU on the host:
 #     NVIDIA   : -DGGML_CUDA=ON
 #     AMD      : -DGGML_HIP=ON -DGPU_TARGETS=<all detected gfx targets>
 #     Intel    : -DGGML_SYCL=ON
-#     Fallback : -DGGML_VULKAN=ON (universal, always safe to add)
+#     Vulkan   : -DGGML_VULKAN=ON when libvulkan-dev is available
+#   The RPC protocol doesn't depend on the backend, so CUDA and ROCm workers
+#   can serve the same model.
 #
-# HSA OVERRIDE:
-#   If the host has an AMD GPU whose gfx target is not natively supported
-#   by the installed ROCm (for example the RX 6700 XT, gfx1031), the agent
-#   sets HSA_OVERRIDE_GFX_VERSION=10.3.0 for that GPU. This makes ROCm
-#   accept the card. Without it, the whole ROCm stack silently ignores the
-#   GPU and llama.cpp falls back to CPU. The install script writes the
-#   correct override into config.yaml so the agent picks it up on start.
+# AMD GPUs THAT ROCm DOESN'T LIST:
+#   Some consumer cards (for example RDNA2, gfx1031) work only with
+#   HSA_OVERRIDE_GFX_VERSION set. The installer sets it in the service when
+#   every AMD GPU found needs the same value, and warns when they differ.
 #
 # USAGE:
-#   sudo ./scripts/install-spoke.sh --hub-host=<IP> --token-file=FILE [OPTIONS]
+#   sudo ./scripts/install-spoke.sh --coordinator=ADDRESS [--token-file=FILE] [OPTIONS]
 #
 # SECRETS (#189):
-#   The registration token and the heartbeat secret are read from a file
-#   only you can read (chmod 600), or from standard input with "-". They are
-#   never taken from the command line, where every user on the computer can
-#   read them in the process list (ps -ef), and they are never logged.
+#   The enrolment token and the WireGuard configuration are read from files
+#   only you can read (chmod 600); the token can also come on standard input
+#   ("-"). Neither is ever taken on the command line, where every user on the
+#   computer can read it in the process list (ps -ef), and neither is logged.
+#   The token is used once and not kept.
 #
 # OPTIONS:
-#   --hub-host=IP              Hub's LAN IP or hostname. Required.
-#   --token-file=FILE          File holding the registration token (first
-#                              line), mode 600; "-" reads standard input.
-#                              Required, unless --config-file or
-#                              --interactive gives it.
-#   --heartbeat-secret-file=FILE
-#                              File holding the heartbeat secret, mode 600.
-#   --node-name=NAME           Node name. Defaults to the system hostname.
-#   --inference-capability=CAP rpc_worker (default), rpc_master, local_only,
-#                              dynamo_worker.
-#   --model-path=PATH          Path to the GGUF model. Optional. If present,
-#                              the spoke self-identifies as a warm spare.
-#   --rpc-port=PORT            Base port for the first rpc-server. Default 50052.
-#                              Additional GPUs get +1, +2, ...
-#   --use-wireguard            Enable the WireGuard flow. Default off.
-#   --no-wireguard             Explicitly disable WireGuard (default).
-#   --skip-build               Skip the llama.cpp build (assumes binary exists).
-#   --interactive              Prompt for missing values.
+#   --coordinator=ADDRESS      The Coordinator: a host name or IP address,
+#                              or https://HOST[:PORT]. Port 8443 (its NODE
+#                              listener) is used when none is given. Required.
+#                              --hub-host=ADDRESS means the same.
+#   --token-file=FILE          The enrolment token (first line), mode 600;
+#                              "-" reads standard input. Needed the first time;
+#                              on a computer that is already enrolled it can
+#                              be left out, and the enrolment is kept.
+#   --node-name=NAME           The name shown on the Coordinator. Default: this
+#                              computer's host name.
+#   --rpc-host=IP              The one address rpc-server listens on. Default:
+#                              the WireGuard address with --wireguard-config,
+#                              otherwise this computer's address on the route
+#                              to the Coordinator. Must be a private address.
+#   --rpc-port=PORT            The first rpc-server port (1024-65000). Default
+#                              50052; further GPUs use the next ports.
+#   --rpc-allow=IP             The only address rpc-server admits. Default: the
+#                              Coordinator's address from the enrolment. Give
+#                              it when the Coordinator reaches this computer
+#                              from another address (for example over
+#                              WireGuard).
+#   --wireguard-config=FILE    A WireGuard configuration for this computer
+#                              (wg-quick format, from the Coordinator's
+#                              administrator), mode 600. Installed as the
+#                              interface "nettrades" and started at boot;
+#                              rpc-server then listens on its address. Use it
+#                              when the worker and the Coordinator are not on
+#                              the same private network.
+#   --no-wireguard             No WireGuard (the default).
+#   --skip-build               Reuse an rpc-server already built from the
+#                              pinned release.
 #   --help, -h                 Show this help.
-#   --max-workers=N            Cap the number of rpc-server processes. 0 = no
-#                              cap (one per GPU). Set to 2-4 on memory-
-#                              constrained hosts to avoid kernel OOM kills
-#                              (rc=-9 in the journal).
+#
 # SUPPORTED OS:
 #   Ubuntu 22.04 LTS, Ubuntu 24.04 LTS, Debian 12.
 # =============================================================================
@@ -100,31 +122,38 @@ log_step() {
     echo -e "${MAGENTA}${BOLD}  $*${NC}"
     echo -e "${MAGENTA}${BOLD}══════════════════════════════════════════════════════════════════${NC}"
 }
+die() { log_error "$*"; exit 1; }
 
 # -----------------------------------------------------------------------------
 # Defaults
 # -----------------------------------------------------------------------------
-HUB_HOST=""
+COORDINATOR=""
 TOKEN=""
 NODE_NAME="$(hostname)"
-INFERENCE_CAPABILITY="rpc_worker"
-MODEL_PATH="/var/lib/nettrades/models/model.gguf"
+RPC_HOST=""
 RPC_PORT=50052
-USE_WIREGUARD=false
-INTERACTIVE=false
+RPC_ALLOW=""
+WG_CONFIG_FILE=""
 SKIP_BUILD=false
-MAX_WORKERS=0
-INSTALL_DIR="/opt/nettrades/spoke"
-CONFIG_DIR="/etc/nettrades/spoke"
-LOG_DIR="/var/log/nettrades"
+# The NODE daemon and its data. The data folder holds the enrolment
+# (coordinator.json), the NODE's private key and the daemon's API token;
+# only root may read it (0700).
+NODE_DIR="/opt/nettrades/node"
+NODE_BIN="${NODE_DIR}/nettrades-node"
+DATA_DIR="/var/lib/nettrades/node"
 LLAMA_DIR="/opt/nettrades/llama.cpp"
 RPC_CACHE_DIR="/var/lib/nettrades/rpc-cache"
-# rpc-server runs under this system account, never as root (spoke-agent.py
-# rpc_account_kwargs). The agent itself stays root because it runs wg-quick;
-# rpc-server is the process that talks to the network, so it gets only what
-# it needs: its cache folder and the GPU device groups. Created in Step 4.
-# spoke-agent.py reads the name from RPC_USER in the systemd unit (Step 7).
+# The Python agent's folders from older installs: removed in Step 6.
+OLD_INSTALL_DIR="/opt/nettrades/spoke"
+OLD_CONFIG_DIR="/etc/nettrades/spoke"
+# rpc-server runs under this system account, never as root: the daemon (root,
+# so it can set the firewall rule) starts each rpc-server under it
+# (--rpc-account). rpc-server is the process that talks to the network, so it
+# gets only what it needs: its cache folder and the GPU device groups.
+# Created in Step 4.
 RPC_USER="nettrades-rpc"
+# The WireGuard interface for --wireguard-config.
+WG_IFACE="nettrades"
 
 # llama.cpp is built only from this reviewed release: the same tag and commit
 # as launcher/node-runtime.lock.json (a test keeps the two equal). To upgrade,
@@ -145,25 +174,28 @@ HAS_AMD=false
 HAS_INTEL=false
 AMD_GFX_TARGETS=""
 CMAKE_BACKEND_FLAGS=""
-SPOKE_CONFIG_FILE=""
-HEARTBEAT_SECRET=""
 
 # -----------------------------------------------------------------------------
 # Secrets (#189): read from a file only the user can read, or from standard
 # input ("-"); the first line, without surrounding spaces. The value is
 # printed only to the command substitution that captures it.
 # -----------------------------------------------------------------------------
+check_private_file() {
+    local file="$1" what="$2" mode
+    [[ -f "$file" ]] || { log_error "The $what file $file does not exist." >&2; exit 1; }
+    mode="$(stat -c '%a' "$file")"
+    if (( (8#$mode & 8#077) != 0 )); then
+        log_error "The $what file $file can be read by other users (mode $mode). Run: chmod 600 $file" >&2
+        exit 1
+    fi
+}
+
 read_secret_file() {
-    local file="$1" what="$2" line="" mode
+    local file="$1" what="$2" line=""
     if [[ "$file" == "-" ]]; then
         IFS= read -r line || true
     else
-        [[ -f "$file" ]] || { log_error "The $what file $file does not exist." >&2; exit 1; }
-        mode="$(stat -c '%a' "$file")"
-        if (( (8#$mode & 8#077) != 0 )); then
-            log_error "The $what file $file can be read by other users (mode $mode). Run: chmod 600 $file" >&2
-            exit 1
-        fi
+        check_private_file "$file" "$what"
         IFS= read -r line < "$file" || true
     fi
     line="${line%$'\r'}"
@@ -177,80 +209,113 @@ read_secret_file() {
 # Arg parsing
 # -----------------------------------------------------------------------------
 # A secret given on the command line is refused before any other argument is
-# read, so nothing else (a file check, a prompt) runs with it in the process list.
+# read, so nothing else (a file check) runs with it in the process list.
 for arg in "$@"; do
     case "$arg" in
         --token|--token=*|--heartbeat-secret|--heartbeat-secret=*)
-            log_error "${arg%%=*} is no longer accepted: a secret on the command line can be read by every user in the process list (ps -ef)."
-            log_error "Put it in a file only you can read (chmod 600) and use ${arg%%=*}-file=FILE, or ${arg%%=*}-file=- to read it from standard input."
+            log_error "${arg%%=*} is not accepted: a secret on the command line can be read by every user in the process list (ps -ef)."
+            log_error "Put the enrolment token in a file only you can read (chmod 600) and use --token-file=FILE, or --token-file=- to read it from standard input."
             exit 1 ;;
     esac
 done
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --config-file=*)           SPOKE_CONFIG_FILE="${1#*=}" ;;
-        --config-file)             SPOKE_CONFIG_FILE="$2"; shift ;;
-        --heartbeat-secret-file=*) HEARTBEAT_SECRET="$(read_secret_file "${1#*=}" "heartbeat secret")" ;;
-        --heartbeat-secret-file)   HEARTBEAT_SECRET="$(read_secret_file "$2" "heartbeat secret")"; shift ;;
-        --hub-host=*)              HUB_HOST="${1#*=}" ;;
-        --hub-host)                HUB_HOST="$2"; shift ;;
-        --token-file=*)            TOKEN="$(read_secret_file "${1#*=}" "registration token")" ;;
-        --token-file)              TOKEN="$(read_secret_file "$2" "registration token")"; shift ;;
-        --node-name=*)             NODE_NAME="${1#*=}" ;;
-        --node-name)               NODE_NAME="$2"; shift ;;
-        --inference-capability=*)  INFERENCE_CAPABILITY="${1#*=}" ;;
-        --inference-capability)    INFERENCE_CAPABILITY="$2"; shift ;;
-        --model-path=*)            MODEL_PATH="${1#*=}" ;;
-        --model-path)              MODEL_PATH="$2"; shift ;;
-        --rpc-port=*)              RPC_PORT="${1#*=}" ;;
-        --rpc-port)                RPC_PORT="$2"; shift ;;
-        --use-wireguard)           USE_WIREGUARD=true ;;
-        --no-wireguard)            USE_WIREGUARD=false ;;
-        --skip-build)              SKIP_BUILD=true ;;
-        --interactive)             INTERACTIVE=true ;;
-        --max-workers=*)           MAX_WORKERS="${1#*=}" ;;
-        --max-workers)             MAX_WORKERS="$2"; shift ;;
+        --coordinator=*|--hub-host=*) COORDINATOR="${1#*=}" ;;
+        --coordinator|--hub-host)     COORDINATOR="${2:-}"; shift ;;
+        --token-file=*)               TOKEN="$(read_secret_file "${1#*=}" "enrolment token")" ;;
+        --token-file)                 TOKEN="$(read_secret_file "${2:-}" "enrolment token")"; shift ;;
+        --node-name=*)                NODE_NAME="${1#*=}" ;;
+        --node-name)                  NODE_NAME="${2:-}"; shift ;;
+        --rpc-host=*)                 RPC_HOST="${1#*=}" ;;
+        --rpc-host)                   RPC_HOST="${2:-}"; shift ;;
+        --rpc-port=*)                 RPC_PORT="${1#*=}" ;;
+        --rpc-port)                   RPC_PORT="${2:-}"; shift ;;
+        --rpc-allow=*)                RPC_ALLOW="${1#*=}" ;;
+        --rpc-allow)                  RPC_ALLOW="${2:-}"; shift ;;
+        --wireguard-config=*)         WG_CONFIG_FILE="${1#*=}" ;;
+        --wireguard-config)           WG_CONFIG_FILE="${2:-}"; shift ;;
+        --no-wireguard)               : ;;
+        --skip-build)                 SKIP_BUILD=true ;;
+        --use-wireguard)
+            die "--use-wireguard is replaced by --wireguard-config=FILE: the WireGuard configuration for this computer, from the Coordinator's administrator (mode 600)." ;;
+        --heartbeat-secret-file|--heartbeat-secret-file=*)
+            die "Shared heartbeat secrets are not used: the worker enrols with --token-file and signs its heartbeats with its own key." ;;
+        --inference-capability=*|--inference-capability)
+            if [[ "$1" == *=* ]]; then cap="${1#*=}"; else cap="${2:-}"; shift; fi
+            [[ "$cap" == "rpc_worker" ]] \
+                || die "This installer sets up an rpc_worker only (got: $cap). Dynamo engines are registered on the Coordinator as inference providers."
+            ;;
+        --max-workers|--max-workers=*)
+            die "--max-workers is not supported: the daemon runs one rpc-server per GPU. To use fewer GPUs, hide the others with CUDA_VISIBLE_DEVICES or HIP_VISIBLE_DEVICES in the service." ;;
+        --model-path|--model-path=*|--config-file|--config-file=*|--interactive)
+            die "${1%%=*} is not used any more: the GPU worker gets its layers from the Coordinator." ;;
         -h|--help)
-            grep '^#' "$0" | sed 's/^# \{0,1\}//'
+            # The header comment, from PURPOSE to the end of SUPPORTED OS.
+            awk '/^# PURPOSE:/ {on=1} /^# SPDX/ {exit} on {sub(/^# ?/, ""); print}' "$0"
             exit 0 ;;
-        *) log_error "Unknown option: $1"; exit 1 ;;
+        *) die "Unknown option: $1 (see --help)" ;;
     esac
     shift
 done
 
 # -----------------------------------------------------------------------------
-# Load hub-config.json if provided (eliminates token/secret copy-paste)
+# Check the options before anything is installed
 # -----------------------------------------------------------------------------
-if [[ -n "$SPOKE_CONFIG_FILE" ]]; then
-    [[ -f "$SPOKE_CONFIG_FILE" ]] || { log_error "$SPOKE_CONFIG_FILE not found"; exit 1; }
-    command -v jq >/dev/null || { log_error "jq is required to parse $SPOKE_CONFIG_FILE"; exit 1; }
+# The Coordinator's address: https only. A worker on another computer must
+# reach the Coordinator's NODE listener over TLS, whose certificate the
+# enrolment pins (#192); a plain http address would send the enrolment and
+# every heartbeat in clear.
+[[ -n "$COORDINATOR" ]] || die "--coordinator is required: the Coordinator's host name or IP address."
+case "$COORDINATOR" in
+    http://*) die "The Coordinator address must be https (its NODE listener, port 8443): got $COORDINATOR" ;;
+    https://*) COORD_HOSTPORT="${COORDINATOR#https://}" ;;
+    *) COORD_HOSTPORT="$COORDINATOR" ;;
+esac
+COORD_HOSTPORT="${COORD_HOSTPORT%/}"
+# Host name or IPv4 address, then an optional port; nothing else, since the
+# value reaches curl, the daemon and the service's command line.
+if [[ ! "$COORD_HOSTPORT" =~ ^([A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)(:([0-9]{1,5}))?$ ]]; then
+    die "Invalid Coordinator address: $COORDINATOR (use a host name or IP address, or https://HOST:PORT)"
+fi
+COORD_HOST="${BASH_REMATCH[1]}"
+COORD_PORT="${BASH_REMATCH[4]:-8443}"
+(( COORD_PORT >= 1 && COORD_PORT <= 65535 )) || die "Invalid Coordinator port: $COORD_PORT"
+COORDINATOR_URL="https://${COORD_HOST}:${COORD_PORT}"
 
-    HUB_HOST_FROM_FILE=$(jq -r '.hub_ip // .hub_url // empty' "$SPOKE_CONFIG_FILE")
-    TOKEN_FROM_FILE=$(jq -r '.registration_token // empty'    "$SPOKE_CONFIG_FILE")
-    HEARTBEAT_FROM_FILE=$(jq -r '.heartbeat_secret // empty'  "$SPOKE_CONFIG_FILE")
+[[ "$NODE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] \
+    || die "Invalid --node-name: $NODE_NAME (letters, digits, . _ -; up to 63)"
+[[ "$RPC_PORT" =~ ^[0-9]+$ ]] && (( RPC_PORT >= 1024 && RPC_PORT <= 65000 )) \
+    || die "Invalid --rpc-port: $RPC_PORT (1024-65000)"
 
-    # Explicit flags win over the file. Use `${VAR:=default}` only if unset.
-    : "${HUB_HOST:=${HUB_HOST_FROM_FILE}}"
-    : "${TOKEN:=${TOKEN_FROM_FILE}}"
-    : "${HEARTBEAT_SECRET:=${HEARTBEAT_FROM_FILE}}"
-
-    log_info "Loaded config from $SPOKE_CONFIG_FILE (hub=${HUB_HOST}; secrets are not shown)"
+ipv4_ok() { [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] \
+    && (( BASH_REMATCH[1] <= 255 && BASH_REMATCH[2] <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255 )); }
+if [[ -n "$RPC_HOST" ]]; then
+    # rpc-server has no authentication: it listens on one address only. The
+    # daemon checks again that the address is private (LAN or WireGuard).
+    if [[ "$RPC_HOST" == "0.0.0.0" ]] || ! ipv4_ok "$RPC_HOST"; then
+        die "--rpc-host must be one address of this computer (an IPv4 address, never 0.0.0.0): got $RPC_HOST"
+    fi
+fi
+if [[ -n "$RPC_ALLOW" ]] && ! ipv4_ok "$RPC_ALLOW"; then
+    die "--rpc-allow must be the Coordinator's IPv4 address: got $RPC_ALLOW"
 fi
 
-# -----------------------------------------------------------------------------
-# Interactive prompts
-# -----------------------------------------------------------------------------
-if [[ -z "$HUB_HOST" ]] && { [[ "$INTERACTIVE" == "true" ]] || [[ -t 0 ]]; }; then
-    read -rp "Hub IP or hostname (e.g., 192.168.1.10): " HUB_HOST
+# The WireGuard configuration: private, and a wg-quick file with an
+# interface and a peer. Its address becomes rpc-server's address unless
+# --rpc-host names another. Nothing from it is printed but the address.
+WG_ADDRESS=""
+if [[ -n "$WG_CONFIG_FILE" ]]; then
+    check_private_file "$WG_CONFIG_FILE" "WireGuard configuration"
+    grep -q '^\[Interface\]' "$WG_CONFIG_FILE" && grep -q '^\[Peer\]' "$WG_CONFIG_FILE" \
+        || die "The WireGuard configuration $WG_CONFIG_FILE needs an [Interface] and a [Peer] section."
+    WG_ADDRESS="$(sed -n 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*\([0-9.]*\).*/\1/p' "$WG_CONFIG_FILE" | head -1)"
+    ipv4_ok "$WG_ADDRESS" || die "The WireGuard configuration $WG_CONFIG_FILE has no IPv4 Address in [Interface]."
+    [[ -n "$RPC_HOST" ]] || RPC_HOST="$WG_ADDRESS"
 fi
-[[ -z "$HUB_HOST" ]] && { log_error "--hub-host is required."; exit 1; }
 
-if [[ -z "$TOKEN" ]] && { [[ "$INTERACTIVE" == "true" ]] || [[ -t 0 ]]; }; then
-    read -rsp "Registration token from Odoo (not shown): " TOKEN
-    echo
-fi
-[[ -z "$TOKEN" ]] && { log_error "--token-file is required (or --interactive)."; exit 1; }
+log_info "Coordinator: ${COORDINATOR_URL}"
+[[ -n "$WG_ADDRESS" && "$RPC_HOST" == "$WG_ADDRESS" ]] && log_info "rpc-server address: ${RPC_HOST} (WireGuard)"
 
 # -----------------------------------------------------------------------------
 # Root check
@@ -271,26 +336,20 @@ case "${ID:-}" in
     *) log_warning "Designed for Ubuntu/Debian. Detected: ${ID:-unknown}. Proceeding." ;;
 esac
 
-# -----------------------------------------------------------------------------
-# Extract bare hub host
-# -----------------------------------------------------------------------------
-HUB_BARE="${HUB_HOST#http://}"
-HUB_BARE="${HUB_BARE#https://}"
-HUB_BARE="${HUB_BARE%%:*}"
-HUB_BARE="${HUB_BARE%%/*}"
+# A token is needed only for the first enrolment: an enrolled computer keeps
+# its enrolment when the installer runs again (an upgrade).
+if [[ -z "$TOKEN" && ! -f "${DATA_DIR}/coordinator.json" ]]; then
+    die "--token-file is required: this computer is not enrolled yet. Create a token on the Coordinator with ./scripts/configure-hub-for-spokes.sh."
+fi
 
-ODOO_URL="http://${HUB_BARE}:8069"
-LANGGRAPH_URL="http://${HUB_BARE}:8000"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-log_step "NETTRADES Spoke Installer"
-log_info "Hub host:              $HUB_BARE"
-log_info "Odoo URL:              $ODOO_URL"
-log_info "LangGraph URL:         $LANGGRAPH_URL"
-log_info "Node name:             $NODE_NAME"
-log_info "Inference capability:  $INFERENCE_CAPABILITY"
-log_info "WireGuard:             $USE_WIREGUARD"
-log_info "Base RPC port:         $RPC_PORT"
-log_info "Model path:            $MODEL_PATH"
+log_step "NETTRADES GPU worker installer"
+log_info "Coordinator:           $COORDINATOR_URL"
+log_info "Name on the Coordinator: $NODE_NAME"
+log_info "WireGuard:             $([[ -n "$WG_CONFIG_FILE" ]] && echo "yes, interface $WG_IFACE" || echo no)"
+log_info "First rpc-server port: $RPC_PORT"
 
 # =============================================================================
 # Step 1 — System packages
@@ -307,53 +366,76 @@ PACKAGES=(
     curl
     wget
     ca-certificates
-    python3
-    python3-pip
-    python3-venv
     pkg-config
     libssl-dev
     libcurl4-openssl-dev
     jq
+    iproute2
+    # The firewall rule that admits only the Coordinator to rpc-server (Step 7).
+    nftables
+    # The NODE daemon is built with Go (Step 5). Ubuntu's golang-go is only
+    # the bootstrap: GOTOOLCHAIN=auto then fetches the exact version go.mod
+    # names, checked against the Go checksum database.
+    golang-go
     # GPU detection helpers
     pciutils
     lshw
     clinfo
     # RPC build dependencies (needed by the HIP runtime on multi-GPU AMD)
     libnuma-dev
-    # mDNS (avahi-browse is used by spoke-agent.py for hub rediscovery)
-    avahi-utils
-    avahi-daemon
 )
 
 apt-get install -y -qq "${PACKAGES[@]}"
-systemctl enable --now avahi-daemon.service 2>/dev/null || true
 
-if [[ "$USE_WIREGUARD" == "true" ]]; then
+if [[ -n "$WG_CONFIG_FILE" ]]; then
     apt-get install -y -qq wireguard-tools
 fi
 
 log_success "System packages installed"
 
 # =============================================================================
-# Step 1b — Pre-flight: hub reachability
+# Step 1b — WireGuard (with --wireguard-config) and Coordinator reachability
 # =============================================================================
-# The build in Step 4 takes 15-25 minutes. If the hub is unreachable
-# (firewall, wrong IP, V100 down), the registration at the end of this
-# script will fail. Check reachability BEFORE the build.
-log_step "Step 1b: Verifying hub reachability"
-if ! timeout 5 bash -c "cat < /dev/null > /dev/tcp/${HUB_BARE}/8069" 2>/dev/null; then
-    log_error "Cannot reach ${HUB_BARE}:8069 (Odoo)."
-    log_error "Check the hub is up and the firewall permits TCP 8069."
+# With --wireguard-config, the tunnel comes up first: the Coordinator may be
+# reachable only through it. The configuration is installed for root only
+# (0600) and started at every boot (wg-quick@nettrades).
+if [[ -n "$WG_CONFIG_FILE" ]]; then
+    log_step "Step 1b: WireGuard interface ${WG_IFACE}"
+    install -d -m 0700 /etc/wireguard
+    install -m 0600 -o root -g root "$WG_CONFIG_FILE" "/etc/wireguard/${WG_IFACE}.conf"
+    systemctl enable "wg-quick@${WG_IFACE}.service" >/dev/null
+    systemctl restart "wg-quick@${WG_IFACE}.service" \
+        || die "WireGuard did not start: journalctl -u wg-quick@${WG_IFACE} -n 50"
+    log_success "WireGuard interface ${WG_IFACE} is up (${WG_ADDRESS})"
+fi
+
+# The build in Step 4 takes 15-25 minutes. If the Coordinator can't be
+# reached (firewall, wrong address, tunnel down), the enrolment at the end
+# would fail, so check before the build.
+log_step "Step 1c: Checking that the Coordinator can be reached"
+if ! timeout 5 bash -c "cat < /dev/null > /dev/tcp/${COORD_HOST}/${COORD_PORT}" 2>/dev/null; then
+    log_error "Cannot reach ${COORD_HOST}:${COORD_PORT}, the Coordinator's NODE listener."
+    log_error "Check the Coordinator is up, NODE TLS is set up (scripts/init-node-tls.sh), and the firewall allows TCP ${COORD_PORT}."
     exit 1
 fi
-if ! timeout 5 bash -c "cat < /dev/null > /dev/tcp/${HUB_BARE}/8000" 2>/dev/null; then
-    log_warning "Cannot reach ${HUB_BARE}:8000 (LangGraph)."
-    log_warning "Registration may succeed but heartbeats will fail."
+log_success "Coordinator reachable"
+
+# The Coordinator's IPv4 address: the one address the firewall rule and
+# rpc-server admit (unless --rpc-allow names another, Step 7).
+COORD_IP="$(getent ahostsv4 "$COORD_HOST" | awk 'NR==1 {print $1}')"
+ipv4_ok "$COORD_IP" || die "Cannot resolve ${COORD_HOST} to an IPv4 address."
+
+# rpc-server's address: given, the WireGuard address, or this computer's
+# address on the route to the Coordinator (the source address the kernel
+# would use). The daemon refuses anything but a private address.
+if [[ -z "$RPC_HOST" ]]; then
+    RPC_HOST="$(ip -4 route get "$COORD_IP" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -1)"
+    ipv4_ok "$RPC_HOST" || die "Cannot tell this computer's address towards ${COORD_HOST}; give --rpc-host=IP."
 fi
-log_success "Hub reachable"
+log_info "rpc-server listens on ${RPC_HOST}, ports from ${RPC_PORT}"
 
 # =============================================================================
-# Step 1c — Pre-flight: swap space
+# Step 1d — Pre-flight: swap space
 # =============================================================================
 # The HIP build in Step 4 compiles for every detected gfx target. On a
 # machine with 8 GB RAM (typical mining rig) and six targets, this OOMs
@@ -436,7 +518,7 @@ fi
 
 if [[ "$HAS_NVIDIA" == "false" && "$HAS_AMD" == "false" && "$HAS_INTEL" == "false" ]]; then
     log_warning "No GPU detected — building a CPU-only rpc-server."
-    log_info "    This spoke will still register and contribute CPU layers."
+    log_info "    This worker still enrols and offers CPU layers."
 fi
 
 # =============================================================================
@@ -608,7 +690,7 @@ if [[ "$SKIP_BUILD" == "true" ]] && [[ "$LLAMA_CHANGED" != "true" ]] && \
     log_info "Skipping build (--skip-build) — using existing binary"
 else
     # --- compose the cmake flags ---
-    # RPC is always on — this is what makes the spoke usable.
+    # RPC is always on: it is what makes this computer a GPU worker.
     CMAKE_BACKEND_FLAGS="-DGGML_RPC=ON"
 
     if [[ "$HAS_NVIDIA" == "true" ]]; then
@@ -698,89 +780,102 @@ chown "$RPC_USER:$RPC_USER" "$RPC_CACHE_DIR"
 chmod 0750 "$RPC_CACHE_DIR"
 log_success "rpc-server runs as ${RPC_USER}"
 
-# =============================================================================
-# Step 5 — Python deps for the agent
-# =============================================================================
-log_step "Step 5: Installing Python dependencies"
-
-python3 -m pip install --break-system-packages --quiet requests pyyaml
-# zeroconf is optional (avahi is the primary path); failure is not fatal.
-if python3 -m pip install --break-system-packages --quiet zeroconf 2>/dev/null; then
-    log_success "requests, pyyaml, zeroconf installed"
-else
-    log_success "requests, pyyaml installed (zeroconf optional, skipped)"
-fi
-
-# =============================================================================
-# Step 6 — Spoke agent + config
-# =============================================================================
-log_step "Step 6: Installing spoke agent"
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-AGENT_SRC="$SCRIPT_DIR/spoke-agent.py"
-[[ -f "$AGENT_SRC" ]] || { log_error "spoke-agent.py not found at $AGENT_SRC"; exit 1; }
-
-mkdir -p "$INSTALL_DIR" "$CONFIG_DIR" "$LOG_DIR" "$RPC_CACHE_DIR" /var/lib/nettrades/spoke
-install -m 0755 "$AGENT_SRC" "$INSTALL_DIR/spoke-agent.py"
-chmod 755 "$RPC_CACHE_DIR" 2>/dev/null || true
-
-if [[ -z "${HEARTBEAT_SECRET:-}" ]]; then
-    log_warning "HEARTBEAT_SECRET is empty — /nodes/heartbeat will 401 until Option B (registration response) delivers it"
-    log_warning "The Coordinator must also have NODE_LEGACY_HEARTBEAT=on and LANGGRAPH_HEARTBEAT_SECRET set"
-    log_info "   Alternative: put the hub's secret in a file (chmod 600) and pass --heartbeat-secret-file=FILE"
-fi
-
-USE_WG_FROM_FILE=$(jq -r '.use_wireguard // false' "$SPOKE_CONFIG_FILE")
-if [[ "$USE_WG_FROM_FILE" == "true" ]] && [[ "$USE_WIREGUARD" != "true" ]]; then
-    USE_WIREGUARD=true
-    log_info "WireGuard enabled (from $SPOKE_CONFIG_FILE)"
-fi
-
-cat > "$CONFIG_DIR/config.yaml" <<EOF
-# NETTRADES Spoke Agent — generated by install-spoke.sh on $(date -u +%Y-%m-%dT%H:%M:%SZ)
-sub_hub_url: ${ODOO_URL}
-langgraph_url: ${LANGGRAPH_URL}
-node_name: ${NODE_NAME}
-heartbeat_interval: 10
-registration_token: ${TOKEN}
-inference_capability: ${INFERENCE_CAPABILITY}
-model_path: ${MODEL_PATH}
-use_wireguard: ${USE_WIREGUARD}
-rpc_port: ${RPC_PORT}
-# Graceful drain: seconds to wait after the drain heartbeat before
-# stopping RPC workers. Must be less than the systemd unit's
-# TimeoutStopSec (120) minus a margin.
-shutdown_grace_seconds: 30
-# Drain signal file paths (defaults shown; only override if needed).
-# The Windows service writes drain_requested_file on PRESHUTDOWN.
-# drain_requested_file: /var/lib/nettrades/spoke/drain.requested
-# drain_complete_file: /var/lib/nettrades/spoke/drain.complete
-heartbeat_secret: "${HEARTBEAT_SECRET:-}"
-EOF
-chmod 600 "$CONFIG_DIR/config.yaml"
-log_success "Config written to $CONFIG_DIR/config.yaml"
-
-# Write manifest.json for spoke-agent to consume on next start.
-# If scripts/lib/detect.py exists (from the vendor framework), use it
-# so installer-time and runtime detection are identical. Otherwise
-# skip — spoke-agent falls back to runtime detection, which produces
-# the same GPU list from the same hardware. Both paths are correct.
-if [[ -f "$SCRIPT_DIR/lib/detect.py" ]]; then
-    if python3 "$SCRIPT_DIR/lib/detect.py" --json > "$CONFIG_DIR/manifest.json" 2>/dev/null; then
-        chmod 644 "$CONFIG_DIR/manifest.json"
-        log_success "Manifest written to $CONFIG_DIR/manifest.json"
-    else
-        rm -f "$CONFIG_DIR/manifest.json"
-        log_warning "detect.py failed — spoke-agent will use runtime detection"
+# ---- HSA_OVERRIDE_GFX_VERSION for AMD GPUs that ROCm doesn't list ----
+# ROCm ignores these consumer cards unless the override is set, and
+# rpc-server then runs on the CPU. The daemon passes its environment to
+# each rpc-server, so the value goes into the service (Step 7). One value
+# for the whole computer: set only when every AMD GPU found needs the same.
+hsa_for() {
+    case "$1" in
+        gfx1010|gfx1011|gfx1012|gfx1030|gfx1031|gfx1032|gfx1034) echo "10.3.0" ;;
+        gfx1100|gfx1101|gfx1102|gfx1103) echo "11.0.0" ;;
+        *) echo "" ;;
+    esac
+}
+HSA_OVERRIDE=""
+if [[ -n "$AMD_GFX_TARGETS" ]]; then
+    hsa_values=""
+    IFS=',' read -r -a gfx_list <<< "$AMD_GFX_TARGETS"
+    for gfx in "${gfx_list[@]}"; do
+        hsa_values+="$(hsa_for "$gfx"),"
+    done
+    hsa_unique="$(tr ',' '\n' <<< "$hsa_values" | sed '/^$/d' | sort -u)"
+    if [[ -n "$hsa_unique" && "$(wc -l <<< "$hsa_unique")" -eq 1 && "$hsa_values" != *",,"* && "$hsa_values" != ","* ]]; then
+        HSA_OVERRIDE="$hsa_unique"
+        log_info "AMD GPUs need HSA_OVERRIDE_GFX_VERSION=${HSA_OVERRIDE}"
+    elif [[ -n "$hsa_unique" ]]; then
+        log_warning "These AMD GPUs need different HSA_OVERRIDE_GFX_VERSION values ($AMD_GFX_TARGETS); none is set."
+        log_warning "Set it in /etc/systemd/system/nettrades-node.service for the GPUs you use, and hide the others with HIP_VISIBLE_DEVICES."
     fi
-else
-    log_info "detect.py not present — spoke-agent will use runtime detection"
 fi
 
 # =============================================================================
-# Step 7 — systemd unit (with multi-GPU environment passthrough)
+# Step 5 — Build the NODE daemon (nettrades-netsvc)
 # =============================================================================
-log_step "Step 7: Installing systemd unit"
+# Built from this repository, so the daemon matches the installer. The Go
+# toolchain is the exact version go.mod names (GOTOOLCHAIN=auto), and every
+# module is checked against go.sum and the Go checksum database
+# (GOSUMDB=sum.golang.org); -mod=readonly refuses a go.mod or go.sum that
+# would need changing. The build runs in a clean environment, so settings
+# that weaken those checks (GOFLAGS, GONOSUMDB, GOINSECURE) can't come in
+# from the caller's environment. CGO_ENABLED=0: one static binary.
+log_step "Step 5: Building the NODE daemon"
+
+NODE_SRC="$REPO_ROOT/nettrades-netsvc"
+[[ -f "$NODE_SRC/go.mod" ]] || die "The NODE daemon's source is not at $NODE_SRC: run this installer from a full copy of the repository."
+NODE_VERSION="$(git -C "$REPO_ROOT" describe --tags --always --dirty 2>/dev/null || echo unknown)"
+[[ "$NODE_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || NODE_VERSION="unknown"
+GO_CACHE_DIR="/var/cache/nettrades/go"
+install -d -m 0700 "$GO_CACHE_DIR" "$NODE_DIR"
+(
+    cd "$NODE_SRC"
+    env -i PATH="/usr/local/go/bin:/usr/lib/go/bin:/usr/bin:/bin" HOME=/root \
+        GOPATH="$GO_CACHE_DIR/path" GOCACHE="$GO_CACHE_DIR/build" GOMODCACHE="$GO_CACHE_DIR/mod" \
+        GOTOOLCHAIN=auto GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org,direct \
+        GOFLAGS=-mod=readonly CGO_ENABLED=0 \
+        go build -trimpath -ldflags "-s -w -X main.Version=${NODE_VERSION}" -o "${NODE_BIN}.new" .
+) || die "The NODE daemon did not build (see the go output above)."
+chmod 0755 "${NODE_BIN}.new"
+mv -f "${NODE_BIN}.new" "$NODE_BIN"
+log_success "nettrades-node ${NODE_VERSION} installed in ${NODE_DIR}"
+
+# =============================================================================
+# Step 6 — Remove an older install, then enrol with the Coordinator
+# =============================================================================
+log_step "Step 6: Enrolling with the Coordinator"
+
+# Older installs ran a Python agent as nettrades-spoke.service, with the
+# registration token and heartbeat secret in its configuration. Stop it,
+# so it never runs next to the daemon, and delete its files.
+if systemctl list-unit-files nettrades-spoke.service >/dev/null 2>&1 \
+   && [[ -f /etc/systemd/system/nettrades-spoke.service ]]; then
+    systemctl disable --now nettrades-spoke.service 2>/dev/null || true
+    rm -f /etc/systemd/system/nettrades-spoke.service
+    systemctl daemon-reload
+    log_info "The older agent (nettrades-spoke.service) is stopped and removed"
+fi
+rm -rf "$OLD_CONFIG_DIR" "$OLD_INSTALL_DIR"
+
+install -d -m 0700 "$DATA_DIR"
+if [[ -n "$TOKEN" ]]; then
+    if [[ -f "${DATA_DIR}/coordinator.json" ]]; then
+        die "This computer is already enrolled (${DATA_DIR}/coordinator.json). Run the installer without --token-file to keep the enrolment; to enrol again, remove the NODE on the Coordinator first, then delete ${DATA_DIR}/coordinator.json."
+    fi
+    # The token goes on the daemon's standard input, never its command line,
+    # and is not kept. enrol prints the Coordinator's name and fingerprint.
+    printf '%s\n' "$TOKEN" | "$NODE_BIN" enrol --coordinator "$COORDINATOR_URL" --token-file - \
+        --data-dir "$DATA_DIR" --hostname "$NODE_NAME" \
+        || die "Enrolment failed (see above). A token can be used once only: create a new one on the Coordinator."
+    TOKEN=""
+    log_success "Enrolled with ${COORDINATOR_URL}"
+else
+    log_info "Already enrolled: keeping ${DATA_DIR}/coordinator.json"
+fi
+
+# =============================================================================
+# Step 7 — The nettrades-node system service (worker role)
+# =============================================================================
+log_step "Step 7: Installing the nettrades-node service"
 
 # Memory cap for the unit (host safety, issue #172): total RAM minus 4 GiB,
 # but never less than half the RAM, so a small machine still runs a worker.
@@ -793,28 +888,53 @@ if [[ $MEMORY_MAX -lt $((MEM_TOTAL / 2)) ]]; then
     MEMORY_MAX=$((MEM_TOTAL / 2))
 fi
 
-cat > /etc/systemd/system/nettrades-spoke.service <<EOF
+# The firewall rule (#196): rpc-server has no authentication, so its ports
+# accept only the Coordinator. The daemon doesn't start rpc-server without
+# this rule, saved and loaded at boot (--persist), and checks it every 30
+# seconds. It covers one port per GPU found, and at least 8, so a GPU added
+# later is covered too.
+FW_ALLOW="${RPC_ALLOW:-$COORD_IP}"
+GPU_COUNT=0
+if command -v nvidia-smi >/dev/null 2>&1; then
+    GPU_COUNT=$((GPU_COUNT + $(nvidia-smi -L 2>/dev/null | grep -c '^GPU ' || true)))
+fi
+for f in /sys/class/drm/card[0-9]*/device/vendor; do
+    [[ -f "$f" && "$(cat "$f" 2>/dev/null)" == "0x1002" ]] && GPU_COUNT=$((GPU_COUNT + 1))
+done
+FW_COUNT=$(( GPU_COUNT > 8 ? GPU_COUNT : 8 ))
+(( FW_COUNT <= 64 )) || FW_COUNT=64
+"$NODE_BIN" firewall apply --allow "$FW_ALLOW" --rpc-port "$RPC_PORT" --count "$FW_COUNT" --persist \
+    || die "The firewall rule for rpc-server could not be set (nftables): the worker would not start without it."
+log_success "Firewall: rpc-server ports ${RPC_PORT}+${FW_COUNT} admit only ${FW_ALLOW}"
+
+WG_AFTER=""
+[[ -n "$WG_CONFIG_FILE" ]] && WG_AFTER=" wg-quick@${WG_IFACE}.service"
+HSA_LINE=""
+[[ -n "$HSA_OVERRIDE" ]] && HSA_LINE="Environment=HSA_OVERRIDE_GFX_VERSION=${HSA_OVERRIDE}"
+
+cat > /etc/systemd/system/nettrades-node.service <<EOF
 [Unit]
-Description=NETTRADES Spoke Agent
-After=network-online.target
-Wants=network-online.target
+Description=NETTRADES NODE daemon (GPU worker)
+After=network-online.target${WG_AFTER}
+Wants=network-online.target${WG_AFTER}
 
 [Service]
 Type=simple
-WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/python3 ${INSTALL_DIR}/spoke-agent.py --config ${CONFIG_DIR}/config.yaml
+# Root, so the daemon can set the firewall rule that admits only the
+# Coordinator (#196); each rpc-server runs as ${RPC_USER}. The API token
+# lives in the data folder (0700): the computer has no keychain for a
+# service.
+ExecStart=${NODE_BIN} run --role worker --data-dir ${DATA_DIR} --token-file ${DATA_DIR}/api-token --rpc-host ${RPC_HOST} --rpc-port ${RPC_PORT} --rpc-bin /usr/local/bin/rpc-server --rpc-account ${RPC_USER} --rpc-allow ${FW_ALLOW}
 Restart=always
 RestartSec=10
-Environment=PYTHONUNBUFFERED=1
-Environment=MODEL_PATH=${MODEL_PATH}
-Environment=RPC_PORT=${RPC_PORT}
-Environment=RPC_CACHE_DIR=${RPC_CACHE_DIR}
-# spoke-agent.py starts each rpc-server under this account (see Step 4).
-Environment=RPC_USER=${RPC_USER}
-Environment=RPC_MAX_WORKERS=${MAX_WORKERS}
+UMask=0077
+# rpc-server keeps received tensors here, so a reconnecting Coordinator
+# needn't send the model again.
+Environment=LLAMA_CACHE=${RPC_CACHE_DIR}
+${HSA_LINE}
 LimitNOFILE=65535
 
-# Host safety (issue #172): the agent and its rpc-server workers share this
+# Host safety (issue #172): the daemon and its rpc-server workers share this
 # unit's limits. They are stopped before the desktop when memory runs out
 # (OOMScoreAdjust), cannot take the memory the operating system needs
 # (MemoryMax = RAM - 4 GiB, at least half the RAM), and run at low CPU
@@ -824,66 +944,57 @@ MemoryMax=${MEMORY_MAX}
 Nice=10
 CPUWeight=50
 
-# Graceful drain support (2026-10-20)
-# ------------------------------------
-# On stop/shutdown, systemd sends SIGTERM. The spoke agent's SIGTERM
-# handler starts a graceful drain: it notifies the hub (draining=true
-# heartbeat), waits shutdown_grace_seconds (default 30), stops its
-# RPC workers, then exits.
-#
-
-# TimeoutStopSec must be longer than the worst-case drain sequence:
-#   shutdown_grace_seconds (30)      — wait for in-flight generation
-# + serial worker stop (6 × 10s)     — RpcWorker.stop() per-GPU timeout
-# + small safety margin
-#
-# The pre-2026-10-22 value of 90 gave zero margin over the serial
-# worker-stop worst case, so a single slow rpc-server exited via
-# SIGKILL mid-drain. The agent now stops workers in parallel (see
-# spoke-agent.py MultiGpuRpcSupervisor.stop_all), which bounds the
-# worker phase at 10s regardless of GPU count. 120 seconds gives
-# 80 seconds of margin over that bounded worst case.
-TimeoutStopSec=120
+# On stop the daemon reports draining=true to the Coordinator, so new
+# requests go elsewhere, then stops its rpc-servers.
 KillSignal=SIGTERM
+TimeoutStopSec=60
 
 [Install]
 WantedBy=multi-user.target
 EOF
+chmod 0644 /etc/systemd/system/nettrades-node.service
 
 systemctl daemon-reload
-systemctl enable nettrades-spoke.service
-systemctl restart nettrades-spoke.service
-
-log_success "nettrades-spoke.service started"
+systemctl enable nettrades-node.service >/dev/null
+systemctl restart nettrades-node.service
+log_success "nettrades-node.service started"
 
 # =============================================================================
-# Step 8 — Post-install summary
+# Step 8 — Wait for the first signed heartbeat
 # =============================================================================
-sleep 3
-if systemctl is-active --quiet nettrades-spoke.service; then
-    log_success "Spoke agent running"
+# The daemon's /health (no token needed, loopback only) reports the
+# Coordinator link: last_ok is set once the Coordinator has accepted a
+# signed heartbeat.
+log_step "Step 8: Waiting for the Coordinator to accept a heartbeat"
+HEARTBEAT_OK=false
+for _ in $(seq 1 30); do
+    if curl -fsS --max-time 3 http://127.0.0.1:47800/health 2>/dev/null \
+        | jq -e '.coordinator.last_ok // empty | select(. != "" and (startswith("0001-") | not))' >/dev/null 2>&1; then
+        HEARTBEAT_OK=true
+        break
+    fi
+    sleep 2
+done
+
+echo ""
+if [[ "$HEARTBEAT_OK" == "true" ]]; then
+    echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════════════${NC}"
+    echo -e "${GREEN}${BOLD}  GPU worker installed: the Coordinator accepts its heartbeats${NC}"
+    echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════════════${NC}"
 else
-    log_warning "Spoke agent not active — check logs:"
-    log_info "  journalctl -u nettrades-spoke -n 50"
+    log_warning "No heartbeat accepted within 60 seconds. The service keeps trying; check:"
+    log_info "  journalctl -u nettrades-node -n 50"
+    log_info "  curl -s http://127.0.0.1:47800/health | jq .coordinator"
 fi
-
 echo ""
-echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════════════${NC}"
-echo -e "${GREEN}${BOLD}  Spoke installation complete${NC}"
-echo -e "${GREEN}${BOLD}══════════════════════════════════════════════════════════════════${NC}"
-echo ""
-echo "Hardware summary:"
+echo "Hardware:"
 echo "  NVIDIA:  ${HAS_NVIDIA}"
 echo "  AMD:     ${HAS_AMD}    gfx targets: ${AMD_GFX_TARGETS:-none}"
 echo "  Intel:   ${HAS_INTEL}"
-echo "  Backends built: ${CMAKE_BACKEND_FLAGS}"
+echo "  Backends built: ${CMAKE_BACKEND_FLAGS:-(existing build)}"
 echo ""
 echo "Useful commands:"
-echo "  systemctl status nettrades-spoke"
-echo "  journalctl -u nettrades-spoke -f"
-echo "  python3 /opt/nettrades/spoke/spoke-agent.py --detect-only"
-echo ""
-echo "Verify the spoke appears on the hub:"
-echo "  Open http://${HUB_BARE}:8069 → GPU Manager → GPU Nodes"
-echo "  Look for '${NODE_NAME}' with state=active"
-echo ""
+echo "  systemctl status nettrades-node"
+echo "  journalctl -u nettrades-node -f"
+echo "  curl -s http://127.0.0.1:47800/health | jq .coordinator"
+[[ "$HEARTBEAT_OK" == "true" ]]
