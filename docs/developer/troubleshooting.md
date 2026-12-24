@@ -51,6 +51,40 @@ graph TD
 
 ```
 
+## Start here: `nettrades status` and `nettrades doctor`
+
+Two commands give the state of a Coordinator before you reach for the
+individual commands below. Run them from the repository root.
+
+```bash
+./scripts/nettrades status    # one line per subsystem
+./scripts/nettrades doctor    # every deployment check, with a fix under each failure
+```
+
+`status` prints `PASS`, `WARN` or `FAIL`, the subsystem and a reason:
+
+| Subsystem | Checks | Fails when |
+| --- | --- | --- |
+| `containers` | `docker compose ps` | a core service is not running (the line names it) |
+| `api` | `GET http://127.0.0.1:8000/health` | the Coordinator API does not answer |
+| `postgres` | `pg_isready` in the container | PostgreSQL refuses connections |
+| `openbao` | `bao status` | OpenBao is not initialised, or is sealed |
+| `disk` | free space on the Docker data root | under 5 % free (a `WARN` under 10 %) |
+| `backup` | the time `backup.sh` last succeeded | no backup, or older than 24 h (`NETTRADES_BACKUP_MAX_AGE_HOURS`) |
+
+It exits 0 when no line is `FAIL`, so a monitoring job can run it. It reads
+no secrets file and prints no token.
+
+`doctor` runs `scripts/verify-deployment.sh` with `DOCTOR=1`. The checks,
+and the exit code, are the same as a plain run; each failure also gets a
+`Fix:` line with the command to run next. The steps are in
+`scripts/lib/doctor-hints.sh`. Add `--verbose` to see each command's output.
+
+The other verbs: `nettrades backup` runs `scripts/backup.sh` now,
+`nettrades version` prints the installed version (the `VERSION` file in a
+release, or `git describe` in a checkout), and `nettrades phases` lists the
+install phases that have completed.
+
 ## Quick Diagnostic Commands
 
 Below is a complete set of commands for diagnosing issues with the NETTRADES platform. These are the same commands used daily by the development and operations teams.

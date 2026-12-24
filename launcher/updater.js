@@ -21,12 +21,23 @@
 //   metadata's Ed25519 signature and the downloaded file's hash are checked
 //   (update-signature.js). Until then autoInstallOnAppQuit stays off.
 //
-//   Installing (ADR-041: updates are automatic). A downloaded update
-//   installs silently when the app quits; there is no "Restart now?"
-//   dialog. A NODE is often left running for days, so once an update has
-//   waited INSTALL_GRACE_MS, it restarts into the new version by itself,
-//   but only when the computer has been idle IDLE_INSTALL_SECONDS and no
-//   chat or model download is running (idleInstallDue).
+//   Installing (ADR-041, standalone NODE). A downloaded update installs
+//   silently at the next quit or restart; the Launcher never restarts by
+//   itself and never asks with a dialog. Once an update has waited
+//   NOTICE_AFTER_MS (24 h) without installing, the page shows a
+//   non-blocking "Restart to finish the update" notice (noticeDue); only
+//   the person's "Restart now" installs it before the next quit. ADR-041
+//   asks for the notice for security releases; release metadata does not
+//   mark them yet, so every pending update gets it after 24 h.
+//
+//   Turning automatic updates off is for administrators only (ADR-041):
+//   NETTRADES_DISABLE_AUTO_UPDATE=1, or a managed policy the person can't
+//   change (managedPolicy): on Linux /etc/nettrades/launcher-policy.json,
+//   on macOS /Library/Application Support/NETTRADES/launcher-policy.json,
+//   each owned by root and writable by root only, holding
+//   {"autoUpdate": false}; on Windows the registry value
+//   HKLM\SOFTWARE\Policies\NETTRADES\Launcher AutoUpdate = 0 (DWORD).
+//   Settings shows whether updates are on and why not.
 //
 //   The bundled Node daemon and llama-server (resources/node) are part of the
 //   app, so a Launcher update also updates them. An installed Node service is
@@ -42,22 +53,67 @@ const path = require('path');
 
 const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK_DELAY_MS = 5000;
-const INSTALL_GRACE_MS = 24 * 60 * 60 * 1000;
-const IDLE_INSTALL_SECONDS = 30 * 60;
-const IDLE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const NOTICE_AFTER_MS = 24 * 60 * 60 * 1000;
+const NOTICE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 
 /**
- * True when a downloaded update should be installed now, without asking:
- * it has waited at least INSTALL_GRACE_MS, the computer has been idle for
- * IDLE_INSTALL_SECONDS (powerMonitor.getSystemIdleTime()), and nothing is
- * running (`busy`: a chat or a model download). Unknown values mean no.
+ * True when the "Restart to finish the update" notice should show: an
+ * update was downloaded at least NOTICE_AFTER_MS ago and is still waiting.
+ * Unknown values mean no.
  */
-function idleInstallDue({ downloadedAt, now, idleSeconds, busy } = {}) {
-    if (busy) return false;
+function noticeDue({ downloadedAt, now } = {}) {
     if (typeof downloadedAt !== 'number' || !Number.isFinite(downloadedAt)) return false;
     if (typeof now !== 'number' || !Number.isFinite(now)) return false;
-    if (typeof idleSeconds !== 'number' || !Number.isFinite(idleSeconds)) return false;
-    return now - downloadedAt >= INSTALL_GRACE_MS && idleSeconds >= IDLE_INSTALL_SECONDS;
+    return now - downloadedAt >= NOTICE_AFTER_MS;
+}
+
+const POLICY_FILES = {
+    linux: '/etc/nettrades/launcher-policy.json',
+    darwin: '/Library/Application Support/NETTRADES/launcher-policy.json',
+};
+const POLICY_REG_KEY = 'HKLM\\SOFTWARE\\Policies\\NETTRADES\\Launcher';
+
+// Owned by root and writable by root only: the person (unless they are an
+// administrator) can't have written it.
+function adminOnly(st) {
+    return !!st && st.uid === 0 && (st.mode & 0o022) === 0;
+}
+
+/**
+ * The administrator's managed policy for automatic updates:
+ * { autoUpdate: false, source } when it turns them off, else
+ * { autoUpdate: true }. A policy file that isn't a regular file owned by
+ * root and writable by root only (it and its folder), or that can't be
+ * read as JSON, is ignored, so a user can't turn updates off by writing
+ * one. Errors never turn updates off.
+ */
+function managedPolicy({ platform = process.platform,
+    statSync = (p) => fs.statSync(p), readFile = (p) => fs.readFileSync(p, 'utf8'),
+    regQuery = defaultRegQuery } = {}) {
+    const on = { autoUpdate: true };
+    try {
+        if (platform === 'win32') {
+            const out = regQuery(POLICY_REG_KEY, 'AutoUpdate');
+            const m = /AutoUpdate\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(out || '');
+            if (m && parseInt(m[1], 16) === 0) {
+                return { autoUpdate: false, source: `the ${POLICY_REG_KEY} policy` };
+            }
+            return on;
+        }
+        const file = POLICY_FILES[platform];
+        if (!file) return on;
+        const st = statSync(file);
+        if (!st.isFile() || !adminOnly(st) || !adminOnly(statSync(path.dirname(file)))) return on;
+        const v = JSON.parse(readFile(file));
+        if (v && v.autoUpdate === false) return { autoUpdate: false, source: file };
+    } catch (_) { /* no policy, or unreadable: updates stay on */ }
+    return on;
+}
+
+function defaultRegQuery(key, name) {
+    // reg.exe answers non-zero when the key or value is missing.
+    const { execFileSync } = require('child_process');
+    return execFileSync('reg', ['query', key, '/v', name], { encoding: 'utf8', timeout: 5000, windowsHide: true });
 }
 
 /**
@@ -80,10 +136,12 @@ function packageType(resourcesPath, { readFile = (p) => fs.readFileSync(p, 'utf8
  */
 function updateSupport({ isPackaged, platform = process.platform, env = process.env,
     resourcesPath = process.resourcesPath, readFile,
-    signingKey = require('./update-signing-key').UPDATE_SIGNING_PUBLIC_KEY } = {}) {
+    signingKey = require('./update-signing-key').UPDATE_SIGNING_PUBLIC_KEY,
+    policy = { autoUpdate: true } } = {}) {
     const off = (reason) => ({ enabled: false, reason });
     if (!isPackaged) return off('development run (the app is not packaged)');
-    if (env.NETTRADES_DISABLE_AUTO_UPDATE === '1') return off('disabled by NETTRADES_DISABLE_AUTO_UPDATE=1');
+    if (env.NETTRADES_DISABLE_AUTO_UPDATE === '1') return off('turned off by your administrator (NETTRADES_DISABLE_AUTO_UPDATE=1)');
+    if (policy && policy.autoUpdate === false) return off(`turned off by your administrator (${policy.source || 'managed policy'})`);
     if (platform === 'win32' && env.PORTABLE_EXECUTABLE_DIR) {
         return off('portable build: download the new version from the releases page');
     }
@@ -99,6 +157,6 @@ function updateSupport({ isPackaged, platform = process.platform, env = process.
 }
 
 module.exports = {
-    updateSupport, packageType, idleInstallDue,
-    CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, INSTALL_GRACE_MS, IDLE_INSTALL_SECONDS, IDLE_CHECK_INTERVAL_MS,
+    updateSupport, packageType, noticeDue, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
+    CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, NOTICE_AFTER_MS, NOTICE_CHECK_INTERVAL_MS,
 };
