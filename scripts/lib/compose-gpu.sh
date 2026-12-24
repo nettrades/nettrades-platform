@@ -35,6 +35,28 @@ nettrades_gpu_usable() {
     $DOCKER_CMD info --format '{{json .Runtimes}}' 2>/dev/null | grep -qi nvidia
 }
 
+# nettrades_dynamo_model_wanted ENGINE WITH_DYNAMO
+# Succeeds when Phase 2 should download the Dynamo (vLLM) model, several GB
+# that only an NVIDIA GPU can run:
+#   - ENGINE "dynamo", or WITH_DYNAMO "true" (--with-dynamo): always;
+#   - ENGINE "auto": only when nvidia-smi finds a working NVIDIA GPU;
+#   - any other engine (llama.cpp only): never.
+# When the download is skipped it says why and how to force it.
+nettrades_dynamo_model_wanted() {
+    local engine="${1:-auto}" with_dynamo="${2:-false}"
+    if [[ "$with_dynamo" == true || "$engine" == dynamo ]]; then
+        return 0
+    fi
+    if [[ "$engine" != auto ]]; then
+        return 1
+    fi
+    if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi >/dev/null 2>&1; then
+        return 0
+    fi
+    _nt_log "No NVIDIA GPU found: skipping the Dynamo (vLLM) model download; llama.cpp serves the models. Use --with-dynamo to download it anyway."
+    return 1
+}
+
 nettrades_select_compose() {
     local dir="$PROJECT_ROOT/deploy/docker"
     local files=("$dir/docker-compose.yaml")
