@@ -1,10 +1,12 @@
 package policy
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 )
@@ -212,5 +214,78 @@ func TestBadLocalSettingsFileFallsBackToDefaults(t *testing.T) {
 	}
 	if got := s.Settings(); got.Mode != "" || got.Formats != nil {
 		t.Fatalf("settings = %+v", got)
+	}
+}
+
+// Patches to different fields at the same time both take effect: Apply
+// reads, merges and saves under one lock.
+func TestConcurrentPatchesToDifferentFieldsBothSurvive(t *testing.T) {
+	for i := 0; i < 50; i++ {
+		dir := t.TempDir()
+		s, err := Open(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mode, responses Patch
+		if err := json.Unmarshal([]byte(`{"operational_mode":"hybrid"}`), &mode); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(`{"api_formats":{"responses":true}}`), &responses); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for _, p := range []Patch{mode, responses} {
+			wg.Add(1)
+			go func(p Patch) {
+				defer wg.Done()
+				if err := s.Apply(p); err != nil {
+					t.Error(err)
+				}
+			}(p)
+		}
+		wg.Wait()
+		got := s.Settings()
+		want := Formats{ChatCompletions: true, Responses: true}
+		if got.Mode != ModeHybrid || got.Formats == nil || *got.Formats != want {
+			t.Fatalf("run %d: %+v", i, got)
+		}
+		again, err := Open(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := again.Settings(); a.Mode != ModeHybrid || a.Formats == nil || *a.Formats != want {
+			t.Fatalf("run %d on disk: %+v", i, a)
+		}
+	}
+}
+
+// Only what a patch switches on is checked against the Coordinator: a
+// patch that switches a format off is allowed while the stored settings
+// still hold a format the Coordinator turned off later.
+func TestAPatchIsCheckedOnlyForWhatItLoosens(t *testing.T) {
+	s, err := Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetOrg(Org{Mode: ModeCloud, Formats: Formats{ChatCompletions: true, Responses: true, Messages: true}, ReceivedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	var on Patch
+	json.Unmarshal([]byte(`{"api_formats":{"messages":true}}`), &on)
+	if err := s.Apply(on); err != nil {
+		t.Fatal(err)
+	}
+	// The Coordinator switches Messages off afterwards.
+	s.SetOrg(Org{Mode: ModeCloud, Formats: Formats{ChatCompletions: true, Responses: true}, ReceivedAt: time.Now()})
+	var off Patch
+	json.Unmarshal([]byte(`{"api_formats":{"responses":false}}`), &off)
+	if err := s.Apply(off); err != nil {
+		t.Fatalf("switching another format off: %v", err)
+	}
+	if eff := s.Effective(time.Now()); eff.Formats != (Formats{ChatCompletions: true}) {
+		t.Fatalf("in force: %+v", eff.Formats)
+	}
+	if err := s.Apply(on); !errors.Is(err, ErrSetByOrganisation) {
+		t.Fatalf("switching the locked format on again: %v", err)
 	}
 }

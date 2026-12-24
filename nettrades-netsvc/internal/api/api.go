@@ -17,8 +17,10 @@
 //                                  enrolled NODE, the Coordinator's policy)
 //     GET  /v1/policy              operational mode and API formats in force,
 //                                  the local settings and the organisation's
-//     PUT  /v1/policy              change the local settings; 409 when looser
-//                                  than the Coordinator's policy
+//     PUT  /v1/policy              change the local settings: a merge patch,
+//                                  so only the fields named change (null
+//                                  removes a local limit); 409 when it
+//                                  loosens the Coordinator's policy
 //     POST /v1/shutdown            graceful stop of daemon and llama-server
 //     GET  /v1/wireguard           tunnel status
 //     POST /v1/wireguard/install   validate + write config, install, start
@@ -513,18 +515,20 @@ func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, "the policy is not available")
 		return
 	}
-	var next policy.Settings
+	// The body is a merge patch (policy.Patch): it changes only the fields
+	// it names, so the Launcher and scripts can change one setting without
+	// resending, or resetting, the others. One JSON value and nothing after.
+	var patch policy.Patch
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&next); err != nil {
+	if err := dec.Decode(&patch); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
-	if err := next.Validate(); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	if dec.More() {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body: one JSON object expected")
 		return
 	}
-	switch err := s.d.Policy.SetSettings(next, s.d.Now()); {
+	switch err := s.d.Policy.Apply(patch); {
 	case err == nil:
 	case errors.Is(err, policy.ErrSetByOrganisation):
 		writeErr(w, http.StatusConflict, err.Error())

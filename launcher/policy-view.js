@@ -85,35 +85,44 @@
         };
     }
 
+    // The shape of a PUT /v1/policy body: a merge patch. A field left out
+    // keeps its value; null removes the local limit; api_formats may name
+    // some or all of the formats, each true or false.
     function validBody(b) {
         if (!isObj(b)) return false;
         for (const k of Object.keys(b)) if (k !== 'operational_mode' && k !== 'api_formats') return false;
-        if ('operational_mode' in b && RANK[b.operational_mode] === undefined) return false;
-        if ('api_formats' in b) {
+        if ('operational_mode' in b && b.operational_mode !== null && RANK[b.operational_mode] === undefined) return false;
+        if ('api_formats' in b && b.api_formats !== null) {
             const f = b.api_formats;
-            if (!isObj(f) || Object.keys(f).length !== FORMATS.length) return false;
-            if (!FORMATS.every((x) => typeof f[x.key] === 'boolean')) return false;
+            if (!isObj(f)) return false;
+            for (const k of Object.keys(f)) {
+                if (!FORMATS.some((x) => x.key === k) || typeof f[k] !== 'boolean') return false;
+            }
         }
         return true;
     }
 
     // The PUT /v1/policy body for the person's choices, or null if they are
-    // not valid. A format the organisation switched off is sent as "no
-    // local limit": the organisation's value decides it, so switching it on
-    // there later takes effect here too.
+    // not valid. "Follow the organisation" sends the mode as null, which
+    // removes the local limit. A format the organisation switched off is
+    // left out: the body is a merge patch, so the stored value is kept and
+    // the organisation's value decides it; sending it as on would loosen
+    // the organisation's policy and be refused.
     function settingsBody(view, choice) {
         if (!view || !isObj(choice) || !isObj(choice.formats)) return null;
         const body = {};
         if (choice.mode !== '') {
             if (RANK[choice.mode] === undefined) return null;
             body.operational_mode = choice.mode;
-        } else if (!view.enrolled) {
+        } else if (view.enrolled) {
+            body.operational_mode = null;
+        } else {
             return null;
         }
         const f = {};
         for (const x of view.formats) {
+            if (x.locked) continue;
             const v = choice.formats[x.key];
-            if (x.locked) { f[x.key] = true; continue; }
             if (typeof v !== 'boolean') return null;
             f[x.key] = v;
         }
