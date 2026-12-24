@@ -1,0 +1,37 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-backup.service
+# PURPOSE:
+#   One Coordinator backup (scripts/backup.sh): every database, the Compose
+#   volumes and the configuration, written to the deploy user's
+#   ~/.nettrades/backups (kept NETTRADES_BACKUP_RETENTION_DAYS, 30), and
+#   uploaded to BACKUP_REPOSITORY with restic when .env sets it (#13).
+#   Started every night by nettrades-backup.timer; start it by hand with
+#   `sudo systemctl start nettrades-backup.service`.
+#
+#   @INSTALL_DIR@ and @USER@ are filled in by scripts/lib/backup-timer.sh.
+#   The deploy user runs it: backup.sh needs Docker (the docker group), not
+#   root. It runs at low CPU and I/O priority so the platform keeps serving.
+#   Success is recorded in the node-exporter metric
+#   nettrades_backup_last_success_timestamp; the BackupTooOld alert fires
+#   when it is more than a day old.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES Coordinator backup
+Documentation=file://@INSTALL_DIR@/docs/developer/backup-and-restore.md
+Wants=docker.service
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/backup.sh --auto --remote
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+# A full backup of a large installation can take a while; stop a stuck one.
+TimeoutStartSec=6h

@@ -1,0 +1,24 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-backup.timer
+# PURPOSE:
+#   Runs nettrades-backup.service every night at 02:00 local time (#13). A
+#   night missed while the machine was off is caught up at the next boot
+#   (Persistent=true). Up to 15 minutes of random delay keeps several
+#   Coordinators on one storage system from all starting at once.
+#   See the next run with `systemctl list-timers nettrades-backup.timer`.
+#   To change the time: `sudo systemctl edit nettrades-backup.timer`, then
+#   OnCalendar= (empty) and the new OnCalendar=.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=Nightly NETTRADES Coordinator backup
+
+[Timer]
+OnCalendar=*-*-* 02:00:00
+Persistent=true
+RandomizedDelaySec=15m
+Unit=nettrades-backup.service
+
+[Install]
+WantedBy=timers.target
