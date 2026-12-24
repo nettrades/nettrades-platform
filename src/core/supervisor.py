@@ -112,6 +112,11 @@ from agents.vision_agent import create_vision_agent
 # Import node health monitor (src/core/node_health.py)
 # -----------------------------------------------------------------------------
 from node_health import NodeHealth, get_health_monitor
+from odoo_service_user import (
+    NOT_CONFIGURED,
+    require_service_credentials,
+    service_credentials,
+)
 
 # -----------------------------------------------------------------------------
 # Import self-improving integration (continuous learning)
@@ -370,72 +375,79 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
 
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
+    # Only the scoped service user, never an administrator (#3). Without
+    # it the clusters are not read from Odoo and the defaults above stand.
+    creds = service_credentials()
+    if creds is None:
+        _logger.warning("GPU clusters not read from Odoo: %s", NOT_CONFIGURED)
+    else:
 
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                os.getenv("ODOO_DB", "odoo"),
-                int(os.getenv("ODOO_USER", "1")),
-                os.getenv("ODOO_PASSWORD", "admin"),
-                "gpu.cluster",
-                "search_read",
-                [[("company_id", "=", company_id)]],
-                {
-                    "fields": [
-                        "id",
-                        "trust_mode",
-                        "allow_dynamo_fallback",
-                        "allow_rpc_partial_fallback",
-                        "allow_marketplace_fallback",
-                        "allow_external_api_fallback",
-                        "external_api_provider",
-                        "external_api_model",
-                    ]
-                },
-            ],
-        },
-        "id": 1,
-    }
-    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
+        payload = {
+            "jsonrpc": "2.0",
+            "method": "call",
+            "params": {
+                "service": "object",
+                "method": "execute_kw",
+                "args": [
+                    os.getenv("ODOO_DB", "odoo"),
+                    *creds,
+                    "gpu.cluster",
+                    "search_read",
+                    [[("company_id", "=", company_id)]],
+                    {
+                        "fields": [
+                            "id",
+                            "trust_mode",
+                            "allow_dynamo_fallback",
+                            "allow_rpc_partial_fallback",
+                            "allow_marketplace_fallback",
+                            "allow_external_api_fallback",
+                            "external_api_provider",
+                            "external_api_model",
+                        ]
+                    },
+                ],
+            },
+            "id": 1,
+        }
+        headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
 
-    try:
-        async with httpx.AsyncClient(timeout=5) as client:
-            r = await client.post(f"{odoo_url}/jsonrpc", json=payload, headers=headers)
-            if r.status_code == 200:
-                clusters = r.json().get("result", [])
-                clusters = clusters or []
-                for c in clusters:
-                    if c.get("trust_mode") == "company_multi_gpu":
-                        pass
-                    else:
-                        if result["rpc_cluster_id"] is None:
-                            result["rpc_cluster_id"] = c["id"]
-                            result["fallback_policy"] = {
-                                "allow_dynamo_fallback": c.get(
-                                    "allow_dynamo_fallback", False
-                                ),
-                                "allow_rpc_partial_fallback": c.get(
-                                    "allow_rpc_partial_fallback", False
-                                ),
-                                "allow_marketplace_fallback": c.get(
-                                    "allow_marketplace_fallback", False
-                                ),
-                                "allow_external_api_fallback": c.get(
-                                    "allow_external_api_fallback", False
-                                ),
-                                "external_api_provider": c.get(
-                                    "external_api_provider", "openai"
-                                ),
-                                "external_api_model": c.get(
-                                    "external_api_model", "gpt-4o"
-                                ),
-                            }
-    except Exception as e:
-        _logger.warning(f"Failed to query Odoo GPU clusters: {e}")
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                r = await client.post(
+                    f"{odoo_url}/jsonrpc", json=payload, headers=headers
+                )
+                if r.status_code == 200:
+                    clusters = r.json().get("result", [])
+                    clusters = clusters or []
+                    for c in clusters:
+                        if c.get("trust_mode") == "company_multi_gpu":
+                            pass
+                        else:
+                            if result["rpc_cluster_id"] is None:
+                                result["rpc_cluster_id"] = c["id"]
+                                result["fallback_policy"] = {
+                                    "allow_dynamo_fallback": c.get(
+                                        "allow_dynamo_fallback", False
+                                    ),
+                                    "allow_rpc_partial_fallback": c.get(
+                                        "allow_rpc_partial_fallback", False
+                                    ),
+                                    "allow_marketplace_fallback": c.get(
+                                        "allow_marketplace_fallback", False
+                                    ),
+                                    "allow_external_api_fallback": c.get(
+                                        "allow_external_api_fallback", False
+                                    ),
+                                    "external_api_provider": c.get(
+                                        "external_api_provider", "openai"
+                                    ),
+                                    "external_api_model": c.get(
+                                        "external_api_model", "gpt-4o"
+                                    ),
+                                }
+        except Exception as e:
+            _logger.warning(f"Failed to query Odoo GPU clusters: {e}")
 
     monitor = get_health_monitor()
     for node in monitor.get_healthy_nodes_by_role("rpc_worker"):
@@ -461,8 +473,7 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
                     "method": "execute_kw",
                     "args": [
                         os.getenv("ODOO_DB", "odoo"),
-                        int(os.getenv("ODOO_USER", "1")),
-                        os.getenv("ODOO_PASSWORD", "admin"),
+                        *require_service_credentials(),
                         "gpu.node",
                         "search_read",
                         [
@@ -755,6 +766,12 @@ async def _on_rpc_node_failure(node: NodeHealth) -> None:
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
 
+    # Only the scoped service user, never an administrator (#3).
+    creds = service_credentials()
+    if creds is None:
+        _logger.error("Cluster lookup for a failed node skipped: %s", NOT_CONFIGURED)
+        return
+
     # Find every cluster that contains a node with this node_id.
     payload = {
         "jsonrpc": "2.0",
@@ -764,8 +781,7 @@ async def _on_rpc_node_failure(node: NodeHealth) -> None:
             "method": "execute_kw",
             "args": [
                 os.getenv("ODOO_DB", "odoo"),
-                int(os.getenv("ODOO_USER", "1")),
-                os.getenv("ODOO_PASSWORD", "admin"),
+                *creds,
                 "gpu.cluster",
                 "search_read",
                 [[("node_ids.node_id", "=", node.node_id)]],

@@ -101,6 +101,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
+from odoo_service_user import NOT_CONFIGURED, service_credentials
+
 _logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------
@@ -109,8 +111,8 @@ _logger = logging.getLogger(__name__)
 PROXY_URL = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
 PROXY_API_KEY = os.getenv("ODOO_API_KEY", "")
 ODOO_DB = os.getenv("ODOO_DB", "odoo")
-ODOO_UID = int(os.getenv("ODOO_USER", "1"))
-ODOO_PASSWORD = os.getenv("ODOO_PASSWORD", "admin")
+# The Odoo account comes from odoo_service_user at each call (#3): the
+# scoped service user only, never an administrator, and never a default.
 
 # Paths inside the langgraph-server container.
 COMPOSE_FILE = os.getenv(
@@ -231,6 +233,14 @@ class RPCScheduler:
     # Odoo RPC helpers
     # -------------------------------------------------------------------------
 
+    @staticmethod
+    def _service_user():
+        """The Odoo service user's (uid, password), or RPCSchedulerError."""
+        creds = service_credentials()
+        if creds is None:
+            raise RPCSchedulerError(NOT_CONFIGURED)
+        return creds
+
     async def _odoo_rpc(
         self,
         model: str,
@@ -254,8 +264,7 @@ class RPCScheduler:
                 "method": "execute_kw",
                 "args": [
                     ODOO_DB,
-                    ODOO_UID,
-                    ODOO_PASSWORD,
+                    *self._service_user(),
                     model,
                     method,
                     args,
@@ -1408,8 +1417,7 @@ class RPCScheduler:
                 "method": "execute_kw",
                 "args": [
                     ODOO_DB,
-                    ODOO_UID,
-                    ODOO_PASSWORD,
+                    *self._service_user(),
                     model,
                     "search_read",
                     [domain],
