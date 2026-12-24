@@ -134,7 +134,7 @@ The script:
 
 * Waits for /v1/models to respond 200.
 
-* Prints the endpoint URL and the generated DYNAMO_API_KEY.
+* Prints the endpoint URL. A DYNAMO_API_KEY it generates (when none is set) goes to `~/.nettrades/dynamo-api-key` (mode 600); the output names the file and never shows the key.
 
 ### Wire vLLM into LangGraph
 
@@ -147,7 +147,7 @@ LangGraph reaches vLLM at LLM_BASE_URL from inside its container, where `localho
 cd deploy/docker
 # Append or update these two lines in .env:
 #   LLM_BASE_URL=http://<V100-LAN-IP>:8001/v1
-#   DYNAMO_API_KEY=<key printed by the vLLM install>
+#   DYNAMO_API_KEY=<the key in ~/.nettrades/dynamo-api-key>
 docker compose up -d --force-recreate langgraph-server
 cd ../..
 ```
