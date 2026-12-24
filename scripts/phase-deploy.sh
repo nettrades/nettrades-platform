@@ -657,6 +657,13 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR" "$ODOO_DATA_DIR"
     mkdir -p "redirector/landing-page"
 
+    # Host folders under the home directory that docker-compose.yaml
+    # bind-mounts (~/.nettrades/backups). They are made here, as the
+    # installing user, before the first "compose up": when one is missing,
+    # the Docker daemon makes it as root, ~/.nettrades then belongs to root,
+    # and the installer's own writes under it fail with "Permission denied".
+    mkdir -p "$HOME/.nettrades/backups"
+
     # Ensure rpc.env exists BEFORE docker compose up. If this file is
     # missing, Docker creates it as a directory when binding the mount
     # into the master container, which breaks the RPC track and leaves a
@@ -1645,7 +1652,7 @@ EOF
             -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
             -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
             -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG"
+            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
 
         ADMIN_UID=$(grep '^ADMIN_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
         SERVICE_UID=$(grep '^NETTRADES_SERVICE_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
@@ -1765,7 +1772,7 @@ EOF
             -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
             -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
             -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG"
+            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
 
         # Parse the same structured output from the second pass.
         # The values are the same ones written by the first pass, but

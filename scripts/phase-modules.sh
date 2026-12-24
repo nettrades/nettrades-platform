@@ -124,7 +124,7 @@ if [[ -f "$ODOO_ADMIN_SCRIPT" ]] && [[ -n "${ODOO_ADMIN_PASSWORD:-}" ]]; then
         -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
         -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
         -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-        odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG"
+        odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
     CONFIGURE_EXIT=$?
     set -e
 
