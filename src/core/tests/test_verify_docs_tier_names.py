@@ -57,7 +57,8 @@ def test_old_tier_name_in_prose_fails(tmp_path, line, old):
     "line",
     [
         "Run `nettrades-setup.sh sub-hub --force`.",
-        "The agent is scripts/spoke-agent.py and the unit is nettrades-spoke.",
+        "The installer is scripts/install-spoke.sh and the unit is nettrades-spoke.",
+        "A unit named spoke-rpc.service is a name.",
         "Its config is /etc/nettrades/spoke/config.yaml.",
         "WireGuard supports a hub-and-spoke topology.",
         'The NODE was formerly called "spoke" (ADR-031).',

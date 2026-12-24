@@ -48,7 +48,7 @@ def private(tmp_path, name, text, mode=0o600):
     return f
 
 
-# ---- no installer or Launcher path uses spoke-agent.py ---------------------
+# ---- no installer or Launcher path uses the retired Python agent ----------
 def _installer_and_launcher_files():
     files = sorted((REPO / "scripts").glob("*.sh"))
     files += sorted((REPO / "scripts" / "lib").glob("*.sh"))
@@ -57,7 +57,7 @@ def _installer_and_launcher_files():
     return files
 
 
-def test_no_installer_or_launcher_path_references_spoke_agent():
+def test_no_installer_or_launcher_path_names_the_python_agent():
     found = [
         str(p.relative_to(REPO))
         for p in _installer_and_launcher_files()
@@ -353,6 +353,18 @@ def test_installer_unit_has_memory_and_priority_limits():
         "CPUWeight=50",
     ):
         assert line in unit, line
+
+
+def test_the_unit_gives_the_worker_time_to_drain():
+    # On stop the daemon tells the Coordinator it is draining and keeps
+    # rpc-server running up to --drain-seconds (default 30, at most 40) for
+    # work already on it (nettrades-netsvc/drain.go), then stops as usual.
+    # systemd must not kill it first.
+    unit = _unit()
+    assert "KillSignal=SIGTERM" in unit
+    assert "TimeoutStopSec=90" in unit
+    exec_start = next(l for l in unit.splitlines() if l.startswith("ExecStart="))
+    assert "--drain-seconds" not in exec_start  # the daemon's default applies
 
 
 def test_an_old_python_agent_is_stopped_and_removed():

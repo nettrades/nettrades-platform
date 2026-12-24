@@ -946,10 +946,12 @@ MemoryMax=${MEMORY_MAX}
 Nice=10
 CPUWeight=50
 
-# On stop the daemon reports draining=true to the Coordinator, so new
-# requests go elsewhere, then stops its rpc-servers.
+# On stop the daemon tells the Coordinator it is draining, so new work goes
+# elsewhere, keeps rpc-server running up to --drain-seconds (default 30) for
+# work already on it, then stops its rpc-servers (nettrades-netsvc/drain.go).
+# 90 s covers the drain and the rest of the stop.
 KillSignal=SIGTERM
-TimeoutStopSec=60
+TimeoutStopSec=90
 
 [Install]
 WantedBy=multi-user.target
