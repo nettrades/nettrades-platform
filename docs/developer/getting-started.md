@@ -251,7 +251,7 @@ Navigate to `http://your domain name:3002` in your browser.
 
 #### 2. Download a Model
 
-Click **Models -> Download Model** -> Select a model (e.g., DeepSeek 1.5B) -> Click **Download**
+Click **Models -> Download Model** -> Select a model (e.g., Gemma 4 E4B) -> Click **Download**
 
 #### 3. Start Chatting
 
