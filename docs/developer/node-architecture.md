@@ -119,8 +119,7 @@ Joined NODE (enrolled with a Coordinator): the Coordinator's policy selects the 
 
 ## Host safety
 A NODE runs on someone's computer, so it must never make that computer
-unusable. The design is `node-host-safety.md` (PR #170; ADR-046,
-proposed).
+unusable. The design is `node-host-safety.md` (PR #170; ADR-046).
 - **Always on (merged, #176):** a GPU memory reserve through llama.cpp's
   `--fit` and `--fit-target` (more on a GPU that drives a display), small GPU
   batches on a display GPU, low CPU priority with cores left for the person,

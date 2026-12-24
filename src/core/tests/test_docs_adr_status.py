@@ -71,13 +71,15 @@ def stale_mentions(statuses: dict, pages) -> list:
     for rel, path in pages:
         if rel in DATED_RECORDS:
             continue
-        for n, line in enumerate(
-            path.read_text(encoding="utf-8", errors="replace").splitlines(), 1
-        ):
-            for m in PROPOSED.finditer(line):
-                adr = m.group(1) or m.group(2)
-                if statuses.get(adr) == "Accepted":
-                    found.append(f"{rel}:{n}: ADR-{adr} is Accepted in DECISIONS.md")
+        # The whole page at once: a mention can be split across two lines
+        # ("(ADR-048,\n  proposed)"), and every \s in the pattern matches a
+        # line break too.
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for m in PROPOSED.finditer(text):
+            adr = m.group(1) or m.group(2)
+            if statuses.get(adr) == "Accepted":
+                n = text.count("\n", 0, m.start()) + 1
+                found.append(f"{rel}:{n}: ADR-{adr} is Accepted in DECISIONS.md")
     return found
 
 
@@ -97,14 +99,21 @@ def test_the_pattern_finds_each_form(tmp_path):
         "| x | ADR-044 (proposed), #178 |\n"
         "the broker (ADR-045 decision 8, proposed).\n"
         "Agent Studio (ADR-042, proposed) waits\n"
-        "ADR-047 (accepted) moved it\n",
+        "ADR-047 (accepted) moved it\n"
+        "the model cache (ADR-048,\n  proposed).\n",
         encoding="utf-8",
     )
     found = stale_mentions(
-        {"042": "Proposed", "044": "Accepted", "045": "Accepted", "047": "Accepted"},
+        {
+            "042": "Proposed",
+            "044": "Accepted",
+            "045": "Accepted",
+            "047": "Accepted",
+            "048": "Accepted",
+        },
         [("p.md", page)],
     )
-    assert [f.split(":")[1] for f in found] == ["1", "2", "3", "4"], found
+    assert [f.split(":")[1] for f in found] == ["1", "2", "3", "4", "7"], found
 
 
 def test_no_page_calls_an_accepted_adr_proposed():
