@@ -35,3 +35,10 @@ Models write their answers in Markdown. `markdown.js` reads it and builds the pa
 - While an answer is being written, only the part that changes is drawn again, so finished parts can be selected and copied.
 
 `Markdown.show(element, text, options)` draws an answer, and `Markdown.parse(text)` gives its parts as plain data. The file's header lists where it differs from CommonMark, and why.
+
+## Tests
+
+`npm test` runs everything. Most tests need nothing installed. Two kinds start Electron, on a virtual display (`xvfb-run`), so no window opens on your screen; without `xvfb-run` they are skipped on your computer, and fail on CI:
+
+- **The screen tests** (`test-e2e/`, #418) open the real page with a stand-in for the main process, click, and look at what it shows. Run one on your own screen with its script, for example `npm run test:chat-stream`. A new one uses `test-e2e/screen.js` and gets a script `test:<name>`; `test/screens.test.js` and CI then run it too.
+- **The first start** (`npm run test:first-start`) starts the real Launcher and checks that it contacts nothing outside the computer.

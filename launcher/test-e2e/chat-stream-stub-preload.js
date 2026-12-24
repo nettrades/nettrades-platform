@@ -6,10 +6,11 @@
 //   empty success. It replaces the chat's methods with fakes that answer
 //   like the main process:
 //     - nodeModelAdmission lists one model on this computer;
-//     - nodeChatStream sends its text as 'node-chat-text' events, one piece
-//       every 150 ms, and resolves with the whole answer. Call n uses
-//       NT_TEST_STREAMS[n] when given (a piece { r } is thinking), else
-//       NT_TEST_PIECES;
+//     - nodeChatStream sends its text as 'node-chat-text' events and
+//       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
+//       piece { r } is thinking. Nothing goes out by itself: the test calls
+//       __chatSend(k) for the next k pieces and __chatEnd() to finish the
+//       answer, so it can look at the page at any point of an answer;
 //     - nodeChatStop ends the stream, which then resolves as stopped with
 //       the text so far.
 //   Every call is recorded, so the test can check what the page sent.
@@ -19,13 +20,12 @@
 'use strict';
 const { contextBridge } = require('electron');
 
-const PIECES = JSON.parse(process.env.NT_TEST_PIECES || '[]');
 const STREAMS = JSON.parse(process.env.NT_TEST_STREAMS || '[]');
-let callNo = 0;
 const calls = [];
 const record = (name, args) => calls.push({ name, args: JSON.parse(JSON.stringify(args)) });
 const listeners = new Set();
-const streams = new Map(); // id -> { stop() }
+let answers = 0;
+let open = null; // the answer being written: { id, pieces, sent, thought, resolve }
 
 const empty = () => Promise.resolve({ success: true, data: [], models: [], items: [], containers: [] });
 const api = {};
@@ -35,38 +35,29 @@ api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: 'small.g
 api.onNodeChatText = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
 api.nodeChatStream = (id, body) => {
     record('nodeChatStream', [id, body]);
-    const pieces = STREAMS[callNo] || PIECES;
-    callNo += 1;
-    return new Promise((resolve) => {
-        let sent = '';
-        let thought = '';
-        let i = 0;
-        const timer = setInterval(() => {
-            if (i >= pieces.length) {
-                clearInterval(timer); streams.delete(id);
-                resolve({ success: true, content: sent, reasoning: thought, finishReason: 'stop' });
-                return;
-            }
-            const p = pieces[i];
-            const text = typeof p === 'string' ? p : '';
-            const reasoning = typeof p === 'string' ? '' : p.r;
-            sent += text;
-            thought += reasoning;
-            for (const cb of listeners) cb({ id, text, reasoning });
-            i += 1;
-        }, 150);
-        streams.set(id, { stop: () => {
-            clearInterval(timer); streams.delete(id);
-            resolve({ success: false, stopped: true, error: 'stopped', content: sent, reasoning: thought });
-        } });
-    });
+    return new Promise((resolve) => { open = { id, pieces: [...(STREAMS[answers++] || [])], sent: '', thought: '', resolve }; });
 };
+function end(result) {
+    const a = open;
+    open = null;
+    a.resolve({ ...result, content: a.sent, reasoning: a.thought });
+}
 api.nodeChatStop = (id) => {
     record('nodeChatStop', [id]);
-    const s = streams.get(id);
-    if (s) s.stop();
-    return Promise.resolve({ success: !!s });
+    const found = !!open && open.id === id;
+    if (found) end({ success: false, stopped: true, error: 'stopped' });
+    return Promise.resolve({ success: found });
 };
 
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatCalls', () => calls.slice());
+contextBridge.exposeInMainWorld('__chatSend', (count) => {
+    for (const p of open.pieces.splice(0, count)) {
+        const text = typeof p === 'string' ? p : '';
+        const reasoning = typeof p === 'string' ? '' : p.r;
+        open.sent += text;
+        open.thought += reasoning;
+        for (const cb of listeners) cb({ id: open.id, text, reasoning });
+    }
+});
+contextBridge.exposeInMainWorld('__chatEnd', () => end({ success: true, finishReason: 'stop' }));
