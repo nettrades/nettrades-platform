@@ -485,7 +485,7 @@ Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially 
 
 ## 9. Diagram 7 — NODE registration and heartbeat paths
 
-> **Being replaced.** This section shows the old `spoke-agent.py` registration. New NODEs enrol with a single-use token and a per-NODE key pair, and sign their heartbeats (ADR-034 decision 9, #167). The proposed ADR-047 and ADR-048 move the GPU worker into the NODE daemon, and add discovery, pairing codes and fleet tokens.
+> **Being replaced.** This section shows the old `spoke-agent.py` registration. New NODEs enrol with a single-use token and a per-NODE key pair, and sign their heartbeats (ADR-034 decision 9, #167). ADR-047 and ADR-048 move the GPU worker into the NODE daemon, and add discovery, pairing codes and fleet tokens.
 
 A NODE talks to three different endpoints with three different purposes. Confusing them is a common source of "the NODE registered but the platform doesn't see it" bugs.
 
@@ -924,13 +924,13 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Idempotency keys | odoo_proxy/main.py | No code |
 | Federation registry | FUTURE-STATE.md Phase 2 | No code |
 | Marketplace booking | FUTURE-STATE.md Phase 2 | gpu.sharing.schedule model exists; no booking flow |
-| External API adapters (OpenAI, Anthropic, Google) | ADR-045 (proposed) | allow_external_api_fallback exists; one provider through the Odoo bridge today. Planned: keys in OpenBao on the Coordinator per NODE group, or on chosen computers where the administrator allows it; rules by workspace, NODE group, task and data class, set in the admin screens |
-| Provider registry: Dynamo and other data-centre engines | ADR-045 (proposed), #180 | Dynamo is one Compose service with its key in `.env`; the registry and the authenticating gateway are not built |
-| Application keys and workspaces | ADR-044 (proposed), #178, #179 | Not started |
-| NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 (proposed) | Enrolment with single-use tokens is merged (#167); the rest is not built |
-| Host safety modes and settings | ADR-046 (proposed), #173 to #175 | Always-on limits merged (#176); modes not built |
-| Salesforce / SAP / Oracle connectors | ADR-043 (proposed): Connector Gateway | ConnectorRegistry exists; only Odoo is wired. The adapters are rebuilt in `nettrades-connectors/` |
-| Multi-tenant Odoo | — | Dropped: Odoo leaves the platform (ADR-043, proposed) |
+| External API adapters (OpenAI, Anthropic, Google) | ADR-045 | `allow_external_api_fallback` exists in the supervisor settings; the Odoo bridge route that carried it was removed (#259). Planned: keys in OpenBao on the Coordinator per NODE group, or on chosen computers where the administrator allows it; rules by workspace, NODE group, task and data class, set in the admin screens |
+| Provider registry: Dynamo and other data-centre engines | ADR-045, #180, #250 | Built: `inference_providers.py` registers Dynamo, vLLM, SGLang and OpenAI-compatible endpoints behind a gateway that must check keys, and routing places requests on them by data class (#250). Still planned: keys per NODE group, quotas and budgets |
+| Application keys and workspaces | ADR-044, #178, #179 | NODE application keys built (#178, `internal/appkeys`); Coordinator keys, workspaces and quotas not started (#179) |
+| NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 | Enrolment with single-use tokens is built (#167), and the organisation's model source is in review (#310); discovery, pairing codes, fleet tokens and the model cache are not |
+| Host safety modes and settings | ADR-046, #173 to #175 | Always-on limits merged (#176); modes not built |
+| Salesforce / SAP / Oracle connectors | ADR-043: Connector Gateway | ConnectorRegistry exists; only Odoo is wired. The adapters are rebuilt in `nettrades-connectors/` |
+| Multi-tenant Odoo | — | Dropped: Odoo leaves the platform (ADR-043) |
 | Expert loop stage A: review queue, `reviewer` role, Review API | ADR-039, roadmap M3 | Prototype in Odoo (`nettrades_ask_someone`, `nettrades_good_answer`); Coordinator version not started |
 | Expert loop stages B–C: datasets, LoRA fine-tuning, evaluation gate, versioned promotion | ADR-039, roadmap M4 | Prototype in Odoo (`nettrades_self_improving`, `nettrades_data_collection`, `ft.*` models) with no evaluation gate |
 | Expert marketplace on the HUB (stage D) | ADR-037, ADR-039, roadmap M6 | Prototype in Odoo with Stripe escrow; HUB not started |

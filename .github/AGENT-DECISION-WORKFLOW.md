@@ -38,6 +38,7 @@ The PR cannot leave draft until a maintainer adds the `human:approved` label.
 The maintainer reviews the PR body and the diff.
 
 ## Agent Workflow 4 — Forbidden
+- `AGENTS.md` (the agent constitution)
 - `DECISIONS.md`
 - `LEGAL/**`
 - `ETHICAL-STATEMENT.md`

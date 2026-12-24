@@ -82,7 +82,10 @@ confirm_force_production "1"
 # -----------------------------------------------------------------------------
 # Phase marker
 # -----------------------------------------------------------------------------
-if phase_completed 1; then
+# Skip only when the secrets are already written: nettrades-setup.sh marks
+# phase 1 done after the development environment, which doesn't write .env,
+# so the marker alone doesn't mean .env exists.
+if phase_completed 1 && [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then
     log_warning "Phase 1 already completed. Use --force to re-run."
     exit 0
 fi
@@ -383,6 +386,22 @@ safe_sed_replace "$ENV_FILE" "WIREGUARD_PRIVATE_KEY" "$WIREGUARD_PRIVATE_KEY"
 safe_sed_replace "$ENV_FILE" "WIREGUARD_PUBLIC_KEY" "$WIREGUARD_PUBLIC_KEY"
 safe_sed_replace "$ENV_FILE" "GRAFANA_PASSWORD" "$GRAFANA_PASSWORD"
 safe_sed_replace "$ENV_FILE" "PROMETHEUS_PASSWORD" "$PROMETHEUS_PASSWORD"
+
+# The model to install, when the installer is told one (NETTRADES_MODEL, a
+# download-model.sh key such as qwen3-0.6b; the staging workflow uses it).
+# MODEL_FILE is that model's GGUF file name, so llama-cpp loads what
+# phase-deploy.sh downloads. Without it the template's model stands.
+if [[ -n "${NETTRADES_MODEL:-}" ]]; then
+    model_url="$(bash "$SCRIPT_DIR/download-model.sh" --model "$NETTRADES_MODEL" \
+        --format gguf --print-sources 2>/dev/null | awk 'NR == 1 {print $1}')"
+    if [[ "$model_url" != https://* ]]; then
+        log_error "NETTRADES_MODEL=$NETTRADES_MODEL is not a model download-model.sh knows"
+        exit 1
+    fi
+    safe_sed_replace "$ENV_FILE" "MODEL_NAME" "$NETTRADES_MODEL"
+    safe_sed_replace "$ENV_FILE" "MODEL_FILE" "${model_url##*/}"
+    log_info "Model: $NETTRADES_MODEL (${model_url##*/})"
+fi
 safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
 safe_sed_replace "$ENV_FILE" "LANGGRAPH_API_KEY" "$LANGGRAPH_API_KEY"
 safe_sed_replace "$ENV_FILE" "SESSION_SECRET" "$SESSION_SECRET"
