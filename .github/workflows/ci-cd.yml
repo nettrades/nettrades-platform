@@ -78,13 +78,16 @@ jobs:
           if [ "${#files[@]}" -eq 0 ]; then echo "No Python files changed"; exit 0; fi
           isort --check --diff "${files[@]}"
 
-      - name: Lint changed shell files (ShellCheck)
+      # Every tracked shell script, at ShellCheck's default severity (style
+      # and up), with no suppressions needed: main is clean at that level
+      # since #371, so any finding is new (#67).
+      - name: Lint shell scripts (ShellCheck, default severity)
         if: github.event_name == 'pull_request'
         run: |
-          git diff --name-only --diff-filter=ACMR -z "$LINT_BASE_REF...HEAD" -- '*.sh' > "$RUNNER_TEMP/changed-shell-files"
-          mapfile -d '' -t files < "$RUNNER_TEMP/changed-shell-files"
-          if [ "${#files[@]}" -eq 0 ]; then echo "No Shell files changed"; exit 0; fi
-          shellcheck --severity=warning "${files[@]}"
+          git ls-files -z -- '*.sh' > "$RUNNER_TEMP/shell-files"
+          mapfile -d '' -t files < "$RUNNER_TEMP/shell-files"
+          if [ "${#files[@]}" -eq 0 ]; then echo "No shell scripts"; exit 0; fi
+          shellcheck "${files[@]}"
 
   # =========================================================================
   # 2. SECURITY SCANNING (Trivy + Dependency Review)
