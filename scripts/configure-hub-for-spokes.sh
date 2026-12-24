@@ -59,7 +59,9 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ "$TTL" =~ ^[0-9]+$ ]] && (( TTL >= 60 && TTL <= 86400 )) || die "--ttl must be 60 to 86400 seconds."
+if ! [[ "$TTL" =~ ^[0-9]+$ ]] || (( TTL < 60 || TTL > 86400 )); then
+    die "--ttl must be 60 to 86400 seconds."
+fi
 [[ -n "$OUT" ]] || die "--out needs a file name."
 [[ ! -e "$OUT" ]] || die "$OUT exists: choose another --out, or delete it first (a token is used once)."
 command -v curl >/dev/null || die "curl is required."

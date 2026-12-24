@@ -227,8 +227,8 @@ fi
 # Extract and check the backup BEFORE touching anything
 # -----------------------------------------------------------------------------
 TEMP_DIR=$(mktemp -d)
-cleanup() { rm -rf "$TEMP_DIR"; [[ -n "$RESTORE_TMP" ]] && rm -rf "$RESTORE_TMP"; return 0; }
-trap cleanup EXIT
+# On every exit: remove the extracted backup and any restore scratch space.
+trap 'rm -rf "$TEMP_DIR"; if [[ -n "$RESTORE_TMP" ]]; then rm -rf "$RESTORE_TMP"; fi' EXIT
 
 log_step "Extracting backup..."
 if ! tar xzf "$BACKUP_FILE" -C "$TEMP_DIR"; then

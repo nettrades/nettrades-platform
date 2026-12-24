@@ -285,8 +285,9 @@ COORDINATOR_URL="https://${COORD_HOST}:${COORD_PORT}"
 
 [[ "$NODE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$ ]] \
     || die "Invalid --node-name: $NODE_NAME (letters, digits, . _ -; up to 63)"
-[[ "$RPC_PORT" =~ ^[0-9]+$ ]] && (( RPC_PORT >= 1024 && RPC_PORT <= 65000 )) \
-    || die "Invalid --rpc-port: $RPC_PORT (1024-65000)"
+if ! [[ "$RPC_PORT" =~ ^[0-9]+$ ]] || (( RPC_PORT < 1024 || RPC_PORT > 65000 )); then
+    die "Invalid --rpc-port: $RPC_PORT (1024-65000)"
+fi
 
 ipv4_ok() { [[ "$1" =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]] \
     && (( BASH_REMATCH[1] <= 255 && BASH_REMATCH[2] <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255 )); }
@@ -307,8 +308,9 @@ fi
 WG_ADDRESS=""
 if [[ -n "$WG_CONFIG_FILE" ]]; then
     check_private_file "$WG_CONFIG_FILE" "WireGuard configuration"
-    grep -q '^\[Interface\]' "$WG_CONFIG_FILE" && grep -q '^\[Peer\]' "$WG_CONFIG_FILE" \
-        || die "The WireGuard configuration $WG_CONFIG_FILE needs an [Interface] and a [Peer] section."
+    if ! grep -q '^\[Interface\]' "$WG_CONFIG_FILE" || ! grep -q '^\[Peer\]' "$WG_CONFIG_FILE"; then
+        die "The WireGuard configuration $WG_CONFIG_FILE needs an [Interface] and a [Peer] section."
+    fi
     WG_ADDRESS="$(sed -n 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*\([0-9.]*\).*/\1/p' "$WG_CONFIG_FILE" | head -1)"
     ipv4_ok "$WG_ADDRESS" || die "The WireGuard configuration $WG_CONFIG_FILE has no IPv4 Address in [Interface]."
     [[ -n "$RPC_HOST" ]] || RPC_HOST="$WG_ADDRESS"
