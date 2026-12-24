@@ -119,6 +119,7 @@ from routes import (
     threads_router,
     wireguard_router,
 )
+from routes.inference import finish_cleanups
 from security.prompt_injection import PromptInjectionMiddleware
 
 # -----------------------------------------------------------------------------
@@ -638,6 +639,13 @@ async def lifespan(app: FastAPI):
                     pass
         except Exception as e:
             logger.warning(f"Error stopping inventory loop: {e}")
+
+        # Streamed requests write their records when they end: let the last
+        # ones finish before the pools are closed.
+        try:
+            await finish_cleanups()
+        except Exception as e:
+            logger.warning(f"Error finishing streamed requests: {e}")
 
         ml_models.clear()
         operational_mode.configure(None)

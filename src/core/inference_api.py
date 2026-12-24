@@ -315,8 +315,8 @@ async def complete(target: Target, body: dict, record: Record) -> tuple[int, Any
 
 
 class _SSEUsage:
-    """Reads the usage object from streamed chunks as they pass, without
-    changing them. Only complete lines are parsed."""
+    """Reads the usage object and the end mark from streamed chunks as they
+    pass, without changing them. Only complete lines are parsed."""
 
     def __init__(self, record: Record):
         self.record = record
@@ -330,7 +330,13 @@ class _SSEUsage:
             if not line.startswith(b"data:"):
                 continue
             data = line[5:].strip()
-            if not data or data == b"[DONE]":
+            if data == b"[DONE]":
+                # The answer is complete. OpenAI clients close the stream as
+                # soon as they read this, often before the engine's stream
+                # is read to its end.
+                self.record.status = "ok"
+                continue
+            if not data:
                 continue
             try:
                 obj = json.loads(data)
