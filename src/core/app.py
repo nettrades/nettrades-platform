@@ -348,7 +348,7 @@ async def _copy_odoo_inventory(pool) -> Optional[int]:
                     # every deploy. For the local node only — a spoke's heartbeat is the
                     # authoritative source for that spoke's hardware.
                     _HUB_MANIFEST = "/app/hub-manifest.json"
-                    if os.path.exists(_HUB_MANIFEST):
+                    if os.path.isfile(_HUB_MANIFEST):
                         try:
                             with open(_HUB_MANIFEST) as _f:
                                 _manifest = json.load(_f)
@@ -356,8 +356,15 @@ async def _copy_odoo_inventory(pool) -> Optional[int]:
                             _m_host = _manifest.get("hostname") or ""
                             # Match: this node's hostname matches the manifest hostname,
                             # OR the endpoint points at the local inference container.
-                            if (n.get("hostname") == _m_host) or (
-                                "llama-cpp" in (n.get("endpoint") or "")
+                            # A manifest without a "gpus" list ({} when the
+                            # installer's hardware detection failed) says nothing.
+                            if (
+                                isinstance(_manifest, dict)
+                                and "gpus" in _manifest
+                                and (
+                                    (n.get("hostname") == _m_host)
+                                    or ("llama-cpp" in (n.get("endpoint") or ""))
+                                )
                             ):
                                 gpus = _m_gpus
                                 total_vram_mb = sum(

@@ -13,6 +13,20 @@ if [[ -z "${log_info:-}" ]]; then
 fi
 
 # -----------------------------------------------------------------------------
+# Output that must not reach the terminal or a CI log
+# -----------------------------------------------------------------------------
+# configure-odoo-admin.sh prints the service user's password and API key on
+# stdout, for the installer to store in .env. The installer keeps the full
+# output in a temporary file (mktemp: mode 600, removed after parsing) and
+# shows the operator the rest through this filter:
+#     ... 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
+# The "|| true" keeps a pipeline under pipefail from failing when every line
+# was dropped (grep -v exits 1 when it prints nothing).
+nettrades_hide_secret_lines() {
+    grep --line-buffered -vE '^(NETTRADES_SERVICE_PASSWORD|NETTRADES_SERVICE_API_KEY)=' || true
+}
+
+# -----------------------------------------------------------------------------
 # OS Detection
 # -----------------------------------------------------------------------------
 detect_os() {

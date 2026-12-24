@@ -1163,7 +1163,10 @@ services:
       # Read-only: ASR does not write to the models volume.
       - ./dynamo-data/models:/models:ro
     ports:
-      - "127.0.0.1:8081:8081"
+      # Loopback only, for debugging. Host port 8081 is Keycloak's admin
+      # console, so this one is LLAMA_ASR_HOST_PORT (default 8083); inside
+      # the network the asr proxy still calls llama-asr:8081.
+      - "127.0.0.1:${LLAMA_ASR_HOST_PORT:-8083}:8081"
     command:
       - "-m"
       - "/models/audar-asr/Audar-ASR-V1-Flash-Q8_0.gguf"

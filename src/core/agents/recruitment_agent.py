@@ -32,13 +32,14 @@
 
 import json
 import logging
-from langgraph.graph import StateGraph, END, START
+
+from langgraph.graph import END, START, StateGraph
 
 from tools import make_llm_for_track
 from tools.odoo_tools import (
+    crm_lead_create,
     hr_job_search,
     res_partner_search,
-    crm_lead_create,
 )
 
 _logger = logging.getLogger(__name__)
@@ -54,6 +55,7 @@ class RecruitmentState(dict):
         - candidates: List of candidate records from Odoo
         - rankings: List of ranked candidates from the LLM
     """
+
     pass
 
 
@@ -119,11 +121,13 @@ def create_recruitment_agent() -> StateGraph:
         # Search for freelancers and job seekers
         # In production, this would use a more sophisticated search
         # with pgvector for skill similarity
-        candidates = await res_partner_search([
-            ("user_type", "in", ["freelancer", "job_seeker"]),
-            # In production, we would filter by skills using pgvector
-            # For now, we get all candidates
-        ])
+        candidates = await res_partner_search(
+            [
+                ("user_type", "in", ["freelancer", "job_seeker"]),
+                # In production, we would filter by skills using pgvector
+                # For now, we get all candidates
+            ]
+        )
 
         state["candidates"] = candidates
         _logger.info(f"Found {len(candidates)} candidates")
@@ -175,9 +179,7 @@ def create_recruitment_agent() -> StateGraph:
             # Construct the LLM for this invocation based on the track
             # selected by the supervisor. Lower temperature for more
             # deterministic results.
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             _logger.debug(f"LLM response: {response.content}")
 
@@ -186,7 +188,8 @@ def create_recruitment_agent() -> StateGraph:
             content = response.content
             # Try to extract JSON from the response
             import re
-            json_match = re.search(r'\[.*\]', content, re.DOTALL)
+
+            json_match = re.search(r"\[.*\]", content, re.DOTALL)
             if json_match:
                 rankings = json.loads(json_match.group())
             else:
@@ -224,13 +227,15 @@ def create_recruitment_agent() -> StateGraph:
 
         for match in rankings:
             try:
-                await crm_lead_create({
-                    "name": f"Match for {job.get('name', 'Unknown Job')}: "
-                            f"{match.get('reasoning', '')[:50]}",
-                    "partner_id": match.get("partner_id"),
-                    "description": match.get("reasoning", ""),
-                    "type": "lead",
-                })
+                await crm_lead_create(
+                    {
+                        "name": f"Match for {job.get('name', 'Unknown Job')}: "
+                        f"{match.get('reasoning', '')[:50]}",
+                        "partner_id": match.get("partner_id"),
+                        "description": match.get("reasoning", ""),
+                        "type": "lead",
+                    }
+                )
                 _logger.info(f"Created lead for candidate {match.get('partner_id')}")
             except Exception as e:
                 _logger.error(f"Failed to create lead: {e}")
