@@ -206,6 +206,14 @@ services:
       context: ../../
       dockerfile: deploy/docker/Dockerfile.odoo
     container_name: odoo
+    # Odoo works in its own database only. Without a database name, its cron
+    # runs on every database the odoo user owns and connects to each one
+    # (nettrades_infra and checkpoints too). The image's
+    # entrypoint passes these options on to odoo. The database list (and
+    # with it the database manager) is off. The installer's first set-up
+    # runs its own command (odoo -d odoo -i base), unaffected by this one.
+    # "$$" is Compose for a literal "$": the filter is ^odoo$.
+    command: ["--database=odoo", "--db-filter=^odoo$$", "--no-database-list"]
     # Odoo is the trusted governance layer - always use runc for performance
     runtime: ${RUNTIME_ODOO:-}
     ports:
