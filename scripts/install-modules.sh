@@ -11,14 +11,18 @@
 #
 # USAGE:
 #   ./install-modules.sh [--force] [--upgrade] [--auto] [--verbose] [--help]
-#                        [--modules=module1,module2,...]
+#                        [--with-parked] [--modules=module1,module2,...]
 #
 # OPTIONS:
 #   --force        Reinstall modules even if already installed
 #   --upgrade      Upgrade existing modules to the latest version
 #   --auto         Non-interactive; never prompt, always continue on failure
 #   --verbose, -v  Show every command before executing it (set -x)
-#   --modules=a,b  Override the module list (comma-separated)
+#   --with-parked  Also install the parked Odoo prototypes (ADR-039 §6:
+#                  good_answer, ask_someone, fairness, data_collection,
+#                  self_improving); WITH_PARKED=true does the same
+#   --modules=a,b  Override the module list (comma-separated); a parked
+#                  module may be named; a retired one is refused
 #   --help, -h     Show this help message
 #
 # UPDATES (2026-09):
@@ -77,6 +81,7 @@ UPGRADE=false
 AUTO=false
 VERBOSE=false
 MODULES_LIST=""
+WITH_PARKED="${WITH_PARKED:-false}"
 
 for arg in "$@"; do
     case $arg in
@@ -85,6 +90,7 @@ for arg in "$@"; do
         --auto)     AUTO=true ;;
         --verbose|-v) VERBOSE=true ;;
         --modules=*) MODULES_LIST="${arg#--modules=}" ;;
+        --with-parked) WITH_PARKED=true ;;
         --help|-h)
             sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'
             exit 0
@@ -400,54 +406,33 @@ step "Build list of modules to install"
 # =============================================================================
 # MODULE INSTALLATION ORDER
 # =============================================================================
-# Order matters! Odoo installs modules in the order given, and a module's
-# dependencies must be installed BEFORE it. The order below is:
-#
-#   1. llm_openai                — Apexive service modules (populates the
-#                                  "Service" dropdown on llm.provider)
-#   2. nettrades_core            — no NETTRADES dependencies (base + mail only)
-#   3. nettrades_gpu_admin       — depends on nettrades_core
-#   4. nettrades_bridge          — depends on nettrades_core
-#   5. nettrades_llm_config      — depends on nettrades_core
-#   6. nettrades_queue           — depends on nettrades_core
-#   7. nettrades_notifications   — depends on nettrades_core
-#   8. nettrades_fairness        — depends on nettrades_core
-#   9. nettrades_data_collection — depends on nettrades_core
-#  10. nettrades_self_improving  — depends on nettrades_core
-#  11. nettrades_ask_someone     — depends on nettrades_core (and queue)
-#  12. nettrades_good_answer     — depends on nettrades_core (and ask_someone)
-#  13. nettrades_wireguard       — depends on nettrades_core
-#  14. nettrades_onboarding      — depends on nettrades_core (and website)
+# The lists are in lib/odoo-modules.sh, in dependency order (Odoo installs
+# them one at a time, so a module's dependencies must come first):
+#   default  what the platform needs today;
+#   parked   the Odoo prototypes frozen by ADR-039 §6, only with
+#            --with-parked or by name;
+#   retired  never installed; naming one with --modules= is refused.
 # =============================================================================
+# shellcheck source=lib/odoo-modules.sh
+source "$SCRIPT_DIR/lib/odoo-modules.sh"
 
-MODULES=(
-    # Apexive llm service modules. These add the values that appear in
-    # the "Service" dropdown on llm.provider. Without at least one of
-    # these, the field has no valid choices and Odoo refuses to save a
-    # provider record. llm_openai is the right choice for llama.cpp and
-    # vLLM, both of which speak the OpenAI-compatible protocol.
-    "llm_openai"
-
-    # NETTRADES business modules, in dependency order.
-    "nettrades_core"
-    "nettrades_queue"
-    "nettrades_notifications"
-    "nettrades_llm_config"
-    "nettrades_gpu_admin"
-    "nettrades_bridge"
-    "nettrades_ask_someone"
-    "nettrades_good_answer"
-    "nettrades_fairness"
-    "nettrades_data_collection"
-    "nettrades_self_improving"
-    "nettrades_wireguard"
-    "nettrades_onboarding"
-)
+MODULES=("${NETTRADES_DEFAULT_MODULES[@]}")
+if [[ "$WITH_PARKED" == true ]]; then
+    MODULES+=("${NETTRADES_PARKED_MODULES[@]}")
+    log_info "Including the parked modules (--with-parked)"
+fi
 
 if [[ -n "$MODULES_LIST" ]]; then
     IFS=',' read -ra MODULES <<< "$MODULES_LIST"
     log_info "Overriding with provided module list"
 fi
+
+for m in "${MODULES[@]}"; do
+    if nettrades_module_retired "$m"; then
+        log_error "$m is retired and is not installed (ADR-039, ADR-043)."
+        exit 1
+    fi
+done
 
 log_info "Modules to install (${#MODULES[@]}):"
 for m in "${MODULES[@]}"; do

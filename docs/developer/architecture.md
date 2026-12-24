@@ -1067,7 +1067,7 @@ flowchart TB
         %% LAYER 2 — Business systems
         %% -------------------------------------------------------------------
         subgraph L2["L2 — Business Systems (per tenant)"]
-            ODOO["Odoo CE 19 (current)<br/>? CE 20 (target)<br/>13 nettrades_* modules<br/>+ llm_openai (Apexive)"]
+            ODOO["Odoo CE 19 (current)<br/>? CE 20 (target)<br/>7 nettrades_* modules by default<br/>(5 parked on request, ADR-039)<br/>+ llm_openai (Apexive)"]
             POLICY["inference.model.policy<br/>per-model failover overrides"]
             CLUSTERCFG["gpu.cluster — gpu.node<br/>trust_mode — failover toggles<br/>registration tokens"]
             ADAPT["Salesforce — SAP — Oracle<br/>MCP adapters [planned Phase 3]"]

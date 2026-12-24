@@ -125,16 +125,28 @@ else
 fi
 
 # ─── Milestone 3: All 14 NETTRADES modules installed ────────────────────────
-section "Milestone 3: All 14 NETTRADES modules installed"
-MOD_COUNT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
-    "SELECT count(*) FROM ir_module_module
-     WHERE (name LIKE 'nettrades_%' OR name = 'llm_openai')
-     AND state='installed';" 2>/dev/null | tr -d ' ')
-MOD_COUNT="${MOD_COUNT:-0}"
-if [[ "$MOD_COUNT" == "14" ]]; then
-    pass "All 14 modules installed (13 nettrades_* + llm_openai)"
+section "Milestone 3: The default NETTRADES modules installed (ADR-039)"
+# shellcheck source=lib/odoo-modules.sh
+source "$SCRIPT_DIR/lib/odoo-modules.sh"
+INSTALLED_MODS=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
+    "SELECT name FROM ir_module_module WHERE state='installed';" 2>/dev/null | tr -d ' \r')
+MISSING_MODS=()
+for m in "${NETTRADES_DEFAULT_MODULES[@]}"; do
+    grep -qx "$m" <<< "$INSTALLED_MODS" || MISSING_MODS+=("$m")
+done
+if [[ ${#MISSING_MODS[@]} -eq 0 ]]; then
+    pass "All ${#NETTRADES_DEFAULT_MODULES[@]} default modules installed"
 else
-    fail "$MOD_COUNT of 14 modules installed"
+    fail "Not installed: ${MISSING_MODS[*]}"
+fi
+RETIRED_ON=()
+for m in "${NETTRADES_RETIRED_MODULES[@]}"; do
+    grep -qx "$m" <<< "$INSTALLED_MODS" && RETIRED_ON+=("$m")
+done
+if [[ ${#RETIRED_ON[@]} -eq 0 ]]; then
+    pass "No retired module installed"
+else
+    fail "Retired but installed: ${RETIRED_ON[*]} (uninstall it in Odoo Apps)"
 fi
 
 # ─── Milestone 4: Odoo 20 readiness ─────────────────────────────────────────

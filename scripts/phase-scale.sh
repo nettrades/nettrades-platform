@@ -342,7 +342,10 @@ deploy_odoo_modules_docker() {
         exit 1
     fi
 
-    MODULES="nettrades_core,nettrades_bridge,nettrades_data_collection,nettrades_trigger,nettrades_loop,nettrades_self_improving_config"
+    # The default modules (lib/odoo-modules.sh), comma-separated for -i.
+    # shellcheck source=lib/odoo-modules.sh
+    source "$SCRIPT_DIR/lib/odoo-modules.sh"
+    MODULES="$(IFS=,; echo "${NETTRADES_DEFAULT_MODULES[*]}")"
 
     log_info "Installing modules: $MODULES"
     if ! docker exec "$ODOO_CONTAINER" python /usr/lib/python3/dist-packages/odoo/odoo-bin \
@@ -366,7 +369,10 @@ deploy_odoo_modules_kubernetes() {
         exit 1
     fi
 
-    MODULES="nettrades_core,nettrades_bridge,nettrades_data_collection,nettrades_trigger,nettrades_loop,nettrades_self_improving_config"
+    # The default modules (lib/odoo-modules.sh), comma-separated for -i.
+    # shellcheck source=lib/odoo-modules.sh
+    source "$SCRIPT_DIR/lib/odoo-modules.sh"
+    MODULES="$(IFS=,; echo "${NETTRADES_DEFAULT_MODULES[*]}")"
 
     log_info "Installing modules in pod $ODOO_POD: $MODULES"
     if ! kubectl exec "$ODOO_POD" -n "$K8S_NAMESPACE" -- \

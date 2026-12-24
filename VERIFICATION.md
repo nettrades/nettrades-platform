@@ -43,17 +43,26 @@ Expect: HTTP 200.
 
 Expect: `{"status":"ok","service":"langgraph"}`.
 
-## Level 4 — All modules installed
+## Level 4 — The default modules installed
 
     cd ~/nettrades-platform/deploy/docker
     docker compose exec -T postgres psql -U odoo -d odoo -c \
       "SELECT name, state FROM ir_module_module
        WHERE name LIKE 'nettrades_%' ORDER BY name;"
 
-Expect: every NETTRADES module shows `state = installed`.
+Expect: the default modules (`scripts/lib/odoo-modules.sh`) show
+`state = installed`: `nettrades_core`, `nettrades_queue`,
+`nettrades_notifications`, `nettrades_llm_config`, `nettrades_gpu_admin`,
+`nettrades_wireguard` and `nettrades_onboarding`, plus `llm_openai`.
 
-Alternate: open the Launcher → **Modules** tab. Every module should be
-green (Installed).
+The parked Odoo prototypes (ADR-039 §6: `nettrades_good_answer`,
+`nettrades_ask_someone`, `nettrades_fairness`, `nettrades_data_collection`,
+`nettrades_self_improving`) are installed only with
+`./scripts/install-modules.sh --with-parked`, so on a default install they
+show `uninstalled`. `nettrades_bridge` is retired and is never installed.
+
+Alternate: open the Launcher → **Modules** tab. Every default module should
+be green (Installed).
 
 ## Level 5 — Admin UI is reachable
 
