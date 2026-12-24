@@ -10,7 +10,13 @@
 
 package hostsafety
 
-import "golang.org/x/sys/unix"
+import (
+	"context"
+	"os/exec"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
 
 // PhysicalCores is sysctl hw.physicalcpu, 0 when unknown.
 func PhysicalCores() int {
@@ -28,6 +34,19 @@ func TotalRAM() uint64 {
 		return 0
 	}
 	return n
+}
+
+// AvailableRAM is the memory macOS can give a program now without swapping,
+// from vm_stat (see ParseVMStat), 0 when unknown. /usr/bin/vm_stat is part
+// of the system; a 5 second limit keeps a stuck call from holding a load.
+func AvailableRAM() uint64 {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/bin/vm_stat").Output()
+	if err != nil {
+		return 0
+	}
+	return ParseVMStat(out)
 }
 
 // ApplyToEngine does nothing on macOS (see the file header).

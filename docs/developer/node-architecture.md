@@ -72,6 +72,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
   `api_formats` changes only the formats it names, for example `{"api_formats":{"responses":true}}`.
   On an enrolled NODE, a body that loosens the organisation's policy is refused with 409 and changes nothing (#324).
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
+- `GET /v1/models/fit?model=NAME` — the memory check for a model, without loading it (#102; see "Memory check before a model loads").
 - `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
 - `GET /v1/gpus` — GPU/VRAM telemetry.
 - `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
@@ -163,6 +164,7 @@ is correct for the current code.
 
 `GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
+`GET /v1/models/fit`,
 `POST /v1/chat/completions` (OpenAI Chat Completions, streamed through),
 `POST /v1/responses` (OpenAI Responses), `POST /v1/messages` and
 `POST /v1/messages/count_tokens` (Anthropic Messages), `GET|PUT /v1/policy`,
@@ -206,12 +208,12 @@ Uses the vendor tools rather than NVML/IOKit bindings, so the daemon stays a
 static, cgo-free binary: `nvidia-smi`, `rocm-smi --json`, sysfs for Intel,
 `system_profiler` for Apple. Results are cached for 3 s, and each detection is
 capped at 8 s. A value of `-1` means unknown (for example free VRAM on Apple
-unified memory). **The fit check is in the Launcher** (`launcher/vram-admission.js`,
-#28): before the Launcher asks the daemon to load a model, it compares the
-model's size with the free GPU memory (green fits, amber fits with a smaller
-context, red does not fit). It refuses only a measured shortfall, unless the
-person allows it in Settings, and never blocks because a reading failed. The
-catalogue and model search show the same badge before a download. The daemon itself does not refuse a model that will not fit.
+unified memory). The Launcher shows these readings before a load
+(`launcher/vram-admission.js`, #28): it compares the model's size with the free
+GPU memory (green fits, amber fits with a smaller context, red does not fit), and
+the catalogue and model search show the same badge before a download. The
+daemon makes the final decision: it refuses a model that will not fit, see
+[Memory check before a model loads](#memory-check-before-a-model-loads-102).
 
 ### Engine
 
@@ -219,9 +221,55 @@ One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
 Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per NODE,
 bound to `127.0.0.1` on a random port. The model is chosen per request; a
 different model swaps the process (ending any stream from the previous one).
-A missing model is an error and is never substituted. `-ngl 99` is used when
-a discrete GPU or Apple Silicon is detected, `-ngl 0` otherwise; `--llama-arg`
-overrides both.
+A missing model is an error and is never substituted. With a GPU the engine
+can use, layers are placed by `--fit` with the host-safety reserve as
+`--fit-target`; with none, `-ngl 0` keeps every layer on the CPU
+(`internal/hostsafety`). `--llama-arg` replaces these defaults.
+
+### Memory check before a model loads (#102)
+
+Before the daemon starts or swaps `llama-server`, it checks that the model
+fits the memory the engine may use (`internal/admission`, `memory_check.go`).
+The Launcher's chat, and applications that call the API with their own keys,
+get the same answer.
+
+```
+available = Σ over GPUs max(0, free VRAM − fit-target)
+          + min(free system memory, host-safety allowance)
+          + the memory of the model being swapped out
+needed    = model file size + KV cache at 4096 tokens (--fit-ctx)
+```
+
+- **One reserve.** `--fit-target` is the GPU headroom and the host-safety
+  allowance is the system-memory headroom; nothing else is added.
+- **Swap is never counted.** A model that needs swap is too slow to use.
+- **Unified memory** (Apple silicon) is counted once, as system memory.
+  When the engine runs on the CPU only (`-ngl 0`), GPUs don't count.
+- **The KV cache** is estimated from the GGUF metadata: layers, key/value
+  heads and head size, at f16.
+- **Answers:**
+  - `fits`;
+  - `shorter_context`: it loads, because `--fit` shortens the context, and
+    the result says so;
+  - `refused`: `409` with `"type": "insufficient_memory"` and the figures in
+    `memory`;
+  - `not_checked`: a figure couldn't be read, so the model loads. A
+    telemetry failure never refuses.
+- **Setting** `memory_check` in `PUT /v1/policy`:
+  - `strict`: GPU memory only;
+  - `balanced`: the default;
+  - `off`.
+
+  The Coordinator's NODE policy may set it too, and the stricter of the two
+  is in force. A looser local choice is refused with 409.
+
+The Launcher shows the daemon's answer on the Models tab, on catalogue
+entries already downloaded, and before **Start** (`launcher/vram-admission.js`,
+source `daemon`). Its own size estimate is used only for catalogue entries
+not downloaded yet, and when the daemon can't answer. **Allow models that may
+not fit** in Settings sets `memory_check` to `off`, and clearing it sets it
+back to the default. An organisation that requires the check refuses the
+change.
 
 ### Model downloads
 
@@ -530,8 +578,7 @@ The following are not implemented:
   files must be signed with the app.
 - The `nettrades-node` rename.
 - The SQLite store, so the Launcher's chat keeps no history yet.
-- VRAM admission in the daemon itself: the Launcher checks the fit before a
-  load (#28).
+- The Coordinator's NODE-policy setting for the memory check.
 - WireGuard on Linux and macOS.
 - An Intel macOS bundle (`mac-x64`).
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
