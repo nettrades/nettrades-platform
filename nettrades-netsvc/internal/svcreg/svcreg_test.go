@@ -15,7 +15,7 @@ func TestSystemdUnit(t *testing.T) {
 	if !strings.Contains(u, want) {
 		t.Errorf("ExecStart wrong:\n%s", u)
 	}
-	for _, must := range []string{"[Unit]", "[Service]", "[Install]", "Restart=on-failure", "WantedBy=default.target", "TimeoutStopSec=30",
+	for _, must := range []string{"[Unit]", "[Service]", "[Install]", "Restart=on-failure", "WantedBy=default.target", "TimeoutStopSec=90",
 		"KillMode=mixed", "UMask=0077", "NoNewPrivileges=yes", "RestrictSUIDSGID=yes", "LockPersonality=yes"} {
 		if !strings.Contains(u, must) {
 			t.Errorf("missing %q", must)
@@ -94,5 +94,24 @@ func TestSystemdUnitMemoryLimits(t *testing.T) {
 	}
 	if !strings.Contains(u, "\nOOMScoreAdjust=500\n") {
 		t.Error("OOMScoreAdjust=500 must be set even without a memory cap")
+	}
+}
+
+// A GPU worker that is stopping tells its Coordinator and gives the work
+// already on rpc-server up to 30 seconds to finish (--drain-seconds), before
+// the usual stop. The service managers must allow for that: systemd's
+// default is 90 s, but launchd kills a LaunchAgent after 20 s unless
+// ExitTimeOut says otherwise.
+func TestServicesAllowTimeForAWorkerToDrain(t *testing.T) {
+	u, _ := SystemdUnit("/bin/x", nil, 0)
+	if !strings.Contains(u, "\nTimeoutStopSec=90\n") {
+		t.Errorf("systemd unit needs TimeoutStopSec=90:\n%s", u)
+	}
+	p, err := LaunchdPlist("/bin/x", nil, "/tmp/l")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(p, "<key>ExitTimeOut</key>\n\t<integer>90</integer>") {
+		t.Errorf("LaunchAgent needs ExitTimeOut 90:\n%s", p)
 	}
 }

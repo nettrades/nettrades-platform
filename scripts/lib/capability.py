@@ -6,11 +6,12 @@
 # PURPOSE:
 #   Canonical data model for hardware capabilities. This is the contract
 #   between detection (vendor handlers), installation (install-spoke.sh),
-#   and runtime (spoke-agent.py, rpc_scheduler.py).
+#   and runtime (rpc_scheduler.py on the Coordinator). On a GPU worker the
+#   Go NODE daemon detects the GPUs itself (internal/gpu, ADR-047).
 #
 # WHY A SCHEMA VERSION:
 #   Once a spoke has registered, the hub stores its manifest. A future
-#   spoke-agent might add fields; the hub must be able to tell old
+#   installer might add fields; the hub must be able to tell old
 #   manifests from new ones. schema_version is the discriminator.
 #
 # DETERMINISM:

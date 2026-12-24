@@ -4,8 +4,8 @@
 //
 //	The GPU worker role of the NODE daemon (issue #181, proposed ADR-047):
 //	llama.cpp's rpc-server, one process per GPU, so a Coordinator can split
-//	a model across GPU workers. It replaces the rpc-server part of
-//	scripts/spoke-agent.py with the same rules:
+//	a model across GPU workers. It replaces the rpc-server part of the
+//	retired Python GPU worker agent, with the same rules:
 //
 //	- rpc-server has no authentication or encryption, so it listens only on
 //	  one specific address (the WireGuard or LAN address), never on every
