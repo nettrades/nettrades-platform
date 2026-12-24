@@ -188,6 +188,8 @@ def test_docker_is_installed_from_its_signed_repository():
 
 
 def test_no_script_or_guide_runs_dockers_download_script():
+    # Docker's convenience script, piped to a shell or saved and run.
+    script = re.compile(r"\bget\.docker\.com\b")
     files = [
         p
         for root in ("scripts", "deploy", "docs", "launcher")
@@ -198,6 +200,6 @@ def test_no_script_or_guide_runs_dockers_download_script():
     found = [
         p.relative_to(REPO).as_posix()
         for p in [*files, REPO / "README.md"]
-        if "get.docker.com" in p.read_text(encoding="utf-8", errors="replace")
+        if script.search(p.read_text(encoding="utf-8", errors="replace"))
     ]
     assert found == []
