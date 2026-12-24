@@ -256,7 +256,7 @@ This rule blocks traffic from the Admin VPN interface (wg0) to the internal Wire
 | 22 | TCP | SSH (main) – key-only |
 
 
-UFW is configured to allow these ports. If you lose your SSH key, connect the admin VPN: port 22 accepts password sign-in from the admin network (10.10.10.0/24) only. Earlier versions also ran a rescue SSH server on port 2222; Phase 0 removes it.
+UFW is configured to allow these ports. If you lose your SSH key, connect the admin VPN: port 22 accepts password sign-in only from the admin network (10.10.10.0/24) and the server's own private LAN. Earlier versions also ran a rescue SSH server on port 2222; Phase 0 removes it.
 
 #### Key Management
 

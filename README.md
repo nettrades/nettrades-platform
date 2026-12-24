@@ -372,7 +372,7 @@ In WSL on a windows machine the files will be in the folder:
 
 \\wsl.localhost\Ubuntu-24.04\home\owner\nettrades-platform
 
-For security, on a server Phase 0 makes SSH on port 22 key-only (no root login) once your user has an SSH key in `~/.ssh/authorized_keys`. Password sign-in then works only over the WireGuard admin VPN. Add your key before running Phase 0, or re-run it with `--force` after adding it.
+For security, Phase 0 sets SSH on port 22 to no root login, with password sign-in only from the WireGuard admin VPN and the server's own private LAN; from anywhere else you need an SSH key. Add your key to `~/.ssh/authorized_keys` of your user before running Phase 0 (`ssh-copy-id youruser@ServerIPaddress`): if you're connected from outside those networks without a key, Phase 0 stops before changing SSH.
 
 So you may need to run:
 

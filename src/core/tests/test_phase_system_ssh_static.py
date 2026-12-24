@@ -11,7 +11,11 @@ import re
 
 from conftest import REPO
 
+import subprocess
+
 TEXT = (REPO / "scripts" / "phase-system.sh").read_text()
+LIB_PATH = REPO / "scripts" / "lib" / "ssh-hardening.sh"
+LIB = LIB_PATH.read_text() if LIB_PATH.exists() else ""
 # Comment lines are left out: only what the script runs or writes counts.
 CODE = "\n".join(line for line in TEXT.splitlines() if not line.lstrip().startswith("#"))
 
@@ -22,15 +26,21 @@ def test_no_root_login_is_ever_written():
     )
 
 
-def test_password_sign_in_only_inside_the_admin_network_match_block():
-    lines = CODE.splitlines()
-    hits = [i for i, line in enumerate(lines) if "PasswordAuthentication yes" in line]
-    # The sed that turns "yes" into "no" is not a write of "yes".
-    hits = [i for i in hits if "s/^PasswordAuthentication yes/PasswordAuthentication no/" not in lines[i]]
-    assert hits, "the admin network block is expected"
-    for i in hits:
-        before = "\n".join(lines[max(0, i - 2) : i])
-        assert "Match Address 10.10.10.0/24" in before, lines[i]
+def test_password_sign_in_is_written_only_by_the_dropin_match_block():
+    # phase-system.sh itself writes no "PasswordAuthentication yes": the only
+    # one is in the drop-in's Match block (scripts/lib/ssh-hardening.sh).
+    writes = [
+        line
+        for line in CODE.splitlines()
+        if "PasswordAuthentication yes" in line
+        and "s/^PasswordAuthentication yes/PasswordAuthentication no/" not in line
+    ]
+    assert writes == []
+    lib = [l for l in LIB.splitlines() if not l.lstrip().startswith("#")]
+    hits = [i for i, l in enumerate(lib) if "PasswordAuthentication yes" in l]
+    assert len(hits) == 1
+    assert lib[hits[0] - 1].strip().startswith("Match Address "), lib[hits[0] - 1]
+    assert lib[hits[0] + 1].strip() == "Match All"
 
 
 def test_no_second_ssh_listener_or_port():
@@ -54,7 +64,84 @@ def test_no_key_without_a_passphrase_is_created():
     assert not re.search(r"ssh-keygen[^\n]*-N\s+\"\"", CODE)
 
 
-def test_password_sign_in_stays_until_someone_has_a_key():
-    # Port 22 is made key-only only when a person can sign in with a key.
-    harden = CODE.index("PasswordAuthentication no/")
-    assert "ssh_login_key_present" in CODE[:harden]
+def _lib(call, stdin="", env=None):
+    """Run one function of scripts/lib/ssh-hardening.sh."""
+    r = subprocess.run(
+        ["bash", "-c", f'source "{LIB_PATH}"; {call}'],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin", **(env or {})},
+        timeout=30,
+    )
+    return r.returncode, r.stdout.strip()
+
+
+IP_ADDR = """2: eth0    inet 192.168.1.20/24 brd 192.168.1.255 scope global eth0
+3: eth1    inet 203.0.113.7/24 brd 203.0.113.255 scope global eth1
+4: wg-admin    inet 10.10.10.1/24 scope global wg-admin
+5: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0
+6: wg0    inet 10.0.0.1/16 scope global wg0
+"""
+
+
+def test_password_networks_are_the_admin_vpn_and_this_machines_private_lan():
+    # Public addresses, Docker bridges and the internal WireGuard network
+    # (10.0.0.0/16) are never included; the admin VPN always is.
+    code, out = _lib("ssh_password_networks", IP_ADDR)
+    assert code == 0
+    assert out == "10.10.10.0/24,192.168.1.0/24"
+    code, out = _lib("ssh_password_networks", "2: eth0    inet 203.0.113.7/24 scope global eth0\n")
+    assert out == "10.10.10.0/24"
+
+
+def test_the_client_address_comes_from_the_ssh_session():
+    assert _lib("ssh_client_address", env={"SSH_CONNECTION": "198.51.100.4 50000 203.0.113.7 22"}) == (0, "198.51.100.4")
+    assert _lib("ssh_client_address", env={"SSH_CLIENT": "192.168.1.9 50000 22"}) == (0, "192.168.1.9")
+
+
+def test_address_in_networks():
+    nets = "10.10.10.0/24,192.168.1.0/24"
+    assert _lib(f"address_in_networks 10.10.10.7 {nets}")[0] == 0
+    assert _lib(f"address_in_networks 192.168.1.9 {nets}")[0] == 0
+    assert _lib(f"address_in_networks 198.51.100.4 {nets}")[0] != 0
+    assert _lib(f"address_in_networks not-an-ip {nets}")[0] != 0
+
+
+def test_the_dropin_turns_passwords_and_root_off_everywhere_but_the_listed_networks():
+    code, out = _lib('nettrades_sshd_dropin "10.10.10.0/24,192.168.1.0/24"')
+    assert code == 0
+    lines = [l.strip() for l in out.splitlines() if l.strip() and not l.startswith("#")]
+    head = lines[: lines.index("Match Address 10.10.10.0/24,192.168.1.0/24")]
+    for want in ("PermitRootLogin no", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "MaxAuthTries 3"):
+        assert want in head, want
+    assert lines[-2:] == ["PasswordAuthentication yes", "Match All"]
+
+
+def test_the_dropin_is_read_before_any_other():
+    # sshd uses the first value it reads; Ubuntu reads sshd_config.d/*.conf
+    # in order, before sshd_config (cloud images ship 50-cloud-init.conf).
+    assert "/etc/ssh/sshd_config.d/00-nettrades.conf" in CODE
+
+
+def test_the_effective_settings_are_checked_and_reverted_if_wrong():
+    assert "sshd -T -C" in CODE
+    assert "addr=203.0.113.1" in CODE  # an outside address: no password, no root
+    assert "addr=10.10.10.2" in CODE  # the admin VPN: password allowed
+
+
+def test_no_hardening_that_would_lock_out_the_session_running_it():
+    # No user key, and the session comes from outside the password networks:
+    # Phase 0 stops before changing SSH.
+    harden = CODE.index("00-nettrades.conf")
+    before = CODE[:harden]
+    assert "ssh_login_key_present" in before
+    assert "address_in_networks" in before
+
+
+def test_fail2ban_watches_port_22():
+    code, out = _lib("nettrades_fail2ban_jail")
+    assert code == 0
+    assert "[sshd]" in out and "enabled = true" in out and "port = 22" in out
+    assert "/etc/fail2ban/jail.d/nettrades-sshd.conf" in CODE
+    assert "fail2ban-client status sshd" in CODE
