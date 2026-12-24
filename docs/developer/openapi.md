@@ -919,12 +919,12 @@ Validation Error
 
 Node Heartbeat
 
-Record an inbound heartbeat from a spoke agent.
+Record an inbound heartbeat from a NODE.
 
-Called by spoke-agent.py every 10 seconds. Updates the in-memory
-NodeHealth entry for this node. The node is auto-registered on the
-first heartbeat, so no separate registration call against LangGraph
-is needed.
+Called every 10 seconds by enrolled NODEs (signed) and, while the
+legacy form is switched on, by spoke-agent.py. Updates the in-memory
+NodeHealth entry for this node. A legacy heartbeat is accepted only for
+a node an operator registered.
 
 Which node it is comes from the authentication (see the section
 comment above): the verified node_key of a signed heartbeat, or, for

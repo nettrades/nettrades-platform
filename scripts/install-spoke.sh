@@ -726,6 +726,7 @@ chmod 755 "$RPC_CACHE_DIR" 2>/dev/null || true
 
 if [[ -z "${HEARTBEAT_SECRET:-}" ]]; then
     log_warning "HEARTBEAT_SECRET is empty — /nodes/heartbeat will 401 until Option B (registration response) delivers it"
+    log_warning "The Coordinator must also have NODE_LEGACY_HEARTBEAT=on and LANGGRAPH_HEARTBEAT_SECRET set"
     log_info "   Alternative: put the hub's secret in a file (chmod 600) and pass --heartbeat-secret-file=FILE"
 fi
 

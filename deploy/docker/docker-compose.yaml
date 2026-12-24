@@ -230,6 +230,8 @@ services:
       # Odoo's own /api/v1/gpu/heartbeat continues to use the registration
       # token. Never log this value.
       - LANGGRAPH_HEARTBEAT_SECRET=${LANGGRAPH_HEARTBEAT_SECRET:-}
+      # Shared-secret heartbeats (spoke-agent.py only): off unless "on".
+      - NODE_LEGACY_HEARTBEAT=${NODE_LEGACY_HEARTBEAT:-off}
       # OpenBLAS thread caps — REQUIRED for nettrades_fairness.
       # pandas imports NumPy, which imports OpenBLAS, which by default
       # spawns one worker thread per CPU core. Under a low RLIMIT_NPROC

@@ -208,13 +208,9 @@ ml_models = {}
 # /nodes/heartbeat but must not be given the master API key that unlocks
 # /invoke and every other control-plane endpoint.
 #
-# Fallback to LANGGRAPH_API_KEY is intentional for backward compatibility
-# with existing installations that already have LANGGRAPH_API_KEY
-# distributed to their spokes. New deployments should set
-# LANGGRAPH_HEARTBEAT_SECRET and only give that to spokes.
-_HEARTBEAT_API_KEY = os.getenv("LANGGRAPH_HEARTBEAT_SECRET") or os.getenv(
-    "LANGGRAPH_API_KEY", ""
-)
+# Only LANGGRAPH_HEARTBEAT_SECRET: without it, shared-secret heartbeats are
+# refused (503); LANGGRAPH_API_KEY is never used in its place.
+_HEARTBEAT_API_KEY = os.getenv("LANGGRAPH_HEARTBEAT_SECRET", "")
 
 
 # =============================================================================
@@ -766,10 +762,16 @@ async def get_node_health(node_id: str):
 #      NODE's recorded worker address.
 #   2. Shared secret (NODEs that joined through Odoo):
 #      `Authorization: Bearer <LANGGRAPH_HEARTBEAT_SECRET>` with an integer
-#      node_id in the body. Transitional: kept only until spoke-agent.py
-#      enrols (next change), then removed. NODE_LEGACY_HEARTBEAT=off turns
-#      it off now. Its node_id is an integer and enrolled node keys are
-#      "nd-...", so it can never act for an enrolled NODE.
+#      node_id in the body. Transitional: only for spoke-agent.py GPU
+#      workers, until they move to the Go daemon and enrol (ADR-047), then
+#      removed. Off unless NODE_LEGACY_HEARTBEAT=on. It accepts only:
+#        - a node an operator registered (an active nettrades_rpc_node row
+#          with source 'odoo'; never one first seen through a heartbeat);
+#        - over the NODE TLS listener, or from this computer;
+#        - rpc_backends on that node's registered address (wg_ip, else the
+#          endpoint's host), the same filter as enrolled NODEs.
+#      Its node_id is an integer and enrolled node keys are "nd-...", so it
+#      can never act for an enrolled NODE.
 #
 # A token with two dots is treated as form 1, anything else as form 2.
 #
@@ -793,12 +795,13 @@ _CREDENTIAL_CACHE_SECONDS = 30.0
 
 
 def _legacy_heartbeat_enabled() -> bool:
-    """Whether shared-secret heartbeats are still accepted (transitional)."""
-    return os.getenv("NODE_LEGACY_HEARTBEAT", "on").strip().lower() not in (
-        "off",
-        "false",
-        "0",
-        "no",
+    """Whether shared-secret heartbeats are accepted (transitional; off
+    unless NODE_LEGACY_HEARTBEAT is on, true, 1 or yes)."""
+    return os.getenv("NODE_LEGACY_HEARTBEAT", "off").strip().lower() in (
+        "on",
+        "true",
+        "1",
+        "yes",
     )
 
 
@@ -839,12 +842,12 @@ async def node_heartbeat(
     authorization: Optional[str] = Header(None),
 ):
     """
-    Record an inbound heartbeat from a spoke agent.
+    Record an inbound heartbeat from a NODE.
 
-    Called by spoke-agent.py every 10 seconds. Updates the in-memory
-    NodeHealth entry for this node. The node is auto-registered on the
-    first heartbeat, so no separate registration call against LangGraph
-    is needed.
+    Called every 10 seconds by enrolled NODEs (signed) and, while the
+    legacy form is switched on, by spoke-agent.py. Updates the in-memory
+    NodeHealth entry for this node. A legacy heartbeat is accepted only for
+    a node an operator registered.
 
     Which node it is comes from the authentication (see the section
     comment above): the verified node_key of a signed heartbeat, or, for
@@ -862,8 +865,9 @@ async def node_heartbeat(
         _require_node_transport(request)
         node_key, rpc_backends = await _verify_signed_heartbeat(request, req, _token)
     else:
+        _require_node_transport(request)
         _check_legacy_heartbeat(req, _token)
-        node_key, rpc_backends = str(req.node_id), req.rpc_backends
+        node_key, rpc_backends = await _registered_legacy_node(req)
 
     monitor = get_health_monitor()
 
@@ -978,6 +982,42 @@ def _check_legacy_heartbeat(req: _HeartbeatRequest, token: str) -> None:
             status_code=422,
             detail="node_id is required",
         )
+
+
+async def _registered_legacy_node(
+    req: _HeartbeatRequest,
+) -> tuple[str, Optional[List[str]]]:
+    """(node_key, rpc_backends to keep) for a shared-secret heartbeat.
+
+    403 unless an operator registered the node (node_store.legacy_address);
+    rpc_backends are kept only on its registered address. None (not sent)
+    stays None, so the saved backends are left as they are.
+    """
+    pool = _infra_pool()
+    if pool is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Node records are not available yet",
+        )
+    node_key = str(req.node_id)
+    address = await node_store.legacy_address(pool, node_key)
+    if address is None:
+        _logger.warning("Refused heartbeat: node %s is not registered", node_key)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This node is not registered: enrol it (nettrades-netsvc enrol)",
+        )
+    if req.rpc_backends is None:
+        return node_key, None
+    kept, dropped = node_enrolment.filter_backends(req.rpc_backends, address)
+    if dropped:
+        _logger.warning(
+            "Node %s: ignored rpc_backends not on its registered address %s: %s",
+            node_key,
+            address or "(none)",
+            dropped,
+        )
+    return node_key, kept
 
 
 async def _verify_signed_heartbeat(

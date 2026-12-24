@@ -172,12 +172,17 @@ def _start(monkeypatch, infra, ckpt, proxy_url):
     monkeypatch.setenv("ODOO_URL", proxy_url)
     monkeypatch.setenv("LANGGRAPH_API_KEY", "test-service-key-0123456789")
     monkeypatch.setenv("LANGGRAPH_HEARTBEAT_SECRET", "test-heartbeat-secret")
+    # These nodes send the shared-secret heartbeat (spoke-agent.py), from
+    # this computer: NODE routes on the plain listener answer loopback only.
+    monkeypatch.setenv("NODE_LEGACY_HEARTBEAT", "on")
     import app as app_module
     from node_health import get_health_monitor
 
     get_health_monitor()._nodes.clear()
     app_module._heartbeat_throttle = node_store.HeartbeatThrottle()
-    return TestClient(app_module.app, raise_server_exceptions=False)
+    return TestClient(
+        app_module.app, raise_server_exceptions=False, client=("127.0.0.1", 40000)
+    )
 
 
 KEY = {"X-API-Key": "test-service-key-0123456789"}
@@ -220,8 +225,9 @@ def test_nodes_survive_odoo_stopping_and_a_restart(
         "SELECT last_heartbeat IS NOT NULL FROM nettrades_rpc_node WHERE node_key='11'",
     ) == [(True,)]
 
-    # 2. Odoo stopped, Coordinator restarted: the node is still known, and a
-    #    new NODE's heartbeat is saved.
+    # 2. Odoo stopped, Coordinator restarted: the node is still known and its
+    #    heartbeat is saved; a node no operator registered is refused, and
+    #    nothing is saved for it.
     with _start(monkeypatch, infra, ckpt, "http://127.0.0.1:9") as c:
         assert [n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]] == [
             "11"
@@ -229,15 +235,20 @@ def test_nodes_survive_odoo_stopping_and_a_restart(
         r = c.post(
             "/nodes/heartbeat",
             headers=HB,
-            json={"node_id": 12, "vram_total_mb": 8000, "gpu_count": 1},
+            json={"node_id": 11, "vram_total_mb": 24000, "gpu_count": 1},
         )
         assert r.status_code == 200
+        r = c.post(
+            "/nodes/heartbeat",
+            headers=HB,
+            json={"node_id": 12, "vram_total_mb": 8000, "gpu_count": 1},
+        )
+        assert r.status_code == 403
         assert sorted(
             n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]
-        ) == ["11", "12"]
+        ) == ["11"]
     assert sorted(q(infra, "SELECT node_key, source FROM nettrades_rpc_node")) == [
         ("11", "odoo"),
-        ("12", "heartbeat"),
     ]
 
 
