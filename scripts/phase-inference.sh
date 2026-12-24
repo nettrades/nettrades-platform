@@ -94,11 +94,8 @@ case "$BACKEND" in
 esac
 
 # Trigger the hub configuration to register the dynamo_worker with the correct IP
-log_step "Registering inference endpoint with Odoo..."
-if ! bash "$SCRIPT_DIR/configure-hub-for-spokes.sh"; then
-    log_error "configure-hub-for-spokes.sh failed. The dynamo_worker may not be registered."
-    log_error "Without it, Tier 2 failover (V100 vLLM fallback) will not fire."
-    exit 1
-fi
+# GPU workers are added by the operator, one enrolment token each
+# (scripts/configure-hub-for-spokes.sh, then install-spoke.sh on the
+# worker). The install makes no token: none exists until one is asked for.
 
 log_success "Phase 6 (Inference) completed. Backend: $BACKEND"

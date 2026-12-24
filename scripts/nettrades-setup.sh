@@ -1370,17 +1370,13 @@ done
 
 
 # -----------------------------------------------------------------------------
-# Post-setup: if this machine is a hub, configure it to accept spokes
+# Post-setup: how to add a GPU worker to this Coordinator
 # -----------------------------------------------------------------------------
-if [[ "${PHASES[*]}" =~ "2" ]] && [[ ! "${PHASES[*]}" =~ "6" ]] && \
-   [[ -f "$SCRIPT_DIR/configure-hub-for-spokes.sh" ]]; then
-    log_header "Configuring hub for spoke registration"
-    if bash "$SCRIPT_DIR/configure-hub-for-spokes.sh"; then
-        log_success "Hub is ready to accept spoke registrations"
-    else
-        log_warning "Hub spoke-configuration step failed or was skipped"
-        log_info "You can run it manually: ./scripts/configure-hub-for-spokes.sh"
-    fi
+# The install makes no enrolment token: a token lets one computer join, so
+# it is made only when the operator adds a worker, and used once.
+if [[ "${PHASES[*]}" =~ "2" ]]; then
+    log_info "To add a GPU worker: run ./scripts/configure-hub-for-spokes.sh here, copy the"
+    log_info "token file it writes to the worker, and run scripts/install-spoke.sh there."
 fi
 
 echo "To activate the Python virtual environment manually:"
