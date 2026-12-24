@@ -80,7 +80,7 @@
 
 | | |
 |---|---|
-| **Decisions** | ADR-007 names Dynamo as a track. ADR-045 (proposed): Dynamo is a registered provider behind an authenticating gateway, with its credential in OpenBao. |
+| **Decisions** | ADR-007 names Dynamo as a track. ADR-045: Dynamo is a registered provider behind an authenticating gateway, with its credential in OpenBao. |
 | **Code** | The Compose stack has one `dynamo` service on one host. Its key is read from `DYNAMO_API_KEY`, falling back to `OPENAI_API_KEY`. Routing knows Dynamo only as `dynamo_vram_mb` from a manifest. There is no provider registry (#180). |
 | **What NETTRADES should and shouldn't do** | Thousands of H100s and H200s belong to Kubernetes and Slurm, not to NODEs. Dynamo runs on Kubernetes with NVIDIA's operator. Research jobs run on Slurm; NVIDIA's Slinky runs Slurm on Kubernetes so both share the hardware. **NETTRADES doesn't replace that scheduling.** It manages **inference**: it installs Dynamo deployments with the authenticating gateway (a NETTRADES Helm package), registers them as providers, routes to them under policy, and meters and audits use. How many GPUs go to inference rather than research stays with the data-centre team, through Kubernetes quotas or Slurm partitions. |
 | **Gap** | #180 (provider registry); the Helm package with the gateway; the data-centre team's limits shown to the Coordinator, so it never asks for more than it may use. → ADR-045 |
@@ -89,7 +89,7 @@
 
 | | |
 |---|---|
-| **Decisions** | ADR-045 (proposed): placement by policy, priority classes, affinity per turn. |
+| **Decisions** | ADR-045: placement by policy, priority classes, affinity per turn. |
 | **Code** | `supervisor.py` picks a track by whether the model fits in GPU memory, a static check. It doesn't look at queues or load, so it can't overflow at peak times. The RPC cluster's failover policy is read from `nettrades_infra` (`cluster_store.py`, #24). |
 
 **Gaps**
@@ -121,7 +121,7 @@
 
 **c. Licence question for the maintainer.** Whether selling capacity on the marketplace is within an organisation's free-use grant (ADR-016) is a licensing question for the maintainer and `LEGAL/`. It is not decided here.
 
-**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8, proposed). Selling is limited to what the sandbox can protect, because security and data privacy come before selling. Buyers' work always runs in a gVisor sandbox, and gVisor runs GPU work only on Linux with NVIDIA GPUs whose driver it supports. So only dedicated Linux computers with NVIDIA GPUs on the tested list can be sold, here the data-centre servers. Windows and macOS computers, other GPUs and computers people use are never sold. A computer serves the organisation or buyers, never both at once: the organisation's data is cleared from it before it is sold, and it is cleaned and verified before it comes back. Within those limits it can be sold at any time the administrator chooses (a fixed window, or whenever capacity is spare), and the organisation's own work always comes first. Requests to catalogue models are sold first, and later batch and fine-tuning work in containers that NETTRADES builds and signs; buyers' own container images and code are never run. Sold work has no route to the organisation's internal network. Design: [selling spare capacity](marketplace-selling-capacity.md) (#201).
+**d. Selling and the operational mode.** The mode limits where the organisation's own requests go. Selling spare capacity is a separate choice for the administrator, off by default and possible in any mode, including 🔴 100% Sovereign AI: buyers' requests come in to run on the organisation's computers, and none of the organisation's own requests go out (ADR-037, ADR-045 decision 8). Selling is limited to what the sandbox can protect, because security and data privacy come before selling. Buyers' work always runs in a gVisor sandbox, and gVisor runs GPU work only on Linux with NVIDIA GPUs whose driver it supports. So only dedicated Linux computers with NVIDIA GPUs on the tested list can be sold, here the data-centre servers. Windows and macOS computers, other GPUs and computers people use are never sold. A computer serves the organisation or buyers, never both at once: the organisation's data is cleared from it before it is sold, and it is cleaned and verified before it comes back. Within those limits it can be sold at any time the administrator chooses (a fixed window, or whenever capacity is spare), and the organisation's own work always comes first. Requests to catalogue models are sold first, and later batch and fine-tuning work in containers that NETTRADES builds and signs; buyers' own container images and code are never run. Sold work has no route to the organisation's internal network. Design: [selling spare capacity](marketplace-selling-capacity.md) (#201).
 
 ## Step 7: buying from the marketplace during daytime peaks
 

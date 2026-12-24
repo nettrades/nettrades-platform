@@ -23,11 +23,15 @@
 #     so that a specific VLA model name can still be selected for this
 #     agent, but the base URL and API key come from the runtime track.
 # =============================================================================
-import json, logging
-from langgraph.graph import StateGraph, END, START
+import json
+import logging
+
+from langgraph.graph import END, START, StateGraph
+
 from tools import make_llm_for_track
 
 _logger = logging.getLogger(__name__)
+
 
 class ActionState(dict):
     pass
@@ -65,7 +69,11 @@ def create_action_agent(vla_model_name: str = None):
             state["action_plan"] = plan
         except Exception as e:
             _logger.error("Action planning failed: %s", e)
-            state["action_plan"] = {"action": "error", "parameters": {}, "reasoning": str(e)}
+            state["action_plan"] = {
+                "action": "error",
+                "parameters": {},
+                "reasoning": str(e),
+            }
         return state
 
     async def dispatch(state: ActionState):

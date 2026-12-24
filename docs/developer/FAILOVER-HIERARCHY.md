@@ -29,7 +29,7 @@ When a session is pinned to the `rpc` track and the pre-generation health check 
 | **5. External API** | `allow_external_api_fallback=True` | Route to OpenAI/Anthropic (opt-in only; leaves the network) |
 | **6. Fail loud** | Always on | Raise `ClusterRecovering`, return HTTP 503 with `Retry-After: 30` |
 
-> **Direction (proposed ADR-045, 17 December 2026).** The six tiers become the **default placement policy**, which an organisation can reorder; tier 6, fail loud, stays last. Other changes:
+> **Direction (ADR-045, accepted 18 December 2026).** The six tiers become the **default placement policy**, which an organisation can reorder; tier 6, fail loud, stays last. Other changes:
 > - every pool is a registered provider;
 > - "the same model" means the same **model identity** (family and version, weights checksum, quantisation class), or one the organisation has declared equivalent;
 > - affinity is **per turn**, so a conversation can move to another provider between turns;

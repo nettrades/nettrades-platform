@@ -1,7 +1,7 @@
 # Use case: a NETTRADES API key instead of a Claude or ChatGPT key
 
 **Status:** analysis, 17 December 2026. Tested against `DECISIONS.md`
-(including the proposed ADR-044 and ADR-045) and the code on `main`.
+(including ADR-044 and ADR-045) and the code on `main`.
 
 **The goal.** An organisation's developers use NETTRADES the way they use
 Anthropic's or OpenAI's API: in VS Code, in coding agents, in scripts and in
@@ -23,7 +23,7 @@ it from VS Code.
 
 | | |
 |---|---|
-| **Decisions** | ADR-032: the Inference API is OpenAI-compatible. ADR-044 (proposed): application keys created in the Launcher, required on every call. ADR-044 decision 5 (proposed): the same three API shapes as the big providers. |
+| **Decisions** | ADR-032: the Inference API is OpenAI-compatible. ADR-044: application keys created in the Launcher, required on every call. ADR-044 decision 5: the same three API shapes as the big providers. |
 | **Code** | The daemon serves `POST /v1/chat/completions` on 127.0.0.1 and streams tokens as they arrive. Only the Launcher's own token is accepted, so no other application can call it. It doesn't forward `/v1/responses` or `/v1/messages`, although the pinned llama.cpp (b13047) serves both. Tool calling works in the engine (`--jinja` is on by default in b13047). `/v1/models` returns names only, without context length or tool support. |
 | **Gap** | Application keys on the NODE (#178). Forwarding `/v1/responses` and `/v1/messages`, and capabilities in `/v1/models`, so editors know which models can call tools (#184). |
 
@@ -42,7 +42,7 @@ Forty developers each want a key, without filing a ticket.
 
 | | |
 |---|---|
-| **Decisions** | ADR-044 (proposed): self-service keys in the Coordinator's user portal, within limits the workspace admin sets; a "Connect an editor or app" page with copy-ready settings; scopes, quotas, revocation, deprovisioning. ADR-034: people sign in through Keycloak. |
+| **Decisions** | ADR-044: self-service keys in the Coordinator's user portal, within limits the workspace admin sets; a "Connect an editor or app" page with copy-ready settings; scopes, quotas, revocation, deprovisioning. ADR-034: people sign in through Keycloak. |
 | **Code** | The Coordinator has no OpenAI-compatible endpoint (#26 is open). Its services use shared keys from `.env`. No user portal for keys. |
 | **Gap** | The Coordinator's inference API (#26) with the three API shapes. Keys, workspaces and quotas (#179). A certificate editors trust: the organisation's CA or a public CA (ADR-044). |
 
@@ -53,7 +53,7 @@ GPU workers, or runs replicas across NODEs.
 
 | | |
 |---|---|
-| **Decisions** | ADR-024: replicas first, splitting as an advanced mode. ADR-045 (proposed): every pool is a provider; the developer's key names a model, and placement picks the provider. ADR-046 (proposed): workers keep a memory reserve and give way to the person at the computer. |
+| **Decisions** | ADR-024: replicas first, splitting as an advanced mode. ADR-045: every pool is a provider; the developer's key names a model, and placement picks the provider. ADR-046: workers keep a memory reserve and give way to the person at the computer. |
 | **Code** | The RPC cluster (`rpc_scheduler.py`) serves LangGraph's `/invoke`, not an OpenAI-compatible API. GPU workers keep a memory reserve (#176, #182). |
 | **Gap** | Route the Coordinator's inference API to the RPC cluster and to NODE replicas (#26, #180). |
 
@@ -64,7 +64,7 @@ streaming.
 
 | | |
 |---|---|
-| **Decisions** | ADR-032: tool calling and JSON-schema output are part of the Inference API. ADR-045 (proposed): model identity, so a conversation isn't moved to a model that can't call tools. |
+| **Decisions** | ADR-032: tool calling and JSON-schema output are part of the Inference API. ADR-045: model identity, so a conversation isn't moved to a model that can't call tools. |
 | **Code** | The NODE streams. Tool calls pass through to llama.cpp unchanged. |
 | **Gap** | A test suite that runs real VS Code-style requests (with tools, streaming, the three API shapes) against the NODE and the Coordinator, in CI. Third-party reports say some "OpenAI-compatible" servers reject the exact request shapes editors send, so this must be tested, not assumed. |
 
@@ -76,7 +76,7 @@ task on a few computers, at peak times.
 
 | | |
 |---|---|
-| **Decisions** | **The operational mode is the hard limit**, unchanged from today and set only by the administrator (ADR-045 decision 8, proposed): 🔴 **100% Sovereign AI** (all requests to local GPUs; external APIs disabled; the default for a new installation), 🟡 **Hybrid Mode** (local first; GPU marketplace when local capacity is exceeded), 🟢 **Cloud** (local GPUs → GPU marketplace → external APIs, user-selectable). "Local GPUs" means all the organisation's own computing: the GPUs and CPUs in its PCs, and the servers in its own data centre (for example H100, H200 or RTX 6000). In Cloud mode the user picks among the providers the administrator allows, by performance and price. Data classes, and the allowed jurisdictions (where data may be processed, for example "EU/EEA only", #203), narrow the mode, never widen it. Use of the organisation's data for NETTRADES model training is possible only in Cloud mode, with a separate opt-in that is off by default (decision 10). A different mode per workspace is possible, and workspace admins can only make theirs stricter. The Coordinator stores the mode, and a Coordinator that can't read it works as 100% Sovereign AI. **An enrolled NODE follows its Coordinator:** settings on the computer can only be stricter, and the Launcher shows the organisation's values greyed out, with "Set by your organisation". If a NODE loses contact with its Coordinator, its permission to send work outside lapses after 15 minutes by default; local work carries on. No preference, rule, budget, key, agent or LangGraph workflow can loosen the mode; when nothing allowed is available, the request waits or fails loudly. **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider (decision 9). The admin screens show the mode first, then the rules, with a "what would happen" preview. Provider keys sit on the Coordinator per NODE group, or on chosen computers where the administrator allows it, and are used only in Cloud mode. Money budgets, and a view of what own capacity saved. With this, the Coordinator is the organisation's **one control panel** for all its AI: its own computing, the GPU marketplace and external providers. |
+| **Decisions** | **The operational mode is the hard limit**, unchanged from today and set only by the administrator (ADR-045 decision 8): 🔴 **100% Sovereign AI** (all requests to local GPUs; external APIs disabled; the default for a new installation), 🟡 **Hybrid Mode** (local first; GPU marketplace when local capacity is exceeded), 🟢 **Cloud** (local GPUs → GPU marketplace → external APIs, user-selectable). "Local GPUs" means all the organisation's own computing: the GPUs and CPUs in its PCs, and the servers in its own data centre (for example H100, H200 or RTX 6000). In Cloud mode the user picks among the providers the administrator allows, by performance and price. Data classes, and the allowed jurisdictions (where data may be processed, for example "EU/EEA only", #203), narrow the mode, never widen it. Use of the organisation's data for NETTRADES model training is possible only in Cloud mode, with a separate opt-in that is off by default (decision 10). A different mode per workspace is possible, and workspace admins can only make theirs stricter. The Coordinator stores the mode, and a Coordinator that can't read it works as 100% Sovereign AI. **An enrolled NODE follows its Coordinator:** settings on the computer can only be stricter, and the Launcher shows the organisation's values greyed out, with "Set by your organisation". If a NODE loses contact with its Coordinator, its permission to send work outside lapses after 15 minutes by default; local work carries on. No preference, rule, budget, key, agent or LangGraph workflow can loosen the mode; when nothing allowed is available, the request waits or fails loudly. **Within the mode**, the administrator's preferences for cost, model quality and speed, and rules per workspace, NODE group, task and time window, choose the provider (decision 9). The admin screens show the mode first, then the rules, with a "what would happen" preview. Provider keys sit on the Coordinator per NODE group, or on chosen computers where the administrator allows it, and are used only in Cloud mode. Money budgets, and a view of what own capacity saved. With this, the Coordinator is the organisation's **one control panel** for all its AI: its own computing, the GPU marketplace and external providers. |
 | **Code** | The three modes are kept by the Odoo proxy today; #185 moves the mode into the Coordinator and applies it to routing and providers. The Launcher does not show the mode yet. One external provider, with its key in an environment variable. No per-workspace mode, preferences, admin screens or savings view. |
 | **Gap** | The mode in the Coordinator (#185), then applied at the single point where requests leave for a provider (ADR-043, ADR-045, #180). Enrolled NODEs follow it (#184). Then the preferences, the admin screens and budgets. |
 
@@ -100,7 +100,7 @@ A developer commits their key to a public repository.
 
 | | |
 |---|---|
-| **Decisions** | ADR-044 (proposed): `ntk_` prefix so secret scanners find it; only a hash stored; scopes, quota and workspace limit the damage; revoked on its own. |
+| **Decisions** | ADR-044: `ntk_` prefix so secret scanners find it; only a hash stored; scopes, quota and workspace limit the damage; revoked on its own. |
 | **Code** | Not built. |
 | **Gap** | #178, #179. Registering the `ntk_` prefix with GitHub secret scanning's partner programme is a later step. |
 

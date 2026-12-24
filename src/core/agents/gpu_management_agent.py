@@ -25,7 +25,8 @@
 import json
 import logging
 from datetime import datetime, timedelta
-from langgraph.graph import StateGraph, END, START
+
+from langgraph.graph import END, START, StateGraph
 
 from tools import make_llm_for_track
 from tools.odoo_tools import (
@@ -48,6 +49,7 @@ class GPUManagementState(dict):
         - health_status: Overall health status
         - recommendations: List of recommended actions
     """
+
     pass
 
 
@@ -87,7 +89,9 @@ def create_gpu_management_agent() -> StateGraph:
             clusters = await gpu_cluster_search([])
             if clusters:
                 state["cluster"] = clusters[0]
-                _logger.info(f"Using default cluster: {state['cluster'].get('name', 'Unknown')}")
+                _logger.info(
+                    f"Using default cluster: {state['cluster'].get('name', 'Unknown')}"
+                )
             else:
                 _logger.warning("No GPU cluster found")
                 state["cluster"] = {}
@@ -113,7 +117,7 @@ def create_gpu_management_agent() -> StateGraph:
 
         # Fetch all nodes in the cluster
         nodes = await gpu_node_search([("cluster_id", "=", cluster_id)])
-        nodes = nodes or [] 
+        nodes = nodes or []
         state["nodes"] = nodes
 
         _logger.info(f"Found {len(nodes)} nodes in cluster")
@@ -131,7 +135,9 @@ def create_gpu_management_agent() -> StateGraph:
         else:
             state["health_status"] = "critical"
 
-        _logger.info(f"Health status: {state['health_status']} ({online_count}/{total_count} online)")
+        _logger.info(
+            f"Health status: {state['health_status']} ({online_count}/{total_count} online)"
+        )
 
         return state
 
@@ -152,7 +158,9 @@ def create_gpu_management_agent() -> StateGraph:
         nodes = state.get("nodes", [])
         health_status = state.get("health_status", "unknown")
 
-        _logger.info(f"Generating recommendations for cluster (health: {health_status})")
+        _logger.info(
+            f"Generating recommendations for cluster (health: {health_status})"
+        )
 
         # Construct the prompt
         prompt = f"""
@@ -174,14 +182,13 @@ def create_gpu_management_agent() -> StateGraph:
         """
 
         try:
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             _logger.debug(f"LLM response: {response.content}")
 
             import re
-            json_match = re.search(r'\{.*\}', response.content, re.DOTALL)
+
+            json_match = re.search(r"\{.*\}", response.content, re.DOTALL)
             if json_match:
                 recommendations = json.loads(json_match.group())
             else:

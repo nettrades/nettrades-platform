@@ -53,7 +53,7 @@ and the Odoo code is removed.
 |---|---|---|---|
 | `nettrades_gpu_admin` | 6,422 | `gpu.node`, `gpu.cluster`, subnets, **NODE registration** (`/api/v1/gpu/register`, `gpu.registration.token`), network scan, install/remove node, fine-tune admin routes, pricing, credits, token economics, sharing schedule, model routing policy (`multimodal.config`, `inference.model.policy`) | **Coordinator:** NODE enrolment and registry (#24, ADR-034), clusters (#24 part 2, done: `/rpc-clusters`). **HUB:** pricing, credits, token economics, sharing (ADR-037, M6). Network scan and install/remove routes are dropped, because NODEs enrol themselves. Model routing policy moves to the Coordinator. |
 | `nettrades_bridge` | 3,921 | Hub-and-spoke routing, rate-limit cache, usage and audit logs, discovery routes | **Dropped.** Routing is the Coordinator's (ADR-007). The control plane's `bridge_integration.py`, which pointed at routes that didn't exist, is deleted (#17). Usage logs go to `nettrades_infra` and audit to ADR-038. |
-| `nettrades_core` | 3,594 | Companies and users, **secrets API** (`/api/secrets`), skills, fields, reputation, expert profiles, good answers, sandbox policy | **Coordinator:** identity (ADR-034), secrets through OpenBao (ADR-022), sandbox policy. **Expert loop (ADR-039):** fields, skills, reputation and qualified professionals. Projects, experience and reviews are rebuilt with the parked agents that use them: projects become *engagements*, reviews become per-field reputation, experience becomes part of the expert profile (ADR-043 decision 10, proposed). |
+| `nettrades_core` | 3,594 | Companies and users, **secrets API** (`/api/secrets`), skills, fields, reputation, expert profiles, good answers, sandbox policy | **Coordinator:** identity (ADR-034), secrets through OpenBao (ADR-022), sandbox policy. **Expert loop (ADR-039):** fields, skills, reputation and qualified professionals. Projects, experience and reviews are rebuilt with the parked agents that use them: projects become *engagements*, reviews become per-field reputation, experience becomes part of the expert profile (ADR-043 decision 10). |
 | `nettrades_fairness` | 2,390 | Fairness audits, flags, metrics | **Coordinator, M3**, as part of AI governance (ADR-038, ADR-039) |
 | `nettrades_data_collection` | 1,910 | Episodes, feedback, annotations, edge cases | **Coordinator:** expert loop stages A–B (ADR-039, M3–M4) |
 | `nettrades_self_improving` | 1,837 | Loop orchestration, triggers, training pipeline | **Coordinator:** expert loop stages B–C (M4), behind the evaluation gate |
@@ -244,7 +244,7 @@ agents locally against their Odoo.
 **The offering:**
 - **A thin Odoo Community add-on**, proposed technical name `nettrades_assistant`, for Odoo 19
   and 20 Community. Not `nettrades_ai`: it reads as nettrades.ai, the HUB, and the code already uses
-  `nettrades_ai` for the HUB provider (ADR-043 decision 8, proposed):
+  `nettrades_ai` for the HUB provider (ADR-043 decision 8):
   - a chat panel and agent actions inside Odoo;
   - it calls the customer's NETTRADES NODE or Coordinator;
   - it holds no AI logic and no platform data.

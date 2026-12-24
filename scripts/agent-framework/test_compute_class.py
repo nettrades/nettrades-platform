@@ -21,6 +21,15 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("LEGAL/IP-AND-PATENTS.md", "README.md"), 4)
         self.assertEqual(self.c("ETHICAL-STATEMENT.md"), 4)
 
+    def test_the_agent_constitution_is_class4(self):
+        # #94: AGENTS.md sets the rules agents follow, so an agent never
+        # changes it: a human authors and opens that PR.
+        self.assertEqual(self.c("AGENTS.md"), 4)
+        self.assertEqual(self.c("AGENTS.md", "docs/developer/index.md"), 4)
+        self.assertEqual(self.c("src/core/tests/test_x.py", "AGENTS.md"), 4)
+        # Only the file at the root: another file of that name is not it.
+        self.assertEqual(self.c("docs/AGENTS.md"), 0)
+
     def test_node_daemon_is_class3(self):
         for f in [
             "nettrades-netsvc/main.go",
@@ -130,7 +139,7 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("src/core/agents/x.py"), 3)
         self.assertEqual(self.c("src/core/tests/test_x.py"), 1)
         self.assertEqual(self.c("docs/developer/node-architecture.md"), 0)
-        self.assertEqual(self.c("README.md", "AGENTS.md"), 0)
+        self.assertEqual(self.c("README.md", "CODEOWNERS"), 0)
         # Was class 1; the bundle builder decides what ships to every Node.
         self.assertEqual(self.c("scripts/build-node-bundle.sh"), 3)
         # Read-only health check (header: "without changing state"): stays class 1.
