@@ -293,29 +293,20 @@ def test_no_mode_sends_the_request_anywhere_from_bridge_route(monkeypatch, mode)
 
 
 # =============================================================================
-# LLM factory: configured providers
+# LLM factory: the local engine (#25)
 # =============================================================================
-def _factory(monkeypatch, config, overflow=False):
+def _factory(monkeypatch, base_url):
     from tools import llm_factory
 
     f = llm_factory.LLMFactory()
     f.clear_cache()  # the factory is shared; start each test without cached LLMs
-    monkeypatch.setattr(f, "_get_config", lambda company_id: dict(config))
-    monkeypatch.setattr(f, "_check_gpu_overflow", lambda c, cid: overflow)
+    monkeypatch.setenv("LLM_BASE_URL", base_url)
+    monkeypatch.setenv("MODEL_NAME", "test-model")
     return f
 
 
-EXTERNAL_CFG = {
-    "provider_type": "openai",
-    "model_name": "gpt-4o",
-    "api_key": "sk-test",
-    "api_base_url": "https://api.openai.com/v1",
-}
-LOCAL_CFG = dict(EXTERNAL_CFG, api_base_url="http://llama-cpp:8080/v1", api_key="dummy")
-
-
-def test_external_provider_refused_unless_cloud(monkeypatch):
-    f = _factory(monkeypatch, EXTERNAL_CFG)
+def test_an_engine_outside_the_organisation_is_refused_unless_cloud(monkeypatch):
+    f = _factory(monkeypatch, "https://api.openai.com/v1")
     om._remember("sovereign")
     assert f.get_llm(company_id=1) is None
     om._remember("hybrid")
@@ -325,33 +316,31 @@ def test_external_provider_refused_unless_cloud(monkeypatch):
 
 
 def test_a_cached_external_llm_is_refused_after_the_mode_tightens(monkeypatch):
-    f = _factory(monkeypatch, EXTERNAL_CFG)
+    f = _factory(monkeypatch, "https://api.openai.com/v1")
     om._remember("cloud")
     assert f.get_llm(company_id=1) is not None
     om._remember("sovereign")
     assert f.get_llm(company_id=1) is None
 
 
-def test_local_provider_works_in_every_mode(monkeypatch):
-    f = _factory(monkeypatch, LOCAL_CFG)
+def test_the_local_engine_works_in_every_mode(monkeypatch):
+    f = _factory(monkeypatch, "http://llama-cpp:8080/v1")
     for mode in ("sovereign", "hybrid", "cloud"):
         om._remember(mode)
         assert f.get_llm(company_id=1) is not None, mode
 
 
-def test_gpu_overflow_to_the_marketplace_needs_hybrid_or_cloud(monkeypatch):
-    f = _factory(monkeypatch, LOCAL_CFG, overflow=True)
-    made = []
-    monkeypatch.setattr(
-        f, "_create_nettrades_ai_llm", lambda c: made.append(1) or object()
-    )
-    om._remember("sovereign")
-    assert f.get_llm(company_id=1) is not None  # the local provider instead
-    assert made == []
-    f.clear_cache()
-    om._remember("hybrid")
-    f.get_llm(company_id=1)
-    assert made == [1]
+def test_the_factory_has_no_marketplace_overflow_of_its_own(monkeypatch):
+    """Overflow is placement's local queue (ADR-045); the factory only ever
+    builds the local engine's model, in every mode."""
+    from tools import llm_factory
+
+    for name in ("_check_gpu_overflow", "_create_nettrades_ai_llm"):
+        assert not hasattr(llm_factory.LLMFactory, name), name
+    f = _factory(monkeypatch, "http://llama-cpp:8080/v1")
+    om._remember("cloud")
+    llm = f.get_llm(company_id=1)
+    assert str(llm.openai_api_base) == "http://llama-cpp:8080/v1"
 
 
 # =============================================================================

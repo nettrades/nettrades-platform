@@ -1,0 +1,26 @@
+// =============================================================================
+// FILE: launcher/test-e2e/update-stub-preload.js
+// PURPOSE:
+//   Preload for update-notice.js: window.api with every name the real
+//   preload exposes (NT_API_NAMES), each an empty success, except the
+//   update calls, which report an update downloaded more than 24 hours ago,
+//   and installUpdateNow, which only counts the clicks.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const { contextBridge } = require('electron');
+
+const empty = () => Promise.resolve({ success: true, data: [], models: [], items: [], containers: [] });
+const api = {};
+for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = empty;
+let restarts = 0;
+api.getUpdateStatus = () => Promise.resolve({ downloaded: true, version: '9.9.9', notice: true });
+api.updateStateGet = () => Promise.resolve({
+    success: true, current: '1.0.0', enabled: true, reason: '', status: 'downloaded',
+    version: '9.9.9', downloaded: true, notice: true, checkedAt: '2026-12-24T09:00:00Z',
+});
+api.installUpdateNow = () => { restarts += 1; return Promise.resolve({ success: true }); };
+api.onUpdateStatus = () => {};
+api.testRestarts = () => restarts;
+contextBridge.exposeInMainWorld('api', api);
