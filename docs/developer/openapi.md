@@ -1829,6 +1829,50 @@ Validation Error
 
 
 
+## POST /v1/chat/completions
+
+Chat Completions
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /v1/models
+
+Models
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 # Components
 
 

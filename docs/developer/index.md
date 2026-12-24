@@ -104,7 +104,7 @@ Adjust thresholds, add protected attributes, wire audit logging. →
 | MCP Gateway | ⏳ Phase 4 | SAP / Salesforce / n8n |
 | Node installer (zero-Docker) | ⏳ **Phase 2** | Signed installers per OS |
 | Graceful shutdown (`draining`) | ⏳ **Phase 0** | Heartbeat flag |
-| Fast-path `/v1/chat/completions` | ⏳ **Phase 1** | Valkey routing + minimal checkpoint |
+| Fast-path `/v1/chat/completions` | ✅ Shipped (#26) | Placed by `placement.py`; application keys (#179); [Inference API](inference-api.md) |
 | Native identity (RLS) | ⏳ **Phase 3** | pbkdf2_sha512 + argon2id dual-hash (ADR-028) |
 | Hub federation | ⏳ Phase 5+ | Not required for self-hosted use |
 

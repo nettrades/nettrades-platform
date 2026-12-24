@@ -146,6 +146,7 @@ nav:
       - RPC Clusters: developer/rpc-clusters.md
       - Identity and Sign-in: developer/identity.md
       - Application Keys: developer/application-keys.md
+      - Inference API: developer/inference-api.md
       - Backup & Restore: developer/backup-and-restore.md
       - Performance Tuning: developer/performance-tuning.md
 

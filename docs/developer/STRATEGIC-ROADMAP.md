@@ -302,8 +302,9 @@ and a NODE joins it in two minutes.
   - connection pools;
   - node and cluster state in `nettrades_infra`;
   - provider config in OpenBao.
-- **Fast path** (#26): `/v1/chat/completions` on the Coordinator, with the
-  same contract as the NODE (ADR-032), and observability tables.
+- **Fast path** (#26, done): `/v1/chat/completions` and `/v1/models` on the
+  Coordinator, with the same contract as the NODE (ADR-032), application
+  keys (#179) and a usage record per request.
 - **NODE enrolment:** single-use enrolment token, then a per-NODE credential in
   the keychain (ADR-034). The Coordinator side is merged (#167); the NODE
   daemon's enrolment client comes with #181.

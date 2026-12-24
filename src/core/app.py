@@ -113,11 +113,13 @@ from odoo_service_user import NOT_CONFIGURED, service_credentials
 from routes import (
     assistants_router,
     health_router,
+    inference_router,
     invoke_router,
     metrics_router,
     threads_router,
     wireguard_router,
 )
+from routes.inference import finish_cleanups
 from security.prompt_injection import PromptInjectionMiddleware
 
 # -----------------------------------------------------------------------------
@@ -638,6 +640,13 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Error stopping inventory loop: {e}")
 
+        # Streamed requests write their records when they end: let the last
+        # ones finish before the pools are closed.
+        try:
+            await finish_cleanups()
+        except Exception as e:
+            logger.warning(f"Error finishing streamed requests: {e}")
+
         ml_models.clear()
         operational_mode.configure(None)
         node_policy.configure(None)
@@ -702,6 +711,10 @@ _agents = identity_access.require_access("agents")
 app.include_router(invoke_router, dependencies=[Depends(_agents)])
 app.include_router(threads_router, dependencies=[Depends(_agents)])
 app.include_router(assistants_router, dependencies=[Depends(_agents)])
+
+# The OpenAI-compatible inference API (#26): each route declares
+# require_access with its own scope (inference, models:read).
+app.include_router(inference_router)
 
 # WireGuard administration: the service key only (per-router, not app-level).
 app.include_router(wireguard_router, dependencies=[Depends(require_api_key)])
