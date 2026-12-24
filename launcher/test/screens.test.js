@@ -4,11 +4,8 @@
 //   Runs the screen tests (test-e2e/): each opens the real Launcher page in
 //   Electron and looks at what it shows. The list comes from package.json:
 //   every script "test:<name>" that starts Electron. So a new screen test
-//   runs here, and on CI, as soon as it has its script.
-//
-//   They run on a virtual display (xvfb-run), so no window opens on the
-//   screen of the person running the tests. CI has one and must run them:
-//   there, a missing display is a failure, not a skipped test.
+//   runs here, and on CI, as soon as it has its script. electron.js says
+//   when they are skipped.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -17,26 +14,20 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
+const { ROOT, skip, electronProgram } = require('./electron');
 
-const ROOT = path.join(__dirname, '..');
 const scripts = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).scripts;
 const screens = Object.entries(scripts)
     .map(([name, command]) => [name, /^electron (test-e2e\/[\w-]+\.js)$/.exec(command)])
     .filter(([name, m]) => name.startsWith('test:') && m)
     .map(([name, m]) => ({ name, file: m[1] }));
 
-const hasVirtualDisplay = process.platform === 'linux'
-    && spawnSync('xvfb-run', ['--help'], { stdio: 'ignore' }).status === 0;
-const skip = hasVirtualDisplay || process.env.CI
-    ? false
-    : 'no xvfb-run here; run one on your own screen with: npm run test:<name>';
-
 // Each screen gets a display of its own, with numbers far enough apart that
 // two starting at the same time never try the same one.
-function run(file, display) {
+function run(electron, file, display) {
     return new Promise((resolve) => {
-        const child = spawn('xvfb-run', ['-a', '-n', String(display), require('electron'), '--no-sandbox', '--ozone-platform=x11', '--disable-gpu', file],
+        const child = spawn('xvfb-run', ['-a', '-n', String(display), electron, '--no-sandbox', '--ozone-platform=x11', '--disable-gpu', file],
             { cwd: ROOT, timeout: 120_000 });
         let out = '';
         let err = '';
@@ -56,9 +47,9 @@ test('every screen test has its script', () => {
 });
 
 test('the screens', { concurrency: 2, skip }, async (t) => {
-    assert.ok(hasVirtualDisplay, 'CI needs xvfb-run for this test');
+    const electron = electronProgram();
     await Promise.all(screens.map(({ name, file }, i) => t.test(name, async () => {
-        const { status, out, err } = await run(file, 200 + 20 * i);
+        const { status, out, err } = await run(electron, file, 200 + 20 * i);
         assert.strictEqual(status, 0, `${out}\n${err}`);
     })));
 });
