@@ -399,6 +399,9 @@ contextBridge.exposeInMainWorld('api', {
     nodeSellingEligibility: () => ipcRenderer.invoke('node-selling-eligibility'),
     nodeAdmissionSettingsGet: () => ipcRenderer.invoke('node-admission-settings-get'),
     nodeAdmissionSettingsSet: (settings) => ipcRenderer.invoke('node-admission-settings-set', settings),
+    // Simple or Advanced view (#300).
+    viewLevelGet: () => ipcRenderer.invoke('view-level-get'),
+    viewLevelSet: (level) => ipcRenderer.invoke('view-level-set', level),
     // Model catalogue: the renderer sends an id, never a URL.
     nodeCatalog: () => ipcRenderer.invoke('node-catalog'),
     nodeCatalogDownload: (id, sourceId) => ipcRenderer.invoke('node-catalog-download', id, sourceId),

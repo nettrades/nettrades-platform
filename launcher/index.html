@@ -1601,6 +1601,12 @@
             .wsl-banner { flex-direction: column; align-items: stretch; }
             .mode-selector { flex-direction: column; }
         }
+        /* Simple and Advanced views (#300, view-level.js). */
+        .sidebar .nav-item.hidden-by-view,
+        .sidebar .nav-section.hidden-by-view,
+        body.view-simple .advanced-only { display: none !important; }
+        .sidebar .view-level-switch { margin: 12px 8px 8px; }
+        .sidebar .view-level-switch button { width: 100%; }
     </style>
 </head>
 <body>
@@ -1609,8 +1615,8 @@
             <div class="logo">
                 <span>🧠 NETTRADES</span>
                 <span class="version" id="app-version">v1.0.0</span>
-                <span class="backend-indicator" id="backend-indicator">🔗 odoo</span>
-                <span class="deployment-mode-badge hub" id="deployment-mode-badge" style="display:none;">🌐 Hub</span>
+                <span class="backend-indicator advanced-only" id="backend-indicator">🔗 odoo</span>
+                <span class="deployment-mode-badge hub advanced-only" id="deployment-mode-badge" style="display:none;">🌐 Hub</span>
             </div>
             <div class="window-controls">
                 <button class="btn-minimize" data-action="api.minimize"></button>
@@ -1667,6 +1673,9 @@
                     <div class="nav-item" data-tab="credentials"><span class="icon">🔐</span><span>Credentials</span><span class="badge" id="credential-badge">Admin</span></div>
                     <div class="nav-item" data-tab="modules"><span class="icon">🧩</span><span>Modules</span><span class="badge" id="module-badge">0</span></div>
                 </div>
+                <div class="view-level-switch">
+                    <button class="btn btn-secondary" id="view-level-toggle" data-action="toggleViewLevel">Show advanced screens</button>
+                </div>
             </nav>
             <div class="content" id="content">
                 <!-- All tabs will be rendered by JavaScript -->
@@ -1712,6 +1721,7 @@
     <script src="selling-view.js"></script>
     <script src="mode-view.js"></script>
     <script src="policy-view.js"></script>
+    <script src="view-level.js"></script>
     <script src="page.js"></script>
 </body>
 </html>

@@ -21,3 +21,6 @@ npm install
 
 # Build the launcher
 npm run build:all   
+## Simple and Advanced views
+
+The Launcher opens in the **Simple** view: AI Chat, Models, Settings and About, starting on AI Chat. **Show advanced screens** at the foot of the sidebar, or **Settings → Screens**, shows every screen (Coordinator, network, operations and tools). Simple only hides screens and turns nothing off. The choice is saved as `viewLevel` in the Launcher's `config.json` and applies at once (#300).

@@ -83,6 +83,7 @@
         'submitVPNPeer',
         'switchTab',
         'testBackupRemote',
+        'toggleViewLevel',
         'viewContainerLogs',
         'viewCredentials',
     ]);
