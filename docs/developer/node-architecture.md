@@ -242,6 +242,23 @@ the public key. The Coordinator answers with the NODE's key (`nd-…`) and the
 address it recorded, saved in `<data dir>/coordinator.json`. `--force`
 enrols again, for example after the identity was lost.
 
+**Managing tokens (#337).** On a Coordinator, the Launcher's **Tokens** tab
+makes these tokens (`launcher/enrolment-tokens.js`). You choose the role
+(GPU worker or inference NODE) and how long the token can be used (1 hour,
+24 hours or 7 days). The main process calls the Coordinator with the service
+key, so the page never sees the key. The new token is shown once, with the
+`ca_pin` fingerprint. **Save to file** writes it to a new file that only you
+can read (0600), and never overwrites a file. The page asks for the file by
+the token's id, so the token is never sent back from the page, and it is
+never logged. Closing the window forgets the token.
+
+The tab lists the open tokens, or every token with their state (`open`,
+`used`, `expired`, `revoked`) through `GET /nodes/enrolment-tokens`. It
+never shows the token itself, which the Coordinator stores only as a hash.
+An open token can be revoked (`POST /nodes/enrolment-tokens/{id}/revoke`).
+Enrolment then refuses it, as it refuses a used or expired token.
+A NODE that has already joined is revoked with `POST /nodes/{node_key}/revoke`.
+
 **TLS with the Coordinator's own authority (#192).** The Coordinator serves
 NODE traffic on its own TLS listener (port 8443 on `HUB_BIND_IP`), with a
 certificate from a private NODE certificate authority that only the

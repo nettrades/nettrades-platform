@@ -866,6 +866,50 @@ Validation Error
 
 
 
+## GET /nodes/enrolment-tokens
+
+List Enrolment Tokens
+
+The enrolment tokens, newest first: the open ones (not used, expired
+or revoked), or with include_closed=true every one. Never the token,
+which is not stored.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| include_closed | boolean | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /nodes/enrolment-tokens
 
 Create Enrolment Token
@@ -890,6 +934,50 @@ The token is in this response only; it cannot be read back later.
 ### Responses
 
 #### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /nodes/enrolment-tokens/{token_id}/revoke
+
+Revoke Enrolment Token
+
+Revoke an open enrolment token, so no NODE can enrol with it; 404 if
+it isn't open. A NODE that already joined is revoked with
+POST /nodes/{node_key}/revoke.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| token_id | integer | True |  |
+
+
+### Responses
+
+#### 200
 
 
 Successful Response
@@ -1381,29 +1469,6 @@ Validation Error
 
 
 [HTTPValidationError](#httpvalidationerror)
-
-
-
-
-
-
-
-## GET /tokens
-
-List Tokens
-
-List all registration tokens (metadata only, no plaintext).
-
-
-
-
-### Responses
-
-#### 200
-
-
-Successful Response
-
 
 
 

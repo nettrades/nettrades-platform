@@ -3071,29 +3071,40 @@
         window.refreshRouting = refreshRouting;
 
         // ═══════════════════════════════════════════════════════════════════════════
-		// TOKENS VIEW — registration token lifecycle
+		// TOKENS VIEW — Coordinator enrolment tokens (#337)
 		// ═══════════════════════════════════════════════════════════════════════════
-		// Shows:
-		//   - Every gpu.registration.token with name, cluster, state, and dates
-		//   - A "Create token" button (opens a modal)
-		//   - Per-token Revoke button
+		// An enrolment token lets one NODE (a GPU worker, or an inference NODE)
+		// join this Coordinator, once, before it expires. The main process makes
+		// every call with the service key (enrolment-tokens.js); this page never
+		// sees the key.
 		//
-		// The plaintext of a new token is shown once, immediately after creation,
-		// in a green highlighted box. This mirrors the behaviour of
-		// configure-hub-for-spokes.sh. The plaintext is not persisted anywhere
-		// else.
+		//   - The list shows the open tokens, or with "Show used, expired and
+		//     revoked" every one, newest first. An open one can be revoked.
+		//   - "Create token" asks for the role and how long it can be used. The
+		//     new token is shown once, with Copy and "Save to file". The file is
+		//     chosen and written by the main process, which is asked by the
+		//     token's id, so the token is never sent back from this page.
+		//   - Closing the window forgets the token in the main process too.
 		// ═══════════════════════════════════════════════════════════════════════════
+
+		const TOKEN_ROLES = { rpc_worker: 'GPU worker', inference_server: 'Inference NODE' };
+		const TOKEN_STATES = { open: 'open', used: 'used', expired: 'expired', revoked: 'revoked' };
+		let tokensShowClosed = false;
 
 		views.tokens = function() {
 		    const container = document.createElement('div');
 		    container.innerHTML = `
 		        <div class="header-actions">
-		            <h2>🔑 Registration Tokens</h2>
+		            <h2>🔑 Enrolment tokens</h2>
 		            <div class="actions">
-		                <button class="btn btn-primary" id="btn-create-token">➕ Create Token</button>
+		                <button class="btn btn-primary" id="btn-create-token">➕ Create token</button>
 		                <button class="btn btn-secondary" id="btn-tokens-refresh">🔄 Refresh</button>
 		            </div>
 		        </div>
+		        <label class="tokens-closed-toggle">
+		            <input type="checkbox" id="tokens-show-closed" ${tokensShowClosed ? 'checked' : ''} />
+		            Show used, expired and revoked tokens
+		        </label>
 		        <div id="tokens-content">
 		            <div class="empty-state">
 		                <div class="icon">⏳</div>
@@ -3105,82 +3116,89 @@
 		    setTimeout(() => {
 		        document.getElementById('btn-tokens-refresh')?.addEventListener('click', () => refreshTokens());
 		        document.getElementById('btn-create-token')?.addEventListener('click', () => showCreateTokenModal());
+		        document.getElementById('tokens-show-closed')?.addEventListener('change', (e) => {
+		            tokensShowClosed = Boolean(e.currentTarget.checked);
+		            refreshTokens();
+		        });
 		        refreshTokens();
 		    }, 0);
 
 		    return container;
         };
 
+		function tokenTime(iso) {
+		    if (!iso) return '—';
+		    const d = new Date(iso);
+		    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString();
+		}
+
 		async function refreshTokens() {
 		    const content = document.getElementById('tokens-content');
 		    if (!content) return;
 
-		    const result = await window.api.listTokens();
+		    const result = await window.api.listTokens({ includeClosed: tokensShowClosed });
 		    if (!result || !result.success) {
 		        content.innerHTML = `
 		            <div class="empty-state">
 		                <div class="icon">⚠️</div>
 		                <h3>Tokens unavailable</h3>
-		                <p>${escapeHtml(result?.error || 'langgraph-server unreachable')}</p>
+		                <p>${escapeHtml(result?.error || 'The Coordinator did not answer.')}</p>
 		            </div>
 		        `;
 		        return;
 		    }
 
 		    const tokens = result.tokens || [];
-		    const rows = tokens.map(t => {
-		        const created = t.create_date ? new Date(t.create_date.replace(' ', 'T') + 'Z') : null;
-		        const expiry = t.expiry_date ? new Date(t.expiry_date.replace(' ', 'T') + 'Z') : null;
-		        let stateLabel = 'active';
-		        if (t.is_revoked) stateLabel = 'revoked';
-		        else if (t.is_used) stateLabel = 'used';
-		        else if (expiry && expiry.getTime() < Date.now()) stateLabel = 'expired';
-		        const clusterName = Array.isArray(t.cluster_id) ? t.cluster_id[1] : (t.cluster_id || '—');
-		        return `
-		            <tr>
-		                <td>${escapeHtml(t.name || '(unnamed)')}</td>
-		                <td>${escapeHtml(clusterName)}</td>
-		                <td><span class="token-state ${stateLabel}">${stateLabel}</span></td>
-		                <td class="mono">${escapeHtml(created ? created.toLocaleString() : '—')}</td>
-		                <td class="mono">${escapeHtml(expiry ? expiry.toLocaleString() : 'never')}</td>
-		                <td>
-		                    ${stateLabel === 'active'
-		                        ? `<button class="btn btn-secondary btn-revoke-token"
-		                                   data-token-id="${escapeForInlineHandler(String(t.id))}"
-		                                   style="padding:2px 10px;font-size:11px;">Revoke</button>`
-		                        : `<span style="color:#6a6a7a;font-size:11px;">—</span>`}
-		                </td>
-		            </tr>
-		        `;
-		    }).join('');
 
 		    content.innerHTML = `
 		        <div class="card">
-		            <p style="font-size:13px;color:#8a9bb5;margin-bottom:12px;">
-		                Registration tokens authorise new spokes to join a cluster.
-		                The plaintext is shown <strong>once</strong> at creation — copy it
-		                immediately and save it in a file only you can read (<code>chmod 600</code>) and pass it with <code>install-spoke.sh --token-file=FILE</code>.
-		                Tokens are hashed in the database and cannot be recovered.
+		            <p class="token-help">
+		                An enrolment token lets <strong>one</strong> NODE join this Coordinator, once, before it expires.
+		                It is shown <strong>once</strong>, when you create it: the Coordinator keeps only a hash, so it
+		                can't be shown again. On a GPU worker, save it in a file only you can read and run
+		                <code>sudo bash scripts/install-spoke.sh --coordinator=ADDRESS --token-file=FILE</code>.
+		                Revoke a token you no longer need, or one that was sent to the wrong place.
 		            </p>
 		            ${tokens.length === 0 ? `
-		                <div class="empty-state" style="padding:30px;">
+		                <div class="empty-state token-empty">
 		                    <div class="icon">🔑</div>
-		                    <h3>No tokens yet</h3>
-		                    <p>Click <strong>Create Token</strong> above to register a new spoke.</p>
+		                    <h3>${tokensShowClosed ? 'No tokens yet' : 'No open tokens'}</h3>
+		                    <p>Click <strong>Create token</strong> above to let a new NODE join.</p>
 		                </div>
 		            ` : `
 		                <table class="token-table">
 		                    <thead>
 		                        <tr>
-		                            <th>Name</th>
-		                            <th>Cluster</th>
+		                            <th>Role</th>
 		                            <th>State</th>
+		                            <th>Created by</th>
 		                            <th>Created</th>
 		                            <th>Expires</th>
+		                            <th>Used by</th>
 		                            <th>Actions</th>
 		                        </tr>
 		                    </thead>
-		                    <tbody>${rows}</tbody>
+		                    <tbody>${tokens.map(t => {
+		        const stateLabel = TOKEN_STATES[t.state] || 'unknown';
+		        const usedBy = t.state === 'used' ? (t.used_by_node_key || '—')
+		            : t.state === 'revoked' ? `revoked by ${t.revoked_by || '—'}` : '—';
+		        return `
+		            <tr>
+		                <td>${escapeHtml(TOKEN_ROLES[t.role] || t.role || '—')}</td>
+		                <td><span class="token-state ${stateLabel}">${escapeHtml(stateLabel)}</span></td>
+		                <td>${escapeHtml(t.created_by || '—')}</td>
+		                <td class="mono">${escapeHtml(tokenTime(t.created_at))}</td>
+		                <td class="mono">${escapeHtml(tokenTime(t.expires_at))}</td>
+		                <td class="mono">${escapeHtml(usedBy)}</td>
+		                <td>
+		                    ${t.state === 'open'
+		                        ? `<button class="btn btn-secondary token-revoke-btn btn-revoke-token"
+		                                   data-token-id="${escapeForInlineHandler(String(t.id))}">Revoke</button>`
+		                        : '<span class="token-no-action">—</span>'}
+		                </td>
+		            </tr>
+		        `;
+		    }).join('')}</tbody>
 		                </table>
 		            `}
 		        </div>
@@ -3189,8 +3207,8 @@
 		    attachDynamicListeners(content, {
 		        '.btn-revoke-token': (el) => {
 		            const id = Number(el.dataset.tokenId);
-		            if (!id) return;
-		            if (!confirm(`Revoke token ${id}? Any spoke that has not yet registered will be rejected.`)) return;
+		            if (!Number.isSafeInteger(id) || id <= 0) return;
+		            if (!confirm('Revoke this token? A NODE that has not joined yet can no longer use it.')) return;
 		            revokeTokenUI(id);
 		        },
 		    });
@@ -3199,100 +3217,103 @@
 		async function revokeTokenUI(tokenId) {
 		    showToast('⏳ Revoking token…', 'info');
 		    const result = await window.api.revokeToken(tokenId);
-		    if (result.success) {
+		    if (result && result.success) {
 		        showToast('✅ Token revoked', 'success');
-		        refreshTokens();
 		    } else {
-		        showToast(`❌ Revoke failed: ${result.error || 'unknown error'}`, 'error');
+		        showToast(`❌ ${result?.error || 'The token was not revoked.'}`, 'error');
 		    }
+		    refreshTokens();
 		}
 
 		function showCreateTokenModal() {
 		    showModal(`
-		        <h2 style="margin-bottom:12px;">🔑 Create Registration Token</h2>
-		        <div class="form-group" style="margin-bottom:12px;">
-		            <label style="display:block;font-size:13px;color:#8a9aab;margin-bottom:4px;">Token name</label>
-		            <input type="text" id="token-name" placeholder="e.g. AMD mining rig"
-		                   style="width:100%;padding:8px 12px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#e8e8e8;" />
+		        <h2 class="token-modal-title">🔑 Create an enrolment token</h2>
+		        <div class="form-group token-field">
+		            <label for="token-role">The NODE that joins with it</label>
+		            <select id="token-role">${Object.entries(TOKEN_ROLES).map(([v, label]) => `<option value="${escapeHtml(v)}">${escapeHtml(label)}</option>`).join('')}</select>
 		        </div>
-		        <div class="form-group" style="margin-bottom:12px;">
-		            <label style="display:block;font-size:13px;color:#8a9aab;margin-bottom:4px;">Cluster ID</label>
-		            <input type="number" id="token-cluster-id" value="${state.selectedClusterId || 1}"
-		                   style="width:100%;padding:8px 12px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#e8e8e8;" />
+		        <div class="form-group token-field">
+		            <label for="token-ttl">It can be used for</label>
+		            <select id="token-ttl">
+		                <option value="3600">1 hour</option>
+		                <option value="86400" selected>24 hours</option>
+		                <option value="604800">7 days</option>
+		            </select>
 		        </div>
 		        <div id="token-modal-result"></div>
-		        <div style="display:flex;gap:12px;margin-top:16px;">
+		        <div class="token-modal-actions">
 		            <button class="btn btn-primary" id="btn-token-submit">Create</button>
 		            <button class="btn btn-secondary" data-action="closeModal">Close</button>
 		        </div>
 		    `);
 
 		    document.getElementById('btn-token-submit')?.addEventListener('click', async () => {
-		        const name = document.getElementById('token-name')?.value.trim() || 'Launcher Token';
-		        const clusterId = parseInt(document.getElementById('token-cluster-id')?.value || '1');
+		        const role = document.getElementById('token-role')?.value || 'rpc_worker';
+		        const ttlSeconds = Number(document.getElementById('token-ttl')?.value || 86400);
 		        const submitBtn = document.getElementById('btn-token-submit');
 		        submitBtn.disabled = true;
 		        submitBtn.textContent = '⏳ Creating…';
 
-		        const result = await window.api.createToken({ name, cluster_id: clusterId });
-		        submitBtn.disabled = false;
-		        submitBtn.textContent = 'Create';
-
+		        const result = await window.api.createToken({ role, ttlSeconds });
 		        const resultBox = document.getElementById('token-modal-result');
 		        if (!resultBox) return;
 
-		        if (result.success && result.plaintext) {
-		            resultBox.innerHTML = `
-		                <div style="margin-top:12px;">
-		                    <div style="font-size:12px;color:#28c840;margin-bottom:6px;">
-		                        ✅ Token created. Copy the plaintext now — it will not be shown again.
-		                    </div>
-		                    <div class="token-plaintext-box" id="token-plaintext">${escapeHtml(result.plaintext)}</div>
-		                    <button class="btn btn-primary btn-copy-token-modal"
-		                            data-token="${escapeForInlineHandler(result.plaintext)}"
-		                            style="margin-top:8px;">📋 Copy to clipboard</button>
-		                </div>
-		            `;
-		            // Event delegation for the copy button — no inline onclick.
-		            resultBox.querySelector('.btn-copy-token-modal')?.addEventListener('click', (e) => {
-		                navigator.clipboard.writeText(e.currentTarget.dataset.token);
-		                showToast('Token copied', 'success');
-		            });
-		            refreshTokens();
-		        } else {
-		            resultBox.innerHTML = `
-		                <div style="margin-top:12px;padding:10px;background:rgba(255,95,87,0.1);
-		                            border:1px solid rgba(255,95,87,0.3);border-radius:6px;
-		                            font-size:13px;color:#ff5f57;">
-		                    ❌ ${escapeHtml(result.error || 'unknown error')}
-		                </div>
-		            `;
+		        if (!(result && result.success && result.token)) {
+		            submitBtn.disabled = false;
+		            submitBtn.textContent = 'Create';
+		            resultBox.innerHTML = `<div class="token-error">❌ ${escapeHtml(result?.error || 'The token was not created.')}</div>`;
+		            return;
 		        }
+		        // One token per window: the button stays off, so a second token
+		        // can't replace the first before it is saved.
+		        submitBtn.textContent = 'Created';
+		        const tokenId = result.id;
+		        // Closing the window removes the token from the page and from
+		        // the main process's memory.
+		        setModalCloseHook(() => {
+		            const box = document.getElementById('token-modal-result');
+		            if (box) box.innerHTML = '';
+		            window.api.forgetEnrolmentToken(tokenId);
+		        });
+
+		        const remote = result.kind === 'join';
+		        resultBox.innerHTML = `
+		            <div class="token-created">
+		                <div class="token-created-note">
+		                    ✅ Token created. Copy it or save it to a file now: it is not shown again.
+		                </div>
+		                <div class="token-plaintext-box" id="token-plaintext">${escapeHtml(result.token)}</div>
+		                <div class="token-modal-actions">
+		                    <button class="btn btn-primary" id="btn-copy-token">📋 Copy</button>
+		                    <button class="btn btn-primary" id="btn-save-token">💾 Save to file</button>
+		                </div>
+		                ${remote ? (result.ca_pin ? `
+		                    <p class="token-pin">
+		                        Coordinator fingerprint: <code>${escapeHtml(result.ca_pin)}</code><br>
+		                        The NODE prints the fingerprint when it joins. Check that the two match.
+		                    </p>` : '') : `
+		                    <p class="token-warning">
+		                        ⚠️ This Coordinator has no NODE TLS address set up, so this token works only for a
+		                        NODE on this computer. A NODE on another computer needs a join token: set up the
+		                        NODE TLS address first.
+		                    </p>`}
+		                <p class="token-help">Expires: ${escapeHtml(tokenTime(result.expires_at))}</p>
+		            </div>
+		        `;
+		        document.getElementById('btn-copy-token')?.addEventListener('click', () => {
+		            const text = document.getElementById('token-plaintext')?.textContent || '';
+		            navigator.clipboard.writeText(text).then(() => showToast('Token copied', 'success'));
+		        });
+		        document.getElementById('btn-save-token')?.addEventListener('click', async () => {
+		            const saved = await window.api.saveEnrolmentToken(tokenId);
+		            if (saved && saved.success) showToast('✅ Token saved to a file only you can read', 'success');
+		            else if (!(saved && saved.canceled)) showToast(`❌ ${saved?.error || 'The token was not saved.'}`, 'error');
+		        });
+		        refreshTokens();
 		    });
         }
 
-		async function revokeTokenById(id) {
-		    if (!confirm('Revoke this token? Any spoke that has not yet registered will be unable to use it.')) return;
-		    try {
-		        const res = await window.api.revokeToken(id);
-		        if (res.success) {
-		            showToast('Token revoked', 'success');
-		            await refreshTokens();
-		        } else {
-		            showToast(`Revoke failed: ${res.error}`, 'error');
-		        }
-		    } catch (e) {
-		        showToast(`Revoke failed: ${e.message}`, 'error');
-		    }
-		}
-
-		function copyTokenToClipboard(text) {
-		    navigator.clipboard.writeText(text).then(() => showToast('Token copied to clipboard', 'success'));
-		}
-
 		window.refreshTokens = refreshTokens;
-		window.revokeTokenById = revokeTokenById;
-        window.copyTokenToClipboard = copyTokenToClipboard;
 
         // ─── Settings ───
         views.settings = function() {
@@ -5532,13 +5553,31 @@
         });
 
         // ─── Modals ───
+        // A function to run once when the open window closes, or another one
+        // replaces it (the Tokens tab forgets a new token then).
+        let modalCloseHook = null;
+
+        function setModalCloseHook(fn) {
+            modalCloseHook = typeof fn === 'function' ? fn : null;
+        }
+
+        function runModalCloseHook() {
+            const fn = modalCloseHook;
+            modalCloseHook = null;
+            if (fn) {
+                try { fn(); } catch (e) { console.error('modal close hook failed:', e); }
+            }
+        }
+
         function showModal(content) {
+            runModalCloseHook();
             document.getElementById('modal-content').innerHTML = content;
             document.getElementById('modal-overlay').style.display = 'flex';
         }
 
         function closeModal() {
             document.getElementById('modal-overlay').style.display = 'none';
+            runModalCloseHook();
         }
 
         document.getElementById('modal-overlay').addEventListener('click', (e) => {

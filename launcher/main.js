@@ -78,6 +78,7 @@ const { resolvePrivilegedHelper } = require('./privileged-helper');
 const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
+const enrolmentTokens = require('./enrolment-tokens');
 const ipcValidate = require('./ipc-validate');
 const { makeChangeLogger } = require('./log-throttle');
 
@@ -3537,7 +3538,7 @@ registerSafe('system-health', async () => {
 //   - The RPC scheduler's layer assignment (Cluster tab)
 //   - The health monitor's live node state (enhanced Nodes tab)
 //   - The supervisor's routing decisions and failover events (Routing tab)
-//   - The gpu.registration.token lifecycle (Tokens tab)
+//   - Coordinator enrolment tokens for NODEs (Tokens tab, #337)
 //
 // The four helpers below (fetchHealthNodes, fetchRoutingEvents,
 // fetchClusterState, fetchActiveTrack) are plain functions. They are
@@ -3720,102 +3721,69 @@ registerSafe('get-inference-config', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// list-tokens
+// Tokens tab: Coordinator enrolment tokens (#337, enrolment-tokens.js)
 // ─────────────────────────────────────────────────────────────────────────────
-registerSafe('list-tokens', async () => {
-    const url = `${getLangGraphUrl()}/tokens`;
-    try {
-        const resp = await fetch(url, {
-            headers: { 'X-API-Key': getLangGraphApiKey() },
-        });
-        if (!resp.ok) return { success: false, error: `HTTP ${resp.status}`, tokens: [] };
-        const data = await resp.json();
-        return { success: true, tokens: data.tokens || [] };
-    } catch (e) {
-        return { success: false, error: e.message, tokens: [] };
-    }
+// A NODE, such as a GPU worker, joins this Coordinator with a single-use
+// enrolment token. Every call is made here with the service key; the page
+// gets only the Coordinator's answer, never the key. A new token is shown
+// once on the page and kept in tokenVault (memory only, a few minutes) so
+// "Save to file" can write it: the page asks for it by id, so the token is
+// never an IPC argument. Log lines name a token by its id, never its value.
+const tokenVault = new enrolmentTokens.TokenVault();
+
+function enrolmentTokenDeps() {
+    return {
+        fetch,
+        baseUrl: getLangGraphUrl(),
+        apiKey: getLangGraphApiKey(),
+        vault: tokenVault,
+        fs,
+        logf: logInfo,
+    };
+}
+
+// The open tokens, or with { includeClosed: true } every one.
+registerSafe('list-tokens', async (_evt, opts) => {
+    return enrolmentTokens.listTokens(enrolmentTokenDeps(), {
+        includeClosed: Boolean(opts && opts.includeClosed),
+    });
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// create-token
-// ─────────────────────────────────────────────────────────────────────────────
-registerSafe('create-token', async (_evt, opts = {}) => {
-    const serverUrl = await getServerUrlInternal();
-    const tokenName = opts.name || 'Launcher Token';
-    const clusterId = opts.cluster_id || 1;
-
-    // Generate a URL-safe random token
-    const plaintext = crypto.randomBytes(24).toString('hex');
-
-    try {
-        // Throws (caught below) when a setting is missing or a placeholder.
-        const call = odooProxyCall(_readEnvFile());
-        const resp = await httpWithRetry(coordinatorUrl(serverUrl, 8090, '/jsonrpc'), {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-API-Key': call.apiKey,
-            },
-            body: JSON.stringify({
-                jsonrpc: '2.0', method: 'call',
-                params: {
-                    service: 'object', method: 'execute_kw',
-                    args: [
-                        call.db,
-                        call.uid,
-                        call.password,
-                        'gpu.registration.token', 'create',
-                        [{ name: tokenName, cluster_id: clusterId, token: plaintext }],
-                    ],
-                },
-                id: 1,
-            }),
-        });
-        const body = await resp.json();
-        if (body.error) {
-            return { success: false, error: JSON.stringify(body.error) };
-        }
-        return { success: true, token_id: body.result, plaintext };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
+// { role, ttlSeconds }: checked against the tab's choices before any call.
+registerSafe('create-token', async (_evt, opts) => {
+    return enrolmentTokens.createToken(enrolmentTokenDeps(), opts || {});
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// revoke-token
-// ─────────────────────────────────────────────────────────────────────────────
 registerSafe('revoke-token', async (_evt, tokenId) => {
-    const serverUrl = await getServerUrlInternal();
-    try {
-        // Throws (caught below) when a setting is missing or a placeholder.
-        const call = odooProxyCall(_readEnvFile());
-        const resp = await httpWithRetry(coordinatorUrl(serverUrl, 8090, '/jsonrpc'), {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-API-Key': call.apiKey,
-            },
-            body: JSON.stringify({
-                jsonrpc: '2.0', method: 'call',
-                params: {
-                    service: 'object', method: 'execute_kw',
-                    args: [
-                        call.db,
-                        call.uid,
-                        call.password,
-                        'gpu.registration.token', 'write',
-                        [[tokenId], { is_revoked: true }],
-                    ],
-                },
-                id: 1,
-            }),
-        });
-        const body = await resp.json();
-        if (body.error) return { success: false, error: JSON.stringify(body.error) };
-        return { success: true };
-    } catch (e) {
-        return { success: false, error: e.message };
+    return enrolmentTokens.revokeToken(enrolmentTokenDeps(), tokenId);
+});
+
+// Writes a token made in this session to a new file (mode 0600) that the
+// administrator chooses here, in the main process. Only the id comes from
+// the page.
+registerSafe('save-enrolment-token', async (_evt, tokenId) => {
+    const id = enrolmentTokens.validId(tokenId);
+    if (id === null) return { success: false, error: 'Unknown token.' };
+    if (tokenVault.get(id) === null) {
+        return enrolmentTokens.saveTokenFile(enrolmentTokenDeps(), id, '');
     }
+    const choice = await dialog.showSaveDialog(mainWindow, {
+        title: 'Save the enrolment token',
+        defaultPath: path.join(app.getPath('home'), `nettrades-join-token-${id}.txt`),
+        buttonLabel: 'Save',
+        // An existing file is never overwritten (saveTokenFile refuses it),
+        // so there is no overwrite question to ask.
+        properties: ['createDirectory'],
+    });
+    if (choice.canceled || !choice.filePath) return { success: false, canceled: true };
+    return enrolmentTokens.saveTokenFile(enrolmentTokenDeps(), id, choice.filePath);
+});
+
+// The page closed the token's window: forget the token at once.
+registerSafe('forget-enrolment-token', async (_evt, tokenId) => {
+    const id = enrolmentTokens.validId(tokenId);
+    if (id !== null) tokenVault.forget(id);
+    return { success: true };
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

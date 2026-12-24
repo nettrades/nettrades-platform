@@ -44,7 +44,7 @@ An invitation can be used once. A new invitation for the same address replaces t
 |---|---|---|
 | `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers` | yes | admin, operator or auditor |
 | `PUT /operational-mode`, `PUT /node-policy`, provider register/enable/disable/delete | yes | admin |
-| `POST /inference-providers/{name}/test`, `POST /nodes/enrolment-tokens`, `POST /nodes/{node_key}/revoke` | yes | admin or operator |
+| `POST /inference-providers/{name}/test`, `GET`/`POST /nodes/enrolment-tokens`, `POST /nodes/enrolment-tokens/{id}/revoke`, `POST /nodes/{node_key}/revoke` | yes | admin or operator |
 | `GET/POST/DELETE /identity/invitations` | yes | admin |
 | `GET /identity/me` | no (403) | any |
 

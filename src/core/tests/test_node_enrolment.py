@@ -470,7 +470,7 @@ def test_token_creation_needs_the_service_key(monkeypatch, infra, pg_database):
         )
         r = c.post("/nodes/enrolment-tokens", headers=KEY, json={})
         assert r.status_code == 201
-        assert set(r.json()) == {"token", "expires_at"}
+        assert set(r.json()) == {"id", "role", "token", "expires_at"}
 
 
 def test_enrol_refuses_bad_tokens_and_keys(monkeypatch, infra, pg_database):
@@ -703,3 +703,186 @@ def test_enrolment_token_carries_the_authority_when_tls_is_set_up(
         monkeypatch.delenv("NODE_TLS_DIR")
         body = c.post("/nodes/enrolment-tokens", headers=KEY, json={}).json()
         assert "join_token" not in body and "ca_pin" not in body
+
+
+# =============================================================================
+# Listing and revoking enrolment tokens (#337)
+# =============================================================================
+# The administrator sees the tokens made for NODEs that have not joined yet,
+# and can revoke one, so a token that was sent to the wrong place, or is no
+# longer needed, can't be used. A revoked token is refused at enrolment like
+# a used or expired one. The token itself is never listed: only its hash is
+# stored.
+TOKEN_FIELDS = {
+    "id",
+    "role",
+    "created_by",
+    "created_at",
+    "expires_at",
+    "used_at",
+    "used_by_node_key",
+    "revoked_at",
+    "revoked_by",
+    "state",
+}
+
+
+def test_0011_adds_revocation_to_existing_tokens(pg_database, tmp_path):
+    dsn = pg_database()
+    upto10 = tmp_path / "m"
+    upto10.mkdir()
+    for p in sorted(INFRA.glob("*.sql")):
+        if int(p.name[:4]) <= 10:
+            (upto10 / p.name).write_text(p.read_text())
+    sm.migrate(dsn, upto10, log=lambda *_: None)
+    q(
+        dsn,
+        "INSERT INTO nettrades_node_enrolment_token (token_hash, expires_at)"
+        " VALUES ('h', now() + interval '1 hour') RETURNING id",
+    )
+    (upto10 / "0011_enrolment_token_revoke.sql").write_text(
+        (INFRA / "0011_enrolment_token_revoke.sql").read_text()
+    )
+    assert sm.migrate(dsn, upto10, log=lambda *_: None) == 1
+    # Expand only: the existing token is kept, open, and not revoked.
+    assert q(
+        dsn, "SELECT revoked_at, revoked_by FROM nettrades_node_enrolment_token"
+    ) == [(None, "")]
+
+
+def test_tokens_are_listed_with_their_state_and_never_the_token(infra):
+    _, pub = new_key()
+
+    async def go(pool):
+        open_tok, _ = await ne.create_token(pool, created_by="ann", ttl_seconds=600)
+        used_tok, _ = await ne.create_token(pool, created_by="ann", ttl_seconds=600)
+        await ne.enrol(
+            pool, token=used_tok, public_key=pub, hostname="a", endpoint="10.44.0.7"
+        )
+        exp_tok, _ = await ne.create_token(pool, created_by="ann", ttl_seconds=600)
+        async with pool.connection() as c:
+            await c.execute(
+                "UPDATE nettrades_node_enrolment_token"
+                " SET expires_at = now() - interval '1 second' WHERE token_hash = %s",
+                (ne.hash_token(exp_tok),),
+            )
+        rev_tok, _ = await ne.create_token(
+            pool, created_by="ann", ttl_seconds=600, role="inference_server"
+        )
+        rows = await ne.list_tokens(pool, include_closed=True)
+        rev_id = next(r["id"] for r in rows if r["role"] == "inference_server")
+        assert await ne.revoke_token(pool, rev_id, revoked_by="bob") is True
+        return (
+            [open_tok, used_tok, exp_tok, rev_tok],
+            await ne.list_tokens(pool),
+            await ne.list_tokens(pool, include_closed=True),
+        )
+
+    tokens, open_rows, all_rows = run(infra, go)
+    assert [r["state"] for r in open_rows] == ["open"]
+    # Newest first.
+    assert [r["state"] for r in all_rows] == ["revoked", "expired", "used", "open"]
+    for r in all_rows:
+        assert set(r) == TOKEN_FIELDS
+    revoked = all_rows[0]
+    assert revoked["revoked_by"] == "bob" and revoked["revoked_at"] is not None
+    assert all_rows[2]["used_by_node_key"].startswith("nd-")
+    text = json.dumps(all_rows, default=str)
+    for t in tokens:
+        assert t not in text and ne.hash_token(t) not in text
+
+
+def test_a_revoked_token_cannot_enrol(infra):
+    _, pub = new_key()
+
+    async def go(pool):
+        token, _ = await ne.create_token(pool, created_by="ann", ttl_seconds=600)
+        (row,) = await ne.list_tokens(pool)
+        assert await ne.revoke_token(pool, row["id"], revoked_by="ann") is True
+        with pytest.raises(ne.EnrolmentError, match="invalid, used or expired"):
+            await ne.enrol(
+                pool, token=token, public_key=pub, hostname="a", endpoint="10.44.0.7"
+            )
+
+    run(infra, go)
+    assert q(infra, "SELECT count(*) FROM nettrades_node_credential") == [(0,)]
+
+
+def test_only_an_open_token_can_be_revoked(infra):
+    _, pub = new_key()
+
+    async def go(pool):
+        token, _ = await ne.create_token(pool, created_by="ann", ttl_seconds=600)
+        (row,) = await ne.list_tokens(pool)
+        await ne.enrol(
+            pool, token=token, public_key=pub, hostname="a", endpoint="10.44.0.7"
+        )
+        # Used: revoking it would change nothing; revoke the NODE instead.
+        assert await ne.revoke_token(pool, row["id"], revoked_by="ann") is False
+        other, _ = await ne.create_token(pool, created_by="ann", ttl_seconds=600)
+        open_id = (await ne.list_tokens(pool))[0]["id"]
+        assert await ne.revoke_token(pool, open_id, revoked_by="ann") is True
+        assert await ne.revoke_token(pool, open_id, revoked_by="ann") is False
+        assert await ne.revoke_token(pool, 999999, revoked_by="ann") is False
+
+    run(infra, go)
+
+
+def test_token_routes_list_and_revoke(monkeypatch, infra, pg_database):
+    _, pub = new_key()
+    with _client(monkeypatch, infra, pg_database) as c:
+        made = c.post(
+            "/nodes/enrolment-tokens",
+            headers=KEY,
+            json={"ttl_seconds": 600, "role": "inference_server"},
+        )
+        assert made.status_code == 201, made.text
+        token, token_id = made.json()["token"], made.json()["id"]
+        assert made.json()["role"] == "inference_server"
+
+        r = c.get("/nodes/enrolment-tokens", headers=KEY)
+        assert r.status_code == 200, r.text
+        (row,) = r.json()["tokens"]
+        assert row["id"] == token_id and row["state"] == "open"
+        assert set(row) == TOKEN_FIELDS
+        assert token not in r.text
+
+        r = c.post(f"/nodes/enrolment-tokens/{token_id}/revoke", headers=KEY)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"status": "revoked", "id": token_id}
+        # Twice, or a token that isn't open: 404.
+        assert (
+            c.post(
+                f"/nodes/enrolment-tokens/{token_id}/revoke", headers=KEY
+            ).status_code
+            == 404
+        )
+        assert c.get("/nodes/enrolment-tokens", headers=KEY).json()["tokens"] == []
+        everything = c.get(
+            "/nodes/enrolment-tokens?include_closed=true", headers=KEY
+        ).json()["tokens"]
+        assert [t["state"] for t in everything] == ["revoked"]
+
+        r = c.post(
+            "/nodes/enrol",
+            json={"token": token, "public_key": pub, "hostname": "gpu-a"},
+        )
+        assert r.status_code == 401
+
+
+def test_token_routes_need_an_operator(monkeypatch, infra, pg_database):
+    with _client(monkeypatch, infra, pg_database) as c:
+        assert c.get("/nodes/enrolment-tokens").status_code == 401
+        assert c.get("/nodes/enrolment-tokens", headers=LEGACY).status_code == 401
+        assert c.post("/nodes/enrolment-tokens/1/revoke").status_code == 401
+        assert (
+            c.post("/nodes/enrolment-tokens/1/revoke", headers=LEGACY).status_code
+            == 401
+        )
+
+
+def test_the_odoo_token_route_is_gone(monkeypatch, infra, pg_database):
+    # GET /tokens listed Odoo gpu.registration.token records, which no
+    # installer uses since GPU workers enrol with the Coordinator (#322).
+    with _client(monkeypatch, infra, pg_database) as c:
+        assert c.get("/tokens", headers=KEY).status_code == 404

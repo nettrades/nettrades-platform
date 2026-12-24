@@ -262,10 +262,47 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/inference-providers/{name}/enable"),
             ("POST", "/inference-providers/{name}/disable"),
             ("DELETE", "/inference-providers/{name}"),
+            ("GET", "/nodes/enrolment-tokens"),
             ("POST", "/nodes/enrolment-tokens"),
+            ("POST", "/nodes/enrolment-tokens/{token_id}/revoke"),
             ("POST", "/nodes/{node_key}/revoke"),
         ]
     )
+
+
+def test_enrolment_tokens_need_an_admin_or_operator(coordinator):
+    # #337: an operator lists and revokes enrolment tokens; a member or an
+    # auditor can't, and revoking is recorded with who did it.
+    client, infra = coordinator
+    invite(infra, "olga", "operator")
+    invite(infra, "mia", "member")
+    invite(infra, "aud", "auditor")
+    op = bearer(token("olga"))
+    made = client.post("/nodes/enrolment-tokens", headers=op, json={})
+    assert made.status_code == 201, made.text
+    token_id = made.json()["id"]
+    r = client.get("/nodes/enrolment-tokens", headers=op)
+    assert r.status_code == 200 and [t["id"] for t in r.json()["tokens"]] == [token_id]
+    for who in ("mia", "aud"):
+        other = bearer(token(who))
+        assert client.get("/nodes/enrolment-tokens", headers=other).status_code == 403
+        assert (
+            client.post(
+                f"/nodes/enrolment-tokens/{token_id}/revoke", headers=other
+            ).status_code
+            == 403
+        )
+    r = client.post(f"/nodes/enrolment-tokens/{token_id}/revoke", headers=op)
+    assert r.status_code == 200, r.text
+    (olga,) = rows(
+        infra,
+        "SELECT p.principal_id FROM nettrades_principal p WHERE p.display_name = 'olga'",
+    )[0]
+    assert rows(
+        infra,
+        "SELECT revoked_by FROM nettrades_node_enrolment_token WHERE id = %s",
+        token_id,
+    ) == [(olga,)]
 
 
 def test_me_and_invitations_api(coordinator):

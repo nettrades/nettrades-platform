@@ -472,12 +472,16 @@ contextBridge.exposeInMainWorld('api', {
     getInferenceConfig: () => ipcRenderer.invoke('get-inference-config'),
 
     // ──────────────────────────────────────────────────────────────────────────
-    // Registration tokens (NEW 2026-10)
+    // Enrolment tokens (Tokens tab, #337)
     // ──────────────────────────────────────────────────────────────────────────
-    // Proxies gpu.registration.token CRUD to Odoo via the LangGraph service.
+    // Single-use tokens with which a NODE joins this Coordinator. The main
+    // process calls the Coordinator (enrolment-tokens.js). Only ids and the
+    // tab's choices are sent from here, never a token.
     // ──────────────────────────────────────────────────────────────────────────
 
-    listTokens: () => ipcRenderer.invoke('list-tokens'),
+    listTokens: (opts) => ipcRenderer.invoke('list-tokens', opts),
     createToken: (opts) => ipcRenderer.invoke('create-token', opts),
-    revokeToken: (tokenId) => ipcRenderer.invoke('revoke-token', tokenId),
+    revokeToken: (id) => ipcRenderer.invoke('revoke-token', id),
+    saveEnrolmentToken: (id) => ipcRenderer.invoke('save-enrolment-token', id),
+    forgetEnrolmentToken: (id) => ipcRenderer.invoke('forget-enrolment-token', id),
 });

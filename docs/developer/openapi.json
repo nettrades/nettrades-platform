@@ -1090,6 +1090,43 @@
       }
     },
     "/nodes/enrolment-tokens": {
+      "get": {
+        "description": "The enrolment tokens, newest first: the open ones (not used, expired\nor revoked), or with include_closed=true every one. Never the token,\nwhich is not stored.",
+        "operationId": "list_enrolment_tokens_nodes_enrolment_tokens_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Closed",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Enrolment Tokens"
+      },
       "post": {
         "description": "Create a single-use enrolment token for one NODE.\n\nThe token is in this response only; it cannot be read back later.",
         "operationId": "create_enrolment_token_nodes_enrolment_tokens_post",
@@ -1124,6 +1161,44 @@
           }
         },
         "summary": "Create Enrolment Token"
+      }
+    },
+    "/nodes/enrolment-tokens/{token_id}/revoke": {
+      "post": {
+        "description": "Revoke an open enrolment token, so no NODE can enrol with it; 404 if\nit isn't open. A NODE that already joined is revoked with\nPOST /nodes/{node_key}/revoke.",
+        "operationId": "revoke_enrolment_token_nodes_enrolment_tokens__token_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "title": "Token Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Enrolment Token"
       }
     },
     "/nodes/heartbeat": {
@@ -1524,23 +1599,6 @@
         "tags": [
           "threads"
         ]
-      }
-    },
-    "/tokens": {
-      "get": {
-        "description": "List all registration tokens (metadata only, no plaintext).",
-        "operationId": "list_tokens_tokens_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Tokens"
       }
     }
   }
