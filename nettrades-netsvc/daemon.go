@@ -81,6 +81,10 @@ type options struct {
 	RPCBin     string
 	RPCAccount string
 	RPCAllow   string // the Coordinator's address, the only one rpc-server admits (#196)
+	// DrainSeconds is how long a stopping worker keeps rpc-server running,
+	// after telling its Coordinator, for work already on it to finish
+	// (drain.go). 0 switches the wait off.
+	DrainSeconds int
 }
 
 type multiFlag []string
@@ -157,6 +161,7 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCBin, "rpc-bin", "", "worker: path to rpc-server")
 	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
+	fs.IntVar(&o.DrainSeconds, "drain-seconds", DefaultDrainSeconds, fmt.Sprintf("worker: when stopping, how long rpc-server keeps running for work already on it, after the Coordinator is told (0 to %d)", MaxDrainSeconds))
 	if err := fs.Parse(args); err != nil {
 		return o, nil, err
 	}
@@ -165,6 +170,9 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	switch o.Role {
 	case "node":
 	case "worker":
+		if o.DrainSeconds < 0 || o.DrainSeconds > MaxDrainSeconds {
+			return o, nil, fmt.Errorf("--drain-seconds must be 0 to %d, not %d", MaxDrainSeconds, o.DrainSeconds)
+		}
 		if o.RPCHost == "" {
 			return o, nil, fmt.Errorf("--role worker needs --rpc-host: the one address rpc-server listens on")
 		}
@@ -243,7 +251,8 @@ func llamaArgsFor(explicit []string, h hostsafety.Host) ([]string, bool) {
 }
 
 // Shutdown budget. Must stay well under the service managers' stop timeouts
-// (systemd TimeoutStopSec=30, Windows preshutdown 30s).
+// (systemd TimeoutStopSec=90, launchd ExitTimeOut 90, Windows preshutdown
+// 30s). A GPU worker drains first (drain.go); MaxDrainSeconds allows for it.
 const (
 	engineStopBudget   = 15 * time.Second
 	httpDrainBudget    = 5 * time.Second
@@ -357,21 +366,31 @@ func runDaemon(ctx context.Context, o options) error {
 	var workers *worker.Workers
 	var fwGuard *firewallGuard
 	if o.Role == "worker" {
-		w, err := startWorkers(runCtx, o, gpus.Get(runCtx), logf)
+		// rpc-server and its firewall check have their own context, which
+		// ends after the drain (drain.go), not when the stop is asked for:
+		// work already on rpc-server can then finish, and the firewall is
+		// still checked while it does. It ends on every return (defer).
+		workerCtx, workerCancel := context.WithCancel(context.WithoutCancel(runCtx))
+		defer workerCancel()
+		w, err := startWorkers(workerCtx, o, gpus.Get(runCtx), logf)
 		if err != nil {
 			return fmt.Errorf("GPU worker: %w", err)
 		}
 		workers = w
+		// Deferred after workerCancel, so it runs first: rpc-server is
+		// stopped, within its time limit, before the firewall check ends.
 		defer workers.Stop()
 		// While rpc-server runs, its firewall rule is checked again every
 		// 30 seconds; rpc-server stops if it can't be confirmed (#233).
 		if fwGuard, err = newWorkerFirewallGuard(o, workers, logf); err != nil {
 			return fmt.Errorf("GPU worker: %w", err)
 		}
-		background.Go(func() { fwGuard.Run(runCtx) })
+		background.Go(func() { fwGuard.Run(workerCtx) })
 	}
 
 	link, err := coordinatorLink(o.DataDir, gpus.Get, logf)
+	// Closed when the heartbeat loop has returned (drain.go waits for it).
+	linkDone := make(chan struct{})
 	linkErr := ""
 	if err != nil {
 		linkErr = err.Error()
@@ -405,7 +424,10 @@ func runDaemon(ctx context.Context, o options) error {
 	if link != nil {
 		link.Policy = pol
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
-		background.Go(func() { link.Run(runCtx) })
+		background.Go(func() {
+			defer close(linkDone)
+			link.Run(runCtx)
+		})
 	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
@@ -494,6 +516,16 @@ func runDaemon(ctx context.Context, o options) error {
 		}
 	}
 	cancel() // also cancels BaseCtx, so downloads start unwinding now
+
+	// A GPU worker tells its Coordinator it is stopping and gives the work
+	// already on rpc-server time to finish, before anything is stopped
+	// (drain.go). rpc-server is stopped by the deferred workers.Stop.
+	if workers != nil && link != nil {
+		workerDrain{
+			link: link, linkDone: linkDone, grace: drainGrace(o),
+			halted: workers.Halted, logf: logf,
+		}.run()
+	}
 
 	// Orderly stop, every step bounded:
 	//  1. stop accepting connections (Shutdown closes the listener at once)
