@@ -69,6 +69,15 @@ HTML_ID     = re.compile(r'<[A-Za-z][^>]*\b(?:id|name)\s*=\s*["\']([^"\']+)["\']
 INLINE_CODE = re.compile(r'(`+)[^`]*?\1')
 CYRILLIC    = re.compile(r'[\u0400-\u04FF]')
 HEADING     = re.compile(r'^#{1,6}\s+(.*?)\s*#*\s*$', re.M)
+# Tier names before ADR-031.  "Sub Hub" (any spelling) is now the Coordinator
+# and "spoke" is now the NODE.  A word joined to a path, file or service name
+# by - _ . or / (spoke-agent.py, nettrades-spoke, /opt/nettrades/spoke/,
+# hub-and-spoke) is a name, not prose, and is not matched.
+OLD_SUBHUB  = re.compile(r'(?<![\w-])sub[- ]?hubs?(?![\w-])', re.I)
+OLD_SPOKE   = re.compile(r'(?<![\w./-])spokes?(?![\w./-])', re.I)
+# A line that explains the rename ("formerly called spoke", "ADR-031") may
+# name the old terms.
+RENAME_NOTE = re.compile(r'formerly|ADR-031', re.I)
 
 # ---------------------------------------------------------------- report ----
 class Report:
@@ -245,6 +254,36 @@ def check_fences(rel, path, rep):
     _, unclosed = strip_fences(text)
     for line in unclosed:
         rep.err("%s:%d" % (rel, line), "unclosed code fence (swallows the rest of the page)")
+
+def check_tier_names(rel, path, rep):
+    """Report old tier names in prose (ADR-031: HUB / Coordinator / NODE).
+
+    Fenced code, inline code and lines that explain the rename are skipped,
+    so commands, diagrams, file names and the glossary's history notes are
+    left alone.  Each hit is an error: the menu-visible docs must use the
+    current names.
+    """
+    text = path.read_text(encoding='utf-8', errors='replace')
+    outside, _ = strip_fences(text)
+    # A table whose header row has a "Formerly" column maps new names to old
+    # ones, so every row of it may name an old tier.  The table ends at the
+    # first line that is not a table row.
+    rename_table, prev = False, None
+    for lineno, line in outside:
+        prose = INLINE_CODE.sub('', line)
+        is_row = prose.lstrip().startswith('|')
+        if not is_row:
+            rename_table = False
+        elif prev is None or prev != lineno - 1:
+            rename_table = bool(RENAME_NOTE.search(prose))
+        prev = lineno if is_row else None
+        if rename_table or RENAME_NOTE.search(prose):
+            continue
+        for rx, new in ((OLD_SUBHUB, 'Coordinator'), (OLD_SPOKE, 'NODE')):
+            m = rx.search(prose)
+            if m:
+                rep.err("%s:%d" % (rel, lineno),
+                        "old tier name %r: use %s (ADR-031)" % (m.group(0), new))
 
 def check_links(rel, path, docs_dir, anchor_idx, rep, external, repo_root):
     text = path.read_text(encoding='utf-8', errors='replace')
@@ -460,6 +499,7 @@ def main(argv):
         rel = rel_root(p)
         check_encoding(rel, p, rep, a.allow_cyrillic)
         check_fences(rel, p, rep)
+        check_tier_names(rel, p, rep)
         rel_docs = None
         try:
             rel_docs = p.resolve().relative_to(docs_dir).as_posix()
@@ -472,6 +512,7 @@ def main(argv):
         rel = rel_root(p)
         check_encoding(rel, p, rep, a.allow_cyrillic)
         check_fences(rel, p, rep)
+        check_tier_names(rel, p, rep)
         c = check_links(rel, p, docs_dir, anchor_idx, rep, external, repo_root)
         total['links'] += c['links']; total['anchors'] += c['anchors']
 

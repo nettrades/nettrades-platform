@@ -96,7 +96,7 @@ Adjust thresholds, add protected attributes, wire audit logging. →
 
 | Area | Status | Notes |
 | :--- | :--- | :--- |
-| Coordinator baseline | ✅ **Verified** | `verify-deployment.sh` → PASS: 32 WARN: 0 FAIL: 0 (legacy full-stack profile) |
+| Coordinator baseline | ✅ **Verified** | `verify-deployment.sh` → WARN: 0 FAIL: 0 (legacy full-stack profile) |
 | OpenBao (ADR-022) | ✅ Live | Unsealed, AppRole in Phase 3 |
 | Three-DB split | ✅ **Schema exists**; runtime split pending | `odoo`, `nettrades_infra`, `checkpoints` — see Phase 1 |
 | Odoo modules (14) | ✅ Install cleanly | Optional connector path |
@@ -144,8 +144,7 @@ See [STRATEGIC-ROADMAP.md](STRATEGIC-ROADMAP.md) for the phase-by-phase plan.
 
 The following directories contain retired material — **do not use for new work**:
 
-- `docs/archive/old-topology/` — Hub/Sub-Hub/Spoke WSL/V100-era docs
-- `docs/archive/pre-two-tier/` — pre-Node deployment-perspective diagrams
+- `docs/archive/` — earlier handoffs, state snapshots and the December 2026 bug catalogue. They use the tier names from before ADR-031.
 ---
 
 ## Archived documentation
