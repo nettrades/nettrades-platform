@@ -358,10 +358,12 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         exit 0
     fi
 
-    if ! phase_completed 1; then
-        log_info "Phase 1 not completed. Running Phase 1 first..."
-        bash "$SCRIPT_DIR/phase-env.sh"
-    fi
+    # .env holds every generated secret. Write it whenever it is missing:
+    # nettrades-setup.sh's phase 1 can be marked done without it on a clean
+    # machine (scripts/lib/env-file.sh).
+    # shellcheck source=lib/env-file.sh
+    source "$SCRIPT_DIR/lib/env-file.sh"
+    nettrades_ensure_env "$PROJECT_ROOT" || { log_error "Cannot continue without deploy/docker/.env"; exit 1; }
 
     check_docker || exit 1
 
