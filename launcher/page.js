@@ -1044,6 +1044,9 @@
 		    }
 		    container.appendChild(list);
 
+		    // Search Hugging Face (#308).
+		    container.appendChild(renderModelSearch());
+
 		    // Available models: the catalogue in model-catalog.js. "Download to this
 		    // computer" goes through the Node daemon (verified download, issue #28
 		    // badges); "Docker stack" runs scripts/download-model.sh as before.
@@ -1192,11 +1195,207 @@
         // Running Node downloads survive re-rendering the tab: id -> job id.
         const nodeDownloads = {};
 
+        // ─── Download sites (#313, download-sites.js) ───
+        // The person's preferred site and automatic retry, read once from
+        // main.js and refreshed when Settings change them. Until read, the
+        // defaults: Hugging Face first, no automatic retry.
+        let downloadPrefsCache = null;
+        async function downloadPrefs() {
+            if (downloadPrefsCache) return downloadPrefsCache;
+            let r = null;
+            try { r = window.api.downloadSitesGet ? await window.api.downloadSitesGet() : null; } catch (_) { r = null; }
+            downloadPrefsCache = DownloadSites.normalisePrefs(r && r.success ? r : null);
+            return downloadPrefsCache;
+        }
+        const siteLabel = (id) => DownloadSites.siteLabel(id);
+        // Catalogue downloads, by entry id. nodeDownloadTried: the sites tried
+        // by the running attempt, so a failure knows what is left.
+        // catalogueFailures: the last failed attempt, shown on the card until
+        // the next download of that model starts.
+        const nodeDownloadTried = {};
+        const catalogueFailures = {};
+
+        // A catalogue download failed (it didn't start, or ended in "failed").
+        // DownloadSites.afterFailure decides: start the next site now (only
+        // with the automatic retry on, once), or remember the failure so the
+        // card offers the next site, or nothing is left to try.
+        async function catalogueFailed(e, tried, error) {
+            const plan = DownloadSites.afterFailure({ sources: e.sources, tried, prefs: await downloadPrefs() });
+            if (plan.action === 'auto') {
+                showToast(`Trying ${siteLabel(plan.source.id)}: the same file, with the same SHA-256`, 'info', 8000);
+                const next = [...tried, plan.source.id];
+                let r;
+                try { r = await window.api.nodeCatalogDownload(e.id, plan.source.id); } catch (err) { r = { success: false, error: err.message }; }
+                if (r && r.success) {
+                    nodeDownloads[e.id] = r.data.id;
+                    nodeDownloadTried[e.id] = next;
+                    return;
+                }
+                return catalogueFailed(e, next, (r && r.error) || 'unknown error');
+            }
+            delete nodeDownloadTried[e.id];
+            catalogueFailures[e.id] = { tried, site: tried[tried.length - 1], error, next: plan.source };
+        }
+
         function gbText(bytes) { return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'; }
+
+        // ─── Model search on Hugging Face (#308, part of #296) ───
+        // The page sends search words, a repository name and a file name;
+        // the main process makes the requests, and downloads only a file it
+        // listed itself, with its SHA-256 pinned. Everything from Hugging
+        // Face is inserted with textContent.
+        function renderModelSearch() {
+            const section = document.createElement('div');
+            section.className = 'card';
+            section.id = 'model-search-section';
+            section.style.cssText = 'margin:20px 0;padding:16px;';
+            const h = document.createElement('h3');
+            h.style.margin = '0 0 6px';
+            h.textContent = '🔎 Search Hugging Face';
+            const note = document.createElement('div');
+            note.className = 'helper-text';
+            note.textContent = 'Find GGUF models. Your search words are sent to Hugging Face; nothing else is. Every download is checked against the checksum Hugging Face publishes.';
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex;gap:8px;margin:10px 0;';
+            const input = document.createElement('input');
+            input.type = 'search';
+            input.maxLength = 100;
+            input.placeholder = 'For example: qwen3, llama, mistral';
+            input.setAttribute('aria-label', 'Search Hugging Face for models');
+            input.style.cssText = 'flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;';
+            const go = document.createElement('button');
+            go.className = 'btn btn-primary';
+            go.type = 'button';
+            go.textContent = 'Search';
+            const results = document.createElement('div');
+            results.id = 'model-search-results';
+            results.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+            const run = () => runModelSearch(input.value, results, go);
+            go.addEventListener('click', run);
+            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+            row.append(input, go);
+            section.append(h, note, row, results);
+            return section;
+        }
+
+        async function runModelSearch(words, results, go) {
+            if (!words || !words.trim()) return;
+            go.disabled = true;
+            results.textContent = 'Searching…';
+            let r;
+            try { r = await window.api.hfSearch(words); } catch (e) { r = { success: false, error: e.message }; }
+            go.disabled = false;
+            results.textContent = '';
+            if (!r || !r.success) { results.textContent = (r && r.error) || 'Search failed.'; return; }
+            if (!r.results.length) { results.textContent = 'No GGUF models found.'; return; }
+            for (const m of r.results) results.appendChild(modelSearchCard(m));
+        }
+
+        function modelSearchCard(m) {
+            const card = document.createElement('div');
+            card.className = 'card model-search-item';
+            card.style.cssText = 'padding:12px 14px;';
+            const title = document.createElement('div');
+            title.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
+            const name = document.createElement('strong');
+            name.textContent = m.id;
+            const stats = document.createElement('span');
+            stats.style.cssText = 'font-size:12px;color:#8a9bb5;';
+            stats.textContent = `⬇ ${Number(m.downloads).toLocaleString()} · ♥ ${Number(m.likes).toLocaleString()} · ${m.licence ? `licence ${m.licence}` : 'licence not stated: check before use'}`;
+            const show = document.createElement('button');
+            show.className = 'btn btn-secondary';
+            show.type = 'button';
+            show.textContent = 'Show files';
+            const files = document.createElement('div');
+            files.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:8px;';
+            show.addEventListener('click', () => showModelFiles(m.id, files, show));
+            title.append(name, stats, show);
+            card.append(title, files);
+            return card;
+        }
+
+        async function showModelFiles(repo, box, btn) {
+            btn.disabled = true;
+            box.textContent = 'Reading the file list…';
+            let r;
+            try { r = await window.api.hfFiles(repo); } catch (e) { r = { success: false, error: e.message }; }
+            btn.disabled = false;
+            box.textContent = '';
+            if (!r || !r.success) { box.textContent = (r && r.error) || 'Could not read the file list.'; return; }
+            if (!r.files.length) { box.textContent = 'No single-file GGUF models here (split and vision-projector files are not offered yet).'; return; }
+            for (const f of r.files) {
+                const line = document.createElement('div');
+                line.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;';
+                const fname = document.createElement('span');
+                fname.textContent = f.filename;
+                const size = document.createElement('span');
+                size.style.color = '#8a9bb5';
+                size.textContent = `${f.quant || ''} ${gbText(f.size_bytes)}`.trim();
+                const badge = NODE_BADGES[f.badge] || NODE_BADGES.unknown;
+                const pill = document.createElement('span');
+                pill.className = 'tag node-vram-badge';
+                pill.dataset.badge = f.badge || 'unknown';
+                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
+                pill.textContent = badge.text;
+                if (f.message) pill.title = f.message;
+                const pinned = document.createElement('span');
+                pinned.textContent = '🔒 checksum pinned';
+                const dl = document.createElement('button');
+                dl.className = 'btn btn-primary';
+                dl.type = 'button';
+                dl.textContent = f.downloaded ? '✅ On this computer' : 'Download';
+                dl.disabled = !!f.downloaded;
+                // The other site, offered after a failure (#313); ModelScope is
+                // asked only when the person downloads from it.
+                const retry = document.createElement('button');
+                retry.className = 'btn btn-secondary model-search-retry';
+                retry.type = 'button';
+                retry.hidden = true;
+                let retryNext = null;
+                retry.addEventListener('click', () => { if (retryNext) retryNext(); });
+                const searchSites = () => Object.values(DownloadSites.SITES);
+                const startFrom = async (siteId, tried) => {
+                    retry.hidden = true;
+                    dl.disabled = true;
+                    dl.textContent = '⏳ Starting…';
+                    const triedNow = [...tried, siteId];
+                    let d;
+                    try { d = await window.api.hfDownload(repo, f.filename, siteId); } catch (e) { d = { success: false, error: e.message }; }
+                    let end = 'failed';
+                    if (d && d.success) {
+                        nodeDownloads[f.filename] = d.data.id;
+                        end = await pollNodeDownload({ id: f.filename, name: f.filename }, dl, d.data.id);
+                    } else {
+                        showToast(`❌ Download from ${siteLabel(siteId)} failed: ${(d && d.error) || 'unknown error'}`, 'error', 10000);
+                    }
+                    dl.textContent = end === 'done' ? '✅ On this computer' : 'Download';
+                    dl.disabled = end === 'done';
+                    if (end !== 'failed' || (d && d.off)) return;
+                    const plan = DownloadSites.afterFailure({ sources: searchSites(), tried: triedNow, prefs: await downloadPrefs() });
+                    if (plan.action === 'auto') {
+                        showToast(`Trying ${siteLabel(plan.source.id)}: the same file, with the same SHA-256`, 'info', 8000);
+                        await startFrom(plan.source.id, triedNow);
+                    } else if (plan.action === 'offer') {
+                        retry.textContent = `Try ${siteLabel(plan.source.id)}`;
+                        retry.title = 'The same file, with the same SHA-256';
+                        retryNext = () => startFrom(plan.source.id, triedNow);
+                        retry.hidden = false;
+                    }
+                };
+                dl.addEventListener('click', async () => {
+                    const prefs = await downloadPrefs();
+                    await startFrom(prefs.preferred, []);
+                });
+                downloadPrefs().then((p) => { dl.title = `From ${siteLabel(p.preferred)}`; });
+                line.append(fname, size, pill, pinned, dl, retry);
+                box.appendChild(line);
+            }
+        }
 
         async function refreshCatalog() {
             const body = document.getElementById('node-catalog-body');
             if (!body || !window.api.nodeCatalog) return;
+            await downloadPrefs();
             let r;
             try { r = await window.api.nodeCatalog(); } catch (e) { r = { success: false, error: e.message }; }
             body.textContent = '';
@@ -1238,6 +1437,16 @@
             msg.className = 'catalog-message';
             msg.style.cssText = 'font-size:12px;color:#b0b0c0;line-height:1.4;';
             msg.textContent = e.dockerOnly ? '' : (e.message || '');
+            const failure = !e.dockerOnly && !e.downloaded && !nodeDownloads[e.id] ? catalogueFailures[e.id] : null;
+            if (failure) {
+                const note = document.createElement('div');
+                note.className = 'catalog-failure';
+                note.style.cssText = 'color:#ff8a8a;margin-top:4px;';
+                note.textContent = failure.next
+                    ? `❌ The download from ${siteLabel(failure.site)} failed: ${failure.error}. The same file, with the same SHA-256, is on ${siteLabel(failure.next.id)}.`
+                    : `❌ The download failed on every site. Last error: ${failure.error}`;
+                msg.appendChild(note);
+            }
             const actions = document.createElement('div');
             actions.style.cssText = 'display:flex;gap:8px;';
             if (!e.dockerOnly) {
@@ -1256,15 +1465,19 @@
                     actions.appendChild(prog);
                     pollNodeDownload(e, prog, nodeDownloads[e.id]);
                 } else {
-                    // One button per source; the user chooses where to download from.
+                    // One button per source; the user chooses where to download
+                    // from. The preferred site comes first; after a failure, the
+                    // site still to try comes first and says so (#313).
                     const group = [];
-                    for (const src of e.sources || []) {
+                    const prefs = downloadPrefsCache || DownloadSites.DEFAULTS;
+                    const first = failure && failure.next ? failure.next.id : prefs.preferred;
+                    for (const src of DownloadSites.orderSources(e.sources, first)) {
                         const btn = document.createElement('button');
                         btn.className = 'btn btn-primary catalog-download';
                         btn.dataset.source = src.id;
                         btn.style.flex = '1';
-                        btn.textContent = `⬇️ ${src.label}`;
-                        btn.title = `Download to this computer from ${src.label}`;
+                        btn.textContent = failure && failure.next && failure.next.id === src.id ? `⬇️ Try ${siteLabel(src.id)}` : `⬇️ ${src.label}`;
+                        btn.title = `Download to this computer from ${siteLabel(src.id)}`;
                         btn.addEventListener('click', () => downloadToNode(e, src, btn, group));
                         group.push(btn);
                         actions.appendChild(btn);
@@ -1291,21 +1504,31 @@
             const label = btn.textContent;
             group.forEach((b) => { b.disabled = true; });
             btn.textContent = '⏳ Starting…';
+            // Continue the attempt after a failure, or start a new one.
+            const prior = catalogueFailures[e.id];
+            const tried = prior && !prior.tried.includes(src.id) ? [...prior.tried, src.id] : [src.id];
+            delete catalogueFailures[e.id];
             let r;
             try { r = await window.api.nodeCatalogDownload(e.id, src.id); } catch (err) { r = { success: false, error: err.message }; }
             if (!r.success) {
                 group.forEach((b) => { b.disabled = false; });
                 btn.textContent = label;
-                if (!r.cancelled) showToast(`❌ Download from ${src.label} failed: ${r.error}`, 'error', 10000);
+                if (r.cancelled) return;
+                showToast(`❌ Download from ${siteLabel(src.id)} failed: ${r.error}`, 'error', 10000);
+                await catalogueFailed(e, tried, r.error || 'unknown error');
+                refreshCatalog();
                 return;
             }
             nodeDownloads[e.id] = r.data.id;
+            nodeDownloadTried[e.id] = tried;
             group.filter((b) => b !== btn).forEach((b) => b.remove());
             pollNodeDownload(e, btn, r.data.id);
         }
 
+        // Returns how the download ended: 'done', 'failed' or 'lost'.
         async function pollNodeDownload(e, btn, jobId) {
             btn.disabled = true;
+            let end = 'lost';
             for (;;) {
                 let r;
                 try { r = await window.api.nodeModelDownloadStatus(jobId); } catch (err) { r = { success: false, error: err.message }; }
@@ -1317,12 +1540,17 @@
                 }
                 if (j.state === 'done') {
                     delete nodeDownloads[e.id];
+                    delete nodeDownloadTried[e.id];
                     showToast(`✅ ${e.name} downloaded to this computer`, 'success', 6000);
+                    end = 'done';
                     break;
                 }
                 if (j.state === 'failed') {
                     delete nodeDownloads[e.id];
                     showToast(`❌ ${e.name} download failed: ${j.error || 'unknown error'}`, 'error', 12000);
+                    end = 'failed';
+                    // A catalogue model: offer, or start, the next site (#313).
+                    if (e.sources && nodeDownloadTried[e.id]) await catalogueFailed(e, nodeDownloadTried[e.id], j.error || 'unknown error');
                     break;
                 }
                 const pct = j.total_bytes > 0 ? ` ${Math.floor(100 * j.downloaded_bytes / j.total_bytes)}%` : ` ${gbText(j.downloaded_bytes)}`;
@@ -1331,6 +1559,7 @@
             }
             // Re-render both lists from the daemon's view.
             if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
+            return end;
         }
 
         // ─── First-run welcome (#302, part of #296) ───
@@ -1383,6 +1612,7 @@
             if (!r) {
                 try { r = await window.api.firstRunGet(); } catch (e) { r = { success: false, error: e.message }; }
             }
+            await downloadPrefs(); // the preferred site is listed first
             renderWelcome(card, r);
         }
 
@@ -1419,10 +1649,11 @@
             const source = document.createElement('select');
             source.className = 'welcome-source';
             source.setAttribute('aria-label', 'Download from');
-            for (const src of entry.sources || []) {
+            const prefs = downloadPrefsCache || DownloadSites.DEFAULTS;
+            for (const src of DownloadSites.orderSources(entry.sources, prefs.preferred)) {
                 const o = document.createElement('option');
                 o.value = src.id;
-                o.textContent = `Download from ${src.label}`;
+                o.textContent = `Download from ${siteLabel(src.id)}`;
                 source.appendChild(o);
             }
             step2.appendChild(source);
@@ -1433,18 +1664,36 @@
             card.append(step2, actions, status);
         }
 
-        async function welcomeDownload(entry, sourceId, card, status, controls) {
+        // tried: the sites already tried in this attempt (#313). After a
+        // failure from a site, DownloadSites.afterFailure decides: try the
+        // next site now (automatic retry on, once), or offer it with a
+        // button that names it, or nothing is left to try.
+        async function welcomeDownload(entry, sourceId, card, status, controls, tried = []) {
             controls.forEach((c) => { c.disabled = true; });
+            const triedNow = [...tried, sourceId];
             const fail = (msg) => {
                 status.textContent = `❌ ${msg}`;
                 controls.forEach((c) => { c.disabled = false; });
+            };
+            const siteFailed = async (msg) => {
+                const plan = DownloadSites.afterFailure({ sources: entry.sources, tried: triedNow, prefs: await downloadPrefs() });
+                if (plan.action === 'auto') {
+                    status.textContent = `❌ ${msg} Trying ${siteLabel(plan.source.id)}…`;
+                    return welcomeDownload(entry, plan.source.id, card, status, controls, triedNow);
+                }
+                fail(msg);
+                if (plan.action === 'offer') {
+                    const again = welcomeButton(`Try ${siteLabel(plan.source.id)}`, 'btn-primary welcome-other-site',
+                        () => welcomeDownload(entry, plan.source.id, card, status, controls, triedNow));
+                    status.append(' The same file, with the same SHA-256, is on another site. ', again);
+                }
             };
             status.textContent = '3. Starting the download…';
             let r;
             try { r = await window.api.nodeCatalogDownload(entry.id, sourceId); } catch (e) { r = { success: false, error: e.message }; }
             if (!r || !r.success) {
                 if (r && r.cancelled) { controls.forEach((c) => { c.disabled = false; }); status.textContent = ''; return; }
-                fail(`The download did not start: ${(r && r.error) || 'unknown error'}`);
+                await siteFailed(`The download from ${siteLabel(sourceId)} did not start: ${(r && r.error) || 'unknown error'}.`);
                 return;
             }
             const jobId = r.data && r.data.id;
@@ -1454,7 +1703,7 @@
                 try { j = await window.api.nodeModelDownloadStatus(jobId); } catch (e) { j = { success: false, error: e.message }; }
                 const d = j && j.data;
                 if (!j || !j.success || !d) { delete nodeDownloads[entry.id]; fail(`Lost track of the download: ${(j && j.error) || 'unknown'}`); return; }
-                if (d.state === 'failed') { delete nodeDownloads[entry.id]; fail(`The download failed: ${d.error || 'unknown error'}`); return; }
+                if (d.state === 'failed') { delete nodeDownloads[entry.id]; await siteFailed(`The download from ${siteLabel(sourceId)} failed: ${d.error || 'unknown error'}.`); return; }
                 if (d.state === 'done') break;
                 const pct = d.total_bytes > 0 ? `${Math.floor(100 * d.downloaded_bytes / d.total_bytes)}%` : gbText(d.downloaded_bytes);
                 status.textContent = `3. Downloading ${entry.name}… ${pct}`;
@@ -3028,6 +3277,25 @@
                     <div class="helper-text">Checks this computer and recommends a model again.</div>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
+                    <h4 style="margin-bottom:8px;">Model search</h4>
+                    <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
+                        <input type="checkbox" id="settings-model-search" checked /> Search Hugging Face for models in Models
+                    </label>
+                    <div class="helper-text">When on, your search words are sent to Hugging Face. When off, nothing is sent; the built-in catalogue still works.</div>
+                </div>
+                <div class="card" style="margin-bottom:16px;">
+                    <h4 style="margin-bottom:8px;">Model downloads</h4>
+                    <label for="settings-download-site" style="color:#b0b0c0;font-size:13px;">Download from</label>
+                    <select id="settings-download-site" style="width:100%;padding:10px 14px;margin:6px 0 10px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
+                        <option value="huggingface">${escapeHtml(DownloadSites.siteLabel('huggingface'))}</option>
+                        <option value="modelscope">${escapeHtml(DownloadSites.siteLabel('modelscope'))}</option>
+                    </select>
+                    <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
+                        <input type="checkbox" id="settings-download-fallback" /> If a download fails, try the other site automatically
+                    </label>
+                    <div class="helper-text">Every model is checked against the same SHA-256, whichever site it comes from. A site sees this computer's internet address and which model it downloads; the country is where the company that runs the site is based. With the automatic retry off, the other site is used only when you click "Try".</div>
+                </div>
+                <div class="card" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Screens</h4>
                     <select id="settings-view-level" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
                         <option value="simple">Simple: chat and models on this computer</option>
@@ -3093,6 +3361,50 @@
                     <button class="btn btn-primary" data-action="saveHubSettings">Save Hub Config</button>
                 </div>
             `;
+            // Model search (#308): saved as soon as it changes.
+            setTimeout(async () => {
+                const box = document.getElementById('settings-model-search');
+                if (!box || !window.api.hfSearchSettingsGet) return;
+                try {
+                    const cur = await window.api.hfSearchSettingsGet();
+                    box.checked = !(cur && cur.enabled === false);
+                } catch (_) { /* leave the default */ }
+                box.addEventListener('change', async () => {
+                    const r = await window.api.hfSearchSettingsSet(box.checked);
+                    if (r && r.success) {
+                        showToast(box.checked ? 'Model search on Hugging Face is on' : 'Model search is off: nothing is sent to Hugging Face', 'info');
+                    } else {
+                        box.checked = !box.checked;
+                        showToast(`❌ ${r && r.error ? r.error : 'Could not save the setting'}`, 'error');
+                    }
+                });
+            }, 0);
+            // Model downloads (#313): saved as soon as either changes.
+            setTimeout(async () => {
+                const site = document.getElementById('settings-download-site');
+                const fallback = document.getElementById('settings-download-fallback');
+                if (!site || !fallback || !window.api.downloadSitesGet) return;
+                downloadPrefsCache = null;
+                const cur = await downloadPrefs();
+                site.value = cur.preferred;
+                fallback.checked = cur.autoFallback;
+                const save = async () => {
+                    const prefs = { preferred: site.value, autoFallback: fallback.checked };
+                    let r;
+                    try { r = await window.api.downloadSitesSet(prefs); } catch (e) { r = { success: false, error: e.message }; }
+                    if (r && r.success) {
+                        downloadPrefsCache = DownloadSites.normalisePrefs(r);
+                        showToast(`Models download from ${siteLabel(r.preferred)} first; automatic retry ${r.autoFallback ? 'on' : 'off'}`, 'info');
+                    } else {
+                        const back = downloadPrefsCache || DownloadSites.DEFAULTS;
+                        site.value = back.preferred;
+                        fallback.checked = back.autoFallback;
+                        showToast(`❌ ${r && r.error ? r.error : 'Could not save the setting'}`, 'error');
+                    }
+                };
+                site.addEventListener('change', save);
+                fallback.addEventListener('change', save);
+            }, 0);
             // Screens (#300): saved as soon as it changes.
             setTimeout(() => {
                 const select = document.getElementById('settings-view-level');
