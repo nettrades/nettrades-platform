@@ -679,14 +679,17 @@ registerSafe('backup-run-remote', async () => {
 // Returns false when this install cannot update itself (updater.js says why).
 //
 // Installing is automatic too (ADR-041): a downloaded update installs
-// silently when the app quits, and the page shows a "Restart now" banner
-// instead of a dialog. An update that has waited 24 h installs by itself
-// once the computer is idle and no chat or model download is running
-// (updater.idleInstallDue).
+// silently at the next quit or restart. The Launcher never restarts by
+// itself: after 24 h the page shows a non-blocking "Restart to finish the
+// update" notice (updater.noticeDue), and only the person's "Restart now"
+// installs it sooner. Settings shows the state (update-state-get).
 let updateDownloadedAt = null;
 let updateReadyVersion = null;
 let updateInstalling = false;
-let updateIdleTimer = null;
+let updateNoticeTimer = null;
+// What Settings shows: whether updates are on (and why not), and the
+// last thing the updater did.
+const updateState = { enabled: false, reason: '', status: 'idle', version: null, error: null, checkedAt: null, percent: null };
 let nodeChatsInFlight = 0;
 const nodeDownloadIds = new Set();
 
@@ -725,17 +728,10 @@ async function nodeBusy() {
     return false;
 }
 
-async function installUpdateIfIdle() {
-    try {
-        const due = updater.idleInstallDue({
-            downloadedAt: updateDownloadedAt,
-            now: Date.now(),
-            idleSeconds: powerMonitor.getSystemIdleTime(),
-            busy: await nodeBusy(),
-        });
-        if (due) installUpdateNow('idle for 30 minutes, update waiting over 24 hours');
-    } catch (e) {
-        logError(`[updater] idle install check failed: ${e.message}`);
+// The notice: once a downloaded update has waited 24 h, tell the page.
+function sendUpdateNoticeIfDue() {
+    if (updater.noticeDue({ downloadedAt: updateDownloadedAt, now: Date.now() })) {
+        mainWindow?.webContents.send('update-status', { status: 'notice', version: updateReadyVersion });
     }
 }
 
@@ -745,7 +741,10 @@ function setupAutoUpdater() {
         platform: process.platform,
         env: process.env,
         resourcesPath: process.resourcesPath,
+        policy: updater.managedPolicy({ platform: process.platform }),
     });
+    updateState.enabled = support.enabled;
+    updateState.reason = support.enabled ? '' : support.reason;
     if (!support.enabled) {
         logInfo(`Auto-update off: ${support.reason}`);
         return false;
@@ -762,10 +761,12 @@ function setupAutoUpdater() {
     };
 
     autoUpdater.on('checking-for-update', () => {
+        Object.assign(updateState, { status: 'checking', error: null, checkedAt: new Date().toISOString() });
         mainWindow?.webContents.send('update-status', { status: 'checking' });
     });
 
     autoUpdater.on('update-available', (info) => {
+        Object.assign(updateState, { status: 'downloading', version: info && info.version, percent: 0 });
         mainWindow?.webContents.send('update-status', {
             status: 'available',
             version: info.version,
@@ -774,10 +775,12 @@ function setupAutoUpdater() {
     });
 
     autoUpdater.on('update-not-available', () => {
+        if (updateDownloadedAt === null) Object.assign(updateState, { status: 'uptodate', version: null, percent: null });
         mainWindow?.webContents.send('update-status', { status: 'uptodate' });
     });
 
     autoUpdater.on('download-progress', (progress) => {
+        updateState.percent = Math.round(progress.percent);
         mainWindow?.webContents.send('update-progress', {
             percent: progress.percent,
             bytesPerSecond: progress.bytesPerSecond,
@@ -798,6 +801,7 @@ function setupAutoUpdater() {
             });
             if (!checked.ok) {
                 logError(`[updater] refusing the downloaded update: ${checked.reason}`);
+                Object.assign(updateState, { status: 'error', error: `Update not installed: ${checked.reason}` });
                 mainWindow?.webContents.send('update-status', {
                     status: 'error',
                     error: `Update not installed: ${checked.reason}`,
@@ -809,14 +813,16 @@ function setupAutoUpdater() {
         }
         if (updateDownloadedAt === null) updateDownloadedAt = Date.now();
         updateReadyVersion = (info && typeof info.version === 'string') ? info.version : null;
+        Object.assign(updateState, { status: 'downloaded', version: updateReadyVersion, percent: null, error: null });
         logInfo(`[updater] ${updateReadyVersion || 'update'} downloaded; it installs when the app quits`);
         mainWindow?.webContents.send('update-status', { status: 'downloaded', version: updateReadyVersion });
-        if (!updateIdleTimer) {
-            updateIdleTimer = setInterval(installUpdateIfIdle, updater.IDLE_CHECK_INTERVAL_MS);
+        if (!updateNoticeTimer) {
+            updateNoticeTimer = setInterval(sendUpdateNoticeIfDue, updater.NOTICE_CHECK_INTERVAL_MS);
         }
     });
 
     autoUpdater.on('error', (err) => {
+        Object.assign(updateState, { status: 'error', error: err.message });
         mainWindow?.webContents.send('update-status', {
             status: 'error',
             error: err.message,
@@ -1369,13 +1375,30 @@ registerSafe('node-chat-stop', async (event, id) => {
     return { success: true };
 });
 
-// The "Restart now" banner (index.html), and its state when the page loads.
+// The "Restart to finish the update" notice (page.js), and its state when
+// the page loads: notice is true once the update has waited 24 h.
 registerSafe('get-update-status', async () => ({
     downloaded: updateDownloadedAt !== null,
     version: updateReadyVersion,
+    notice: updater.noticeDue({ downloadedAt: updateDownloadedAt, now: Date.now() }),
 }));
+// Settings: whether automatic updates are on (and why not), the version
+// running and the updater's last state. Read-only: turning updates off is
+// for administrators (updater.managedPolicy, ADR-041).
+registerSafe('update-state-get', async () => ({
+    success: true,
+    current: app.getVersion(),
+    ...updateState,
+    downloaded: updateDownloadedAt !== null,
+    notice: updater.noticeDue({ downloadedAt: updateDownloadedAt, now: Date.now() }),
+}));
+// The only way the Launcher restarts into an update before the next quit:
+// the person's "Restart now". It waits for a running chat or model download.
 registerSafe('install-update-now', async () => {
     if (updateDownloadedAt === null) return { success: false, error: 'No update has been downloaded yet.' };
+    if (await nodeBusy()) {
+        return { success: false, error: 'A chat or a model download is still running. Restart when it has finished.' };
+    }
     return { success: installUpdateNow('the user chose Restart now') };
 });
 

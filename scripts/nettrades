@@ -8,12 +8,19 @@
 # USAGE:
 #   nettrades deploy <PROFILE> [options]   # Install or re-run (idempotent)
 #   nettrades upgrade [options]            # Add modules, apply updates
-#   nettrades status                       # Show deployment state
+#   nettrades status                       # One line per subsystem (status.sh)
+#   nettrades doctor [--verbose]           # Every check, with a fix per failure
+#   nettrades backup [backup.sh options]   # Back up now (backup.sh)
+#   nettrades version                      # The installed version
+#   nettrades phases                       # Which install phases have completed
 #   nettrades reset [--force]              # Wipe and reinstall
 #   nettrades destroy [--force]            # Tear down everything
 # =============================================================================
 
-case "$1" in
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+case "${1:-}" in
     deploy)
         shift
         # Map to existing phase script, but NEVER use --force by default
@@ -25,10 +32,31 @@ case "$1" in
         ./scripts/nettrades-setup.sh "$@" --auto --upgrade
         ;;
     status)
-        # Show current phase markers
-        echo "=== NETTRADES Deployment Status ==="
+        exec bash "$SCRIPT_DIR/status.sh"
+        ;;
+    doctor)
+        shift
+        exec bash "$SCRIPT_DIR/doctor.sh" "$@"
+        ;;
+    backup)
+        shift
+        exec bash "$SCRIPT_DIR/backup.sh" "$@"
+        ;;
+    version)
+        # A release tarball carries a VERSION file; a git checkout has tags.
+        if [[ -f "$PROJECT_ROOT/VERSION" ]]; then
+            tr -d '[:space:]' < "$PROJECT_ROOT/VERSION"; echo
+        elif git -C "$PROJECT_ROOT" describe --tags --always --dirty 2>/dev/null; then
+            :
+        else
+            echo "unknown"
+        fi
+        ;;
+    phases)
+        # Which install phases have completed (their marker files).
+        echo "=== NETTRADES install phases ==="
         for phase in 0 1 2 3 4 5; do
-            if [ -f ".phase-${phase}-complete" ]; then
+            if [ -f "$PROJECT_ROOT/.phase-${phase}-complete" ]; then
                 echo "✅ Phase $phase: Complete"
             else
                 echo "⬜ Phase $phase: Not installed"
@@ -56,12 +84,12 @@ case "$1" in
             ./scripts/backup.sh
         fi
         # Destroy containers, volumes, and phase markers
-        docker compose -f deploy/docker/docker-compose.yml down -v 2>/dev/null || true
+        docker compose -f deploy/docker/docker-compose.yaml down -v 2>/dev/null || true
         rm -f .phase-*-complete
         echo "✅ Destroy complete."
         ;;
     *)
-        echo "Usage: nettrades {deploy|upgrade|status|reset|destroy} [options]"
+        echo "Usage: nettrades {deploy|upgrade|status|doctor|backup|version|phases|reset|destroy} [options]"
         exit 1
         ;;
 esac
