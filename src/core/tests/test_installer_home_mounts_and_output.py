@@ -113,3 +113,71 @@ def test_the_filter_drops_exactly_the_secret_lines(tmp_path):
         text=True,
     )
     assert empty.returncode == 0
+
+
+# -----------------------------------------------------------------------------
+# 3. A file that compose bind-mounts and git does not hold must be written by
+#    phase-deploy.sh before the first "nettrades_compose up". If it is missing
+#    when a container starts, Docker creates a directory at that path: the
+#    service then reads a directory, and the installer's later write to the
+#    file fails with "Is a directory" (hub-manifest.json, found by the
+#    staging workflow; rpc.env had the same problem before).
+# -----------------------------------------------------------------------------
+def _untracked_file_mounts():
+    import os
+    import subprocess
+
+    tracked = set(
+        subprocess.run(
+            ["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True
+        ).stdout.split()
+    )
+    found = set()
+    for compose in sorted(COMPOSE_DIR.glob("docker-compose*.yaml")):
+        services = (yaml.safe_load(compose.read_text()) or {}).get("services") or {}
+        for svc in services.values():
+            for vol in svc.get("volumes") or []:
+                source = (
+                    vol.get("source") if isinstance(vol, dict) else vol.split(":")[0]
+                )
+                if not isinstance(source, str) or not source.startswith("./"):
+                    continue
+                rel = os.path.normpath(os.path.join("deploy/docker", source))
+                name = os.path.basename(rel)
+                if "." not in name.strip("."):  # a folder, not a file
+                    continue
+                if rel in tracked:
+                    continue
+                found.add(name)
+    return found
+
+
+def test_there_are_untracked_file_mounts_to_check():
+    assert {"rpc.env", "hub-manifest.json", "web.yml"} <= _untracked_file_mounts()
+
+
+def test_untracked_file_mounts_are_written_before_compose_up():
+    text = PHASE_DEPLOY.read_text()
+    before = text[: text.index("nettrades_compose up")]
+    for name in sorted(_untracked_file_mounts()):
+        written = [
+            line
+            for line in before.splitlines()
+            if not line.strip().startswith("#")
+            and re.search(r">\s*\"[^\"]*" + re.escape(name) + r"\"", line)
+        ] or [
+            line
+            for line in before.splitlines()
+            if re.search(r"^\s*[A-Z_]+=\"[^\"]*" + re.escape(name) + r"\"$", line)
+        ]
+        assert written, (
+            f"phase-deploy.sh must write {name} before the first nettrades_compose up,"
+            " or Docker creates a directory at its path"
+        )
+
+
+def test_the_app_ignores_a_manifest_without_a_gpu_list():
+    # The installer writes {} when hardware detection fails; that must not
+    # override the local NODE's GPUs with an empty list.
+    src = (REPO / "src" / "core" / "app.py").read_text()
+    assert '"gpus" in _manifest' in src

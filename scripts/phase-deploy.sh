@@ -696,6 +696,31 @@ RPC_ENV_EOF
         log_info "rpc.env already exists — preserving operator configuration"
     fi
 
+    # The hub's own hardware manifest, which langgraph-server bind-mounts
+    # (/app/hub-manifest.json) to correct the local NODE's GPU list. It is
+    # written here, before the first compose up: a file missing when the
+    # container starts is created by Docker as a directory, and the service
+    # then reads a directory. The detection code (scripts/lib/detect.py) is
+    # the one install-spoke.sh uses, so the hub and its NODEs describe
+    # hardware in the same shape. When detection fails, "{}" is written:
+    # app.py ignores a manifest without a "gpus" list.
+    log_step "Detecting hub hardware (scripts/lib/detect.py)..."
+    HUB_MANIFEST_FILE="$DEPLOY_DIR/hub-manifest.json"
+    if [[ -d "$HUB_MANIFEST_FILE" ]]; then
+        # Left by an earlier run that started the containers first.
+        rmdir "$HUB_MANIFEST_FILE" 2>/dev/null || sudo rmdir "$HUB_MANIFEST_FILE"
+    fi
+    if [[ -f "$SCRIPT_DIR/lib/detect.py" ]] \
+        && python3 "$SCRIPT_DIR/lib/detect.py" --json > "$HUB_MANIFEST_FILE.tmp" 2>/dev/null; then
+        mv -f "$HUB_MANIFEST_FILE.tmp" "$HUB_MANIFEST_FILE"
+        log_success "Hub manifest written to $HUB_MANIFEST_FILE"
+    else
+        rm -f "$HUB_MANIFEST_FILE.tmp"
+        printf '{}\n' > "$HUB_MANIFEST_FILE"
+        log_warning "Hardware detection failed: the hub's GPU list will come from its NODE record"
+    fi
+    chmod 644 "$HUB_MANIFEST_FILE"
+
     if [[ ! -f "redirector/landing-page/index.html" ]]; then
         cat > "redirector/landing-page/index.html" << 'EOF'
 <!DOCTYPE html>
@@ -2107,22 +2132,8 @@ EOF
         log_info "Skipping Wine installation (set WITH_WINDOWS_LAUNCHER=true to enable)."
     fi
 
-    # Write the hub's own hardware manifest so langgraph-server can
-    # correct the gpu.node record for this machine. The detection code
-    # (scripts/lib/detect.py) is the same one install-spoke.sh uses,
-    # so the hub and its spokes describe hardware in the same shape.
-    log_step "Detecting hub hardware (scripts/lib/detect.py)..."
-    if [[ -f "$SCRIPT_DIR/lib/detect.py" ]]; then
-        if python3 "$SCRIPT_DIR/lib/detect.py" --json > "$DEPLOY_DIR/hub-manifest.json" 2>/dev/null; then
-            chmod 644 "$DEPLOY_DIR/hub-manifest.json"
-            log_success "Hub manifest written to $DEPLOY_DIR/hub-manifest.json"
-        else
-            rm -f "$DEPLOY_DIR/hub-manifest.json"
-            log_warning "detect.py failed — hub hardware will not be auto-refreshed"
-        fi
-    else
-        log_warning "scripts/lib/detect.py not found — hub hardware will not be auto-refreshed"
-    fi
+    # The hub's hardware manifest is written before the first compose up
+    # (section 1, "Detecting hub hardware").
 
     # =============================================================================
     # BUILD NETTRADES LAUNCHER
