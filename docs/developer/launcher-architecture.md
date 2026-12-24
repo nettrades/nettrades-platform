@@ -36,6 +36,19 @@ The Go daemon probes hardware (NVML for NVIDIA, `rocm-smi` for AMD, sysfs for In
 
   Only then may the update install. Until a public key is built in, Linux automatic updates stay off.
 
+### When an update installs (ADR-041)
+
+- An update downloads in the background and installs the next time NETTRADES quits or restarts. The Launcher never restarts by itself.
+- Once a downloaded update has waited 24 hours, the Launcher shows a notice: "Restart to finish the update to NETTRADES X. It also installs when you close the app." The notice offers **Restart now** and **Later**, and it blocks nothing. Later hides it until the Launcher starts again.
+- **Restart now** waits while a chat or a model download is still running, and says so.
+- Settings → Updates shows whether automatic updates are on, the version, the last check and any update ready. It also has **Restart now** when an update is ready. It has no switch: a person can't turn updates off.
+- Only an administrator can turn automatic updates off, by managed policy:
+  - **Windows:** the `AutoUpdate` value, a `REG_DWORD` set to `0`, under `HKLM\SOFTWARE\Policies\NETTRADES\Launcher` (Group Policy or Intune).
+  - **Linux:** `/etc/nettrades/launcher-policy.json`, containing `{"autoUpdate": false}`.
+  - **macOS:** `/Library/Application Support/NETTRADES/launcher-policy.json`, with the same content (MDM).
+
+  The policy file is obeyed only if it and its folder are owned by root and no one else can write to them. Settings then says "turned off by your administrator". The environment variable `NETTRADES_DISABLE_AUTO_UPDATE=1`, set by an administrator for the service or the session, also still turns updates off.
+
 ### Signing a Linux release (maintainer)
 
 1. Once: `scripts/make-update-signing-key.sh /secure/place/release.key`. Paste the printed public key into `launcher/update-signing-key.js` and merge it. Keep the private key offline, with a backup: Launchers in the field accept only this key.
