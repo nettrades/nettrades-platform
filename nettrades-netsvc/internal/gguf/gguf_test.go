@@ -166,3 +166,59 @@ func TestUnknownValueTypeIsAnError(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestKVCacheEstimateFromTheAttentionShape(t *testing.T) {
+	// Llama 3 8B: 32 layers, 4096 wide, 32 heads, 8 KV heads (head size
+	// 128). An f16 KV cache at 4096 tokens: 2 × 32 × 4096 × 8 × 128 × 2
+	// bytes = 512 MiB.
+	b := (&builder{}).
+		String("general.architecture", "llama").
+		U32("llama.block_count", 32).
+		U32("llama.embedding_length", 4096).
+		U32("llama.attention.head_count", 32).
+		U32("llama.attention.head_count_kv", 8).
+		U32("llama.context_length", 8192).
+		U32("other.block_count", 99). // another architecture's key: ignored
+		Bytes()
+	info, err := ReadFile(write(t, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.KVBytes(4096); got != 512<<20 {
+		t.Fatalf("KVBytes(4096) = %d, want 512 MiB; info = %+v", got, info)
+	}
+	if got := info.KVBytes(0); got != 1<<30 {
+		t.Fatalf("KVBytes(0) is at the model's own context (8192): %d", got)
+	}
+}
+
+func TestKVCacheUsesExplicitKeyAndValueLengths(t *testing.T) {
+	b := (&builder{}).
+		String("general.architecture", "gemma").
+		U32("gemma.block_count", 10).
+		U32("gemma.embedding_length", 2048).
+		U32("gemma.attention.head_count", 8).
+		U32("gemma.attention.key_length", 256).
+		U32("gemma.attention.value_length", 128).
+		Bytes()
+	info, err := ReadFile(write(t, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No head_count_kv: every head has its own K and V. 10 × 1000 × 8 ×
+	// (256 + 128) × 2 bytes.
+	if got, want := info.KVBytes(1000), uint64(10*1000*8*(256+128)*2); got != want {
+		t.Fatalf("KVBytes = %d, want %d", got, want)
+	}
+}
+
+func TestKVCacheUnknownWithoutTheShape(t *testing.T) {
+	b := (&builder{}).String("general.architecture", "llama").U32("llama.block_count", 32).Bytes()
+	info, err := ReadFile(write(t, b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.KVBytes(4096); got != 0 {
+		t.Fatalf("an unknown shape gives 0 (unknown), got %d", got)
+	}
+}

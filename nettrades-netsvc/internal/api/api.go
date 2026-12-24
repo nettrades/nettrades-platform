@@ -10,6 +10,9 @@
 //     GET  /v1/models/download/{id}  download progress
 //                                  (POST is 403 when the organisation's
 //                                  model source is cache only, #310)
+//     GET  /v1/models/fit?model=   the memory check for a model, without
+//                                  loading it (#102); a load it refuses
+//                                  answers 409 with the same figures
 //     POST /v1/chat/completions    OpenAI Chat Completions, forwarded to llama-server
 //     POST /v1/responses           OpenAI Responses, forwarded (#184)
 //     POST /v1/messages            Anthropic Messages, forwarded (#184)
@@ -79,6 +82,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
@@ -154,6 +158,9 @@ type Deps struct {
 	Policy *policy.Store
 	// Now is the clock for the policy; nil means time.Now.
 	Now func() time.Time
+	// Fit runs the memory check for a model without loading it (#102):
+	// GET /v1/models/fit. nil: the route answers 501.
+	Fit func(ctx context.Context, model string) (admission.Result, error)
 }
 
 type Server struct{ d Deps }
@@ -173,6 +180,7 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("POST /v1/models/download", s.download)
 	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
 	mux.HandleFunc("POST /v1/models/unload", s.unload)
+	mux.HandleFunc("GET /v1/models/fit", s.fit)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
 	mux.HandleFunc("POST /v1/responses", s.chat)
 	mux.HandleFunc("POST /v1/messages", s.chat)
@@ -552,6 +560,31 @@ func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.effective())
 }
 
+// fit answers whether a model can be loaded now, with the figures (#102).
+// It loads nothing; the same check runs again when the model is loaded.
+func (s *Server) fit(w http.ResponseWriter, r *http.Request) {
+	if s.d.Fit == nil {
+		writeErr(w, http.StatusNotImplemented, "the memory check is not available")
+		return
+	}
+	model := r.URL.Query().Get("model")
+	if model == "" {
+		writeErr(w, http.StatusBadRequest, "send ?model= with a name from GET /v1/models")
+		return
+	}
+	res, err := s.d.Fit(r.Context(), model)
+	switch {
+	case errors.Is(err, engine.ErrBadModelName):
+		writeErr(w, http.StatusBadRequest, "invalid model name")
+	case errors.Is(err, engine.ErrNoSuchModel):
+		writeErr(w, http.StatusNotFound, "model not found: "+model)
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, res)
+	}
+}
+
 // loopbackURL reports whether u points at a loopback address: the only
 // place inference is forwarded to.
 func loopbackURL(u *url.URL) bool {
@@ -597,7 +630,18 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	base, err := s.d.Engine.Ensure(r.Context(), model)
+	var refused *admission.RefusedError
 	switch {
+	case errors.As(err, &refused):
+		// The memory check (#102): the figures go with the answer, so the
+		// Launcher and applications can say what to do.
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error": map[string]any{
+				"message": refused.Error(), "code": http.StatusConflict, "type": "insufficient_memory",
+			},
+			"memory": refused.Result,
+		})
+		return
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 		return

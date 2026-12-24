@@ -36,6 +36,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/admission"
 )
 
 // The operational modes, strictest first, as the Coordinator names them:
@@ -160,6 +162,10 @@ func FormatForPath(p string) string {
 type Settings struct {
 	Mode    string   `json:"operational_mode,omitempty"`
 	Formats *Formats `json:"api_formats,omitempty"`
+	// MemoryCheck is the check before a model loads (#102, internal/
+	// admission): strict, balanced or off; unset means balanced on a NODE
+	// on its own, and the Coordinator's choice on an enrolled one.
+	MemoryCheck string `json:"memory_check,omitempty"`
 }
 
 // DefaultSettings: no local limits.
@@ -170,7 +176,19 @@ func (s Settings) Validate() error {
 	if s.Mode != "" && KnownMode(s.Mode) != s.Mode {
 		return fmt.Errorf("unknown operational mode %q (use sovereign, hybrid or cloud)", s.Mode)
 	}
+	if s.MemoryCheck != "" && admission.Known(s.MemoryCheck) == "" {
+		return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", s.MemoryCheck)
+	}
 	return nil
+}
+
+// memoryCheck is the setting in force: the stricter of the local one and
+// the Coordinator's (unset loses to either), balanced when neither is set.
+func memoryCheck(local, org string) string {
+	if m := admission.Stricter(local, org); m != "" {
+		return m
+	}
+	return admission.Balanced
 }
 
 // standalone is what a NODE on its own uses: its settings, or the defaults.
@@ -231,6 +249,9 @@ type Org struct {
 	// ModelSource is where the NODE may get models (#310). Empty or
 	// unknown means cache (KnownSource).
 	ModelSource string `json:"model_source,omitempty"`
+	// MemoryCheck is the organisation's memory check for its NODEs (#102);
+	// empty: the NODE's own setting applies.
+	MemoryCheck string `json:"memory_check,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -272,6 +293,7 @@ type OrgView struct {
 	Mode        string    `json:"operational_mode"`
 	Formats     Formats   `json:"api_formats"`
 	ModelSource string    `json:"model_source"`
+	MemoryCheck string    `json:"memory_check,omitempty"`
 	ReceivedAt  time.Time `json:"received_at,omitzero"`
 }
 
@@ -282,6 +304,8 @@ type Effective struct {
 	// ModelSource is where models may come from (#310): internet on a NODE
 	// on its own, the Coordinator's choice on an enrolled one.
 	ModelSource string `json:"model_source"`
+	// MemoryCheck is the memory check in force (#102).
+	MemoryCheck string `json:"memory_check"`
 	ModeLapsed  bool   `json:"mode_lapsed"`
 	Enrolled    bool   `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
@@ -302,7 +326,7 @@ func ceiling(org *Org) *Org {
 func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
-		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, Local: local}
+		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""), Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -318,11 +342,13 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 		Mode:        mode,
 		Formats:     f,
 		ModelSource: src,
+		MemoryCheck: memoryCheck(local.MemoryCheck, c.MemoryCheck),
 		ModeLapsed:  lapsed,
 		Enrolled:    true,
 		Local:       local,
 		Organisation: &OrgView{
-			Mode: m, Formats: c.Formats, ModelSource: src, ReceivedAt: c.ReceivedAt,
+			Mode: m, Formats: c.Formats, ModelSource: src,
+			MemoryCheck: admission.Known(c.MemoryCheck), ReceivedAt: c.ReceivedAt,
 		},
 	}
 }
@@ -342,11 +368,23 @@ func CheckLocal(next Settings, enrolled bool, org *Org, now time.Time) error {
 	if next.Mode != "" && rank(next.Mode) > rank(KnownMode(c.Mode)) {
 		return fmt.Errorf("the operational mode is %w (the Coordinator allows at most %q)", ErrSetByOrganisation, KnownMode(c.Mode))
 	}
+	if err := memoryCheckAllowed(next.MemoryCheck, c.MemoryCheck); err != nil {
+		return err
+	}
 	if next.Formats == nil {
 		return nil
 	}
 	if on := next.Formats.onBeyond(c.Formats); len(on) > 0 {
 		return fmt.Errorf("API formats %s are switched off: %w", strings.Join(on, ", "), ErrSetByOrganisation)
+	}
+	return nil
+}
+
+// memoryCheckAllowed refuses a local memory check looser than the
+// Coordinator's.
+func memoryCheckAllowed(local, org string) error {
+	if local != "" && admission.Known(org) != "" && admission.Looser(local, org) {
+		return fmt.Errorf("the memory check is %w (the Coordinator requires at least %q)", ErrSetByOrganisation, admission.Known(org))
 	}
 	return nil
 }
@@ -359,7 +397,9 @@ func CheckLocal(next Settings, enrolled bool, org *Org, now time.Time) error {
 //     limit (an enrolled NODE then follows its Coordinator, a NODE on its
 //     own uses 100% Sovereign AI);
 //   - "api_formats": an object changes only the formats it names, each to
-//     true or false; null removes the local limit for every format.
+//     true or false; null removes the local limit for every format;
+//   - "memory_check": strict, balanced or off; null or "" removes the
+//     local choice (#102).
 //
 // Any other field, or a value of the wrong type, is refused.
 type Patch struct {
@@ -368,6 +408,8 @@ type Patch struct {
 	formatsSet bool // api_formats was given: as an object or as null
 	formatsNil bool // api_formats was null
 	formats    map[string]bool
+	memSet     bool
+	mem        string
 }
 
 // formatKeys are the JSON names of the formats, as in Formats.
@@ -412,6 +454,17 @@ func (p *Patch) UnmarshalJSON(b []byte) error {
 					return fmt.Errorf("api_formats.%s must be true or false", name)
 				}
 				p.formats[name] = on
+			}
+		case "memory_check":
+			p.memSet = true
+			if isNull(v) {
+				continue
+			}
+			if err := json.Unmarshal(v, &p.mem); err != nil {
+				return errors.New("memory_check must be a string or null")
+			}
+			if p.mem != "" && admission.Known(p.mem) == "" {
+				return fmt.Errorf("unknown memory check %q (use strict, balanced or off)", p.mem)
 			}
 		default:
 			return fmt.Errorf("unknown field %q", k)
@@ -458,6 +511,9 @@ func (p Patch) apply(base Settings, enrolled bool) Settings {
 	if p.modeSet {
 		next.Mode = p.mode
 	}
+	if p.memSet {
+		next.MemoryCheck = p.mem
+	}
 	switch {
 	case p.formatsNil:
 		next.Formats = nil
@@ -488,6 +544,11 @@ func (p Patch) check(enrolled bool, org *Org) error {
 	c := ceiling(org)
 	if p.modeSet && p.mode != "" && rank(p.mode) > rank(KnownMode(c.Mode)) {
 		return fmt.Errorf("the operational mode is %w (the Coordinator allows at most %q)", ErrSetByOrganisation, KnownMode(c.Mode))
+	}
+	if p.memSet {
+		if err := memoryCheckAllowed(p.mem, c.MemoryCheck); err != nil {
+			return err
+		}
 	}
 	var on []string
 	for _, name := range formatKeys {
