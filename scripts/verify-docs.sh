@@ -71,7 +71,7 @@ CYRILLIC    = re.compile(r'[\u0400-\u04FF]')
 HEADING     = re.compile(r'^#{1,6}\s+(.*?)\s*#*\s*$', re.M)
 # Tier names before ADR-031.  "Sub Hub" (any spelling) is now the Coordinator
 # and "spoke" is now the NODE.  A word joined to a path, file or service name
-# by - _ . or / (spoke-agent.py, nettrades-spoke, /opt/nettrades/spoke/,
+# by - _ . or / (install-spoke.sh, spoke-rpc, /opt/nettrades/spoke/,
 # hub-and-spoke) is a name, not prose, and is not matched.
 OLD_SUBHUB  = re.compile(r'(?<![\w-])sub[- ]?hubs?(?![\w-])', re.I)
 OLD_SPOKE   = re.compile(r'(?<![\w./-])spokes?(?![\w./-])', re.I)
