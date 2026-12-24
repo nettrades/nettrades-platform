@@ -2,11 +2,11 @@
 # FILE: src/core/routes/threads.py
 """Thread management endpoints for agent-chat-ui compatibility."""
 
-import uuid
 import logging
 import traceback
+import uuid
 from collections import OrderedDict
-from typing import Dict, Any, List
+from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Request
 
