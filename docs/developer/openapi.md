@@ -187,6 +187,144 @@ Validation Error
 
 
 
+## GET /application-keys
+
+List Application Keys
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /application-keys
+
+Create Application Key
+
+
+
+
+
+### Request Body
+
+[_ApplicationKeyRequest](#_applicationkeyrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /application-keys/{key_id}/revoke
+
+Revoke Application Key
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| key_id | string | True |  |
+
+
+### Request Body
+
+
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /assistants
 
 List Assistants
@@ -625,8 +763,12 @@ This endpoint receives a user message, processes it through the LangGraph
 supervisor, and returns the result.
 
 Authentication:
-- Requires the 'X-API-Key' header with a valid API key.
-- The API key must match the LANGGRAPH_API_KEY environment variable.
+- An application key with the "agents" scope (#179), checked by the
+  router's identity.access.require_access dependency, which keeps the
+  caller on request.state.caller. The run is then in the key's
+  workspace, whatever the body says.
+- Or the service key in 'X-API-Key', which must match the
+  LANGGRAPH_API_KEY environment variable.
 
 Error responses:
 - 400: malformed JSON body
@@ -1648,7 +1790,8 @@ Get Thread State
 
 Stub endpoint for agent-chat-ui to get the current state of a thread.
 
-Returns the messages stored in the thread (or empty list if not found).
+Returns the messages stored in the thread; 404 if there is no such
+thread in the caller's workspace.
 
 
 ### Parameters
@@ -1721,6 +1864,21 @@ Validation Error
 | chat_completions | boolean |  |
 | messages | boolean |  |
 | responses | boolean |  |
+
+
+## _ApplicationKeyRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| expires_in_days |  |  |
+| name | string |  |
+| principal_id |  |  |
+| quota_per_day |  |  |
+| quota_per_minute |  |  |
+| scopes | array |  |
+| workspace_id |  |  |
 
 
 ## _EnrolRequest
@@ -1803,3 +1961,12 @@ Validation Error
 | cluster_id | integer |  |
 | exclude_node_id |  |  |
 | exclude_port |  |  |
+
+
+## _RevokeRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |

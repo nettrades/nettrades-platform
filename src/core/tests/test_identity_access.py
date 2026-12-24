@@ -272,6 +272,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PATCH", "/rpc-clusters/{cluster_id}"),
             ("PUT", "/rpc-clusters/{cluster_id}/members"),
             ("DELETE", "/rpc-clusters/{cluster_id}"),
+            ("GET", "/application-keys"),
+            ("POST", "/application-keys"),
+            ("POST", "/application-keys/{key_id}/revoke"),
         ]
     )
 

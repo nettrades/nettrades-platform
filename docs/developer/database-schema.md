@@ -110,7 +110,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
 | `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
 | `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
-| `application_key` | Hashed application keys with workspace, scopes and quotas | #179 |
+| `nettrades_application_key`, `nettrades_application_key_change` | Application keys for the public API: SHA-256 hash and last 4 characters only, owner, workspace, scopes, expiry, quotas and usage; a record per change (#179) | Shipped (0013) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

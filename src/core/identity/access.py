@@ -19,6 +19,19 @@ open.
 ServiceKeyAuthMiddleware lets a JWT through only to routes that declare this
 dependency (accepts_signin), so a token never reaches any other route.
 
+Application keys (#179): public routes declare require_access(scope)
+instead. It accepts an application key ("ntk_c_...", application_keys)
+that holds the scope, or the service key. An application key never works
+on an administration route: require_principal answers 403 to one, and the
+middleware lets one through only to routes that declare require_access
+(accepts_application_key).
+
+  401  missing, unknown, revoked or expired key; its owner disabled or no
+       longer a member of its workspace
+  403  the key lacks the route's scope, or the request names another
+       workspace (X-NETTRADES-Workspace) than the key's
+  429  over the key's quota per minute or per day, with Retry-After
+
 Sign-in events: the first request of each Keycloak session (sid) is
 recorded as signed_in, or first_signin when an invitation was used.
 Refusals are recorded too, at most REFUSALS_PER_MINUTE per minute so bad
@@ -36,6 +49,7 @@ from typing import Optional
 
 from fastapi import HTTPException, Request
 
+import application_keys
 import tenancy
 from identity import principals
 from identity.tokens import TokenError, looks_like_jwt
@@ -54,12 +68,18 @@ _SESSIONS_REMEMBERED = 10_000
 
 @dataclass(frozen=True)
 class Caller:
-    """kind is "principal", "service" (the service key) or "development"
-    (the explicit local-development opt-out)."""
+    """kind is "principal", "application_key", "service" (the service key)
+    or "development" (the explicit local-development opt-out).
+
+    For an application key, principal_id is the key's owner, workspace_id
+    the one workspace it works in, and scopes what it may do."""
 
     kind: str
     principal_id: Optional[str] = None
     roles: tuple = ()
+    workspace_id: Optional[str] = None
+    key_id: Optional[str] = None
+    scopes: tuple = ()
 
     @property
     def changed_by(self) -> str:
@@ -143,6 +163,13 @@ def require_principal(*roles: str):
         presented = extract_presented_key(request.scope.get("headers", []))
         if not presented:
             raise _unauthorized("Unauthorized")
+        if application_keys.looks_like_key(presented):
+            # Administration is never done with an application key, valid
+            # or not (ADR-044): sign in, or use a service identity.
+            raise HTTPException(
+                status_code=403,
+                detail="application keys cannot be used for administration",
+            )
         if not looks_like_jwt(presented):
             expected = os.environ.get("LANGGRAPH_API_KEY", "")
             if key_is_weak(expected) or not key_matches(presented, expected):
@@ -205,16 +232,96 @@ def require_principal(*roles: str):
     return dependency
 
 
-def accepts_signin(route) -> bool:
-    """True when the route declares a require_principal dependency."""
+WORKSPACE_HEADER = "x-nettrades-workspace"
+
+
+def _named_workspace(request: Request) -> Optional[str]:
+    for raw_name, raw_value in request.scope.get("headers", []):
+        if raw_name.decode("latin-1").lower() == WORKSPACE_HEADER:
+            return raw_value.decode("latin-1").strip()
+    return None
+
+
+def require_access(scope: str):
+    """A dependency for public routes: an application key with ``scope``,
+    or the service key. Returns the Caller, also kept on request.state."""
+    if scope not in application_keys.SCOPES:
+        raise ValueError(f"unknown scope {scope!r}")
+
+    async def dependency(request: Request) -> Caller:
+        if auth_bypassed():
+            caller = Caller("development")
+            request.state.caller = caller
+            return caller
+        presented = extract_presented_key(request.scope.get("headers", []))
+        if not presented:
+            raise _unauthorized("Unauthorized")
+        if not application_keys.looks_like_key(presented):
+            expected = os.environ.get("LANGGRAPH_API_KEY", "")
+            if key_is_weak(expected) or not key_matches(presented, expected):
+                raise _unauthorized("Unauthorized")
+            caller = Caller("service")
+            request.state.caller = caller
+            return caller
+
+        pools = getattr(request.app.state, "db", None)
+        pool = pools.infra if pools is not None else None
+        if pool is None:
+            raise HTTPException(
+                status_code=503, detail="nettrades_infra is not available yet"
+            )
+        try:
+            k = await application_keys.authenticate(pool, presented, scope)
+        except application_keys.Refused as r:
+            if r.status == 401:
+                raise _unauthorized("Unauthorized") from None
+            raise HTTPException(status_code=r.status, detail=str(r)) from None
+        except application_keys.OverQuota as q:
+            raise HTTPException(
+                status_code=429,
+                detail=str(q),
+                headers={"Retry-After": str(q.retry_after)},
+            ) from None
+        named = _named_workspace(request)
+        if named and named != k.workspace_id:
+            raise HTTPException(
+                status_code=403, detail="this key belongs to another workspace"
+            )
+        caller = Caller(
+            "application_key",
+            k.principal_id,
+            (),
+            workspace_id=k.workspace_id,
+            key_id=k.key_id,
+            scopes=k.scopes,
+        )
+        request.state.caller = caller
+        return caller
+
+    dependency.accepts_application_key = True
+    dependency.scope = scope
+    return dependency
+
+
+def _declares(route, attribute: str) -> bool:
     for d in getattr(route, "dependencies", None) or ():
-        if getattr(d.dependency, "accepts_signin", False):
+        if getattr(d.dependency, attribute, False):
             return True
     dependant = getattr(route, "dependant", None)
     stack = list(dependant.dependencies) if dependant is not None else []
     while stack:
         dep = stack.pop()
-        if getattr(dep.call, "accepts_signin", False):
+        if getattr(dep.call, attribute, False):
             return True
         stack.extend(dep.dependencies)
     return False
+
+
+def accepts_signin(route) -> bool:
+    """True when the route declares a require_principal dependency."""
+    return _declares(route, "accepts_signin")
+
+
+def accepts_application_key(route) -> bool:
+    """True when the route declares a require_access dependency."""
+    return _declares(route, "accepts_application_key")

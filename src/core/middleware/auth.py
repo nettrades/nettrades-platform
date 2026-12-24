@@ -29,6 +29,11 @@ Behaviour
   only to routes that declare ``identity.access.require_principal``. That
   dependency checks the token, the principal and its role on every request.
   On any other route a JWT is just a wrong key (401).
+* Application keys (#179): a value that starts with ``ntk_c_`` is let
+  through only to routes that declare ``identity.access.require_access``,
+  which checks the key, its scope and its quota. Every other route,
+  administration included, answers 403 to one: an application key is never
+  a way into administration.
 """
 
 import hmac
@@ -120,25 +125,42 @@ async def _deny(send, status: int, detail: str, www_authenticate: bool) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
-def _route_accepts_signin(scope) -> bool:
-    """True when the route this request goes to declares require_principal.
-    The answer per route is worked out once and kept on the app."""
+def _route_declares(scope, kind: str) -> bool:
+    """True when the route this request goes to declares require_principal
+    (kind "signin") or require_access (kind "application_key"). The routes
+    of each kind are worked out once and kept on the app."""
     app = scope.get("app")
     router = getattr(app, "router", None)
     if router is None:
         return False
-    cache = getattr(app.state, "_signin_routes", None)
+    attr = f"_{kind}_routes"
+    cache = getattr(app.state, attr, None)
     if cache is None or cache[0] is not router.routes or cache[1] != len(router.routes):
-        from identity.access import accepts_signin
+        from identity import access
 
-        routes = [r for r in router.routes if accepts_signin(r)]
+        test = (
+            access.accepts_signin
+            if kind == "signin"
+            else access.accepts_application_key
+        )
+        routes = [r for r in router.routes if test(r)]
         cache = (router.routes, len(router.routes), routes)
-        app.state._signin_routes = cache
+        setattr(app.state, attr, cache)
     for route in cache[2]:
         match, _ = route.matches(scope)
         if match == Match.FULL:
             return True
     return False
+
+
+def _route_accepts_signin(scope) -> bool:
+    return _route_declares(scope, "signin")
+
+
+def looks_like_application_key(value: Optional[str]) -> bool:
+    """The form of a Coordinator application key (application_keys.PREFIX),
+    kept here so the middleware needs no database module."""
+    return isinstance(value, str) and value.startswith("ntk_c_")
 
 
 class ServiceKeyAuthMiddleware:
@@ -184,6 +206,17 @@ class ServiceKeyAuthMiddleware:
             return
 
         presented = extract_presented_key(scope.get("headers", []))
+        if looks_like_application_key(presented):
+            if scope["type"] == "http" and _route_declares(scope, "application_key"):
+                # The route's require_access dependency checks the key.
+                await self.app(scope, receive, send)
+            elif scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                await _deny(
+                    send, 403, "application keys are not accepted on this route", False
+                )
+            return
         if (
             scope["type"] == "http"
             and looks_like_jwt(presented)

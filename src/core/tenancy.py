@@ -49,11 +49,12 @@ TENANT_ROLES = (
 WORKSPACE_ROLES = ("admin", "member")
 KINDS = ("user", "service_account")
 SCOPED_ROLE = "nettrades_workspace_scope"
-PREFIXES = ("tnt", "wsp", "prn", "inv")  # inv: invitations (#261)
+# inv: invitations (#261); key: application keys (#179)
+PREFIXES = ("tnt", "wsp", "prn", "inv", "key")
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_ID = re.compile(r"^(tnt|wsp|prn|inv)_[0-9A-HJKMNP-TV-Z]{26}$")
+_ID = re.compile(r"^(tnt|wsp|prn|inv|key)_[0-9A-HJKMNP-TV-Z]{26}$")
 
 
 # -----------------------------------------------------------------------------
@@ -357,6 +358,13 @@ async def disable_principal(
                     {"reason": reason},
                     changed_by,
                 )
+                # Its application keys stop with it, in the same transaction
+                # (#179): a key never outlives its owner's access.
+                import application_keys
+
+                await application_keys.revoke_for_principal(
+                    cur, principal_id, reason="owner disabled", changed_by=changed_by
+                )
     _logger.warning("principal %s disabled by %s", principal_id, changed_by)
 
 
@@ -448,19 +456,36 @@ async def add_member(
 async def remove_member(
     pool, workspace_id: str, principal_id: str, *, changed_by: str
 ) -> None:
+    """Remove the principal from the workspace. Its application keys for
+    that workspace are revoked in the same transaction (#179), so adding it
+    back later does not bring an old key back to life."""
     workspace_id = _check_id(workspace_id, "wsp", "workspace_id")
     principal_id = _check_id(principal_id, "prn", "principal_id")
-    await _change(
-        pool,
-        "DELETE FROM nettrades_workspace_membership"
-        " WHERE workspace_id = %s AND principal_id = %s",
-        (workspace_id, principal_id),
-        "remove_member",
-        principal_id,
-        {"workspace_id": workspace_id},
-        changed_by,
-        missing="no such workspace or principal",
-    )
+    import application_keys
+
+    async with pool.connection() as conn:
+        async with conn.transaction():
+            async with conn.cursor() as cur:
+                await cur.execute(
+                    "DELETE FROM nettrades_workspace_membership"
+                    " WHERE workspace_id = %s AND principal_id = %s",
+                    (workspace_id, principal_id),
+                )
+                if cur.rowcount:
+                    await _record(
+                        cur,
+                        "remove_member",
+                        principal_id,
+                        {"workspace_id": workspace_id},
+                        changed_by,
+                    )
+                    await application_keys.revoke_for_principal(
+                        cur,
+                        principal_id,
+                        reason="owner left the workspace",
+                        changed_by=changed_by,
+                        workspace_id=workspace_id,
+                    )
 
 
 # -----------------------------------------------------------------------------
