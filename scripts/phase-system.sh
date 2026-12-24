@@ -645,7 +645,7 @@ if [[ -f /etc/systemd/system/ssh-rescue.service || -f /etc/ssh/sshd_config_rescu
     sudo pkill -f "sshd.*sshd_config_rescue" 2>/dev/null || true
     log_success "Rescue SSH listener removed"
 fi
-if command -v ufw &>/dev/null && sudo ufw status 2>/dev/null | grep -q '^2222/tcp'; then
+if command -v ufw &>/dev/null && grep -q '^2222/tcp' < <(sudo ufw status 2>/dev/null); then
     sudo ufw delete allow 2222/tcp >/dev/null 2>&1 || true
     log_success "UFW rule for the rescue SSH port removed"
 fi
