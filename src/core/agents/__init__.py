@@ -36,33 +36,33 @@
 # -----------------------------------------------------------------------------
 # Import agent factory functions for public API
 # -----------------------------------------------------------------------------
-from .recruitment_agent import create_recruitment_agent
-from .freelance_agent import create_freelance_agent
-from .lead_gen_agent import create_lead_gen_agent
-from .gpu_management_agent import create_gpu_management_agent
-from .vision_agent import create_vision_agent
 from .action_agent import create_action_agent
 from .ask_someone_agent import create_ask_someone_agent
+from .freelance_agent import create_freelance_agent
 from .good_answer_agent import create_good_answer_agent
+from .gpu_management_agent import create_gpu_management_agent
 from .gpu_marketplace_agent import create_gpu_marketplace_agent
+from .lead_gen_agent import create_lead_gen_agent
+from .recruitment_agent import create_recruitment_agent
+from .vision_agent import create_vision_agent
 
 # -----------------------------------------------------------------------------
 # Define what is exported when someone does "from agents import *"
 # -----------------------------------------------------------------------------
 __all__ = [
-    'create_recruitment_agent',
-    'create_freelance_agent',
-    'create_lead_gen_agent',
-    'create_gpu_management_agent',
-    'create_vision_agent',
-    'create_action_agent',
-    'create_ask_someone_agent',
-    'create_good_answer_agent',
-    'create_gpu_marketplace_agent',
+    "create_recruitment_agent",
+    "create_freelance_agent",
+    "create_lead_gen_agent",
+    "create_gpu_management_agent",
+    "create_vision_agent",
+    "create_action_agent",
+    "create_ask_someone_agent",
+    "create_good_answer_agent",
+    "create_gpu_marketplace_agent",
 ]
 
 # -----------------------------------------------------------------------------
 # Package metadata
 # -----------------------------------------------------------------------------
-__version__ = '1.0.0'
-__description__ = 'NETTRADES LangGraph sub-agents for recruitment, freelance, lead generation, GPU management, vision, and action.'
+__version__ = "1.0.0"
+__description__ = "NETTRADES LangGraph sub-agents for recruitment, freelance, lead generation, GPU management, vision, and action."

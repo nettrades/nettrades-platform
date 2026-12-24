@@ -264,14 +264,14 @@ private model in under five minutes, and it keeps itself up to date.
   - curated catalogue (#27 item 3);
   - VRAM admission with a fit badge (#28, #102).
 - **Chat:** streamed chat, presets, history in the SQLite store (#9).
-- **Host safety** (ADR-046, proposed; design in `node-host-safety.md`):
+- **Host safety** (ADR-046; design in `node-host-safety.md`):
   - safety limits that are always on: GPU memory reserve through `--fit`,
     low priority, a memory cap (#171, done; #172 for GPU workers);
   - the Shared, Available and Paused modes, with every setting in the
     Launcher (#173), and the organisation schedule (#174).
-- **Application keys** (ADR-044, proposed): `ntk_` keys created in the
+- **Application keys** (ADR-044): `ntk_` keys created in the
   Launcher, hashed and scoped, required on every call (#178).
-- **MCP host** (ADR-044, proposed): the NODE's chat can use local MCP
+- **MCP host** (ADR-044): the NODE's chat can use local MCP
   servers the person approves; off by default.
 - **Code structure:**
   - `main.js` split into NODE-runtime and local-store modules (#7);
@@ -307,21 +307,21 @@ and a NODE joins it in two minutes.
 - **NODE enrolment:** single-use enrolment token, then a per-NODE credential in
   the keychain (ADR-034). The Coordinator side is merged (#167); the NODE
   daemon's enrolment client comes with #181.
-- **One NODE daemon for every role** (ADR-047, proposed): the GPU worker
+- **One NODE daemon for every role** (ADR-047): the GPU worker
   moves from `spoke-agent.py` into the Go daemon (#181).
-- **NODE fleet** (ADR-048, proposed): the NODE finds its Coordinator
+- **NODE fleet** (ADR-048): the NODE finds its Coordinator
   (configuration, DNS service record, mDNS); "found, not enrolled" in the
   dashboard; pairing codes and fleet tokens; a machine-wide service and model
   store; the Coordinator's model cache.
-- **Providers** (ADR-045, proposed): a provider registry, with data-centre
+- **Providers** (ADR-045): a provider registry, with data-centre
   engines such as NVIDIA Dynamo behind an authenticating gateway and their
   credentials in OpenBao (#180); external AI providers (OpenAI, Anthropic,
   Google), with keys on the Coordinator per NODE group, or on chosen
   computers where the administrator allows it.
-- **Application keys on the Coordinator** (ADR-044, proposed): per
+- **Application keys on the Coordinator** (ADR-044): per
   application, scoped, with quotas (#179). They replace the shared
   `LANGGRAPH_API_KEY` and `PROXY_API_KEY`.
-- **Connector Gateway** (ADR-043, proposed): `odoo-proxy` becomes the
+- **Connector Gateway** (ADR-043): `odoo-proxy` becomes the
   `connector-gateway` in `nettrades-connectors/`.
 - **Coordinator updater** (ADR-041, closes #11, #14, #15):
   - a signed host service (Go), installed under `/opt/nettrades`;
@@ -364,10 +364,10 @@ production without a single point of failure.
 - **Scale:**
   - ACID wrapper, PgBouncer, OpenBao AppRole (#30);
   - HA tier (ADR-036).
-- **Workspaces** (ADR-044, proposed): departments share one Coordinator,
+- **Workspaces** (ADR-044): departments share one Coordinator,
   each with its own members, models, quotas and data, managed by workspace
   admins.
-- **Placement by policy** (ADR-045, proposed):
+- **Placement by policy** (ADR-045):
   - the operational mode (🔴 100% Sovereign AI, 🟡 Hybrid Mode, 🟢 Cloud,
     unchanged) is a hard limit, set only by the administrator, 100%
     Sovereign AI by default, per workspace if needed, and enforced where
@@ -482,7 +482,7 @@ them under its own residency rules. NETTRADES cloud isn't required
 - **100% Sovereign AI across sites:** work may move between the
   organisation's own Coordinators that the administrator has connected,
   encrypted, within allowed jurisdictions, and only over direct peering or
-  the organisation's own broker (ADR-045 decision 8, proposed).
+  the organisation's own broker (ADR-045 decision 8).
 - **Exports and routing:**
   - each Coordinator exports chosen models or capacity, with quotas and time
     windows;
@@ -523,7 +523,7 @@ the HUB without giving up sovereignty.
     demand returns), each with a data-processing agreement (proposed change
     to ADR-037);
   - buyers set money budgets and time windows, and never buy from their own
-    organisation's listing (ADR-045, proposed).
+    organisation's listing (ADR-045).
 - **Expert marketplace ("Ask Someone"), stage D of the expert loop**
   (ADR-037, ADR-039):
   - verified experts, with conflict checks and per-field reputation;
@@ -551,32 +551,34 @@ the HUB without giving up sovereignty.
 
 ## 7. NODE parity checklist (ADR-033)
 
-The LM Studio column lists features as publicly documented in December 2026.
+The LM Studio column lists features as publicly documented in December 2026;
+the NODE column was checked against `main` on 24 December 2026.
 Re-check before making marketing claims.
 
 | Capability | LM Studio | NODE today | Milestone |
 |---|---|---|---|
 | Signed installer, auto-update | yes | Linux unsigned; Windows/macOS signing configured but no certificate yet | M1 |
-| Hugging Face model search and download | yes | curated download, SHA-256 checked | M1 |
-| VRAM fit shown before download | yes (estimate) | no | M1 (and refuses, not just warns) |
+| Hugging Face model search and download | yes | yes: search, licence, fit badge, SHA-256 pinned before the download, ModelScope as a second site (#308, #313) | — |
+| VRAM fit shown before download | yes (estimate) | yes, in the catalogue and model search (#28) | — |
 | NVIDIA CUDA engine | yes | Vulkan only | M1 (benchmark-chosen) |
 | MLX on Apple Silicon | yes | Metal (llama.cpp) | M1 |
-| Streamed chat, presets, history | yes | complete responses only | M1 |
+| Streamed chat, presets, history | yes | the API streams (SSE); the Launcher's chat shows complete answers, with no presets or history | M1 |
 | Documents in chat (local RAG) | yes | no | M1 |
 | Several models loaded, idle unload | yes | one model per engine process | M1 |
 | OpenAI-compatible chat completions | yes | yes, token-protected | — |
-| `/v1/responses`, embeddings, tools, JSON schema | yes | no | M1 |
-| Anthropic-compatible endpoint | yes | no | later (optional) |
+| `/v1/responses`, embeddings, tools, JSON schema | yes | `/v1/responses` yes (#184); tools and JSON schema are passed to llama-server as sent, not yet tested per model; embeddings not exposed | M1 |
+| Anthropic-compatible endpoint | yes | yes: `/v1/messages`, `/v1/messages/count_tokens` (#184) | — |
 | Headless / background service | yes (llmster) | yes | — |
 | Serve on the local network | yes (auth recommended, optional) | loopback only | M1 (opt-in, token always required) |
 | Share a GPU with other machines | yes (LM Link) | via Coordinator (partial) | M2 |
 | Vision models | yes | not exposed | M1 |
 | CLI and SDKs | yes | no | M4 |
 | MCP | yes (host) | no | M4 |
+| Agent loop in chat: tools, approvals, local files and documents | yes (tools through MCP) | no; where the loop runs is a decision for the maintainer (#343) | M1–M4 |
 | SSO and admin controls | Enterprise tier (vendor-hosted Hub) | no | M3 (self-hosted Coordinator) |
 | **Beyond LM Studio** | | | |
 | Token on every local API call; DNS-rebinding defence | — | yes | — |
-| Refuses models that won't fit | — | no | M1 |
+| Refuses models that won't fit | — | yes: a measured shortfall is refused unless the person allows it in Settings (#28) | — |
 | Self-hosted control plane: governed mode, audit, policy | — | partial | M2–M3 |
 | Fail-loud routing, never a smaller model | — | yes (Coordinator) | M2 |
 | Data classification for any shared compute | — | no | M5–M6 (ADR-037) |

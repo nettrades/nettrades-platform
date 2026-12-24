@@ -358,10 +358,12 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         exit 0
     fi
 
-    if ! phase_completed 1; then
-        log_info "Phase 1 not completed. Running Phase 1 first..."
-        bash "$SCRIPT_DIR/phase-env.sh"
-    fi
+    # .env holds every generated secret. Write it whenever it is missing:
+    # nettrades-setup.sh's phase 1 can be marked done without it on a clean
+    # machine (scripts/lib/env-file.sh).
+    # shellcheck source=lib/env-file.sh
+    source "$SCRIPT_DIR/lib/env-file.sh"
+    nettrades_ensure_env "$PROJECT_ROOT" || { log_error "Cannot continue without deploy/docker/.env"; exit 1; }
 
     check_docker || exit 1
 
@@ -655,6 +657,13 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR" "$ODOO_DATA_DIR"
     mkdir -p "redirector/landing-page"
 
+    # Host folders under the home directory that docker-compose.yaml
+    # bind-mounts (~/.nettrades/backups). They are made here, as the
+    # installing user, before the first "compose up": when one is missing,
+    # the Docker daemon makes it as root, ~/.nettrades then belongs to root,
+    # and the installer's own writes under it fail with "Permission denied".
+    mkdir -p "$HOME/.nettrades/backups"
+
     # Ensure rpc.env exists BEFORE docker compose up. If this file is
     # missing, Docker creates it as a directory when binding the mount
     # into the master container, which breaks the RPC track and leaves a
@@ -686,6 +695,31 @@ RPC_ENV_EOF
     else
         log_info "rpc.env already exists — preserving operator configuration"
     fi
+
+    # The hub's own hardware manifest, which langgraph-server bind-mounts
+    # (/app/hub-manifest.json) to correct the local NODE's GPU list. It is
+    # written here, before the first compose up: a file missing when the
+    # container starts is created by Docker as a directory, and the service
+    # then reads a directory. The detection code (scripts/lib/detect.py) is
+    # the one install-spoke.sh uses, so the hub and its NODEs describe
+    # hardware in the same shape. When detection fails, "{}" is written:
+    # app.py ignores a manifest without a "gpus" list.
+    log_step "Detecting hub hardware (scripts/lib/detect.py)..."
+    HUB_MANIFEST_FILE="$DEPLOY_DIR/hub-manifest.json"
+    if [[ -d "$HUB_MANIFEST_FILE" ]]; then
+        # Left by an earlier run that started the containers first.
+        rmdir "$HUB_MANIFEST_FILE" 2>/dev/null || sudo rmdir "$HUB_MANIFEST_FILE"
+    fi
+    if [[ -f "$SCRIPT_DIR/lib/detect.py" ]] \
+        && python3 "$SCRIPT_DIR/lib/detect.py" --json > "$HUB_MANIFEST_FILE.tmp" 2>/dev/null; then
+        mv -f "$HUB_MANIFEST_FILE.tmp" "$HUB_MANIFEST_FILE"
+        log_success "Hub manifest written to $HUB_MANIFEST_FILE"
+    else
+        rm -f "$HUB_MANIFEST_FILE.tmp"
+        printf '{}\n' > "$HUB_MANIFEST_FILE"
+        log_warning "Hardware detection failed: the hub's GPU list will come from its NODE record"
+    fi
+    chmod 644 "$HUB_MANIFEST_FILE"
 
     if [[ ! -f "redirector/landing-page/index.html" ]]; then
         cat > "redirector/landing-page/index.html" << 'EOF'
@@ -1434,7 +1468,7 @@ EOF
         if [[ "${WITH_GROVE:-false}" == "true" ]]; then
             log_info "Checking Grove health..."
             for i in {1..30}; do
-                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/health 2>/dev/null); then
+                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8084/health 2>/dev/null); then
                     log_success "Grove is healthy"
                     break
                 fi
@@ -1643,7 +1677,7 @@ EOF
             -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
             -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
             -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG"
+            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
 
         ADMIN_UID=$(grep '^ADMIN_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
         SERVICE_UID=$(grep '^NETTRADES_SERVICE_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
@@ -1763,7 +1797,7 @@ EOF
             -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
             -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
             -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG"
+            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
 
         # Parse the same structured output from the second pass.
         # The values are the same ones written by the first pass, but
@@ -2098,22 +2132,8 @@ EOF
         log_info "Skipping Wine installation (set WITH_WINDOWS_LAUNCHER=true to enable)."
     fi
 
-    # Write the hub's own hardware manifest so langgraph-server can
-    # correct the gpu.node record for this machine. The detection code
-    # (scripts/lib/detect.py) is the same one install-spoke.sh uses,
-    # so the hub and its spokes describe hardware in the same shape.
-    log_step "Detecting hub hardware (scripts/lib/detect.py)..."
-    if [[ -f "$SCRIPT_DIR/lib/detect.py" ]]; then
-        if python3 "$SCRIPT_DIR/lib/detect.py" --json > "$DEPLOY_DIR/hub-manifest.json" 2>/dev/null; then
-            chmod 644 "$DEPLOY_DIR/hub-manifest.json"
-            log_success "Hub manifest written to $DEPLOY_DIR/hub-manifest.json"
-        else
-            rm -f "$DEPLOY_DIR/hub-manifest.json"
-            log_warning "detect.py failed — hub hardware will not be auto-refreshed"
-        fi
-    else
-        log_warning "scripts/lib/detect.py not found — hub hardware will not be auto-refreshed"
-    fi
+    # The hub's hardware manifest is written before the first compose up
+    # (section 1, "Detecting hub hardware").
 
     # =============================================================================
     # BUILD NETTRADES LAUNCHER
@@ -2182,7 +2202,7 @@ EOF
     echo "  Frontend (UI): http://localhost:3002 (or http://nettrades.ai:3002)"
     echo "  Odoo:      http://localhost:8069  (admin / password in .env ODOO_ADMIN_PASSWORD)"
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
-        echo "  Grove:     http://localhost:8081  (observability dashboard)"
+        echo "  Grove:     http://localhost:8084  (observability dashboard)"
         echo "  Loki:      http://localhost:3100  (logs)"
         echo "  Tempo:     http://localhost:3200  (traces)"
     fi

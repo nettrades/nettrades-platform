@@ -49,7 +49,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | core: companies and users | Tenant, workspaces, principals, roles | #29, #261 | in progress |
 | core: skills, fields, reputation, qualified professionals, votes, good answers | Expert loop stage A | #238 | planned |
 | core: sandbox policy | Coordinator policy (gVisor sandbox, ADR-037 classes) | #207 | planned |
-| core: projects, experience, reviews | Rebuilt with the parked recruitment and freelance agents: `nettrades.project` becomes an *engagement* (Coordinator workspace record, or a HUB engagement with an outside expert), `nettrades.review` becomes per-field reputation, `nettrades.experience` becomes part of the expert profile. Until then, an organisation that keeps them in Odoo reaches them through the Connector Gateway | ADR-043 decision 10 (proposed), ADR-037, ADR-039 | decided (proposed) |
+| core: projects, experience, reviews | Rebuilt with the parked recruitment and freelance agents: `nettrades.project` becomes an *engagement* (Coordinator workspace record, or a HUB engagement with an outside expert), `nettrades.review` becomes per-field reputation, `nettrades.experience` becomes part of the expert profile. Until then, an organisation that keeps them in Odoo reaches them through the Connector Gateway | ADR-043 decision 10, ADR-037, ADR-039 | decided (proposed) |
 | **bridge:** routing between sites | Coordinator routing (ADR-007, ADR-045); federation (ADR-040) | #259 | in progress |
 | bridge: usage log, audit log, rate-limit cache | Usage in `nettrades_infra`; audit (ADR-038); quotas (ADR-045) | ADR-045 | planned |
 | bridge: mDNS discovery and peers | NODE discovery (ADR-048); peering between Coordinators (ADR-040) | ADR-048, ADR-040 | planned |
@@ -62,7 +62,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | ask_someone: Stripe escrow | HUB payments and escrow (ADR-037) | HUB | planned (M6) |
 | **wireguard:** peers | Peers table and the existing routes | #265 | planned |
 | **notifications:** user notifications | Notifications table, routes, e-mail channel | #266 | planned |
-| **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11 (proposed), #268, #274 | decided (proposed), parked |
+| **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11, #268, #274 | decided (proposed), parked |
 | **queue:** `queue_job` | Job scheduler and outbox (ADR-029) | #273 | planned |
 | **Agents** using `odoo_tools.py` | Platform modules for platform data; Connector Gateway tools for business data | #268 | planned |
 

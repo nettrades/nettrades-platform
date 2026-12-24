@@ -24,13 +24,14 @@
 
 import json
 import logging
-from langgraph.graph import StateGraph, END, START
+
+from langgraph.graph import END, START, StateGraph
 
 from tools import make_llm_for_track
 from tools.odoo_tools import (
+    project_match_create,
     project_search,
     res_partner_search,
-    project_match_create,
 )
 
 _logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class FreelanceState(dict):
         - freelancers: List of freelancer records from Odoo
         - rankings: List of ranked freelancers from the LLM
     """
+
     pass
 
 
@@ -101,10 +103,12 @@ def create_freelance_agent() -> StateGraph:
         _logger.info(f"Searching for freelancers matching skills: {required_skills}")
 
         # Search for active freelancers
-        freelancers = await res_partner_search([
-            ("user_type", "=", "freelancer"),
-            ("is_active", "=", True),
-        ])
+        freelancers = await res_partner_search(
+            [
+                ("user_type", "=", "freelancer"),
+                ("is_active", "=", True),
+            ]
+        )
 
         state["freelancers"] = freelancers
         _logger.info(f"Found {len(freelancers)} freelancers")
@@ -150,14 +154,13 @@ def create_freelance_agent() -> StateGraph:
         """
 
         try:
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             _logger.debug(f"LLM response: {response.content}")
 
             import re
-            json_match = re.search(r'\[.*\]', response.content, re.DOTALL)
+
+            json_match = re.search(r"\[.*\]", response.content, re.DOTALL)
             if json_match:
                 rankings = json.loads(json_match.group())
             else:
@@ -187,13 +190,15 @@ def create_freelance_agent() -> StateGraph:
 
         for match in rankings:
             try:
-                await project_match_create({
-                    "project_id": project.get("id"),
-                    "freelancer_id": match.get("partner_id"),
-                    "match_score": match.get("score", 0),
-                    "suggested_rate": match.get("suggested_rate", 0),
-                    "status": "proposed",
-                })
+                await project_match_create(
+                    {
+                        "project_id": project.get("id"),
+                        "freelancer_id": match.get("partner_id"),
+                        "match_score": match.get("score", 0),
+                        "suggested_rate": match.get("suggested_rate", 0),
+                        "status": "proposed",
+                    }
+                )
                 _logger.info(f"Created match for freelancer {match.get('partner_id')}")
             except Exception as e:
                 _logger.error(f"Failed to create match: {e}")
