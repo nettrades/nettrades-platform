@@ -194,6 +194,41 @@ func MemoryCapBytes(totalRAM uint64) uint64 {
 	return totalRAM - RAMKeptBytes
 }
 
+// ParseVMStat reads macOS vm_stat output: the pages macOS can hand to a
+// program without swapping (free, inactive, speculative and purgeable)
+// times the page size in its first line. 0 when the page size or the free
+// count is missing. Compressed and wired pages are not counted.
+func ParseVMStat(out []byte) uint64 {
+	var page, pages uint64
+	var sawFree bool
+	for _, line := range strings.Split(string(out), "\n") {
+		if i := strings.Index(line, "page size of "); i >= 0 {
+			f := strings.Fields(line[i+len("page size of "):])
+			if len(f) > 0 {
+				page, _ = strconv.ParseUint(f[0], 10, 64)
+			}
+			continue
+		}
+		name, val, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(name) {
+		case "Pages free", "Pages inactive", "Pages speculative", "Pages purgeable":
+			n, err := strconv.ParseUint(strings.TrimSuffix(strings.TrimSpace(val), "."), 10, 64)
+			if err != nil {
+				return 0
+			}
+			pages += n
+			sawFree = sawFree || strings.TrimSpace(name) == "Pages free"
+		}
+	}
+	if page == 0 || !sawFree {
+		return 0
+	}
+	return pages * page
+}
+
 // Detect gathers the facts for LlamaArgs on this machine.
 func Detect(g gpu.Result) Host {
 	osrelease, _ := os.ReadFile("/proc/sys/kernel/osrelease")

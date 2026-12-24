@@ -110,6 +110,9 @@ fi
 mkdir -p "$BACKUP_DIR"
 log_info "Backup directory: $BACKUP_DIR"
 
+# How Docker is called (with or without sudo), decided once for this script.
+init_docker_cmd
+
 # -----------------------------------------------------------------------------
 # Check if Docker Compose stack is running
 # -----------------------------------------------------------------------------

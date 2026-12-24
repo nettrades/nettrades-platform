@@ -1,0 +1,197 @@
+# =============================================================================
+# FILE: .github/workflows/staging.yml
+# =============================================================================
+# PURPOSE: Staging deployments: every change merged to main is deployed and
+#          checked before anyone installs it.
+#
+#   fresh   A new GitHub runner installs the Coordinator from nothing
+#           (scripts/deploy-staging.sh fresh: nettrades-setup.sh coordinator
+#           --auto), then the health gate: a backup, `nettrades status` and
+#           `nettrades doctor` (every check in verify-deployment.sh). The
+#           runner is thrown away afterwards, with every secret the install
+#           generated. Needs no server and no secret.
+#   server  When the staging environment has a server (the secrets below),
+#           that server is upgraded to the same commit
+#           (scripts/deploy-staging.sh server <sha>): a backup, the upgrade,
+#           the same gate, and a rollback to the previous commit if the gate
+#           fails. Without the secrets the job is skipped and says so.
+#
+#   Both report to the "staging" environment
+#   (github.com/nettrades/nettrades-platform/deployments/staging). A pull
+#   request that changes this file or the deploy scripts runs `fresh` as a
+#   test, reported to "staging-preview" instead.
+#
+# SERVER SECRETS (Settings > Environments > staging), all needed to enable it:
+#   STAGING_HOST          the server's address
+#   STAGING_USER          the deploy user (in the docker group; not root)
+#   STAGING_PATH          the repository checkout on the server
+#   STAGING_SSH_KEY       a private key for that user only, no passphrase
+#   STAGING_KNOWN_HOSTS   the server's host key line(s): ssh-keyscan -p PORT HOST
+#                         run once from a trusted machine and checked by hand.
+#                         The host key is pinned; it is never trusted on first use.
+#   STAGING_PORT          optional, default 2222 (scripts/lib/ssh-hardening.sh)
+# =============================================================================
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+
+name: staging
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    # To deploy another version, pick its branch or tag in "Use workflow from".
+    # There is no input for it: a run then only ever checks out the commit it
+    # was started from.
+    inputs:
+      target:
+        description: "Where to deploy"
+        type: choice
+        options: [both, fresh, server]
+        default: both
+  pull_request:
+    paths:
+      - .github/workflows/staging.yml
+      - scripts/deploy-staging.sh
+      - scripts/nettrades-setup.sh
+      - scripts/phase-*.sh
+      - scripts/status.sh
+      - scripts/doctor.sh
+      - scripts/verify-deployment.sh
+      - deploy/docker/docker-compose.yaml
+
+permissions:
+  contents: read
+
+# One staging deployment at a time; a newer one waits rather than cancelling
+# a deployment half way through. Pull request tests run per pull request.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('staging-pr-{0}', github.event.pull_request.number) || 'staging' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      fresh: ${{ steps.plan.outputs.fresh }}
+      server: ${{ steps.plan.outputs.server }}
+      environment: ${{ steps.plan.outputs.environment }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+      - id: plan
+        env:
+          TARGET: ${{ inputs.target || 'both' }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          HAS_SERVER: ${{ secrets.STAGING_HOST != '' && secrets.STAGING_SSH_KEY != '' && secrets.STAGING_KNOWN_HOSTS != '' && secrets.STAGING_USER != '' && secrets.STAGING_PATH != '' }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          fresh=false; server=false
+          [[ "$TARGET" == both || "$TARGET" == fresh ]] && fresh=true
+          if [[ "$EVENT" != pull_request && ( "$TARGET" == both || "$TARGET" == server ) ]]; then
+            if [[ "$REF" != refs/heads/main ]]; then
+              echo "::notice title=Staging server skipped::The staging server only gets commits of the main branch."
+            elif [[ "$HAS_SERVER" == true ]]; then
+              server=true
+            else
+              echo "::notice title=Staging server not configured::The server deployment is skipped: set STAGING_HOST, STAGING_USER, STAGING_PATH, STAGING_SSH_KEY and STAGING_KNOWN_HOSTS in the staging environment to enable it."
+            fi
+          fi
+          [[ "$EVENT" == pull_request ]] && env=staging-preview || env=staging
+          {
+            echo "fresh=$fresh"
+            echo "server=$server"
+            echo "environment=$env"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploying ${sha:0:12}: fresh=$fresh server=$server environment=$env"
+
+  fresh:
+    name: Fresh install on a new runner
+    needs: plan
+    if: needs.plan.outputs.fresh == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment:
+      name: ${{ needs.plan.outputs.environment }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space for the images and the model
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force > /dev/null
+          df -h /
+
+      - name: Install the Coordinator and run the health gate
+        env:
+          NETTRADES_MODEL: qwen3-0.6b
+          NETTRADES_STAGING_WAIT: "900"
+        run: |
+          # Mask every value the installer writes to .env as soon as it
+          # exists, so no generated secret reaches the log.
+          ( while sleep 5; do
+              f=deploy/docker/.env
+              [[ -f "$f" ]] || continue
+              sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' "$f" | while IFS= read -r v; do
+                v="${v%\"}"; v="${v#\"}"
+                [[ ${#v} -ge 6 ]] && echo "::add-mask::$v"
+              done
+            done ) &
+          masker=$!
+          bash scripts/deploy-staging.sh fresh
+          rc=$?
+          kill "$masker" 2>/dev/null || true
+          exit "$rc"
+
+  server:
+    name: Upgrade the staging server
+    needs: [plan, fresh]
+    # After the fresh install passed, or when only the server was asked for.
+    if: >-
+      always() && needs.plan.outputs.server == 'true' &&
+      (needs.fresh.result == 'success' || needs.fresh.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    environment:
+      name: staging
+    steps:
+      - name: SSH key and pinned host key
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/staging
+          chmod 600 ~/.ssh/staging
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy, gate and roll back on failure
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER_: ${{ secrets.STAGING_USER }}
+          PATH_: ${{ secrets.STAGING_PATH }}
+          PORT: ${{ secrets.STAGING_PORT || '2222' }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          # StrictHostKeyChecking=yes: an unknown or changed host key stops
+          # the deployment. The remote command is fixed; only the SHA, a
+          # checked hex string, is passed to it.
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "bad SHA"; exit 1; }
+          ssh -i ~/.ssh/staging -p "$PORT" \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts \
+              -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 \
+              -o ServerAliveInterval=30 \
+              "$USER_@$HOST" \
+              "cd $(printf '%q' "$PATH_") && git fetch --quiet origin $SHA && f=\$(mktemp) && git show $SHA:scripts/deploy-staging.sh > \$f && NETTRADES_ROOT=\$PWD bash \$f server $SHA; rc=\$?; rm -f \$f; exit \$rc"
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/staging

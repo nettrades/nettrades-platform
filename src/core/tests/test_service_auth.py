@@ -65,11 +65,10 @@ def test_non_ascii_key_does_not_crash(client):
 
 
 def test_heartbeat_bad_token_is_401_not_500(monkeypatch):
-    """_logger was undefined on this path -> NameError -> HTTP 500. The
-    token is compared only for the legacy form switched on, from this
-    computer (NODE routes on the plain listener answer loopback only)."""
+    """A token that is not a signed NODE token is refused with 401, never
+    a 500, from this computer too (NODE routes on the plain listener answer
+    loopback only)."""
     monkeypatch.setenv("LANGGRAPH_API_KEY", KEY)
-    monkeypatch.setenv("NODE_LEGACY_HEARTBEAT", "on")
     import app as app_module
 
     local = TestClient(
@@ -81,7 +80,7 @@ def test_heartbeat_bad_token_is_401_not_500(monkeypatch):
         headers={"Authorization": "Bearer wrong-token"},
     )
     assert r.status_code == 401
-    assert "Invalid Bearer token" in r.text
+    assert "Only signed heartbeats are accepted" in r.text
 
 
 def test_heartbeat_missing_token_is_401(client):

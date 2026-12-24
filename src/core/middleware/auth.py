@@ -18,8 +18,8 @@ Behaviour
   constant-time.
 * Public paths (no key needed): ``/health`` plus anything listed in
   ``AUTH_PUBLIC_PATHS`` (comma separated, exact match).
-* ``/nodes/heartbeat`` is let through because its handler authenticates spokes
-  with ``LANGGRAPH_HEARTBEAT_SECRET`` (spokes do not hold the service key).
+* ``/nodes/heartbeat`` is let through because its handler authenticates the
+  NODE's own signed token (NODEs do not hold the service key).
 * CORS preflight (``OPTIONS``) is passed through; CORSMiddleware answers it.
 * If no key is configured, or it is a placeholder / shorter than 16 chars,
   the service answers 503 (fail closed).
@@ -49,7 +49,7 @@ from identity.tokens import looks_like_jwt
 logger = logging.getLogger(__name__)
 
 # Paths whose handlers perform their own (different) authentication:
-#   /nodes/heartbeat  a NODE's signed token, or the transitional shared secret
+#   /nodes/heartbeat  a NODE's signed token
 #   /nodes/enrol      a single-use enrolment token (issue #162)
 SELF_AUTHENTICATED_PATHS = frozenset({"/nodes/heartbeat", "/nodes/enrol"})
 

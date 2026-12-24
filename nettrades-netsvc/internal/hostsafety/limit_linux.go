@@ -49,11 +49,27 @@ func TotalRAM() uint64 {
 	return memTotalFrom(b)
 }
 
-func memTotalFrom(meminfo []byte) uint64 {
+// AvailableRAM is MemAvailable from /proc/meminfo in bytes: the kernel's
+// estimate of what can be used now without swapping (free memory plus the
+// page cache it can drop). 0 when unknown. Swap is not included.
+func AvailableRAM() uint64 {
+	b, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		return 0
+	}
+	return memAvailableFrom(b)
+}
+
+func memTotalFrom(meminfo []byte) uint64 { return meminfoKB(meminfo, "MemTotal:") }
+
+func memAvailableFrom(meminfo []byte) uint64 { return meminfoKB(meminfo, "MemAvailable:") }
+
+// meminfoKB is the value of one /proc/meminfo line, in bytes (0: missing).
+func meminfoKB(meminfo []byte, name string) uint64 {
 	sc := bufio.NewScanner(bytes.NewReader(meminfo))
 	for sc.Scan() {
 		f := strings.Fields(sc.Text())
-		if len(f) >= 2 && f[0] == "MemTotal:" {
+		if len(f) >= 2 && f[0] == name {
 			kb, err := strconv.ParseUint(f[1], 10, 64)
 			if err != nil {
 				return 0

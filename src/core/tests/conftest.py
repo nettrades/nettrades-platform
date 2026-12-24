@@ -17,7 +17,6 @@ for p in (str(CORE),):
 
 # Safe defaults for importing the app; individual tests override as needed.
 os.environ.setdefault("LANGGRAPH_API_KEY", "test-service-key")
-os.environ.setdefault("LANGGRAPH_HEARTBEAT_SECRET", "test-heartbeat-secret")
 os.environ.setdefault("ODOO_API_KEY", "x")
 os.environ.setdefault("PROXY_API_KEY", "y")
 os.environ.setdefault("ENVIRONMENT", "production")

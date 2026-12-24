@@ -328,6 +328,8 @@ def test_revoke(infra):
 # =============================================================================
 SERVICE_KEY = "test-service-key-0123456789"
 KEY = {"X-API-Key": SERVICE_KEY}
+# What a GPU worker agent sent before ADR-047: a shared secret, not a
+# signed token. Refused now.
 LEGACY = {"Authorization": "Bearer test-heartbeat-secret"}
 NODE_ADDR = "10.44.0.7"
 
@@ -336,7 +338,6 @@ def _client(
     monkeypatch,
     infra,
     pg_database,
-    legacy="on",
     node_tls_listener=True,
     client_host=NODE_ADDR,
 ):
@@ -344,7 +345,6 @@ def _client(
     monkeypatch.setenv("CHECKPOINT_DATABASE_URL", pg_database())
     monkeypatch.setenv("NETTRADES_ODOO_NODE_IMPORT", "off")
     monkeypatch.setenv("LANGGRAPH_API_KEY", SERVICE_KEY)
-    monkeypatch.setenv("NODE_LEGACY_HEARTBEAT", legacy)
     import app as app_module
     from node_health import get_health_monitor
 
@@ -352,7 +352,6 @@ def _client(
     app_module._heartbeat_throttle = node_store.HeartbeatThrottle()
     app_module._heartbeat_replay = ne.ReplayCache()
     app_module._credential_cache.clear()
-    monkeypatch.setattr(app_module, "_HEARTBEAT_API_KEY", "test-heartbeat-secret")
     # The address the Coordinator sees the NODE's requests come from.
     return TestClient(
         _as_deployed(app_module.app) if node_tls_listener else app_module.app,
@@ -498,126 +497,46 @@ def _register_legacy(infra, node_key="12", wg_ip=NODE_ADDR, source="odoo"):
         )
 
 
-def test_legacy_heartbeat_works_for_a_registered_node(monkeypatch, infra, pg_database):
+def test_only_signed_heartbeats_are_accepted(monkeypatch, infra, pg_database):
+    """ADR-047, #322: the shared-secret heartbeat of the retired Python GPU
+    worker agent is gone. A node an operator registered (copied from Odoo),
+    the service key, an old shared secret or a garbled token: all 401, and
+    nothing is recorded."""
     with _client(monkeypatch, infra, pg_database) as c:
         _register_legacy(infra)
-        r = c.post(
-            "/nodes/heartbeat",
-            headers=LEGACY,
-            json={"node_id": 12, "rpc_backends": [f"{NODE_ADDR}:50052"]},
-        )
-        assert r.status_code == 200, r.text
-        node = [
-            n
-            for n in c.get("/nodes", headers=KEY).json()["nodes"]
-            if n["node_id"] == "12"
-        ]
-        assert node and node[0]["rpc_backends"] == [f"{NODE_ADDR}:50052"]
-        # The legacy form has no node_key of an enrolled NODE to give: node_id
-        # is an integer, enrolled keys are "nd-...".
-        r = c.post("/nodes/heartbeat", headers=LEGACY, json={"node_id": "nd-abc"})
-        assert r.status_code == 422
-        r = c.post("/nodes/heartbeat", headers=LEGACY, json={})
-        assert r.status_code == 422
-
-
-def test_legacy_heartbeat_is_off_unless_switched_on(monkeypatch, infra, pg_database):
-    monkeypatch.delenv("NODE_LEGACY_HEARTBEAT", raising=False)
-    import app as app_module
-
-    assert app_module._legacy_heartbeat_enabled() is False
-
-
-def test_legacy_heartbeat_refuses_an_unregistered_node(monkeypatch, infra, pg_database):
-    with _client(monkeypatch, infra, pg_database) as c:
-        r = c.post(
-            "/nodes/heartbeat", headers=LEGACY, json={"node_id": 4242, "gpu_count": 8}
-        )
-        assert r.status_code == 403
-        # A node first seen through a heartbeat is not registered by an operator.
-        _register_legacy(infra, "13", source="heartbeat")
-        r = c.post("/nodes/heartbeat", headers=LEGACY, json={"node_id": 13})
-        assert r.status_code == 403
+        for headers in (
+            LEGACY,
+            {"Authorization": f"Bearer {SERVICE_KEY}"},
+            {"Authorization": "Bearer not-a-token"},
+        ):
+            r = c.post(
+                "/nodes/heartbeat",
+                headers=headers,
+                json={"node_id": 12, "rpc_backends": [f"{NODE_ADDR}:50052"]},
+            )
+            assert r.status_code == 401, r.text
+            assert "enrol this NODE" in r.json()["detail"]
         assert [
             n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]
         ] == []
-    assert (
-        q(infra, "SELECT node_key FROM nettrades_rpc_node WHERE node_key = '4242'")
-        == []
-    )
+    assert q(
+        infra,
+        "SELECT last_heartbeat, rpc_backends FROM nettrades_rpc_node"
+        " WHERE node_key = '12'",
+    ) == [(None, [])]
 
 
-def test_legacy_heartbeat_keeps_only_backends_on_the_registered_address(
-    monkeypatch, infra, pg_database
-):
-    with _client(monkeypatch, infra, pg_database) as c:
-        _register_legacy(infra)
-        r = c.post(
-            "/nodes/heartbeat",
-            headers=LEGACY,
-            json={
-                "node_id": 12,
-                "rpc_backends": [
-                    f"{NODE_ADDR}:50052",
-                    "203.0.113.66:50052",
-                    "198.51.100.9:50052",
-                ],
-            },
-        )
-        assert r.status_code == 200, r.text
-        node = [
-            n
-            for n in c.get("/nodes", headers=KEY).json()["nodes"]
-            if n["node_id"] == "12"
-        ]
-        assert node[0]["rpc_backends"] == [f"{NODE_ADDR}:50052"]
-    saved = q(
-        infra, "SELECT rpc_backends FROM nettrades_rpc_node WHERE node_key = '12'"
-    )
-    assert saved == [([f"{NODE_ADDR}:50052"],)]
-
-
-def test_legacy_heartbeat_does_not_accept_the_service_key(
-    monkeypatch, infra, pg_database
-):
-    with _client(monkeypatch, infra, pg_database) as c:
-        _register_legacy(infra)
-        r = c.post(
-            "/nodes/heartbeat",
-            headers={"Authorization": f"Bearer {SERVICE_KEY}"},
-            json={"node_id": 12},
-        )
-        assert r.status_code == 401
-
-
-def test_legacy_heartbeat_needs_its_own_secret(monkeypatch):
-    # No LANGGRAPH_HEARTBEAT_SECRET: the service key is never used instead.
-    import importlib
-
-    monkeypatch.delenv("LANGGRAPH_HEARTBEAT_SECRET", raising=False)
-    monkeypatch.setenv("LANGGRAPH_API_KEY", SERVICE_KEY)
+def test_the_shared_secret_heartbeat_is_gone_from_the_code():
     import app as app_module
 
-    try:
-        importlib.reload(app_module)
-        assert app_module._HEARTBEAT_API_KEY == ""
-    finally:
-        monkeypatch.setenv("LANGGRAPH_HEARTBEAT_SECRET", "test-heartbeat-secret")
-        importlib.reload(app_module)
-
-
-def test_legacy_heartbeat_needs_the_node_transport(monkeypatch, infra, pg_database):
-    # From another computer on the plain listener: refused (NODEs use TLS).
-    with _client(monkeypatch, infra, pg_database, node_tls_listener=False) as c:
-        _register_legacy(infra)
-        r = c.post("/nodes/heartbeat", headers=LEGACY, json={"node_id": 12})
-        assert r.status_code == 403
-
-
-def test_legacy_heartbeat_can_be_switched_off(monkeypatch, infra, pg_database):
-    with _client(monkeypatch, infra, pg_database, legacy="off") as c:
-        r = c.post("/nodes/heartbeat", headers=LEGACY, json={"node_id": 12})
-        assert r.status_code == 401
+    for name in (
+        "_HEARTBEAT_API_KEY",
+        "_legacy_heartbeat_enabled",
+        "_check_legacy_heartbeat",
+        "_registered_legacy_node",
+    ):
+        assert not hasattr(app_module, name), name
+    assert not hasattr(node_store, "legacy_address")
 
 
 def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_database):

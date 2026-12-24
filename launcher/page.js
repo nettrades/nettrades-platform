@@ -927,13 +927,28 @@
                              · intent: <span style="color:#8a9bb5;">${escapeHtml(msg.meta.intent)}</span>
                            </div>`
                         : '';
-                    div.innerHTML = `<div class="message-text">${escapeHtml(msg.content)}</div>
+                    div.innerHTML = `<div class="message-text"></div>
                                      ${msg.note ? `<div class="message-note">${escapeHtml(msg.note)}</div>` : ''}
-                                     <div class="time" style="font-size:10px;color:#4a5f7a;margin-top:4px;">${escapeHtml(msg.time || 'Just now')}</div>
+                                     <div class="time">${escapeHtml(msg.time || 'Just now')}</div>
                                      ${meta}`;
-                    // The answer being written (#347): showStreamText puts
-                    // each new piece of text here, as text, never as HTML.
-                    if (msg.streaming) div.querySelector('.message-text').id = 'chat-stream-text';
+                    // A model's answer is shown with its formatting. The
+                    // person's own words and error messages are shown exactly
+                    // as they are.
+                    const text = div.querySelector('.message-text');
+                    if (msg.role === 'assistant' && !msg.isError) showAnswer(text, msg.content);
+                    else text.textContent = msg.content;
+                    // The answer being written (#347): showStreamText goes on
+                    // here. Once it is finished, it can be copied.
+                    if (msg.streaming) text.id = 'chat-stream-text';
+                    else if (msg.role === 'assistant' && !msg.isError && msg.content) {
+                        const copy = document.createElement('button');
+                        copy.type = 'button';
+                        copy.className = 'message-copy';
+                        copy.textContent = 'Copy';
+                        copy.title = 'Copy the whole answer';
+                        copy.addEventListener('click', () => copyAnswer(msg.content, copy));
+                        div.querySelector('.time').append(copy);
+                    }
                     // A reasoning model's thinking, apart from the answer
                     // (#347): open while it thinks, folded once it answers.
                     // Built with DOM calls, and its text set as text.
@@ -1443,6 +1458,9 @@
             for (const e of r.dockerOnly || []) body.appendChild(catalogCard({ ...e, dockerOnly: true }, r.dockerAvailable));
         }
 
+        // Who made a model and under which licence: "Google (United States), licence Apache-2.0".
+        const modelBy = (e) => [e.maker, e.licence && `licence ${e.licence}`].filter(Boolean).join(', ');
+
         function catalogCard(e, dockerAvailable) {
             const card = document.createElement('div');
             card.className = 'card catalog-item';
@@ -1475,7 +1493,19 @@
             const msg = document.createElement('div');
             msg.className = 'catalog-message';
             msg.style.cssText = 'font-size:12px;color:#b0b0c0;line-height:1.4;';
-            msg.textContent = e.dockerOnly ? '' : (e.message || '');
+            if (!e.dockerOnly) {
+                const about = document.createElement('div');
+                about.className = 'catalog-about';
+                about.style.cssText = 'color:#e0e0e0;';
+                about.textContent = e.about || '';
+                const by = document.createElement('div');
+                by.className = 'catalog-by';
+                by.style.cssText = 'color:#8a9bb5;margin:2px 0 6px;';
+                by.textContent = modelBy(e);
+                const fit = document.createElement('div');
+                fit.textContent = e.message || '';
+                msg.append(about, by, fit);
+            }
             const failure = !e.dockerOnly && !e.downloaded && !nodeDownloads[e.id] ? catalogueFailures[e.id] : null;
             if (failure) {
                 const note = document.createElement('div');
@@ -1672,7 +1702,7 @@
             step1.appendChild(welcomeEl('h3', '1. This computer'));
             step1.appendChild(welcomeEl('p', `GPU: ${hw.gpu || 'unknown'}`));
             step1.appendChild(welcomeEl('p', `Memory: ${hw.ram || 'unknown'}`));
-            step1.appendChild(welcomeEl('p', '🔴 100% Sovereign AI: your questions and files stay on this computer.'));
+            if (r && r.privacy) step1.appendChild(welcomeEl('p', r.privacy));
             card.appendChild(step1);
 
             const rec = r && r.recommendation;
@@ -1689,9 +1719,12 @@
                 card.append(step2, actions);
                 return;
             }
-            step2.appendChild(welcomeEl('p', `${entry.name} (${entry.quant}), ${gbText(entry.approx_size_bytes)} download, licence ${entry.licence}`, 'welcome-model'));
+            step2.appendChild(welcomeEl('p', `${entry.name}, ${gbText(entry.approx_size_bytes)} download`, 'welcome-model'));
+            step2.appendChild(welcomeEl('p', entry.about || ''));
+            step2.appendChild(welcomeEl('p', `Made by ${modelBy(entry)}.`, 'welcome-muted'));
             step2.appendChild(welcomeEl('p', rec.reason, 'welcome-muted'));
             if (!rec.fits) step2.appendChild(welcomeEl('p', '⚠️ This computer may not have enough memory for it.', 'welcome-warning'));
+            else if (rec.now) step2.appendChild(welcomeEl('p', `⚠️ ${rec.now}`, 'welcome-warning'));
             const source = document.createElement('select');
             source.className = 'welcome-source';
             source.setAttribute('aria-label', 'Download from');
@@ -4726,15 +4759,46 @@
 
         // ─── Actions ───
 
-        // The answer being written (#347): its text, set as text. The view
-        // follows the answer only while the person is at the bottom, so
-        // scrolling up to read is not undone by each new piece.
+        // A model's answer with its formatting (markdown.js). It is built
+        // from text only: nothing in an answer is ever read as HTML.
+        function showAnswer(el, text) {
+            el.classList.add('md');
+            Markdown.show(el, text, { onCopy: copyText });
+        }
+
+        // Says on a Copy button that the copy was made, for a moment.
+        async function copied(done, button) {
+            try { await done; } catch (e) { showToast(`❌ Not copied: ${e.message}`, 'error'); return; }
+            button.textContent = 'Copied';
+            setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+        }
+
+        const copyText = (text, button) => copied(navigator.clipboard.writeText(text), button);
+
+        // A whole answer is copied in two forms, and the program it is
+        // pasted into takes the one it can use: as the model wrote it, for a
+        // text editor, and with its formatting, for a document or an e-mail.
+        function copyAnswer(text, button) {
+            const page = document.createElement('div');
+            Markdown.show(page, text);
+            for (const head of page.querySelectorAll('.md-code-head')) head.remove();
+            for (const table of page.querySelectorAll('table')) table.setAttribute('border', '1');
+            return copied(navigator.clipboard.write([new ClipboardItem({
+                'text/plain': new Blob([text], { type: 'text/plain' }),
+                'text/html': new Blob([page.innerHTML], { type: 'text/html' }),
+            })]), button);
+        }
+
+        // The answer being written (#347). The view follows it only while the
+        // person is at the bottom, so scrolling up to read is not undone by
+        // each new piece. What is finished stays in place, so it can be
+        // selected and copied meanwhile.
         function showStreamText(text, reasoning) {
             const el = document.getElementById('chat-stream-text');
             if (!el) return;
             const box = document.getElementById('chat-messages');
             const atBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-            el.textContent = text;
+            showAnswer(el, text);
             const think = document.getElementById('chat-stream-thinking');
             if (think && typeof reasoning === 'string') think.textContent = reasoning;
             if (box && atBottom) box.scrollTop = box.scrollHeight;

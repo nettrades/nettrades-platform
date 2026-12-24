@@ -1441,7 +1441,7 @@
     },
     "/nodes/heartbeat": {
       "post": {
-        "description": "Record an inbound heartbeat from a NODE.\n\nSent every 10 seconds by enrolled NODEs (the Go daemon's coordlink,\nsigned form) and, while the legacy form is switched on, for a node an\noperator registered. Updates the in-memory NodeHealth entry for this\nnode. A legacy heartbeat is accepted only for a node an operator\nregistered.\n\nWhich node it is comes from the authentication (see the section\ncomment above): the verified node_key of a signed heartbeat, or, for\nthe transitional shared-secret form, the integer Odoo gpu.node id in\nthe body (returned by POST /api/v1/gpu/register).",
+        "description": "Record an inbound heartbeat from a NODE.\n\nSent every 10 seconds by enrolled NODEs (the Go daemon's coordlink).\nUpdates the in-memory NodeHealth entry for this node. Which node it is\ncomes from the verified, signed token (see the section comment above).",
         "operationId": "node_heartbeat_nodes_heartbeat_post",
         "parameters": [
           {

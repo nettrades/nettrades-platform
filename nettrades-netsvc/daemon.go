@@ -27,18 +27,22 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/models"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/policy"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/selling"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
@@ -82,6 +86,9 @@ type options struct {
 	// after telling its Coordinator, for work already on it to finish
 	// (drain.go). 0 switches the wait off.
 	DrainSeconds int
+	// EngineSandbox is "auto" (the default: confine llama-server with
+	// Landlock where the kernel has it, internal/sandbox) or "off".
+	EngineSandbox string
 }
 
 type multiFlag []string
@@ -159,8 +166,12 @@ func parseRunFlags(args []string) (options, map[string]bool, error) {
 	fs.StringVar(&o.RPCAllow, "rpc-allow", "", "worker: the Coordinator's IP address, the only one rpc-server admits (default: from the enrolment)")
 	fs.StringVar(&o.RPCAccount, "rpc-account", worker.DefaultAccount, "worker: the account rpc-server runs under when the daemon runs as root (Linux)")
 	fs.IntVar(&o.DrainSeconds, "drain-seconds", DefaultDrainSeconds, fmt.Sprintf("worker: when stopping, how long rpc-server keeps running for work already on it, after the Coordinator is told (0 to %d)", MaxDrainSeconds))
+	fs.StringVar(&o.EngineSandbox, "engine-sandbox", "auto", "auto: run llama-server with reduced rights where the kernel allows it (Linux Landlock); off: without them")
 	if err := fs.Parse(args); err != nil {
 		return o, nil, err
+	}
+	if o.EngineSandbox != "auto" && o.EngineSandbox != "off" {
+		return o, nil, fmt.Errorf("--engine-sandbox must be auto or off, not %q", o.EngineSandbox)
 	}
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
@@ -308,10 +319,59 @@ func runDaemon(ctx context.Context, o options) error {
 	if len(o.ExtraEnv) > 0 {
 		scfg.Env = append(os.Environ(), o.ExtraEnv...)
 	}
+	// The memory check before a model loads (#102, memory_check.go). The
+	// setting in force comes from the policy, which is opened below: until
+	// then (and if it can't be read) the default, Balanced, applies.
+	var polForCheck atomic.Pointer[policy.Store]
+	offload, reserve := engineMemoryArgs(llamaArgs)
+	memCheck := &memoryCheck{
+		gpus: gpus.Get,
+		setting: func() string {
+			if p := polForCheck.Load(); p != nil {
+				return p.Effective(time.Now()).MemoryCheck
+			}
+			return admission.Balanced
+		},
+		offload:   offload,
+		reserve:   reserve,
+		available: hostsafety.AvailableRAM,
+		capBytes:  hostsafety.MemoryCapBytes(totalRAM),
+		info:      gguf.ReadFile,
+		logf:      logf,
+	}
+	// The engine runs with reduced rights (#190): this program starts
+	// itself again as `sandbox-exec`, which confines itself with Landlock
+	// and then becomes llama-server (internal/sandbox). Off only when asked.
+	serverBin := o.ServerBin
+	sandboxLevel := sandbox.Detect(o.EngineSandbox != "off")
+	if sandboxLevel == sandbox.LevelFull || sandboxLevel == sandbox.LevelPartial {
+		self, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("engine sandbox: can't find this program: %w", err)
+		}
+		if p, err := exec.LookPath(serverBin); err == nil {
+			serverBin = p
+		}
+		if serverBin, err = filepath.Abs(serverBin); err != nil {
+			return fmt.Errorf("engine sandbox: %w", err)
+		}
+		absModels, err := filepath.Abs(modelsDir)
+		if err != nil {
+			return fmt.Errorf("engine sandbox: %w", err)
+		}
+		absRun, err := filepath.Abs(filepath.Join(o.DataDir, "run"))
+		if err != nil {
+			return fmt.Errorf("engine sandbox: %w", err)
+		}
+		pol := sandbox.EnginePolicy(serverBin, absModels, absRun)
+		scfg.Prepare = func(cmd *exec.Cmd) { sandbox.Wrap(cmd, self, pol) }
+	}
+	logf("engine sandbox: %s", sandboxLevel)
 	eng := engine.New(engine.Config{
-		ServerBin: o.ServerBin, ModelsDir: modelsDir, ExtraArgs: llamaArgs,
+		ServerBin: serverBin, ModelsDir: modelsDir, ExtraArgs: llamaArgs,
 		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
 		RunDir: filepath.Join(o.DataDir, "run"),
+		Admit:  memCheck.admit,
 	})
 	dl := models.NewDownloader(modelsDir)
 
@@ -396,6 +456,7 @@ func runDaemon(ctx context.Context, o options) error {
 		logf("WARNING: the policy can't be read, so only Chat Completions is served: %v", err)
 		pol = nil
 	}
+	polForCheck.Store(pol)
 	if link != nil {
 		link.Policy = pol
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
@@ -408,6 +469,19 @@ func runDaemon(ctx context.Context, o options) error {
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
 		Keys: keys, Policy: pol,
 		GPUs: gpus.Get,
+		// The memory check without loading (GET /v1/models/fit, #102): for
+		// the model asked, replacing the one running now, if any.
+		Fit: func(ctx context.Context, model string) (admission.Result, error) {
+			path, err := eng.ModelPath(model)
+			if err != nil {
+				return admission.Result{}, err
+			}
+			releasing := ""
+			if cur := eng.Current(); cur != "" && cur != model && eng.Status().State == supervisor.StateRunning {
+				releasing, _ = eng.ModelPath(cur)
+			}
+			return memCheck.result(ctx, path, releasing), nil
+		},
 		// Whether this computer can be sold, and why not (issue #214). Read
 		// only; the GPUs come from the same cached detection as /v1/gpus.
 		Selling: func(ctx context.Context) selling.Decision {
@@ -415,7 +489,9 @@ func runDaemon(ctx context.Context, o options) error {
 		},
 		WireGuard: wireGuardBackend(logf),
 		HealthInfo: map[string]any{
-			"token_backend":        tok.Backend,
+			"token_backend": tok.Backend,
+			// full, partial (files only), unavailable or off (#190).
+			"engine_sandbox":       string(sandboxLevel),
 			"service":              o.Service,
 			"ready_within_seconds": int(eng.ReadyWithin() / time.Second),
 		},

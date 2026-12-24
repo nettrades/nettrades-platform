@@ -20,6 +20,18 @@ Click **Sign Up** on the homepage, choose your role (Company, Freelancer, Job Se
 
 ---
 
+## Chat in the Launcher
+
+### How do I copy an answer?
+
+**Copy** under an answer copies all of it. Pasted into a document or an e-mail, it keeps its headings, lists and tables. Each piece of code in an answer has its own **Copy**, and you can also select any part of the text.
+
+### Can I trust the links in an answer?
+
+A model can invent an address or get one wrong. A link shows the site it goes to, and opens in your browser. Look at the site before you open it. Pictures in an answer are never loaded by themselves: you see their description and address.
+
+---
+
 ## Jobs & Matching
 
 ### How does AI job matching work?

@@ -92,6 +92,13 @@ PLATFORM="$(detect_platform)"
 OS="$(detect_os)"
 export PLATFORM OS
 
+# =============================================================================
+# PREPARING THE COMPUTER
+# =============================================================================
+# Called from the main script once the command line has been read and checked,
+# so a mistyped command, --help and --validate-config change nothing.
+prepare_machine() {
+
 # -----------------------------------------------------------------------------
 # Robust Docker Command Prefix
 # -----------------------------------------------------------------------------
@@ -110,20 +117,6 @@ else
     DOCKER_CMD=(docker)
 fi
 export DOCKER_CMD
-
-
-# --help and --validate-config only read: they skip every change below (the
-# pre-flight repairs, which stop a running WireGuard tunnel, and the
-# permission and group fixes), so asking for help never changes the machine.
-READ_ONLY_RUN=false
-for _arg in "$@"; do
-    case "$_arg" in
-        -h | --help | --validate-config) READ_ONLY_RUN=true ;;
-    esac
-done
-unset _arg
-
-if [[ "$READ_ONLY_RUN" != true ]]; then
 
 # =============================================================================
 # PRE-FLIGHT HYGIENE — runs before Phase 0 on every profile and every machine.
@@ -255,7 +248,7 @@ if [[ "$PLATFORM" != "wsl" && "$OS" == "linux" ]]; then
     fi
 fi
 
-fi # end of the changes skipped by --help and --validate-config
+} # end of prepare_machine
 
 
 # -----------------------------------------------------------------------------
@@ -268,9 +261,10 @@ read_feature_flags
 # -----------------------------------------------------------------------------
 if [ -f "$PROJECT_ROOT/deploy/docker/.env" ]; then
     set -a          # automatically export all sourced variables
+    # Without the carriage returns a copy from Windows can have: they would
+    # become part of the values.
     # shellcheck source=/dev/null
-    # shellcheck source=/dev/null
-    source "$PROJECT_ROOT/deploy/docker/.env"
+    source <(tr -d '\r' < "$PROJECT_ROOT/deploy/docker/.env")
     set +a
 fi
 
@@ -988,6 +982,82 @@ fi
 export PLATFORM
 
 # -----------------------------------------------------------------------------
+# Check the command line before anything on this computer is changed
+# -----------------------------------------------------------------------------
+check_options() {
+    case "$PROFILE" in
+        "")
+            if [[ -z "$PHASES_LIST" && "$INTERACTIVE" != true && "$VALIDATE_CONFIG" != true ]]; then
+                log_error "No profile or --phases specified. Use --interactive or provide a profile."
+                show_help
+                exit 1
+            fi
+            ;;
+        dev | hub | coordinator | sub-hub | deploy | k8s | monitoring | modules | all) ;;
+        node | spoke) # spoke is the old name for a GPU-worker NODE
+            if [[ -z "${HUB_HOST:-}" || -z "${TOKEN_FILE:-}" ]]; then
+                log_error "The '$PROFILE' profile requires --hub-host and --token-file."
+                log_info "Example: ./nettrades-setup.sh node --hub-host=192.168.1.10 --token-file=token.txt"
+                exit 1
+            fi
+            ;;
+        *)
+            log_error "Unknown profile: $PROFILE"
+            show_help
+            exit 1
+            ;;
+    esac
+
+    local phase
+    local -a requested=()
+    # The added comma keeps an empty last item, so "0," is refused too.
+    [[ -z "$PHASES_LIST" ]] || IFS=',' read -ra requested <<< "$PHASES_LIST,"
+    for phase in "${requested[@]}"; do
+        if [[ ! "$phase" =~ ^[0-6]$ ]]; then
+            log_error "Invalid phase: $phase (--phases takes numbers from 0 to 6, separated by commas)"
+            exit 1
+        fi
+    done
+}
+
+# -----------------------------------------------------------------------------
+# --validate-config: read the configuration, change nothing
+# -----------------------------------------------------------------------------
+validate_configuration() {
+    log_header "Validating Configuration"
+    
+    # Check .env file exists and has required variables
+    if [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then
+        log_success ".env file found"
+        # Check for critical variables
+        # shellcheck source=/dev/null
+        source <(tr -d '\r' < "$PROJECT_ROOT/deploy/docker/.env")
+        if [[ -z "${DOMAIN:-}" ]] || [[ "$DOMAIN" == "changeit" ]]; then
+            log_error "DOMAIN is not properly configured in .env"
+            exit 1
+        fi
+        if ! validate_domain "$DOMAIN"; then
+            log_error "DOMAIN '$DOMAIN' is invalid. Must be a valid domain name."
+            exit 1
+        fi
+        log_success "DOMAIN validation passed: $DOMAIN"
+    else
+        log_error ".env file not found at $PROJECT_ROOT/deploy/docker/.env"
+        exit 1
+    fi
+    
+    # Check phase markers for consistency
+    for phase in 0 1 2 3 4 5; do
+        if phase_completed $phase; then
+            log_info "Phase $phase already completed"
+        fi
+    done
+    
+    log_success "Configuration validation passed"
+    exit 0
+}
+
+# -----------------------------------------------------------------------------
 # Environment preparation
 # -----------------------------------------------------------------------------
 prepare_environment() {
@@ -1195,7 +1265,16 @@ check_dependencies() {
 # host's IP — is only available on Windows 11 22H2 and later. 
 # It does not exist on Windows 10.  On Windows 10, WSL2 is locked into NAT mode.
 
-# Post-setup: Register Windows service (if on WSL)
+# -----------------------------------------------------------------------------
+# The command line is checked here. Everything below may change this computer.
+# -----------------------------------------------------------------------------
+check_options
+if [[ "$VALIDATE_CONFIG" == true ]]; then
+    validate_configuration
+fi
+prepare_machine
+
+# Register the Windows service (if on WSL)
 if [[ "$PLATFORM" == "wsl" ]] && [[ -f "$SCRIPT_DIR/phase-windows-service.sh" ]]; then
     log_header "Registering Windows networking service"
     if bash "$SCRIPT_DIR/phase-windows-service.sh"; then
@@ -1217,12 +1296,6 @@ prepare_environment
 # Interactive mode if requested (never with --auto: refused above)
 if [[ "$INTERACTIVE" == true && "$AUTO" != true ]]; then
     run_interactive
-else
-    if [[ -z "$PROFILE" && -z "$PHASES_LIST" ]]; then
-        log_error "No profile or --phases specified. Use --interactive or provide a profile."
-        show_help
-        exit 1
-    fi
 fi
 
 # Determine phases
@@ -1251,12 +1324,6 @@ else
     exit 1
 fi
 
-if [[ "$PROFILE" == "spoke" ]] && { [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN_FILE:-}" ]]; }; then
-    log_error "The 'spoke' profile requires --hub-host and --token-file."
-    log_info "Example: ./nettrades-setup.sh spoke --hub-host=192.168.1.10 --token-file=token.txt"
-    exit 1
-fi
-
 export PROJECT_ROOT FORCE UPGRADE SKIP_INSTALLED AUTO
 
 log_header "NETTRADES.AI – Unified Setup"
@@ -1272,44 +1339,6 @@ log_info "With RAPIDS cuVS: $WITH_CUVS"
 log_info "Virtual Environment: $VENV_DIR"
 log_info "Platform: $PLATFORM"
 echo ""
-
-# -----------------------------------------------------------------------------
-# Validate configuration if requested
-# -----------------------------------------------------------------------------
-if [[ "${VALIDATE_CONFIG:-false}" == "true" ]]; then
-    log_header "Validating Configuration"
-    
-    # Check .env file exists and has required variables
-    if [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then
-        log_success ".env file found"
-        # Check for critical variables
-        # shellcheck source=/dev/null
-        source "$PROJECT_ROOT/deploy/docker/.env"
-        if [[ -z "${DOMAIN:-}" ]] || [[ "$DOMAIN" == "changeit" ]]; then
-            log_error "DOMAIN is not properly configured in .env"
-            exit 1
-        fi
-        if ! validate_domain "$DOMAIN"; then
-            log_error "DOMAIN '$DOMAIN' is invalid. Must be a valid domain name."
-            exit 1
-        fi
-        log_success "DOMAIN validation passed: $DOMAIN"
-    else
-        log_error ".env file not found at $PROJECT_ROOT/deploy/docker/.env"
-        exit 1
-    fi
-    
-    # Check phase markers for consistency
-    for phase in 0 1 2 3 4 5; do
-        if phase_completed $phase; then
-            log_info "Phase $phase already completed"
-        fi
-    done
-    
-    log_success "Configuration validation passed"
-    exit 0
-fi
-
 
 # -----------------------------------------------------------------------------
 # Run phases in sequence
@@ -1370,17 +1399,13 @@ done
 
 
 # -----------------------------------------------------------------------------
-# Post-setup: if this machine is a hub, configure it to accept spokes
+# Post-setup: how to add a GPU worker to this Coordinator
 # -----------------------------------------------------------------------------
-if [[ "${PHASES[*]}" =~ "2" ]] && [[ ! "${PHASES[*]}" =~ "6" ]] && \
-   [[ -f "$SCRIPT_DIR/configure-hub-for-spokes.sh" ]]; then
-    log_header "Configuring hub for spoke registration"
-    if bash "$SCRIPT_DIR/configure-hub-for-spokes.sh"; then
-        log_success "Hub is ready to accept spoke registrations"
-    else
-        log_warning "Hub spoke-configuration step failed or was skipped"
-        log_info "You can run it manually: ./scripts/configure-hub-for-spokes.sh"
-    fi
+# The install makes no enrolment token: a token lets one computer join, so
+# it is made only when the operator adds a worker, and used once.
+if [[ "${PHASES[*]}" =~ "2" ]]; then
+    log_info "To add a GPU worker: run ./scripts/configure-hub-for-spokes.sh here, copy the"
+    log_info "token file it writes to the worker, and run scripts/install-spoke.sh there."
 fi
 
 echo "To activate the Python virtual environment manually:"

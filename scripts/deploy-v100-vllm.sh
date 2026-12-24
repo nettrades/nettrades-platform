@@ -92,9 +92,16 @@ log_success "Model found at $MODEL_PATH"
 log_info "Stopping any existing vLLM container…"
 docker rm -f vllm-demo 2>/dev/null || true
 
+# A key generated here is kept in a private file, never shown: a terminal's
+# scroll-back or a captured session log would keep it. Put it in
+# deploy/docker/.env as DYNAMO_API_KEY so the Coordinator can call vLLM.
+KEY_FILE="${DYNAMO_API_KEY_FILE:-$HOME/.nettrades/dynamo-api-key}"
+KEY_SOURCE="DYNAMO_API_KEY (as given)"
 if [[ -z "$DYNAMO_API_KEY" ]]; then
     DYNAMO_API_KEY=$(openssl rand -hex 32)
-    log_warning "No DYNAMO_API_KEY set. Generated: $DYNAMO_API_KEY"
+    ( umask 077; mkdir -p "$(dirname "$KEY_FILE")" && printf '%s\n' "$DYNAMO_API_KEY" > "$KEY_FILE" )
+    KEY_SOURCE="$KEY_FILE (mode 600)"
+    log_warning "No DYNAMO_API_KEY set: generated one into $KEY_FILE"
 fi
 
 log_info "Launching vLLM…"
@@ -104,8 +111,12 @@ log_info "Launching vLLM…"
 # and the container logs fill with 'tail: unrecognized option --model'.
 # Override with 'python3' and launch vLLM's OpenAI-compatible server
 # explicitly via 'python3 -m vllm.entrypoints.openai.api_server'.
-docker run -d \
+# The key reaches vLLM through its environment (VLLM_API_KEY, read by the
+# OpenAI-compatible server), not its command line, which every local user
+# can read in the process list. "-e NAME" without a value passes it on.
+VLLM_API_KEY="$DYNAMO_API_KEY" docker run -d \
     --name vllm-demo \
+    -e VLLM_API_KEY \
     --gpus all \
     --restart unless-stopped \
     -p "${VLLM_PORT}:8000" \
@@ -120,13 +131,13 @@ docker run -d \
     --dtype half \
     --enforce-eager \
     --max-model-len "$VLLM_MAX_LEN" \
-    --api-key "$DYNAMO_API_KEY" \
     --served-model-name "$MODEL_FILE"
 
 log_info "Waiting for vLLM to become ready (this can take 3-5 minutes to load 15GB into VRAM)…"
 for i in {1..60}; do
-    if curl -sf "http://localhost:${VLLM_PORT}/v1/models" \
-        -H "Authorization: Bearer $DYNAMO_API_KEY" >/dev/null 2>&1; then
+    # The key goes to curl on standard input (--config -), not its command line.
+    if printf 'header = "Authorization: Bearer %s"\n' "$DYNAMO_API_KEY" \
+            | curl -sf --config - "http://localhost:${VLLM_PORT}/v1/models" >/dev/null 2>&1; then
         log_success "vLLM is ready"
         break
     fi
@@ -149,5 +160,5 @@ echo ""
 echo "  Endpoint:        http://${V100_IP}:${VLLM_PORT}/v1"
 echo "  Model:           $MODEL_FILE"
 echo "  Tensor parallel: $VLLM_TP_SIZE"
-echo "  API key:         $DYNAMO_API_KEY"
+echo "  API key:         in $KEY_SOURCE"
 echo ""

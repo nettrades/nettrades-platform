@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 
@@ -193,6 +194,7 @@ class KeycloakAdmin:
         transport: Optional[httpx.BaseTransport] = None,
         log: Callable[[str], None] = print,
         timeout: float = 15.0,
+        start_wait: float = 120.0,
     ):
         if not username or not password:
             raise KeycloakError("administrator credentials are required")
@@ -205,6 +207,9 @@ class KeycloakAdmin:
             follow_redirects=False,
         )
         self._token: Optional[str] = None
+        # How long the first sign-in waits for a Keycloak that is still
+        # starting (502, 503, 504, or no connection yet).
+        self.start_wait = start_wait
         self.log = log
         self.changes: list[str] = []
 
@@ -213,18 +218,40 @@ class KeycloakAdmin:
         self._http.close()
 
     def _login(self) -> None:
-        try:
-            r = self._http.post(
-                "/realms/master/protocol/openid-connect/token",
-                data={
-                    "grant_type": "password",
-                    "client_id": "admin-cli",
-                    "username": self._user,
-                    "password": self._password,
-                },
-            )
-        except httpx.HTTPError as e:
-            raise KeycloakError(f"Keycloak unreachable ({type(e).__name__})") from None
+        # Keycloak's readiness check can report UP a moment before the token
+        # endpoint answers; meanwhile it returns 503. Wait for it, for at
+        # most start_wait seconds. Any other answer, a refusal included, is
+        # final at once.
+        deadline = time.monotonic() + self.start_wait
+        while True:
+            try:
+                r = self._http.post(
+                    "/realms/master/protocol/openid-connect/token",
+                    data={
+                        "grant_type": "password",
+                        "client_id": "admin-cli",
+                        "username": self._user,
+                        "password": self._password,
+                    },
+                )
+            except (httpx.ConnectError, httpx.RemoteProtocolError) as e:
+                if time.monotonic() >= deadline:
+                    raise KeycloakError(
+                        f"Keycloak unreachable ({type(e).__name__})"
+                    ) from None
+            except httpx.HTTPError as e:
+                raise KeycloakError(
+                    f"Keycloak unreachable ({type(e).__name__})"
+                ) from None
+            else:
+                if r.status_code not in (502, 503, 504):
+                    break
+                if time.monotonic() >= deadline:
+                    raise KeycloakError(
+                        f"Keycloak is still starting ({r.status_code}) after"
+                        f" {int(self.start_wait)}s"
+                    )
+            time.sleep(2)
         if r.status_code != 200:
             raise KeycloakError(f"administrator sign-in refused ({r.status_code})")
         self._token = r.json()["access_token"]

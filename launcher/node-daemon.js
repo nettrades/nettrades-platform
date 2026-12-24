@@ -383,6 +383,9 @@ class NodeClient {
     health() { return request(this.addr, 'GET', '/health', { timeoutMs: this.timeoutMs, httpImpl: this.httpImpl }); }
     gpus() { return this._r('GET', '/v1/gpus'); }
     models() { return this._r('GET', '/v1/models'); }
+    // The daemon's memory check for a downloaded model, without loading it
+    // (#102): { verdict, reason, needed_bytes, available_bytes, ... }.
+    fit(model) { return this._r('GET', '/v1/models/fit?model=' + encodeURIComponent(model)); }
     download(url, filename, sha256, allowUnverified = false) {
         const body = { url, filename };
         if (sha256) body.sha256 = sha256;

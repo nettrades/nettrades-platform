@@ -277,10 +277,6 @@ CLUSTER_ID=$(grep -oE 'Cluster ID:[[:space:]]+[0-9]+' "$HUB_LOG" \
 HUB_IP=$(grep -oE 'Hub IP:[[:space:]]+[0-9.]+' "$HUB_LOG" \
     | grep -oE '[0-9.]+' | head -1)
 
-# Fallback: try to read the heartbeat secret from .env
-HEARTBEAT_SECRET=$(grep '^LANGGRAPH_HEARTBEAT_SECRET=' "$ENV_FILE" \
-    | cut -d= -f2- | tr -d "\"'" | tr -d '[:space:]')
-
 # Fallback: derive hub IP from .env or hostname
 if [[ -z "$HUB_IP" ]]; then
     HUB_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
@@ -301,7 +297,6 @@ cat > "$HUB_CONFIG" <<EOF
   "hub_ip": "${HUB_IP}",
   "cluster_id": ${CLUSTER_ID},
   "registration_token": "${TOKEN}",
-  "heartbeat_secret": "${HEARTBEAT_SECRET}",
   "use_wireguard": ${HUB_USE_WG},
   "generated_at": "$(date -Iseconds)"
 }
@@ -324,7 +319,6 @@ echo
 echo "  Hub IP:              ${HUB_IP:-<unknown>}"
 echo "  Cluster ID:          ${CLUSTER_ID:-<unknown>}"
 echo "  Registration token:  ${TOKEN:-<not extracted — see $HUB_LOG>}"
-echo "  Heartbeat secret:    ${HEARTBEAT_SECRET:0:12}...${HEARTBEAT_SECRET: -4}"
 echo
 echo "  Full config:         $HUB_CONFIG"
 echo

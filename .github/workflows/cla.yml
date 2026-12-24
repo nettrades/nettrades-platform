@@ -112,7 +112,7 @@ jobs:
               && github.event.comment.user.login != 'github-actions[bot]'
               && (contains(github.event.comment.body, 'I have read the CLA Document and I hereby sign the CLA')
                   || contains(github.event.comment.body, 'recheck')))
-        uses: contributor-license/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2
+        uses: contributor-license/cla-action@2e483ec09841118c52af4716e8875eb9832d1dd2 # v1.0.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Optional: Personal Access Token for remote signature storage.
@@ -197,7 +197,7 @@ jobs:
       # ----------------------------------------------------------------------
       - name: "Report CLA status for merge queue"
         if: github.event_name == 'merge_group'
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { data: check } = await github.rest.checks.create({
