@@ -411,6 +411,7 @@ elif [[ "$FORMAT" == "hf" ]]; then
     # METHOD 2: modelscope SDK (private venv)
     if [[ -n "${HF_MODELSCOPE_URL:-}" ]]; then
         echo "Trying the modelscope SDK..."
+        echo "Source: https://www.modelscope.cn/models/$HF_REPO"
         if tools_venv modelscope; then
             rm -rf "$PART"
             if "$TOOLS_VENV/bin/python" -c 'import sys
@@ -431,6 +432,7 @@ snapshot_download(sys.argv[1], cache_dir=sys.argv[2], local_dir=sys.argv[2])' "$
         HF_BIN="$TOOLS_VENV/bin/hf"
     fi
     if [[ -n "$HF_BIN" && -x "$HF_BIN" ]]; then
+        echo "Source: https://huggingface.co/$HF_REPO"
         rm -rf "$PART"
         if "$HF_BIN" download "$HF_REPO" --local-dir "$PART" && finish_hf "Hugging Face CLI"; then
             exit 0

@@ -11,7 +11,8 @@
 #
 #   When in HUB mode, it performs the full original deployment steps:
 #   1. Create required directories.
-#   2. Download models from ModelScope mirror.
+#   2. Download models (ModelScope first, then Hugging Face; the Dynamo
+#      model only with an NVIDIA GPU or --with-dynamo).
 #   3. Build custom Docker images (Odoo, LangGraph).
 #   4. Generate `init-db.sql` with all NETTRADES tables.
 #   5. Run security hardening (if Phase 0 not completed).
@@ -72,6 +73,7 @@ for _arg in "$@"; do
         --force)   FORCE=true ;;
         --auto)    AUTO=true ;;
         --upgrade) UPGRADE=true ;;
+        --with-dynamo) WITH_DYNAMO=true ;;
     esac
 done
 unset _arg
@@ -80,12 +82,14 @@ export FORCE AUTO UPGRADE
 REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
 RESET_DATA="${RESET_DATA:-false}"
 WITH_CUVS="${WITH_CUVS:-false}"
+# --with-dynamo: download the Dynamo (vLLM) model even without an NVIDIA GPU.
+WITH_DYNAMO="${WITH_DYNAMO:-false}"
 WITH_FINETUNE="${WITH_FINETUNE:-false}"
 WITH_GROVE="${WITH_GROVE:-false}"
 WITH_KAI="${WITH_KAI:-false}"
 WITH_ROUTER="${WITH_ROUTER:-false}"
 DOMAIN="${DOMAIN:-}"
-export FORCE WITH_CUVS WITH_FINETUNE WITH_GROVE WITH_KAI WITH_ROUTER DOMAIN
+export FORCE WITH_CUVS WITH_DYNAMO WITH_FINETUNE WITH_GROVE WITH_KAI WITH_ROUTER DOMAIN
 
 WITH_WINDOWS_LAUNCHER="${WITH_WINDOWS_LAUNCHER:-false}"
 export WITH_WINDOWS_LAUNCHER
@@ -528,8 +532,10 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Download HF model for Dynamo (if not already present)
     # -------------------------------------------------------------------------
-    if [[ "${INFERENCE_ENGINE:-auto}" == "auto" ]] || [[ "${INFERENCE_ENGINE:-auto}" == "dynamo" ]]; then
-        log_step "Downloading HF model for Dynamo (vLLM) from ModelScope mirror..."
+    if nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}"; then
+        # download-model.sh tries ModelScope first, then Hugging Face, then a
+        # custom mirror, and prints the address of each it tries.
+        log_step "Downloading the Hugging Face format model for Dynamo (vLLM): ModelScope first, then Hugging Face..."
         mkdir -p "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
         if bash "$SCRIPT_DIR/download-model.sh" --model "${MODEL_NAME:-deepseek-7b}" --format hf --dir "$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"; then
             log_success "HF model downloaded to $MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
@@ -557,7 +563,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Ensure Dynamo model is in the correct location
     # -------------------------------------------------------------------------
-    if [[ "${INFERENCE_ENGINE:-auto}" == "auto" ]] || [[ "${INFERENCE_ENGINE:-auto}" == "dynamo" ]]; then
+    if nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}" >/dev/null; then
         EXPECTED_MODEL_DIR="$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
         if [[ -d "$EXPECTED_MODEL_DIR" ]] && [[ -f "$EXPECTED_MODEL_DIR/config.json" ]]; then
             log_success "Dynamo model found at $EXPECTED_MODEL_DIR"

@@ -283,6 +283,7 @@ WITH_GROVE=false
 WITH_KAI=false
 WITH_ROUTER=false
 WITH_CUVS=false
+WITH_DYNAMO=false
 DOMAIN=""
 PHASES_LIST=""
 PROFILE=""
@@ -338,6 +339,8 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --with-kai            Deploy KAI Scheduler for GPU scheduling (K8s).
     --with-router         Install and configure the bridge module for routing.
     --with-cuvs           Install RAPIDS cuVS for GPU-accelerated vector search.
+    --with-dynamo         Download the Dynamo (vLLM) model even without an NVIDIA GPU
+                          (by default Phase 2 downloads it only when one is found).
     --domain=DOMAIN       Set domain name for external access (enables HTTPS).
     --platform            Override platform detection (linux, macos, wsl).
     --validate-config     Validate all configuration files before deployment
@@ -880,6 +883,7 @@ while [[ $# -gt 0 ]]; do
         --with-grove) WITH_GROVE=true; shift ;;
         --with-kai) WITH_KAI=true; shift ;;
         --with-cuvs) WITH_CUVS=true; shift ;;
+        --with-dynamo) WITH_DYNAMO=true; shift ;;
         --per-user) PER_USER=true; shift ;;
         --validate-config) VALIDATE_CONFIG=true; shift ;;
         --platform)
@@ -1286,7 +1290,7 @@ for phase in "${PHASES[@]}"; do
             # Ensure VENV_DIR is available for phase-deploy.sh
             export VENV_DIR
             # Pass optional component flags to phase-deploy.sh
-            export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_ROUTER WITH_CUVS DOMAIN
+            export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_ROUTER WITH_CUVS WITH_DYNAMO DOMAIN
             bash "$SCRIPT_DIR/phase-deploy.sh"
             ;;
         3)
