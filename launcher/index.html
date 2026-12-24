@@ -1458,7 +1458,7 @@
 		.event-row .evt.preflight_fail { color: #ff5f57; opacity: 0.7; }
 
 		/* ═══════════════════════════════════════════════════════════════════════════
-		   TOKENS TAB — Registration token lifecycle table
+		   TOKENS TAB — Coordinator enrolment tokens (#337)
 		   ═══════════════════════════════════════════════════════════════════════════ */
 
 		.token-table {
@@ -1480,7 +1480,7 @@
 		    display: inline-block; padding: 2px 10px;
 		    border-radius: 10px; font-size: 11px; font-weight: 600;
 		}
-		.token-state.active { background: rgba(40, 200, 64, 0.15); color: #28c840; }
+		.token-state.open { background: rgba(40, 200, 64, 0.15); color: #28c840; }
 		.token-state.used { background: rgba(74, 138, 255, 0.15); color: #4a8aff; }
 		.token-state.expired { background: rgba(255, 189, 46, 0.15); color: #ffbd2e; }
 		.token-state.revoked { background: rgba(255, 95, 87, 0.15); color: #ff5f57; }
@@ -1495,6 +1495,34 @@
 		    color: #28c840;
 		    word-break: break-all;
 		    margin: 12px 0;
+		    user-select: all;
+		}
+		.tokens-closed-toggle {
+		    display: flex; align-items: center; gap: 8px;
+		    font-size: 13px; color: #8a9bb5; margin: 0 0 12px;
+		}
+		.token-help { font-size: 13px; color: #8a9bb5; margin-bottom: 12px; line-height: 1.5; }
+		.token-empty { padding: 30px; }
+		.token-revoke-btn { padding: 2px 10px; font-size: 11px; }
+		.token-no-action { color: #6a6a7a; font-size: 11px; }
+		.token-modal-title { margin-bottom: 12px; }
+		.token-field { margin-bottom: 12px; }
+		.token-field label { display: block; font-size: 13px; color: #8a9aab; margin-bottom: 4px; }
+		.token-field select {
+		    width: 100%; padding: 8px 12px; background: rgba(255,255,255,0.05);
+		    border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; color: #e8e8e8;
+		}
+		.token-modal-actions { display: flex; gap: 12px; margin-top: 16px; }
+		.token-created { margin-top: 12px; }
+		.token-created-note { font-size: 12px; color: #28c840; margin-bottom: 6px; }
+		.token-error {
+		    margin-top: 12px; padding: 10px; background: rgba(255,95,87,0.1);
+		    border: 1px solid rgba(255,95,87,0.3); border-radius: 6px; font-size: 13px; color: #ff5f57;
+		}
+		.token-pin { font-size: 12px; color: #8a9bb5; margin-top: 12px; word-break: break-all; }
+		.token-warning {
+		    font-size: 12px; color: #ffbd2e; margin-top: 12px; padding: 8px 10px;
+		    border: 1px solid rgba(255, 189, 46, 0.3); border-radius: 6px;
 		}
 
 		/* ═══════════════════════════════════════════════════════════════════════════

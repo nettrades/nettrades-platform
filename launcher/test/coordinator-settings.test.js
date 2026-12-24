@@ -75,8 +75,13 @@ test('main.js has no default password left', () => {
     assert.doesNotMatch(mainSrc, /'ODOO_ADMIN_PASSWORD',\s*'admin'/);
     assert.doesNotMatch(mainSrc, /ODOO_ADMIN_PASSWORD\s*\|\|\s*'admin'/);
     assert.doesNotMatch(mainSrc, /\?\s*match\[1\]\s*:\s*'admin'/);
-    for (const ch of ['create-token', 'revoke-token', 'get-platform-gpus']) {
-        assert.match(handlerBody(ch), /odooProxyCall\(/, ch);
+    // The handlers that still call Odoo read its settings with
+    // odooProxyCall, which refuses a missing or default password.
+    assert.match(handlerBody('get-platform-gpus'), /odooProxyCall\(/);
+    // The Tokens tab no longer calls Odoo at all: it makes Coordinator
+    // enrolment tokens (#337, enrolment-tokens.js).
+    for (const ch of ['list-tokens', 'create-token', 'revoke-token']) {
+        assert.doesNotMatch(handlerBody(ch), /odooProxyCall\(|\/jsonrpc|ODOO_/, ch);
     }
     const auth = mainSrc.slice(mainSrc.indexOf('async function getOdooAuthToken'));
     assert.match(auth.slice(0, 1500), /requiredSetting\(/);

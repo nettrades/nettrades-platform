@@ -336,7 +336,7 @@ After deploying, consider:
 
 * Configuring fairness settings: Settings → Technical → Fairness → Global Configuration
 
-* Setting up GPU registration tokens: GPU → Registration Tokens
+* Letting a GPU worker or another NODE join: create an enrolment token in the Launcher's **Tokens** tab (or `POST /nodes/enrolment-tokens`), then run the installer on that computer with `--token-file`
 
 * Enabling bridge routing: Settings → Technical → Bridge → Global Configuration
 

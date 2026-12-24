@@ -96,7 +96,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_secrets`, `nettrades_secrets_audit` | Operator-configurable secrets (ADR-015) and each access to them | Shipped (0001) |
 | `nettrades_admin_audit` | One row per state-changing admin-console action, with before and after | Shipped (0001) |
 | `nettrades_egress_audit` | One row per outbound connection to a system outside the tenant's network | Shipped (0001) |
-| `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed) and each NODE's own credential (#162) | Shipped (0003) |
+| `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed), revocable before use (#337, 0011), and each NODE's own credential (#162) | Shipped (0003, 0011) |
 | `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
 | `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010); a record per change | Shipped (0005, 0010) |
 | `nettrades_inference_provider` | Data-centre inference engines; keys in OpenBao, never here (#180) | Shipped (0006) |

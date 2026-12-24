@@ -646,7 +646,7 @@ app = FastAPI(
 # OUTERMOST, so inner -> outer is:
 #   PromptInjection (also enforces the 413 body cap) -> ServiceKeyAuth -> metrics -> CORS
 # ServiceKeyAuthMiddleware protects EVERY route, including the ones declared
-# directly on `app` below (/nodes, /tokens, /cluster/{id}, /routing/events,
+# directly on `app` below (/nodes, /cluster/{id}, /routing/events,
 # /rpc/relaunch), which a per-router Depends() cannot cover.  The per-router
 # dependencies further down stay as defence in depth.
 app.add_middleware(PromptInjectionMiddleware)
@@ -1089,6 +1089,13 @@ async def _verify_signed_heartbeat(
 #   POST /nodes/enrolment-tokens   service key, or a signed-in admin or
 #                                  operator (#261). Returns a single-use
 #                                  token, once; only its hash is stored.
+#   GET  /nodes/enrolment-tokens   the same callers (#337). The open tokens
+#                                  (?include_closed=true: all), never the
+#                                  token itself.
+#   POST /nodes/enrolment-tokens/{id}/revoke
+#                                  the same callers (#337). An open token
+#                                  can no longer be used; 404 if it isn't
+#                                  open.
 #   POST /nodes/enrol              the token is the authentication
 #                                  (middleware/auth.py
 #                                  SELF_AUTHENTICATED_PATHS). Records the
@@ -1155,7 +1162,7 @@ async def create_enrolment_token(
     """
     pool = _require_infra_pool()
     try:
-        token, expires_at = await node_enrolment.create_token(
+        issued = await node_enrolment.issue_token(
             pool,
             created_by=caller.changed_by,
             ttl_seconds=req.ttl_seconds,
@@ -1163,8 +1170,21 @@ async def create_enrolment_token(
         )
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from None
-    _logger.info("Enrolment token created (expires %s)", expires_at.isoformat())
-    out = {"token": token, "expires_at": expires_at.isoformat()}
+    token, expires_at = issued["token"], issued["expires_at"]
+    # The token is never logged: only which one was made, by whom.
+    _logger.info(
+        "Enrolment token %s (%s) created by %s, expires %s",
+        issued["id"],
+        issued["role"],
+        caller.changed_by,
+        expires_at.isoformat(),
+    )
+    out = {
+        "id": issued["id"],
+        "role": issued["role"],
+        "token": token,
+        "expires_at": expires_at.isoformat(),
+    }
     # With NODE TLS set up, also hand out the join token: the token and the
     # NODE authority's certificate in one string, which is what
     # `nettrades-node enrol` takes (#192). ca_pin is the authority's
@@ -1174,6 +1194,44 @@ async def create_enrolment_token(
         out["ca_pin"] = node_tls.pin_of(tls_dir)
         out["join_token"] = node_tls.join_token(token, node_tls.ca_cert_der(tls_dir))
     return out
+
+
+def _token_row(row: dict) -> dict:
+    return {
+        k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()
+    }
+
+
+@app.get("/nodes/enrolment-tokens")
+async def list_enrolment_tokens(
+    include_closed: bool = False,
+    caller: identity_access.Caller = Depends(_operator),
+):
+    """The enrolment tokens, newest first: the open ones (not used, expired
+    or revoked), or with include_closed=true every one. Never the token,
+    which is not stored."""
+    pool = _require_infra_pool()
+    rows = await node_enrolment.list_tokens(pool, include_closed=include_closed)
+    return {"tokens": [_token_row(r) for r in rows]}
+
+
+@app.post("/nodes/enrolment-tokens/{token_id}/revoke")
+async def revoke_enrolment_token(
+    token_id: int, caller: identity_access.Caller = Depends(_operator)
+):
+    """Revoke an open enrolment token, so no NODE can enrol with it; 404 if
+    it isn't open. A NODE that already joined is revoked with
+    POST /nodes/{node_key}/revoke."""
+    pool = _require_infra_pool()
+    if not await node_enrolment.revoke_token(
+        pool, token_id, revoked_by=caller.changed_by
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No open enrolment token with this id",
+        )
+    _logger.warning("Enrolment token %s revoked by %s", token_id, caller.changed_by)
+    return {"status": "revoked", "id": token_id}
 
 
 @app.post("/nodes/enrol", status_code=status.HTTP_201_CREATED)
@@ -1741,68 +1799,6 @@ async def cluster_state(cluster_id: int):
         "cluster": cluster,
         "live_nodes": live_nodes,
     }
-
-
-# =============================================================================
-# TOKENS ENDPOINTS (NEW 2026-10)
-# =============================================================================
-# Proxies gpu.registration.token CRUD to Odoo. The Launcher's Tokens tab
-# uses these to list, create, and revoke registration tokens without
-# needing the operator to open the Odoo web UI.
-# =============================================================================
-@app.get("/tokens")
-async def list_tokens():
-    """List all registration tokens (metadata only, no plaintext)."""
-    import httpx
-
-    odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-    api_key = os.getenv("ODOO_API_KEY", "")
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                os.getenv("ODOO_DB", "odoo"),
-                int(os.getenv("ODOO_USER", "1")),
-                os.getenv("ODOO_PASSWORD", "admin"),
-                "gpu.registration.token",
-                "search_read",
-                [[]],
-                {
-                    "fields": [
-                        "id",
-                        "name",
-                        "company_id",
-                        "cluster_id",
-                        "create_date",
-                        "expiry_date",
-                        "is_used",
-                        "is_revoked",
-                        "used_by_node_id",
-                    ],
-                    "order": "create_date desc",
-                },
-            ],
-        },
-        "id": 1,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(
-                f"{odoo_url}/jsonrpc", json=payload, headers={"X-API-Key": api_key}
-            )
-            r.raise_for_status()
-            body = r.json()
-            if body.get("error"):
-                raise HTTPException(status_code=502, detail=str(body["error"]))
-            return {"tokens": body.get("result", [])}
-    except HTTPException:
-        raise
-    except Exception as e:
-        # Return empty list instead of 502 so the UI doesn't break
-        return {"tokens": []}
 
 
 # =============================================================================

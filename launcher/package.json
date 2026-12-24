@@ -31,7 +31,8 @@
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test \"test/*.test.js\"",
     "test:csp": "electron test-e2e/csp-smoke.js",
-    "test:model-source": "electron test-e2e/model-source-screen.js"
+    "test:model-source": "electron test-e2e/model-source-screen.js",
+    "test:tokens": "electron test-e2e/tokens-tab.js"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -86,6 +87,7 @@
       "app-keys.js",
       "spoke-install.js",
       "privileged-helper.js",
+      "enrolment-tokens.js",
       "build-resources/icon.png"
     ],
     "afterPack": "build-scripts/verify-node-bundle.js",

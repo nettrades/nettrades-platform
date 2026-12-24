@@ -24,6 +24,11 @@
 #        worker address (filter_backends()).
 #     5. POST /nodes/{node_key}/revoke stops one NODE; others are unaffected.
 #
+#   Tokens that have not been used can be listed (GET /nodes/enrolment-
+#   tokens: never the token, which is not stored) and revoked (POST
+#   /nodes/enrolment-tokens/{id}/revoke, #337). A revoked token is refused
+#   at enrolment in the same UPDATE that checks it is unused and unexpired.
+#
 #   Heartbeat token claims:
 #     iss  node_key of the sending NODE
 #     aud  AUDIENCE ("nettrades-coordinator"), so a token made for another
@@ -331,6 +336,24 @@ async def create_token(
     The token is 32 random bytes (43 base64url characters). Only its hash
     is stored, so it cannot be read back: the caller shows it once.
     """
+    issued = await issue_token(
+        pool, created_by=created_by, ttl_seconds=ttl_seconds, role=role
+    )
+    return issued["token"], issued["expires_at"]
+
+
+async def issue_token(
+    pool,
+    *,
+    created_by: str,
+    ttl_seconds: int = TOKEN_TTL_DEFAULT_SECONDS,
+    role: str = "rpc_worker",
+) -> dict[str, Any]:
+    """Create an enrolment token; return {id, role, token, expires_at}.
+
+    As create_token, with the token's id (the one GET /nodes/enrolment-
+    tokens lists and POST /nodes/enrolment-tokens/{id}/revoke takes).
+    """
     if not 0 < int(ttl_seconds) <= TOKEN_TTL_MAX_SECONDS:
         raise ValueError(f"ttl_seconds must be 1 to {TOKEN_TTL_MAX_SECONDS}")
     if role not in ROLES:
@@ -342,12 +365,65 @@ async def create_token(
             INSERT INTO nettrades_node_enrolment_token
                 (token_hash, role, created_by, expires_at)
             VALUES (%s, %s, %s, now() + make_interval(secs => %s))
-            RETURNING expires_at
+            RETURNING id, expires_at
             """,
             (hash_token(token), role, created_by, int(ttl_seconds)),
         )
-        (expires_at,) = await cur.fetchone()
-    return token, expires_at
+        token_id, expires_at = await cur.fetchone()
+    return {"id": token_id, "role": role, "token": token, "expires_at": expires_at}
+
+
+# The state of a token, as listed: one of these, in this order of precedence.
+TOKEN_STATES = ("revoked", "used", "expired", "open")
+
+_TOKEN_STATE_SQL = """
+    CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
+         WHEN used_at IS NOT NULL THEN 'used'
+         WHEN expires_at <= now() THEN 'expired'
+         ELSE 'open' END
+"""
+
+
+async def list_tokens(
+    pool, *, include_closed: bool = False, limit: int = 200
+) -> list[dict[str, Any]]:
+    """The enrolment tokens, newest first: open ones only, or all.
+
+    Never the token or its hash: only what an administrator needs to tell
+    them apart (role, who made it, when) and what became of each.
+    """
+    where = "" if include_closed else f"WHERE {_TOKEN_STATE_SQL} = 'open'"
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            f"""
+            SELECT id, role, created_by, created_at, expires_at, used_at,
+                   used_by_node_key, revoked_at, revoked_by,
+                   {_TOKEN_STATE_SQL} AS state
+              FROM nettrades_node_enrolment_token
+             {where}
+             ORDER BY created_at DESC, id DESC
+             LIMIT %s
+            """,
+            (max(1, min(int(limit), 1000)),),
+        )
+        return await cur.fetchall()
+
+
+async def revoke_token(pool, token_id: int, *, revoked_by: str) -> bool:
+    """Revoke an open enrolment token; False if it isn't open (or doesn't
+    exist). A used token is not revoked: revoke its NODE instead."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            """
+            UPDATE nettrades_node_enrolment_token
+               SET revoked_at = now(), revoked_by = %s
+             WHERE id = %s AND used_at IS NULL AND revoked_at IS NULL
+               AND expires_at > now()
+            """,
+            ((revoked_by or "")[:200], int(token_id)),
+        )
+        return cur.rowcount == 1
 
 
 async def enrol(
@@ -376,6 +452,7 @@ async def enrol(
                 UPDATE nettrades_node_enrolment_token
                    SET used_at = now(), used_by_node_key = %s
                  WHERE token_hash = %s AND used_at IS NULL AND expires_at > now()
+                   AND revoked_at IS NULL
                 RETURNING id, role
                 """,
                 (node_key, hash_token(token or "")),
