@@ -1324,11 +1324,31 @@ function nodeAdmissionOverride() {
     }
 }
 
+// The daemon checks memory itself before every load (#102), so "Allow
+// models that may not fit" is the daemon's memory_check setting: 'off' when
+// the box is ticked, unset (the default, Balanced) when not. A box ticked
+// before the daemon had the setting is brought over here, once; an
+// organisation that requires the check keeps it (the daemon answers 409).
+async function syncOverrideToDaemon(client) {
+    if (!nodeAdmissionOverride()) return;
+    try {
+        const p = await client.policyGet();
+        const local = p && p.status === 200 && p.json && p.json.local ? p.json.local.memory_check : undefined;
+        if (p && p.status === 200 && local !== 'off') {
+            const r = await client.policySet({ memory_check: 'off' });
+            if (r.status !== 200) logInfo(`[node] "Allow models that may not fit" not applied: ${nodeErrorMessage(r)}`);
+        }
+    } catch (e) {
+        logInfo(`[node] "Allow models that may not fit" not applied: ${e.message}`);
+    }
+}
+
 // Returns null to go ahead, or the IPC result that refuses the load.
 async function nodeAdmissionGate(model) {
     let r;
     try {
         const h = await startNodeDaemon();
+        await syncOverrideToDaemon(h.client);
         r = await vramAdmission.evaluate(h.client, model, {
             override: nodeAdmissionOverride(),
             totalRamBytes: os.totalmem(),
@@ -1458,6 +1478,19 @@ registerSafe('node-admission-settings-get', async () => ({ success: true, allowO
 registerSafe('node-admission-settings-set', async (_, settings) => {
     if (!settings || typeof settings.allowOversizedModels !== 'boolean') {
         return { success: false, error: 'allowOversizedModels must be true or false' };
+    }
+    // The daemon enforces the check, so the setting goes there first: an
+    // organisation that requires the check refuses it (409), and then the
+    // box stays as it was.
+    try {
+        const h = await startNodeDaemon();
+        const r = await h.client.policySet({ memory_check: settings.allowOversizedModels ? 'off' : null });
+        if (r.status === 409) {
+            return { success: false, error: `Your organisation requires the memory check: ${nodeErrorMessage(r)}` };
+        }
+        if (r.status !== 200) return { success: false, error: nodeErrorMessage(r) };
+    } catch (e) {
+        return { success: false, error: `The NODE is not running, so the setting was not changed (${e.message}).` };
     }
     try {
         const configPath = path.join(app.getPath('userData'), 'config.json');

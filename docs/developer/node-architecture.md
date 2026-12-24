@@ -230,6 +230,14 @@ needed    = model file size + KV cache at 4096 tokens (--fit-ctx)
   The Coordinator's NODE policy may set it too, and the stricter of the two
   is in force. A looser local choice is refused with 409.
 
+The Launcher shows the daemon's answer on the Models tab, on catalogue
+entries already downloaded, and before **Start** (`launcher/vram-admission.js`,
+source `daemon`). Its own size estimate is used only for catalogue entries
+not downloaded yet, and when the daemon can't answer. **Allow models that may
+not fit** in Settings sets `memory_check` to `off`, and clearing it sets it
+back to the default. An organisation that requires the check refuses the
+change.
+
 ### Model downloads
 
 HTTPS only. A SHA-256 is required unless the request sets `allow_unverified`
@@ -523,8 +531,7 @@ The following are not implemented:
   files must be signed with the app.
 - The `nettrades-node` rename.
 - The SQLite store.
-- The Launcher showing the daemon's memory check (`GET /v1/models/fit`)
-  instead of its own estimate (#28), and the Coordinator's setting for it.
+- The Coordinator's NODE-policy setting for the memory check.
 - WireGuard on Linux and macOS.
 - Streaming chat to the Launcher UI (IPC returns complete responses).
 - An Intel macOS bundle (`mac-x64`).
