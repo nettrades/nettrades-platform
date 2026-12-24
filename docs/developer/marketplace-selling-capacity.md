@@ -55,7 +55,7 @@ The rules this rests on, all proposed in the DECISIONS.md update:
 | Model downloads | A SHA-256 is required | `nettrades-netsvc/internal/models/download.go` | Catalogue models with a model identity (ADR-045 decision 2) |
 | WireGuard | Configuration limited to the Coordinator's network unless a full tunnel is chosen | `nettrades-netsvc/internal/wgconf/` (PR #198) | Sold work never uses the organisation's tunnel |
 | Separate accounts | `rpc-server` runs under its own account | #163 | The pattern for the selling engine's account |
-| Buying side | Failover tier 4 (`remote_marketplace`), the `nettrades_ai` provider, and the bridge to the HUB | `src/core/supervisor.py`, `src/core/tools/llm_factory.py`, `src/core/bridge_integration.py` | Unchanged: selling is a separate path |
+| Buying side | Failover tier 4 (`remote_marketplace`), and the `nettrades_ai` provider | `src/core/supervisor.py`, `src/core/tools/llm_factory.py` | Unchanged: selling is a separate path |
 | Operational mode | Stored on the Coordinator and applied to routing | PR #202 | Unchanged; the selling setting sits next to it |
 | gVisor runtime | `RUNTIME_*` settings let a Compose service run under `runsc` | `deploy/docker/.env.example` | Its comment says gVisor can't use GPUs. That is out of date: gVisor's `nvproxy` supports NVIDIA GPUs on Linux (section 3) |
 | Odoo prototypes (frozen) | A GPU sharing schedule (days, start and end, minimum free VRAM, automatic switch to public, payment mode); "internal" and "public" pools with a Docker or gVisor runtime; a field for confidential-computing capabilities | `odoo-modules/nettrades_gpu_admin/` | The ideas carry over to the Coordinator and the HUB. The code doesn't (ADR-037 decision 6) |

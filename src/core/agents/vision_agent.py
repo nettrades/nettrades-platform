@@ -17,26 +17,27 @@
 #   - Fine-tuning pipeline integration
 #   - Edge case detection
 #   - Self-improving loop integration
-#   - Bridge integration for hub-and-spoke routing
 # =============================================================================
 
 import asyncio
 import json
 import logging
 import time
-from typing import Dict, List, Optional, Any, Union
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any, Dict, List, Optional, Union
 
-import numpy as np
 import cv2
+import numpy as np
+
+# FIXED: State removed (not needed)
+from langgraph.checkpoint.postgres import PostgresSaver
 
 # -----------------------------------------------------------------------------
 # LangGraph imports
 # -----------------------------------------------------------------------------
-from langgraph.graph import StateGraph, START
-# FIXED: State removed (not needed)
-from langgraph.checkpoint.postgres import PostgresSaver
+from langgraph.graph import START, StateGraph
+
 # FIXED: Correct import path
 
 # -----------------------------------------------------------------------------
@@ -44,22 +45,29 @@ from langgraph.checkpoint.postgres import PostgresSaver
 # -----------------------------------------------------------------------------
 try:
     import rclpy
+    from cv_bridge import CvBridge
     from rclpy.node import Node
     from sensor_msgs.msg import Image as ROSImage
-    from cv_bridge import CvBridge
+
     HAS_ROS2 = True
 except ImportError:
     HAS_ROS2 = False
+
     # Create dummy classes for type hints
-    class Node: pass
-    class ROSImage: pass
+    class Node:
+        pass
+
+    class ROSImage:
+        pass
+
 
 # -----------------------------------------------------------------------------
 # VLM/VLA imports (optional)
 # -----------------------------------------------------------------------------
 try:
     import torch
-    from transformers import AutoProcessor, AutoModelForVision2Seq
+    from transformers import AutoModelForVision2Seq, AutoProcessor
+
     HAS_VLM = True
 except ImportError:
     HAS_VLM = False
@@ -73,8 +81,10 @@ logger = logging.getLogger(__name__)
 # 1. Data Classes & Enums
 # =============================================================================
 
+
 class VisionMode(Enum):
     """Operation modes for the vision agent."""
+
     CLASSIFICATION = "classification"
     DETECTION = "detection"
     SEGMENTATION = "segmentation"
@@ -87,6 +97,7 @@ class VisionMode(Enum):
 @dataclass
 class VisionInput:
     """Input data for the vision agent."""
+
     image: Optional[np.ndarray] = None
     image_path: Optional[str] = None
     ros_topic: Optional[str] = None
@@ -99,6 +110,7 @@ class VisionInput:
 @dataclass
 class VisionOutput:
     """Output data from the vision agent."""
+
     results: Dict[str, Any]
     confidence: float = 0.0
     action: Optional[Dict[str, Any]] = None
@@ -106,9 +118,11 @@ class VisionOutput:
     metadata: Dict[str, Any] = field(default_factory=dict)
     timestamp: float = field(default_factory=time.time)
 
+
 # =============================================================================
 # 2. Vision Agent Class
 # =============================================================================
+
 
 class VisionAgent:
     """
@@ -122,7 +136,6 @@ class VisionAgent:
 
     Integration points:
     - ROS2: For robotics applications
-    - Bridge: For hub-and-spoke routing
     - Self-Improving Loop: For continuous learning
     - Fine-Tuning Pipeline: For model improvement
     """
@@ -137,31 +150,26 @@ class VisionAgent:
                 - model_name: str (e.g., "llava-hf/llava-1.5-7b-hf")
                 - device: str ("cuda" or "cpu")
                 - ros_topic: str (for ROS2 mode)
-                - bridge_enabled: bool
                 - self_improving_enabled: bool
                 - fine_tuning_enabled: bool
         """
         self.config = config or {}
-        self.mode = self.config.get('mode', VisionMode.VLM)
+        self.mode = self.config.get("mode", VisionMode.VLM)
         self.model = None
         self.processor = None
-        self.bridge_enabled = self.config.get('bridge_enabled', True)
-        self.self_improving_enabled = self.config.get('self_improving_enabled', True)
-        self.fine_tuning_enabled = self.config.get('fine_tuning_enabled', True)
+        self.self_improving_enabled = self.config.get("self_improving_enabled", True)
+        self.fine_tuning_enabled = self.config.get("fine_tuning_enabled", True)
 
         # ROS2 setup
         self.ros_node = None
         self.ros_bridge = None
-        self.ros_topic = self.config.get('ros_topic', '/camera/image_raw')
-
-        # Bridge integration
-        self.bridge_url = self.config.get('bridge_url', 'http://localhost:8069/api/bridge/route')
+        self.ros_topic = self.config.get("ros_topic", "/camera/image_raw")
 
         # Initialize the model
         self._init_model()
 
         # Initialize ROS2 if enabled
-        if self.config.get('ros2_enabled', False):
+        if self.config.get("ros2_enabled", False):
             self._init_ros2()
 
         logger.info(f"VisionAgent initialized in mode: {self.mode}")
@@ -176,16 +184,18 @@ class VisionAgent:
             logger.warning("VLM/VLA libraries not available. Running in fallback mode.")
             return
 
-        model_name = self.config.get('model_name', 'llava-hf/llava-1.5-7b-hf')
-        device = self.config.get('device', 'cuda' if torch.cuda.is_available() else 'cpu')
+        model_name = self.config.get("model_name", "llava-hf/llava-1.5-7b-hf")
+        device = self.config.get(
+            "device", "cuda" if torch.cuda.is_available() else "cpu"
+        )
 
         try:
             logger.info(f"Loading model: {model_name} on {device}")
             self.processor = AutoProcessor.from_pretrained(model_name)
             self.model = AutoModelForVision2Seq.from_pretrained(
                 model_name,
-                torch_dtype=torch.float16 if device == 'cuda' else torch.float32,
-                device_map="auto" if device == 'cuda' else None
+                torch_dtype=torch.float16 if device == "cuda" else torch.float32,
+                device_map="auto" if device == "cuda" else None,
             )
             logger.info("Model loaded successfully")
         except Exception as e:
@@ -204,15 +214,12 @@ class VisionAgent:
 
         try:
             rclpy.init()
-            self.ros_node = Node('vision_agent')
+            self.ros_node = Node("vision_agent")
             self.ros_bridge = CvBridge()
 
             # Subscribe to camera topic
             self.ros_node.create_subscription(
-                ROSImage,
-                self.ros_topic,
-                self._ros_callback,
-                10
+                ROSImage, self.ros_topic, self._ros_callback, 10
             )
             logger.info(f"ROS2 initialized, subscribed to {self.ros_topic}")
         except Exception as e:
@@ -224,12 +231,9 @@ class VisionAgent:
             return
 
         try:
-            cv_image = self.ros_bridge.imgmsg_to_cv2(msg, 'bgr8')
+            cv_image = self.ros_bridge.imgmsg_to_cv2(msg, "bgr8")
             # Process the image
-            input_data = VisionInput(
-                image=cv_image,
-                mode=VisionMode.ROS2
-            )
+            input_data = VisionInput(image=cv_image, mode=VisionMode.ROS2)
             # Process asynchronously
             asyncio.create_task(self.process(input_data))
         except Exception as e:
@@ -247,9 +251,8 @@ class VisionAgent:
         1. Input validation and preprocessing
         2. Model inference
         3. Post-processing
-        4. Bridge routing (if enabled)
-        5. Self-improving loop integration
-        6. Edge case detection
+        4. Self-improving loop integration
+        5. Edge case detection
         """
         logger.info(f"Processing vision input in mode: {input_data.mode}")
 
@@ -259,20 +262,16 @@ class VisionAgent:
         image = self._load_image(input_data)
         if image is None and not input_data.image_path:
             return VisionOutput(
-                results={"error": "No valid image provided"},
-                confidence=0.0
+                results={"error": "No valid image provided"}, confidence=0.0
             )
 
-        # ---------------------------------------------------------------------
-        # Step 2: Bridge routing (if enabled)
-        # ---------------------------------------------------------------------
-        if self.bridge_enabled:
-            bridge_result = await self._call_bridge(input_data)
-            if bridge_result:
-                return bridge_result
+        # Every image is processed here, on the Coordinator's own computing.
+        # (The retired Hub-and-Spoke bridge once got the request first and
+        # could send it to another server, around the routing that applies
+        # the operational mode and data classes; ADR-043, ADR-045.)
 
         # ---------------------------------------------------------------------
-        # Step 3: Local processing
+        # Step 2: Local processing
         # ---------------------------------------------------------------------
         if self.mode == VisionMode.VLM or input_data.mode == VisionMode.VLM:
             result = await self._process_vlm(input_data, image)
@@ -285,7 +284,7 @@ class VisionAgent:
             result = await self._process_classification(input_data, image)
 
         # ---------------------------------------------------------------------
-        # Step 4: Edge case detection
+        # Step 3: Edge case detection
         # ---------------------------------------------------------------------
         if self.self_improving_enabled:
             edge_case = await self._detect_edge_case(result)
@@ -293,7 +292,7 @@ class VisionAgent:
                 await self._record_edge_case(result, edge_case)
 
         # ---------------------------------------------------------------------
-        # Step 5: Fine-tuning integration
+        # Step 4: Fine-tuning integration
         # ---------------------------------------------------------------------
         if self.fine_tuning_enabled:
             await self._record_for_fine_tuning(input_data, result)
@@ -304,30 +303,24 @@ class VisionAgent:
     # 6. Processing Methods
     # =========================================================================
 
-    async def _process_vlm(self, input_data: VisionInput, image: np.ndarray) -> VisionOutput:
+    async def _process_vlm(
+        self, input_data: VisionInput, image: np.ndarray
+    ) -> VisionOutput:
         """Process using Vision-Language Model."""
         if not self.model or not self.processor:
             return VisionOutput(
-                results={"error": "VLM model not available"},
-                confidence=0.0
+                results={"error": "VLM model not available"}, confidence=0.0
             )
 
         try:
             # Prepare inputs
             text = input_data.text_query or "Describe what you see in this image."
             # Process image
-            inputs = self.processor(
-                images=image,
-                text=text,
-                return_tensors="pt"
-            )
+            inputs = self.processor(images=image, text=text, return_tensors="pt")
             # Generate
             with torch.no_grad():
                 outputs = self.model.generate(
-                    **inputs,
-                    max_new_tokens=256,
-                    do_sample=True,
-                    temperature=0.7
+                    **inputs, max_new_tokens=256, do_sample=True, temperature=0.7
                 )
             # Decode
             response = self.processor.decode(outputs[0], skip_special_tokens=True)
@@ -336,23 +329,19 @@ class VisionAgent:
                 results={
                     "description": response,
                     "text": text,
-                    "model": self.config.get('model_name', 'unknown')
+                    "model": self.config.get("model_name", "unknown"),
                 },
                 confidence=0.85,
                 processed_image=image,
-                metadata={
-                    "mode": "vlm",
-                    "timestamp": time.time()
-                }
+                metadata={"mode": "vlm", "timestamp": time.time()},
             )
         except Exception as e:
             logger.error(f"VLM processing error: {e}")
-            return VisionOutput(
-                results={"error": str(e)},
-                confidence=0.0
-            )
+            return VisionOutput(results={"error": str(e)}, confidence=0.0)
 
-    async def _process_vla(self, input_data: VisionInput, image: np.ndarray) -> VisionOutput:
+    async def _process_vla(
+        self, input_data: VisionInput, image: np.ndarray
+    ) -> VisionOutput:
         """Process using Vision-Language-Action Model."""
         # Similar to VLM but with action output
         result = await self._process_vlm(input_data, image)
@@ -362,23 +351,24 @@ class VisionAgent:
             result.action = action
         return result
 
-    async def _process_ros2(self, input_data: VisionInput, image: np.ndarray) -> VisionOutput:
+    async def _process_ros2(
+        self, input_data: VisionInput, image: np.ndarray
+    ) -> VisionOutput:
         """Process ROS2 camera data."""
         # Use VLM on ROS2 images
         input_data.mode = VisionMode.VLM
         return await self._process_vlm(input_data, image)
 
-    async def _process_classification(self, input_data: VisionInput, image: np.ndarray) -> VisionOutput:
+    async def _process_classification(
+        self, input_data: VisionInput, image: np.ndarray
+    ) -> VisionOutput:
         """Process using classification (fallback)."""
         # Simple classification fallback
         # In a real implementation, this would use a classifier
         return VisionOutput(
-            results={
-                "classification": "object_detected",
-                "confidence": 0.5
-            },
+            results={"classification": "object_detected", "confidence": 0.5},
             confidence=0.5,
-            processed_image=image
+            processed_image=image,
         )
 
     # =========================================================================
@@ -408,10 +398,7 @@ class VisionAgent:
         if "navigate" in description.lower():
             actions.append({"type": "navigate", "target": "unknown"})
 
-        return {
-            "actions": actions,
-            "interpretation": description
-        }
+        return {"actions": actions, "interpretation": description}
 
     # =========================================================================
     # 8. Image Loading
@@ -434,53 +421,7 @@ class VisionAgent:
         return None
 
     # =========================================================================
-    # 9. Bridge Integration
-    # =========================================================================
-
-    async def _call_bridge(self, input_data: VisionInput) -> Optional[VisionOutput]:
-        """
-        Call the bridge to route to remote brain if needed.
-
-        This method sends the vision request to the remote NETTRADES.AI brain
-        via the bridge service. If the bridge returns a successful response,
-        it is used directly.
-
-        Returns:
-            Optional[VisionOutput]: The bridge response, or None if not routed.
-        """
-        try:
-            import aiohttp
-            payload = {
-                "intent": "vision",
-                "data": {
-                    "mode": input_data.mode.value,
-                    "text_query": input_data.text_query,
-                    "image": input_data.image_path,  # Or base64 encoded image
-                    "context": input_data.context
-                }
-            }
-
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    self.bridge_url,
-                    json=payload,
-                    timeout=aiohttp.ClientTimeout(total=30)
-                ) as response:
-                    if response.status == 200:
-                        result = await response.json()
-                        if result.get('status') == 'success':
-                            return VisionOutput(
-                                results=result.get('data', {}),
-                                confidence=result.get('confidence', 0.8),
-                                metadata={"source": "remote_bridge"}
-                            )
-        except Exception as e:
-            logger.warning(f"Bridge call failed: {e}")
-
-        return None
-
-    # =========================================================================
-    # 10. Self-Improving Loop Integration
+    # 9. Self-Improving Loop Integration
     # =========================================================================
 
     async def _detect_edge_case(self, result: VisionOutput) -> Optional[str]:
@@ -530,7 +471,9 @@ class VisionAgent:
         except Exception as e:
             logger.error(f"Failed to record edge case: {e}")
 
-    async def _record_for_fine_tuning(self, input_data: VisionInput, result: VisionOutput):
+    async def _record_for_fine_tuning(
+        self, input_data: VisionInput, result: VisionOutput
+    ):
         """
         Record data for fine-tuning pipeline.
 
@@ -547,7 +490,9 @@ class VisionAgent:
                 return
 
             # Record for fine-tuning
-            logger.info(f"Recording data for fine-tuning: confidence={result.confidence}")
+            logger.info(
+                f"Recording data for fine-tuning: confidence={result.confidence}"
+            )
             # In production: call Odoo's training dataset model
             # payload = {
             #     "input": {
@@ -562,7 +507,7 @@ class VisionAgent:
             logger.error(f"Failed to record for fine-tuning: {e}")
 
     # =========================================================================
-    # 11. Shutdown
+    # 10. Shutdown
     # =========================================================================
 
     def shutdown(self):
@@ -572,9 +517,11 @@ class VisionAgent:
             rclpy.shutdown()
         logger.info("VisionAgent shutdown complete")
 
+
 # =============================================================================
-# 12. FACTORY FUNCTION - This is what supervisor.py imports
+# 11. FACTORY FUNCTION - This is what supervisor.py imports
 # =============================================================================
+
 
 def create_vision_agent():
     """
@@ -604,36 +551,32 @@ def create_vision_agent():
         processes them through the VisionAgent, and returns the results.
         """
         # Extract input from state
-        image = state.get('image')
-        text_query = state.get('text_query', 'Describe what you see')
-        mode_str = state.get('mode', 'vlm')
+        image = state.get("image")
+        text_query = state.get("text_query", "Describe what you see")
+        mode_str = state.get("mode", "vlm")
 
         # Map mode string to VisionMode
         mode_map = {
-            'vlm': VisionMode.VLM,
-            'vla': VisionMode.VLA,
-            'ros2': VisionMode.ROS2,
-            'classification': VisionMode.CLASSIFICATION,
-            'detection': VisionMode.DETECTION,
+            "vlm": VisionMode.VLM,
+            "vla": VisionMode.VLA,
+            "ros2": VisionMode.ROS2,
+            "classification": VisionMode.CLASSIFICATION,
+            "detection": VisionMode.DETECTION,
         }
         mode = mode_map.get(mode_str, VisionMode.VLM)
 
         # Create input
-        input_data = VisionInput(
-            image=image,
-            text_query=text_query,
-            mode=mode
-        )
+        input_data = VisionInput(image=image, text_query=text_query, mode=mode)
 
         # Process through agent
         output = await agent.process(input_data)
 
         # Update state with results
-        state['vision_output'] = output.results
-        state['confidence'] = output.confidence
+        state["vision_output"] = output.results
+        state["confidence"] = output.confidence
         if output.action:
-            state['action'] = output.action
-        state['processed_image'] = output.processed_image
+            state["action"] = output.action
+        state["processed_image"] = output.processed_image
 
         return state
 
@@ -644,8 +587,9 @@ def create_vision_agent():
     # Compile and return
     return workflow.compile()
 
+
 # =============================================================================
-# 13. MAIN ENTRY POINT (for testing)
+# 12. MAIN ENTRY POINT (for testing)
 # =============================================================================
 
 if __name__ == "__main__":
@@ -660,7 +604,7 @@ if __name__ == "__main__":
         state = {
             "image": None,  # Would be a numpy array in practice
             "text_query": "What objects are in this image?",
-            "mode": "vlm"
+            "mode": "vlm",
         }
 
         result = await agent.ainvoke(state)

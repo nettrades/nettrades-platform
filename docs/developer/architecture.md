@@ -1049,7 +1049,6 @@ flowchart TB
                 SCHED["RPCScheduler<br/>rpc_scheduler.py<br/>_find_warm_spare async<br/>(2026-10-20 fix)"]
                 LLMFAC["LLMFactory<br/>tools/llm_factory.py"]
                 INFSEL["make_llm_for_track<br/>tools/inference.py"]
-                BRIDGE["Retired BridgeService<br/>bridge_integration.py (do not use)"]
                 SI["SelfImprovingService<br/>self_improving_integration.py"]
             end
 
@@ -1111,7 +1110,6 @@ flowchart TB
     %% ========================================================================
     %% EDGES — hub to Coordinator
     %% ========================================================================
-    FEDREG -.->|"signed invite (mTLS+WG)"| BRIDGE
     FEDREG -.->|"signed invite"| FEDUI
     MKT -.->|"rent spare capacity"| MKTGPU
     MKT -.->|"settlement"| ODOO
@@ -1140,7 +1138,6 @@ flowchart TB
     GRAPH --> ROUTER
     GRAPH --> LLMFAC
     GRAPH --> INFSEL
-    GRAPH --> BRIDGE
     GRAPH --> SI
     ROUTER --> HWDET
     ROUTER --> EVENTS
@@ -1154,7 +1151,6 @@ flowchart TB
     GRAPH -->|"tool calls<br/>(JSON-RPC)"| PROXY
     SCHED -->|"read/write<br/>cluster state"| PROXY
     LLMFAC -->|"get_effective_config"| PROXY
-    BRIDGE -->|"route_request"| PROXY
     SI -->|"record episode"| PROXY
     HM -.->|"heartbeats [planned Phase 1]"| PGI
     PROXY --> WHITELIST
@@ -1221,7 +1217,7 @@ flowchart TB
     class LAUNCH,ODOOUI,CHAT,REDIR shipped
     class FEDUI,FEDREG,MKT,XCKPT,HBRAIN,HWATCH,COMPLY,SAGA,IDEM,ADAPT,MKTGPU,EXTAPI planned
     class CONN partial
-    class GRAPH,HM,ROUTER,HWDET,EVENTS,SCHED,LLMFAC,INFSEL,BRIDGE,SI shipped
+    class GRAPH,HM,ROUTER,HWDET,EVENTS,SCHED,LLMFAC,INFSEL,SI shipped
     class PROXY,WHITELIST,AUTHSVC shipped
     class ODOO,POLICY,CLUSTERCFG,DYN,RPCM,RPCW,LCPP,VENDORS shipped
     class PGO,VK shipped

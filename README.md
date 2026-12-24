@@ -2314,7 +2314,6 @@ graph TB
 | Component | File Path |
 |---------|-------------|
 | Supervisor Agent | src/core/supervisor.py |
-| Bridge Integration | src/core/bridge_integration.py |
 | Self-Improving Integration | src/core/self_improving_integration.py |
 | Recruitment Agent | src/core/agents/recruitment_agent.py |
 | Freelance Agent | src/core/agents/freelance_agent.py |
