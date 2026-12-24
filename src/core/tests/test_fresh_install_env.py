@@ -85,3 +85,56 @@ def test_phase_env_skips_only_when_env_exists():
         'if phase_completed 1 && [[ -f "$PROJECT_ROOT/deploy/docker/.env" ]]; then'
         in lines
     )
+
+
+def _model_block():
+    text = (REPO / "scripts" / "phase-env.sh").read_text()
+    start = text.index('if [[ -n "${NETTRADES_MODEL:-}" ]]; then')
+    end = text.index("\nfi\n", start) + 4
+    return text[start:end]
+
+
+def _run_model_block(tmp_path, model):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "MODEL_NAME=fanar-9b\nMODEL_FILE=Fanar-1-9B-Instruct.Q4_K_M.gguf\nOTHER=1\n"
+    )
+    script = "\n".join(
+        [
+            f'source "{REPO}/scripts/lib/common.sh"',
+            'log_info() { echo "$*"; }',
+            'log_error() { echo "$*" >&2; }',
+            f'SCRIPT_DIR="{REPO}/scripts"',
+            f'ENV_FILE="{env_file}"',
+            _model_block(),
+        ]
+    )
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)}
+    if model is not None:
+        env["NETTRADES_MODEL"] = model
+    r = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, env=env, timeout=30
+    )
+    return r, env_file.read_text()
+
+
+def test_nettrades_model_sets_the_model_and_its_file(tmp_path):
+    r, text = _run_model_block(tmp_path, "qwen3-0.6b")
+    assert r.returncode == 0, r.stdout + r.stderr
+    # safe_sed_replace quotes values; Compose reads them without the quotes.
+    assert "MODEL_NAME='qwen3-0.6b'\n" in text
+    assert "MODEL_FILE='Qwen3-0.6B-Q4_K_M.gguf'\n" in text
+    assert "OTHER=1\n" in text
+
+
+def test_without_nettrades_model_the_template_model_stands(tmp_path):
+    r, text = _run_model_block(tmp_path, None)
+    assert r.returncode == 0
+    assert "MODEL_NAME=fanar-9b\n" in text
+
+
+def test_an_unknown_model_stops_the_install(tmp_path):
+    r, text = _run_model_block(tmp_path, "no-such-model")
+    assert r.returncode == 1
+    assert "no-such-model" in r.stderr
+    assert "MODEL_NAME=fanar-9b\n" in text
