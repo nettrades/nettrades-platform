@@ -362,6 +362,7 @@ switched off is greyed out with "Set by your organisation".
 
 The rule is enforced twice:
 - **The Launcher** (`launcher/model-source.js`) asks the daemon's policy before each download. It refuses what the source doesn't allow, with the organisation's rule as the message. The Models screen hides those download buttons and shows "Set by your organisation".
+  Hugging Face model search (#308) is `internet` too: its search, file list and download each ask first, so under `catalogue` or `cache` nothing is sent to Hugging Face and the search box shows the organisation's rule instead of results.
 - **The daemon** refuses every download from the internet under `cache` (403), whoever asks.
 
 Downloads from the Coordinator's model cache come with the cache itself (ADR-048 decision 5). Until then, `cache` means this computer downloads no models.

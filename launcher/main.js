@@ -1574,8 +1574,14 @@ function modelSearchEnabled() {
 
 const SEARCH_OFF = { success: false, off: true, error: 'Model search is turned off in Settings.' };
 
+// Model search reaches Hugging Face, so each of the three handlers below asks
+// the organisation's model source first (#310): only 'internet' allows it.
+// The daemon refuses downloads itself under cache only; under catalogue
+// only, this gate is what keeps search and its downloads off.
 registerSafe('hf-search', async (_, query) => {
     if (!modelSearchEnabled()) return SEARCH_OFF;
+    const refused = await modelSourceGate('internet');
+    if (refused) return refused;
     try {
         return { success: true, results: await hfSearch.search(query, { fetchJson: hfFetchJson }) };
     } catch (e) {
@@ -1585,6 +1591,8 @@ registerSafe('hf-search', async (_, query) => {
 
 registerSafe('hf-files', async (_, repo) => {
     if (!modelSearchEnabled()) return SEARCH_OFF;
+    const refused = await modelSourceGate('internet');
+    if (refused) return refused;
     let listing;
     try {
         listing = await hfSearch.files(repo, { fetchJson: hfFetchJson });
@@ -1620,6 +1628,8 @@ registerSafe('hf-download', async (_, repo, filename, site) => {
     if (!modelSearchEnabled()) return SEARCH_OFF;
     const from = site === undefined ? 'huggingface' : site;
     if (!downloadSites.validSite(from)) return { success: false, error: 'unknown download site' };
+    const refused = await modelSourceGate('internet');
+    if (refused) return refused;
     let f;
     let url;
     try {
@@ -1629,9 +1639,12 @@ registerSafe('hf-download', async (_, repo, filename, site) => {
         return { success: false, error: e.message };
     }
     const r = await nodeCall((c) => c.download(url, f.filename, f.sha256, false));
+    // Remembered so an automatic update never restarts during the download
+    // (ADR-041), through the same helper as every other handler that
+    // starts one.
+    trackNodeDownload(r);
     if (!r.success && !r.error) r.error = nodeErrorMessage(r);
     if (r.success && r.data && typeof r.data.id === 'string') {
-        nodeDownloadIds.add(r.data.id); // an automatic update waits for it
         logInfo(`[node] download ${r.data.id} started: ${f.filename} from ${f.repo} on ${downloadSites.siteLabel(from)} at ${url.split('/resolve/')[1].split('/')[0]} (sha256 pinned)`);
     }
     return r;

@@ -67,13 +67,21 @@ function handlerBody(name) {
 }
 
 test('every NODE download handler asks the gate first', () => {
-    const wants = { 'node-model-download': "'internet'", 'node-catalog-download': "'catalogue'" };
+    const wants = { 'node-model-download': "'internet'", 'node-catalog-download': "'catalogue'", 'hf-download': "'internet'" };
     for (const [name, want] of Object.entries(wants)) {
         const body = handlerBody(name);
         const gate = body.indexOf(`modelSourceGate(${want})`);
         const dl = body.indexOf('.download(');
         assert.ok(gate >= 0, `${name} must call modelSourceGate(${want})`);
         assert.ok(dl > gate, `${name} must ask the gate before it downloads`);
+    }
+    // Model search asks Hugging Face before anything is downloaded: under
+    // catalogue only or cache only it must not reach the internet at all.
+    for (const name of ['hf-search', 'hf-files', 'hf-download']) {
+        const body = handlerBody(name);
+        const gate = body.indexOf("modelSourceGate('internet')");
+        const net = body.search(/hfSearch\.(search|files|pick)\(/);
+        assert.ok(gate >= 0 && net > gate, `${name} must ask the gate before it calls Hugging Face`);
     }
     // No other handler starts a NODE download without the gate.
     const re = /registerSafe\('([\w-]+)'/g;
