@@ -390,7 +390,9 @@ PACKAGES=(
 apt-get install -y -qq "${PACKAGES[@]}"
 
 if [[ -n "$WG_CONFIG_FILE" ]]; then
-    apt-get install -y -qq wireguard-tools
+    # No recommended packages: on some releases they include a kernel. The
+    # kernel has WireGuard built in, and wg-quick needs iptables.
+    apt-get install -y -qq --no-install-recommends wireguard-tools iptables
 fi
 
 log_success "System packages installed"

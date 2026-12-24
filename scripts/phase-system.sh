@@ -670,7 +670,12 @@ log_step "Installing WireGuard tools..."
 if ! command -v wg &>/dev/null; then
     if [[ "$OS" == "linux" ]]; then
         sudo apt-get update -qq
-        sudo apt-get install -y wireguard-tools
+        # The kernel has WireGuard built in (since 5.6). Without
+        # --no-install-recommends, Ubuntu 22.04 and Debian 12 add a whole
+        # kernel and boot loader on a computer that has no distribution
+        # kernel (WSL2, containers, many virtual servers). iptables is the
+        # one recommended package the tunnels use, so it is named here.
+        sudo apt-get install -y --no-install-recommends wireguard-tools iptables
         log_success "WireGuard tools installed"
     else
         log_warning "Please install wireguard-tools manually for $OS"
