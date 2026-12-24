@@ -34,6 +34,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
+source "$SCRIPT_DIR/lib/node-version.sh"
 
 # -----------------------------------------------------------------------------
 # Parse arguments
@@ -269,23 +270,46 @@ fi
 # -----------------------------------------------------------------------------
 log_step "Checking Node.js and npm installation..."
 
-# Check if Node.js is already installed
-if command -v node &>/dev/null && command -v npm &>/dev/null; then
-    NODE_VERSION=$(node --version | cut -d'v' -f2)
-    log_success "Node.js $NODE_VERSION already installed"
-else
-    log_info "Installing Node.js 20 LTS..."
-    # Use NodeSource's official script for Ubuntu/Debian
-    if [[ "$OS" == "linux" ]]; then
-        if [[ ! -f /etc/apt/sources.list.d/nodesource.list ]]; then
-            curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
-        fi
-        sudo apt-get install -y nodejs
+# The Launcher needs Node.js $NETTRADES_NODE_MIN or later (lib/node-version.sh,
+# the same value as launcher/package.json "engines"). A missing or older
+# Node.js (Ubuntu 24.04's own package is 18) is replaced with Node.js
+# $NETTRADES_NODE_MAJOR from NodeSource's apt repository. The repository is
+# added with its signing key, as Docker's is above, so apt checks every
+# package; no downloaded script is run as root.
+NODE_VERSION=""
+if command -v node &>/dev/null; then
+    NODE_VERSION=$(node --version 2>/dev/null || true)
+fi
+if [[ -n "$NODE_VERSION" ]] && node_version_ok "$NODE_VERSION" && command -v npm &>/dev/null; then
+    log_success "Node.js ${NODE_VERSION#v} already installed (${NETTRADES_NODE_MIN} or later needed)"
+elif [[ "$OS" == "linux" ]] && command -v apt-get &>/dev/null; then
+    if [[ -n "$NODE_VERSION" ]]; then
+        log_info "Node.js ${NODE_VERSION#v} is older than ${NETTRADES_NODE_MIN}: installing Node.js ${NETTRADES_NODE_MAJOR}..."
     else
-        log_warning "Please install Node.js manually for $OS"
-        log_info "Visit: https://nodejs.org/en/download/"
+        log_info "Installing Node.js ${NETTRADES_NODE_MAJOR}..."
     fi
-    log_success "Node.js installed"
+    sudo install -m 0755 -d /etc/apt/keyrings
+    if ! sudo curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o /etc/apt/keyrings/nodesource.asc; then
+        log_error "Could not download the NodeSource signing key. Check the network and re-run this phase."
+        exit 1
+    fi
+    sudo chmod a+r /etc/apt/keyrings/nodesource.asc
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_${NETTRADES_NODE_MAJOR}.x nodistro main" |
+        sudo tee /etc/apt/sources.list.d/nodesource.list >/dev/null
+    # Prefer NodeSource's nodejs over Ubuntu's older one.
+    printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' |
+        sudo tee /etc/apt/preferences.d/nodesource >/dev/null
+    sudo apt-get update -qq
+    sudo apt-get install -y nodejs
+    NODE_VERSION=$(node --version 2>/dev/null || true)
+    if ! node_version_ok "$NODE_VERSION"; then
+        log_error "Node.js ${NODE_VERSION:-is missing} after the install; ${NETTRADES_NODE_MIN} or later is needed."
+        exit 1
+    fi
+    log_success "Node.js ${NODE_VERSION#v} installed"
+else
+    log_warning "Install Node.js ${NETTRADES_NODE_MIN} or later for $OS (found: ${NODE_VERSION:-none})"
+    log_info "Visit: https://nodejs.org/en/download/"
 fi
 
 # Verify npm is available

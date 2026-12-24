@@ -1,6 +1,9 @@
 {
   "name": "nettrades-launcher",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "description": "NETTRADES Launcher \u2013 Sovereign AI Control Centre for Autonomous Enterprises",
   "main": "main.js",
   "homepage": "https://nettrades.ai",
