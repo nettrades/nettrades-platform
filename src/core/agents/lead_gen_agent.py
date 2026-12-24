@@ -24,14 +24,15 @@
 
 import json
 import logging
-from langgraph.graph import StateGraph, END, START
+
+from langgraph.graph import END, START, StateGraph
 
 from tools import make_llm_for_track
 from tools.odoo_tools import (
-    hr_job_search,
-    project_search,
     crm_lead_create,
     crm_lead_search,
+    hr_job_search,
+    project_search,
 )
 
 _logger = logging.getLogger(__name__)
@@ -47,6 +48,7 @@ class LeadGenState(dict):
         - source_data: The job or project data
         - leads: List of generated leads
     """
+
     pass
 
 
@@ -87,7 +89,9 @@ def create_lead_gen_agent() -> StateGraph:
         elif source_type == "project" and source_id:
             projects = await project_search([("id", "=", source_id)])
             state["source_data"] = projects[0] if projects else {}
-            _logger.info(f"Found project: {state['source_data'].get('name', 'Unknown')}")
+            _logger.info(
+                f"Found project: {state['source_data'].get('name', 'Unknown')}"
+            )
 
         else:
             _logger.warning("No valid source provided")
@@ -127,14 +131,13 @@ def create_lead_gen_agent() -> StateGraph:
         """
 
         try:
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.2
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.2)
             response = await llm.ainvoke(prompt)
             _logger.debug(f"LLM response: {response.content}")
 
             import re
-            json_match = re.search(r'\[.*\]', response.content, re.DOTALL)
+
+            json_match = re.search(r"\[.*\]", response.content, re.DOTALL)
             if json_match:
                 leads = json.loads(json_match.group())
             else:
@@ -165,21 +168,25 @@ def create_lead_gen_agent() -> StateGraph:
         for lead_data in leads:
             try:
                 # Check if a lead with this name already exists
-                existing = await crm_lead_search([
-                    ("name", "ilike", lead_data.get("name", "")),
-                ])
+                existing = await crm_lead_search(
+                    [
+                        ("name", "ilike", lead_data.get("name", "")),
+                    ]
+                )
 
                 if existing:
                     _logger.info(f"Lead already exists: {lead_data.get('name')}")
                     continue
 
-                await crm_lead_create({
-                    "name": lead_data.get("name", "New Lead"),
-                    "description": lead_data.get("description", ""),
-                    "expected_revenue": lead_data.get("expected_revenue", 0),
-                    "lead_source": f"AI Generated from {source.get('name', 'source')}",
-                    "lead_score": lead_data.get("score", 0),
-                })
+                await crm_lead_create(
+                    {
+                        "name": lead_data.get("name", "New Lead"),
+                        "description": lead_data.get("description", ""),
+                        "expected_revenue": lead_data.get("expected_revenue", 0),
+                        "lead_source": f"AI Generated from {source.get('name', 'source')}",
+                        "lead_score": lead_data.get("score", 0),
+                    }
+                )
                 _logger.info(f"Created lead: {lead_data.get('name')}")
 
             except Exception as e:
