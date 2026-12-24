@@ -20,6 +20,8 @@
 # =============================================================================
 
 : "${PROJECT_ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+# With common.sh loaded, use its choice between docker and "sudo docker".
+if declare -F init_docker_cmd >/dev/null 2>&1; then init_docker_cmd; fi
 : "${DOCKER_CMD:=docker}"
 
 _nt_log() {
