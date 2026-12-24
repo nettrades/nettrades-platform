@@ -47,7 +47,7 @@
 //   npm start
 // =============================================================================
 
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, net, session } = require('electron');
 const { coordinatorUrl, seg } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
 const updateSignature = require('./update-signature');
@@ -420,6 +420,22 @@ function createWindow() {
     });
 }
 
+// Electron's spell checker downloads its dictionaries from a Google server the
+// first time the Launcher starts. Nothing may leave this computer unless the
+// person or the administrator chose it, so the checker is off, for every
+// session: the updater has one of its own. macOS checks spelling itself, on
+// the computer, and keeps it.
+//
+// The download is already waiting when a session is handed to us, and
+// setSpellCheckerEnabled(false) or a window's "spellcheck: false" do not stop
+// it. An empty list of languages does. test-e2e/first-start-requests.js checks
+// that a first start contacts nothing.
+function turnOffSpellChecker(ses) {
+    if (process.platform === 'darwin') return;
+    ses.setSpellCheckerLanguages([]);
+    ses.setSpellCheckerEnabled(false);
+}
+
 // Web permissions (issue #164): Electron grants every permission a page asks
 // for unless the session says otherwise. permission-policy.js allows only
 // clipboard writes from the Launcher page (the Copy buttons); camera,
@@ -453,7 +469,10 @@ function installPermissionPolicy(ses) {
 // App lifecycle
 // -----------------------------------------------------------------------------
 
+app.on('session-created', turnOffSpellChecker);
+
 app.whenReady().then(() => {
+    turnOffSpellChecker(session.defaultSession);
     createWindow();
     logInfo('NETTRADES Launcher started');
     logInfo(`Project root: ${PROJECT_ROOT}`);
