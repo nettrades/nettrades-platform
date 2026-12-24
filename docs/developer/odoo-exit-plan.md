@@ -76,7 +76,7 @@ control plane.
 |---|---|---|
 | `src/core/app.py` | the optional node inventory copy (`gpu.node`, `NETTRADES_ODOO_NODE_IMPORT`) | `nettrades_infra` (#158 part 1); clusters and `/cluster/{id}` read `nettrades_infra` since #24 |
 | `src/core/supervisor.py`, `rpc_scheduler.py` | none since #24: clusters, layer assignment, failover policy and warm spares are in `nettrades_rpc_cluster` and `nettrades_rpc_node` (`cluster_store.py`) | done (#24 part 2) |
-| `src/core/tools/llm_factory.py` | `nettrades.llm.company.config`, `gpu.cluster` utilisation | provider config (#25); utilisation from the health monitor |
+| `src/core/tools/llm_factory.py` | none since #25: the local engine's settings come from `.env` (`LLM_BASE_URL`, `MODEL_NAME`); other providers are registered (`inference_providers.py`, keys in OpenBao) and chosen by `placement.py` | done (#25) |
 | `src/core/routes/wireguard.py` | `nettrades.wireguard` peers | a Coordinator table |
 | `src/core/bridge_integration.py` | `/api/bridge/route` (doesn't exist on the proxy) | **Deleted** (#17) |
 | `src/core/tools/odoo_tools.py` | generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | **Connector tools** through the Connector Gateway (§6). Odoo stays reachable as a customer system. |

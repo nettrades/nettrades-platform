@@ -3397,10 +3397,11 @@
                     <p style="font-size:12px;color:#6a7f9a;">Controls runtime isolation (enterprise, freelancer, home)</p>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
-                    <h4 style="margin-bottom:8px;">Auto-Update</h4>
-                    <label style="display:flex;align-items:center;gap:8px;color:#b0b0c0;font-size:13px;">
-                        <input type="checkbox" id="settings-auto-update" checked /> Check for updates automatically
-                    </label>
+                    <h4 style="margin-bottom:8px;">Updates</h4>
+                    <div id="settings-update-mode" style="font-size:13px;color:#b0b0c0;">Checking…</div>
+                    <div id="settings-update-state" style="font-size:13px;color:#8a9bb5;margin-top:6px;"></div>
+                    <button class="btn btn-primary" id="settings-update-restart" style="display:none;margin-top:8px;">Restart now</button>
+                    <div class="helper-text">Updates download by themselves and install the next time NETTRADES closes or restarts. Only an administrator can turn them off.</div>
                 </div>
                 <div class="card" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Advanced: model size check</h4>
@@ -3475,6 +3476,12 @@
                 };
                 site.addEventListener('change', save);
                 fallback.addEventListener('change', save);
+            }, 0);
+            // Updates (ADR-041): the state, and Restart now when one is ready.
+            setTimeout(() => {
+                refreshUpdateState();
+                const btn = document.getElementById('settings-update-restart');
+                if (btn) btn.addEventListener('click', restartForUpdate);
             }, 0);
             // Screens (#300): saved as soon as it changes.
             setTimeout(() => {
@@ -4312,10 +4319,11 @@
             }, duration);
         }
 
-        // ─── Update ready (ADR-041) ───
-        // Updates download and install by themselves: on quit, or after a
-        // day when the computer is idle. This only says so, and offers to
-        // restart now. No dialog, nothing to click to stay up to date.
+        // ─── Restart to finish the update (ADR-041) ───
+        // Updates download by themselves and install at the next quit or
+        // restart; the Launcher never restarts by itself. Once an update
+        // has waited a day, this non-blocking notice offers to restart now.
+        // "Later" hides it until the Launcher starts again.
         function showUpdateBanner(version) {
             if (document.getElementById('update-banner')) return;
             const bar = document.createElement('div');
@@ -4323,7 +4331,7 @@
             bar.className = 'update-banner';
             bar.setAttribute('role', 'status');
             const text = document.createElement('span');
-            text.textContent = `NETTRADES ${version || 'update'} is ready. It installs when you close the app.`;
+            text.textContent = `Restart to finish the update to NETTRADES ${version || '(new version)'}. It also installs when you close the app.`;
             const now = document.createElement('button');
             now.textContent = 'Restart now';
             now.addEventListener('click', async () => {
@@ -4346,12 +4354,51 @@
             bar.append(text, now, later);
             document.body.appendChild(bar);
         }
+        // What Settings shows about updates (update-state-get). Text only.
+        function updateStateText(u) {
+            if (!u || u.success === false) return { mode: 'The update state is not available.', state: '' };
+            const mode = u.enabled
+                ? `Automatic updates are on. This is version ${u.current || 'unknown'}.`
+                : `Automatic updates are off: ${u.reason || 'unknown reason'}. This is version ${u.current || 'unknown'}.`;
+            const when = u.checkedAt ? ` (checked ${new Date(u.checkedAt).toLocaleString()})` : '';
+            let st = '';
+            if (u.downloaded || u.status === 'downloaded') st = `Version ${u.version || '(new)'} is ready: it installs when NETTRADES closes or restarts.`;
+            else if (u.status === 'downloading') st = `Downloading version ${u.version || '(new)'}${typeof u.percent === 'number' ? `: ${u.percent}%` : ''}…`;
+            else if (u.status === 'checking') st = 'Checking for updates…';
+            else if (u.status === 'uptodate') st = `Up to date${when}.`;
+            else if (u.status === 'error') st = `The last update check failed: ${u.error || 'unknown error'}${when}.`;
+            return { mode, state: st };
+        }
+
+        async function refreshUpdateState() {
+            const modeEl = document.getElementById('settings-update-mode');
+            if (!modeEl || !window.api.updateStateGet) return;
+            let u;
+            try { u = await window.api.updateStateGet(); } catch (e) { u = { success: false }; }
+            const t = updateStateText(u);
+            modeEl.textContent = t.mode;
+            const stEl = document.getElementById('settings-update-state');
+            if (stEl) stEl.textContent = t.state;
+            const btn = document.getElementById('settings-update-restart');
+            if (btn) btn.style.display = u && u.downloaded ? '' : 'none';
+        }
+
+        async function restartForUpdate() {
+            try {
+                const r = await window.api.installUpdateNow();
+                if (!r || r.success === false) showToast(`Cannot restart now: ${(r && r.error) || 'unknown error'}`, 'error');
+            } catch (e) {
+                showToast(`Cannot restart now: ${e.message}`, 'error');
+            }
+        }
+
         if (window.api && window.api.onUpdateStatus) {
             window.api.onUpdateStatus((s) => {
-                if (s && s.status === 'downloaded') showUpdateBanner(s.version);
+                if (s && s.status === 'notice') showUpdateBanner(s.version);
+                if (state.currentView === 'settings') refreshUpdateState();
             });
             window.api.getUpdateStatus()
-                .then((s) => { if (s && s.downloaded) showUpdateBanner(s.version); })
+                .then((s) => { if (s && s.notice) showUpdateBanner(s.version); })
                 .catch(() => { /* no updater in this build */ });
         }
 
