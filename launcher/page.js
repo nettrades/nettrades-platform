@@ -1672,7 +1672,7 @@
             step1.appendChild(welcomeEl('h3', '1. This computer'));
             step1.appendChild(welcomeEl('p', `GPU: ${hw.gpu || 'unknown'}`));
             step1.appendChild(welcomeEl('p', `Memory: ${hw.ram || 'unknown'}`));
-            step1.appendChild(welcomeEl('p', '🔴 100% Sovereign AI: your questions and files stay on this computer.'));
+            if (r && r.privacy) step1.appendChild(welcomeEl('p', r.privacy));
             card.appendChild(step1);
 
             const rec = r && r.recommendation;
@@ -1692,6 +1692,7 @@
             step2.appendChild(welcomeEl('p', `${entry.name} (${entry.quant}), ${gbText(entry.approx_size_bytes)} download, licence ${entry.licence}`, 'welcome-model'));
             step2.appendChild(welcomeEl('p', rec.reason, 'welcome-muted'));
             if (!rec.fits) step2.appendChild(welcomeEl('p', '⚠️ This computer may not have enough memory for it.', 'welcome-warning'));
+            else if (rec.now) step2.appendChild(welcomeEl('p', `⚠️ ${rec.now}`, 'welcome-warning'));
             const source = document.createElement('select');
             source.className = 'welcome-source';
             source.setAttribute('aria-label', 'Download from');
