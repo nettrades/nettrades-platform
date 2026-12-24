@@ -467,17 +467,6 @@ else
     log_warning "UFW not found – skipping firewall configuration"
 fi
 
-# Ensure port 80 is open for Let's Encrypt challenge (already present)
-log_step "Ensuring port 80 is open for Let's Encrypt challenge..."
-if command -v ufw &>/dev/null; then
-    if ! grep -q "80/tcp" < <(ufw status); then
-        log_warning "Port 80 not allowed in UFW. Adding..."
-        sudo ufw allow 80/tcp
-    else
-        log_success "Port 80 allowed in UFW"
-    fi
-fi
-
 # -----------------------------------------------------------------------------
 # Ensure port 80 is open for Let's Encrypt challenge
 # -----------------------------------------------------------------------------

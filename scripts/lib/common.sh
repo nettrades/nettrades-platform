@@ -108,8 +108,11 @@ confirm_force_production() {
     if [[ "${FORCE:-false}" != "true" ]]; then
         return 0
     fi
+    if [[ "$env" != "production" ]]; then
+        return 0
+    fi
     if [[ "${AUTO:-false}" == "true" ]]; then
-        log_warning "Auto mode: skipping interactive confirmation for --force on production Phase $phase_name"
+        log_warning "Auto mode: --force on Phase $phase_name in production, without the confirmation."
         return 0
     fi
     if [[ "$env" == "production" ]]; then

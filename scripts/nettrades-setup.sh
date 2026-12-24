@@ -112,6 +112,19 @@ fi
 export DOCKER_CMD
 
 
+# --help and --validate-config only read: they skip every change below (the
+# pre-flight repairs, which stop a running WireGuard tunnel, and the
+# permission and group fixes), so asking for help never changes the machine.
+READ_ONLY_RUN=false
+for _arg in "$@"; do
+    case "$_arg" in
+        -h | --help | --validate-config) READ_ONLY_RUN=true ;;
+    esac
+done
+unset _arg
+
+if [[ "$READ_ONLY_RUN" != true ]]; then
+
 # =============================================================================
 # PRE-FLIGHT HYGIENE — runs before Phase 0 on every profile and every machine.
 # =============================================================================
@@ -210,7 +223,9 @@ if [ "$PLATFORM" = "wsl" ]; then
 
     # Ensure .env has correct permissions
     if [ -f "$PROJECT_ROOT/deploy/docker/.env" ]; then
-        chmod 644 "$PROJECT_ROOT/deploy/docker/.env" 2>/dev/null || true
+        # It holds the service secrets: readable by its owner only, as
+        # Phase 1 (phase-env.sh) writes it.
+        chmod 600 "$PROJECT_ROOT/deploy/docker/.env" 2>/dev/null || true
     fi
 
     # Ensure docker.sock is accessible (add user to docker group)
@@ -239,6 +254,8 @@ if [[ "$PLATFORM" != "wsl" && "$OS" == "linux" ]]; then
         fi
     fi
 fi
+
+fi # end of the changes skipped by --help and --validate-config
 
 
 # -----------------------------------------------------------------------------
@@ -294,7 +311,10 @@ VALIDATE_CONFIG=false
 # Show help
 # -----------------------------------------------------------------------------
 show_help() {
-    cat << EOF
+    # The colour variables hold escape sequences as text (\033[...); %b
+    # turns them into colours instead of printing them literally.
+    local text
+    text=$(cat << EOF
 ${GREEN}NETTRADES.AI – Unified Setup Orchestrator${NC}
 
 ${YELLOW}USAGE:${NC}
@@ -302,9 +322,18 @@ ${YELLOW}USAGE:${NC}
     ./nettrades-setup.sh                       (Interactive wizard)
     ./nettrades-setup.sh --help                Show help.
 
+${YELLOW}TIERS (ADR-031):${NC}
+    HUB          nettrades.ai or a data centre: accounts and marketplaces (not installed here)
+    Coordinator  one per network: identity, policy, routing, audit (profile: coordinator)
+    NODE         one per computer: daemon and inference engine (profile: node; the
+                 desktop NODE is installed with the NETTRADES Launcher)
+
 ${YELLOW}ENVIRONMENTS:${NC}
-    --development   Development mode (no SSH hardening, firewall relaxed) [default]
-    --production    Production mode (SSH hardening, UFW, WireGuard, fail2ban)
+    --development   Development mode [default].
+    --production    Production mode: recorded in .env (ENVIRONMENT=production), so
+                    destroy-rebuild.sh and rebuild-odoo.sh refuse to run, the services
+                    refuse DISABLE_AUTH=true, and --force asks before it overwrites a phase.
+    Phase 0 hardens SSH and turns on the UFW firewall in both modes.
 
 ${YELLOW}PHASES:${NC}
     0  System Preparation & Hardening
@@ -313,6 +342,7 @@ ${YELLOW}PHASES:${NC}
     3  Kubernetes Scaling
     4  Module Installation
     5  Monitoring Setup
+    6  Inference Backend Deployment
 
 ${YELLOW}PROFILES (CLI):${NC}
     dev         : Phase 1 (development environment)
@@ -320,10 +350,11 @@ ${YELLOW}PROFILES (CLI):${NC}
     k8s         : Phase 0 + Phase 1 + Phase 3 (Kubernetes scaling)
     monitoring  : Phase 5 (Prometheus & Grafana setup)
     modules     : Phase 4 (install/upgrade Odoo modules only)
-    all         : Phase 0 + Phase 1 + Phase 2 + Phase 4 + Phase 5 (full deployment)
-    hub         : Full stack (Odoo + LangGraph + RPC master + Launcher) – Phase 0,1,2,4,5
-    sub-hub     : Same as hub but with SUB_HUB_MODE=true – Phase 0,1,2,4,5
-    spoke       : Lightweight spoke (requires --hub-host and --token-file) – delegates to install-spoke.sh
+    all         : Phase 0 + 1 + 2 + 4 + 5 + 6 (full deployment)
+    coordinator : A Coordinator, the full stack – Phase 0,1,2,4,5,6 (old name: sub-hub)
+    hub         : The same full stack – Phase 0,1,2,4,5,6 (old name for a Coordinator)
+    node        : A GPU-worker NODE (requires --hub-host and --token-file) – delegates to
+                  install-spoke.sh (old name: spoke)
 
 ${YELLOW}OPTIONS (CLI):${NC}
     --force               Re-run phases even if already completed.
@@ -336,14 +367,13 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --with-finetune       Install large fine-tuning packages (torch, unsloth, axolotl).
     --with-grove          Deploy Grove observability platform (future scaling).
     --with-kai            Deploy KAI Scheduler for GPU scheduling (K8s).
-    --with-router         Install and configure the bridge module for routing.
     --with-cuvs           Install RAPIDS cuVS for GPU-accelerated vector search.
     --domain=DOMAIN       Set domain name for external access (enables HTTPS).
     --platform            Override platform detection (linux, macos, wsl).
     --validate-config     Validate all configuration files before deployment
-    --hub-host=IP         Required for the 'spoke' profile. The hub's LAN IP.
-    --token-file=FILE     Required for the 'spoke' profile. File holding the registration token
-                          from the hub's Odoo (chmod 600); "-" reads standard input.
+    --hub-host=IP         Required for the 'node' profile. The Coordinator's LAN IP.
+    --token-file=FILE     Required for the 'node' profile. File holding the registration token
+                          from the Coordinator (chmod 600); "-" reads standard input.
     --inference-capability=rpc_worker|rpc_master|dynamo_worker|local_only
 
 ${YELLOW}EXAMPLES:${NC}
@@ -352,12 +382,13 @@ ${YELLOW}EXAMPLES:${NC}
     ./nettrades-setup.sh deploy --production    # Deploy with production hardening
     ./nettrades-setup.sh all --force            # Full re-deployment (keeps data)
     ./nettrades-setup.sh all --with-finetune    # Include fine-tuning packages
-    ./nettrades-setup.sh all --with-router      # Include router bridge module
     ./nettrades-setup.sh all --with-cuvs        # Include RAPIDS cuVS
     ./nettrades-setup.sh all --production --domain=ai.company.com  # External production
     ./nettrades-setup.sh k8s --with-kai         # Kubernetes with KAI Scheduler
     ./nettrades-setup.sh deploy --with-grove    # Deploy with Grove observability
 EOF
+)
+    printf '%b\n' "$text"
 }
 
 # =============================================================================
@@ -437,8 +468,6 @@ run_interactive() {
     [[ "$kai_yn" =~ ^[Yy]$ ]] && WITH_KAI=true || WITH_KAI=false
 
     echo ""
-    read -rp "Enable Router mode (bridge module for routing to other nodes)? (y/N): " router_yn
-    [[ "$router_yn" =~ ^[Yy]$ ]] && WITH_ROUTER=true || WITH_ROUTER=false
 
     echo ""
     read -rp "Install RAPIDS cuVS for GPU-accelerated vector search (requires NVIDIA GPU)? (y/N): " cuvs_yn
@@ -448,8 +477,8 @@ run_interactive() {
     case "$PROFILE" in
         dev)       PHASES=(1) ;;
         hub)       PHASES=(0 1 2 4 5 6) ;;
-        sub-hub)   PHASES=(0 1 2 4 5 6); export SUB_HUB_MODE=true ;;
-        spoke)     PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
+        coordinator|sub-hub) PHASES=(0 1 2 4 5 6); export SUB_HUB_MODE=true ;;
+        node|spoke) PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
         deploy)    PHASES=(0 1 2) ;;
         k8s)       PHASES=(0 1 3) ;;
         monitoring) PHASES=(5) ;;
@@ -474,7 +503,6 @@ run_interactive() {
     echo "  With Fine-tuning: $WITH_FINETUNE"
     echo "  With Grove: $WITH_GROVE"
     echo "  With KAI Scheduler: $WITH_KAI"
-    echo "  With Router: $WITH_ROUTER"
     echo "  With RAPIDS cuVS: $WITH_CUVS"
     echo "  Phases: ${PHASES[*]}"
     echo ""
@@ -625,8 +653,14 @@ configure_docker_runsc() {
     else
         log_warning "Could not restart Docker automatically."
         log_info "Please restart Docker manually: sudo systemctl restart docker"
-        read -rp "Press Enter after Docker has been restarted..." -n1
-        echo ""
+        if [[ "$AUTO" == true ]]; then
+            # No one is there to press Enter: stop here with the next step.
+            log_error "Auto mode: restart Docker, then re-run the same command."
+            return 1
+        else
+            read -rp "Press Enter after Docker has been restarted..." -n1
+            echo ""
+        fi
     fi
 
     # Multiple verification attempts with retries
@@ -876,7 +910,11 @@ while [[ $# -gt 0 ]]; do
         --regenerate-secrets) REGENERATE_SECRETS=true; shift ;;
         --reset-data) RESET_DATA=true; shift ;;
         --with-finetune) WITH_FINETUNE=true; shift ;;
-        --with-router) WITH_ROUTER=true; shift ;;
+        --with-router)
+            # The bridge module it installed is retired (ADR-039); routing is
+            # the Coordinator's. Accepted so old commands still run.
+            log_warning "--with-router no longer has any effect: the bridge module is retired."
+            shift ;;
         --with-grove) WITH_GROVE=true; shift ;;
         --with-kai) WITH_KAI=true; shift ;;
         --with-cuvs) WITH_CUVS=true; shift ;;
@@ -920,6 +958,12 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+# --interactive asks questions and --auto must ask none: they can't be combined.
+if [[ "$INTERACTIVE" == true && "$AUTO" == true ]]; then
+    log_error "--interactive and --auto can't be used together."
+    exit 1
+fi
 
 if [[ "$REGENERATE_SECRETS" == "true" && "$FORCE" != "true" ]]; then
     log_warning "--regenerate-secrets requires --force to take effect."
@@ -1019,9 +1063,13 @@ check_dependencies() {
     local missing=()
 
     if [[ "$os" == "linux" ]]; then
-        for cmd in curl wget git jq; do
+        # command:package. ssh-keygen (openssh-client) is needed by Phase 0,
+        # which makes or checks the SSH key before key-only sign-in.
+        local pair cmd
+        for pair in curl:curl wget:wget git:git jq:jq ssh-keygen:openssh-client; do
+            cmd="${pair%%:*}"
             if ! command -v "$cmd" &>/dev/null; then
-                missing+=("$cmd")
+                missing+=("${pair#*:}")
             fi
         done
         if [[ ${#missing[@]} -gt 0 ]]; then
@@ -1162,8 +1210,8 @@ fi
 # Prepare environment (OS/WSL checks and dependencies)
 prepare_environment
 
-# Interactive mode if requested
-if [ "$INTERACTIVE" = true ]; then
+# Interactive mode if requested (never with --auto: refused above)
+if [[ "$INTERACTIVE" == true && "$AUTO" != true ]]; then
     run_interactive
 else
     if [[ -z "$PROFILE" && -z "$PHASES_LIST" ]]; then
@@ -1180,8 +1228,8 @@ elif [[ -n "$PROFILE" ]]; then
     case "$PROFILE" in
         dev)       PHASES=(1) ;;
         hub)       PHASES=(0 1 2 4 5 6) ;;
-        sub-hub)   PHASES=(0 1 2 4 5 6); export SUB_HUB_MODE=true ;;
-        spoke)     PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
+        coordinator|sub-hub) PHASES=(0 1 2 4 5 6); export SUB_HUB_MODE=true ;;
+        node|spoke) PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
         deploy)    PHASES=(0 1 2) ;;
         k8s)       PHASES=(0 1 3) ;;
         monitoring) PHASES=(5) ;;
@@ -1216,7 +1264,6 @@ log_info "Force: $FORCE"
 log_info "Upgrade: $UPGRADE"
 log_info "Auto: $AUTO"
 log_info "With Fine-tuning: $WITH_FINETUNE"
-log_info "With Router: $WITH_ROUTER"
 log_info "With RAPIDS cuVS: $WITH_CUVS"
 log_info "Virtual Environment: $VENV_DIR"
 log_info "Platform: $PLATFORM"

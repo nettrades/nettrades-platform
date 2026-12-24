@@ -133,7 +133,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
 # =============================================================================
 # HUB / SPOKE / ADDON DETECTION (IMPROVED)
 # =============================================================================
-DETECTION_MODE="${DETECTION_MODE:-auto}"  # auto, hub, spoke, addon
+DETECTION_MODE="${DETECTION_MODE:-auto}"  # auto, hub, coordinator (sub-hub), spoke, addon
 
 detect_environment() {
     log_step "Detecting deployment environment..."
@@ -217,9 +217,12 @@ detect_environment() {
     if [[ "$DETECTION_MODE" == "hub" ]] || [[ "$is_hub" == true ]]; then
         DEPLOYMENT_MODE="hub"
         log_success "Deployment mode: HUB"
-    elif [[ "$DETECTION_MODE" == "sub-hub" ]] || [[ "${SUB_HUB_MODE:-false}" == "true" ]]; then
-        DEPLOYMENT_MODE="sub-hub"
-        log_success "Deployment mode: SUB-HUB"
+    elif [[ "$DETECTION_MODE" == "sub-hub" ]] || [[ "$DETECTION_MODE" == "coordinator" ]] || [[ "${SUB_HUB_MODE:-false}" == "true" ]]; then
+        # A Coordinator (formerly "sub-hub") runs the full stack: the same
+        # deployment as "hub", below. Without this it matched no deployment
+        # block and Phase 2 deployed nothing unless --force was given.
+        DEPLOYMENT_MODE="hub"
+        log_success "Deployment mode: Coordinator (full stack)"
     elif [[ "$DETECTION_MODE" == "spoke" ]] || [[ -n "${HUB_HOST:-}" ]]; then
         DEPLOYMENT_MODE="spoke"
         log_success "Deployment mode: SPOKE"

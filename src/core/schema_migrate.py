@@ -133,6 +133,43 @@ def _connect(dsn: str, **kw):
     return psycopg.connect(dsn, **kw)
 
 
+def create_database_sql(conn, dbname: str, owner: str | None = None):
+    """The CREATE DATABASE statement for a NETTRADES database: always UTF-8.
+
+    A new database copies template1, whose encoding is the cluster's default
+    (SQL_ASCII or LATIN1 when the cluster was initialised under the C or a
+    Latin-1 locale). When template1 isn't UTF-8, the database is created from
+    template0 with ENCODING 'UTF8' and the C locale, which every encoding
+    accepts, so the migrations and Keycloak always get UTF-8."""
+    from psycopg import sql
+
+    enc = conn.execute(
+        "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = 'template1'"
+    ).fetchone()
+    q = sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname))
+    if owner:
+        q = q + sql.SQL(" OWNER {}").format(sql.Identifier(owner))
+    if not enc or enc[0] != "UTF8":
+        q = q + sql.SQL(
+            " TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+        )
+    return q
+
+
+def check_utf8(conn, what: str = "the database") -> None:
+    """Refuse a database that isn't UTF-8, with the way to fix it. The
+    migrations and Keycloak store text in any language; in another encoding
+    they fail part-way with "has no equivalent in encoding" errors."""
+    enc = conn.execute("SHOW server_encoding").fetchone()[0]
+    if enc != "UTF8":
+        name = conn.execute("SELECT current_database()").fetchone()[0]
+        raise MigrationError(
+            f"{what} ({name}) uses the {enc} encoding; NETTRADES needs UTF8. "
+            f"Create it again with: CREATE DATABASE {name} TEMPLATE template0 "
+            "ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'"
+        )
+
+
 def ensure_database(dsn: str) -> bool:
     """Create the target database if it does not exist. Returns True if created."""
     import psycopg
@@ -150,7 +187,7 @@ def ensure_database(dsn: str) -> bool:
             raise
     with _connect(make_conninfo(dsn, dbname="postgres"), autocommit=True) as conn:
         try:
-            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(dbname)))
+            conn.execute(create_database_sql(conn, dbname))
         except errors.DuplicateDatabase:
             return False  # another runner created it first
     return True
@@ -188,6 +225,7 @@ def migrate(
     if not status_only and ensure_database(dsn):
         log("[schema-migrate] created the database")
     with _connect(dsn, autocommit=True) as conn:
+        check_utf8(conn)
         if as_role:
             from psycopg import sql
 
@@ -264,6 +302,9 @@ def main(argv: list[str] | None = None) -> int:
             for d in (dsn, checkpoint_dsn):
                 if ensure_database(d):
                     print("[schema-migrate] created a database")
+                # Before any role or object is created in it.
+                with _connect(d) as c:
+                    check_utf8(c)
             db_roles.ensure_roles(dsn, checkpoint_dsn, Path(password_file))
             # Keycloak's own database and role (#261), when it is deployed.
             kc_dsn = os.environ.get("MIGRATIONS_KEYCLOAK_DATABASE_URL", "")
