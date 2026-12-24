@@ -95,13 +95,13 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `routes/invoke.py` | `/invoke` — main inference endpoint. |
 | `routes/threads.py` | `/threads`, `/threads/{id}/state`, `/threads/{id}/runs`, `/runs`. |
 | `routes/assistants.py` | `/assistants`. |
-| `routes/wireguard.py` | `/api/wireguard/*`. |
+| `routes/wireguard.py` | `/api/wireguard/*`: add, list and revoke WireGuard peers, and the `[Peer]` text for the interface. |
+| `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migration 0015). |
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
 | `tools/__init__.py` | Exports `get_inference_backend`. |
 | `tools/inference.py` | Detects Dynamo health in a background thread; returns GPU or CPU. |
 | `tools/llm_factory.py` | `LLMFactory.get_llm(company_id, intent)` — reads from `nettrades.llm.company.config`. |
 | `tools/odoo_tools.py` | Async JSON-RPC helpers for Odoo models. |
-| `tools/wireguard_manager.py` | `WireGuardManager` — peer create/list/revoke, QR code generation. |
 | `tools/ros2_tools.py` | ROS2 telemetry. **Uses `self.env` outside a model — needs restructuring.** |
 | `tools/inference_tools.py` | Route selection helper. |
 | `odoo_proxy/main.py` | FastAPI proxy. **Whitelist not enforced in `/jsonrpc`.** |

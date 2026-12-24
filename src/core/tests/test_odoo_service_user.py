@@ -86,27 +86,17 @@ def test_no_code_falls_back_to_an_odoo_account():
     assert not users, users
 
 
-def test_wireguard_route_refuses_without_the_service_user(monkeypatch):
+def test_wireguard_routes_make_no_odoo_call_at_all(monkeypatch):
+    """Since #265 the WireGuard peers are in nettrades_infra
+    (wireguard_peers): the routes hold no Odoo account, no Odoo client and
+    no proxy address, so there is no Odoo call to make with any user."""
     monkeypatch.delenv("ODOO_USER", raising=False)
     monkeypatch.delenv("ODOO_PASSWORD", raising=False)
-    from fastapi import HTTPException
-
     from routes import wireguard
 
-    called = []
-
-    class _NoOdoo:
-        def __init__(self, *a, **k):
-            called.append(1)
-
-    monkeypatch.setattr(wireguard.httpx, "AsyncClient", _NoOdoo)
-    import asyncio
-
-    with pytest.raises(HTTPException) as e:
-        asyncio.run(wireguard._odoo_proxy("nettrades.wireguard", "search_read", [[]]))
-    assert e.value.status_code == 503
-    assert "nettrades-service" in e.value.detail
-    assert called == []
+    for name in ("_odoo_proxy", "ODOO_PROXY_URL", "ODOO_API_KEY", "httpx"):
+        assert not hasattr(wireguard, name), name
+    assert "odoo" not in (REPO / "src/core/routes/wireguard.py").read_text().lower()
 
 
 def test_rpc_scheduler_makes_no_odoo_call_at_all(monkeypatch):

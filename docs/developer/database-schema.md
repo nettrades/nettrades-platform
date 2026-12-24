@@ -109,6 +109,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
 | `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
 | `nettrades_application_key`, `nettrades_application_key_change` | Application keys for the public API: SHA-256 hash and last 4 characters only, owner, workspace, scopes, expiry, quotas and usage; a record per change (#179) | Shipped (0013) |
+| `nettrades_wireguard_peer`, `nettrades_wireguard_change` | WireGuard peers: a principal's device or a NODE, its public key (never a private key), its address in `NETTRADES_WG_SUBNET` and its allowed networks, revoked or not; a record per add and revoke (#265) | Shipped (0015) |
 | `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model, where it ran, data class, status, tokens and timings; never the prompt, the answer or a key (#26) | Shipped (0014) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).

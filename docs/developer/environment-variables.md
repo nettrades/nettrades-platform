@@ -174,6 +174,10 @@ Set only when this Coordinator is federating with nettrades.ai.
 | `WG_ADMIN_PORT` | Admin VPN port | `51821` | WireGuard |
 | `WG_ADMIN_SUBNET` | Admin VPN CIDR | `10.10.10.0/24` | WireGuard |
 | `WG_ADMIN_SERVER_IP` | Admin VPN server IP | `10.10.10.1` | WireGuard |
+| `NETTRADES_WG_SUBNET` | The subnet the Coordinator gives peer addresses from: a private IPv4 network, /16 to /30. Keep it equal to `WG_ADMIN_SUBNET` | `10.10.10.0/24` | `wireguard_peers.py` |
+| `NETTRADES_WG_SERVER_ADDRESS` | The interface's own address, never given to a peer. Keep it equal to `WG_ADMIN_SERVER_IP` | the subnet's first address | `wireguard_peers.py` |
+| `NETTRADES_WG_SERVER_PUBLIC_KEY` | The interface's public key, returned to a new peer so it can set up its side | — | `wireguard_peers.py` |
+| `NETTRADES_WG_ENDPOINT` | The `host:port` peers connect to, returned to a new peer | — | `wireguard_peers.py` |
 
 Keys themselves are in OpenBao (`secret/nettrades/wireguard/*`) or the Node
 keychain — **not** here.

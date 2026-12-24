@@ -701,8 +701,10 @@ app.include_router(assistants_router, dependencies=[Depends(_agents)])
 # require_access with its own scope (inference, models:read).
 app.include_router(inference_router)
 
-# WireGuard administration: the service key only (per-router, not app-level).
-app.include_router(wireguard_router, dependencies=[Depends(require_api_key)])
+# WireGuard peers (#265): each route declares require_principal with its
+# roles, so a signed-in administrator or operator, or the service key, may
+# use them.
+app.include_router(wireguard_router)
 
 
 # =============================================================================

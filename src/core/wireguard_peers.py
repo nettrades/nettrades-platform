@@ -1,0 +1,336 @@
+# =============================================================================
+# FILE: src/core/wireguard_peers.py
+# PURPOSE:
+#   The Coordinator's WireGuard peers, in nettrades_infra (issue #265,
+#   ADR-043 decision 1; migration 0015). Odoo is not involved.
+#
+#   A peer is a person's device (principal_id) or a NODE (node_key) on the
+#   Coordinator's WireGuard interface:
+#     - The device makes its own key pair and sends only the public key. The
+#       Coordinator never has, stores or returns a private key.
+#     - add_peer() gives it the lowest free address in NETTRADES_WG_SUBNET
+#       (default 10.10.10.0/24), skipping the network address, the broadcast
+#       address and the interface's own address (NETTRADES_WG_SERVER_ADDRESS,
+#       default the subnet's first address). It runs under a transaction-level
+#       advisory lock, so two adds at once never get the same address; the
+#       unique index on active addresses would refuse it anyway.
+#     - revoke_peer() is idempotent; a revoked peer's address can be given
+#       to a new peer.
+#     - render_peers() is the [Peer] sections for the interface, one per peer
+#       that is not revoked. The API process never changes the host: the
+#       WireGuard host side reads this text (GET /api/wireguard/peers.conf)
+#       and applies it with its own rights.
+#   Every change writes one row to nettrades_wireguard_change in the same
+#   transaction.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import datetime as dt
+import ipaddress
+import json
+import logging
+import os
+import re
+from typing import Any, Optional
+
+import psycopg
+from psycopg.rows import dict_row
+
+import tenancy
+
+_logger = logging.getLogger(__name__)
+
+DEFAULT_SUBNET = "10.10.10.0/24"
+MAX_ALLOWED_IPS = 16
+_LOCK = "nettrades_wireguard_peer.address"
+# A WireGuard key: 32 bytes in base64. The last character before "=" can
+# only be one of these, because 32 bytes leave its low two bits unused.
+_KEY = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
+_NODE_KEY = re.compile(r"^[A-Za-z0-9._:-]{1,200}$")
+
+
+class PeerError(Exception):
+    """Base class; the message is safe to show."""
+
+
+class Invalid(PeerError):
+    """A value is not valid (422)."""
+
+
+class NotFound(PeerError):
+    """No such peer, principal or NODE (404)."""
+
+
+class Conflict(PeerError):
+    """The public key is already in use, or the subnet is full (409)."""
+
+
+# -----------------------------------------------------------------------------
+# The subnet
+# -----------------------------------------------------------------------------
+def subnet() -> ipaddress.IPv4Network:
+    """NETTRADES_WG_SUBNET: an IPv4 network from /16 to /30."""
+    raw = os.environ.get("NETTRADES_WG_SUBNET", "").strip() or DEFAULT_SUBNET
+    try:
+        net = ipaddress.ip_network(raw, strict=True)
+    except ValueError:
+        raise Invalid(f"NETTRADES_WG_SUBNET is not a network: {raw!r}") from None
+    if net.version != 4 or not 16 <= net.prefixlen <= 30 or not net.is_private:
+        raise Invalid("NETTRADES_WG_SUBNET must be a private IPv4 network, /16 to /30")
+    return net
+
+
+def server_address(net: ipaddress.IPv4Network) -> ipaddress.IPv4Address:
+    """NETTRADES_WG_SERVER_ADDRESS, or the subnet's first address."""
+    raw = os.environ.get("NETTRADES_WG_SERVER_ADDRESS", "").strip()
+    if not raw:
+        return net.network_address + 1
+    try:
+        addr = ipaddress.ip_address(raw)
+    except ValueError:
+        raise Invalid("NETTRADES_WG_SERVER_ADDRESS is not an address") from None
+    if addr not in net:
+        raise Invalid("NETTRADES_WG_SERVER_ADDRESS is outside NETTRADES_WG_SUBNET")
+    return addr
+
+
+def free_address(net, server, used) -> ipaddress.IPv4Address:
+    """The lowest host address in net that is not the server's or used."""
+    taken = set(used) | {server}
+    for host in net.hosts():
+        if host not in taken:
+            return host
+    raise Conflict(f"no free address left in {net}")
+
+
+# -----------------------------------------------------------------------------
+# Checks
+# -----------------------------------------------------------------------------
+def _name(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value.strip()) > 100:
+        raise Invalid("the name must be text of 1 to 100 characters")
+    if any(c in value for c in "\r\n\0"):
+        raise Invalid("the name must be one line")
+    return value.strip()
+
+
+def _public_key(value: Any) -> str:
+    if not isinstance(value, str) or not _KEY.match(value):
+        raise Invalid(
+            "public_key must be a WireGuard public key (44 characters of base64)"
+        )
+    return value
+
+
+def _allowed_ips(value: Any, address) -> list[str]:
+    own = f"{address}/32"
+    if value is None:
+        return [own]
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_ALLOWED_IPS:
+        raise Invalid(f"allowed_ips must be a list of 1 to {MAX_ALLOWED_IPS} networks")
+    out = []
+    for v in value:
+        try:
+            net = ipaddress.ip_network(v, strict=True)
+        except (ValueError, TypeError):
+            raise Invalid(f"allowed_ips: {v!r} is not a network") from None
+        if not net.is_private or net.prefixlen == 0:
+            # Only private ranges: a peer never becomes a route to the internet.
+            raise Invalid(f"allowed_ips: {v} must be a private network")
+        out.append(str(net))
+    if own not in out:
+        out.insert(0, own)
+    return out[:MAX_ALLOWED_IPS]
+
+
+def check_no_overlap(new_ips, taken_ips, server) -> None:
+    """WireGuard sends each address to exactly one peer, so a peer whose
+    networks overlap another peer's, or the interface's own address, would
+    take that traffic. Refuse it."""
+    taken = [ipaddress.ip_network(n) for n in taken_ips]
+    taken.append(ipaddress.ip_network(f"{server}/32"))
+    for n in new_ips:
+        net = ipaddress.ip_network(n)
+        for t in taken:
+            if net.version == t.version and net.overlaps(t):
+                raise Conflict(f"allowed_ips: {net} overlaps {t}, already routed")
+
+
+# -----------------------------------------------------------------------------
+# Records
+# -----------------------------------------------------------------------------
+_COLUMNS = (
+    "peer_id, principal_id, node_key, name, public_key, host(address) AS address,"
+    " allowed_ips::text[] AS allowed_ips, created_by, created_at, revoked_at,"
+    " revoked_by"
+)
+
+
+def public(row: dict) -> dict:
+    out = {
+        k: (v.isoformat() if isinstance(v, dt.datetime) else v) for k, v in row.items()
+    }
+    out["revoked"] = row.get("revoked_at") is not None
+    return out
+
+
+async def _record(cur, peer_id: str, action: str, detail: dict, changed_by: str):
+    await cur.execute(
+        "INSERT INTO nettrades_wireguard_change (peer_id, action, detail, changed_by)"
+        " VALUES (%s, %s, %s, %s)",
+        (peer_id, action, json.dumps(detail), changed_by),
+    )
+
+
+async def add_peer(
+    pool,
+    *,
+    name: Any,
+    public_key: Any,
+    principal_id: Optional[str] = None,
+    node_key: Optional[str] = None,
+    allowed_ips: Any = None,
+    changed_by: str,
+) -> dict:
+    """Add a peer for one principal or one NODE, with the next free address."""
+    name = _name(name)
+    public_key = _public_key(public_key)
+    if (principal_id is None) == (node_key is None):
+        raise Invalid("name exactly one of principal_id and node_key")
+    if principal_id is not None:
+        principal_id = tenancy._check_id(principal_id, "prn", "principal_id")
+    if node_key is not None and (
+        not isinstance(node_key, str) or not _NODE_KEY.match(node_key)
+    ):
+        raise Invalid("node_key is not a NODE key")
+    net = subnet()
+    server = server_address(net)
+    peer_id = tenancy.new_id("wgp")
+    try:
+        async with pool.connection() as conn:
+            async with conn.transaction():
+                async with conn.cursor(row_factory=dict_row) as cur:
+                    await cur.execute(
+                        "SELECT pg_advisory_xact_lock(hashtext(%s))", (_LOCK,)
+                    )
+                    await cur.execute(
+                        "SELECT host(address) AS a, allowed_ips::text[] AS ips"
+                        " FROM nettrades_wireguard_peer WHERE revoked_at IS NULL"
+                    )
+                    active = await cur.fetchall()
+                    used = {ipaddress.ip_address(r["a"]) for r in active}
+                    address = free_address(net, server, used)
+                    ips = _allowed_ips(allowed_ips, address)
+                    check_no_overlap(ips, [n for r in active for n in r["ips"]], server)
+                    await cur.execute(
+                        "INSERT INTO nettrades_wireguard_peer (peer_id, principal_id,"
+                        " node_key, name, public_key, address, allowed_ips, created_by)"
+                        " VALUES (%s, %s, %s, %s, %s, %s, %s::cidr[], %s)"
+                        f" RETURNING {_COLUMNS}",
+                        (
+                            peer_id,
+                            principal_id,
+                            node_key,
+                            name,
+                            public_key,
+                            f"{address}/32",
+                            ips,
+                            changed_by,
+                        ),
+                    )
+                    row = await cur.fetchone()
+                    await _record(
+                        cur,
+                        peer_id,
+                        "add",
+                        {
+                            "name": name,
+                            "principal_id": principal_id,
+                            "node_key": node_key,
+                            "address": str(address),
+                            "allowed_ips": ips,
+                        },
+                        changed_by,
+                    )
+    except psycopg.errors.UniqueViolation:
+        raise Conflict("that public key already has a peer") from None
+    except psycopg.errors.ForeignKeyViolation:
+        raise NotFound("no such principal or NODE") from None
+    _logger.info(
+        "WireGuard peer %s (%s) added by %s", peer_id, row["address"], changed_by
+    )
+    return row
+
+
+async def list_peers(pool, *, include_revoked: bool = False) -> list[dict]:
+    where = "" if include_revoked else " WHERE revoked_at IS NULL"
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                f"SELECT {_COLUMNS} FROM nettrades_wireguard_peer{where}"
+                " ORDER BY address, created_at"
+            )
+            return await cur.fetchall()
+
+
+async def revoke_peer(pool, peer_id: str, *, changed_by: str) -> dict:
+    """Revoke the peer. Revoking it again changes and records nothing."""
+    peer_id = tenancy._check_id(peer_id, "wgp", "peer_id")
+    async with pool.connection() as conn:
+        async with conn.transaction():
+            async with conn.cursor(row_factory=dict_row) as cur:
+                await cur.execute(
+                    "UPDATE nettrades_wireguard_peer SET revoked_at = now(),"
+                    " revoked_by = %s WHERE peer_id = %s AND revoked_at IS NULL"
+                    " RETURNING peer_id",
+                    (changed_by, peer_id),
+                )
+                if await cur.fetchone() is not None:
+                    await _record(cur, peer_id, "revoke", {}, changed_by)
+                    _logger.warning(
+                        "WireGuard peer %s revoked by %s", peer_id, changed_by
+                    )
+                await cur.execute(
+                    f"SELECT {_COLUMNS} FROM nettrades_wireguard_peer WHERE peer_id = %s",
+                    (peer_id,),
+                )
+                row = await cur.fetchone()
+    if row is None:
+        raise NotFound(f"no WireGuard peer {peer_id}")
+    return row
+
+
+async def render_peers(pool) -> str:
+    """The [Peer] sections of every peer that is not revoked, for the
+    interface's configuration. Names are left out: they are labels for
+    people, not for the interface."""
+    lines = [
+        "# NETTRADES WireGuard peers, from nettrades_infra.",
+        "# Generated: do not edit; add and revoke peers through the Coordinator.",
+    ]
+    for p in await list_peers(pool):
+        lines += [
+            "",
+            f"# {p['peer_id']}",
+            "[Peer]",
+            f"PublicKey = {p['public_key']}",
+            f"AllowedIPs = {', '.join(p['allowed_ips'])}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def server_info() -> dict:
+    """What a device needs to set up its side, all public: the interface's
+    public key and endpoint (when configured), the subnet and its address."""
+    net = subnet()
+    return {
+        "subnet": str(net),
+        "server_address": str(server_address(net)),
+        "server_public_key": os.environ.get(
+            "NETTRADES_WG_SERVER_PUBLIC_KEY", ""
+        ).strip()
+        or None,
+        "endpoint": os.environ.get("NETTRADES_WG_ENDPOINT", "").strip() or None,
+    }
