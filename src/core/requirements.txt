@@ -97,7 +97,7 @@ opencv-python-headless
 psycopg_pool
 psycopg
 circuitbreaker>=2.0.0
-tenacity>=9.0.0
+tenacity>=9.2.1
 
 # -----------------------------------------------------------------------------
 # hvac for OpenBao Vault API
