@@ -85,7 +85,7 @@ chmod +x scripts/*.sh scripts/lib/*.sh
 ./scripts/nettrades-setup.sh sub-hub --force --auto
 ```
 
-Phase 0 installs Docker, NVIDIA drivers (550), NVIDIA Container Toolkit, WireGuard, Node.js 20, Electron build dependencies, and Wine. A reboot is required after the NVIDIA driver install. The installers are idempotent; re-run the same command after reboot and Phase 0 continues from where it stopped.
+Phase 0 installs Docker, NVIDIA drivers (550), NVIDIA Container Toolkit, WireGuard, Node.js 22 (22.12 or later), Electron build dependencies, and Wine. A reboot is required after the NVIDIA driver install. The installers are idempotent; re-run the same command after reboot and Phase 0 continues from where it stopped.
 
 Phases 1–5 install the venv, generate .env with all secrets, build and start the Docker stack, install the 14 Odoo modules, and start Prometheus/Grafana.
 
