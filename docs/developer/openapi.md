@@ -216,7 +216,8 @@ Successful Response
 
 Cluster State
 
-Return the layer assignment and topology for a cluster.
+Return the layer assignment and topology for a cluster, with the
+health monitor's live node state.
 
 
 ### Parameters
@@ -1257,6 +1258,214 @@ Return the most recent routing events from the supervisor.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /rpc-clusters
+
+List Rpc Clusters
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /rpc-clusters
+
+Create Rpc Cluster
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /rpc-clusters/{cluster_id}
+
+Delete Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /rpc-clusters/{cluster_id}
+
+Get Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PATCH /rpc-clusters/{cluster_id}
+
+Update Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /rpc-clusters/{cluster_id}/members
+
+Set Rpc Cluster Members
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
 
 
 ### Responses

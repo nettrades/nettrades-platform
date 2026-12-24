@@ -266,6 +266,12 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/nodes/enrolment-tokens"),
             ("POST", "/nodes/enrolment-tokens/{token_id}/revoke"),
             ("POST", "/nodes/{node_key}/revoke"),
+            ("GET", "/rpc-clusters"),
+            ("POST", "/rpc-clusters"),
+            ("GET", "/rpc-clusters/{cluster_id}"),
+            ("PATCH", "/rpc-clusters/{cluster_id}"),
+            ("PUT", "/rpc-clusters/{cluster_id}/members"),
+            ("DELETE", "/rpc-clusters/{cluster_id}"),
         ]
     )
 

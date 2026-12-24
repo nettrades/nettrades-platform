@@ -84,6 +84,7 @@ from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
+import cluster_store
 import db
 import inference_providers
 import node_enrolment
@@ -521,6 +522,8 @@ async def lifespan(app: FastAPI):
     # is the rest of the NODEs' policy (issue #184).
     operational_mode.configure(pools.infra)
     node_policy.configure(pools.infra)
+    # RPC clusters (#24): the scheduler and the supervisor read them here.
+    cluster_store.configure(pools.infra)
     # Data-centre inference providers (#180): their keys are in OpenBao under
     # the provider token; their hosts count as the organisation's own.
     inference_providers.configure(
@@ -630,6 +633,7 @@ async def lifespan(app: FastAPI):
         ml_models.clear()
         operational_mode.configure(None)
         node_policy.configure(None)
+        cluster_store.configure(None)
         inference_providers.configure(None)
         placement.configure(None)
         operational_mode.set_registered_hosts(set())
@@ -1709,77 +1713,148 @@ async def routing_events(limit: int = 100):
 
 
 # =============================================================================
-# CLUSTER STATE ENDPOINT (NEW 2026-10)
+# RPC CLUSTERS (#24, ADR-024, ADR-043)
 # =============================================================================
-# Reads gpu.cluster.layer_assignment and related fields via the Odoo proxy,
-# then returns them alongside the live node state. Used by the Launcher's
-# Cluster tab to render the pipeline topology table.
+# The Coordinator's own records in nettrades_infra (cluster_store.py,
+# migration 0012). Reading needs a READ_ROLES principal; creating, changing,
+# naming the workers of and removing a cluster needs admin. Each change is
+# kept in nettrades_rpc_cluster_change with the caller.
+#
+#   GET    /rpc-clusters                 every cluster, with its workers
+#   POST   /rpc-clusters                 {"name", settings...} -> 201
+#   GET    /rpc-clusters/{id}
+#   PATCH  /rpc-clusters/{id}            {settings...}
+#   PUT    /rpc-clusters/{id}/members    {"node_keys": [...]}
+#   DELETE /rpc-clusters/{id}            its workers stay, in no cluster
+#   GET    /cluster/{id}                 a cluster and the live node state
+#                                        (the Launcher's Cluster tab; the
+#                                        service key only, as before)
+#
+# The settings are cluster_store.SETTINGS: the failover choices, which the
+# operational mode still limits (operational_mode.py), the external API's
+# provider and model, and the WireGuard mesh subnet.
 # =============================================================================
+def _cluster_error(e: Exception) -> HTTPException:
+    code = {
+        cluster_store.Invalid: status.HTTP_422_UNPROCESSABLE_ENTITY,
+        cluster_store.NotFound: status.HTTP_404_NOT_FOUND,
+        cluster_store.Conflict: status.HTTP_409_CONFLICT,
+        cluster_store.Unavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
+    }.get(type(e))
+    if code is None:
+        _logger.error("RPC cluster change not saved: %s", type(e).__name__)
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": "the change was not saved"},
+        )
+    return HTTPException(status_code=code, detail={"error": str(e)})
+
+
+async def _json_object(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": "the body must be JSON"},
+        ) from None
+    if not isinstance(body, dict):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": "the body must be a JSON object"},
+        )
+    return body
+
+
+@app.get("/rpc-clusters", dependencies=[Depends(_reader)])
+async def list_rpc_clusters():
+    pool = _require_infra_pool()
+    try:
+        return {"clusters": await cluster_store.list_clusters(pool)}
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.post("/rpc-clusters", status_code=status.HTTP_201_CREATED)
+async def create_rpc_cluster(
+    request: Request, caller: identity_access.Caller = Depends(_admin)
+):
+    body = await _json_object(request)
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.create(pool, body, changed_by=caller.changed_by)
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.get("/rpc-clusters/{cluster_id}", dependencies=[Depends(_reader)])
+async def get_rpc_cluster(cluster_id: int):
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.get(pool, cluster_id)
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.patch("/rpc-clusters/{cluster_id}")
+async def update_rpc_cluster(
+    cluster_id: int,
+    request: Request,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    body = await _json_object(request)
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.update(
+            pool, cluster_id, body, changed_by=caller.changed_by
+        )
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.put("/rpc-clusters/{cluster_id}/members")
+async def set_rpc_cluster_members(
+    cluster_id: int,
+    request: Request,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    body = await _json_object(request)
+    if set(body) != {"node_keys"}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": 'the body must be {"node_keys": [...]}'},
+        )
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.set_members(
+            pool, cluster_id, body["node_keys"], changed_by=caller.changed_by
+        )
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.delete("/rpc-clusters/{cluster_id}")
+async def delete_rpc_cluster(
+    cluster_id: int, caller: identity_access.Caller = Depends(_admin)
+):
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.delete(
+            pool, cluster_id, changed_by=caller.changed_by
+        )
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
 @app.get("/cluster/{cluster_id}")
 async def cluster_state(cluster_id: int):
-    """Return the layer assignment and topology for a cluster."""
-    import httpx
-
-    from rpc_scheduler import RPCScheduler
-
-    # Only the scoped service user, never an administrator (#3).
-    creds = service_credentials()
-    if creds is None:
-        raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
-    odoo_user, odoo_password = creds
-    odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-    api_key = os.getenv("ODOO_API_KEY", "")
-    odoo_db = os.getenv("ODOO_DB", "odoo")
-
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                odoo_db,
-                odoo_user,
-                odoo_password,
-                "gpu.cluster",
-                "read",
-                [[cluster_id]],
-                {
-                    "fields": [
-                        "id",
-                        "name",
-                        "trust_mode",
-                        "status",
-                        "layer_assignment",
-                        "allow_dynamo_fallback",
-                        "allow_rpc_partial_fallback",
-                        "allow_marketplace_fallback",
-                        "allow_external_api_fallback",
-                    ]
-                },
-            ],
-        },
-        "id": 1,
-    }
-    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-
+    """Return the layer assignment and topology for a cluster, with the
+    health monitor's live node state."""
+    pool = _require_infra_pool()
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(f"{odoo_url}/jsonrpc", json=payload, headers=headers)
-            r.raise_for_status()
-            body = r.json()
-            if body.get("error"):
-                raise HTTPException(status_code=502, detail=str(body["error"]))
-            clusters = body.get("result", [])
-            if not clusters:
-                raise HTTPException(
-                    status_code=404, detail=f"Cluster {cluster_id} not found"
-                )
-            cluster = clusters[0]
-    except HTTPException:
-        raise
+        cluster = await cluster_store.get(pool, cluster_id)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Odoo read failed: {e}")
+        raise _cluster_error(e) from None
 
     # Attach live node state from the health monitor.
     monitor = get_health_monitor()
@@ -1814,7 +1889,8 @@ async def cluster_state(cluster_id: int):
 # =============================================================================
 class _RelaunchRequest(BaseModel):
     cluster_id: int
-    exclude_node_id: Optional[int] = None
+    # The failed worker's node_key (nettrades_rpc_node, #24).
+    exclude_node_id: Optional[str] = None
     exclude_port: Optional[int] = None
 
 

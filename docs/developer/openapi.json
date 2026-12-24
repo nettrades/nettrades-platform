@@ -307,7 +307,7 @@
           "exclude_node_id": {
             "anyOf": [
               {
-                "type": "integer"
+                "type": "string"
               },
               {
                 "type": "null"
@@ -581,7 +581,7 @@
     },
     "/cluster/{cluster_id}": {
       "get": {
-        "description": "Return the layer assignment and topology for a cluster.",
+        "description": "Return the layer assignment and topology for a cluster, with the\nhealth monitor's live node state.",
         "operationId": "cluster_state_cluster__cluster_id__get",
         "parameters": [
           {
@@ -1441,6 +1441,180 @@
           }
         },
         "summary": "Routing Events"
+      }
+    },
+    "/rpc-clusters": {
+      "get": {
+        "operationId": "list_rpc_clusters_rpc_clusters_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Rpc Clusters"
+      },
+      "post": {
+        "operationId": "create_rpc_cluster_rpc_clusters_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Create Rpc Cluster"
+      }
+    },
+    "/rpc-clusters/{cluster_id}": {
+      "delete": {
+        "operationId": "delete_rpc_cluster_rpc_clusters__cluster_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "title": "Cluster Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Rpc Cluster"
+      },
+      "get": {
+        "operationId": "get_rpc_cluster_rpc_clusters__cluster_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "title": "Cluster Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rpc Cluster"
+      },
+      "patch": {
+        "operationId": "update_rpc_cluster_rpc_clusters__cluster_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "title": "Cluster Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Rpc Cluster"
+      }
+    },
+    "/rpc-clusters/{cluster_id}/members": {
+      "put": {
+        "operationId": "set_rpc_cluster_members_rpc_clusters__cluster_id__members_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "title": "Cluster Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Rpc Cluster Members"
       }
     },
     "/rpc/relaunch": {

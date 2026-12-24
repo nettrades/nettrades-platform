@@ -16,48 +16,29 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     monkeypatch.setenv("LANGGRAPH_API_KEY", api_key)
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.delenv("AUTH_ENABLED", raising=False)
-    # The scoped Odoo service user: without it the policy read is refused
-    # before any Odoo call (odoo_service_user, #3).
-    monkeypatch.setenv("ODOO_USER", "7")
-    monkeypatch.setenv("ODOO_PASSWORD", "service-test-password")
-
     import app as app_module
+    import cluster_store
     import routes.invoke as invoke_route
     from rpc_scheduler import RPCScheduler
 
-    odoo_reads = []
+    policy_reads = []  # reads of the cluster's failover policy (cluster_store, #24)
+    odoo_calls = []  # any HTTP client the supervisor opens: there must be none
     tracks = []  # the inference track bridge_route() chose, per request
     routing_events = []
 
-    class OdooClient:
+    async def failover_policy(pool):
+        policy_reads.append(pool)
+        if fail_policy_read:
+            raise OSError("nettrades_infra unavailable")
+        return 17, dict(cluster_store.off_policy(), allow_dynamo_fallback=True)
+
+    class NoHttp:
         def __init__(self, *args, **kwargs):
-            pass
+            odoo_calls.append(args)
+            raise AssertionError("the supervisor must not call Odoo for clusters")
 
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, exc_type, exc_value, traceback):
-            return False
-
-        async def post(self, url, **kwargs):
-            odoo_reads.append(url)
-            if fail_policy_read:
-                raise httpx.ConnectError(
-                    "Odoo policy service unavailable",
-                    request=httpx.Request("POST", url),
-                )
-            return SimpleNamespace(
-                status_code=200,
-                json=lambda: {
-                    "result": [
-                        {
-                            "id": 17,
-                            "trust_mode": "company_single_gpu",
-                            "allow_dynamo_fallback": True,
-                        }
-                    ]
-                },
-            )
+    monkeypatch.setattr(cluster_store, "pool", lambda: object())
+    monkeypatch.setattr(cluster_store, "failover_policy", failover_policy)
 
     class HealthMonitor:
         def get_healthy_nodes_by_role(self, role):
@@ -80,7 +61,7 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     monkeypatch.setattr(
         supervisor.operational_mode, "refresh", operational_mode_in_force
     )
-    monkeypatch.setattr(supervisor.httpx, "AsyncClient", OdooClient)
+    monkeypatch.setattr(supervisor.httpx, "AsyncClient", NoHttp)
     monkeypatch.setattr(supervisor, "get_health_monitor", lambda: HealthMonitor())
     monkeypatch.setattr(RPCScheduler, "pre_generation_check", pre_generation_check)
     monkeypatch.setattr(
@@ -106,11 +87,12 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
             }
         },
     )
-    return response, tracks, routing_events, odoo_reads, invoke_route
+    assert odoo_calls == []
+    return response, tracks, routing_events, policy_reads, invoke_route
 
 
-def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
-    response, tracks, routing_events, odoo_reads, invoke_route = (
+def test_failed_policy_read_returns_503_without_fallback(monkeypatch):
+    response, tracks, routing_events, policy_reads, invoke_route = (
         _invoke_with_policy_read(monkeypatch, fail_policy_read=True)
     )
 
@@ -118,7 +100,7 @@ def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
     assert response.headers["Retry-After"] == str(
         invoke_route.CLUSTER_RECOVERY_RETRY_AFTER_SECONDS
     )
-    assert len(odoo_reads) == 1
+    assert len(policy_reads) == 1
     assert tracks == []
     assert ("failover_tier6", "cluster_recovering") in routing_events
     fallback_events = {event for event, _ in routing_events}
@@ -133,21 +115,21 @@ def test_failed_odoo_policy_read_returns_503_without_fallback(monkeypatch):
 
 
 def test_allowed_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
-    response, tracks, _, odoo_reads, _ = _invoke_with_policy_read(
+    response, tracks, _, policy_reads, _ = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False
     )
 
     assert response.status_code == 200
-    assert len(odoo_reads) == 1
+    assert len(policy_reads) == 1
     assert tracks == ["dynamo"]
 
 
 def test_sovereign_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
     # Dynamo is the organisation's own computing, so 100% Sovereign AI keeps it.
-    response, tracks, _, odoo_reads, _ = _invoke_with_policy_read(
+    response, tracks, _, policy_reads, _ = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False, mode="sovereign"
     )
 
     assert response.status_code == 200
-    assert len(odoo_reads) == 1
+    assert len(policy_reads) == 1
     assert tracks == ["dynamo"]

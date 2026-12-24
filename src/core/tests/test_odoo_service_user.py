@@ -4,7 +4,7 @@
 only the rights the control plane needs, and the installer writes its id
 and password to `.env` as NETTRADES_SERVICE_UID / NETTRADES_SERVICE_PASSWORD.
 The services' own Odoo calls (the node inventory, cluster state, WireGuard
-peers, the RPC scheduler, the odoo-proxy's model fields) must use that user
+peers, the odoo-proxy's model fields) must use that user
 and nothing else:
 
 - no code falls back to Odoo user 1 (the superuser, which skips record
@@ -109,18 +109,19 @@ def test_wireguard_route_refuses_without_the_service_user(monkeypatch):
     assert called == []
 
 
-def test_rpc_scheduler_refuses_without_the_service_user(monkeypatch):
+def test_rpc_scheduler_makes_no_odoo_call_at_all(monkeypatch):
+    """Since #24 the scheduler reads its cluster from nettrades_infra
+    (cluster_store): it holds no Odoo account, no Odoo client and no
+    proxy address, so there is no Odoo call to make with any user."""
     monkeypatch.delenv("ODOO_USER", raising=False)
     monkeypatch.delenv("ODOO_PASSWORD", raising=False)
     import rpc_scheduler
 
-    assert not hasattr(rpc_scheduler, "ODOO_UID")
-    assert not hasattr(rpc_scheduler, "ODOO_PASSWORD")
-    sched = rpc_scheduler.RPCScheduler.__new__(rpc_scheduler.RPCScheduler)
-    import asyncio
-
-    with pytest.raises(rpc_scheduler.RPCSchedulerError, match="nettrades-service"):
-        asyncio.run(sched._odoo_rpc("gpu.cluster", "search_read", [[]]))
+    for name in ("ODOO_UID", "ODOO_PASSWORD", "PROXY_URL", "PROXY_API_KEY", "ODOO_DB"):
+        assert not hasattr(rpc_scheduler, name), name
+    for name in ("_odoo_rpc", "_odoo_rpc_sync_search", "_service_user"):
+        assert not hasattr(rpc_scheduler.RPCScheduler, name), name
+    assert "odoo_service_user" not in (CORE / "rpc_scheduler.py").read_text()
 
 
 def _load_proxy(monkeypatch, **env):

@@ -51,7 +51,7 @@ and the Odoo code is removed.
 
 | Module | Lines | What it does today | Where it goes |
 |---|---|---|---|
-| `nettrades_gpu_admin` | 6,422 | `gpu.node`, `gpu.cluster`, subnets, **NODE registration** (`/api/v1/gpu/register`, `gpu.registration.token`), network scan, install/remove node, fine-tune admin routes, pricing, credits, token economics, sharing schedule, model routing policy (`multimodal.config`, `inference.model.policy`) | **Coordinator:** NODE enrolment and registry (#24, ADR-034), clusters (#24 part 2). **HUB:** pricing, credits, token economics, sharing (ADR-037, M6). Network scan and install/remove routes are dropped, because NODEs enrol themselves. Model routing policy moves to the Coordinator. |
+| `nettrades_gpu_admin` | 6,422 | `gpu.node`, `gpu.cluster`, subnets, **NODE registration** (`/api/v1/gpu/register`, `gpu.registration.token`), network scan, install/remove node, fine-tune admin routes, pricing, credits, token economics, sharing schedule, model routing policy (`multimodal.config`, `inference.model.policy`) | **Coordinator:** NODE enrolment and registry (#24, ADR-034), clusters (#24 part 2, done: `/rpc-clusters`). **HUB:** pricing, credits, token economics, sharing (ADR-037, M6). Network scan and install/remove routes are dropped, because NODEs enrol themselves. Model routing policy moves to the Coordinator. |
 | `nettrades_bridge` | 3,921 | Hub-and-spoke routing, rate-limit cache, usage and audit logs, discovery routes | **Dropped.** Routing is the Coordinator's (ADR-007). The control plane's `bridge_integration.py`, which pointed at routes that didn't exist, is deleted (#17). Usage logs go to `nettrades_infra` and audit to ADR-038. |
 | `nettrades_core` | 3,594 | Companies and users, **secrets API** (`/api/secrets`), skills, fields, reputation, expert profiles, good answers, sandbox policy | **Coordinator:** identity (ADR-034), secrets through OpenBao (ADR-022), sandbox policy. **Expert loop (ADR-039):** fields, skills, reputation and qualified professionals. Projects, experience and reviews are rebuilt with the parked agents that use them: projects become *engagements*, reviews become per-field reputation, experience becomes part of the expert profile (ADR-043 decision 10, proposed). |
 | `nettrades_fairness` | 2,390 | Fairness audits, flags, metrics | **Coordinator, M3**, as part of AI governance (ADR-038, ADR-039) |
@@ -74,8 +74,8 @@ control plane.
 
 | Where | What depends on Odoo | Replacement |
 |---|---|---|
-| `src/core/app.py` | node inventory (`gpu.node`, `gpu.cluster`) | `nettrades_infra` (#158 part 1, #24 part 2) |
-| `src/core/supervisor.py`, `rpc_scheduler.py` | clusters, layer assignment, failover policy, warm spares | `nettrades_rpc_cluster` and a policy table (#24 part 2) |
+| `src/core/app.py` | the optional node inventory copy (`gpu.node`, `NETTRADES_ODOO_NODE_IMPORT`) | `nettrades_infra` (#158 part 1); clusters and `/cluster/{id}` read `nettrades_infra` since #24 |
+| `src/core/supervisor.py`, `rpc_scheduler.py` | none since #24: clusters, layer assignment, failover policy and warm spares are in `nettrades_rpc_cluster` and `nettrades_rpc_node` (`cluster_store.py`) | done (#24 part 2) |
 | `src/core/tools/llm_factory.py` | `nettrades.llm.company.config`, `gpu.cluster` utilisation | provider config (#25); utilisation from the health monitor |
 | `src/core/routes/wireguard.py` | `nettrades.wireguard` peers | a Coordinator table |
 | `src/core/bridge_integration.py` | `/api/bridge/route` (doesn't exist on the proxy) | **Deleted** (#17) |
@@ -128,7 +128,7 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 |---|---|---|---|
 | 1 | **ADR: Odoo exit and the Connector Gateway** (§9), with amendments | — | now |
 | 2 | **NODE enrolment and registry** on the Coordinator: single-use join token, per-NODE credential; the NODE daemon enrols with the Coordinator, GPU workers included (#322) | `gpu.registration.token`, `/api/v1/gpu/register`, the shared heartbeat secret (C7.4), the Odoo copy in #158. Each NODE gets its own key pair; the Coordinator takes the `node_id` from the credential and decides worker addresses (ADR-034) | M2 |
-| 3 | **Clusters and failover policy** in `nettrades_infra` | `gpu.cluster` in `supervisor.py`, `rpc_scheduler.py`, `llm_factory.py` | M2 (#24 part 2) |
+| 3 | **Clusters and failover policy** in `nettrades_infra` | `gpu.cluster` in `supervisor.py` and `rpc_scheduler.py`: **done** (#24; `cluster_store.py`, migration 0012, `/rpc-clusters`). `llm_factory.py`'s utilisation read goes with #25 | M2 (#24 part 2) |
 | 4 | **Identity: Keycloak on the Coordinator** (ADR-034). `nettrades-ui`, the admin console and the Launcher sign in through Keycloak. Local accounts, then Entra ID and Google brokered behind Keycloak. Roles and the identity mapping in NETTRADES' tables; a break-glass administrator; Odoo users imported and invited | Odoo login and password relay, Odoo groups, `uid <= 2` (M3), the Launcher's `.env` admin password | M2: Keycloak, local accounts, Entra and Google; Microsoft Graph user sync M2–M3; SCIM later |
 | 5 | **Secrets and provider config** in OpenBao through Coordinator APIs; the Launcher credentials view uses them | Odoo `/api/secrets`, `nettrades.llm.company.config` | M2 (#25) |
 | 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` (removed in #185: the mode is in `nettrades_infra`, `src/core/operational_mode.py`; data classes still to come) | M2 |

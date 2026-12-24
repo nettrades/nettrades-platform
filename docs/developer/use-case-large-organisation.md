@@ -90,7 +90,7 @@
 | | |
 |---|---|
 | **Decisions** | ADR-045 (proposed): placement by policy, priority classes, affinity per turn. |
-| **Code** | `supervisor.py` picks a track by whether the model fits in GPU memory, a static check. It doesn't look at queues or load, so it can't overflow at peak times. The routing policy is still read from Odoo (`gpu.cluster`, #24 part 2). |
+| **Code** | `supervisor.py` picks a track by whether the model fits in GPU memory, a static check. It doesn't look at queues or load, so it can't overflow at peak times. The RPC cluster's failover policy is read from `nettrades_infra` (`cluster_store.py`, #24). |
 
 **Gaps**
 

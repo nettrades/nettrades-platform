@@ -85,7 +85,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | Table | Purpose | Phase |
 | :--- | :--- | :--- |
 | `nettrades_rpc_node` | Node registry; heartbeat state incl. `draining` bool | Shipped |
-| `nettrades_rpc_cluster` | Cluster topology (model → node_ids) | Shipped |
+| `nettrades_rpc_cluster` | An RPC cluster: name, failover settings, WireGuard mesh subnet, last layer assignment; its workers are `nettrades_rpc_node` rows with its `cluster_id` (0012, #24). Changes in `nettrades_rpc_cluster_change` | Shipped |
 | `nettrades_agent_runs` | One row per agent invocation | Phase 1 |
 | `nettrades_agent_steps` | LangGraph step trace | Phase 1 |
 | `nettrades_tool_calls` | MCP / tool-call audit | Phase 1 |
