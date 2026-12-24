@@ -13,6 +13,24 @@ if [[ -z "${log_info:-}" ]]; then
 fi
 
 # -----------------------------------------------------------------------------
+# USER and HOME
+# -----------------------------------------------------------------------------
+# cloud-init, systemd units, `env -i` and some containers start a shell
+# without them, and every phase runs under `set -u`, where reading an unset
+# variable stops the script half way through its changes. Fill them in from
+# the account that runs the script. Values that are set are kept.
+if [[ -z "${USER:-}" ]]; then
+    USER="$(id -un)"
+fi
+if [[ -z "${HOME:-}" ]]; then
+    # With HOME unset, bash expands ~ to the account's home directory; with
+    # HOME empty it would expand to nothing.
+    unset HOME
+    HOME=~
+fi
+export USER HOME
+
+# -----------------------------------------------------------------------------
 # Output that must not reach the terminal or a CI log
 # -----------------------------------------------------------------------------
 # configure-odoo-admin.sh prints the service user's password and API key on
