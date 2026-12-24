@@ -11,14 +11,20 @@
 #                         these are request formats only.
 #     mode_lapse_seconds  how long a looser operational mode holds on a NODE
 #                         that can't reach the Coordinator.
+#     model_source        where the NODEs get models (#310, ADR-048
+#                         decision 5): internet (Hugging Face search and the
+#                         NETTRADES catalogue), catalogue (the catalogue
+#                         only, the default) or cache (the Coordinator's
+#                         model cache only, nothing from the internet).
 #
-#   Stored in nettrades_infra (migration 0005), one row, with a change
+#   Stored in nettrades_infra (migrations 0005 and 0010), one row, with a change
 #   record written in the same transaction as each change. The heartbeat
 #   answer carries it (for_nodes()); the NODE applies "stricter wins" with
 #   its local settings.
 #
-#   Fail closed: a policy that can't be read is sent as every format off,
-#   so a NODE never serves more than the administrator allowed. The NODE's
+#   Fail closed: a policy that can't be read is sent as every format off
+#   and models from the cache only, so a NODE never serves or downloads
+#   more than the administrator allowed. The NODE's
 #   own operational mode fails closed separately (operational_mode.py).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -35,6 +41,11 @@ _logger = logging.getLogger(__name__)
 
 FORMATS = ("chat_completions", "responses", "messages")
 LAPSE_MIN, LAPSE_MAX, LAPSE_DEFAULT = 60, 86400, 900
+# Loosest first; the last is the strictest. The CHECK in migration 0010
+# allows exactly these.
+MODEL_SOURCES = ("internet", "catalogue", "cache")
+MODEL_SOURCE_DEFAULT = "catalogue"
+_KEYS = {"api_formats", "mode_lapse_seconds", "model_source"}
 
 _pool: Optional[Any] = None
 
@@ -46,21 +57,22 @@ def configure(pool) -> None:
 
 
 def strictest() -> dict:
-    """Every format off: what the NODEs get while the policy is unreadable."""
+    """Every format off and models from the cache only: what the NODEs get
+    while the policy is unreadable."""
     return {
         "api_formats": {f: False for f in FORMATS},
         "mode_lapse_seconds": LAPSE_DEFAULT,
+        "model_source": MODEL_SOURCES[-1],
     }
 
 
 def validate(policy: Any) -> dict:
-    """The policy, checked: exactly the known formats, each a bool, and a
-    lapse time in range. Raises ValueError otherwise."""
-    if not isinstance(policy, dict) or set(policy) != {
-        "api_formats",
-        "mode_lapse_seconds",
-    }:
-        raise ValueError("policy needs exactly api_formats and mode_lapse_seconds")
+    """The policy, checked: exactly the known formats, each a bool, a lapse
+    time in range and one of the model sources. Raises ValueError otherwise."""
+    if not isinstance(policy, dict) or set(policy) != _KEYS:
+        raise ValueError(
+            "policy needs exactly api_formats, mode_lapse_seconds and model_source"
+        )
     formats = policy["api_formats"]
     if not isinstance(formats, dict) or set(formats) != set(FORMATS):
         raise ValueError(f"api_formats needs exactly {', '.join(FORMATS)}")
@@ -75,9 +87,13 @@ def validate(policy: Any) -> dict:
         raise ValueError(
             f"mode_lapse_seconds must be a whole number from {LAPSE_MIN} to {LAPSE_MAX}"
         )
+    source = policy["model_source"]
+    if not isinstance(source, str) or source not in MODEL_SOURCES:
+        raise ValueError(f"model_source must be one of {', '.join(MODEL_SOURCES)}")
     return {
         "api_formats": {f: formats[f] for f in FORMATS},
         "mode_lapse_seconds": lapse,
+        "model_source": source,
     }
 
 
@@ -85,6 +101,7 @@ def _from_row(row: dict) -> dict:
     return {
         "api_formats": {f: bool(row[f]) for f in FORMATS},
         "mode_lapse_seconds": int(row["mode_lapse_seconds"]),
+        "model_source": row["model_source"],
         "changed_by": row.get("changed_by", ""),
         "changed_at": row.get("changed_at"),
     }
@@ -92,7 +109,7 @@ def _from_row(row: dict) -> dict:
 
 _SELECT = (
     "SELECT chat_completions, responses, messages, mode_lapse_seconds,"
-    " changed_by, changed_at FROM nettrades_node_policy WHERE id = 1"
+    " model_source, changed_by, changed_at FROM nettrades_node_policy WHERE id = 1"
 )
 
 
@@ -110,6 +127,7 @@ async def read(pool) -> dict:
                 "messages": False,
             },
             "mode_lapse_seconds": LAPSE_DEFAULT,
+            "model_source": MODEL_SOURCE_DEFAULT,
             "changed_by": "",
             "changed_at": None,
         }
@@ -117,17 +135,25 @@ async def read(pool) -> dict:
 
 
 async def for_nodes() -> dict:
-    """The policy for the heartbeat answer; the strictest if unreadable."""
+    """The policy for the heartbeat answer; the strictest if unreadable.
+    A stored model source that isn't one of MODEL_SOURCES (the CHECK makes
+    that impossible) is sent as the strictest, never passed through."""
     if _pool is None:
         return strictest()
     try:
         p = await read(_pool)
     except Exception as e:  # fail closed on any read problem
-        _logger.error("NODE policy unreadable, sending every API format off: %s", e)
+        _logger.error(
+            "NODE policy unreadable, sending every API format off and"
+            " models from the cache only: %s",
+            e,
+        )
         return strictest()
+    source = p["model_source"]
     return {
         "api_formats": p["api_formats"],
         "mode_lapse_seconds": p["mode_lapse_seconds"],
+        "model_source": source if source in MODEL_SOURCES else MODEL_SOURCES[-1],
     }
 
 
@@ -146,20 +172,22 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
                 prev = await cur.fetchone()
                 await cur.execute(
                     "INSERT INTO nettrades_node_policy (id, chat_completions, responses,"
-                    " messages, mode_lapse_seconds, changed_by, changed_at)"
-                    " VALUES (1, %s, %s, %s, %s, %s, now())"
+                    " messages, mode_lapse_seconds, model_source, changed_by, changed_at)"
+                    " VALUES (1, %s, %s, %s, %s, %s, %s, now())"
                     " ON CONFLICT (id) DO UPDATE SET"
                     " chat_completions = EXCLUDED.chat_completions,"
                     " responses = EXCLUDED.responses, messages = EXCLUDED.messages,"
                     " mode_lapse_seconds = EXCLUDED.mode_lapse_seconds,"
+                    " model_source = EXCLUDED.model_source,"
                     " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at"
                     " RETURNING chat_completions, responses, messages, mode_lapse_seconds,"
-                    " changed_by, changed_at",
+                    " model_source, changed_by, changed_at",
                     (
                         f["chat_completions"],
                         f["responses"],
                         f["messages"],
                         new["mode_lapse_seconds"],
+                        new["model_source"],
                         changed_by,
                     ),
                 )

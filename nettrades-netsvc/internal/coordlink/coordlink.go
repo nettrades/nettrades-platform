@@ -335,6 +335,10 @@ type heartbeatAnswer struct {
 		// before #184): the default formats apply.
 		APIFormats       *policy.Formats `json:"api_formats"`
 		ModeLapseSeconds int             `json:"mode_lapse_seconds"`
+		// ModelSource is nil when the Coordinator doesn't send it (one from
+		// before #310): its default, the catalogue, applies. A value that
+		// isn't one of the three is cache only (policy.KnownSource).
+		ModelSource *string `json:"model_source"`
 	} `json:"policy"`
 }
 
@@ -421,6 +425,10 @@ func (h *Heartbeater) Beat(parent context.Context) error {
 		}
 		if answer.Policy.APIFormats != nil {
 			org.Formats = *answer.Policy.APIFormats
+		}
+		org.ModelSource = policy.SourceCatalogue
+		if answer.Policy.ModelSource != nil {
+			org.ModelSource = policy.KnownSource(*answer.Policy.ModelSource)
 		}
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode

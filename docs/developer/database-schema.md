@@ -91,7 +91,16 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_tool_calls` | MCP / tool-call audit | Phase 1 |
 | `nettrades_saga_log` | Distributed saga state | Shipped (0001) |
 | `nettrades_idempotency_keys` | ACID idempotency for retried requests | Shipped (0001) |
+| `nettrades_session_binding` | Durable form of a session's pinned inference track | Shipped (0001) |
+| `nettrades_failure_log` | One row each time a failover tier fires | Shipped (0001) |
+| `nettrades_secrets`, `nettrades_secrets_audit` | Operator-configurable secrets (ADR-015) and each access to them | Shipped (0001) |
+| `nettrades_admin_audit` | One row per state-changing admin-console action, with before and after | Shipped (0001) |
+| `nettrades_egress_audit` | One row per outbound connection to a system outside the tenant's network | Shipped (0001) |
+| `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed) and each NODE's own credential (#162) | Shipped (0003) |
+| `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
+| `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010); a record per change | Shipped (0005, 0010) |
 | `nettrades_inference_provider` | Data-centre inference engines; keys in OpenBao, never here (#180) | Shipped (0006) |
+| `nettrades_inference_provider_change` | One record per provider change | Shipped (0006) |
 | `nettrades_tenant` | The one tenant of this Coordinator (ADR-028) | Shipped (0007) |
 | `nettrades_workspace` | Workspaces inside the tenant, one default (ADR-044) | Shipped (0007) |
 | `nettrades_principal` | Users and service accounts, keyed by NETTRADES' own ID | Shipped (0007) |

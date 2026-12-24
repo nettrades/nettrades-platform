@@ -634,6 +634,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
             "operational_mode": "sovereign",
             "api_formats": formats,
             "mode_lapse_seconds": 900,
+            "model_source": "catalogue",
         }
 
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
@@ -645,6 +646,7 @@ def test_heartbeat_answer_carries_the_operational_mode(monkeypatch, infra, pg_da
                 "messages": False,
             },
             "mode_lapse_seconds": 300,
+            "model_source": "cache",
         }
         r = c.put("/node-policy", headers=KEY, json=new)
         assert r.status_code == 200, r.text

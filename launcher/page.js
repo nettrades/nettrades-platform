@@ -1058,7 +1058,13 @@
 		    availBody.id = 'node-catalog-body';
 		    availBody.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
 		    availBody.textContent = 'Loading catalogue…';
-		    available.append(availTitle, availBody);
+		    // Where the organisation lets this NODE get models (#310), filled
+		    // in by refreshCatalog; hidden when downloads are allowed.
+		    const sourceNote = document.createElement('p');
+		    sourceNote.id = 'node-catalog-source-note';
+		    sourceNote.setAttribute('role', 'status');
+		    sourceNote.style.cssText = 'display:none;font-size:13px;color:#e0b050;margin:0 0 12px;';
+		    available.append(availTitle, sourceNote, availBody);
 		    container.appendChild(available);
 		    setTimeout(() => refreshCatalog(), 0);
 
@@ -1400,7 +1406,16 @@
             try { r = await window.api.nodeCatalog(); } catch (e) { r = { success: false, error: e.message }; }
             body.textContent = '';
             if (!r.success) { body.textContent = `Catalogue unavailable: ${r.error || 'unknown error'}`; return; }
-            for (const e of r.entries) body.appendChild(catalogCard(e, r.dockerAvailable));
+            // #310: the organisation's model source. Without a daemon answer
+            // (modelSource undefined) the buttons stay: the download itself
+            // is checked again in main.js and by the daemon.
+            const nodeAllowed = r.modelSource === undefined || ModelSource.allows(r.modelSource, 'catalogue');
+            const note = document.getElementById('node-catalog-source-note');
+            if (note) {
+                note.textContent = nodeAllowed ? '' : (r.modelSourceText || ModelSource.describe(r.modelSource));
+                note.style.display = nodeAllowed ? 'none' : '';
+            }
+            for (const e of r.entries) body.appendChild(catalogCard({ ...e, nodeAllowed }, r.dockerAvailable));
             for (const e of r.dockerOnly || []) body.appendChild(catalogCard({ ...e, dockerOnly: true }, r.dockerAvailable));
         }
 
@@ -1457,6 +1472,13 @@
                     done.textContent = '✅ On this computer';
                     done.disabled = true;
                     actions.appendChild(done);
+                } else if (e.nodeAllowed === false) {
+                    // Set by the organisation (#310): no download button.
+                    const off = document.createElement('span');
+                    off.className = 'catalog-source-off';
+                    off.style.cssText = 'font-size:12px;color:#8a9bb5;';
+                    off.textContent = 'Set by your organisation';
+                    actions.appendChild(off);
                 } else if (nodeDownloads[e.id]) {
                     // A download started before this re-render: keep showing its progress.
                     const prog = document.createElement('button');
@@ -1924,6 +1946,12 @@
             const detail = document.createElement('p');
             detail.style.cssText = 'margin:0 0 12px;font-size:12px;color:#8a9bb5;';
             detail.textContent = v.mode.detail;
+            // Where models may come from (#310): set by the organisation on
+            // an enrolled NODE, shown here with the mode.
+            const models = document.createElement('p');
+            models.id = 'node-policy-model-source';
+            models.style.cssText = 'margin:0 0 12px;font-size:12px;color:#8a9bb5;';
+            models.textContent = ModelSource.describe(ModelSource.inForce(r));
 
             const modeRow = document.createElement('label');
             modeRow.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:13px;';
@@ -1981,7 +2009,7 @@
                 }
                 refreshNodePolicy();
             });
-            body.append(now, detail, modeRow, list, save);
+            body.append(now, detail, models, modeRow, list, save);
         }
         // ─── end of the NODE policy ───
 

@@ -8,6 +8,8 @@
 //     GET  /v1/models              downloaded models (OpenAI list shape)
 //     POST /v1/models/download     start a model download (202 + job id)
 //     GET  /v1/models/download/{id}  download progress
+//                                  (POST is 403 when the organisation's
+//                                  model source is cache only, #310)
 //     POST /v1/chat/completions    OpenAI Chat Completions, forwarded to llama-server
 //     POST /v1/responses           OpenAI Responses, forwarded (#184)
 //     POST /v1/messages            Anthropic Messages, forwarded (#184)
@@ -469,6 +471,16 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	// #310: the organisation's model source. With cache only, nothing is
+	// downloaded from the internet, whoever asks: the Launcher checks too,
+	// but this check holds for any caller with the daemon token. Downloads
+	// from the Coordinator's model cache (ADR-048 decision 5) will be the
+	// one exception once the cache exists. Catalogue versus internet is
+	// checked in the Launcher, which holds the catalogue.
+	if src := s.effective().ModelSource; src == policy.SourceCache {
+		writeErr(w, http.StatusForbidden, "your organisation gets models only from its Coordinator's model cache: downloads from the internet are switched off on this computer")
 		return
 	}
 	// Background ctx: the download must outlive this HTTP request.

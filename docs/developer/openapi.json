@@ -261,11 +261,21 @@
             "minimum": 60.0,
             "title": "Mode Lapse Seconds",
             "type": "integer"
+          },
+          "model_source": {
+            "enum": [
+              "internet",
+              "catalogue",
+              "cache"
+            ],
+            "title": "Model Source",
+            "type": "string"
           }
         },
         "required": [
           "api_formats",
-          "mode_lapse_seconds"
+          "mode_lapse_seconds",
+          "model_source"
         ],
         "title": "_NodePolicyRequest",
         "type": "object"
