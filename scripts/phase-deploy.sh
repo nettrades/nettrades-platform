@@ -1875,23 +1875,21 @@ EOF
     echo "============================================================"
 
     # -----------------------------------------------------------------------------
-    # 13. Set up cron for daily backups
+    # 13. Nightly backups (#13)
     # -----------------------------------------------------------------------------
-    log_step "Setting up cron for daily backups..."
-
-    BACKUP_SCRIPT="$SCRIPT_DIR/backup.sh"
-    if [[ -f "$BACKUP_SCRIPT" ]]; then
-        if command -v crontab &>/dev/null; then
-            (crontab -l 2>/dev/null | grep -v "$BACKUP_SCRIPT" || echo "") > /tmp/cron.tmp
-            echo "0 2 * * * $BACKUP_SCRIPT >> $LOGS_DIR/backup.log 2>&1" >> /tmp/cron.tmp
-            crontab /tmp/cron.tmp
-            rm /tmp/cron.tmp
-            log_success "Cron backup scheduled at 2 AM daily"
-        else
-            log_warning "crontab not found – skipping cron setup"
-        fi
-    else
-        log_warning "backup.sh not found – skipping cron setup"
+    # nettrades-backup.timer runs scripts/backup.sh --auto --remote at 02:00
+    # as the deploy user (the account that ran this phase, which is in the
+    # docker group), and replaces the cron line earlier versions added, so
+    # the backup never runs twice. Without systemd, a cron line does it.
+    # Running this again changes nothing. A failure doesn't undo the
+    # deployment, but it is reported with the command that finishes it.
+    log_step "Scheduling nightly backups..."
+    # shellcheck source=lib/backup-timer.sh
+    source "$SCRIPT_DIR/lib/backup-timer.sh"
+    BACKUP_USER="${SUDO_USER:-$(id -un)}"
+    if ! nettrades_schedule_backups "$PROJECT_ROOT" "$BACKUP_USER"; then
+        log_warning "Nightly backups were not scheduled. Schedule them with:"
+        log_warning "  source scripts/lib/backup-timer.sh && nettrades_schedule_backups \"$PROJECT_ROOT\" $BACKUP_USER"
     fi
 
     # -----------------------------------------------------------------------------
@@ -2181,6 +2179,7 @@ EOF
     # 18. Display final status
     # -----------------------------------------------------------------------------
     cd "$PROJECT_ROOT"
+
     mark_phase_complete 2
     touch /tmp/nettrades-phase2-completed
 
