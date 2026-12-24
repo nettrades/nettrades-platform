@@ -73,6 +73,7 @@
         'saveHubSettings',
         'saveSettings',
         'sendMessage',
+        'stopMessage',
         'showListGPU',
         'showWelcome',
         'startAllContainers',

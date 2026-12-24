@@ -34,6 +34,7 @@
             selectedModel: '',
             temperature: 0.7,
             isLoading: false,
+            chatStreamId: null, // the streamed answer being written (#347)
             setupProgress: 0,
             setupRunning: false,
             nodes: [],
@@ -925,9 +926,29 @@
                              · intent: <span style="color:#8a9bb5;">${escapeHtml(msg.meta.intent)}</span>
                            </div>`
                         : '';
-                    div.innerHTML = `<div>${escapeHtml(msg.content)}</div>
+                    div.innerHTML = `<div class="message-text">${escapeHtml(msg.content)}</div>
+                                     ${msg.note ? `<div class="message-note">${escapeHtml(msg.note)}</div>` : ''}
                                      <div class="time" style="font-size:10px;color:#4a5f7a;margin-top:4px;">${escapeHtml(msg.time || 'Just now')}</div>
                                      ${meta}`;
+                    // The answer being written (#347): showStreamText puts
+                    // each new piece of text here, as text, never as HTML.
+                    if (msg.streaming) div.querySelector('.message-text').id = 'chat-stream-text';
+                    // A reasoning model's thinking, apart from the answer
+                    // (#347): open while it thinks, folded once it answers.
+                    // Built with DOM calls, and its text set as text.
+                    if (msg.reasoning) {
+                        const details = document.createElement('details');
+                        details.className = 'message-thinking';
+                        details.open = !!(msg.streaming && !msg.content);
+                        const summary = document.createElement('summary');
+                        summary.textContent = 'Thinking';
+                        const thought = document.createElement('div');
+                        thought.className = 'message-thinking-text';
+                        thought.textContent = msg.reasoning;
+                        if (msg.streaming) thought.id = 'chat-stream-thinking';
+                        details.append(summary, thought);
+                        div.prepend(details);
+                    }
                     messages.appendChild(div);
                 });
             }
@@ -937,7 +958,9 @@
             inputArea.className = 'chat-input-container';
             inputArea.innerHTML = `
                 <input type="text" id="chat-input" placeholder="Type your message..." ${state.isLoading ? 'disabled' : ''}>
-                <button data-action="sendMessage" ${state.isLoading ? 'disabled' : ''}>Send</button>
+                ${state.chatStreamId
+                    ? '<button data-action="stopMessage" id="chat-stop">Stop</button>'
+                    : `<button data-action="sendMessage" ${state.isLoading ? 'disabled' : ''}>Send</button>`}
             `;
             container.appendChild(inputArea);
 
@@ -4665,6 +4688,29 @@
 
         // ─── Actions ───
 
+        // The answer being written (#347): its text, set as text. The view
+        // follows the answer only while the person is at the bottom, so
+        // scrolling up to read is not undone by each new piece.
+        function showStreamText(text, reasoning) {
+            const el = document.getElementById('chat-stream-text');
+            if (!el) return;
+            const box = document.getElementById('chat-messages');
+            const atBottom = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+            el.textContent = text;
+            const think = document.getElementById('chat-stream-thinking');
+            if (think && typeof reasoning === 'string') think.textContent = reasoning;
+            if (box && atBottom) box.scrollTop = box.scrollHeight;
+        }
+
+        // Stop (#347): ends the answer being written. The text so far stays.
+        window.stopMessage = async function() {
+            const id = state.chatStreamId;
+            if (!id) return;
+            const btn = document.getElementById('chat-stop');
+            if (btn) btn.disabled = true;
+            try { await window.api.nodeChatStop(id); } catch (_) { /* the answer may already have ended */ }
+        };
+
         // ═══════════════════════════════════════════════════════════════════════════
 		// CHAT INVOCATION — real POST to LangGraph, with thread affinity
 		// ═══════════════════════════════════════════════════════════════════════════
@@ -4699,43 +4745,77 @@
 		    }
 
 		    // A model on this computer: the Node daemon's OpenAI-compatible chat,
-		    // behind the Launcher's VRAM admission check (A1).
+		    // behind the Launcher's VRAM admission check (A1), streamed (#347):
+		    // the answer appears as it is written, and Stop ends it.
 		    if ((state.selectedModel || '').startsWith('node:')) {
 		        const model = state.selectedModel.slice('node:'.length);
+		        const history = state.messages.filter(m => (m.role === 'user' || m.role === 'assistant') && !m.isError)
+		            .map(m => ({ role: m.role, content: m.content }));
+		        const msg = {
+		            role: 'assistant',
+		            content: '',
+		            reasoning: '',
+		            time: new Date().toLocaleTimeString(),
+		            meta: { track: 'this computer', intent: model },
+		            streaming: true,
+		        };
+		        const streamId = crypto.randomUUID();
+		        state.messages.push(msg);
+		        state.chatStreamId = streamId;
+		        if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
+		        const off = window.api.onNodeChatText((d) => {
+		            if (!d || d.id !== streamId || typeof d.text !== 'string') return;
+		            const firstThought = !msg.reasoning && typeof d.reasoning === 'string' && d.reasoning;
+		            const firstWord = !msg.content && d.text;
+		            if (typeof d.reasoning === 'string') msg.reasoning += d.reasoning;
+		            msg.content += d.text;
+		            // The thinking section appears with the first thought, and
+		            // folds with the first word of the answer: redraw then.
+		            if ((firstThought || (firstWord && msg.reasoning)) && container) {
+		                container.innerHTML = '';
+		                container.appendChild(views.chat());
+		            }
+		            showStreamText(msg.content, msg.reasoning);
+		        });
+		        let r;
 		        try {
-		            const r = await window.api.nodeChat({
+		            r = await window.api.nodeChatStream(streamId, {
 		                model,
 		                temperature: Number.isFinite(state.temperature) ? state.temperature : 0.7,
-		                messages: state.messages.filter(m => (m.role === 'user' || m.role === 'assistant') && !m.isError)
-		                    .map(m => ({ role: m.role, content: m.content })),
+		                messages: history,
 		            });
-		            const reply = r && r.success && r.data && Array.isArray(r.data.choices) && r.data.choices[0]
-		                && r.data.choices[0].message ? r.data.choices[0].message.content : null;
-		            if (typeof reply === 'string') {
-		                state.messages.push({
-		                    role: 'assistant',
-		                    content: reply || '(empty response)',
-		                    time: new Date().toLocaleTimeString(),
-		                    meta: { track: 'this computer', intent: model },
-		                });
-		            } else {
-		                const why = (r && (r.error || (r.data && r.data.error && (r.data.error.message || r.data.error))))
-		                    || (r && r.status ? `HTTP ${r.status}` : 'no answer');
-		                state.messages.push({
-		                    role: 'assistant',
-		                    content: `❌ The model on this computer did not answer: ${typeof why === 'string' ? why : JSON.stringify(why)}`,
-		                    time: new Date().toLocaleTimeString(),
-		                    isError: true,
-		                });
-		            }
 		        } catch (e) {
-		            state.messages.push({ role: 'assistant', content: `❌ Error: ${e.message || e}`, time: new Date().toLocaleTimeString(), isError: true });
+		            r = { success: false, error: e.message || String(e), content: msg.content };
 		        } finally {
-		            state.isLoading = false;
-		            if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
-		            const msgContainer = document.getElementById('chat-messages');
-		            if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
+		            off();
 		        }
+		        // The main process's copy is the whole answer: it includes any
+		        // text sent in the last batch.
+		        if (r && typeof r.content === 'string' && r.content.length >= msg.content.length) msg.content = r.content;
+		        if (r && typeof r.reasoning === 'string' && r.reasoning.length >= msg.reasoning.length) msg.reasoning = r.reasoning;
+		        msg.streaming = false;
+		        if (r && r.success) {
+		            if (!msg.content && msg.reasoning && r.finishReason === 'length') {
+		                msg.note = 'The model used all its room thinking and did not answer. Ask again, or allow longer answers.';
+		            } else if (!msg.content) {
+		                msg.content = '(empty response)';
+		            }
+		        } else if (r && r.stopped) {
+		            msg.note = 'Stopped';
+		        } else {
+		            const why = (r && r.error) || (r && r.status ? `HTTP ${r.status}` : 'no answer');
+		            if (msg.content) {
+		                msg.note = `❌ The answer stopped: ${why}`;
+		            } else {
+		                msg.content = `❌ The model on this computer did not answer: ${why}`;
+		                msg.isError = true;
+		            }
+		        }
+		        state.chatStreamId = null;
+		        state.isLoading = false;
+		        if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }
+		        const msgContainer = document.getElementById('chat-messages');
+		        if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
 		        return;
 		    }
 
@@ -4801,6 +4881,8 @@
         };
 
         window.clearChat = function() {
+            // An answer still being written is stopped first (#347).
+            if (state.chatStreamId) window.stopMessage();
             state.messages = [];
             const container = document.getElementById('tab-chat');
             if (container) { container.innerHTML = ''; container.appendChild(views.chat()); }

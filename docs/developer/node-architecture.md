@@ -482,15 +482,12 @@ The following are not implemented:
 - Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
   files must be signed with the app.
 - The `nettrades-node` rename.
-- The SQLite store.
-- VRAM admission.
+- The SQLite store, so the Launcher's chat keeps no history yet.
+- VRAM admission in the daemon itself: the Launcher checks the fit before a
+  load (#28).
 - WireGuard on Linux and macOS.
-- Streaming chat to the Launcher UI (IPC returns complete responses).
 - An Intel macOS bundle (`mac-x64`).
 - A CUDA engine for Jetson GPUs (the arm64 engine is CPU only).
 - `goreleaser`: bundles are built by `scripts/build-node-bundle.sh`.
-- The enrolment client and the GPU worker role in the daemon (#181).
-- Application keys (#178).
 - Host-safety modes and settings (#173 to #175).
-- Discovery, pairing codes, fleet tokens and the model cache (ADR-048,
-  proposed).
+- Discovery, pairing codes, fleet tokens and the model cache (ADR-048).
