@@ -25,7 +25,7 @@ if [[ "$OS" == "Linux" ]]; then
     if ! command -v wg &>/dev/null; then
         echo "WireGuard not found. Installing..."
         if command -v apt-get &>/dev/null; then
-            sudo apt-get update && sudo apt-get install -y wireguard
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends wireguard-tools iptables
         elif command -v yum &>/dev/null; then
             sudo yum install -y wireguard-tools
         else

@@ -25,7 +25,7 @@
         }
 
         /* ─── Scrollbar ─── */
-        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
         ::-webkit-scrollbar-track { background: transparent; }
         ::-webkit-scrollbar-thumb { background: #2a2a3a; border-radius: 3px; }
         ::-webkit-scrollbar-thumb:hover { background: #3a3a4a; }
@@ -367,16 +367,21 @@
         .node-card .node-status.offline { background: #6a6a7a; }
 
         /* ─── Chat Interface ─── */
+        /* The chat takes the height of the window: only the messages scroll,
+           and the message box stays in view. In a wide window the messages
+           keep to a column in the middle, so lines stay short enough to read. */
+        #tab-chat.active { height: 100%; }
         .chat-container { display: flex; flex-direction: column; height: 100%; }
         .chat-messages {
             flex: 1;
+            min-height: 0;
             overflow-y: auto;
-            padding: 16px;
+            padding: 16px max(16px, calc((100% - 960px) / 2));
             display: flex;
             flex-direction: column;
             gap: 12px;
-            max-height: 500px;
         }
+        .chat-messages > * { flex: none; }
 
         /* views.chat (page.js) renders messages as .message.message-user and
            .message.message-assistant; .chat-message is the older name. */
@@ -412,8 +417,53 @@
 
         .chat-message.user .role { color: rgba(255, 255, 255, 0.6); }
         .chat-message .content { font-size: 14px; line-height: 1.6; white-space: pre-wrap; }
-        /* An answer keeps its line breaks, as it streams and after (#347). */
+        .message.message-assistant { max-width: 92%; }
+        /* What a person typed keeps its line breaks. */
         .message .message-text { font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+        /* What is said in a chat can be selected and copied. */
+        .message-text, .message-note, .message-thinking-text { user-select: text; cursor: text; }
+
+        /* A model's answer with its formatting: the elements that markdown.js
+           makes. The page takes the space around every element away (see
+           Reset & Base), so it is given back here. */
+        .message .md { white-space: normal; overflow-wrap: break-word; }
+        .md > * + *, .md li > * + *, .md blockquote > * + * { margin-top: 10px; }
+        .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { font-weight: 600; line-height: 1.3; color: #fff; }
+        .md h1 { font-size: 20px; }
+        .md h2 { font-size: 18px; }
+        .md h3 { font-size: 16px; }
+        .md h4, .md h5, .md h6 { font-size: 14px; }
+        .md > * + h1, .md > * + h2, .md > * + h3 { margin-top: 18px; }
+        .md ul, .md ol { padding-inline-start: 26px; }
+        .md li + li, .md li > ul, .md li > ol { margin-top: 4px; }
+        .md blockquote { padding-inline-start: 12px; border-inline-start: 3px solid rgba(255, 255, 255, 0.2); color: #b8c4d6; }
+        .md hr { border: 0; border-top: 1px solid rgba(255, 255, 255, 0.15); }
+        .md a { color: #7fb0ff; cursor: pointer; }
+        .md .md-site { color: #8a9bb5; font-size: 12px; }
+        .md code, .md .md-math { font-family: ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace; font-size: 13px; }
+        .md code { padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
+        .md div.md-math { overflow-x: auto; white-space: pre; }
+        .md .md-code { border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; background: #0b0f16; overflow: hidden; }
+        .md .md-code-head {
+            display: flex; justify-content: space-between; align-items: center; padding: 4px 6px 4px 12px;
+            background: rgba(255, 255, 255, 0.05); color: #8a9bb5; font-size: 11px; user-select: none; cursor: default;
+        }
+        .md .md-code pre { padding: 10px 12px; overflow-x: auto; line-height: 1.5; }
+        .md .md-code pre code { padding: 0; background: none; white-space: pre; }
+        .md .md-copy, .message .message-copy {
+            padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: #8a9bb5; font-size: 11px; cursor: pointer;
+        }
+        .md .md-copy:hover, .message .message-copy:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+        .message .message-copy { margin-inline-start: 8px; }
+        .message .time { margin-top: 4px; font-size: 11px; color: #8a9bb5; }
+        .message.message-user .time { color: rgba(255, 255, 255, 0.8); }
+        .md .md-table { overflow-x: auto; }
+        .md table { border-collapse: collapse; font-size: 13px; }
+        .md th, .md td { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, 0.15); text-align: start; vertical-align: top; }
+        .md th { background: rgba(255, 255, 255, 0.06); font-weight: 600; }
+        .md .md-left { text-align: left; }
+        .md .md-center { text-align: center; }
+        .md .md-right { text-align: right; }
         .message .message-note { font-size: 12px; color: #8a9bb5; margin-top: 6px; }
         /* A reasoning model's thinking, folded under its answer (#347). */
         .message .message-thinking { margin-bottom: 8px; font-size: 12px; color: #8a9bb5; }
@@ -1776,6 +1826,7 @@
     <script src="model-source.js"></script>
     <script src="view-level.js"></script>
     <script src="download-sites.js"></script>
+    <script src="markdown.js"></script>
     <script src="page.js"></script>
 </body>
 </html>

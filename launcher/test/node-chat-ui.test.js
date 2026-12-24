@@ -38,10 +38,33 @@ test('the Docker-folder list does not claim "No models installed" on its own', (
     assert.doesNotMatch(html, /<h3>No models installed<\/h3>/);
 });
 
-test('the streamed answer is set as text, never as HTML (#347)', () => {
-    const show = fnBody('function showStreamText(');
-    assert.match(show.slice(0, 600), /el\.textContent = text;/);
-    assert.doesNotMatch(show.slice(0, 600), /innerHTML/);
+test('an answer is shown by the formatter, as it streams and after; nothing of it is set as HTML (#347, #416)', () => {
+    const show = fnBody('function showStreamText(').slice(0, 900);
+    assert.match(show, /showAnswer\(el, text\);/);
+    assert.doesNotMatch(show, /innerHTML/);
+    const answer = fnBody('function showAnswer(').slice(0, 500);
+    assert.match(answer, /Markdown\.show\(el, text, \{ onCopy: copyText \}\)/);
+    assert.doesNotMatch(answer, /innerHTML/);
+    // Only the model's answers are formatted: the person's own words and
+    // error messages are shown exactly as they are.
+    const view = fnBody('views.chat = function()');
+    assert.match(view, /if \(msg\.role === 'assistant' && !msg\.isError\) showAnswer\(text, msg\.content\);\s*else text\.textContent = msg\.content;/);
+    assert.doesNotMatch(view, /escapeHtml\(msg\.content\)/, 'the text of a message is not put in HTML');
+});
+
+test('the formatter is loaded before the page script, and is packaged (#416)', () => {
+    const a = html.indexOf('<script src="markdown.js"></script>');
+    const b = html.indexOf('<script src="page.js"></script>');
+    assert.ok(a > 0 && a < b, 'markdown.js is loaded before page.js');
+    assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).build.files.includes('markdown.js'));
+});
+
+test('every element the formatter makes has its style (#416)', () => {
+    const made = fs.readFileSync(path.join(__dirname, '..', 'markdown.js'), 'utf8');
+    const classes = new Set([...made.matchAll(/class: '(md-[a-z-]+)'/g)].map((m) => m[1]));
+    for (const c of ['md-left', 'md-right', 'md-center']) classes.add(c);
+    assert.ok(classes.size >= 8, [...classes].join());
+    for (const c of classes) assert.ok(html.includes(`.${c}`), `no style for ${c}`);
 });
 
 test('Stop replaces Send while an answer is written, and is an allowed action (#347)', () => {

@@ -47,7 +47,7 @@
 //   npm start
 // =============================================================================
 
-const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, net } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, net, session } = require('electron');
 const { coordinatorUrl, seg } = require('./coordinator-url');
 const { autoUpdater } = require('electron-updater');
 const updateSignature = require('./update-signature');
@@ -72,6 +72,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
+const modeView = require('./mode-view');
 const modelSource = require('./model-source');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
@@ -420,6 +421,22 @@ function createWindow() {
     });
 }
 
+// Electron's spell checker downloads its dictionaries from a Google server the
+// first time the Launcher starts. Nothing may leave this computer unless the
+// person or the administrator chose it, so the checker is off, for every
+// session: the updater has one of its own. macOS checks spelling itself, on
+// the computer, and keeps it.
+//
+// The download is already waiting when a session is handed to us, and
+// setSpellCheckerEnabled(false) or a window's "spellcheck: false" do not stop
+// it. An empty list of languages does. test-e2e/first-start-requests.js checks
+// that a first start contacts nothing.
+function turnOffSpellChecker(ses) {
+    if (process.platform === 'darwin') return;
+    ses.setSpellCheckerLanguages([]);
+    ses.setSpellCheckerEnabled(false);
+}
+
 // Web permissions (issue #164): Electron grants every permission a page asks
 // for unless the session says otherwise. permission-policy.js allows only
 // clipboard writes from the Launcher page (the Copy buttons); camera,
@@ -453,7 +470,10 @@ function installPermissionPolicy(ses) {
 // App lifecycle
 // -----------------------------------------------------------------------------
 
+app.on('session-created', turnOffSpellChecker);
+
 app.whenReady().then(() => {
+    turnOffSpellChecker(session.defaultSession);
     createWindow();
     logInfo('NETTRADES Launcher started');
     logInfo(`Project root: ${PROJECT_ROOT}`);
@@ -1423,11 +1443,31 @@ function nodeAdmissionOverride() {
     }
 }
 
+// The daemon checks memory itself before every load (#102), so "Allow
+// models that may not fit" is the daemon's memory_check setting: 'off' when
+// the box is ticked, unset (the default, Balanced) when not. A box ticked
+// before the daemon had the setting is brought over here, once; an
+// organisation that requires the check keeps it (the daemon answers 409).
+async function syncOverrideToDaemon(client) {
+    if (!nodeAdmissionOverride()) return;
+    try {
+        const p = await client.policyGet();
+        const local = p && p.status === 200 && p.json && p.json.local ? p.json.local.memory_check : undefined;
+        if (p && p.status === 200 && local !== 'off') {
+            const r = await client.policySet({ memory_check: 'off' });
+            if (r.status !== 200) logInfo(`[node] "Allow models that may not fit" not applied: ${nodeErrorMessage(r)}`);
+        }
+    } catch (e) {
+        logInfo(`[node] "Allow models that may not fit" not applied: ${e.message}`);
+    }
+}
+
 // Returns null to go ahead, or the IPC result that refuses the load.
 async function nodeAdmissionGate(model) {
     let r;
     try {
         const h = await startNodeDaemon();
+        await syncOverrideToDaemon(h.client);
         r = await vramAdmission.evaluate(h.client, model, {
             override: nodeAdmissionOverride(),
             totalRamBytes: os.totalmem(),
@@ -1494,6 +1534,7 @@ registerSafe('node-catalog', async () => {
     const dockerScript = path.join(PROJECT_ROOT, 'scripts', 'download-model.sh');
     const dockerAvailable = process.platform !== 'win32' && fs.existsSync(dockerScript);
     const base = modelCatalog.CATALOG.map((e) => ({ id: e.id, name: e.name, quant: e.quant, filename: e.filename,
+        maker: e.maker, about: e.about, licence: e.licence,
         verified: !!e.sha256, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
         sources: e.sources.map((s) => ({ id: s.id, label: s.label })) }));
     const dockerOnly = modelCatalog.DOCKER_ONLY.map((e) => ({ id: e.id, name: e.name, approx_size_bytes: e.approx_size_bytes, docker: e.docker }));
@@ -1557,6 +1598,19 @@ registerSafe('node-admission-settings-get', async () => ({ success: true, allowO
 registerSafe('node-admission-settings-set', async (_, settings) => {
     if (!settings || typeof settings.allowOversizedModels !== 'boolean') {
         return { success: false, error: 'allowOversizedModels must be true or false' };
+    }
+    // The daemon enforces the check, so the setting goes there first: an
+    // organisation that requires the check refuses it (409), and then the
+    // box stays as it was.
+    try {
+        const h = await startNodeDaemon();
+        const r = await h.client.policySet({ memory_check: settings.allowOversizedModels ? 'off' : null });
+        if (r.status === 409) {
+            return { success: false, error: `Your organisation requires the memory check: ${nodeErrorMessage(r)}` };
+        }
+        if (r.status !== 200) return { success: false, error: nodeErrorMessage(r) };
+    } catch (e) {
+        return { success: false, error: `The NODE is not running, so the setting was not changed (${e.message}).` };
     }
     try {
         const configPath = path.join(app.getPath('userData'), 'config.json');
@@ -1628,14 +1682,27 @@ registerSafe('first-run-get', async () => {
     } catch (e) {
         gpuError = e.message;
     }
+    // The operational mode, for the welcome's sentence about where questions
+    // go. A failure is shown as such; it never becomes a promise.
+    let health = null;
+    try {
+        health = await nodeCall((c) => c.health());
+    } catch (e) {
+        health = { success: false, error: e.message };
+    }
     const totalRamBytes = os.totalmem();
-    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes });
+    // macOS counts memory it can give back at once as used, so its free
+    // figure would raise a false alarm there.
+    const freeRamBytes = process.platform === 'darwin' ? undefined : os.freemem();
+    const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes, freeRamBytes });
     const entry = rec.entry && { id: rec.entry.id, name: rec.entry.name, quant: rec.entry.quant,
-        filename: rec.entry.filename, licence: rec.entry.licence, approx_size_bytes: rec.entry.approx_size_bytes,
+        maker: rec.entry.maker, about: rec.entry.about, licence: rec.entry.licence,
+        filename: rec.entry.filename, approx_size_bytes: rec.entry.approx_size_bytes,
         sources: rec.entry.sources.map((x) => ({ id: x.id, label: x.label })) };
     logInfo(`[first-run] recommended ${entry ? entry.id : 'nothing'} (${rec.kind}, budget ${rec.budgetMiB} MiB)`);
     return { success: true, done, hardware: firstRun.hardwareSummary({ gpuResult, gpuError, totalRamBytes }),
-        recommendation: { entry, fits: rec.fits, reason: rec.reason } };
+        privacy: modeView.welcomeLine(health),
+        recommendation: { entry, fits: rec.fits, reason: rec.reason, now: rec.now } };
 });
 
 registerSafe('first-run-set', async (_, done) => {

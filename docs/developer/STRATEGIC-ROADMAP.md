@@ -180,7 +180,7 @@ Every PR and agent session must keep these:
   - no MLX;
   - no streaming chat;
   - one model at a time;
-  - no VRAM admission (#28, #102).
+  - the daemon's memory check (#102) is built; the Launcher still shows its own estimate (#28).
 - **NODE storage:** no SQLite store (#9).
 - **Coordinator identity:** no identity tables or row-level security (#29); no
   SSO or SCIM.

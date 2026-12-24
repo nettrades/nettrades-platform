@@ -34,7 +34,8 @@
     "test:model-source": "electron test-e2e/model-source-screen.js",
     "test:tokens": "electron test-e2e/tokens-tab.js",
     "test:chat-stream": "electron test-e2e/chat-stream.js",
-    "test:update-notice": "electron test-e2e/update-notice.js"
+    "test:update-notice": "electron test-e2e/update-notice.js",
+    "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {
     "electron": "^45.8.2",
@@ -63,6 +64,7 @@
       "page.js",
       "compose-gpu.js",
       "log-throttle.js",
+      "markdown.js",
       "node-daemon.js",
       "updater.js",
       "update-signature.js",
@@ -203,6 +205,16 @@
   "overrides": {
     "electron-updater": {
       "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "tar": "^8.0.2",
+      "minimatch": "^11.0.8"
+    },
+    "node-gyp": {
+      "tar": "^8.0.2"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.8"
     }
   }
 }

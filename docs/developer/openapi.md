@@ -1150,16 +1150,9 @@ Node Heartbeat
 
 Record an inbound heartbeat from a NODE.
 
-Sent every 10 seconds by enrolled NODEs (the Go daemon's coordlink,
-signed form) and, while the legacy form is switched on, for a node an
-operator registered. Updates the in-memory NodeHealth entry for this
-node. A legacy heartbeat is accepted only for a node an operator
-registered.
-
-Which node it is comes from the authentication (see the section
-comment above): the verified node_key of a signed heartbeat, or, for
-the transitional shared-secret form, the integer Odoo gpu.node id in
-the body (returned by POST /api/v1/gpu/register).
+Sent every 10 seconds by enrolled NODEs (the Go daemon's coordlink).
+Updates the in-memory NodeHealth entry for this node. Which node it is
+comes from the verified, signed token (see the section comment above).
 
 
 ### Parameters

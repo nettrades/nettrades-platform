@@ -54,6 +54,9 @@ if phase_completed 5; then
     exit 0
 fi
 
+# How Docker is called (with or without sudo), decided once for this script.
+init_docker_cmd
+
 # -----------------------------------------------------------------------------
 # Helper: Check if a Docker Compose service exists
 # -----------------------------------------------------------------------------
@@ -187,5 +190,5 @@ log_success "Phase 5 completed – monitoring stack deployed"
 echo ""
 echo "Access monitoring:"
 echo "  Prometheus: http://localhost:9090"
-echo "  Grafana: http://localhost:3001 (admin/admin)"
+echo "  Grafana: http://localhost:3001 (admin / password in deploy/docker/.env GRAFANA_PASSWORD)"
 echo "  Alertmanager: http://localhost:9093"

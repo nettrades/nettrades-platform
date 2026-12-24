@@ -41,6 +41,15 @@
 //
 //   Pure functions plus one async evaluate() over an injected client, so it
 //   is unit-tested with node:test and fake gpu.Result payloads.
+//
+//   The daemon's check comes first (#102). The NODE daemon checks memory
+//   itself before every load (GET /v1/models/fit; a refused load answers
+//   409), from free GPU memory above the --fit-target reserve, free system
+//   memory up to the engine's allowance, and the model's KV cache read from
+//   its file. For a downloaded model the Launcher shows that answer
+//   (fromDaemon, source 'daemon'). The estimate below is used only for a
+//   catalogue model not downloaded yet, and when the daemon can't answer
+//   (an older daemon without the route, or an error): source 'estimate'.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -182,6 +191,51 @@ function admit({ model, sizeBytes, gpuResult, gpuError, loaded = '', loadedSizeB
     return { ...out, decision: 'refuse', message: refusalMessage(est.requiredMiB, free) };
 }
 
+/**
+ * The daemon's memory-check result (internal/admission Result) in the
+ * Launcher's shape: { decision, badge, message, requiredMiB, freeMiB,
+ * budget, source: 'daemon', daemon }.
+ */
+function fromDaemon(res) {
+    const r = res || {};
+    const toMiB = (b) => (typeof b === 'number' && b > 0 ? Math.ceil(b / MIB) : -1);
+    const requiredMiB = toMiB(r.needed_bytes);
+    const freeMiB = toMiB(r.available_bytes);
+    const base = { requiredMiB, minimumMiB: requiredMiB, freeMiB, budget: null, source: 'daemon', daemon: r };
+    const reason = typeof r.reason === 'string' ? r.reason : '';
+    switch (r.verdict) {
+    case 'fits':
+        return { ...base, decision: 'allow', badge: 'green',
+            message: `Fits: needs ~${gb(requiredMiB)} GB; ${gb(freeMiB)} GB available.` };
+    case 'shorter_context':
+        return { ...base, decision: 'warn', badge: 'amber',
+            message: `Fits only with a shorter context: ${reason}.` };
+    case 'refused':
+        return { ...base, decision: 'refuse', badge: 'red', message: reason ? reason.charAt(0).toUpperCase() + reason.slice(1) + '.' : 'Does not fit in memory.' };
+    default:
+        if (r.setting === 'off') {
+            return { ...base, decision: 'allow', badge: 'unknown',
+                message: 'Not memory-checked: "Allow models that may not fit" is on.' };
+        }
+        return { ...base, decision: 'allow', badge: 'unknown',
+            message: `Not memory-checked: ${reason || 'the figures could not be read'}; loading anyway.` };
+    }
+}
+
+/**
+ * Ask the daemon's check for a downloaded model. null when it can't answer
+ * (no fit route on an older daemon, an error, or a non-200 answer): the
+ * caller then uses the estimate.
+ */
+async function askDaemon(client, model) {
+    if (!client || typeof client.fit !== 'function') return null;
+    try {
+        const r = await client.fit(model);
+        if (r && r.status === 200 && r.json && typeof r.json.verdict === 'string') return fromDaemon(r.json);
+    } catch (_) { /* fall back to the estimate */ }
+    return null;
+}
+
 /** Run a promise-returning call; resolve { ok, value } or { ok: false, error }. */
 async function settle(p) {
     try { return { ok: true, value: await p }; } catch (e) { return { ok: false, error: e && e.message ? e.message : String(e) }; }
@@ -193,6 +247,11 @@ async function settle(p) {
  * Never throws: every failure becomes "allow" (fail-open), and `log` is told.
  */
 async function evaluate(client, model, { override = false, totalRamBytes = 0, log = () => { } } = {}) {
+    const d = await askDaemon(client, model);
+    if (d) {
+        if (d.decision !== 'allow') log(`memory check (daemon): ${model}: ${d.decision} (${d.badge}): ${d.message}`);
+        return d;
+    }
     const [h, g, m] = await Promise.all([settle(client.health()), settle(client.gpus()), settle(client.models())]);
     return decideFrom({ model, h, g, m, override, totalRamBytes, log });
 }
@@ -204,8 +263,9 @@ async function evaluateAll(client, { override = false, totalRamBytes = 0, log = 
     if (!list) {
         return { ok: false, error: m.ok ? `GET /v1/models answered ${m.value && m.value.status}` : m.error, models: [] };
     }
-    const models = list.map((x) => ({ id: x.id, size_bytes: x.size_bytes,
-        ...decideFrom({ model: x.id, h, g, m, override, totalRamBytes, log: () => { } }) }));
+    const daemon = await Promise.all(list.map((x) => askDaemon(client, x.id)));
+    const models = list.map((x, i) => ({ id: x.id, size_bytes: x.size_bytes,
+        ...(daemon[i] || decideFrom({ model: x.id, h, g, m, override, totalRamBytes, log: () => { } })) }));
     const first = models.find((x) => x.budget) || null;
     const gpuError = gpuErrorOf(g);
     if (gpuError) log(`VRAM admission: ${gpuError}; models are not memory-checked`);
@@ -231,13 +291,17 @@ async function evaluateCatalog(client, entries, { override = false, totalRamByte
     if (gpuError) log(`VRAM admission: ${gpuError}; catalogue badges not checked`);
     const loaded = healthModel(h);
     const sizeOf = (id) => { const e = list.find((x) => x && x.id === id); return e ? e.size_bytes : undefined; };
-    return (entries || []).map((e) => {
+    const daemon = await Promise.all((entries || []).map((e) => (sizeOf(e.filename) !== undefined ? askDaemon(client, e.filename) : null)));
+    return (entries || []).map((e, i) => {
         const real = sizeOf(e.filename);
+        if (daemon[i]) {
+            return { id: e.id, downloaded: true, size_bytes: real, approximate: false, ...daemon[i] };
+        }
         const r = admit({ model: e.filename, sizeBytes: real !== undefined ? real : e.approx_size_bytes,
             gpuResult: gpuError ? null : g.value.json, gpuError, loaded,
             loadedSizeBytes: loaded ? sizeOf(loaded) : undefined, override, totalRamBytes });
         return { id: e.id, downloaded: real !== undefined, size_bytes: real !== undefined ? real : e.approx_size_bytes,
-            approximate: real === undefined, ...r };
+            approximate: real === undefined, ...r, source: 'estimate' };
     });
 }
 
@@ -265,10 +329,11 @@ function decideFrom({ model, h, g, m, override, totalRamBytes, log }) {
     const r = admit({ model, sizeBytes: sizeOf(model), gpuResult: gpuError ? null : g.value.json, gpuError,
         loaded, loadedSizeBytes: loaded ? sizeOf(loaded) : undefined, override, totalRamBytes });
     if (r.decision !== 'allow') log(`VRAM admission: ${model}: ${r.decision} (${r.badge}): ${r.message}`);
-    return r;
+    return { ...r, source: 'estimate' };
 }
 
 module.exports = {
     MIB, HEADROOM_MIB, MIN_CONTEXT_MIB, UNIFIED_BUDGET_FRACTION,
     estimate, offloadGpus, memoryBudget, admit, refusalMessage, evaluate, evaluateAll, evaluateCatalog, gb,
+    fromDaemon,
 };

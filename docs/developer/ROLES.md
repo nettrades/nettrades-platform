@@ -134,11 +134,11 @@ The script:
 
 * Waits for /v1/models to respond 200.
 
-* Prints the endpoint URL and the generated DYNAMO_API_KEY.
+* Prints the endpoint URL. A DYNAMO_API_KEY it generates (when none is set) goes to `~/.nettrades/dynamo-api-key` (mode 600); the output names the file and never shows the key.
 
 ### Wire vLLM into LangGraph
 
-The configure-hub-for-spokes.sh script probes LLM_BASE_URL from inside the Odoo container to register a dynamo_worker. If LLM_BASE_URL=http://localhost:8001/v1, the probe resolves localhost to the Odoo container itself, which has no vLLM, and the probe fails. The dynamo_worker is never registered, dynamo_vram_mb stays 0, and Tier 2 failover never fires.
+LangGraph reaches vLLM at LLM_BASE_URL from inside its container, where `localhost` is the container itself. Set LLM_BASE_URL to the V100's LAN address, not `localhost`, or Tier 2 failover has nothing to fail over to.
 
 ### Use the V100's LAN IP, not localhost.
 
@@ -147,22 +147,22 @@ The configure-hub-for-spokes.sh script probes LLM_BASE_URL from inside the Odoo 
 cd deploy/docker
 # Append or update these two lines in .env:
 #   LLM_BASE_URL=http://<V100-LAN-IP>:8001/v1
-#   DYNAMO_API_KEY=<key printed by the vLLM install>
+#   DYNAMO_API_KEY=<the key in ~/.nettrades/dynamo-api-key>
 docker compose up -d --force-recreate langgraph-server
 cd ../..
 ```
 
 Replace <V100-LAN-IP> with the V100's address on your network.
-Configure for GPU-worker NODEs
+
+### Add a GPU-worker NODE
+
+The install makes no enrolment token. Make one for each worker when you add it:
 
 ```bash
-
-./scripts/configure-hub-for-spokes.sh
+./scripts/configure-hub-for-spokes.sh --out=gpu-worker-token.txt
 ```
 
-The script creates the demo cluster, generates a registration token, probes the LLM_BASE_URL (which now succeeds because it is the LAN IP), and prints the exact install-spoke.sh command for the AMD rig.
-
-Copy the token now. It is shown once and cannot be recovered. If lost, re-run configure-hub-for-spokes.sh to generate a new one; old tokens stay valid until revoked.
+The script asks the Coordinator for a one-time enrolment token, writes it to the file (mode 600, never printed), and prints the `install-spoke.sh` command to run on the worker. Copy the file to the worker privately. A token works once and expires (one hour by default, `--ttl`); if it is lost, make a new one. NODE TLS must be set up first (`scripts/init-node-tls.sh`, with HUB_BIND_IP or NODE_TLS_NAMES in `.env`).
 
 ### Verify
 

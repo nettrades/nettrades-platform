@@ -136,3 +136,21 @@ func TestMemoryCapBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestParseVMStat(t *testing.T) {
+	out := []byte(`Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               10000.
+Pages active:                            500000.
+Pages inactive:                           20000.
+Pages speculative:                         3000.
+Pages throttled:                              0.
+Pages wired down:                        200000.
+Pages purgeable:                           1000.
+`)
+	if got, want := ParseVMStat(out), uint64(10000+20000+3000+1000)*16384; got != want {
+		t.Fatalf("ParseVMStat = %d, want %d (free + inactive + speculative + purgeable)", got, want)
+	}
+	if ParseVMStat([]byte("Pages free: 10.\n")) != 0 {
+		t.Error("no page size: 0 (unknown)")
+	}
+}

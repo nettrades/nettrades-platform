@@ -37,12 +37,11 @@
 # =============================================================================
 #
 # PURPOSE:
-#   Manual-only deployment workflow. This is triggered from the GitHub Actions
-#   UI (workflow_dispatch), NOT automatically on push. Use this when you want
-#   to deploy a specific ref to staging or production on demand.
+#   Manual-only production deployment workflow (workflow_dispatch).
 #
-#   Automatic deployment on push is handled by ci-cd.yml. This separation
-#   prevents two workflows from racing to deploy to the same server.
+#   Staging is .github/workflows/staging.yml: every change merged to main is
+#   installed on a new runner and checked, and, when the staging server's
+#   secrets are set, deployed to it with a health gate and rollback.
 #
 # BRANCHING STRATEGY:
 #   - main:              Stable, production-ready code. Enterprise customers clone this.
@@ -73,10 +72,9 @@ on:
       environment:
         description: 'Environment to deploy to'
         required: true
-        default: 'staging'
+        default: 'production'
         type: choice
         options:
-          - staging
           - production
 
 env:
@@ -138,10 +136,10 @@ jobs:
 #    environment: staging
 #    steps:
 #      - name: Checkout code
-#        uses: actions/checkout@v5
+#        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 #
 #      - name: Setup SSH
-#        uses: webfactory/ssh-agent@v0.10.0
+#        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
 #        with:
 #          ssh-private-key: ${{ secrets.STAGING_SSH_KEY }}
 #
@@ -185,10 +183,10 @@ jobs:
 #    environment: production
 #    steps:
 #      - name: Checkout code
-#        uses: actions/checkout@v5
+#        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 #
 #      - name: Setup SSH
-#        uses: webfactory/ssh-agent@v0.10.0
+#        uses: webfactory/ssh-agent@e83874834305fe9a4a2997156cb26c5de65a8555 # v0.10.0
 #        with:
 #          ssh-private-key: ${{ secrets.PRODUCTION_SSH_KEY }}
 #
@@ -234,7 +232,7 @@ jobs:
 #    if: always()
 #    steps:
 #      - name: Send Slack notification
-#        uses: slackapi/slack-github-action@v2.1.1
+#        uses: slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a # v2.1.1
 #        with:
 #          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
 #          webhook-type: incoming-webhook

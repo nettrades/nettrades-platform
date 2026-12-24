@@ -9,9 +9,10 @@
 #                              [--print-sources]
 #
 # SITES AND CHECKSUMS (GGUF models of the Launcher catalogue):
-#   deepseek-* and qwen3-* come from Hugging Face or ModelScope, the same
-#   files as launcher/model-catalog.js, under the same pinned SHA-256
-#   (launcher/test/download-script.test.js checks that the two agree).
+#   The models in PINNED_MODELS below, and deepseek-*, come from Hugging
+#   Face or ModelScope under one pinned SHA-256. PINNED_MODELS has the same
+#   files as launcher/model-catalog.js (launcher/test/download-script.test.js
+#   checks that the two agree).
 #   --site (or MODEL_SITE) chooses the site tried first, default Hugging
 #   Face; the other site is tried when the first fails. Each download is
 #   checked against the pinned SHA-256 before it is renamed into place.
@@ -85,6 +86,9 @@
 #                 size; one that does not match is moved aside to
 #                 <file>.mismatch-<time>, never deleted. (The size check
 #                 refused qwen3-0.6b, 397 MB, as "too small".)
+#   2026-12-24: The pinned models are one table (PINNED_MODELS), each at a
+#               fixed commit on both sites, with the Launcher's new
+#               catalogue in it.
 # =============================================================================
 
 set -euo pipefail
@@ -96,6 +100,32 @@ OUTPUT_DIR="${OUTPUT_DIR:-}"
 OUTPUT_FILE=""
 MODEL_SITE="${MODEL_SITE:-huggingface}"   # the site tried first
 PRINT_SOURCES=0
+
+# -----------------------------------------------------------------------------
+# Pinned GGUF models: the models of launcher/model-catalog.js, and the small
+# qwen3-0.6b the staging test installs. The Launcher's tests check that the
+# two agree. One line for each:
+#   name | GGUF repository (the same name on both sites) | file
+#        | commit on Hugging Face | commit on ModelScope | SHA-256
+#        | repository of the original weights, for --format hf
+# A commit, not "main": a file the publisher uploads again later must not
+# break the download of the one that is pinned here.
+# For a new line: node launcher/build-scripts/model-pins.js <repository> <file>
+# -----------------------------------------------------------------------------
+PINNED_MODELS='
+qwen3-0.6b|unsloth/Qwen3-0.6B-GGUF|Qwen3-0.6B-Q4_K_M.gguf|50968a4468ef4233ed78cd7c3de230dd1d61a56b|6091bc857fe0dffa19c581a7ccc7def1b126ff54|ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a|Qwen/Qwen3-0.6B
+qwen3.5-0.8b|unsloth/Qwen3.5-0.8B-GGUF|Qwen3.5-0.8B-Q4_K_M.gguf|6ab461498e2023f6e3c1baea90a8f0fe38ab64d0|88467eb7c8e3b6e7894c794f373050d4dbc6ae8a|bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517|Qwen/Qwen3.5-0.8B
+qwen3.5-2b|unsloth/Qwen3.5-2B-GGUF|Qwen3.5-2B-Q4_K_M.gguf|f6d5376be1edb4d416d56da11e5397a961aca8ae|90057e31161eb95cc0bc1413c4f53b44de9b49c8|aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223|Qwen/Qwen3.5-2B
+qwen3.5-4b|unsloth/Qwen3.5-4B-GGUF|Qwen3.5-4B-Q4_K_M.gguf|e87f176479d0855a907a41277aca2f8ee7a09523|167b4afc359863325cb4164418c715421b4e9118|00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4|Qwen/Qwen3.5-4B
+gemma-4-e4b|google/gemma-4-E4B-it-qat-q4_0-gguf|gemma-4-E4B_q4_0-it.gguf|4b4a2c1d584be7264f87aac328a1bc739ce81b6c|951f984cd19bb29dd003b7a823b6e9ea0f402680|676c35070db6dbe52f93e9c864ee0fba4eddea94b9c875d9cb10daff453fbaee|google/gemma-4-E4B-it
+qwen3.5-9b|unsloth/Qwen3.5-9B-GGUF|Qwen3.5-9B-Q4_K_M.gguf|3885219b6810b007914f3a7950a8d1b469d598a5|ae90f0d1c1be2b9250b0ef68265615f6fe3c777b|03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8|Qwen/Qwen3.5-9B
+gemma-4-12b|google/gemma-4-12B-it-qat-q4_0-gguf|gemma-4-12b-it-qat-q4_0.gguf|29d097773436b69ff9feafd636ab4cf873786537|caefce2fdf0f1ec67d46e4513db200c035cf07e3|93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b|google/gemma-4-12B-it
+gemma-4-26b|google/gemma-4-26B-A4B-it-qat-q4_0-gguf|gemma-4-26B_q4_0-it.gguf|d1c082be9cf3c8a514acf63b8761f4b41935842e|904db1ffcd7df46c475c578badfe14a2740bfc16|3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d|google/gemma-4-26B-A4B-it
+qwen4-35b|lmstudio-community/Qwen4-35B-A3B-GGUF|Qwen4-35B-A3B-Q4_K_M.gguf|bfb8d610311d828f233e15a756c7e99210ec1bf2|e4276c2537d0c9cc3c706f09a389414845268b19|f471cd0986419792f35f7f8459f710490375c91eec7960a3a72bbde8fd50b88b|Qwen/Qwen4-35B-A3B
+muse-glimmer-30b|meta-models/Muse-Glimmer-1.5-30B-GGUF|Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf|916bf4e6737f6e99751310a7d4c569f21da516aa|0bbb15e57d04ab2901f50abc9e98e920c99ce9e7|ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91|meta-models/Muse-Glimmer-1.5-30B
+nanbeige-3b|Nanbeige/Nanbeige4.3-3B-GGUF|Nanbeige4.3-3B-Q4_K_M.gguf|fe50591c889c2beeb957f0bc39a9bec23783846f|58c4ceb2193578bd85c3952634db135a7c9dad71|13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8|Nanbeige/Nanbeige4.3-3B
+'
+MODEL_NAMES="$(awk -F'|' 'NF == 7 {printf "%s ", $1}' <<<"$PINNED_MODELS")deepseek-1.5b deepseek-7b fanar-9b audar-asr qwen3-asr"
 
 # Parse arguments
 while [[ $# -gt 0 ]]; do
@@ -126,7 +156,8 @@ while [[ $# -gt 0 ]]; do
             ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--model deepseek-1.5b|deepseek-7b|qwen3-0.6b|qwen3-1.7b|qwen3-4b|qwen3-8b|qwen3-14b|qwen3-32b|fanar-9b|audar-asr|qwen3-asr] [--format gguf|hf] [--dir /path/to/models] [--output /path/to/file] [--site huggingface|modelscope] [--print-sources]"
+            echo "Usage: $0 [--model <name>] [--format gguf|hf] [--dir /path/to/models] [--output /path/to/file] [--site huggingface|modelscope] [--print-sources]"
+            echo "Models: $MODEL_NAMES"
             exit 1
             ;;
     esac
@@ -151,27 +182,6 @@ case "$MODEL_NAME" in
         GGUF_SHA256="78272d8d32084548bd450394a560eb2d70de8232ab96a725769b1f9171235c1c"
         DEFAULT_FILE_GGUF="deepseek-r1-distill-qwen-7b-q4_k_m.gguf"
         HF_MODELSCOPE_URL="https://www.modelscope.cn/models/deepseek-ai/DeepSeek-R1-Distill-Qwen-7B.git"
-        ;;
-    qwen3-0.6b|qwen3-1.7b|qwen3-4b|qwen3-8b|qwen3-14b|qwen3-32b)
-        # Qwen3 (Apache-2.0), the Launcher's recommended family (#302):
-        # qwen3-8b -> Qwen3-8B. The same files as launcher/model-catalog.js.
-        # tr rather than ${var^^}, which macOS's bash 3.2 does not have.
-        QWEN3_SIZE=$(printf '%s' "${MODEL_NAME#qwen3-}" | tr '[:lower:]' '[:upper:]')
-        HF_REPO="Qwen/Qwen3-${QWEN3_SIZE}"
-        HF_GGUF_URL="https://huggingface.co/unsloth/Qwen3-${QWEN3_SIZE}-GGUF/resolve/main/Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
-        MS_GGUF_URL="https://www.modelscope.cn/models/unsloth/Qwen3-${QWEN3_SIZE}-GGUF/resolve/master/Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
-        # The SHA-256 of each file, from Hugging Face's Git LFS metadata; the
-        # same values as model-catalog.js (ModelScope publishes the same).
-        case "$QWEN3_SIZE" in
-            0.6B) GGUF_SHA256="ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a" ;;
-            1.7B) GGUF_SHA256="b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897" ;;
-            4B)   GGUF_SHA256="f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a" ;;
-            8B)   GGUF_SHA256="120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4" ;;
-            14B)  GGUF_SHA256="5eaa0870bd81ed3b58a630a271234cfa604e43ffb3a19cd68e54a80dd9d52a66" ;;
-            32B)  GGUF_SHA256="8df67573b2c23484e02ec7af295e39bed7ee774f3771d5fda2978265b59370e7" ;;
-        esac
-        DEFAULT_FILE_GGUF="Qwen3-${QWEN3_SIZE}-Q4_K_M.gguf"
-        HF_MODELSCOPE_URL="https://www.modelscope.cn/models/Qwen/Qwen3-${QWEN3_SIZE}.git"
         ;;
     fanar-9b|fanar)
         HF_REPO="QCRI/Fanar-1-9B-Instruct"
@@ -203,9 +213,17 @@ case "$MODEL_NAME" in
         HF_MODELSCOPE_URL=""
         ;;
     *)
-        echo "ERROR: Unknown model '$MODEL_NAME'."
-        echo "Available: deepseek-1.5b, deepseek-7b, fanar-9b, audar-asr, qwen3-asr"
-        exit 1
+        # A pinned model: seven fields, the first of them this name.
+        PINNED="$(awk -F'|' -v name="$MODEL_NAME" 'NF == 7 && $1 == name' <<<"$PINNED_MODELS")"
+        if [[ -z "$PINNED" ]]; then
+            echo "ERROR: Unknown model '$MODEL_NAME'."
+            echo "Available: $MODEL_NAMES"
+            exit 1
+        fi
+        IFS='|' read -r _ GGUF_REPO DEFAULT_FILE_GGUF HF_COMMIT MS_COMMIT GGUF_SHA256 HF_REPO <<<"$PINNED"
+        HF_GGUF_URL="https://huggingface.co/${GGUF_REPO}/resolve/${HF_COMMIT}/${DEFAULT_FILE_GGUF}"
+        MS_GGUF_URL="https://www.modelscope.cn/models/${GGUF_REPO}/resolve/${MS_COMMIT}/${DEFAULT_FILE_GGUF}"
+        HF_MODELSCOPE_URL="https://www.modelscope.cn/models/${HF_REPO}.git"
         ;;
 esac
 

@@ -63,18 +63,24 @@ sudo apt update
 sudo apt install -y nvidia-driver-550 nvidia-utils-550
 
 # 2. Install WireGuard
-sudo apt install -y wireguard
+sudo apt install -y --no-install-recommends wireguard-tools iptables
 
 # 3. Install Python and pip
 sudo apt install -y python3 python3-pip python3-venv
 
 # 4. (Optional) Install Docker and NVIDIA Container Toolkit if you plan to run containers
-curl -fsSL https://get.docker.com | sh
+# Docker, from its signed package repository (Ubuntu; for Debian, replace "ubuntu" with "debian")
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+gpg --show-keys /etc/apt/keyrings/docker.asc   # 9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo $VERSION_CODENAME) stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo usermod -aG docker $USER
 
-distribution=$(. /etc/os-release; echo $ID$VERSION_ID)
-curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
-curl -s -L "https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list" | sudo tee /etc/apt/sources.list.d/nvidia-docker.list
+# NVIDIA Container Toolkit, from its signed package repository
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /etc/apt/keyrings/nvidia-container-toolkit.gpg
+curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/etc/apt/keyrings/nvidia-container-toolkit.gpg] https://#' | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
 sudo apt update
 sudo apt install -y nvidia-container-toolkit
 sudo nvidia-ctk runtime configure --runtime=docker

@@ -619,25 +619,21 @@ if [[ "$AUTO" != true ]]; then
     ADMIN_EMAIL_DISPLAY=$(grep "^ADMIN_EMAIL=" "$ENV_FILE" | cut -d'=' -f2- | tr -d "'")
 
     echo ""
-    echo -e "${YELLOW}Important credentials (save these):${NC}"
-    echo "  POSTGRES_PASSWORD: $POSTGRES_PASSWORD"
-    echo "  ODOO_ADMIN_PASSWORD: $ODOO_ADMIN_PASSWORD"
-    echo "  PROXY_API_KEY: $PROXY_API_KEY"
-    echo "  VLLM_API_KEY: $VLLM_API_KEY"
-    echo "  GRAFANA_PASSWORD: $GRAFANA_PASSWORD"
-    echo "  PROMETHEUS_PASSWORD: $PROMETHEUS_PASSWORD"
-    echo "  DYNAMO_API_KEY: $DYNAMO_API_KEY"
-    echo "  LANGGRAPH_API_KEY: $LANGGRAPH_API_KEY"
+    # The generated passwords and keys are never shown: a terminal's
+    # scroll-back, a shared screen or a captured session log would keep
+    # them. They are in the .env file, made readable by its owner only above.
+    echo -e "${YELLOW}Passwords and keys:${NC}"
+    echo "  Generated into $ENV_FILE (readable by its owner only):"
+    echo "  POSTGRES_PASSWORD, ODOO_ADMIN_PASSWORD, PROXY_API_KEY, VLLM_API_KEY,"
+    echo "  GRAFANA_PASSWORD, PROMETHEUS_PASSWORD, DYNAMO_API_KEY, LANGGRAPH_API_KEY,"
+    echo "  WIREGUARD_PRIVATE_KEY. Read one with: grep '^NAME=' $ENV_FILE"
+    echo "  Keep a backup of the file somewhere private."
     echo ""
     echo -e "${YELLOW}Domain & Admin Email:${NC}"
     echo "  DOMAIN: $DOMAIN_DISPLAY"
     echo "  ADMIN_EMAIL: $ADMIN_EMAIL_DISPLAY"
     echo ""
-    echo -e "${YELLOW}WireGuard keys:${NC}"
-    echo "  Private key: $WIREGUARD_PRIVATE_KEY"
-    echo "  Public key: $WIREGUARD_PUBLIC_KEY"
-    echo ""
-    echo -e "${RED}Save these credentials securely. They will not be shown again.${NC}"
+    echo -e "${YELLOW}WireGuard public key:${NC} $WIREGUARD_PUBLIC_KEY"
 fi
 
 # -----------------------------------------------------------------------------

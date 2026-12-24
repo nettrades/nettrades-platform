@@ -330,7 +330,7 @@ If it fails, ensure WireGuard tools are installed:
 
 ```bash
 
-apt install -y wireguard-tools
+apt install -y --no-install-recommends wireguard-tools iptables
 
 ```
 

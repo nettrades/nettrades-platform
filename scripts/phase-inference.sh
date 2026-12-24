@@ -43,7 +43,7 @@ fi
 case "$BACKEND" in
     vllm)
         log_step "Deploying vLLM (Volta SM70 path)"
-        VLLM_PORT=8001 DYNAMO_API_KEY="$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- || true)" \
+        VLLM_PORT=8001 DYNAMO_API_KEY="$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" || true)" \
             bash "$SCRIPT_DIR/deploy-v100-vllm.sh"
         
         # Update .env with the real LAN IP
@@ -55,7 +55,7 @@ case "$BACKEND" in
         # probes an endpoint that is still loading and marks the
         # dynamo_worker unreachable, which disables Tier 2.
         log_step "Waiting for vLLM to become healthy on port 8001..."
-        _api_key=$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- | tr -d '"' || true)
+        _api_key=$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" || true)
         _ready=false
         for _i in $(seq 1 60); do
             if curl -sf -o /dev/null -H "Authorization: Bearer ${_api_key}" \
@@ -94,11 +94,8 @@ case "$BACKEND" in
 esac
 
 # Trigger the hub configuration to register the dynamo_worker with the correct IP
-log_step "Registering inference endpoint with Odoo..."
-if ! bash "$SCRIPT_DIR/configure-hub-for-spokes.sh"; then
-    log_error "configure-hub-for-spokes.sh failed. The dynamo_worker may not be registered."
-    log_error "Without it, Tier 2 failover (V100 vLLM fallback) will not fire."
-    exit 1
-fi
+# GPU workers are added by the operator, one enrolment token each
+# (scripts/configure-hub-for-spokes.sh, then install-spoke.sh on the
+# worker). The install makes no token: none exists until one is asked for.
 
 log_success "Phase 6 (Inference) completed. Backend: $BACKEND"
