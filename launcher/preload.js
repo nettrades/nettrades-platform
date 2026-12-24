@@ -444,6 +444,7 @@ contextBridge.exposeInMainWorld('api', {
         ipcRenderer.on('update-status', (event, data) => callback(data));
     },
     getUpdateStatus: () => ipcRenderer.invoke('get-update-status'),
+    updateStateGet: () => ipcRenderer.invoke('update-state-get'),
     installUpdateNow: () => ipcRenderer.invoke('install-update-now'),
 
     // ──────────────────────────────────────────────────────────────────────────
