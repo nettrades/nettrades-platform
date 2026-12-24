@@ -372,7 +372,7 @@ In WSL on a windows machine the files will be in the folder:
 
 \\wsl.localhost\Ubuntu-24.04\home\owner\nettrades-platform
 
-For security, Phase 0 sets SSH on port 22 to no root login, with password sign-in only from the WireGuard admin VPN and the server's own private LAN; from anywhere else you need an SSH key. Add your key to `~/.ssh/authorized_keys` of your user before running Phase 0 (`ssh-copy-id youruser@ServerIPaddress`): if you're connected from outside those networks without a key, Phase 0 stops before changing SSH.
+For security, Phase 0 sets SSH on port 22 to no root login, with password sign-in only from the WireGuard admin VPN and the server's own private LAN; from anywhere else you need an SSH key. Add your key to `~/.ssh/authorized_keys` of your user before running Phase 0 (`ssh-copy-id youruser@ServerIPaddress`): if you're connected from outside those networks without a key, Phase 0 stops before changing SSH. Root can't sign in over SSH afterwards, so on a new server where only root has a key, first create your own user and give it the key (`adduser youruser`, `usermod -aG sudo youruser`, then copy `/root/.ssh/authorized_keys` to `/home/youruser/.ssh/` and `chown -R youruser: /home/youruser/.ssh`). On a cloud server, set `NETTRADES_SSH_LAN_PASSWORDS=off` to allow passwords from the admin VPN only.
 
 So you may need to run:
 

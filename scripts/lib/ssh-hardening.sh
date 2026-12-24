@@ -15,6 +15,9 @@
 #                           of WireGuard (wg*, including the internal
 #                           10.0.0.0/16), Docker (docker*, br-*, veth*) and
 #                           other virtual networks.
+#                           With NETTRADES_SSH_LAN_PASSWORDS=off, only the
+#                           admin VPN: a cloud VPC subnet counts as the LAN,
+#                           so a VPS in a shared VPC may want this.
 #   ssh_client_address      the address of the SSH session running this
 #                           script (SSH_CONNECTION, SSH_CLIENT, else
 #                           `who -m`), or nothing for a local console.
@@ -34,6 +37,11 @@
 SSH_ADMIN_VPN_NET="10.10.10.0/24"
 
 ssh_password_networks() {
+    if [[ "${NETTRADES_SSH_LAN_PASSWORDS:-on}" == off ]]; then
+        cat > /dev/null
+        echo "$SSH_ADMIN_VPN_NET"
+        return 0
+    fi
     python3 -I -c '
 import ipaddress, re, sys
 skip = re.compile(r"^(lo|wg|docker|br-|veth|virbr|cni|flannel|cali|tun|tap|vxlan|kube)")

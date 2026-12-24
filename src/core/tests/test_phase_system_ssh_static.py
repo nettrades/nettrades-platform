@@ -98,6 +98,21 @@ def test_password_networks_are_the_admin_vpn_and_this_machines_private_lan():
     assert out == "10.10.10.0/24"
 
 
+def test_lan_password_sign_in_can_be_turned_off():
+    # A cloud VPC subnet counts as the private LAN; with
+    # NETTRADES_SSH_LAN_PASSWORDS=off only the admin VPN allows passwords.
+    code, out = _lib(
+        "ssh_password_networks", IP_ADDR, env={"NETTRADES_SSH_LAN_PASSWORDS": "off"}
+    )
+    assert code == 0
+    assert out == "10.10.10.0/24"
+    code, out = _lib(
+        "ssh_password_networks", IP_ADDR, env={"NETTRADES_SSH_LAN_PASSWORDS": "on"}
+    )
+    assert out == "10.10.10.0/24,192.168.1.0/24"
+    assert "NETTRADES_SSH_LAN_PASSWORDS" in TEXT
+
+
 def test_the_client_address_comes_from_the_ssh_session():
     assert _lib(
         "ssh_client_address",
@@ -151,6 +166,15 @@ def test_no_hardening_that_would_lock_out_the_session_running_it():
     before = CODE[:harden]
     assert "ssh_login_key_present" in before
     assert "address_in_networks" in before
+
+
+def test_a_root_only_key_is_named_before_it_stops_working():
+    # Run from the console with a key for root only: no root login means that
+    # key stops working, so Phase 0 says so before writing the settings.
+    harden = CODE.index("00-nettrades.conf")
+    before = CODE[:harden]
+    assert "/root/.ssh/authorized_keys" in before
+    assert "root's SSH key will stop working" in before
 
 
 def test_fail2ban_watches_port_22():

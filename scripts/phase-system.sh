@@ -977,6 +977,9 @@ SSH_USER_KEY=false
 if ssh_login_key_present; then
     SSH_USER_KEY=true
 fi
+# Password sign-in networks: the admin VPN and this machine's private LAN.
+# NETTRADES_SSH_LAN_PASSWORDS=off allows the admin VPN only (for example on
+# a VPS whose "LAN" is a cloud VPC subnet shared with other machines).
 SSH_PASSWORD_NETS=$(ip -o -4 addr show scope global 2>/dev/null | ssh_password_networks)
 SSH_SESSION_FROM=$(ssh_client_address)
 if [[ "$SSH_USER_KEY" != true && -n "$SSH_SESSION_FROM" ]] \
@@ -986,6 +989,15 @@ if [[ "$SSH_USER_KEY" != true && -n "$SSH_SESSION_FROM" ]] \
     log_error "Add your public key first (from your own computer: ssh-copy-id <user>@<this server>),"
     log_error "then re-run Phase 0 with --force. SSH was not changed."
     exit 1
+fi
+# Run from the console or cloud-init, with a key for root only: root login is
+# turned off below, so that key stops working. Say so now, while the person
+# can still add a key for a user before relying on remote access.
+if [[ "$SSH_USER_KEY" != true ]] \
+        && sudo test -s /root/.ssh/authorized_keys \
+        && sudo grep -qE '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys; then
+    log_warning "Only root has an SSH key, and root login is being turned off: root's SSH key will stop working."
+    log_warning "Add the key for a user (copy it to /home/<user>/.ssh/authorized_keys) to keep signing in with it."
 fi
 
 SSHD_DROPIN=/etc/ssh/sshd_config.d/00-nettrades.conf
