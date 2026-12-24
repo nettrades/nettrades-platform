@@ -42,6 +42,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
   `api_formats` changes only the formats it names, for example `{"api_formats":{"responses":true}}`.
   On an enrolled NODE, a body that loosens the organisation's policy is refused with 409 and changes nothing (#324).
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
+- `GET /v1/models/fit?model=NAME` — the memory check for a model, without loading it (#102; see "Memory check before a model loads").
 - `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
 - `GET /v1/gpus` — GPU/VRAM telemetry.
 - `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
@@ -134,6 +135,7 @@ is correct for the current code.
 
 `GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
 `POST /v1/models/download`, `GET /v1/models/download/{id}`,
+`GET /v1/models/fit`,
 `POST /v1/chat/completions` (OpenAI Chat Completions, streamed through),
 `POST /v1/responses` (OpenAI Responses), `POST /v1/messages` and
 `POST /v1/messages/count_tokens` (Anthropic Messages), `GET|PUT /v1/policy`,
@@ -186,9 +188,47 @@ One `llama-server` (pinned llama.cpp build, `launcher/node-runtime.lock.json`,
 Vulkan on x64 Linux/Windows, Metal on Apple, CPU on Linux arm64) per NODE,
 bound to `127.0.0.1` on a random port. The model is chosen per request; a
 different model swaps the process (ending any stream from the previous one).
-A missing model is an error and is never substituted. `-ngl 99` is used when
-a discrete GPU or Apple Silicon is detected, `-ngl 0` otherwise; `--llama-arg`
-overrides both.
+A missing model is an error and is never substituted. With a GPU the engine
+can use, layers are placed by `--fit` with the host-safety reserve as
+`--fit-target`; with none, `-ngl 0` keeps every layer on the CPU
+(`internal/hostsafety`). `--llama-arg` replaces these defaults.
+
+### Memory check before a model loads (#102)
+
+Before the daemon starts or swaps `llama-server`, it checks that the model
+fits the memory the engine may use (`internal/admission`, `memory_check.go`).
+The Launcher's chat, and applications that call the API with their own keys,
+get the same answer.
+
+```
+available = Σ over GPUs max(0, free VRAM − fit-target)
+          + min(free system memory, host-safety allowance)
+          + the memory of the model being swapped out
+needed    = model file size + KV cache at 4096 tokens (--fit-ctx)
+```
+
+- **One reserve.** `--fit-target` is the GPU headroom and the host-safety
+  allowance is the system-memory headroom; nothing else is added.
+- **Swap is never counted.** A model that needs swap is too slow to use.
+- **Unified memory** (Apple silicon) is counted once, as system memory.
+  When the engine runs on the CPU only (`-ngl 0`), GPUs don't count.
+- **The KV cache** is estimated from the GGUF metadata: layers, key/value
+  heads and head size, at f16.
+- **Answers:**
+  - `fits`;
+  - `shorter_context`: it loads, because `--fit` shortens the context, and
+    the result says so;
+  - `refused`: `409` with `"type": "insufficient_memory"` and the figures in
+    `memory`;
+  - `not_checked`: a figure couldn't be read, so the model loads. A
+    telemetry failure never refuses.
+- **Setting** `memory_check` in `PUT /v1/policy`:
+  - `strict`: GPU memory only;
+  - `balanced`: the default;
+  - `off`.
+
+  The Coordinator's NODE policy may set it too, and the stricter of the two
+  is in force. A looser local choice is refused with 409.
 
 ### Model downloads
 
@@ -483,7 +523,8 @@ The following are not implemented:
   files must be signed with the app.
 - The `nettrades-node` rename.
 - The SQLite store.
-- VRAM admission.
+- The Launcher showing the daemon's memory check (`GET /v1/models/fit`)
+  instead of its own estimate (#28), and the Coordinator's setting for it.
 - WireGuard on Linux and macOS.
 - Streaming chat to the Launcher UI (IPC returns complete responses).
 - An Intel macOS bundle (`mac-x64`).

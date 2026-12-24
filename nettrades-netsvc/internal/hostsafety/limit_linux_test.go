@@ -57,3 +57,13 @@ func TestApplyToEngineSetsOOMScore(t *testing.T) {
 		t.Errorf("oom_score_adj = %q want %d", strings.TrimSpace(string(b)), EngineOOMScoreAdj)
 	}
 }
+
+func TestMemAvailableFromMeminfo(t *testing.T) {
+	m := []byte("MemTotal:       32000000 kB\nMemFree:         1000000 kB\nMemAvailable:   12000000 kB\nSwapFree:       8000000 kB\n")
+	if got := memAvailableFrom(m); got != 12000000*1024 {
+		t.Fatalf("MemAvailable = %d", got)
+	}
+	if memAvailableFrom([]byte("MemTotal: 1 kB\n")) != 0 {
+		t.Error("no MemAvailable line: 0 (unknown)")
+	}
+}

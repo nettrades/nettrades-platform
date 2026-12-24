@@ -27,13 +27,16 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/admission"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/api"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/appkeys"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/engine"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/logfile"
@@ -299,10 +302,31 @@ func runDaemon(ctx context.Context, o options) error {
 	if len(o.ExtraEnv) > 0 {
 		scfg.Env = append(os.Environ(), o.ExtraEnv...)
 	}
+	// The memory check before a model loads (#102, memory_check.go). The
+	// setting in force comes from the policy, which is opened below: until
+	// then (and if it can't be read) the default, Balanced, applies.
+	var polForCheck atomic.Pointer[policy.Store]
+	offload, reserve := engineMemoryArgs(llamaArgs)
+	memCheck := &memoryCheck{
+		gpus: gpus.Get,
+		setting: func() string {
+			if p := polForCheck.Load(); p != nil {
+				return p.Effective(time.Now()).MemoryCheck
+			}
+			return admission.Balanced
+		},
+		offload:   offload,
+		reserve:   reserve,
+		available: hostsafety.AvailableRAM,
+		capBytes:  hostsafety.MemoryCapBytes(totalRAM),
+		info:      gguf.ReadFile,
+		logf:      logf,
+	}
 	eng := engine.New(engine.Config{
 		ServerBin: o.ServerBin, ModelsDir: modelsDir, ExtraArgs: llamaArgs,
 		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
 		RunDir: filepath.Join(o.DataDir, "run"),
+		Admit:  memCheck.admit,
 	})
 	dl := models.NewDownloader(modelsDir)
 
@@ -377,6 +401,7 @@ func runDaemon(ctx context.Context, o options) error {
 		logf("WARNING: the policy can't be read, so only Chat Completions is served: %v", err)
 		pol = nil
 	}
+	polForCheck.Store(pol)
 	if link != nil {
 		link.Policy = pol
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
@@ -386,6 +411,19 @@ func runDaemon(ctx context.Context, o options) error {
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
 		Keys: keys, Policy: pol,
 		GPUs: gpus.Get,
+		// The memory check without loading (GET /v1/models/fit, #102): for
+		// the model asked, replacing the one running now, if any.
+		Fit: func(ctx context.Context, model string) (admission.Result, error) {
+			path, err := eng.ModelPath(model)
+			if err != nil {
+				return admission.Result{}, err
+			}
+			releasing := ""
+			if cur := eng.Current(); cur != "" && cur != model && eng.Status().State == supervisor.StateRunning {
+				releasing, _ = eng.ModelPath(cur)
+			}
+			return memCheck.result(ctx, path, releasing), nil
+		},
 		// Whether this computer can be sold, and why not (issue #214). Read
 		// only; the GPUs come from the same cached detection as /v1/gpus.
 		Selling: func(ctx context.Context) selling.Decision {

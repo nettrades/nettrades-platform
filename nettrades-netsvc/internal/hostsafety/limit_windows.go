@@ -80,6 +80,18 @@ func TotalRAM() uint64 {
 	return m.TotalPhys
 }
 
+// AvailableRAM is the physical memory available now in bytes
+// (MEMORYSTATUSEX.ullAvailPhys: free plus standby pages), 0 when unknown.
+// The page file is not included.
+func AvailableRAM() uint64 {
+	m := memoryStatusEx{Length: uint32(unsafe.Sizeof(memoryStatusEx{}))}
+	r, _, _ := procGlobalMemoryStatusEx.Call(uintptr(unsafe.Pointer(&m)))
+	if r == 0 {
+		return 0
+	}
+	return m.AvailPhys
+}
+
 // ApplyToEngine puts the engine process in a Job Object whose per-process
 // memory limit is MemoryCapBytes(totalRAM). The job's handle is closed
 // afterwards: the job, and its limit, last as long as the process does.
