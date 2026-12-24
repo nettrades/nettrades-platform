@@ -6,10 +6,35 @@ NETTRADES gives you sovereign AI. Your data stays on your hardware.
 
 1. **Download the App:** Get the Launcher for Windows, Mac, or Linux from our website.
 2. **First Run:** Open the Launcher. The welcome shows your GPU, your memory, and where your questions and files go.
-3. **Pick a Model:** The welcome suggests the largest model that suits your computer. Press **Download and start**, or **Choose another model**. If other programs are using much of the memory, it says so; close them before you start the model.
+3. **Pick a Model:** The welcome suggests the best of our recommended models for your computer, and says who made it and what it is good at. Press **Download and start**, or **Choose another model**. If other programs are using much of the memory, it says so; close them before you start the model.
 4. **Chat:** Open **AI Chat** and ask a question. On a computer on its own, all processing happens on that computer. If your organisation connected it to its Coordinator, the administrator there sets the mode, and the welcome says what it means.
 
 *Need help? See the [FAQ](faq.md).*
+
+### Which model runs on which computer
+
+These are the models the welcome suggests. All of them may be used for business (licence Apache-2.0), and once downloaded they work without the internet. **Models** in the Launcher lists them too, so you can try another one at any time.
+
+| Your computer | Suggested model | Made by |
+|---|---|---|
+| Graphics card with 24 GB or more | Muse Glimmer 1.5 30B | Meta |
+| Graphics card with 16 GB | Gemma 4 26B A4B | Google |
+| Graphics card with 12 GB | Gemma 4 12B | Google |
+| Graphics card with 8 GB | Qwen3.5 9B | Alibaba Cloud |
+| Graphics card with 6 GB | Gemma 4 E4B | Google |
+| Graphics card with 4 GB | Qwen3.5 2B | Alibaba Cloud |
+| Mac with 48 GB of memory or more | Qwen4 35B A3B | Alibaba Cloud |
+| Mac with 24 or 32 GB | Gemma 4 26B A4B | Google |
+| Mac with 16 GB | Gemma 4 12B | Google |
+| Mac with 8 GB | Gemma 4 E4B | Google |
+| No graphics card, 128 GB of memory | Qwen4 35B A3B | Alibaba Cloud |
+| No graphics card, 32 or 64 GB | Gemma 4 26B A4B | Google |
+| No graphics card, 16 GB | Gemma 4 E4B | Google |
+| No graphics card, 8 GB | Qwen3.5 4B | Alibaba Cloud |
+| No graphics card, 6 GB | Qwen3.5 2B | Alibaba Cloud |
+| No graphics card, 4 GB | Qwen3.5 0.8B | Alibaba Cloud |
+
+Even the best model can be wrong. Check facts, sums and names that matter.
 
 ### Launcher Login
 

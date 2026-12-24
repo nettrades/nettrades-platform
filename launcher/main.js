@@ -1534,6 +1534,7 @@ registerSafe('node-catalog', async () => {
     const dockerScript = path.join(PROJECT_ROOT, 'scripts', 'download-model.sh');
     const dockerAvailable = process.platform !== 'win32' && fs.existsSync(dockerScript);
     const base = modelCatalog.CATALOG.map((e) => ({ id: e.id, name: e.name, quant: e.quant, filename: e.filename,
+        maker: e.maker, about: e.about, licence: e.licence,
         verified: !!e.sha256, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
         sources: e.sources.map((s) => ({ id: s.id, label: s.label })) }));
     const dockerOnly = modelCatalog.DOCKER_ONLY.map((e) => ({ id: e.id, name: e.name, approx_size_bytes: e.approx_size_bytes, docker: e.docker }));
@@ -1695,7 +1696,8 @@ registerSafe('first-run-get', async () => {
     const freeRamBytes = process.platform === 'darwin' ? undefined : os.freemem();
     const rec = firstRun.recommend({ catalog: modelCatalog.CATALOG, gpuResult, gpuError, totalRamBytes, freeRamBytes });
     const entry = rec.entry && { id: rec.entry.id, name: rec.entry.name, quant: rec.entry.quant,
-        filename: rec.entry.filename, licence: rec.entry.licence, approx_size_bytes: rec.entry.approx_size_bytes,
+        maker: rec.entry.maker, about: rec.entry.about, licence: rec.entry.licence,
+        filename: rec.entry.filename, approx_size_bytes: rec.entry.approx_size_bytes,
         sources: rec.entry.sources.map((x) => ({ id: x.id, label: x.label })) };
     logInfo(`[first-run] recommended ${entry ? entry.id : 'nothing'} (${rec.kind}, budget ${rec.budgetMiB} MiB)`);
     return { success: true, done, hardware: firstRun.hardwareSummary({ gpuResult, gpuError, totalRamBytes }),

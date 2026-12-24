@@ -1443,6 +1443,9 @@
             for (const e of r.dockerOnly || []) body.appendChild(catalogCard({ ...e, dockerOnly: true }, r.dockerAvailable));
         }
 
+        // Who made a model and under which licence: "Google (United States), licence Apache-2.0".
+        const modelBy = (e) => [e.maker, e.licence && `licence ${e.licence}`].filter(Boolean).join(', ');
+
         function catalogCard(e, dockerAvailable) {
             const card = document.createElement('div');
             card.className = 'card catalog-item';
@@ -1475,7 +1478,19 @@
             const msg = document.createElement('div');
             msg.className = 'catalog-message';
             msg.style.cssText = 'font-size:12px;color:#b0b0c0;line-height:1.4;';
-            msg.textContent = e.dockerOnly ? '' : (e.message || '');
+            if (!e.dockerOnly) {
+                const about = document.createElement('div');
+                about.className = 'catalog-about';
+                about.style.cssText = 'color:#e0e0e0;';
+                about.textContent = e.about || '';
+                const by = document.createElement('div');
+                by.className = 'catalog-by';
+                by.style.cssText = 'color:#8a9bb5;margin:2px 0 6px;';
+                by.textContent = modelBy(e);
+                const fit = document.createElement('div');
+                fit.textContent = e.message || '';
+                msg.append(about, by, fit);
+            }
             const failure = !e.dockerOnly && !e.downloaded && !nodeDownloads[e.id] ? catalogueFailures[e.id] : null;
             if (failure) {
                 const note = document.createElement('div');
@@ -1689,7 +1704,9 @@
                 card.append(step2, actions);
                 return;
             }
-            step2.appendChild(welcomeEl('p', `${entry.name} (${entry.quant}), ${gbText(entry.approx_size_bytes)} download, licence ${entry.licence}`, 'welcome-model'));
+            step2.appendChild(welcomeEl('p', `${entry.name}, ${gbText(entry.approx_size_bytes)} download`, 'welcome-model'));
+            step2.appendChild(welcomeEl('p', entry.about || ''));
+            step2.appendChild(welcomeEl('p', `Made by ${modelBy(entry)}.`, 'welcome-muted'));
             step2.appendChild(welcomeEl('p', rec.reason, 'welcome-muted'));
             if (!rec.fits) step2.appendChild(welcomeEl('p', '⚠️ This computer may not have enough memory for it.', 'welcome-warning'));
             else if (rec.now) step2.appendChild(welcomeEl('p', `⚠️ ${rec.now}`, 'welcome-warning'));
