@@ -244,8 +244,13 @@ init_docker_cmd() {
         export DOCKER_CMD="docker"
     elif sudo -n docker info &>/dev/null 2>&1; then
         export DOCKER_CMD="sudo docker"
-        log_warning "Docker requires sudo in this shell (you may not have picked up the docker group yet)."
-        log_warning "To avoid this next time: run 'newgrp docker' or log out and back in."
+        # On standard error: the first use can be inside $(...), where the
+        # message would become part of the value. A script that got these
+        # functions from its parent has no log_warning.
+        if declare -F log_warning >/dev/null; then
+            log_warning "Docker requires sudo in this shell (you may not have picked up the docker group yet)." >&2
+            log_warning "To avoid this next time: run 'newgrp docker' or log out and back in." >&2
+        fi
     else
         # Neither form worked. Let the caller see the real error.
         export DOCKER_CMD="docker"
@@ -253,6 +258,7 @@ init_docker_cmd() {
 }
 
 docker_cmd() {
+    init_docker_cmd
     if [[ "${DOCKER_CMD:-docker}" == "sudo docker" ]]; then
         sudo docker "$@"
     else
@@ -261,18 +267,21 @@ docker_cmd() {
 }
 
 docker_compose() {
+    init_docker_cmd
     if [[ "${DOCKER_CMD:-docker}" == "sudo docker" ]]; then
         sudo docker compose "$@"
     else
         docker compose "$@"
     fi
 }
+export -f init_docker_cmd
 export -f docker_cmd
 export -f docker_compose
 
-# Eagerly initialize the wrapper when common.sh is sourced. Phase scripts
-# inherit DOCKER_CMD and the two functions automatically.
-init_docker_cmd
+# The choice is made when Docker is first used, not when this file is loaded:
+# loading it must not call sudo, for example for --help. A script that calls
+# docker_cmd in subshells runs init_docker_cmd itself first, so that Docker is
+# asked once.
 
 # -----------------------------------------------------------------------------
 # WireGuard Helper

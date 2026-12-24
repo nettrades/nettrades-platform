@@ -130,6 +130,9 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# How Docker is called (with or without sudo), decided once for this script.
+init_docker_cmd
+
 # -----------------------------------------------------------------------------
 # NEW: --from-remote pre-step
 # -----------------------------------------------------------------------------

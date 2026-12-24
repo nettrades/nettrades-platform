@@ -54,6 +54,9 @@ if phase_completed 5; then
     exit 0
 fi
 
+# How Docker is called (with or without sudo), decided once for this script.
+init_docker_cmd
+
 # -----------------------------------------------------------------------------
 # Helper: Check if a Docker Compose service exists
 # -----------------------------------------------------------------------------
