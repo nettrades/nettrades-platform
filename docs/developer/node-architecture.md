@@ -474,6 +474,16 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   heartbeat stops offering them, and `GET /health` (`worker_firewall`) and
   the log say why. Restore the rule and restart the service to start them
   again.
+- **Stopping (#322).** On a stop (SIGTERM, Ctrl+C or `POST /v1/shutdown`)
+  an enrolled worker first *drains* (`nettrades-netsvc/drain.go`): it waits
+  for the heartbeat loop to end, sends one heartbeat marked `draining`, so
+  the Coordinator marks it unavailable and sends it no new work, and keeps
+  `rpc-server` running for `--drain-seconds` (default 30, at most 40) so
+  work already on it can finish. The firewall check goes on meanwhile.
+  There is no wait if `rpc-server` has already been stopped, if no
+  Coordinator is enrolled, or under the Windows service manager, whose
+  preshutdown window has no room for it. The service units allow 90 seconds
+  for the stop (systemd `TimeoutStopSec=90`, launchd `ExitTimeOut` 90).
 - The memory reported to the Coordinator is the GPU memory minus the host
   safety reserve. No `--mem` flag is passed, because its meaning differs
   between llama.cpp builds.
