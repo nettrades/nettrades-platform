@@ -43,22 +43,22 @@
 # =============================================================================
 
 import json
-import re
 import logging
+import re
 from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
 
-from langgraph.graph import StateGraph, END, START
+from langgraph.graph import END, START, StateGraph
 
 from tools import make_llm_for_track
 from tools.odoo_tools import (
-    odoo_search,
-    odoo_create,
-    odoo_write,
-    odoo_call_method,
     good_answer_create_vote,
     good_answer_get_best_answer,
     good_answer_record_best,
+    odoo_call_method,
+    odoo_create,
+    odoo_search,
+    odoo_write,
 )
 
 _logger = logging.getLogger(__name__)
@@ -73,6 +73,7 @@ _logger = logging.getLogger(__name__)
 # parses, it returns None so the caller can fall back to a safe default
 # rather than crashing on a decode error.
 # =============================================================================
+
 
 def _extract_json(text: str):
     if not text:
@@ -104,7 +105,7 @@ def _extract_json(text: str):
                 depth -= 1
                 if depth == 0:
                     try:
-                        return json.loads(text[start:i + 1])
+                        return json.loads(text[start : i + 1])
                     except json.JSONDecodeError:
                         break
     return None
@@ -127,6 +128,7 @@ class GoodAnswerState(dict):
         - expires_at: When the answer expires
         - resolution_status: Whether the problem was resolved
     """
+
     pass
 
 
@@ -174,7 +176,15 @@ def create_good_answer_agent() -> StateGraph:
             existing_answers = await odoo_search(
                 model="llm_feedback",
                 domain=[("question", "ilike", question[:50])],
-                fields=["id", "answer", "quality_score", "is_verified", "version", "expires_at", "track"],
+                fields=[
+                    "id",
+                    "answer",
+                    "quality_score",
+                    "is_verified",
+                    "version",
+                    "expires_at",
+                    "track",
+                ],
                 limit=10,
             )
 
@@ -198,9 +208,7 @@ def create_good_answer_agent() -> StateGraph:
                 }}
                 """
 
-                llm = make_llm_for_track(
-                    state.get("inference_track"), temperature=0.1
-                )
+                llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
                 response = await llm.ainvoke(prompt)
                 generated = json.loads(response.content)
 
@@ -223,7 +231,15 @@ def create_good_answer_agent() -> StateGraph:
                 existing_answers = await odoo_search(
                     model="llm_feedback",
                     domain=[("question", "ilike", question[:50])],
-                    fields=["id", "answer", "quality_score", "is_verified", "version", "expires_at", "track"],
+                    fields=[
+                        "id",
+                        "answer",
+                        "quality_score",
+                        "is_verified",
+                        "version",
+                        "expires_at",
+                        "track",
+                    ],
                     limit=10,
                 )
 
@@ -250,8 +266,18 @@ def create_good_answer_agent() -> StateGraph:
             return state
 
         # Check if the question contains regulated keywords
-        regulated_keywords = ["medical", "legal", "financial", "diagnosis", "prescription",
-                             "law", "regulation", "tax", "investment", "compliance"]
+        regulated_keywords = [
+            "medical",
+            "legal",
+            "financial",
+            "diagnosis",
+            "prescription",
+            "law",
+            "regulation",
+            "tax",
+            "investment",
+            "compliance",
+        ]
         is_regulated = any(kw in question.lower() for kw in regulated_keywords)
 
         state["track"] = "regulated" if is_regulated else "community"
@@ -289,7 +315,15 @@ def create_good_answer_agent() -> StateGraph:
             updated_answers = await odoo_search(
                 model="llm_feedback",
                 domain=[("id", "in", [int(aid) for aid in votes.keys()])],
-                fields=["id", "answer", "quality_score", "is_verified", "version", "expires_at", "track"],
+                fields=[
+                    "id",
+                    "answer",
+                    "quality_score",
+                    "is_verified",
+                    "version",
+                    "expires_at",
+                    "track",
+                ],
             )
             state["answers"] = updated_answers
             _logger.info("Votes recorded successfully")
@@ -320,9 +354,7 @@ def create_good_answer_agent() -> StateGraph:
         _logger.info(f"Calculating quality scores for {len(answers)} answers")
 
         try:
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             for answer in answers:
                 # Build a prompt to score the answer
                 prompt = f"""
@@ -348,9 +380,9 @@ def create_good_answer_agent() -> StateGraph:
 
                 # Calculate overall quality score (weighted average)
                 quality_score = (
-                    scores.get("accuracy", 5) * 0.4 +
-                    scores.get("completeness", 5) * 0.4 +
-                    scores.get("clarity", 5) * 0.2
+                    scores.get("accuracy", 5) * 0.4
+                    + scores.get("completeness", 5) * 0.4
+                    + scores.get("clarity", 5) * 0.2
                 ) / 10  # Normalize to 0-1
 
                 # Store the quality score in Odoo
@@ -361,7 +393,9 @@ def create_good_answer_agent() -> StateGraph:
                 )
 
                 answer["quality_score"] = quality_score
-                _logger.info(f"Answer {answer.get('id')} quality score: {quality_score:.2f}")
+                _logger.info(
+                    f"Answer {answer.get('id')} quality score: {quality_score:.2f}"
+                )
 
         except Exception as e:
             _logger.error(f"Quality calculation failed: {e}")
@@ -427,9 +461,7 @@ def create_good_answer_agent() -> StateGraph:
                 Respond with only one word: verified, needs_review, or incorrect.
                 """
 
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             verification = response.content.strip().lower()
 
@@ -456,9 +488,13 @@ def create_good_answer_agent() -> StateGraph:
             )
 
             if is_verified:
-                state["analysis"] = f"✅ Verified answer: {best_answer.get('answer', '')}"
+                state["analysis"] = (
+                    f"✅ Verified answer: {best_answer.get('answer', '')}"
+                )
             elif verification == "needs_review":
-                state["analysis"] = "⚠️ This answer needs human review before it can be verified."
+                state["analysis"] = (
+                    "⚠️ This answer needs human review before it can be verified."
+                )
             else:
                 state["analysis"] = "❌ The best answer was found to be incorrect."
 
@@ -509,7 +545,7 @@ def create_good_answer_agent() -> StateGraph:
                         "quality_score": quality_score,
                         "is_verified": is_verified,
                         "version": state.get("version", 1) + 1,
-                    }
+                    },
                 )
                 state["recorded_answer_id"] = existing[0]["id"]
                 _logger.info(f"Updated existing answer: {existing[0]['id']}")

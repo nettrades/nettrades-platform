@@ -56,25 +56,20 @@
 import json
 import logging
 import re
-from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
 import uuid
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
 
-from langgraph.graph import StateGraph, END, START
+from langgraph.graph import END, START, StateGraph
 
 from tools import make_llm_for_track
-from tools.odoo_tools import (
-    odoo_search,
-    odoo_create,
-    odoo_write,
-    odoo_call_method,
-    # The two helpers below are still imported for backwards compatibility
-    # with earlier drafts of this agent. They are not used by the current
-    # workflow (which uses odoo_search / odoo_create directly) but are kept
-    # so that downstream code that imports them through this module
-    # continues to work.
+from tools.odoo_tools import (  # The two helpers below are still imported for backwards compatibility; with earlier drafts of this agent. They are not used by the current; workflow (which uses odoo_search / odoo_create directly) but are kept; so that downstream code that imports them through this module; continues to work.
     ask_someone_create_request,
     ask_someone_get_experts,
+    odoo_call_method,
+    odoo_create,
+    odoo_search,
+    odoo_write,
 )
 
 _logger = logging.getLogger(__name__)
@@ -89,6 +84,7 @@ _logger = logging.getLogger(__name__)
 # parses, it returns None so the caller can fall back to a safe default
 # rather than crashing on a decode error.
 # =============================================================================
+
 
 def _extract_json(text: str):
     if not text:
@@ -120,7 +116,7 @@ def _extract_json(text: str):
                 depth -= 1
                 if depth == 0:
                     try:
-                        return json.loads(text[start:i + 1])
+                        return json.loads(text[start : i + 1])
                     except json.JSONDecodeError:
                         break
     return None
@@ -142,6 +138,7 @@ class AskSomeoneState(dict):
         - feedback: Additional feedback from the user
         - idempotency_key: Unique key to prevent duplicate requests
     """
+
     pass
 
 
@@ -190,10 +187,13 @@ def create_ask_someone_agent() -> StateGraph:
             if rows:
                 return rows[0]["id"]
 
-            new_id = await odoo_create("nettrades.field", {
-                "name": category.title(),
-                "description": f"Auto-created from Ask Someone classification: {category}",
-            })
+            new_id = await odoo_create(
+                "nettrades.field",
+                {
+                    "name": category.title(),
+                    "description": f"Auto-created from Ask Someone classification: {category}",
+                },
+            )
             _logger.info("Created nettrades.field '%s' (id=%s)", category, new_id)
             return new_id
         except Exception as e:
@@ -232,9 +232,7 @@ def create_ask_someone_agent() -> StateGraph:
         Respond with only the JSON object, no other text.
         """
         try:
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             # FIX: response is an AIMessage; read .content before parsing.
             classification = _extract_json(response.content) or {}
@@ -314,13 +312,24 @@ def create_ask_someone_agent() -> StateGraph:
                 model="qualified_professional",
                 domain=domain,
                 fields=[
-                    "id", "partner_id", "field_id", "verification_status",
-                    "community_rank", "reputation_score", "is_available",
-                    "expertise_areas", "licence_number", "registration_body",
+                    "id",
+                    "partner_id",
+                    "field_id",
+                    "verification_status",
+                    "community_rank",
+                    "reputation_score",
+                    "is_available",
+                    "expertise_areas",
+                    "licence_number",
+                    "registration_body",
                     "licence_expiry",
                 ],
                 limit=20,
-                order="reputation_score DESC" if track == "regulated" else "community_rank DESC",
+                order=(
+                    "reputation_score DESC"
+                    if track == "regulated"
+                    else "community_rank DESC"
+                ),
             )
             state["experts"] = experts
             _logger.info(f"Found {len(experts)} experts")
@@ -419,7 +428,9 @@ def create_ask_someone_agent() -> StateGraph:
             )
             if existing:
                 state["request_id"] = existing[0]["id"]
-                _logger.info(f"Found existing request with idempotency key: {idempotency_key}")
+                _logger.info(
+                    f"Found existing request with idempotency key: {idempotency_key}"
+                )
                 return state
 
             # Create the expert session
@@ -433,9 +444,13 @@ def create_ask_someone_agent() -> StateGraph:
                 "expert_id": expert_id,
                 "assigned_at": datetime.now().isoformat(),
                 "idempotency_key": idempotency_key,
-                "data_classification": "restricted" if track == "regulated" else "confidential",
+                "data_classification": (
+                    "restricted" if track == "regulated" else "confidential"
+                ),
                 "consent_given": state.get("consent_given", False),
-                "consent_given_at": datetime.now().isoformat() if state.get("consent_given") else None,
+                "consent_given_at": (
+                    datetime.now().isoformat() if state.get("consent_given") else None
+                ),
             }
 
             request_id = await odoo_create("expert.session", values)
@@ -545,9 +560,7 @@ def create_ask_someone_agent() -> StateGraph:
 
             Respond with only the JSON object, no other text.
             """
-            llm = make_llm_for_track(
-                state.get("inference_track"), temperature=0.1
-            )
+            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             response = await llm.ainvoke(prompt)
             # FIX: read .content before parsing.
             review = _extract_json(response.content) or {}
@@ -582,7 +595,9 @@ def create_ask_someone_agent() -> StateGraph:
 
             state["review_status"] = "approved" if is_approved else "needs_improvement"
             state["review_notes"] = json.dumps(review)
-            _logger.info(f"Review result for request {request_id}: {state['review_status']}")
+            _logger.info(
+                f"Review result for request {request_id}: {state['review_status']}"
+            )
 
         except Exception as e:
             _logger.error(f"Failed to review answer: {e}")
