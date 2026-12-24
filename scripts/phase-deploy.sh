@@ -1046,7 +1046,7 @@ EOF
             fi
 
             if grep -q "^${VAR}=" "$ENV_FILE"; then
-                CURRENT_VALUE=$(grep "^${VAR}=" "$ENV_FILE" | cut -d'=' -f2-)
+                CURRENT_VALUE=$(env_get "$VAR" "$ENV_FILE")
                 if [[ -z "$CURRENT_VALUE" || "$CURRENT_VALUE" == "changeit" ]]; then
                     NEW_VALUE=$(generate_secret)
                     safe_sed_replace "$ENV_FILE" "$VAR" "$NEW_VALUE"
@@ -1063,8 +1063,8 @@ EOF
             fi
         done
 
-        ODOO_API_KEY=$(grep "^ODOO_API_KEY=" "$ENV_FILE" | cut -d'=' -f2-)
-        PROXY_API_KEY=$(grep "^PROXY_API_KEY=" "$ENV_FILE" | cut -d'=' -f2-)
+        ODOO_API_KEY=$(env_get ODOO_API_KEY "$ENV_FILE")
+        PROXY_API_KEY=$(env_get PROXY_API_KEY "$ENV_FILE")
         if [[ "$ODOO_API_KEY" != "$PROXY_API_KEY" ]]; then
             NEW_KEY=$(generate_secret)
             safe_sed_replace "$ENV_FILE" "ODOO_API_KEY" "$NEW_KEY"
