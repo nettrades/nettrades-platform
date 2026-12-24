@@ -322,7 +322,7 @@ and [deploy/docker/init-infra.sql](../../deploy/docker/init-infra.sql).
 
 **Relevant code areas:** [src/core/rpc_scheduler.py](../../src/core/rpc_scheduler.py),
 [src/core/supervisor.py](../../src/core/supervisor.py),
-[scripts/spoke-agent.py](../../scripts/spoke-agent.py),
+`scripts/spoke-agent.py` (retired since; ADR-047),
 [scripts/install-spoke.sh](../../scripts/install-spoke.sh), and the RPC
 service in [docker-compose.yaml](../../deploy/docker/docker-compose.yaml).
 
@@ -353,7 +353,7 @@ service in [docker-compose.yaml](../../deploy/docker/docker-compose.yaml).
 [src/core/supervisor.py](../../src/core/supervisor.py),
 [src/core/rpc_scheduler.py](../../src/core/rpc_scheduler.py),
 [scripts/tests/failover/run-all.sh](../../scripts/tests/failover/run-all.sh),
-and [scripts/spoke-agent.py](../../scripts/spoke-agent.py).
+and `scripts/spoke-agent.py` (retired since; ADR-047).
 
 ### Phase 5 — Release, upgrade, and adoption readiness
 
