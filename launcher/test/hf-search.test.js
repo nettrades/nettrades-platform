@@ -164,7 +164,7 @@ test('main.js: search, files and download go through hf-search.js and the settin
     const preload = read('preload.js');
     assert.match(preload, /hfSearch: \(query\) => ipcRenderer\.invoke\('hf-search', query\)/);
     assert.match(preload, /hfFiles: \(repo\) => ipcRenderer\.invoke\('hf-files', repo\)/);
-    assert.match(preload, /hfDownload: \(repo, filename\) => ipcRenderer\.invoke\('hf-download', repo, filename\)/);
+    assert.match(preload, /hfDownload: \(repo, filename, site\) => ipcRenderer\.invoke\('hf-download', repo, filename, site\)/);
 });
 
 test('page.js: the search box says the words go to Hugging Face', () => {
