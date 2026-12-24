@@ -47,6 +47,7 @@ from langchain.chat_models import init_chat_model
 from langchain_core.language_models import BaseChatModel
 
 import operational_mode
+from odoo_service_user import require_service_credentials
 
 # -----------------------------------------------------------------------------
 # Configuration
@@ -218,8 +219,7 @@ class LLMFactory:
                     "method": "execute_kw",
                     "args": [
                         os.getenv("ODOO_DB", "odoo"),  # Database name
-                        os.getenv("ODOO_USER", 1),  # User ID
-                        os.getenv("ODOO_PASSWORD", "admin"),  # Password
+                        *require_service_credentials(),
                         "nettrades.llm.company.config",
                         "get_effective_config",
                         [company_id],
@@ -515,8 +515,7 @@ class LLMFactory:
                     "method": "execute_kw",
                     "args": [
                         os.getenv("ODOO_DB", "odoo"),
-                        os.getenv("ODOO_USER", 1),
-                        os.getenv("ODOO_PASSWORD", "admin"),
+                        *require_service_credentials(),
                         "gpu.cluster",
                         "get_gpu_utilisation",
                         [company_id],

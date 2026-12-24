@@ -62,8 +62,33 @@ logger = logging.getLogger(__name__)
 # =============================================================================
 ODOO_URL = os.getenv("ODOO_URL", "http://odoo:8069")
 ODOO_DB = os.getenv("ODOO_DB", "odoo")
-ODOO_USER = int(os.getenv("ODOO_USER", "1"))
-ODOO_PASSWORD = os.getenv("ODOO_PASSWORD", "admin")
+
+
+def _service_credentials():
+    """(uid, password) of the scoped Odoo service user, or None (#3).
+
+    The proxy's own calls to Odoo (the model fields lookup) use the
+    `nettrades-service` user that scripts/configure-odoo-admin.sh creates;
+    docker-compose.yaml passes its id and password as ODOO_USER and
+    ODOO_PASSWORD. There is no default account. Ids 1 (Odoo's superuser,
+    which skips record rules) and 2 (the administrator made with the
+    database) are refused: the service user is always created after them.
+    The same rule as src/core/odoo_service_user.py, repeated here because
+    the proxy is built as its own image.
+    """
+    raw_uid = os.getenv("ODOO_USER", "").strip()
+    password = os.getenv("ODOO_PASSWORD", "")
+    if not raw_uid.isdigit() or not password or int(raw_uid) in (1, 2):
+        return None
+    return int(raw_uid), password
+
+
+SERVICE_CREDENTIALS = _service_credentials()
+SERVICE_USER_NOT_CONFIGURED = (
+    "the Odoo service user (nettrades-service) is not set up: run "
+    "scripts/phase-deploy.sh, which creates it and writes "
+    "NETTRADES_SERVICE_UID and NETTRADES_SERVICE_PASSWORD to .env"
+)
 
 ODOO_API_KEY = os.getenv("ODOO_API_KEY")
 PROXY_API_KEY = os.getenv("PROXY_API_KEY")
@@ -254,6 +279,12 @@ async def get_model_fields(model_name: str, request: Request):
             detail=f"Model '{model_name}' is not whitelisted",
         )
 
+    if SERVICE_CREDENTIALS is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=SERVICE_USER_NOT_CONFIGURED,
+        )
+
     # Build a JSON-RPC payload to call fields_get on the model
     payload = {
         "jsonrpc": "2.0",
@@ -263,8 +294,7 @@ async def get_model_fields(model_name: str, request: Request):
             "method": "execute_kw",
             "args": [
                 ODOO_DB,
-                ODOO_USER,
-                ODOO_PASSWORD,
+                *SERVICE_CREDENTIALS,
                 model_name,
                 "fields_get",
                 [[], ["string", "type", "required", "selection", "relation"]],
@@ -509,8 +539,7 @@ async def json2_proxy(model_name: str, method_name: str, request: Request):
 init_auth(
     ODOO_URL,
     ODOO_DB,
-    ODOO_USER,
-    ODOO_PASSWORD,
+    *(SERVICE_CREDENTIALS or (None, None)),
     valkey_host=os.getenv("VALKEY_HOST", "valkey"),
     valkey_port=int(os.getenv("VALKEY_PORT", "6379")),
 )

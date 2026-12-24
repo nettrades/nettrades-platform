@@ -1651,35 +1651,17 @@ EOF
 
         if [[ -n "$ADMIN_UID" ]]; then
             log_success "Admin user configured (uid=$ADMIN_UID)"
-            safe_sed_replace "$ENV_FILE" "ODOO_USER" "$ADMIN_UID"
-            export ODOO_USER="$ADMIN_UID"
-        else
-            log_warning "Could not determine admin uid; defaulting to 2."
-            safe_sed_replace "$ENV_FILE" "ODOO_USER" "2"
         fi
 
-        # Keep ODOO_PASSWORD in sync with ODOO_ADMIN_PASSWORD.
-        #
-        # configure-odoo-admin.sh has just set the admin user's password
-        # to $ODOO_ADMIN_PASSWORD (a random 24-char string). But every
-        # consumer inside the LangGraph container — app.py,
-        # rpc_scheduler.py, odoo_proxy/main.py, routes/wireguard.py —
-        # reads ODOO_PASSWORD with a fallback to "admin". The fallback
-        # was valid only on very old deployments. On a fresh install,
-        # admin's real password is $ODOO_ADMIN_PASSWORD, so the fallback
-        # always fails authentication.
-        #
-        # Without this write:
-        #   - _load_node_inventory_into_monitor() silently returns early
-        #   - dynamo_worker is never registered with the health monitor
-        #   - Tier 2 failover never fires
-        #
-        # Writing ODOO_PASSWORD here makes every consumer authenticate
-        # as the same identity configure-odoo-admin.sh just set up.
-        if [[ -n "${ODOO_ADMIN_PASSWORD:-}" ]]; then
-            safe_sed_replace "$ENV_FILE" "ODOO_PASSWORD" "$ODOO_ADMIN_PASSWORD"
-            export ODOO_PASSWORD="$ODOO_ADMIN_PASSWORD"
-        fi
+        # The control plane's own Odoo calls use only the scoped service
+        # user (NETTRADES_SERVICE_UID / NETTRADES_SERVICE_PASSWORD, written
+        # below), never the administrator (#3). docker-compose.yaml maps
+        # those to ODOO_USER / ODOO_PASSWORD inside the containers, so the
+        # .env keys of those names are read by nothing. Earlier versions
+        # copied the admin uid and password into them; blank them so the
+        # admin password is kept in one place only (ODOO_ADMIN_PASSWORD).
+        safe_sed_replace "$ENV_FILE" "ODOO_USER" ""
+        safe_sed_replace "$ENV_FILE" "ODOO_PASSWORD" ""
 
         # Persist the service user's credentials to .env. The password
         # came from the script itself (generated because .env had none);
@@ -1701,15 +1683,15 @@ EOF
             export NETTRADES_SERVICE_API_KEY="$SERVICE_API_KEY"
         fi
 
-        # Recreate langgraph-server so it picks up the credentials we
-        # just wrote. `docker compose restart` is not sufficient: compose
+        # Recreate langgraph-server and odoo-proxy so they pick up the
+        # service user we just wrote: both use it, and only it (#3). `docker compose restart` is not sufficient: compose
         # only re-reads the .env file when the container is created.
         # `--force-recreate` guarantees a fresh container with the
         # updated environment.
         if [[ -n "$SERVICE_UID" ]] && [[ -n "$SERVICE_PASSWORD" ]]; then
-            log_step "Recreating langgraph-server to apply service user credentials..."
-            nettrades_compose up -d --force-recreate langgraph-server \
-                || log_warning "Failed to recreate langgraph-server; it will pick up the credentials on the next restart."
+            log_step "Recreating langgraph-server and odoo-proxy to apply the service user..."
+            nettrades_compose up -d --force-recreate langgraph-server odoo-proxy \
+                || log_warning "Failed to recreate langgraph-server and odoo-proxy; they will pick up the service user on the next restart."
         fi
     else
         log_warning "configure-odoo-admin.sh not found – skipping."

@@ -137,7 +137,7 @@ is generated on first Coordinator start. They are **not** the same value.
 | :--- | :--- | :--- | :--- |
 | `ODOO_URL` | Odoo URL | `http://odoo:8069` | `odoo-proxy` |
 | `ODOO_DB` | Odoo database name | `odoo` | `odoo-proxy` |
-| `ODOO_USER` | Service user UID (`nettrades-service`) | resolved by `configure-odoo-admin.sh` | `odoo-proxy` |
+| `ODOO_USER`, `ODOO_PASSWORD` | Inside the containers: the service user's (`nettrades-service`) UID and password, mapped by `docker-compose.yaml` from `NETTRADES_SERVICE_UID` and `NETTRADES_SERVICE_PASSWORD`. Never the administrator: UIDs 1 and 2 are refused, and without the service user the Odoo calls answer 503 | empty until `configure-odoo-admin.sh` creates the service user | `langgraph-server`, `odoo-proxy` |
 | `ODOO_API_KEY` | Service user API key (**OpenBao**) | — | `odoo-proxy` |
 | `PROXY_API_KEY` | API key for callers of `odoo-proxy` (**OpenBao**) | — | `src/core/`, `nettrades-ui` |
 | `ODOO_PROXY_URL` | Proxy URL | `http://odoo-proxy:8080` | LangGraph, UI |

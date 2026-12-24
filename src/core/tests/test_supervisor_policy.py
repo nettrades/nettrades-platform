@@ -16,6 +16,10 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     monkeypatch.setenv("LANGGRAPH_API_KEY", api_key)
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.delenv("AUTH_ENABLED", raising=False)
+    # The scoped Odoo service user: without it the policy read is refused
+    # before any Odoo call (odoo_service_user, #3).
+    monkeypatch.setenv("ODOO_USER", "7")
+    monkeypatch.setenv("ODOO_PASSWORD", "service-test-password")
 
     import app as app_module
     import routes.invoke as invoke_route

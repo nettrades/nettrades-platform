@@ -103,6 +103,7 @@ from middleware.auth import ServiceKeyAuthMiddleware
 # Node health monitor
 # -----------------------------------------------------------------------------
 from node_health import get_health_monitor
+from odoo_service_user import NOT_CONFIGURED, service_credentials
 
 # -----------------------------------------------------------------------------
 # Route modules (preserved from original)
@@ -244,11 +245,15 @@ async def _copy_odoo_inventory(pool) -> Optional[int]:
         )
         return None
 
+    # Only the scoped service user, never an administrator (#3).
+    creds = service_credentials()
+    if creds is None:
+        logger.warning("Node inventory not copied from Odoo: %s", NOT_CONFIGURED)
+        return None
+    odoo_user, odoo_password = creds
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
     odoo_db = os.getenv("ODOO_DB", "odoo")
-    odoo_user = int(os.getenv("ODOO_USER", "1"))
-    odoo_password = os.getenv("ODOO_PASSWORD", "admin")
 
     payload = {
         "jsonrpc": "2.0",
@@ -1717,11 +1722,14 @@ async def cluster_state(cluster_id: int):
 
     from rpc_scheduler import RPCScheduler
 
+    # Only the scoped service user, never an administrator (#3).
+    creds = service_credentials()
+    if creds is None:
+        raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
+    odoo_user, odoo_password = creds
     odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
     api_key = os.getenv("ODOO_API_KEY", "")
     odoo_db = os.getenv("ODOO_DB", "odoo")
-    odoo_user = int(os.getenv("ODOO_USER", "1"))
-    odoo_password = os.getenv("ODOO_PASSWORD", "admin")
 
     payload = {
         "jsonrpc": "2.0",

@@ -37,12 +37,15 @@
 # =============================================================================
 
 import datetime
-import os
-import logging
 import json
-import httpx
-from typing import Dict, List, Any, Optional
+import logging
+import os
+from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin
+
+import httpx
+
+from odoo_service_user import require_service_credentials
 
 _logger = logging.getLogger(__name__)
 
@@ -54,16 +57,30 @@ ODOO_API_KEY = os.getenv("ODOO_API_KEY", "change_me_in_production")
 # Fallback direct Odoo URL (if proxy is down)
 ODOO_DIRECT_URL = os.getenv("ODOO_DIRECT_URL", "http://odoo:8069")
 ODOO_DB = os.getenv("ODOO_DB", "odoo")
-ODOO_USER = os.getenv("ODOO_USER", 1)
-ODOO_PASSWORD = os.getenv("ODOO_PASSWORD", "admin")
+# The Odoo account: the caller's own uid and password when it passes them,
+# else the scoped service user from odoo_service_user, never an
+# administrator and never a default (#3).
 # Use proxy by default; fallback to direct if proxy fails
 USE_PROXY = os.getenv("USE_ODOO_PROXY", "true").lower() == "true"
+
+
+def _credentials(uid: Optional[int] = None, password: Optional[str] = None):
+    """The caller's (uid, password) when both are given, else the service user's.
+
+    Raises odoo_service_user.ServiceUserNotConfigured when neither is set,
+    so no call reaches Odoo as an administrator (#3).
+    """
+    if uid and password:
+        return uid, password
+    return require_service_credentials()
 
 
 # -----------------------------------------------------------------------------
 # Internal Helpers
 # -----------------------------------------------------------------------------
-async def _call_odoo_jsonrpc(payload: Dict[str, Any], uid: Optional[int] = None, password: Optional[str] = None) -> Dict[str, Any]:
+async def _call_odoo_jsonrpc(
+    payload: Dict[str, Any], uid: Optional[int] = None, password: Optional[str] = None
+) -> Dict[str, Any]:
     """
     Internal async function to call Odoo JSON-RPC either via proxy or directly.
 
@@ -84,7 +101,9 @@ async def _call_odoo_jsonrpc(payload: Dict[str, Any], uid: Optional[int] = None,
             args[2] = password
             payload["params"]["args"] = args
         else:
-            _logger.warning("Payload args not structured as expected for user injection")
+            _logger.warning(
+                "Payload args not structured as expected for user injection"
+            )
 
     if USE_PROXY:
         url = f"{ODOO_PROXY_URL}/jsonrpc"
@@ -98,7 +117,9 @@ async def _call_odoo_jsonrpc(payload: Dict[str, Any], uid: Optional[int] = None,
                 resp.raise_for_status()
                 return resp.json()
         except Exception as e:
-            _logger.warning(f"Proxy call failed ({e}), falling back to direct Odoo JSON-RPC")
+            _logger.warning(
+                f"Proxy call failed ({e}), falling back to direct Odoo JSON-RPC"
+            )
             # Fall through to direct call
 
     # Direct Odoo JSON-RPC
@@ -114,7 +135,9 @@ async def _call_odoo_jsonrpc(payload: Dict[str, Any], uid: Optional[int] = None,
         raise
 
 
-def _build_execute_payload(model: str, method: str, args: List[Any], kwargs: Dict[str, Any] = None) -> Dict[str, Any]:
+def _build_execute_payload(
+    model: str, method: str, args: List[Any], kwargs: Dict[str, Any] = None
+) -> Dict[str, Any]:
     """
     Build a JSON-RPC payload for executing a method on an Odoo model.
 
@@ -135,65 +158,81 @@ def _build_execute_payload(model: str, method: str, args: List[Any], kwargs: Dic
         "params": {
             "service": "object",
             "method": "execute_kw",
-            "args": [ODOO_DB, ODOO_USER, ODOO_PASSWORD, model, method, args, kwargs]
-        }
+            "args": [ODOO_DB, *_credentials(), model, method, args, kwargs],
+        },
     }
 
 
 # -----------------------------------------------------------------------------
 # Convenience Odoo CRUD wrappers
 # -----------------------------------------------------------------------------
-async def odoo_search(model: str, domain: List[Any], fields: Optional[List[str]] = None,
-                      limit: Optional[int] = None, offset: Optional[int] = None,
-                      order: Optional[str] = None, uid: Optional[int] = None,
-                      password: Optional[str] = None) -> List[Dict[str, Any]]:
+async def odoo_search(
+    model: str,
+    domain: List[Any],
+    fields: Optional[List[str]] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
+    order: Optional[str] = None,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Perform a search_read on an Odoo model.
     """
     kwargs = {}
     if fields:
-        kwargs['fields'] = fields
+        kwargs["fields"] = fields
     if limit is not None:
-        kwargs['limit'] = limit
+        kwargs["limit"] = limit
     if offset is not None:
-        kwargs['offset'] = offset
+        kwargs["offset"] = offset
     if order:
-        kwargs['order'] = order
-    payload = _build_execute_payload(model, 'search_read', [domain], kwargs)
+        kwargs["order"] = order
+    payload = _build_execute_payload(model, "search_read", [domain], kwargs)
 
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     # The JSON-RPC response is a dict. Its 'result' key is normally a
     # list for search_read, but a proxy or backend quirk can leave it
     # as None (or the response may carry only an 'error' key). Callers
     # iterate the return value directly, so guarantee a list here.
-    value = result.get('result', [])
+    value = result.get("result", [])
     if not isinstance(value, list):
         _logger.warning(
             "odoo_search(%s) returned non-list result (%s); coercing to []",
-            model, type(value).__name__,
+            model,
+            type(value).__name__,
         )
         return []
     return value
 
 
-async def odoo_create(model: str, values: Dict[str, Any],
-                      uid: Optional[int] = None, password: Optional[str] = None) -> int:
+async def odoo_create(
+    model: str,
+    values: Dict[str, Any],
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> int:
     """
     Create a new record in an Odoo model.
     """
-    payload = _build_execute_payload(model, 'create', [values])
+    payload = _build_execute_payload(model, "create", [values])
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
-    return result.get('result', 0)
+    return result.get("result", 0)
 
 
-async def odoo_write(model: str, ids: List[int], values: Dict[str, Any],
-                     uid: Optional[int] = None, password: Optional[str] = None) -> bool:
+async def odoo_write(
+    model: str,
+    ids: List[int],
+    values: Dict[str, Any],
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> bool:
     """
     Update records in an Odoo model.
     """
-    payload = _build_execute_payload(model, 'write', [ids, values])
+    payload = _build_execute_payload(model, "write", [ids, values])
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
-    return result.get('result', False)
+    return result.get("result", False)
 
 
 async def odoo_call_method(
@@ -221,8 +260,7 @@ async def odoo_call_method(
             "method": "execute_kw",
             "args": [
                 ODOO_DB,
-                uid or ODOO_USER,
-                password or ODOO_PASSWORD,
+                *_credentials(uid, password),
                 model,
                 method,
                 args,
@@ -245,7 +283,10 @@ async def odoo_call_method(
 
 # --- Schema Discovery Tools ---
 
-async def list_odoo_models(uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+
+async def list_odoo_models(
+    uid: Optional[int] = None, password: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """
     Discover all available Odoo models.
 
@@ -265,7 +306,9 @@ async def list_odoo_models(uid: Optional[int] = None, password: Optional[str] = 
         raise
 
 
-async def get_model_fields(model_name: str, uid: Optional[int] = None, password: Optional[str] = None) -> Dict[str, Any]:
+async def get_model_fields(
+    model_name: str, uid: Optional[int] = None, password: Optional[str] = None
+) -> Dict[str, Any]:
     """
     Get the field definitions for a specific Odoo model.
     """
@@ -282,14 +325,16 @@ async def get_model_fields(model_name: str, uid: Optional[int] = None, password:
         raise
 
 
-async def discover_schema(uid: Optional[int] = None, password: Optional[str] = None) -> Dict[str, Any]:
+async def discover_schema(
+    uid: Optional[int] = None, password: Optional[str] = None
+) -> Dict[str, Any]:
     """
     Discover the full schema: list of models and their fields.
     """
     models = await list_odoo_models(uid, password)
     all_fields = {}
     for m in models:
-        model_name = m.get('model')
+        model_name = m.get("model")
         if model_name:
             try:
                 fields = await get_model_fields(model_name, uid, password)
@@ -303,8 +348,14 @@ async def discover_schema(uid: Optional[int] = None, password: Optional[str] = N
 # Existing Tool Functions (updated to accept uid/password)
 # -----------------------------------------------------------------------------
 
-async def crm_lead_search(domain: List[Any], fields: List[str] = None, limit: int = 10,
-                         uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+
+async def crm_lead_search(
+    domain: List[Any],
+    fields: List[str] = None,
+    limit: int = 10,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Search for CRM leads by domain.
     """
@@ -314,14 +365,19 @@ async def crm_lead_search(domain: List[Any], fields: List[str] = None, limit: in
         "crm.lead",
         "search_read",
         args=[domain],
-        kwargs={"fields": fields, "limit": limit}
+        kwargs={"fields": fields, "limit": limit},
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", [])
 
 
-async def hr_job_search(domain: List[Any], fields: List[str] = None, limit: int = 10,
-                       uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+async def hr_job_search(
+    domain: List[Any],
+    fields: List[str] = None,
+    limit: int = 10,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Search for HR jobs.
     """
@@ -331,14 +387,19 @@ async def hr_job_search(domain: List[Any], fields: List[str] = None, limit: int 
         "hr.job",
         "search_read",
         args=[domain],
-        kwargs={"fields": fields, "limit": limit}
+        kwargs={"fields": fields, "limit": limit},
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", [])
 
 
-async def res_partner_search(domain: List[Any], fields: List[str] = None, limit: int = 10,
-                            uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+async def res_partner_search(
+    domain: List[Any],
+    fields: List[str] = None,
+    limit: int = 10,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Search for partners (users/companies).
     """
@@ -348,7 +409,7 @@ async def res_partner_search(domain: List[Any], fields: List[str] = None, limit:
         "res.partner",
         "search_read",
         args=[domain],
-        kwargs={"fields": fields, "limit": limit}
+        kwargs={"fields": fields, "limit": limit},
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", [])
@@ -356,53 +417,53 @@ async def res_partner_search(domain: List[Any], fields: List[str] = None, limit:
 
 # --- GPU Node Functions ---
 
-async def gpu_node_read(node_id: int, uid: Optional[int] = None, password: Optional[str] = None) -> Optional[Dict[str, Any]]:
+
+async def gpu_node_read(
+    node_id: int, uid: Optional[int] = None, password: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """
     Read a specific GPU node by ID.
     """
-    payload = _build_execute_payload(
-        "gpu.node",
-        "read",
-        args=[[node_id]],
-        kwargs={}
-    )
+    payload = _build_execute_payload("gpu.node", "read", args=[[node_id]], kwargs={})
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     records = result.get("result", [])
     return records[0] if records else None
 
 
-async def gpu_node_write(node_id: int, values: Dict[str, Any],
-                        uid: Optional[int] = None, password: Optional[str] = None) -> bool:
+async def gpu_node_write(
+    node_id: int,
+    values: Dict[str, Any],
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> bool:
     """
     Update a GPU node record.
     """
     payload = _build_execute_payload(
-        "gpu.node",
-        "write",
-        args=[[node_id], values],
-        kwargs={}
+        "gpu.node", "write", args=[[node_id], values], kwargs={}
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", False)
 
 
-async def gpu_node_create(values: Dict[str, Any],
-                         uid: Optional[int] = None, password: Optional[str] = None) -> int:
+async def gpu_node_create(
+    values: Dict[str, Any], uid: Optional[int] = None, password: Optional[str] = None
+) -> int:
     """
     Create a new GPU node.
     """
-    payload = _build_execute_payload(
-        "gpu.node",
-        "create",
-        args=[values],
-        kwargs={}
-    )
+    payload = _build_execute_payload("gpu.node", "create", args=[values], kwargs={})
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", 0)
 
 
-async def gpu_node_search(domain: List[Any], fields: List[str] = None, limit: int = 10,
-                         uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+async def gpu_node_search(
+    domain: List[Any],
+    fields: List[str] = None,
+    limit: int = 10,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Search for GPU nodes.
     """
@@ -412,24 +473,25 @@ async def gpu_node_search(domain: List[Any], fields: List[str] = None, limit: in
         "gpu.node",
         "search_read",
         args=[domain],
-        kwargs={"fields": fields, "limit": limit}
+        kwargs={"fields": fields, "limit": limit},
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", [])
 
 
-async def gpu_cluster_search(domain: List[Any], fields: List[str] = None,
-                            uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+async def gpu_cluster_search(
+    domain: List[Any],
+    fields: List[str] = None,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Search for GPU clusters.
     """
     if fields is None:
         fields = []
     payload = _build_execute_payload(
-        "gpu.cluster",
-        "search_read",
-        args=[domain],
-        kwargs={"fields": fields}
+        "gpu.cluster", "search_read", args=[domain], kwargs={"fields": fields}
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", [])
@@ -439,8 +501,14 @@ async def gpu_cluster_search(domain: List[Any], fields: List[str] = None,
 # Implemented Functions (previously stubs)
 # -----------------------------------------------------------------------------
 
-async def project_search(domain: List[Any] = None, fields: List[str] = None, limit: int = 10,
-                         uid: Optional[int] = None, password: Optional[str] = None) -> List[Dict[str, Any]]:
+
+async def project_search(
+    domain: List[Any] = None,
+    fields: List[str] = None,
+    limit: int = 10,
+    uid: Optional[int] = None,
+    password: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """
     Search for projects in Odoo.
 
@@ -462,14 +530,15 @@ async def project_search(domain: List[Any] = None, fields: List[str] = None, lim
         "project.project",
         "search_read",
         args=[domain],
-        kwargs={"fields": fields, "limit": limit}
+        kwargs={"fields": fields, "limit": limit},
     )
     result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
     return result.get("result", [])
 
 
-async def crm_lead_create(values: Dict[str, Any],
-                          uid: Optional[int] = None, password: Optional[str] = None) -> int:
+async def crm_lead_create(
+    values: Dict[str, Any], uid: Optional[int] = None, password: Optional[str] = None
+) -> int:
     """
     Create a new CRM lead in Odoo.
 
@@ -481,12 +550,7 @@ async def crm_lead_create(values: Dict[str, Any],
     Returns:
         int: The ID of the created lead, or 0 if failed
     """
-    payload = _build_execute_payload(
-        "crm.lead",
-        "create",
-        args=[values],
-        kwargs={}
-    )
+    payload = _build_execute_payload("crm.lead", "create", args=[values], kwargs={})
     try:
         result = await _call_odoo_jsonrpc(payload, uid=uid, password=password)
         return result.get("result", 0)
@@ -499,8 +563,10 @@ async def crm_lead_create(values: Dict[str, Any],
 # PROJECT MATCH HELPER
 # =============================================================================
 
-async def project_match_create(values: Dict[str, Any],
-                              uid: Optional[int] = None, password: Optional[str] = None) -> int:
+
+async def project_match_create(
+    values: Dict[str, Any], uid: Optional[int] = None, password: Optional[str] = None
+) -> int:
     """
     Create a project match record in Odoo.
 
@@ -532,11 +598,12 @@ async def project_match_create(values: Dict[str, Any],
 # UPDATED ASK SOMEONE HELPER FUNCTIONS (using actual Odoo models)
 # =============================================================================
 
+
 async def ask_someone_create_request(
     question: str,
-    field_id: int,                       # ID of the professional field (nettrades_field)
+    field_id: int,  # ID of the professional field (nettrades_field)
     requester_id: int,
-    urgency: str = "normal",             # low, normal, high, critical
+    urgency: str = "normal",  # low, normal, high, critical
     expert_id: Optional[int] = None,
 ) -> int:
     """
@@ -596,6 +663,7 @@ async def ask_someone_get_experts(field_id: Optional[int] = None) -> List[Dict]:
 # =============================================================================
 # UPDATED GOOD ANSWER HELPER FUNCTIONS (using llm_feedback & good_answer_vote)
 # =============================================================================
+
 
 async def good_answer_create_vote(
     message_id: int,
@@ -682,6 +750,7 @@ async def good_answer_record_best(
 # =============================================================================
 # UPDATED GPU MARKETPLACE HELPER FUNCTIONS
 # =============================================================================
+
 
 async def gpu_marketplace_get_nodes(
     status: Optional[str] = "available",
