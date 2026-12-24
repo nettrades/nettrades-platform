@@ -1,0 +1,485 @@
+// =============================================================================
+// FILE: launcher/chat-view.js
+// PURPOSE:
+//   The AI Chat screen: which model answers, the messages, and the message
+//   box. index.html loads it after page.js, whose state, views and showToast
+//   it uses; page.js opens it as views.chat. The functions that decide what
+//   is sent and what is said about an answer don't touch the page, and the
+//   tests load them through module.exports.
+//
+//   A message is { role, content, time }, and an answer also has:
+//     writing    true while it is being written
+//     waiting    what is shown until its first word
+//     reasoning  what a reasoning model thought before it answered
+//     by         who wrote it: { model }, its name, on this computer, or
+//                { track, intent } of the Coordinator
+//     speed      { tokens, perSecond }, from the model on this computer
+//     note       a line under it: stopped, cut off, failed
+//     isError    true when the content is an error message, not an answer
+//
+//   Each message is drawn once and then brought up to date, never drawn
+//   again as a whole. So what is finished stays in place while the next
+//   answer is written: a selection in it survives, and the message box keeps
+//   what a person is already typing.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+/* global state, views, showToast, switchTab, Markdown */
+(function (root) {
+    'use strict';
+
+    // ─── What is sent, and what is said about an answer ──────────────────────
+
+    /**
+     * The conversation as a model takes it: what was said, without error
+     * messages. A question that got no answer is joined with the next one,
+     * because many models refuse two messages in a row from the same side.
+     */
+    function toSend(messages) {
+        const out = [];
+        for (const m of messages) {
+            if (m.isError || !m.content || (m.role !== 'user' && m.role !== 'assistant')) continue;
+            const last = out[out.length - 1];
+            if (last && last.role === m.role) last.content += `\n\n${m.content}`;
+            else out.push({ role: m.role, content: m.content });
+        }
+        return out;
+    }
+
+    /** Ends an answer from this computer: r is what nodeChatStream returned. */
+    function finish(msg, r) {
+        msg.writing = false;
+        msg.waiting = '';
+        // The main process has the whole answer, with what came last.
+        if (typeof r.content === 'string' && r.content.length >= msg.content.length) msg.content = r.content;
+        if (typeof r.reasoning === 'string' && r.reasoning.length >= msg.reasoning.length) msg.reasoning = r.reasoning;
+        if (r.speed) msg.speed = r.speed;
+        const why = r.error || (r.status ? `HTTP ${r.status}` : 'no answer');
+        const full = r.finishReason === 'length';
+        if (r.stopped) msg.note = 'Stopped';
+        else if (r.success && msg.content) {
+            if (full) msg.note = 'The answer is cut off here: this chat is as long as the model can follow. Clear the chat to start again.';
+        } else if (r.success) {
+            msg.note = full && msg.reasoning
+                ? 'The model used all its room thinking and did not answer. Try again, or ask something shorter.'
+                : 'The model gave no answer.';
+        } else if (msg.content) msg.note = `❌ The answer stopped: ${why}`;
+        else {
+            msg.content = `❌ The model on this computer did not answer: ${why}`;
+            msg.isError = true;
+        }
+        return msg;
+    }
+
+    /** Whether a key press sends the message: Enter does, a new line is Shift+Enter. */
+    function sends(e) {
+        // While Chinese, Japanese or Korean text is being composed, Enter
+        // chooses a word (229 is what some systems report for it).
+        return e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing && e.keyCode !== 229;
+    }
+
+    /** What the person should know about where their words go. */
+    function whereText(chosen) {
+        const check = 'A model can be wrong: check what matters.';
+        if (chosen.startsWith('node:')) return `🔒 Answered on this computer. What you write stays here. ${check}`;
+        if (chosen === 'coordinator') return `🏢 Answered by your organisation's Coordinator. What you write goes there. ${check}`;
+        return '';
+    }
+
+    const api = { toSend, finish, sends, whereText };
+    root.ChatView = api;
+    if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
+
+    // ─── The screen ──────────────────────────────────────────────────────────
+
+    let ui = null;       // the parts of the screen that is open
+    let draft = '';      // what is in the message box, kept when the tab changes
+    let editing = null;  // the message being changed: its place in state.messages
+    const drawn = new WeakMap(); // message -> its elements
+
+    const now = () => new Date().toLocaleTimeString();
+    const isLocal = () => state.selectedModel.startsWith('node:');
+    // The name of a model in our catalogue; of any other, its file.
+    const nameOf = (m) => m.name || m.id.replace(/\.gguf$/i, '');
+
+    function make(tag, className, text) {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text) el.textContent = text;
+        return el;
+    }
+
+    function button(text, className, title, onClick) {
+        const b = make('button', className, text);
+        b.type = 'button';
+        if (title) b.title = title;
+        b.addEventListener('click', () => onClick(b));
+        return b;
+    }
+
+    const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+    views.chat = function () {
+        const container = make('div', 'chat-container');
+        ui = {
+            select: make('select'), clear: button('Clear', 'btn btn-secondary', 'Start again with an empty chat', clear),
+            list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
+            send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
+        };
+        ui.select.id = 'chat-model';
+        ui.select.append(new Option('Loading models…', ''));
+        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; draw(); });
+        const model = make('label', '', 'Model: ');
+        model.append(ui.select);
+        const controls = make('div', 'chat-controls');
+        controls.append(model, temperature(), ui.clear);
+
+        // Screen readers read an answer once it is finished, not at each word.
+        ui.list.id = 'chat-messages';
+        ui.list.setAttribute('role', 'log');
+        ui.list.setAttribute('aria-label', 'Messages');
+
+        ui.editing.append(make('span', '', 'You are changing an earlier message. What came after it is replaced when you send.'),
+            button('Cancel', 'btn-plain', '', () => { editing = null; setDraft(''); draw(); }));
+
+        ui.input.id = 'chat-input';
+        ui.input.rows = 1;
+        ui.input.placeholder = 'Type your message. Shift+Enter starts a new line.';
+        ui.input.setAttribute('aria-label', 'Your message');
+        ui.input.value = draft;
+        ui.input.addEventListener('input', () => { draft = ui.input.value; });
+        ui.input.addEventListener('keydown', (e) => { if (sends(e)) { e.preventDefault(); send(); } });
+        ui.send.id = 'chat-send';
+        ui.stop.id = 'chat-stop';
+        const box = make('div', 'chat-input-container');
+        box.append(ui.input, ui.send, ui.stop);
+
+        container.append(controls, ui.list, ui.editing, box, ui.where);
+        draw({ toEnd: true });
+        listModels();
+        // Once page.js has put the screen in place.
+        setTimeout(() => { if (ui.input.isConnected) { draw({ toEnd: true }); ui.input.focus(); } }, 0);
+        return container;
+    };
+
+    /**
+     * How freely the model chooses its words. Many models carry the settings
+     * their maker recommends, so nothing is sent unless the person chooses.
+     */
+    function temperature() {
+        const part = make('span', 'chat-temperature advanced-only');
+        const own = make('input');
+        const slider = make('input');
+        const value = make('span');
+        const show = () => {
+            own.checked = state.temperature === null;
+            slider.disabled = own.checked;
+            setText(value, own.checked ? '' : state.temperature.toFixed(1));
+        };
+        own.type = 'checkbox';
+        own.id = 'chat-temp-own';
+        own.addEventListener('change', () => { state.temperature = own.checked ? null : Number(slider.value); show(); });
+        Object.assign(slider, { type: 'range', min: '0', max: '1', step: '0.1', id: 'chat-temp' });
+        slider.value = String(state.temperature ?? 0.7);
+        slider.setAttribute('aria-label', 'Temperature');
+        slider.addEventListener('input', () => { state.temperature = Number(slider.value); show(); });
+        const label = make('label', '', 'Temperature: the model\'s own ');
+        label.append(own);
+        part.append(label, slider, value);
+        show();
+        return part;
+    }
+
+    // ─── The models ──────────────────────────────────────────────────────────
+
+    /** Draws the last known list at once, then asks the NODE for a new one. */
+    async function listModels() {
+        if (state.chatModelList) drawModels(state.chatModelList);
+        const [r, policy] = await Promise.all([
+            window.api.nodeModelAdmission().catch(() => ({ success: false })),
+            window.api.nodePolicyGet().catch(() => ({ success: false })),
+        ]);
+        // The Coordinator's agent is offered only where there is one: this
+        // computer belongs to it, it is installed here, or the person looks
+        // at all screens.
+        const enrolled = !!(policy && policy.success && policy.data && policy.data.enrolled);
+        state.chatModelList = { ...r, coordinator: enrolled || !!state.isPlatformSetup || state.viewLevel === 'advanced' };
+        drawModels(state.chatModelList);
+        draw();
+    }
+
+    function drawModels(r) {
+        const local = r.success && Array.isArray(r.models) ? r.models : [];
+        const options = local.map((m) => [`node:${m.id}`, `💻 ${nameOf(m)}${r.loaded === m.id ? ' (loaded)' : ''}${m.badge === 'red' ? ' (too large)' : ''}`]);
+        if (r.coordinator) options.push(['coordinator', '🤖 Coordinator agent']);
+        if (!options.length) options.push(['', 'No model yet']);
+        // The model that is loaded, else the first one, unless the person has chosen.
+        if (!options.some(([value]) => value === state.selectedModel)) {
+            state.selectedModel = (options.find(([value]) => value === `node:${r.loaded}`) || options[0])[0];
+        }
+        const same = options.length === ui.select.options.length
+            && options.every(([value, text], i) => ui.select.options[i].value === value && ui.select.options[i].textContent === text);
+        if (!same) ui.select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
+        ui.select.value = state.selectedModel;
+    }
+
+    // ─── The messages ────────────────────────────────────────────────────────
+
+    /**
+     * Brings the screen up to date. The view follows the answer only while
+     * the person is at the end, so scrolling up to read is not undone.
+     */
+    function draw({ toEnd = false } = {}) {
+        if (!ui) return;
+        const { list } = ui;
+        const follow = toEnd || list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+        const els = state.messages.length ? state.messages.map(element) : [greeting()];
+        els.forEach((el, i) => { if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null); });
+        while (list.children.length > els.length) list.lastElementChild.remove();
+        list.setAttribute('aria-busy', String(state.isLoading));
+        if (follow) list.scrollTop = list.scrollHeight;
+
+        const stops = !!state.chatStreamId;
+        ui.stop.style.display = stops ? '' : 'none';
+        ui.send.style.display = stops ? 'none' : '';
+        ui.send.disabled = state.isLoading || !state.selectedModel;
+        ui.editing.style.display = editing === null ? 'none' : '';
+        setText(ui.where, whereText(state.selectedModel));
+    }
+
+    function greeting() {
+        const el = make('div', 'welcome-message');
+        if (state.chatModelList && !state.selectedModel) {
+            el.append(make('h3', '', 'There is no model on this computer yet'),
+                make('p', '', 'A model is the program that answers you. Download one once, and it works without the internet.'),
+                button('Choose a model', 'btn btn-primary', '', () => switchTab('models')));
+        } else {
+            el.append(make('h3', '', 'What would you like to know?'),
+                make('p', '', 'Ask a question, paste a text to shorten or translate, or get help with a letter, a table or some code.'));
+        }
+        return el;
+    }
+
+    function element(msg, i) {
+        let p = drawn.get(msg);
+        if (!p) {
+            p = { el: make('div', `message message-${msg.role}`), text: make('div', 'message-text'), note: make('div', 'message-note'), foot: make('div', 'message-foot') };
+            p.foot.append(make('span', 'time', msg.time));
+            if (msg.role === 'user') p.edit = button('Edit', 'message-action', 'Change this message and ask again', () => edit(msg));
+            else {
+                p.by = make('span', 'message-by');
+                p.speed = make('span', 'message-speed advanced-only');
+                p.copy = button('Copy', 'message-action message-copy', 'Copy the whole answer', (b) => copyAnswer(msg.content, b));
+                p.again = button('Try again', 'message-action message-again', 'Ask for another answer', tryAgain);
+            }
+            p.foot.append(...[p.by, p.speed, p.edit, p.copy, p.again].filter(Boolean));
+            p.el.append(p.text, p.note, p.foot);
+            drawn.set(msg, p);
+        }
+        // An answer has formatting (markdown.js). The person's own words and
+        // error messages are shown exactly as they are.
+        if (p.content !== msg.content) {
+            p.content = msg.content;
+            p.formatted = msg.role === 'assistant' && !msg.isError;
+            p.text.classList.toggle('md', p.formatted);
+            if (p.formatted) Markdown.show(p.text, msg.content, { onCopy: copyText });
+            else p.text.textContent = msg.content;
+        }
+        p.el.classList.toggle('message-error', !!msg.isError);
+        p.el.classList.toggle('message-waiting', !!msg.writing && !msg.content);
+        setText(p.note, msg.writing && !msg.content && !msg.reasoning ? msg.waiting : msg.note || '');
+        if (msg.reasoning) thinking(p, msg);
+        if (msg.by) setText(p.by, msg.by.model ? `Written on this computer by ${msg.by.model}` : `Coordinator, track: ${msg.by.track}, intent: ${msg.by.intent}`);
+        if (msg.speed) setText(p.speed, `${msg.speed.tokens} tokens, ${msg.speed.perSecond.toFixed(1)} per second`);
+        // What can be done with a message.
+        const show = (b, yes) => { if (b) b.style.display = yes ? '' : 'none'; };
+        show(p.copy, !msg.writing && !msg.isError && msg.content);
+        show(p.edit, !state.isLoading);
+        show(p.again, !state.isLoading && i === state.messages.length - 1);
+        return p.el;
+    }
+
+    /** What a reasoning model thinks: open while it thinks, folded once it answers. */
+    function thinking(p, msg) {
+        if (!p.thought) {
+            p.thinking = make('details', 'message-thinking');
+            p.thinking.open = true;
+            p.thought = make('div', 'message-thinking-text');
+            p.thinking.append(make('summary', '', 'Thinking'), p.thought);
+            p.el.prepend(p.thinking);
+        }
+        if (!p.folded && (msg.content || !msg.writing)) { p.folded = true; p.thinking.open = false; }
+        setText(p.thought, msg.reasoning);
+    }
+
+    // ─── Copy ────────────────────────────────────────────────────────────────
+
+    /** Says on a Copy button that the copy was made, for a moment. */
+    async function copied(done, b) {
+        try { await done; } catch (e) { showToast(`❌ Not copied: ${e.message}`, 'error'); return; }
+        b.textContent = 'Copied';
+        setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+    }
+
+    const copyText = (text, b) => copied(navigator.clipboard.writeText(text), b);
+
+    /**
+     * A whole answer is copied in two forms, and the program it is pasted
+     * into takes the one it can use: as the model wrote it, for a text
+     * editor, and with its formatting, for a document or an e-mail.
+     */
+    function copyAnswer(text, b) {
+        const page = make('div');
+        Markdown.show(page, text);
+        for (const head of page.querySelectorAll('.md-code-head')) head.remove();
+        for (const table of page.querySelectorAll('table')) table.setAttribute('border', '1');
+        return copied(navigator.clipboard.write([new ClipboardItem({
+            'text/plain': new Blob([text], { type: 'text/plain' }),
+            'text/html': new Blob([page.innerHTML], { type: 'text/html' }),
+        })]), b);
+    }
+
+    // ─── What a person can do ────────────────────────────────────────────────
+
+    function setDraft(text) {
+        draft = text;
+        ui.input.value = text;
+    }
+
+    async function send() {
+        const content = draft.trim();
+        if (!content || state.isLoading || !state.selectedModel) return;
+        if (editing !== null) { state.messages.length = editing; editing = null; }
+        state.messages.push({ role: 'user', content, time: now() });
+        setDraft('');
+        await answer();
+    }
+
+    /** Asks for the last answer again, from the model that is chosen now. */
+    async function tryAgain() {
+        if (state.isLoading) return;
+        while (state.messages.length && state.messages[state.messages.length - 1].role === 'assistant') state.messages.pop();
+        if (state.messages.length) await answer();
+    }
+
+    function edit(msg) {
+        if (state.isLoading) return;
+        editing = state.messages.indexOf(msg);
+        setDraft(msg.content);
+        draw();
+        ui.input.focus();
+    }
+
+    /** Ends the answer being written. The text so far stays. */
+    async function stop() {
+        ui.stop.disabled = true;
+        try { await window.api.nodeChatStop(state.chatStreamId); } catch (_) { /* the answer may already have ended */ }
+        ui.stop.disabled = false;
+    }
+
+    function clear() {
+        if (state.chatStreamId) stop(); // an answer still being written ends first
+        state.messages = [];
+        state.threadId = null; // a new conversation for the Coordinator too
+        editing = null;
+        draw({ toEnd: true });
+        ui.input.focus();
+    }
+
+    // ─── An answer ───────────────────────────────────────────────────────────
+
+    async function answer() {
+        const messages = toSend(state.messages);
+        const msg = { role: 'assistant', content: '', reasoning: '', time: now(), writing: true, waiting: '' };
+        state.messages.push(msg);
+        state.isLoading = true;
+        try {
+            if (isLocal()) await fromThisComputer(msg, messages);
+            else await fromTheCoordinator(msg, messages);
+        } catch (e) {
+            finish(msg, { success: false, error: e.message || String(e) });
+        }
+        state.chatStreamId = null;
+        state.isLoading = false;
+        draw();
+        listModels(); // the model that answered is loaded now
+    }
+
+    /**
+     * The model on this computer, through the NODE daemon and behind the
+     * Launcher's memory check: the answer appears as it is written.
+     */
+    async function fromThisComputer(msg, messages) {
+        const model = state.selectedModel.slice('node:'.length);
+        const list = state.chatModelList || {};
+        const name = nameOf((list.models || []).find((m) => m.id === model) || { id: model });
+        msg.by = { model: name };
+        msg.waiting = list.loaded === model ? 'Reading your message…' : `Starting ${name}. The first answer can take a minute…`;
+        const id = crypto.randomUUID();
+        state.chatStreamId = id;
+        draw({ toEnd: true });
+        const off = window.api.onNodeChatText((d) => {
+            if (!d || d.id !== id) return;
+            if (typeof d.reasoning === 'string') msg.reasoning += d.reasoning;
+            if (typeof d.text === 'string') msg.content += d.text;
+            draw();
+        });
+        try {
+            const body = { model, messages };
+            if (state.temperature !== null) body.temperature = state.temperature;
+            finish(msg, await window.api.nodeChatStream(id, body) || {});
+        } finally {
+            off();
+        }
+    }
+
+    /**
+     * The Coordinator's agent. The conversation keeps one thread, so the
+     * Coordinator can keep it on the same machines from one question to the
+     * next.
+     */
+    async function fromTheCoordinator(msg, messages) {
+        msg.waiting = 'Waiting for the Coordinator…';
+        draw({ toEnd: true });
+        if (!state.threadId) state.threadId = crypto.randomUUID();
+        const r = await window.api.chatInvoke({ messages, threadId: state.threadId });
+        msg.writing = false;
+        msg.waiting = '';
+        if (r.success) {
+            msg.content = r.reply || '';
+            if (!msg.content) msg.note = 'The Coordinator gave no answer.';
+            msg.by = { track: r.active_track || 'unknown', intent: r.intent || 'general' };
+            state.activeTrack = msg.by.track;
+            tellOfFailover();
+            return;
+        }
+        msg.isError = true;
+        if (r.status === 503) {
+            // The computers this conversation runs on can't be reached now,
+            // and no other may be used for it.
+            const seconds = r.retryAfter || 30;
+            msg.content = `⏳ The computers this chat runs on are recovering. Try again in ${seconds} seconds: nothing is lost.`;
+            return;
+        }
+        msg.content = `❌ The Coordinator did not answer: ${r.error || 'the request failed'}`;
+    }
+
+    let lastFailover = null; // told once
+
+    /** Says so when the Coordinator had to use other machines than usual. */
+    async function tellOfFailover() {
+        let r;
+        try { r = await window.api.getRoutingEvents(1); } catch (_) { return; }
+        const ev = r && r.success && Array.isArray(r.events) ? r.events[r.events.length - 1] : null;
+        if (!ev || !String(ev.event).startsWith('failover_tier') || ev.ts === lastFailover) return;
+        lastFailover = ev.ts;
+        const text = {
+            failover_tier2: '⚠️ RPC cluster unreachable — routing to data-centre tier.',
+            failover_tier3: '⚠️ Partial RPC rebuild — running on fewer workers.',
+            failover_tier4: '⚠️ Falling back to GPU marketplace.',
+            failover_tier5: '⚠️ Falling back to external API. Prompt leaves the network.',
+            failover_tier6: '❌ Cluster recovering — no fallback permitted. Please retry.',
+        }[ev.event] || `⚠️ Failover event: ${ev.event}`;
+        showToast(text, ev.event === 'failover_tier6' ? 'error' : 'warning', 8000);
+    }
+})(typeof window !== 'undefined' ? window : globalThis);

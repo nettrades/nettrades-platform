@@ -59,6 +59,21 @@ test('text arrives in order, piece by piece, and the whole answer is returned', 
     });
 });
 
+test('the last piece says how fast the answer was written', async () => {
+    const last = (timings) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], timings })}\n\ndata: [DONE]\n\n`;
+    for (const [timings, speed] of [
+        [{ predicted_n: 120, predicted_per_second: 36.41, prompt_n: 9 }, { tokens: 120, perSecond: 36.41 }],
+        [{ predicted_n: 1, predicted_per_second: 1000000 }, undefined], // one token has no speed
+        [{ predicted_n: 'x', predicted_per_second: null }, undefined],
+        [undefined, undefined]]) {
+        await withDaemon((req, res) => { sse(res); res.end(chunk('ok') + last(timings)); }, async (c) => {
+            const r = await c.chatStream({ model: 'a.gguf', messages: [] }, {});
+            assert.strictEqual(r.success, true);
+            assert.deepStrictEqual(r.speed, speed);
+        });
+    }
+});
+
 test('a line split across two network reads is put back together', async () => {
     await withDaemon((req, res) => {
         sse(res);

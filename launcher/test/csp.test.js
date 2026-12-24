@@ -50,7 +50,7 @@ test('no unsafe-eval anywhere in the policy', () => {
 });
 
 test('the page scripts do not use eval or new Function', () => {
-    for (const f of ['page.js', 'page-actions.js', 'modules.js', 'markdown.js']) {
+    for (const f of ['page.js', 'page-actions.js', 'modules.js', 'markdown.js', 'chat-view.js']) {
         const src = read(f).replace(/\/\/.*$/gm, '');
         assert.ok(!/\beval\s*\(/.test(src), `${f} uses eval`);
         assert.ok(!/\bnew\s+Function\s*\(/.test(src), `${f} uses new Function`);
