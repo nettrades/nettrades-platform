@@ -177,6 +177,18 @@ def rows(dsn, sql, *args):
         return conn.execute(sql, args).fetchall()
 
 
+def rows_when(dsn, count, sql, *args, within=10.0):
+    """The rows, once there are count of them. A streamed request's record
+    is written when the stream closes, which the server does after the
+    client has read the last byte, so it can arrive a moment later."""
+    deadline = time.monotonic() + within
+    while True:
+        found = rows(dsn, sql, *args)
+        if len(found) >= count or time.monotonic() > deadline:
+            return found
+        time.sleep(0.05)
+
+
 @pytest.fixture
 def coordinator(monkeypatch, pg_database):
     infra, ckpt = pg_database(), pg_database()
@@ -290,8 +302,9 @@ def test_the_openai_client_works_streamed(coordinator):
         if c.choices
     ]
     assert "".join(parts) == ANSWER
-    ((status, stream, prompt, completion, first),) = rows(
+    ((status, stream, prompt, completion, first),) = rows_when(
         dsn,
+        1,
         "SELECT status, stream, prompt_tokens, completion_tokens, first_token_ms"
         " FROM nettrades_inference_request",
     )
@@ -484,7 +497,9 @@ def test_no_prompt_answer_or_key_in_records_logs_or_answers(coordinator, caplog)
     )
     assert ENGINE_KEY not in r.text and key not in r.text
     stored = json.dumps(
-        rows(dsn, "SELECT row_to_json(r)::text FROM nettrades_inference_request r")
+        rows_when(
+            dsn, 2, "SELECT row_to_json(r)::text FROM nettrades_inference_request r"
+        )
     )
     for secret in (PROMPT, ANSWER, key, ENGINE_KEY):
         assert secret not in stored
