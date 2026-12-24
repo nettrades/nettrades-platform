@@ -72,7 +72,14 @@ ENV_FILE="$SCRIPT_DIR/../deploy/docker/.env"
 [[ -f "$ENV_FILE" ]] || die "$ENV_FILE not found: run this on the Coordinator, after nettrades-setup.sh."
 
 # Read only the two settings needed, without running the file as a script.
-env_value() { sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | sed 's/^"\(.*\)"$/\1/'; }
+# The value is read as Docker Compose reads it: one pair of surrounding
+# quotes, single or double, is removed. phase-env.sh writes every generated
+# secret in single quotes (KEY='...'); a key sent with its quotes would not
+# match the one the Coordinator was started with.
+env_value() {
+    sed -n "s/^$1=//p" "$ENV_FILE" | tail -1 | tr -d '\r' \
+        | sed -e "s/^'\(.*\)'$/\1/" -e 's/^"\(.*\)"$/\1/'
+}
 API_KEY="$(env_value LANGGRAPH_API_KEY)"
 BIND_IP="$(env_value HUB_BIND_IP)"
 BIND_IP="${BIND_IP:-127.0.0.1}"
