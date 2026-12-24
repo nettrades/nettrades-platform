@@ -75,9 +75,7 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `scripts/lib/detect.py` + `scripts/vendor/*` | Installer-time hardware detection. Writes the hub manifest. Two-phase PCI/software probe. |
 | `scripts/spoke-agent.py::detect_gpus()` | Runtime NODE detection. Per-GPU RPC pinning, HSA override, Windows WMI. |
 | `node_health.py` | `NodeHealthMonitor` — asyncio, Prometheus metrics, hysteresis. |
-| `bridge_integration.py` | **Retired** — old `BridgeService`. Use the connector gateway (`odoo-proxy` + MCP); do not add new work. |
 | `self_improving_integration.py` | `SelfImprovingService` — writes episodes to `data.episode` via proxy. |
-| `inference_tools.py` | `get_inference_route()` — calls the bridge to select a route. |
 | `discovery/gpu_scanner.py` | Subnet scan for GPU discovery. **Written as Odoo `AbstractModel` — needs restructuring.** |
 | `agents/recruitment_agent.py` | Recruitment sub-agent. |
 | `agents/freelance_agent.py` | Freelance sub-agent. |

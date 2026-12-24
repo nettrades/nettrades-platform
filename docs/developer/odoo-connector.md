@@ -39,17 +39,15 @@ The old bridge is no longer part of the current design:
 - no new features go into `nettrades_bridge`
 - no new `/api/bridge/*` endpoints
 - do not treat `nettrades_bridge_*` tables as current integration surfaces
-- do not use `src/core/bridge_integration.py` or `BridgeService` for new work
 
 ## Legacy code status
 
 The repository still contains historical bridge code:
 
 - `odoo-modules/nettrades_bridge/` — the old addon
-- `src/core/bridge_integration.py` — `BridgeService`, which calls
-  `{ODOO_PROXY_URL}/api/bridge/route`
-- `src/core/supervisor.py` no longer calls it (#259); the file goes in a follow-up
-- `src/core/agents/vision_agent.py` still has `_call_bridge`
+- `src/core/bridge_integration.py` (`BridgeService`) and the vision agent's
+  bridge call are deleted (#17); `src/core/tests/test_bridge_retired.py`
+  keeps them gone
 - `deploy/docker/nettrades-ui/app/main.py` still calls `/api/bridge/discovery/peers`
 
 However, `src/core/odoo_proxy/main.py` exposes **no** `/api/bridge/*` route. Every
