@@ -242,8 +242,9 @@ their data to stay on their own hardware, have no supported way to run AI
 agents locally against their Odoo.
 
 **The offering:**
-- **A thin Odoo Community add-on**, for example `nettrades_ai`, for Odoo 19
-  and 20 Community:
+- **A thin Odoo Community add-on**, proposed technical name `nettrades_assistant`, for Odoo 19
+  and 20 Community. Not `nettrades_ai`: it reads as nettrades.ai, the HUB, and the code already uses
+  `nettrades_ai` for the HUB provider (ADR-043 decision 8, proposed):
   - a chat panel and agent actions inside Odoo;
   - it calls the customer's NETTRADES NODE or Coordinator;
   - it holds no AI logic and no platform data.
@@ -254,12 +255,63 @@ agents locally against their Odoo.
 - **A hoster channel:** Odoo hosting partners can offer it to Community
   customers as a sovereign alternative to Odoo's cloud AI.
 
+**What it replaces, and what it doesn't:**
+- It gives Odoo Community the **AI and agent features**: questions about the
+  business's data, summaries and drafts on the record in view, assistants
+  built in Agent Studio (ADR-042), and, with a Coordinator, agent actions in
+  Odoo with approvals, undo and audit (ADR-029, ADR-049).
+- It does **not** replace Odoo Enterprise. Customers buy Enterprise for other
+  apps and features, for Odoo's support and for hosted upgrades; the add-on
+  adds none of these, and it works with Enterprise as well as Community.
+- **With a NODE only:** chat, summaries and drafts; the person applies the
+  result in Odoo. **With a Coordinator:** agents also act in Odoo, through the
+  Connector Gateway, under a dedicated Odoo user with limited rights.
+
+**Positioning:** "local AI agents for Odoo, running on your own NODE or
+Coordinator". Not "avoid paying for Odoo Enterprise". The listing says what
+the add-on does, not what it saves against Odoo's products.
+
+**The Odoo Apps rules on Enterprise** (vendor guidelines, "Functionalities"
+and "Additional Rules"). The add-on:
+- must not break the Odoo Enterprise Subscription Agreement;
+- must not alter the code that checks Enterprise licences and collects usage
+  statistics, or the separation between portal and internal users;
+- must not be a clone of an Enterprise module, built to duplicate its
+  functions. Odoo can unpublish such an app at any time;
+- must not be advertised in a way that hurts another vendor's reputation or
+  business.
+
+The add-on meets these by staying what it is: a client for a separate
+platform, with its work done in NETTRADES on the customer's hardware, not a
+copy of Odoo's AI app. Before it is published or marketed, the current Odoo
+agreements are checked by someone qualified; the guidelines page is not the
+agreement itself.
+
 **Decisions it needs:**
 - **The add-on's licence:** add-ons on the Odoo Apps store are commonly LGPL-3
   or OPL-1. A thin client can be permissive or LGPL without exposing
   platform code.
 - **Where it's published:** the Odoo Apps store, OCA, or both.
 - **The minimum Odoo version:** 19, because JSON-2 is in Community.
+- **The Odoo Apps vendor guidelines** (https://apps.odoo.com/apps/vendor-guidelines):
+  - the store name has at most 25 characters, no company name and no adjectives;
+  - the technical name stays the same for every Odoo version;
+  - an app that needs an outside service says so, explains what it sends,
+    and asks the user's consent before sending anything. For this add-on,
+    the outside service is the customer's own NODE or Coordinator;
+  - no activation key: the key the add-on holds signs in to the customer's
+    own NODE or Coordinator (ADR-044) and unlocks nothing.
+- **Reaching a NODE from Odoo on another computer:** today the NODE's API
+  serves programs on the same computer. An opt-in setting to accept requests
+  from the local network (HTTPS, the application key, an allow-list of
+  addresses) is a NODE security change with its own issue.
+- **Who a request acts for:** one key for the whole Odoo, or each Odoo user's
+  identity through the Coordinator's Keycloak (ADR-034), which gives audit
+  per person.
+- **Installation:** by copying the add-on into Odoo's addons path, with no
+  Python dependencies beyond Odoo's own (a store rule); also through OCA
+  packaging, Odoo.sh, or a hosting partner. Odoo Online can't install
+  third-party apps.
 
 ## 9. Decisions and ADR changes
 
@@ -284,7 +336,7 @@ Gateway".* It records §1–§8.
 |---|---|
 | Gateway name | `connector-gateway` service in `nettrades-connectors/` |
 | Where the old modules go | a separate read-only repository |
-| Odoo add-on name, licence and store | `nettrades_ai`, LGPL-3, Odoo Apps store and OCA |
+| Odoo add-on name, licence and store | Technical name `nettrades_assistant` (the same for every Odoo version); store name of at most 25 characters with no company name; LGPL-3; Odoo Apps store and OCA |
 | PRs #35 and #143 (`audit-views.py`) | close or move with the Odoo code |
 
 ## 10. Sources
