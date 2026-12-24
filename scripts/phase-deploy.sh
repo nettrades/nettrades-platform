@@ -1436,7 +1436,7 @@ EOF
         if [[ "${WITH_GROVE:-false}" == "true" ]]; then
             log_info "Checking Grove health..."
             for i in {1..30}; do
-                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/health 2>/dev/null); then
+                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8084/health 2>/dev/null); then
                     log_success "Grove is healthy"
                     break
                 fi
@@ -2184,7 +2184,7 @@ EOF
     echo "  Frontend (UI): http://localhost:3002 (or http://nettrades.ai:3002)"
     echo "  Odoo:      http://localhost:8069  (admin / password in .env ODOO_ADMIN_PASSWORD)"
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
-        echo "  Grove:     http://localhost:8081  (observability dashboard)"
+        echo "  Grove:     http://localhost:8084  (observability dashboard)"
         echo "  Loki:      http://localhost:3100  (logs)"
         echo "  Tempo:     http://localhost:3200  (traces)"
     fi
