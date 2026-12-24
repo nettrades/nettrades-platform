@@ -688,6 +688,14 @@ let updateIdleTimer = null;
 let nodeChatsInFlight = 0;
 const nodeDownloadIds = new Set();
 
+// Records a NODE download the Launcher started, so an automatic update
+// waits for it (ADR-041). Every handler that calls the daemon's download
+// passes its answer through here (test/download-holds-update.test.js).
+function trackNodeDownload(r) {
+    if (r && r.success && r.data && typeof r.data.id === 'string') nodeDownloadIds.add(r.data.id);
+    return r;
+}
+
 function installUpdateNow(reason) {
     if (updateInstalling || updateDownloadedAt === null) return false;
     updateInstalling = true;
@@ -1246,8 +1254,7 @@ registerSafe('node-model-download', async (_, req) => {
     // allow_unverified must be an explicit user choice in the UI, never a default.
     const r = await nodeCall((c) => c.download(req.url, req.filename, sha, req.allowUnverified === true));
     // Remembered so an automatic update never restarts during a download.
-    if (r.success && r.data && typeof r.data.id === 'string') nodeDownloadIds.add(r.data.id);
-    return r;
+    return trackNodeDownload(r);
 });
 registerSafe('node-model-download-status', async (_, id) => {
     if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return { success: false, error: 'invalid download id' };
@@ -1409,6 +1416,9 @@ registerSafe('node-catalog-download', async (_, id, sourceId) => {
         logInfo(`[node] user confirmed an unverified download of ${entry.filename}`);
     }
     const r = await nodeCall((c) => c.download(source.url, entry.filename, entry.sha256 || '', allowUnverified));
+    // Remembered so an automatic update never restarts during the download
+    // (the catalogue and the first-run welcome both start downloads here).
+    trackNodeDownload(r);
     if (!r.success && !r.error) r.error = nodeErrorMessage(r);
     if (r.success) logInfo(`[node] download ${r.data && r.data.id} started: ${entry.filename} from ${source.label} (${source.url})`);
     return r;
