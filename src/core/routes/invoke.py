@@ -40,8 +40,12 @@ async def invoke(
     supervisor, and returns the result.
 
     Authentication:
-    - Requires the 'X-API-Key' header with a valid API key.
-    - The API key must match the LANGGRAPH_API_KEY environment variable.
+    - An application key with the "agents" scope (#179), checked by the
+      router's identity.access.require_access dependency, which keeps the
+      caller on request.state.caller. The run is then in the key's
+      workspace, whatever the body says.
+    - Or the service key in 'X-API-Key', which must match the
+      LANGGRAPH_API_KEY environment variable.
 
     Error responses:
     - 400: malformed JSON body
@@ -72,6 +76,13 @@ async def invoke(
     continues from the last checkpoint.
     """
     DISABLE_AUTH = os.getenv("DISABLE_AUTH", "false").lower() == "true"
+    state_of_request = getattr(request, "state", None)
+    caller = getattr(state_of_request, "caller", None)
+    by_application_key = (
+        caller is not None
+        and getattr(caller, "kind", None) == "application_key"
+        and "agents" in getattr(caller, "scopes", ())
+    )
 
     # =========================================================================
     # STEP 1: AUTHENTICATION
@@ -80,6 +91,9 @@ async def invoke(
         logger.warning(
             "Authentication is disabled (DISABLE_AUTH=true) - allowing all requests."
         )
+    elif by_application_key:
+        # require_access checked the key, its scope, workspace and quota.
+        pass
     else:
         if not LANGGRAPH_API_KEY:
             logger.error("LANGGRAPH_API_KEY is not configured")
@@ -130,6 +144,8 @@ async def invoke(
         )
 
     state = body.get("input", {})
+    if by_application_key:
+        state["workspace_id"] = caller.workspace_id
     config = body.get("config", {})
     if config.get("configurable", {}).get("thread_id"):
         state["thread_id"] = config["configurable"]["thread_id"]

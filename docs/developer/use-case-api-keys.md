@@ -119,7 +119,7 @@ A developer commits their key to a public repository.
 | Step | Works today? | After the decisions and issues |
 |---|---|---|
 | 1 NODE key in VS Code | No: only the Launcher can call the NODE | Yes: #178, #184 |
-| 2 Self-service keys on the Coordinator | No: no inference API, shared keys | Yes: #26, #179 |
+| 2 Self-service keys on the Coordinator | Keys, workspaces and quotas: yes (#179). Inference API: not yet (#26) | Yes: #26, #179 |
 | 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
 | 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
 | 5 Administrator decides: operational mode first, then cost, quality and speed | Partly: the three modes exist, in the Odoo proxy | Yes: ADR-045 decisions 8 and 9, #185, #184, #180 |

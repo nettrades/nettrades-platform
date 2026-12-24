@@ -16,7 +16,7 @@ from supervisor import invoke_supervisor_with_retry
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["threads"])
 
-MAX_THREADS = 1000          # bound memory: oldest threads are evicted
+MAX_THREADS = 1000  # bound memory: oldest threads are evicted
 MAX_MESSAGES_PER_RUN = 200  # reject absurdly large payloads early
 
 
@@ -38,12 +38,31 @@ class _BoundedThreadStore(OrderedDict):
 _thread_store: Dict[str, Dict[str, Any]] = _BoundedThreadStore()
 
 
+def _workspace(request: Request):
+    """The caller's workspace: an application key's own (#179), or None for
+    the service key. A thread belongs to the workspace that made it, and is
+    found only from that workspace: another workspace gets 404, as if it did
+    not exist, so thread IDs reveal nothing across workspaces."""
+    caller = getattr(getattr(request, "state", None), "caller", None)
+    return getattr(caller, "workspace_id", None)
+
+
+def _thread(request: Request, thread_id: str) -> Dict[str, Any]:
+    t = _thread_store.get(thread_id)
+    if t is None or t.get("workspace_id") != _workspace(request):
+        raise HTTPException(status_code=404, detail="Thread not found")
+    return t
+
+
 def validate_messages(body: Any) -> List[dict]:
     """Return a validated, non-empty list of message dicts or raise HTTP 422."""
     messages = body.get("messages") if isinstance(body, dict) else None
-    if (not isinstance(messages, list) or not messages
-            or len(messages) > MAX_MESSAGES_PER_RUN
-            or not all(isinstance(m, dict) for m in messages)):
+    if (
+        not isinstance(messages, list)
+        or not messages
+        or len(messages) > MAX_MESSAGES_PER_RUN
+        or not all(isinstance(m, dict) for m in messages)
+    ):
         raise HTTPException(
             status_code=422,
             detail="'messages' must be a non-empty list of message objects",
@@ -52,27 +71,30 @@ def validate_messages(body: Any) -> List[dict]:
 
 
 @router.post("/threads")
-async def create_thread():
+async def create_thread(request: Request):
     """
     Stub endpoint for agent-chat-ui to create a new conversation thread.
 
     Generates a new UUID and returns it as thread_id.
     """
     thread_id = str(uuid.uuid4())
-    _thread_store[thread_id] = {"messages": [], "state": {}}
+    _thread_store[thread_id] = {
+        "messages": [],
+        "state": {},
+        "workspace_id": _workspace(request),
+    }
     return {"thread_id": thread_id}
 
 
 @router.get("/threads/{thread_id}/state")
-async def get_thread_state(thread_id: str):
+async def get_thread_state(thread_id: str, request: Request):
     """
     Stub endpoint for agent-chat-ui to get the current state of a thread.
 
-    Returns the messages stored in the thread (or empty list if not found).
+    Returns the messages stored in the thread; 404 if there is no such
+    thread in the caller's workspace.
     """
-    if thread_id not in _thread_store:
-        raise HTTPException(status_code=404, detail="Thread not found")
-    return {"values": {"messages": _thread_store[thread_id].get("messages", [])}}
+    return {"values": {"messages": _thread(request, thread_id).get("messages", [])}}
 
 
 @router.post("/threads/{thread_id}/runs")
@@ -86,8 +108,7 @@ async def run_thread(thread_id: str, request: Request):
 
     The UI expects a run_id in response, which we generate.
     """
-    if thread_id not in _thread_store:
-        raise HTTPException(status_code=404, detail="Thread not found")
+    thread = _thread(request, thread_id)
 
     try:
         body = await request.json()
@@ -98,6 +119,8 @@ async def run_thread(thread_id: str, request: Request):
         "messages": validate_messages(body),
         "thread_id": thread_id,
     }
+    if thread["workspace_id"] is not None:
+        state["workspace_id"] = thread["workspace_id"]
 
     graph = get_graph(request.app)
     if not graph:
@@ -109,9 +132,9 @@ async def run_thread(thread_id: str, request: Request):
 
         assistant_message = {
             "role": "assistant",
-            "content": result.get("analysis", "I processed your request.")
+            "content": result.get("analysis", "I processed your request."),
         }
-        _thread_store[thread_id]["messages"].append(assistant_message)
+        thread["messages"].append(assistant_message)
 
         run_id = str(uuid.uuid4())
         return {
@@ -152,12 +175,18 @@ async def create_run(request: Request):
     messages = validate_messages(body)
 
     thread_id = str(uuid.uuid4())
-    _thread_store[thread_id] = {"messages": list(messages)}
+    workspace_id = _workspace(request)
+    _thread_store[thread_id] = {
+        "messages": list(messages),
+        "workspace_id": workspace_id,
+    }
 
     state = {
         "messages": list(messages),
         "thread_id": thread_id,
     }
+    if workspace_id is not None:
+        state["workspace_id"] = workspace_id
 
     graph = get_graph(request.app)
     if not graph:
@@ -169,7 +198,7 @@ async def create_run(request: Request):
 
         assistant_message = {
             "role": "assistant",
-            "content": result.get("analysis", "I processed your request.")
+            "content": result.get("analysis", "I processed your request."),
         }
         _thread_store[thread_id]["messages"].append(assistant_message)
 

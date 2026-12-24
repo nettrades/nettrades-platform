@@ -49,10 +49,13 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
 | `GET/POST/DELETE /identity/invitations` | yes | admin |
 | `GET /identity/me` | no (403) | any |
+| `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key |
 
 `owner` holds every role. The service key keeps working for service-to-service calls until ADR-044's service identities replace it. A token sent to any other route is refused (401): the middleware lets a JWT through only to routes that declare `require_principal`.
 
 Change records name the principal ID (`changed_by`), or `service` for the service key.
+
+Every administration route answers **403** to an application key (`ntk_c_...`), whether the key is valid or not. Application keys work only on the public routes (see [Application keys](application-keys.md)).
 
 ## Audit
 

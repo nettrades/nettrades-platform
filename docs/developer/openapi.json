@@ -78,6 +78,99 @@
         "title": "_APIFormats",
         "type": "object"
       },
+      "_ApplicationKeyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Id"
+          },
+          "quota_per_day": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Per Day"
+          },
+          "quota_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Per Minute"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "inference",
+                "models:read",
+                "agents",
+                "review"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "title": "_ApplicationKeyRequest",
+        "type": "object"
+      },
       "_EnrolRequest": {
         "properties": {
           "hostname": {
@@ -332,6 +425,19 @@
         ],
         "title": "_RelaunchRequest",
         "type": "object"
+      },
+      "_RevokeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "_RevokeRequest",
+        "type": "object"
       }
     }
   },
@@ -557,6 +663,138 @@
         "tags": [
           "wireguard"
         ]
+      }
+    },
+    "/application-keys": {
+      "get": {
+        "operationId": "list_application_keys_application_keys_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "principal_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Principal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Application Keys"
+      },
+      "post": {
+        "operationId": "create_application_key_application_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_ApplicationKeyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Application Key"
+      }
+    },
+    "/application-keys/{key_id}/revoke": {
+      "post": {
+        "operationId": "revoke_application_key_application_keys__key_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/_RevokeRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Application Key"
       }
     },
     "/assistants": {
@@ -915,7 +1153,7 @@
     },
     "/invoke": {
       "post": {
-        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- Requires the 'X-API-Key' header with a valid API key.\n- The API key must match the LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: the pinned inference track is temporarily unreachable\n       (see ClusterRecovering below). The response carries a\n       Retry-After header so the client can back off and retry.\n\nCLUSTER RECOVERY POLICY (2026-10):\nWhen a session is pinned to the RPC track (state[\"inference_track\"]\n== \"rpc\") and the RPC cluster is temporarily unreachable, the\nsupervisor raises ClusterRecovering rather than silently falling\nback to local inference.\n\nSilent fallback was rejected because:\n  - The RPC cluster serves a larger model than the local fallback.\n  - Mid-conversation downgrade produces visibly worse answers and\n    can introduce factual inconsistencies between turns.\n  - Users cannot tell that the backend changed, so they interpret\n    the quality drop as a bug.\n\nFailing loudly is the correct behaviour. The user sees a clear\nmessage, retries once the cluster has recovered (typically within\ntens of seconds, because the supervisor promotes a warm spare or\nthe master restarts with a reduced topology), and the conversation\ncontinues from the last checkpoint.",
+        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: the pinned inference track is temporarily unreachable\n       (see ClusterRecovering below). The response carries a\n       Retry-After header so the client can back off and retry.\n\nCLUSTER RECOVERY POLICY (2026-10):\nWhen a session is pinned to the RPC track (state[\"inference_track\"]\n== \"rpc\") and the RPC cluster is temporarily unreachable, the\nsupervisor raises ClusterRecovering rather than silently falling\nback to local inference.\n\nSilent fallback was rejected because:\n  - The RPC cluster serves a larger model than the local fallback.\n  - Mid-conversation downgrade produces visibly worse answers and\n    can introduce factual inconsistencies between turns.\n  - Users cannot tell that the backend changed, so they interpret\n    the quality drop as a bug.\n\nFailing loudly is the correct behaviour. The user sees a clear\nmessage, retries once the cluster has recovered (typically within\ntens of seconds, because the supervisor promotes a warm spare or\nthe master restarts with a reduced topology), and the conversation\ncontinues from the last checkpoint.",
         "operationId": "invoke_invoke_post",
         "parameters": [
           {
@@ -1736,7 +1974,7 @@
     },
     "/threads/{thread_id}/state": {
       "get": {
-        "description": "Stub endpoint for agent-chat-ui to get the current state of a thread.\n\nReturns the messages stored in the thread (or empty list if not found).",
+        "description": "Stub endpoint for agent-chat-ui to get the current state of a thread.\n\nReturns the messages stored in the thread; 404 if there is no such\nthread in the caller's workspace.",
         "operationId": "get_thread_state_threads__thread_id__state_get",
         "parameters": [
           {
