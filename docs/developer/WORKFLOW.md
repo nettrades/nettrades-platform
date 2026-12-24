@@ -55,19 +55,19 @@ Cross-area commits are the primary cause of merge conflicts.
 
 ```bash
 git fetch origin
-git rebase origin/dev-deployment1
+git rebase origin/main
 ```
 
-Never `merge dev-deployment1` into your feature branch — always rebase on top.
+Never merge `main` into your feature branch — always rebase on top.
 
 ### When done
 
-1. Run `./scripts/verify-deployment.sh` — must pass `PASS: 32 FAIL: 0`.
+1. Run `./scripts/verify-deployment.sh` — the last line must show `WARN: 0  FAIL: 0`.
 
 2. Commit with `Closes #<number>` in the message so the issue closes on merge.
 
-3. Push and open a PR. Do not push directly to `dev-deployment1` unless you
-are the only session active.
+3. Push the branch and open a **draft** PR against `main`. Never push to
+`main` directly, and never merge: only the maintainer merges (`AGENTS.md`).
 
 4. Un-assign yourself: `gh issue edit <number> --remove-assignee @me`.
 

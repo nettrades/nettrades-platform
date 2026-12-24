@@ -5,9 +5,10 @@
     cd ~/nettrades-platform
     ./scripts/verify-deployment.sh
 
-Expect: `PASS: 32  WARN: 0  FAIL: 0` on the last line.
+Expect `WARN: 0  FAIL: 0` on the last line. The `PASS` count grows as
+checks are added, so it is not part of the target.
 
-This runs 32 checks across 9 milestones (containers, three-DB split, modules,
+This runs the checks across 9 milestones (containers, three-DB split, modules,
 Odoo 20 readiness, access rules, runtime artifacts, launcher, health endpoints,
 OpenBao). If any check fails, the output tells you which milestone and what
 to fix. The manual levels below are for understanding *what* is being checked

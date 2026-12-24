@@ -142,10 +142,10 @@ flowchart TB
 | Existing topology	| New vocabulary	| What it maps to |
 |---|---|---|
 | Hub (nettrades.ai)	| Hub (unchanged)	| Cross-tenant services: federation registry, marketplace, cross-tenant checkpoint sync. Still one per platform. |
-| Sub-Hub (one per client)	| Coordinator role	| Governance (identity, keys, budgets, audit, tenancy) + Control (registry, routing, failover). Runs on any Node. Still one per tenant/network. |
-| Spoke (per computer)	| Node	| The machine running the NETTRADES Node agent. Still one per computer. |
+| Formerly Sub-Hub (one per client)	| Coordinator role	| Governance (identity, keys, budgets, audit, tenancy) + Control (registry, routing, failover). Runs on any Node. Still one per tenant/network. |
+| Formerly Spoke (per computer)	| Node	| The machine running the NETTRADES Node agent. Still one per computer. |
 
-The four-plane model (Surface / Governance / Control / Data) lives inside each Coordinator. The Hub is still the cross-tenant layer above it. The Spoke is still the data plane below it. Nothing about the topology changes; the Coordinator becomes the thing the Sub-Hub was already doing, but it now owns governance explicitly instead of borrowing it from Odoo.
+The four-plane model (Surface / Governance / Control / Data) lives inside each Coordinator. The HUB is still the cross-tenant layer above it. The NODE is still the data plane below it. Nothing about the topology changes; the Coordinator does what the tier formerly called Sub-Hub did, but it now owns governance explicitly instead of borrowing it from Odoo.
 
 The graceful-shutdown extension: the NODE sends a `draining: true` heartbeat to the Coordinator, not to Odoo and LangGraph separately. The file-based drain trigger (`drain.requested`/`drain.complete`) remains transport-agnostic; only the heartbeat endpoint changes when Odoo is removed from the control plane.
 
@@ -544,7 +544,7 @@ Why both Odoo and LangGraph heartbeats. They serve different concerns. Odoo is t
 
 Why the register path sends subnet_ip rather than public_key. The demo topology uses LAN mode (use_wireguard=false). The NODE registers with its LAN IP; the RPC master connects over plain TCP. WireGuard is present in the code and tested, but it is not part of the demo. See DEMO-STATE.md §1.
 
-Why the mDNS rediscovery path is a risk. If the NODE's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first hub it finds. If both the V100 and the WSL dev PC are advertising at that moment, the NODE might find WSL first and register with the wrong hub. This is why the WSL stack must be stopped before the demo (see ROLES.md §"Retiring the WSL sub-hub" (historical name)).
+Why the mDNS rediscovery path is a risk. If the NODE's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first Coordinator it finds. If both the V100 and the WSL dev PC are advertising at that moment, the NODE might find WSL first and register with the wrong Coordinator. This is why the WSL stack must be stopped before the demo (see [ROLES.md, "Retiring the WSL Coordinator"](ROLES.md#retiring-the-wsl-coordinator-windows-10-pc)).
 
 ## 10. Diagram 8 — Data ownership (three databases, one Valkey)
 
@@ -910,7 +910,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 
 | Item | Where | Notes |
 |---|---|---|
-| Full Coordinator Docker stack | scripts/nettrades-setup.sh sub-hub | Has run on WSL; has not run on V100 |
+| Full Coordinator Docker stack | `scripts/nettrades-setup.sh sub-hub` | Has run on WSL; has not run on V100 |
 | vLLM deployment | scripts/deploy-v100-vllm.sh | Has run on the Contabo V100 box (different hardware); has not run on this DL580 |
 | AMD NODE installer | scripts/install-spoke.sh | Has run on the AMD rig once, but with an old binary name; the current RPC_BIN search will pick up ggml-rpc-server if rpc-server is missing |
 | RPC track end-to-end | llama-rpc-master + rpc-server | Never served a request |
@@ -1248,7 +1248,7 @@ Every component is colour-coded: green shipped, yellow partial, red planned. Whe
 
 
 
-I asked deepseek "Currently the spokes broadcast when they are running and the sub hub picks it up. But then if a machine is switched off during token generation those tokens are lost and the user has to ask the question again. With Windows, when a computer is doing windows updates and you try to switch off it off, it says that windows is being updated do not switch off a machine. In future the nettrades platform code base could possibly be extented to gracefully detect that the machine is being switched off and tells the hub and delays the switch off for 1 minutes, or runs to close the machines after the hub has been told that the machine will be switched off and it gives the hub one minute to move over onto different machines so that it does not fail in the middle of token generation. So that they fail over is even safer. It currently uses checkpoints but if a machine is switched off in the middle of token generation then you may need to ask the question again." and the previous deepseek window designed the solution below:
+**Design question behind the section below.** NODEs announce themselves while they run, and the Coordinator picks them up. If a machine is switched off during token generation, the tokens in flight are lost and the user has to ask again; the checkpoints do not cover that case. Windows already holds a shutdown while it installs updates. The NODE could do the same: detect that its machine is being switched off, tell the Coordinator, and hold the shutdown for up to a minute while the Coordinator moves the work to other machines, so that failover does not break a generation in the middle. The section below is that design.
 
 
 # Architecture diagram — complete explanation and graceful shutdown extension
@@ -1311,9 +1311,9 @@ Only three edges cross a band boundary. Everything else is inside a band.
 
 HUB ? SUB (dashed, all [planned]): federation invite, marketplace booking and settlement, remote-track fallback, cross-tenant thread recovery, federation health. Each dashed edge corresponds to one of the six hub services. When all six are solid, the hub is built.
 
-SUB ? SPOKE: the RPC master's --rpc connections to the NODE workers, on ports 50052..N. One line per vendor for clarity; in reality there are six connections to the six AMD GPUs on the demo rig.
+Coordinator → NODE: the RPC master's --rpc connections to the NODE workers, on ports 50052..N. One line per vendor for clarity; in reality there are six connections to the six AMD GPUs on the demo rig.
 
-SPOKE ? SUB (consolidated dashed): the register + heartbeat path. Three endpoints, three purposes:
+NODE → Coordinator (consolidated dashed): the register + heartbeat path. Three endpoints, three purposes:
 
 | Endpoint | Purpose | Durability |
 |---|---|---|

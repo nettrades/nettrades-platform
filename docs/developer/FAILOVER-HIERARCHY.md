@@ -12,7 +12,7 @@
 
 **Status:** Designed and testable. No tier has yet fired on the current hardware. Do not say "works" until the rehearsal exercises each tier.
 
-**Last updated:** 2026-10-20 — `_find_warm_spare` is async and dispatches the Odoo query via `asyncio.to_thread` so it does not block the event loop; Tier 2 prerequisite (LAN IP in `LLM_BASE_URL`) documented; the WSL sub-hub has been retired from the demo path.
+**Last updated:** 2026-10-20 — `_find_warm_spare` is async and dispatches the Odoo query via `asyncio.to_thread` so it does not block the event loop; Tier 2 prerequisite (LAN IP in `LLM_BASE_URL`) documented; the WSL Coordinator has been retired from the demo path.
 
 ---
 
@@ -66,7 +66,7 @@ Before routing any pinned RPC request, the supervisor calls `RPCScheduler.pre_ge
 1. **TCP-probes every worker** in the cluster at the RPC worker port. If any is unreachable, the check fails.
 2. **Sums the VRAM** of every worker. If the total is below `required_vram_mb`, the check fails.
 
-The check runs under `asyncio.wait_for(..., timeout=RPC_PREFLIGHT_TIMEOUT)`. As of 2026-10-20, `RPC_PREFLIGHT_TIMEOUT = 5.0`. Prior to that it was `3.0`, which was too tight for the six-GPU AMD rig on the same LAN as the sub-hub — healthy clusters were producing spurious `preflight_fail` events. On the current demo topology (V100 sub-hub at `192.168.1.212`, AMD rig on the same LAN) 5.0 has not produced spurious failures. If a different topology is used, raise it further.
+The check runs under `asyncio.wait_for(..., timeout=RPC_PREFLIGHT_TIMEOUT)`. As of 2026-10-20, `RPC_PREFLIGHT_TIMEOUT = 5.0`. Prior to that it was `3.0`, which was too tight for the six-GPU AMD rig on the same LAN as the Coordinator — healthy clusters were producing spurious `preflight_fail` events. On the current demo topology (V100 Coordinator at `192.168.1.212`, AMD rig on the same LAN) 5.0 has not produced spurious failures. If a different topology is used, raise it further.
 
 If the check fails, `_select_inference_track` proceeds to the failover policy tiers (2 through 6).
 
@@ -201,8 +201,8 @@ docker compose -f deploy/docker/docker-compose.yaml exec -T postgres \
 
 ## Graceful shutdown — the precondition for safe failover
 
-Tier 6 is only safe if the spoke stops advertising itself **before** it
-stops serving. A spoke that disappears mid-generation loses the tokens
+Tier 6 is only safe if the NODE stops advertising itself **before** it
+stops serving. A NODE that disappears mid-generation loses the tokens
 it has emitted since the last checkpoint, and the client has to re-ask.
 The checkpoint preserves the conversation transcript, not the partial
 output of the turn that was in flight.
@@ -217,7 +217,7 @@ mid-generation checkpoints (issue #20697, open, no maintainer reply).
 
 Three pieces:
 
-1. **A `draining` field on the heartbeat protocol.** Before the spoke
+1. **A `draining` field on the heartbeat protocol.** Before the NODE
    stops its RPC workers, it sends one heartbeat with
    `{"is_available": false, "draining": true}`. The hub marks the node
    unhealthy and stops routing new requests to it.
@@ -229,7 +229,7 @@ Three pieces:
      node drops out of `rpc_nodes` within one heartbeat (10 s).
 
 2. **A grace window between the drain heartbeat and the RPC worker
-   stop.** The spoke agent waits `shutdown_grace_seconds` (default 30)
+   stop.** The NODE agent (`spoke-agent.py`) waits `shutdown_grace_seconds` (default 30)
    before calling `MultiGpuRpcSupervisor.stop_all()`. This is the
    window in which the RPC master can finish the current generation
    on this node. The master does not interrupt in-flight requests when
@@ -238,7 +238,7 @@ Three pieces:
    in-flight turn.
 
 3. **OS-level time for the drain to complete.** systemd sends SIGTERM
-   on stop/shutdown. The spoke agent's SIGTERM handler starts the
+   on stop/shutdown. The NODE agent's SIGTERM handler starts the
    drain. The unit must allow at least the grace window plus a margin
    before SIGKILL. `install-spoke.sh` writes `TimeoutStopSec=90` on
    the `nettrades-spoke.service` unit; the agent's grace window is 30 s,
@@ -273,7 +273,7 @@ For the file trigger to work on Windows, two things must be true:
   `installService()` runs `sc.exe config NETTRADESNetSvc preshutdown= 60000`
   during installation; without that call, Windows never sends
   PRESHUTDOWN to the service.
-- The Python spoke agent must actually be running. If it is not, the
+- The Python NODE agent must actually be running. If it is not, the
   service writes `drain.requested` and times out waiting for
   `drain.complete`. Nothing is drained, but nothing is broken either
   — the OS proceeds with the shutdown.
@@ -282,7 +282,7 @@ For the file trigger to work on Windows, two things must be true:
 
 - **Power cut, kernel panic, forced reset.** No user-space process
   gets a chance to run. The in-flight tokens are lost.
-- **`kill -9` on the spoke agent.** Same: no SIGTERM, no drain.
+- **`kill -9` on the NODE agent.** Same: no SIGTERM, no drain.
 - **The AMD rig being unplugged mid-generation.** No drain can run.
 
 For those, the answer is the same as before: the client sees the
@@ -296,9 +296,9 @@ retries. The conversation transcript survives via the checkpointer.
   routing to the node, the in-flight turn finishes on the node before
   the RPC workers die.
 - `systemctl restart nettrades-spoke` — same.
-- Reboot of the AMD rig (or V100 if it's running a spoke) — same,
+- Reboot of the AMD rig (or V100 if it's running a NODE) — same,
   because reboot sends SIGTERM.
-- Windows shutdown of the spoke machine — the Windows service writes
+- Windows shutdown of the NODE machine — the Windows service writes
   the trigger, the agent drains, the service returns from PRESHUTDOWN
   when the drain completes.
 
