@@ -59,6 +59,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **The expert loop**: reviews become training data, evaluated fine-tunes | The organisation's own models improve on its own work | planned (#238, #239) |
 | Connected business systems with transaction control | Agents act safely in ERP and CRM | planned (#267, #268) |
 | Organisation-owned API keys replacing paid API keys | Existing tools, local cost (`use-case-api-keys.md`) | partly |
+| **Agent marketplace**: buy, sell and share agents that run on the buyer's own NETTRADES | Good agents spread without any data leaving; works without a connection | planned (#430, after #288) |
 | Federation between sites and organisations (ADR-040) | Share capacity and models without sharing data | planned |
 | A path to an Autonomous Enterprise Platform (§5) | From answering questions to running processes, under policy | new |
 
@@ -106,6 +107,14 @@ Each use case names the people involved, what they do, and what the platform nee
 - **UC-23: Simulation first.** A new pricing policy runs against last quarter's data in a sandbox before it is switched on. *Needs:* simulation over a copy of the data.
 - **UC-24: Agents across organisations.** A buyer's agent and a supplier's agent agree delivery dates through signed, logged messages, within limits each side sets. *Needs:* agent-to-agent protocol with identity, federation.
 
+### 3.6 The agent marketplace (HUB)
+
+The design is in [Agent standards and marketplace](agent-standards-and-marketplace.md).
+
+- **UC-25: Buying an agent.** An administrator finds an agent that checks invoices, reads what it asks for and how it did in its tests, and buys it. It is installed in one workspace, runs on the organisation's own models, and asks before it acts. Nothing about its use goes to the HUB or the seller. *Needs:* Agent Studio (#288), the autonomy kernel (#293), the sandbox (#284), the HUB (#430).
+- **UC-26: Selling an agent.** Somebody who built a good agent publishes it. They see every file that leaves; knowledge, memory and passwords are never part of it. NETTRADES checks each version before it is listed, and a licensed provider pays the seller. *Needs:* the signed package (#288), review and payments on the HUB (#430).
+- **UC-27: Without a connection.** An organisation in 100% Sovereign AI 🔴 brings the agent, its licence and its updates as files. *Needs:* signatures and licences that can be checked offline.
+
 ## 4. Principles that apply to every capability
 
 1. **Local first.** Every feature works on the NODE alone, or on one Coordinator, before it uses anything outside.
@@ -152,7 +161,7 @@ These are possible enhancements in later years. Each is weighed against the prin
 - **Confidential computing.** GPU trusted execution, so marketplace buyers can run confidential work on rented GPUs with attestation (#208).
 - **Federated learning.** Organisations improve a shared model without sharing data, with consent and differential privacy.
 - **Verifiable compute.** Proof of which model and which weights produced an answer (model identity, ADR-045, signed).
-- **Agent marketplace.** Organisations publish and sell assistants, skills and process templates on the HUB, reviewed and signed.
+- **Process templates on the agent marketplace.** Once whole processes run under policy (§5, L3), organisations can also share and sell those, reviewed and signed like agents (§3.6).
 - **Robotics and the physical world.** The existing ROS 2 and IoT tools (`ros2_tools.py`, `iot_tools.py`) grow into supervised control of machines, with the same policy and kill switch.
 - **Real-time multimodal.** Live voice and video conversation with local models, and screen understanding.
 - **Energy and carbon.** Scheduling batch work when power is cheap or clean, shown in the dashboard.
@@ -178,9 +187,10 @@ These are possible enhancements in later years. Each is weighed against the prin
 | #292 | HUB: GPU marketplace buyer side |
 | #293 | Autonomy kernel (L1–L2) |
 | #296 | NODE as easy to install, set up and use as LM Studio |
+| #430 | HUB: agent marketplace |
 
 Each epic starts with its own design note and acceptance criteria before code. The order follows ADR-039:
 1. The NODE's ease of use (#296), then the Coordinator's core path (identity, providers, Connector Gateway, scheduler, file store).
 2. The assistant features: #281, #282, #284, #286 first, because the others build on them.
 3. The autonomy kernel (#293).
-4. The HUB marketplaces (#291, #292).
+4. The HUB marketplaces (#291, #292, #430).
