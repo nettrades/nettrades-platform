@@ -754,7 +754,9 @@ setup_dev_environment() {
     # ============================================================
     log_step "Making scripts executable..."
     chmod +x "$PROJECT_ROOT"/scripts/*.sh 2>/dev/null || true
-    chmod +x "$PROJECT_ROOT"/scripts/lib/*.sh 2>/dev/null || true
+    # Not scripts/lib: those files are read by the scripts, never started. In
+    # git they aren't executable, and a changed mode counts as a local change:
+    # the next update with git would then refuse to replace them.
     log_success "Scripts made executable"
 
     # Install uv only if USE_UV is true
