@@ -70,6 +70,9 @@ async function call(deps, method, path, body) {
 const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
+    ['GET', 'jobs'],
+    ['PUT', 'jobs/[a-z][a-z0-9_.]{2,63}'],
+    ['POST', 'jobs/[a-z][a-z0-9_.]{2,63}/run'],
     ['GET', 'model-rules'],
     ['GET', 'model-rules/changes'],
     ['PUT', `model-rules/${SCOPE}`],

@@ -28,6 +28,7 @@
         <button class="nav-item" data-tab="nodes">🌐 Nodes</button>
         <button class="nav-item" data-tab="cluster">🕸️ Cluster</button>
         <button class="nav-item" data-tab="routing">🧭 Routing</button>
+        <button class="nav-item" data-tab="jobs">⏱️ Background jobs</button>
         <button class="nav-item" data-tab="studio">🛠️ LangGraph Studio</button>
         <button class="nav-item" data-tab="voice">🎤 Voice &amp; Speech</button>
         <button class="nav-item" data-tab="settings">⚙️ Settings</button>
@@ -144,6 +145,18 @@
                     <button class="btn btn-secondary" data-do="routing">🔄 Refresh</button>
                 </div>
                 <div id="routing-list"></div>
+            </div>
+        </div>
+
+        <!-- ── Background jobs ── -->
+        <div class="tab-content" id="tab-jobs">
+            <div class="card">
+                <div class="card-head">
+                    <h3>⏱️ Background jobs</h3>
+                    <button class="btn btn-secondary" data-do="jobs">🔄 Refresh</button>
+                </div>
+                <p class="hint">What the Coordinator does by itself. Each job runs on one server at a time, and another one takes over when that server stops.</p>
+                <div id="jobs-list"></div>
             </div>
         </div>
 

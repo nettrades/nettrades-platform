@@ -890,6 +890,167 @@ Validation Error
 
 
 
+## GET /jobs
+
+List Jobs
+
+Every background job, with its settings and last run.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /jobs/{name}
+
+Change Job
+
+Switch a regular job on or off, and set how often it runs.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Request Body
+
+[_Settings](#_settings)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /jobs/{name}/run
+
+Run Job
+
+Run a regular job now, once.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /jobs/{name}/runs
+
+List Runs
+
+The last runs of a job.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /metrics
 
 Metrics
@@ -2547,3 +2708,13 @@ A sample request, without its content.
 | rule |  |  |
 | tools | boolean |  |
 | workspace_id |  |  |
+
+
+## _Settings
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| every_seconds |  |  |

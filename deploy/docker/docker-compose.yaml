@@ -369,6 +369,8 @@ services:
       # heartbeats only, with the certificate made by scripts/init-node-tls.sh.
       # Off while secrets/node-tls has no certificate.
       - NODE_TLS_DIR=/run/node-tls
+      # How many background jobs this replica does at a time (#273).
+      - NETTRADES_JOB_SLOTS=${NETTRADES_JOB_SLOTS:-4}
       - NODE_TLS_PORT=8443
       # Inference provider credentials (#180): a separate token that can only
       # manage secret/nettrades-providers/*.

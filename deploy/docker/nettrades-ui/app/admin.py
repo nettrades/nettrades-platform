@@ -370,6 +370,9 @@ async def put_operational_mode(change: ModeChange, user=Depends(require_admin)):
 _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
+    ("GET", r"jobs"),
+    ("PUT", r"jobs/[a-z][a-z0-9_.]{2,63}"),
+    ("POST", r"jobs/[a-z][a-z0-9_.]{2,63}/run"),
     ("GET", r"model-rules"),
     ("GET", r"model-rules/changes"),
     ("PUT", rf"model-rules/{_SCOPE}"),
