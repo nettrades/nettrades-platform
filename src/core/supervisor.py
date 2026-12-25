@@ -690,6 +690,56 @@ except Exception as e:
 # =============================================================================
 # NODE 1: CLASSIFY INTENT
 # =============================================================================
+# What a message can be about, in the words of the prompt: route() sends each
+# topic to its agent. "general" comes first and takes everything else, because
+# a small model that isn't told so sends ordinary questions to an agent.
+TOPICS = {
+    "general": "any other question or task, such as knowledge, writing, "
+    "translating, computing, code, planning, greetings",
+    "recruitment": "find or rank applicants for a job",
+    "freelance": "find a freelancer for a project",
+    "lead_gen": "collect sales leads",
+    "gpu_management": "the state of this organisation's computers and graphics cards",
+    "gpu_marketplace": "rent or offer a GPU",
+    "medical": "somebody's own symptoms or treatment",
+    "legal": "somebody's own legal case",
+    "action": "move a robot",
+    "ask_someone": "the person asks for a human expert",
+    "good_answer": "the person praises an answer or wants it marked as good",
+}
+
+# A message is sorted by its beginning and its end: a long text would
+# otherwise be read twice, here and for the answer.
+TOPIC_CHARACTERS = 500
+
+# For a step that needs a few words on the way to the answer. A model that
+# thinks first would let the person wait for them, a small one for minutes.
+# The limit is for the models that always think.
+FEW_WORDS = {
+    "max_tokens": 512,
+    "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+}
+
+
+def _topic_prompt(message: str) -> str:
+    if len(message) > 2 * TOPIC_CHARACTERS:
+        message = f"{message[:TOPIC_CHARACTERS]} ... {message[-TOPIC_CHARACTERS:]}"
+    topics = "\n".join(f"{name}: {about}" for name, about in TOPICS.items())
+    return (
+        f"Sort this message by topic. The topics:\n{topics}\n\n"
+        f'Message:\n"""\n{message}\n"""\n\n'
+        "If no topic clearly fits, it is general. "
+        "Reply with the topic's name only."
+    )
+
+
+def _topic(reply: str) -> str:
+    """The topic that the model has named. Anything else counts as general:
+    a sentence about the topics isn't an answer."""
+    word = reply.strip().strip("\"'`*.:").lower()
+    return word if word in TOPICS else "general"
+
+
 async def classify(state: dict) -> dict:
     """
     Classify the user's intent using the company's configured LLM.
@@ -710,7 +760,9 @@ async def classify(state: dict) -> dict:
     - medical: medical consultation (requires screening)
     - legal: legal consultation (requires screening)
     - action: robotic action control (VLA)
-    - vision: image analysis (VLM)
+    - ask_someone, good_answer: a human expert is wanted, or an answer praised
+    - gpu_marketplace: renting or offering a GPU
+    - vision: image analysis (VLM), only for a message with an image
     - general: general conversation (fallback)
 
     If an image is present in state, route directly to 'vision' without
@@ -719,9 +771,10 @@ async def classify(state: dict) -> dict:
     Returns:
         dict: Updated state with 'intent' and 'followup_count' keys.
     """
-    # Get the last user message from the conversation history
-    # The state['messages'] list contains all messages in the conversation.
-    user_msg = state.get("messages", [{}])[-1].get("content", "")
+    # The question: the last thing the person has said. state["messages"]
+    # holds the whole conversation, as the caller sent it.
+    talk = placement.conversation(state)
+    user_msg = placement.text_of(talk[-1]["content"]) if talk else ""
 
     import os
 
@@ -796,54 +849,10 @@ async def classify(state: dict) -> dict:
         state["screening_done"] = True
         return state
 
-    # Build the classification prompt
-    # The LLM must choose from a predefined set of intents.
-    # Original prompt asked for a category but the model kept adding
-    # explanations. That broke routing because route() does substring
-    # matching on state["intent"]. The two changes here:
-    #   1. Ask for a single word, nothing else.
-    #   2. After the LLM call, extract the first recognised category from
-    #      whatever came back. If nothing matches, default to "general".
-    #      This makes the intent classifier robust against model drift.
-    prompt = (
-        f"Reply with exactly one word, chosen from this list:\n"
-        f"recruitment\nfreelance\nlead_gen\ngpu_management\nmedical\nlegal\n"
-        f"action\nvision\nask_someone\ngood_answer\ngpu_marketplace\ngeneral\n\n"
-        f"Message: {user_msg}\n\n"
-        f"Single word:"
-    )
-
-    _VALID_INTENTS_ORDERED = [
-        "gpu_marketplace",
-        "gpu_management",
-        "good_answer",
-        "ask_someone",
-        "recruitment",
-        "lead_gen",
-        "freelance",
-        "medical",
-        "legal",
-        "vision",
-        "action",
-        "general",
-    ]
-
     try:
-        response = await llm.ainvoke(prompt)
-        raw = response.content.strip().lower()
-        # Parse: exact match against the model's reply, not substring scan.
-        # If the model echoed the whole prompt list (which contains every
-        # intent name), a substring scan matches the first entry in
-        # _VALID_INTENTS_ORDERED — which is gpu_marketplace — producing the
-        # wrong intent for almost everything. Exact match means:
-        #   - reply "general"           -> general  ✅
-        #   - reply "gpu_marketplace"   -> gpu_marketplace  ✅
-        #   - reply "recruitment\n..."  -> not in the list -> falls through to general  ✅
-        #   - reply "I'm not sure"      -> not in the list -> falls through to general  ✅
-        matched = raw if raw in _VALID_INTENTS_ORDERED else None
-        intent = matched or "general"
-        _logger.info(f"Classified intent: {intent} (raw: {raw[:120]!r})")
-        state["intent"] = intent
+        response = await llm.bind(**FEW_WORDS).ainvoke(_topic_prompt(user_msg))
+        state["intent"] = _topic(response.content)
+        _logger.info("Classified intent: %s", state["intent"])
     except Exception as e:
         _logger.error(f"Intent classification failed: {e}")
         state["intent"] = "general"
@@ -857,23 +866,44 @@ async def classify(state: dict) -> dict:
 # =============================================================================
 # NODE 2: MEDICAL SCREENING
 # =============================================================================
+# What an answer to such a question depends on, for the prompt.
+_MAY_BE_MISSING = {
+    "medical": "other illnesses, medicines they take, their age, a pregnancy",
+    "legal": "the country, and what was agreed in writing",
+}
+
+
+def _screening_prompt(intent: str, talk: list) -> str:
+    said = "\n".join(
+        f"{'assistant' if m['role'] == 'assistant' else 'person'}: "
+        f"{placement.text_of(m['content'])}"
+        for m in talk
+        if m["role"] != "system"
+    )
+    return (
+        f"Somebody asks an assistant a {intent} question. Before it is "
+        "answered: is something missing that the answer depends on, such as "
+        f"{_MAY_BE_MISSING[intent]}?\n\nThe conversation:\n{said}\n\n"
+        "If something important is missing and the assistant has not asked for "
+        "it yet, reply with one short question to the person that asks for all "
+        "of it, in their language. In every other case, also when the person "
+        "has already replied to such a question, reply with the word "
+        "SUFFICIENT only."
+    )
+
+
 async def medical_screening(state: dict) -> dict:
     """
-    Conduct medical/legal screening with follow-up questions.
+    Ask back before a medical or legal question is answered, when something is
+    missing that the answer depends on.
 
-    This node handles multi-turn screening for medical and legal intents.
-    It asks clarifying questions to ensure the user has provided enough
-    information to give a safe and accurate response.
-
-    The screening process:
-    1. Check if the intent is medical or legal; if not, mark screening as done.
-    2. Check if the maximum follow-up rounds (3) have been reached.
-    3. Construct a prompt to determine if sufficient information is present.
-    4. If the LLM responds with 'SUFFICIENT', mark screening as done.
-    5. Otherwise, ask a follow-up question and increment the follow-up count.
-
-    The graph loops back to this node when a follow-up is needed (via the
-    conditional edge `should_continue_screening`).
+    The question back is the answer of this turn: the graph goes on to its
+    end (should_continue_screening), and the person's reply comes with the
+    next turn, in the conversation. Then:
+    1. Another intent than medical or legal needs no screening.
+    2. After MAX_FOLLOWUP_ROUNDS answers in the conversation nobody is asked
+       again.
+    3. The model says 'SUFFICIENT', or what to ask.
 
     Returns:
         dict: Updated state with 'screening_done' and possibly a follow-up message.
@@ -886,14 +916,12 @@ async def medical_screening(state: dict) -> dict:
         return state
 
     # Check if we've reached the maximum allowed follow-up rounds
-    followup_count = state.get("followup_count", 0)
+    talk = placement.conversation(state)
+    followup_count = sum(m["role"] == "assistant" for m in talk)
     if followup_count >= MAX_FOLLOWUP_ROUNDS:
         state["screening_done"] = True
         _logger.info(f"Maximum follow-up rounds reached ({MAX_FOLLOWUP_ROUNDS})")
         return state
-
-    # Get the last user message for screening
-    user_msg = state["messages"][-1]["content"]
 
     # Get the company-specific LLM for screening
     company_id = state.get("company_id", 1)
@@ -904,29 +932,20 @@ async def medical_screening(state: dict) -> dict:
         state["screening_done"] = True
         return state
 
-    # Construct the screening prompt
-    # The LLM is asked to determine if the user's question is complete enough.
-    # If not, it should ask a follow-up question about comorbidities or interactions.
-    prompt = (
-        f"You are a clinical screening assistant. The user has asked: '{user_msg}'\n"
-        f"Determine whether enough information is present to provide a safe answer. "
-        f"If comorbidities or medication interactions might be relevant, ask the user "
-        f"about them. If the question is clear and complete, respond with 'SUFFICIENT'."
-    )
-
     # Call the LLM for screening
     try:
-        response = await llm.ainvoke(prompt)
+        prompt = _screening_prompt(intent, talk)
+        response = await llm.bind(**FEW_WORDS).ainvoke(prompt)
         answer = response.content.strip()
 
-        if "SUFFICIENT" in answer.upper():
+        if not answer or "SUFFICIENT" in answer.upper():
             # The question is complete; mark screening as done
             state["screening_done"] = True
             _logger.info("Medical screening complete - sufficient information")
         else:
-            # More information is needed; ask a follow-up question
-            # Append the assistant's follow-up message to the conversation
+            # More information is needed: this turn's answer is the question
             state["messages"].append({"role": "assistant", "content": answer})
+            state["analysis"] = answer
             state["followup_count"] = followup_count + 1
             state["screening_done"] = False
             _logger.info(f"Medical screening follow-up {state['followup_count']}")
@@ -1025,9 +1044,7 @@ async def route(state: dict) -> dict:
     Additionally, it detects if the inference backend is a CPU fallback
        and notifies the user accordingly.
 
-    This node is the main dispatcher. It checks:
-    1. If screening is complete (for medical/legal intents)
-    2. Then it dispatches to the appropriate sub-agent based on intent
+    This node is the main dispatcher: it calls the sub-agent of the intent.
 
     The mapping of intents to sub-agents is:
     - recruitment -> Recruitment Agent
@@ -1042,10 +1059,6 @@ async def route(state: dict) -> dict:
     Returns:
         dict: Updated state with the result from the sub-agent.
     """
-    # If screening is not complete, don't route yet (graph will loop back)
-    if not state.get("screening_done", True):
-        return state
-
     # --- Fallback detection and notification ---
     # Check the inference backend type
     backend_info = get_inference_backend()
@@ -1138,9 +1151,10 @@ async def route(state: dict) -> dict:
                 _fallback_llm = get_llm(company_id=company_id, intent="general")
                 reply_text = "I processed your request."
                 if _fallback_llm:
-                    _user_msg = state.get("messages", [{}])[-1].get("content", "")
                     try:
-                        _resp = await _fallback_llm.ainvoke(_user_msg)
+                        _resp = await _fallback_llm.ainvoke(
+                            placement.conversation(state) or ""
+                        )
                         reply_text = _resp.content
                     except Exception as _e:
                         _logger.warning(f"Fallback LLM call failed: {_e}")
@@ -1336,21 +1350,21 @@ async def post_process(state: dict) -> dict:
 # =============================================================================
 def should_continue_screening(state: dict) -> str:
     """
-    Determine whether to continue medical screening or proceed to routing.
+    Determine whether the question can be answered now.
 
     This conditional edge is used by the LangGraph workflow to decide whether
-    to loop back to medical_screening (if more information is needed) or
-    proceed to bridge_route (if screening is complete).
+    to proceed to bridge_route (if screening is complete), or to end the turn
+    with the question that medical_screening asks the person.
 
     Args:
         state: The current state dictionary.
 
     Returns:
-        str: 'medical_screening' to continue screening, or 'bridge_route' to proceed.
+        str: 'post_process' to end the turn, or 'bridge_route' to proceed.
     """
     if state.get("screening_done", True):
         return "bridge_route"
-    return "medical_screening"
+    return "post_process"
 
 
 # =============================================================================
@@ -1362,13 +1376,13 @@ def build_supervisor_workflow():
 
     The workflow flow:
     1. classify -> classify the user's intent
-    2. medical_screening -> multi-turn screening for medical/legal (loops back if needed)
+    2. medical_screening -> asks back before a medical/legal answer, if needed
     3. bridge_route -> choose the inference track within the operational mode
     4. route -> route to appropriate sub-agent (with fallback notification)
     5. post_process -> record for self-improving loop
 
-    The graph uses a conditional edge from medical_screening to either loop back
-    (follow-up) or proceed to bridge_route.
+    The graph uses a conditional edge from medical_screening to either end the
+    turn (a question back) or proceed to bridge_route.
 
     Returns:
         StateGraph: The compiled LangGraph workflow.
@@ -1388,12 +1402,12 @@ def build_supervisor_workflow():
     # classify -> medical_screening
     workflow.add_edge("classify", "medical_screening")
 
-    # medical_screening conditional: continue or done
+    # medical_screening conditional: a question back, or done
     workflow.add_conditional_edges(
         "medical_screening",
         should_continue_screening,
         {
-            "medical_screening": "medical_screening",
+            "post_process": "post_process",
             "bridge_route": "bridge_route",
         },
     )
