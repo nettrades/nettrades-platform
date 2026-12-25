@@ -502,6 +502,21 @@ pull_with_retry() {
     return 1
 }
 
+# nettrades_retry WHAT COMMAND [ARGUMENT...]
+# Runs a command that needs the network. When it fails, it is tried again
+# after 10, 30 and 60 seconds; the last failure is the result. WHAT names it in
+# the message, for example "Downloading the images".
+nettrades_retry() {
+    local what="$1" pause
+    shift
+    for pause in 10 30 60; do
+        if "$@"; then return 0; fi
+        log_warning "$what failed (see above). Trying again in $pause seconds..."
+        sleep "$pause"
+    done
+    "$@"
+}
+
 # -----------------------------------------------------------------------------
 # CPU Feature Detection
 # -----------------------------------------------------------------------------

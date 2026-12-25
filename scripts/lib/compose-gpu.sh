@@ -16,7 +16,7 @@
 #
 # Requires nothing: PROJECT_ROOT, DOCKER_CMD and log_info are all optional.
 # Provides: nettrades_gpu_usable, nettrades_select_compose, nettrades_compose,
-#           COMPOSE_CMD (legacy string), COMPOSE_FILE, LLAMA_* variables.
+#           nettrades_fetch_images, COMPOSE_CMD (legacy string), COMPOSE_FILE, LLAMA_* variables.
 # =============================================================================
 
 : "${PROJECT_ROOT:=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
@@ -98,6 +98,16 @@ nettrades_select_compose() {
 nettrades_compose() {
     # shellcheck disable=SC2086  # DOCKER_CMD may be "sudo docker"
     $DOCKER_CMD compose "${NETTRADES_COMPOSE_ARGS[@]}" "$@"
+}
+
+# nettrades_fetch_images: download and build every image of the stack. Used
+# before anything is stopped or started, so the old version keeps running
+# meanwhile and a network failure leaves nothing half done. Images that are
+# here already are not downloaded again. Needs common.sh (nettrades_retry).
+nettrades_fetch_images() {
+    nettrades_retry "Downloading the images" \
+        nettrades_compose pull --ignore-buildable --policy missing || return 1
+    nettrades_retry "Building the images" nettrades_compose build
 }
 
 nettrades_select_compose
