@@ -9,7 +9,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
 const empty = () => Promise.resolve({ success: true, data: [], models: [], items: [], containers: [] });
 const api = {};
@@ -27,8 +27,9 @@ contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__cluster', {
     asked: () => asked.slice(),
     looks: () => looks,
-    set: (next) => {
-        if ('state' in next) state = next.state;
-        if (next.answer) answer = next.answer;
-    },
+});
+ipcRenderer.on('cluster:set', (_event, next) => {
+    if ('state' in next) state = next.state;
+    if (next.answer) answer = next.answer;
+    ipcRenderer.send('cluster:has');
 });

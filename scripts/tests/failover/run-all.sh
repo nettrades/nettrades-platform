@@ -205,4 +205,6 @@ fi
 echo ""
 echo "Start the computers again: sudo systemctl start nettrades-node"
 echo "The cluster starts again by itself once they are online."
+trap - EXIT
+restore
 exit "$FAILED"

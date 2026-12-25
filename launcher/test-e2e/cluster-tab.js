@@ -22,6 +22,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
+const { ipcMain } = require('electron');
 const { app, open, finish } = require('./screen');
 
 const OFF = { state: 'off', why: '', since: null, places: null, context_tokens: null, images: null };
@@ -37,14 +38,18 @@ const cluster = (more) => ({
 });
 
 app.whenReady().then(async () => {
-    const { js, until, violations } = await open('cluster-tab-stub-preload.js');
+    const { win, js, until, violations } = await open('cluster-tab-stub-preload.js');
     const checks = {};
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const set = (next) => js(`window.__cluster.set(${JSON.stringify(next)}); 0;`);
+    // What the Coordinator answers from now on; done once the page has it.
+    const set = (next) => new Promise((done) => {
+        ipcMain.once('cluster:has', done);
+        win.webContents.send('cluster:set', next);
+    });
     const text = (id) => `document.getElementById('${id}').textContent.replace(/\\s+/g, ' ')`;
     const seen = (id) => `document.getElementById('${id}').getClientRects().length > 0`;
     const click = (id) => js(`document.getElementById('${id}').click(); 0;`);
-    const toast = (words) => `[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(${JSON.stringify(words)}))`;
+    const toasts = "[...document.querySelectorAll('.toast')].map((t) => t.textContent)";
 
     // No cluster, and no Coordinator.
     await js("window.toggleViewLevel(); switchTab('cluster'); 0;");
@@ -65,7 +70,8 @@ app.whenReady().then(async () => {
     // The Coordinator refuses.
     await set({ answer: { success: false, error: 'acme needs 40.0 GB <img src=x>' } });
     await click('cluster-start');
-    await until('the reason', toast('Not started: acme needs 40.0 GB <img src=x>'));
+    await until('the reason', `${toasts}.some((t) => t.includes('Not started: '))`);
+    checks.theReason = (await js(toasts)).some((t) => t.includes('Not started: acme needs 40.0 GB <img src=x>'));
 
     // Started: it loads, and is ready without another click.
     await set({ answer: { success: true }, state: cluster({ running: true, engine: { ...OFF, state: 'starting' } }) });
