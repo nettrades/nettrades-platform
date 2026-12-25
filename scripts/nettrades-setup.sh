@@ -91,6 +91,8 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/apt-repo.sh
+source "$SCRIPT_DIR/lib/apt-repo.sh"
 
 # -----------------------------------------------------------------------------
 # Detect platform early (needed for AUTO-FIX PERMISSIONS)
@@ -520,70 +522,43 @@ install_gvisor() {
         return 0
     fi
 
-    # Try apt first (Ubuntu/Debian) – use the official repository method
-    if command -v apt &>/dev/null; then
-        log_info "Attempting to install runsc via official gVisor repository..."
-
-        # Add the GPG key and repository
-        local gpg_keyring="/usr/share/keyrings/gvisor-archive-keyring.gpg"
-        if [[ ! -f "$gpg_keyring" ]]; then
-            if curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o "$gpg_keyring" 2>/dev/null; then
-                log_success "gVisor GPG key added."
-            else
-                log_warning "Failed to download GPG key. Trying alternative method..."
-                curl -fsSL https://gvisor.dev/archive.key | sudo apt-key add - 2>/dev/null || {
-                    log_error "Failed to add GPG key. Falling back to manual download."
-                    # fall through
-                }
-            fi
+    # Ubuntu and Debian: gVisor's own apt repository, which also brings its
+    # updates. "/release" takes the package from that repository, whatever
+    # the distribution offers under the same name.
+    if command -v apt-get &>/dev/null; then
+        nettrades_add_gvisor_repository || return 1
+        if ! sudo apt-get update -qq || ! sudo apt-get install -y runsc/release; then
+            log_error "gVisor could not be installed from its package repository (see the messages above)."
+            return 1
         fi
-
-        # Add repository (only if the keyring exists)
-        if [ -f "$gpg_keyring" ]; then
-            echo "deb [arch=$(dpkg --print-architecture) signed-by=$gpg_keyring] https://storage.googleapis.com/gvisor/releases release main" | \
-                sudo tee /etc/apt/sources.list.d/gvisor.list > /dev/null
-            log_success "gVisor repository added."
-        fi
-
-        # Update and install with retries
-        local max_retries=3
-        local attempt=1
-        while [ $attempt -le $max_retries ]; do
-            log_info "Attempt $attempt/$max_retries to install runsc via apt..."
-            if sudo apt-get update -qq 2>/dev/null && sudo apt-get install -y runsc 2>/dev/null; then
-                log_success "runsc installed via apt."                
-                local runsc_path
-                runsc_path=$(which runsc 2>/dev/null || echo "/usr/bin/runsc")
-                configure_docker_runsc "$runsc_path"
-                return 0
-            fi
-            attempt=$((attempt + 1))
-            sleep 2
-        done
-        log_warning "apt installation failed after $max_retries attempts. Trying manual download..."
+        configure_docker_runsc "$(command -v runsc || echo /usr/bin/runsc)"
+        return
     fi
 
-    # Fallback: manual download (with fixed URL)
-    local arch
-    arch=$(uname -m)
+    # Elsewhere: gVisor's release archive, checked against its published
+    # SHA-512. runsc needs the programs in gvisor-bin/ next to it.
+    local arch url download
+    arch="$(uname -m)"
     case "$arch" in
-        x86_64)  arch="amd64" ;;
-        aarch64) arch="arm64" ;;
-        *)       log_error "Unsupported architecture: $arch"; return 1 ;;
+        x86_64|aarch64) ;;
+        *) log_error "gVisor has no release for this processor: $arch"; return 1 ;;
     esac
-
-    local RUNSC_URL="https://storage.googleapis.com/gvisor/releases/release/latest/linux_${arch}/runsc"
-    log_info "Downloading runsc from $RUNSC_URL..."
-
-    if ! curl -fsSL -o /tmp/runsc "$RUNSC_URL"; then
-        log_error "Failed to download runsc. Please install manually:"
-        log_info "  curl -fsSL $RUNSC_URL -o /usr/local/bin/runsc"
-        log_info "  chmod +x /usr/local/bin/runsc"
+    url="https://storage.googleapis.com/gvisor/releases/release/latest/$arch/gvisor.tar.bz2"
+    download="$(mktemp -d)"
+    log_info "Downloading $url..."
+    if ! curl -fsSL --retry 3 -o "$download/gvisor.tar.bz2" "$url" \
+        || ! curl -fsSL --retry 3 -o "$download/gvisor.tar.bz2.sha512" "$url.sha512" \
+        || ! (cd "$download" && sha512sum -c --status gvisor.tar.bz2.sha512); then
+        rm -rf "$download"
+        log_error "gVisor could not be downloaded, or doesn't match its checksum: $url"
         return 1
     fi
-
-    sudo mv /tmp/runsc /usr/local/bin/runsc
-    sudo chmod +x /usr/local/bin/runsc
+    if ! sudo tar -xjf "$download/gvisor.tar.bz2" --no-same-owner -C /usr/local/bin; then
+        rm -rf "$download"
+        log_error "gVisor could not be unpacked into /usr/local/bin."
+        return 1
+    fi
+    rm -rf "$download"
 
     configure_docker_runsc "/usr/local/bin/runsc"
 }
@@ -596,22 +571,10 @@ configure_docker_runsc() {
     local runsc_path="$1"
     local DOCKER_CONFIG="/etc/docker/daemon.json"
 
-    # Create daemon.json if it doesn't exist
-    if [[ ! -f "$DOCKER_CONFIG" ]]; then
-        echo '{}' | sudo tee "$DOCKER_CONFIG" > /dev/null
-    fi
-
-    # Add runsc runtime using jq if available
-    if command -v jq &>/dev/null; then
-        sudo jq --arg path "$runsc_path" \
-            '.runtimes += {"runsc": {"path": $path}}' \
-            "$DOCKER_CONFIG" | sudo tee "$DOCKER_CONFIG.tmp" > /dev/null
-        sudo mv "$DOCKER_CONFIG.tmp" "$DOCKER_CONFIG"
-    else
-        # Fallback: use sed to inject the runtime
-        if ! grep -q '"runsc"' "$DOCKER_CONFIG"; then
-            sudo sed -i.bak 's/}$/,"runtimes":{"runsc":{"path":"'"$runsc_path"'"}}}/' "$DOCKER_CONFIG"
-        fi
+    # gVisor adds itself to Docker's settings and keeps what is there.
+    if ! sudo "$runsc_path" install; then
+        log_error "gVisor could not be added to Docker's settings ($DOCKER_CONFIG)."
+        return 1
     fi
 
     log_success "Docker daemon.json updated with runsc runtime."
@@ -768,8 +731,8 @@ setup_dev_environment() {
         log_info "USE_UV=false, skipping uv installation and using pip."
     fi
 
-    # Install gVisor (runsc) now because it's needed for Odoo container
-    install_gvisor || log_warning "gVisor installation failed; containers may fail to start."
+    # gVisor (runsc), for the tenant types that need stronger isolation
+    install_gvisor || log_warning "gVisor is not installed. Services run with Docker's default runtime (runc)."
 
     # =========================================================================
     # gVisor verification – skip on WSL2 using PLATFORM variable
@@ -783,8 +746,9 @@ setup_dev_environment() {
         if grep -q runsc < <("${DOCKER_CMD[@]}" info --format '{{json .Runtimes}}' 2>/dev/null); then
             log_success "Docker runtime 'runsc' is available."
         else
-            log_error "Docker runtime 'runsc' is NOT available. Please check /etc/docker/daemon.json"
-            exit 1
+            # Only the tenant types that phase-deploy.sh starts with runsc need
+            # it; for them Docker refuses to start the service without it.
+            log_warning "Docker runtime 'runsc' is not available: tenant types 'home' and 'freelancer' need it."
         fi
     fi
 
