@@ -2623,9 +2623,9 @@
 		                <h4 style="margin-bottom:12px;">🏢 Cluster: ${escapeHtml(c.name)}</h4>
 		                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
 		                    <div><span style="color:#6a7f9a;">ID:</span> ${escapeHtml(c.id)}</div>
-		                    <div><span style="color:#6a7f9a;">Trust Mode:</span>
-		                         <span style="color:#4a8aff;">${escapeHtml(c.trust_mode)}</span></div>
-		                    <div><span style="color:#6a7f9a;">Status:</span> ${escapeHtml(c.status)}</div>
+		                    <div><span style="color:#6a7f9a;">GPU workers:</span>
+		                         <span style="color:#4a8aff;">${escapeHtml((c.members || []).length)}</span></div>
+		                    <div><span style="color:#6a7f9a;">Status:</span> ${escapeHtml(c.health_status)}</div>
 		                    <div><span style="color:#6a7f9a;">Enabled Fallbacks:</span>
 		                         ${escapeHtml(fallbacks.length ? fallbacks.join(', ') : 'None (fail-loud only)')}</div>
 		                </div>

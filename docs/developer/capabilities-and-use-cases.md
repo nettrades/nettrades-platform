@@ -23,7 +23,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | Capability | Hosted assistants (late 2026) | NETTRADES approach | Tier | Status |
 |---|---|---|---|---|
 | Chat with reasoning, long context | Yes; up to 1M tokens | Open-weight models on llama.cpp and data-centre engines; context limited by the model and VRAM; admission by VRAM (#102) | N, C | partly |
-| Model choice | Yes | Model catalogue with model identity (ADR-045); per-workspace allow-lists | N, C | partly |
+| Model choice | Yes, also automatic | Model catalogue with model identity (ADR-045); per-workspace allow-lists. Automatic: the model `auto` lets the [AI Router](ai-router.md) choose from the administrator's list (#435) | N, C | partly |
 | Files and documents in chat | Yes | Text extraction exists (`/api/attachments/extract`); add the file store (#274), parsing of PDF, office documents and spreadsheets, and citations | C | partly |
 | **Projects** with shared files and instructions | Yes | Workspaces (#29) plus projects inside them: files, instructions, members, chats. Not the old Odoo `nettrades.project`, which becomes an *engagement* (ADR-043 decision 10) | C | new |
 | **Knowledge base and search** over the organisation's documents (RAG) | Yes, through connectors and projects | Ingestion from the file store and connectors, chunking, embeddings on local GPUs, pgvector (already in the postgres image), hybrid search, citations, per-document access through RLS | C | new |
@@ -52,7 +52,8 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | Capability | Why it matters | Status |
 |---|---|---|
 | Works fully offline, on hardware you own | No data leaves; no outage or price change from a vendor | have (NODE) |
-| Data classes that decide where work may run (ADR-037) | One rule for people, agents and the marketplace | planned (#250) |
+| Data classes that decide where work may run (ADR-037) | One rule for people, agents and the marketplace | partly: NODEs and data-centre engines (#250) |
+| An AI router over all of the organisation's engines | The quickest engine that may serve a request, and the next one when it fails ([AI Router](ai-router.md)) | have (C, #435) |
 | Pooling hardware: NODEs, RPC clusters, data-centre engines | A big model across several ordinary computers | partly |
 | **GPU marketplace**: buy capacity, sell spare capacity safely | Lower cost; idle GPUs earn money; strict isolation (gVisor, data residency) | planned (#201–#212) |
 | **Ask Someone**: an expert in the organisation, or a paid outside expert | Human judgement where AI isn't enough | planned (#238; HUB) |

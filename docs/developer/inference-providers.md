@@ -59,8 +59,15 @@ example with a firewall rule or a Kubernetes NetworkPolicy.
 
 ## Where the key is kept
 
-The key is stored in OpenBao at `secret/nettrades-providers/<name>`. It is
-never stored in the Coordinator database, returned by the API, or logged.
+The key is stored in OpenBao at `secret/nettrades-providers/<name>`, together
+with the endpoint it belongs to. It is never stored in the Coordinator
+database, returned by the API, or logged.
+
+- **A key goes only to its own endpoint.** The Coordinator checks this each
+  time it reads the key.
+- **In memory** the Coordinator holds the keys of enabled engines for at most
+  five minutes, so that a request doesn't wait for OpenBao. It forgets a key
+  within seconds when its engine is disabled, removed or moved.
 
 - `scripts/init-openbao.sh` creates a separate **provider token**, at
   `deploy/docker/secrets/provider/openbao_provider_token`. It can create, read
@@ -72,7 +79,9 @@ never stored in the Coordinator database, returned by the API, or logged.
 - To replace the token: `scripts/init-openbao.sh rotate-provider-token`. The
   old token is revoked, and the Coordinator reads the new file on its next
   call.
-- To change a provider's key: remove the provider and register it again.
+- To change a provider's key: remove the provider and register it again. An
+  engine that refuses a key gets one more try with the key as it is in OpenBao
+  then, so a key replaced there is used at once.
 
 Without the provider token, the provider routes answer `503`.
 
@@ -131,37 +140,27 @@ transaction as the change.
 If no provider qualifies, the request fails loudly with the reason (ADR-007).
 Nothing falls back to another destination.
 
+A change applies at once, and at other replicas of the Coordinator within about
+five seconds. A model can't be named `auto`: that name asks the
+[AI Router](ai-router.md) to choose.
+
 The hosts of registered providers count as the organisation's own in
 `operational_mode.destination_of_url`, so the operational mode lets requests
 reach them in 100% Sovereign AI.
 
 ## Where a general request runs
 
-`src/core/placement.py` decides, for each general request, whether a NODE or
-a registered engine serves it (#250, ADR-045). It checks in this order:
-
-1. **The previous turn's engine**, if the previous turn ran on a registered
-   engine and that engine still qualifies. The conversation's cache is
-   still there.
-2. **The NODEs**, when they serve the requested model and fewer than
-   `NETTRADES_LOCAL_QUEUE_TARGET` requests (default 4) are in flight on them.
-3. **A registered engine**, chosen by the rules above. This happens when the
-   NODEs are busy (overflow) or when no NODE serves the model
-   (`NETTRADES_LOCAL_MODELS`).
-4. If no engine qualifies:
-   - when the NODEs are busy, the request waits for a NODE;
-   - when no NODE serves the model, the request fails, and the answer gives
-     the reason.
-
-The marketplace and external APIs are never used here. Placement follows the
-same rules in all three modes, including 100% Sovereign AI.
+The [AI Router](ai-router.md) decides, for each request, whether the NODEs or
+a registered engine serve it, and in which order the engines are tried (#250,
+#435, ADR-045): the NODEs while they are free and quick enough, then the
+quickest engine that qualifies by the rules above. If one fails, the next is
+asked. The marketplace and external APIs are never used here.
 
 The request's data class is one of ADR-037's names. The older names
 (`restricted`, `confidential`, `internal`, `public`), an unknown name or no
 class at all count as `network`, the most restricted class.
 
 Only the provider's *name* is stored in the conversation state
-(`inference_provider`), together with the data class. The key is read from
-OpenBao for the request. It is held only by the chat client for that call,
-and it is sent only to the provider's endpoint, with redirects not followed.
-A NODE never receives it.
+(`inference_provider`), together with the data class. The key goes only into
+the call to the provider's endpoint, and redirects are not followed. A NODE
+never receives it.

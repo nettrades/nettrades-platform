@@ -11,17 +11,12 @@ AI orchestration service for autonomous enterprise platform
 
 # APIs
 
-## GET /api/wireguard/status
+## GET /api/wireguard/peers.conf
 
-Wireguard Status
+Wireguard Peers Conf
 
 
 
-### Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
 
 
 ### Responses
@@ -32,19 +27,29 @@ Wireguard Status
 Successful Response
 
 
+string
 
 
 
 
 
 
-#### 422
+
+## GET /api/wireguard/status
+
+Wireguard Status
 
 
-Validation Error
 
 
-[HTTPValidationError](#httpvalidationerror)
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
 
 
 
@@ -63,7 +68,6 @@ Wireguard List Users
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | include_revoked | boolean | False |  |
-| x-api-key |  | False |  |
 
 
 ### Responses
@@ -100,21 +104,57 @@ Wireguard Create User
 
 
 
-### Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
 
 
 ### Request Body
 
-object
+[PeerRequest](#peerrequest)
 
 
 
 
 
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /api/wireguard/users/{peer_id}
+
+Wireguard Revoke User
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| peer_id | string | True |  |
 
 
 ### Responses
@@ -145,9 +185,9 @@ Validation Error
 
 
 
-## DELETE /api/wireguard/users/{user_id}
+## GET /application-keys
 
-Wireguard Revoke User
+List Application Keys
 
 
 
@@ -155,8 +195,104 @@ Wireguard Revoke User
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| user_id | integer | True |  |
-| x-api-key |  | False |  |
+| principal_id |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /application-keys
+
+Create Application Key
+
+
+
+
+
+### Request Body
+
+[_ApplicationKeyRequest](#_applicationkeyrequest)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /application-keys/{key_id}/revoke
+
+Revoke Application Key
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| key_id | string | True |  |
+
+
+### Request Body
+
+
+
+
+
+
+
 
 
 ### Responses
@@ -216,7 +352,8 @@ Successful Response
 
 Cluster State
 
-Return the layer assignment and topology for a cluster.
+Return the layer assignment and topology for a cluster, with the
+health monitor's live node state.
 
 
 ### Parameters
@@ -614,6 +751,76 @@ Validation Error
 
 
 
+## GET /inference/engines
+
+Get Engines
+
+The NODEs and the registered engines: state, load and measurements.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /inference/route-preview
+
+Preview Route
+
+Which engine would serve such a request now, and why not the others.
+
+
+
+
+### Request Body
+
+[_Sample](#_sample)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /invoke
 
 Invoke
@@ -624,8 +831,12 @@ This endpoint receives a user message, processes it through the LangGraph
 supervisor, and returns the result.
 
 Authentication:
-- Requires the 'X-API-Key' header with a valid API key.
-- The API key must match the LANGGRAPH_API_KEY environment variable.
+- An application key with the "agents" scope (#179), checked by the
+  router's identity.access.require_access dependency, which keeps the
+  caller on request.state.caller. The run is then in the key's
+  workspace, whatever the body says.
+- Or the service key in 'X-API-Key', which must match the
+  LANGGRAPH_API_KEY environment variable.
 
 Error responses:
 - 400: malformed JSON body
@@ -1143,6 +1354,111 @@ Validation Error
 
 
 
+## GET /notifications
+
+List Notifications
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| unread_only | boolean | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /notifications/read-all
+
+Read All Notifications
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /notifications/{notification_id}/read
+
+Read Notification
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| notification_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /operational-mode
 
 Get Operational Mode
@@ -1239,6 +1555,77 @@ Successful Response
 
 
 
+## GET /router-policy
+
+Get Router Policy
+
+How requests are routed.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /router-policy
+
+Put Router Policy
+
+Change how requests are routed. It applies at once here, and within
+seconds at the other replicas.
+
+
+
+
+### Request Body
+
+[_RouterPolicy](#_routerpolicy)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /routing/events
 
 Routing Events
@@ -1251,6 +1638,214 @@ Return the most recent routing events from the supervisor.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /rpc-clusters
+
+List Rpc Clusters
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /rpc-clusters
+
+Create Rpc Cluster
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /rpc-clusters/{cluster_id}
+
+Delete Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /rpc-clusters/{cluster_id}
+
+Get Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PATCH /rpc-clusters/{cluster_id}
+
+Update Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /rpc-clusters/{cluster_id}/members
+
+Set Rpc Cluster Members
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
 
 
 ### Responses
@@ -1432,7 +2027,8 @@ Get Thread State
 
 Stub endpoint for agent-chat-ui to get the current state of a thread.
 
-Returns the messages stored in the thread (or empty list if not found).
+Returns the messages stored in the thread; 404 if there is no such
+thread in the caller's workspace.
 
 
 ### Parameters
@@ -1470,6 +2066,50 @@ Validation Error
 
 
 
+## POST /v1/chat/completions
+
+Chat Completions
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /v1/models
+
+Models
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 # Components
 
 
@@ -1481,6 +2121,22 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | detail | array |  |
+
+
+## PeerRequest
+
+
+A new peer: a person's device (principal_id) or a NODE (node_key),
+exactly one of the two.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| allowed_ips |  |  |
+| name | string |  |
+| node_key |  |  |
+| principal_id |  |  |
+| public_key | string |  |
 
 
 ## ValidationError
@@ -1505,6 +2161,33 @@ Validation Error
 | chat_completions | boolean |  |
 | messages | boolean |  |
 | responses | boolean |  |
+
+
+## _ApplicationKeyRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| expires_in_days |  |  |
+| name | string |  |
+| principal_id |  |  |
+| quota_per_day |  |  |
+| quota_per_minute |  |  |
+| scopes | array |  |
+| workspace_id |  |  |
+
+
+## _AutoModel
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| context_tokens |  |  |
+| images | boolean |  |
+| model | string |  |
+| tools | boolean |  |
 
 
 ## _EnrolRequest
@@ -1589,3 +2272,42 @@ Validation Error
 | cluster_id | integer |  |
 | exclude_node_id |  |  |
 | exclude_port |  |  |
+
+
+## _RevokeRequest
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
+
+
+## _RouterPolicy
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| auto_models | array |  |
+| failover | boolean |  |
+| first_token_limit_seconds | integer |  |
+| max_attempts | integer |  |
+| wait_target_ms | integer |  |
+
+
+## _Sample
+
+
+A sample request, without its content.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| answer_tokens | integer |  |
+| data_class |  |  |
+| images | boolean |  |
+| mode |  |  |
+| model |  |  |
+| prompt_tokens | integer |  |
+| tools | boolean |  |

@@ -1,0 +1,72 @@
+# Inference API (OpenAI-compatible)
+
+The Coordinator serves the OpenAI Chat Completions API from the organisation's own computing (#26, ADR-032). An application that works with OpenAI works here with two changes: the base URL and a NETTRADES application key.
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="https://<domain>/api/v1", api_key="ntk_c_...")
+reply = client.chat.completions.create(
+    model="qwen3-0.6b",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+```
+
+The NODE daemon serves the same routes, with the same contract, on one computer. The Coordinator's routes serve the whole organisation.
+
+## Routes
+
+| Route | Scope | |
+|---|---|---|
+| `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
+| `GET /v1/models` | `models:read` | The models this Coordinator can serve now, in the OpenAI list shape |
+
+Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator.
+
+Every answer carries `X-Request-Id`, the ID of the request's record, and `Server-Timing` with the router's own time in milliseconds (`route;dur=0.34`).
+
+## Where a request runs
+
+The [AI Router](ai-router.md) decides (#250, #435):
+1. This Coordinator's NODEs serve the request, when they have the model and are free and quick enough.
+2. Otherwise a registered data-centre engine (#180), the quickest first. An engine is used only for its own models, and only up to its data-class ceiling.
+3. If an engine fails before it has sent any of its answer, the next one is asked.
+4. With nothing qualifying, the answer is 503 with `Retry-After: 30`.
+
+An external API or the marketplace is never used on this path. With the model `auto`, the router also chooses the model, from the administrator's list.
+
+The **data class** (ADR-037) comes from the `X-NETTRADES-Data-Class` header. A missing or unknown value means `network`, the most restricted class, so a request without one never reaches an engine that is not cleared for it.
+
+The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cpp` service (`http://llama-cpp:8080/v1`), with `DYNAMO_API_KEY` when set. It is also checked against the operational mode.
+
+## What is sent on
+
+- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. Only the model's name is filled in when the caller left the choice open. The caller's key, cookies and other headers never go further, and redirects are not followed.
+- **Answer:** the engine's answer comes back unchanged, and streamed chunks are passed on as they arrive. The engine's key never reaches the caller.
+- **Waiting:** if no engine has begun a streamed answer after 10 seconds, the answer's headers are sent. A comment line (`: waiting for the model`) then follows every 15 seconds, so that nothing in between closes the connection. OpenAI clients skip comment lines.
+
+## Answers
+
+| Status | When |
+|---|---|
+| 200 | The engine's answer |
+| 401, 403, 429 | The key: missing or invalid, without the scope, over quota ([Application keys](application-keys.md)) |
+| 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
+| 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |
+| 502 | The engine failed, could not be reached, or refused the Coordinator's own key. No engine internals are shown |
+| 503 | No NODE and no registered engine may serve the request; `Retry-After: 30` |
+| 504 | The engine did not answer in time: ten minutes in all for an answer that is not streamed, two minutes between two pieces of a streamed one |
+
+The router tries other engines first ([when an engine fails](ai-router.md#when-an-engine-fails)); an error here is the last engine's.
+
+Errors are in the OpenAI shape: `{"error": {"message", "type", "code"}}`. Once a streamed answer has begun, an error arrives as an event in that shape, and there is no `[DONE]`.
+
+## Records
+
+When a request ends, it writes one row in `nettrades_inference_request` (migrations 0014 and 0017):
+- **who:** the key ID, its owner and workspace;
+- **what and where:** the model asked for and the one that answered (`served_model`), where it ran (`local`, or `provider` with the engine's name), how many engines were tried (`attempts`), and the data class;
+- **outcome:** whether it was streamed, the status (`ok`, `engine_error`, `interrupted`, `no_placement`) and the HTTP status;
+- **usage:** the token counts the engine reports, the router's own time in microseconds (`route_us`), the time to the first streamed chunk, and the duration.
+
+No row holds the prompt, the answer or a key, and neither does the service log. Inside one workspace (`tenancy.workspace_scope`), sessions read only that workspace's rows.

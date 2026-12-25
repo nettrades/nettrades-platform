@@ -1,140 +1,141 @@
 # -*- coding: utf-8 -*-
 # FILE: src/core/routes/wireguard.py
-"""WireGuard management endpoints (HTTP-proxy based).
+"""The Coordinator's WireGuard peers (#265). They are stored in
+nettrades_infra by wireguard_peers.py and managed here.
 
-FIX: The previous version read request.app.state.odoo_env, which is
-never set in app.py's lifespan. Every endpoint returned HTTP 503.
-This version uses the odoo-proxy HTTP JSON-RPC endpoint instead,
-which works inside the LangGraph container without an Odoo environment.
+  GET    /api/wireguard/status       the interface's public settings and
+                                     the number of active peers (readers)
+  GET    /api/wireguard/users        the peers; ?include_revoked=true adds
+                                     the revoked ones (readers)
+  POST   /api/wireguard/users        add a peer (admin or operator)
+  DELETE /api/wireguard/users/{id}   revoke a peer (admin or operator)
+  GET    /api/wireguard/peers.conf   the [Peer] sections the WireGuard host
+                                     side applies (admin or operator)
+
+Readers are the admin, operator and auditor roles. Every route declares
+identity.access.require_principal, so a signed-in principal with one of the
+route's roles, or the service key, may call it; an application key never
+may. Change records name the caller.
+
+No route takes or returns a private key: a device makes its own key pair and
+sends only the public key.
 """
 
 import logging
-import os
-from typing import Any, Dict, Optional
+from typing import List, Optional
 
-import httpx
-from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel, ConfigDict, Field
 
-from odoo_service_user import NOT_CONFIGURED, service_credentials
+import tenancy
+import wireguard_peers
+from identity import access as identity_access
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/wireguard", tags=["wireguard"])
 
-LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY")
-ODOO_PROXY_URL = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-ODOO_API_KEY = os.getenv("ODOO_API_KEY", "")
+_reader = identity_access.require_principal("admin", "operator", "auditor")
+_operator = identity_access.require_principal("admin", "operator")
 
 
-async def _odoo_proxy(model: str, method: str, args: list, kwargs: dict = None) -> Any:
-    """Call Odoo via the HTTP JSON-RPC proxy."""
-    # Only the scoped service user, never an administrator (#3).
-    creds = service_credentials()
-    if creds is None:
-        raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                os.getenv("ODOO_DB", "odoo"),
-                *creds,
-                model,
-                method,
-                args,
-                kwargs or {},
-            ],
-        },
-        "id": 1,
-    }
-    headers = {"X-API-Key": ODOO_API_KEY, "Content-Type": "application/json"}
-    async with httpx.AsyncClient(timeout=30) as client:
-        r = await client.post(
-            f"{ODOO_PROXY_URL}/jsonrpc", json=payload, headers=headers
+def _pool(request: Request):
+    """The nettrades_infra pool, or 503 while the database is not up."""
+    pools = getattr(request.app.state, "db", None)
+    pool = pools.infra if pools is not None else None
+    if pool is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="nettrades_infra is not available yet",
         )
-        r.raise_for_status()
-        body = r.json()
-        if body.get("error"):
-            raise HTTPException(status_code=502, detail=f"Odoo error: {body['error']}")
-        return body.get("result")
+    return pool
 
 
-async def authenticate_request(api_key: Optional[str]) -> bool:
-    if not api_key:
-        return False
-    expected = os.getenv("LANGGRAPH_API_KEY")
-    if not expected:
-        return False
-    return api_key == expected
+def _server_info() -> dict:
+    """The interface's public settings. A wrong NETTRADES_WG_* setting is
+    the operator's to fix, so it answers 500 with the reason."""
+    try:
+        return wireguard_peers.server_info()
+    except wireguard_peers.Invalid as e:
+        logger.error("WireGuard settings: %s", e)
+        raise HTTPException(status_code=500, detail=str(e)) from None
+
+
+class PeerRequest(BaseModel):
+    """A new peer: a person's device (principal_id) or a NODE (node_key),
+    exactly one of the two."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    public_key: str = Field(min_length=44, max_length=44)
+    principal_id: Optional[str] = None
+    node_key: Optional[str] = None
+    allowed_ips: Optional[List[str]] = Field(default=None, min_length=1, max_length=16)
 
 
 @router.get("/status")
-async def wireguard_status(x_api_key: Optional[str] = Header(None)):
-    if not await authenticate_request(x_api_key):
-        raise HTTPException(status_code=401, detail="Invalid API key")
-    try:
-        # FIX (2026-10): list_peers takes no positional arguments, so
-        # the outer args list must be empty. The previous version passed
-        # [[]], which Odoo treated as list_peers([]) and raised TypeError.
-        result = await _odoo_proxy("nettrades.wireguard", "list_peers", [], {})
-        return {"status": "ok", "peers": result}
-    except Exception as e:
-        logger.error(f"WireGuard status failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+async def wireguard_status(request: Request, caller=Depends(_reader)):
+    info = _server_info()
+    peers = await wireguard_peers.list_peers(_pool(request))
+    return {"status": "ok", **info, "peers": len(peers)}
 
 
 @router.get("/users")
 async def wireguard_list_users(
-    include_revoked: bool = False,
-    x_api_key: Optional[str] = Header(None),
+    request: Request, include_revoked: bool = False, caller=Depends(_reader)
 ):
-    if not await authenticate_request(x_api_key):
-        raise HTTPException(status_code=401, detail="Invalid API key")
-    try:
-        # FIX (2026-10): see wireguard_status.
-        peers = await _odoo_proxy("nettrades.wireguard", "list_peers", [], {})
-        return {"users": peers, "count": len(peers) if peers else 0}
-    except Exception as e:
-        logger.error(f"Failed to list WireGuard users: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    peers = await wireguard_peers.list_peers(
+        _pool(request), include_revoked=include_revoked
+    )
+    return {"users": [wireguard_peers.public(p) for p in peers], "count": len(peers)}
 
 
-@router.post("/users")
+@router.post("/users", status_code=status.HTTP_201_CREATED)
 async def wireguard_create_user(
-    body: Dict[str, Any],
-    x_api_key: Optional[str] = Header(None),
+    req: PeerRequest,
+    request: Request,
+    caller: identity_access.Caller = Depends(_operator),
 ):
-    if not await authenticate_request(x_api_key):
-        raise HTTPException(status_code=401, detail="Invalid API key")
-    partner_id = body.get("partner_id")
-    name = body.get("name")
-    if not partner_id or not name:
-        raise HTTPException(status_code=400, detail="partner_id and name are required")
+    info = _server_info()
     try:
-        # FIX (2026-10): add_peer(client_name, client_ip=None). The name
-        # is the first positional argument, so args must be [name].
-        # The previous version passed [[], name], which bound client_name
-        # to the empty list and client_ip to the name string.
-        result = await _odoo_proxy("nettrades.wireguard", "add_peer", [name], {})
-        return result
-    except Exception as e:
-        logger.error(f"Failed to create WireGuard user: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        row = await wireguard_peers.add_peer(
+            _pool(request),
+            name=req.name,
+            public_key=req.public_key,
+            principal_id=req.principal_id,
+            node_key=req.node_key,
+            allowed_ips=req.allowed_ips,
+            changed_by=caller.changed_by,
+        )
+    except (wireguard_peers.Invalid, tenancy.Invalid) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    except wireguard_peers.NotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from None
+    except wireguard_peers.Conflict as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
+    # The peer and what the device needs to set up its own side.
+    return {**wireguard_peers.public(row), "server": info}
 
 
-@router.delete("/users/{user_id}")
+@router.delete("/users/{peer_id}")
 async def wireguard_revoke_user(
-    user_id: int,
-    x_api_key: Optional[str] = Header(None),
+    peer_id: str,
+    request: Request,
+    caller: identity_access.Caller = Depends(_operator),
 ):
-    if not await authenticate_request(x_api_key):
-        raise HTTPException(status_code=401, detail="Invalid API key")
     try:
-        # FIX (2026-10): remove_peer(client_name). args must be
-        # [str(user_id)], not [[], str(user_id)].
-        await _odoo_proxy("nettrades.wireguard", "remove_peer", [str(user_id)], {})
-        return {"success": True}
-    except Exception as e:
-        logger.error(f"Failed to revoke WireGuard user: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        row = await wireguard_peers.revoke_peer(
+            _pool(request), peer_id, changed_by=caller.changed_by
+        )
+    except (wireguard_peers.NotFound, tenancy.Invalid):
+        raise HTTPException(status_code=404, detail="no such WireGuard peer") from None
+    return wireguard_peers.public(row)
+
+
+@router.get("/peers.conf", response_class=PlainTextResponse)
+async def wireguard_peers_conf(request: Request, caller=Depends(_operator)):
+    return PlainTextResponse(
+        await wireguard_peers.render_peers(_pool(request)),
+        headers={"Cache-Control": "no-store"},
+    )

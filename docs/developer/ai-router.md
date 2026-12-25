@@ -1,0 +1,185 @@
+# AI Router
+
+The AI Router decides, for every request, which engine answers it. An **engine** is either this Coordinator's NODEs or one [registered data-centre engine](inference-providers.md) (NVIDIA Dynamo, vLLM, SGLang or any OpenAI-compatible server). The router picks by measured speed and load, asks the next engine when one fails, and can choose the model itself.
+
+It serves the [inference API](inference-api.md) and the general questions of the supervisor graph (#250, #435, ADR-045). It never uses the GPU marketplace or an external API, in any mode.
+
+## How an engine is chosen
+
+**First, what is allowed.** An engine may serve a request only if all of this is true. No setting and no measurement can widen it.
+- It has the model the request names. A different model is never used silently (ADR-007).
+- Its data-class ceiling allows the request's data class (ADR-037).
+- The operational mode allows its address.
+- It is enabled, and passed its last test.
+
+**Then, the order.** The engines that are left are tried in this order:
+
+| | Engine | Why |
+|---|---|---|
+| 1 | The one that answered the previous turn | It still holds the conversation's cache. It keeps its place while it is expected to begin within the wait target, and has at most twice as many requests in flight as another engine (fewer than four never count) |
+| 2 | The NODEs, when free and quick enough | They are the organisation's own computers and cost nothing extra. *Free*: fewer than `NETTRADES_LOCAL_QUEUE_TARGET` requests in flight. *Quick enough*: expected to begin within the wait target |
+| 3 | The registered engines, and NODEs that are free but slower than the target | The shortest expected time first |
+| 4 | The NODEs when busy | The request waits there |
+| 5 | Engines that have just failed | The one whose rest ends soonest first. They are tried when nothing else is left |
+
+If nothing may serve the request, the answer is 503 and says why.
+
+## What is measured
+
+For each engine and model, the router measures the requests it sent itself:
+- **the time to the first token**, apart for short, medium, long and very long prompts;
+- **the time per token** while the answer is written;
+- **the requests in flight.**
+
+The expected time combines them: an engine measured with two requests in flight is expected to take longer with ten.
+
+- **Slower counts at once.** An engine that slows down gets less work after the first slow answer.
+- **Faster counts step by step**, so one lucky answer changes little.
+- **Old measurements fade**, so an engine that was slow is tried again after a while.
+- **A new engine gets a chance early**, because nothing is known about it.
+
+The measurements live in memory: each replica of the service measures for itself and starts empty. No content is kept. To recognise a conversation's next turn, the service remembers a number made from its model, caller and first messages for ten minutes.
+
+## When an engine fails
+
+The next engine of the order is asked, as long as the first one has not sent any of its answer. The caller notices nothing but the delay.
+
+| What happened | The next engine is asked | The engine rests |
+|---|---|---|
+| It can't be reached, or breaks the connection | yes | yes, with all its models |
+| It is overloaded or broken (408, 425, 429, 5xx), or its answer is empty or not valid | yes | this model |
+| It does not begin a streamed answer in time | yes | this model |
+| It refuses the Coordinator's key (401, 403) | yes, after one more try if OpenBao has a new key | this model |
+| It doesn't have the model (404) | yes | this model |
+| The conversation is too long for it | yes, another engine may have more room | no |
+| It refuses the request itself (any other 4xx) | no, the caller gets the engine's message | no |
+
+- **Resting:** 5 seconds after the first failure, then twice as long each time, up to a minute. An engine that sends `Retry-After` rests that long, up to five minutes. Its next good answer ends the rest.
+- **An answer that has begun is never started again** on another engine (ADR-007). The caller gets the part that arrived and an error.
+- **Every attempt is checked again** just before it is sent. An engine that was disabled a moment ago is not asked, and a stricter operational mode applies at once.
+
+## The model "auto"
+
+A caller can ask for the model `auto`. It stands for a list the administrator makes, the best model first. The router takes the first model that can begin within the wait target. If none can, it takes the fastest.
+
+Models that can't take the request are left out: when it has pictures or tools the model can't handle, or is longer than the model's context. If no model fits, the answer is 422 and says why.
+
+`GET /v1/models` lists `auto` once a model of the list is served. Without a list, `auto` is the default model. The model that answered is in the engine's answer and in the request's record (`served_model`).
+
+## Settings
+
+The administrator sets the routing policy. It applies at once, and at other replicas of the service within about five seconds. Every change is recorded with who made it.
+
+| Setting | What it does | Default | Allowed |
+|---|---|---|---|
+| `failover` | Ask the next engine when one fails | `true` | |
+| `max_attempts` | The most engines one request tries, the first one included | 3 | 1–5 |
+| `wait_target_ms` | How long the first token may take before other engines go first | 2000 | 100–60000 |
+| `first_token_limit_seconds` | How long an engine may take to begin a streamed answer while another one is left to try | 60 | 1–600 |
+| `auto_models` | The list for `auto`. Each entry has `model`, `images`, `tools` and `context_tokens` (`null`: not checked) | empty | 20 models |
+
+`NETTRADES_LOCAL_QUEUE_TARGET`, `NETTRADES_LOCAL_MODELS` and `NETTRADES_DEFAULT_MODEL` are [environment variables](environment-variables.md).
+
+## API
+
+These routes need the service key or a signed-in person with the role. Application keys never reach them, so callers learn neither the engines' names nor how they are chosen.
+
+| Route | Role | |
+|---|---|---|
+| `GET /router-policy` | admin, operator, auditor | The settings, who changed them last, and the models of the list that nothing serves now |
+| `PUT /router-policy` | admin | Change them; every setting is needed |
+| `GET /inference/engines` | admin, operator, auditor | Each engine's state, load and measurements |
+| `POST /inference/route-preview` | admin, operator, auditor | What would happen to a sample request. Nothing is sent to an engine |
+
+```bash
+curl -sS -X PUT https://coordinator.example/api/router-policy \
+  -H "Authorization: Bearer $LANGGRAPH_API_KEY" -H 'Content-Type: application/json' \
+  -d @- <<'EOF'
+{
+  "failover": true,
+  "max_attempts": 3,
+  "wait_target_ms": 1500,
+  "first_token_limit_seconds": 30,
+  "auto_models": [
+    {"model": "llama-3.1-70b", "images": false, "tools": true, "context_tokens": 128000},
+    {"model": "qwen3-0.6b", "images": false, "tools": true, "context_tokens": 32000}
+  ]
+}
+EOF
+```
+
+The **preview** answers "where would this go, and why not there?". A sample has `model`, `data_class`, `prompt_tokens`, `answer_tokens`, `images`, `tools` and, to see another operational mode's effect, `mode`. All are optional.
+
+```bash
+curl -sS -X POST https://coordinator.example/api/inference/route-preview \
+  -H "Authorization: Bearer $LANGGRAPH_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model": "llama-3.1-70b", "data_class": "organisation", "prompt_tokens": 6000}'
+```
+
+```json
+{
+  "mode": "sovereign",
+  "mode_name": "100% Sovereign AI",
+  "data_class": "organisation",
+  "order": [
+    {"engine": "dc1", "model": "llama-3.1-70b", "state": "ready",
+     "reason": "no NODE serves model 'llama-3.1-70b'",
+     "first_token_ms": 310, "answer_ms": 4120, "tried": true}
+  ],
+  "excluded": [
+    {"engine": "dc2", "model": "llama-3.1-70b", "reason": "it failed its last test"},
+    {"engine": "NODEs", "model": "llama-3.1-70b",
+     "reason": "no NODE serves model 'llama-3.1-70b'"}
+  ],
+  "refusal": null
+}
+```
+
+## Speed
+
+A decision reads only memory. The registered engines, their keys, the settings and the operational mode are read every five seconds in the background, and the connections to the engines stay open.
+
+| Measured (24-thread desktop, December 2026) | Median | 99 of 100 |
+|---|---|---|
+| The decision, with 100 engines for one model | 0.4 ms | 0.5 ms |
+| The router's whole part of a request: 30 callers at once, three engines over TLS, one of them killed and started again | 0.3 ms | 3.6 ms |
+
+- **For one request:** the `Server-Timing` header (`route;dur=0.34`, in milliseconds) and `route_us` in its record.
+- **For all requests:** the metric `nettrades_route_seconds`.
+- A test fails if 99 of 100 decisions take 5 ms or more.
+
+If the database or OpenBao can't be reached, routing goes on with what it knows: the engines for a minute, their keys for up to five minutes. An operational mode that can't be read counts as 100% Sovereign AI.
+
+## Metrics
+
+Prometheus reads them from `/metrics` inside the stack; the gateway doesn't pass that path on. There is no label for a person, a key or a model.
+
+| Metric | Labels | |
+|---|---|---|
+| `nettrades_route_seconds` | | The router's own time |
+| `nettrades_inference_requests_total` | `engine`, `outcome` | Requests by result: `ok`, `engine_error`, `interrupted`, `no_placement` |
+| `nettrades_inference_first_token_seconds` | `engine` | Time to the first piece of a streamed answer |
+| `nettrades_inference_duration_seconds` | `engine` | Time to the end of an answer |
+| `nettrades_inference_tokens_total` | `engine`, `kind` | Tokens read (`prompt`) and written (`completion`) |
+| `nettrades_engine_failures_total` | `engine`, `why` | Failed attempts |
+| `nettrades_inference_failovers_total` | | Requests another engine took over |
+| `nettrades_engine_requests_in_flight` | `engine` | Requests at the engine now |
+| `nettrades_engine_resting` | `engine` | 1 while it, or a model at it, rests |
+
+## Not built yet
+
+- **Single NODEs.** All NODEs count as one engine, behind one local endpoint. Choosing between NODEs that each hold the model (ADR-024) comes next.
+- **External AI providers in Cloud mode** (ADR-045 decision 7) and **the GPU marketplace in Hybrid Mode** (#292).
+- **Priority classes, budgets and time windows** (ADR-045 decisions 5 and 6).
+
+## Code
+
+| File in `src/core/` | |
+|---|---|
+| `placement.py` | The decision, and what it reads |
+| `engine_stats.py` | The measurements and the rest after a failure |
+| `engine_errors.py` | What counts as a failure, and what the caller sees |
+| `router_policy.py` | The settings (migration 0017) |
+| `router_metrics.py` | The metrics |
+| `inference_api.py`, `routes/inference.py` | Sending a request and passing the answer on |
+| `routes/routing.py` | The administrator's routes |

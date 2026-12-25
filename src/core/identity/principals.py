@@ -30,6 +30,7 @@ from typing import Any, Optional
 import psycopg
 from psycopg.rows import dict_row
 
+import notifications
 import tenancy
 
 _logger = logging.getLogger(__name__)
@@ -244,6 +245,15 @@ async def _accept(pool, issuer: str, subject: str, email: str, claims: dict) -> 
                     inv["invitation_id"],
                     {"principal_id": principal_id},
                     by,
+                )
+                # The administrators learn who joined (#266).
+                await notifications.notify(
+                    cur,
+                    kind="invitation_accepted",
+                    title=f"{name} signed in for the first time",
+                    body=f"Principal {principal_id}, role {inv['role']}.",
+                    link="/identity/invitations",
+                    roles=("admin",),
                 )
     _logger.info("invitation %s accepted by %s", inv["invitation_id"], principal_id)
     return True

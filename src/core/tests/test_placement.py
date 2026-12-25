@@ -10,9 +10,10 @@ These tests cover the acceptance criteria of #250:
      request to a NODE.
   4. With nothing qualifying, the request fails with the reason.
 
-The registered providers are plain records passed to
-inference_providers.choose(); the engine is an httpx.MockTransport, so no
-database, OpenBao or network is needed.
+The registered providers are plain records in an inference_providers.Registry;
+the engine is an httpx.MockTransport, so no database, OpenBao or network is
+needed. How the engines are ordered by measured time and load, and what
+happens when one fails, is tested in test_ai_router.py.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ import logging
 import httpx
 import pytest
 
+import engine_stats
 import inference_providers as ip
 import placement
 import supervisor
@@ -47,29 +49,11 @@ def provider(name="dc-a", *, ceiling="network", models=(MODEL,), **extra):
     return record
 
 
-def resolver_for(providers, calls=None):
-    """A stand-in for inference_providers.resolve() bound to a pool and a
-    store: the real choose(), and the key from a dict."""
+class Store:
+    """A stand-in for OpenBao: the same key for every provider."""
 
-    async def resolve(*, model, data_class, mode, jurisdictions=None, prefer=None):
-        if calls is not None:
-            calls.append({"model": model, "data_class": data_class, "mode": mode})
-        p = ip.choose(
-            providers,
-            model=model,
-            data_class=data_class,
-            mode=mode,
-            jurisdictions=jurisdictions,
-            prefer=prefer,
-        )
-        return {
-            "provider": p["name"],
-            "endpoint": p["endpoint"],
-            "model": model,
-            "api_key": KEY,
-        }
-
-    return resolve
+    async def get(self, name, endpoint):
+        return KEY
 
 
 def run(coro):
@@ -123,37 +107,47 @@ def test_local_queue_target_must_be_a_positive_number(monkeypatch, value):
 # =============================================================================
 # Placement
 # =============================================================================
-def place(providers=(), *, busy=False, local=(MODEL,), **kw):
+def place(providers=(), *, busy=False, local=(MODEL,), mode="sovereign", **kw):
+    """The engine a request goes to first."""
     q = placement.LocalQueue(target=1)
     if busy:
         q.in_flight = 1
     kw.setdefault("model", MODEL)
     kw.setdefault("data_class", "network")
-    kw.setdefault("mode", "sovereign")
-    return run(
-        placement.place(
-            resolver=resolver_for(list(providers)),
-            local_models=set(local),
-            queue=q,
-            **kw,
-        )
+    now = placement.Situation(
+        mode=mode,
+        registry=ip.Registry.of(providers),
+        queue=q,
+        local_models=set(local),
     )
+    return placement.plan(now=now, **kw).first
+
+
+def use(monkeypatch, providers):
+    """Register these providers for one test, with their keys in OpenBao."""
+    monkeypatch.setattr(ip, "_registry", ip.Registry())
+    monkeypatch.setattr(ip, "_store", Store())
+    monkeypatch.setattr(ip, "_keys", {})
+    monkeypatch.setattr(ip.operational_mode, "_registered_hosts", frozenset())
+    ip.use_registry(ip.Registry.of(providers))
 
 
 def test_a_free_node_serves_first():
     p = place([provider()])
     assert p.kind == "local"
     assert p.provider is None
-    assert p.api_key is None
+    _url, key = run(placement.address(p))
+    assert key is None
 
 
-def test_sovereign_with_busy_nodes_overflows_to_a_registered_engine():
+def test_sovereign_with_busy_nodes_overflows_to_a_registered_engine(monkeypatch):
     p = place([provider()], busy=True)
     assert p.kind == "provider"
     assert p.provider == "dc-a"
     assert p.endpoint == "https://dc-a.example.test"
-    assert p.api_key == KEY
     assert "overflow" in p.reason
+    use(monkeypatch, [provider()])
+    assert run(placement.address(p)) == ("https://dc-a.example.test/v1", KEY)
 
 
 def test_busy_nodes_with_no_qualifying_engine_queue_locally():
@@ -220,6 +214,7 @@ def test_the_default_model_comes_from_the_environment(monkeypatch):
 
 def test_the_key_is_not_in_the_repr_or_the_public_record():
     p = place([provider()], busy=True)
+    assert not hasattr(p, "api_key")
     assert KEY not in repr(p)
     assert KEY not in json.dumps(p.public())
     assert p.public() == {"kind": "provider", "provider": "dc-a", "model": MODEL}
@@ -280,8 +275,9 @@ def _general(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
     if busy:
         q.in_flight = 1
     monkeypatch.setattr(placement, "_queue", q)
+    monkeypatch.setattr(placement, "_stats", engine_stats.EngineStats())
     monkeypatch.setattr(placement, "_transport", httpx.MockTransport(engine))
-    monkeypatch.setattr(placement, "resolver", lambda: resolver_for(providers))
+    use(monkeypatch, providers)
     monkeypatch.setattr(placement, "local_models", lambda: set(local))
     monkeypatch.setattr(supervisor.operational_mode, "cached_mode", lambda: "sovereign")
     monkeypatch.setattr(supervisor, "get_llm", lambda **kw: node)
