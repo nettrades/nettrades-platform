@@ -5,7 +5,10 @@
 //   csp-stub-preload.js it exposes every method of the real preload as an
 //   empty success. It replaces the chat's methods with fakes that answer
 //   like the main process:
-//     - nodeModelAdmission lists one model on this computer;
+//     - nodeModelAdmission lists the models of NT_TEST_MODELS (names; one
+//       small model if it is not set), and nodePolicyGet says whether this
+//       computer belongs to a Coordinator (NT_TEST_ENROLLED);
+//     - chatInvoke answers for the Coordinator's agent;
 //     - nodeChatStream sends its text as 'node-chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
 //       piece { r } is thinking. Nothing goes out by itself: the test calls
@@ -31,7 +34,12 @@ const empty = () => Promise.resolve({ success: true, data: [], models: [], items
 const api = {};
 for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = empty;
 
-api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: 'small.gguf', models: [{ id: 'small.gguf', badge: 'green' }] });
+const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
+api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
+    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined })) });
+api.isPlatformSetup = () => Promise.resolve(false);
+api.nodePolicyGet = () => Promise.resolve({ success: true, data: { enrolled: process.env.NT_TEST_ENROLLED === '1' } });
+api.chatInvoke = (body) => { record('chatInvoke', [body]); return Promise.resolve({ success: true, reply: 'From the **Coordinator**.', active_track: 'rpc', intent: 'general' }); };
 api.onNodeChatText = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
 api.nodeChatStream = (id, body) => {
     record('nodeChatStream', [id, body]);
@@ -60,4 +68,4 @@ contextBridge.exposeInMainWorld('__chatSend', (count) => {
         for (const cb of listeners) cb({ id: open.id, text, reasoning });
     }
 });
-contextBridge.exposeInMainWorld('__chatEnd', () => end({ success: true, finishReason: 'stop' }));
+contextBridge.exposeInMainWorld('__chatEnd', (result) => end({ success: true, finishReason: 'stop', ...result }));

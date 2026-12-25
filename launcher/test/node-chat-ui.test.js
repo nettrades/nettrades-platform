@@ -16,18 +16,18 @@ const fnBody = (name) => {
 };
 
 test('chat sends to this computer\'s Node when a local model is selected', () => {
-    const send = fnBody('window.sendMessage = async function');
     // Streamed (#347): text as it is written, then the whole answer.
-    assert.match(send, /window\.api\.nodeChatStream\(streamId,/);
-    assert.match(send, /window\.api\.onNodeChatText\(/);
-    assert.doesNotMatch(send, /window\.api\.nodeChat\(/, 'the complete-answer call is gone');
-    assert.match(send, /window\.api\.chatInvoke\(/, 'the Coordinator agent stays available');
+    const local = fnBody('async function fromThisComputer(').slice(0, 1600);
+    assert.match(local, /window\.api\.nodeChatStream\(id, body\)/);
+    assert.match(local, /window\.api\.onNodeChatText\(/);
+    assert.doesNotMatch(html, /window\.api\.nodeChat\(/, 'the complete-answer call is gone');
+    assert.match(fnBody('async function fromTheCoordinator('), /window\.api\.chatInvoke\(/, 'the Coordinator agent stays available');
+    assert.match(fnBody('async function answer('), /if \(isLocal\(\)\) await fromThisComputer\(msg, messages\);/);
 });
 
 test('the chat model list comes from the Node, not a hard-coded model', () => {
     assert.doesNotMatch(html, /<option value="fanar-9b">/);
-    assert.match(html, /function fillChatModels\(/);
-    assert.match(fnBody('function fillChatModels('), /nodeModelAdmission\(/);
+    assert.match(fnBody('async function listModels('), /nodeModelAdmission\(/);
 });
 
 test('model counts include the Node\'s models', () => {
@@ -39,17 +39,12 @@ test('the Docker-folder list does not claim "No models installed" on its own', (
 });
 
 test('an answer is shown by the formatter, as it streams and after; nothing of it is set as HTML (#347, #416)', () => {
-    const show = fnBody('function showStreamText(').slice(0, 900);
-    assert.match(show, /showAnswer\(el, text\);/);
-    assert.doesNotMatch(show, /innerHTML/);
-    const answer = fnBody('function showAnswer(').slice(0, 500);
-    assert.match(answer, /Markdown\.show\(el, text, \{ onCopy: copyText \}\)/);
-    assert.doesNotMatch(answer, /innerHTML/);
+    const chat = fs.readFileSync(path.join(__dirname, '..', 'chat-view.js'), 'utf8');
+    assert.doesNotMatch(chat, /innerHTML\s*=|insertAdjacentHTML|outerHTML/, 'nothing on the chat screen is set as HTML');
     // Only the model's answers are formatted: the person's own words and
     // error messages are shown exactly as they are.
-    const view = fnBody('views.chat = function()');
-    assert.match(view, /if \(msg\.role === 'assistant' && !msg\.isError\) showAnswer\(text, msg\.content\);\s*else text\.textContent = msg\.content;/);
-    assert.doesNotMatch(view, /escapeHtml\(msg\.content\)/, 'the text of a message is not put in HTML');
+    assert.match(chat, /p\.formatted = msg\.role === 'assistant' && !msg\.isError;/);
+    assert.match(chat, /if \(p\.formatted\) Markdown\.show\(p\.text, msg\.content, \{ onCopy: copyText \}\);\s*else p\.text\.textContent = msg\.content;/);
 });
 
 test('the formatter is loaded before the page script, and is packaged (#416)', () => {
@@ -67,13 +62,11 @@ test('every element the formatter makes has its style (#416)', () => {
     for (const c of classes) assert.ok(html.includes(`.${c}`), `no style for ${c}`);
 });
 
-test('Stop replaces Send while an answer is written, and is an allowed action (#347)', () => {
-    const view = fnBody('views.chat = function()');
-    assert.match(view, /state\.chatStreamId\s*\?\s*'<button data-action="stopMessage" id="chat-stop">Stop<\/button>'/);
-    assert.match(fnBody('window.stopMessage = async function'), /window\.api\.nodeChatStop\(id\)/);
-    const actions = require('../page-actions');
-    assert.ok(actions.PAGE_ACTIONS.has('stopMessage'));
-    assert.match(fnBody('window.clearChat = function'), /if \(state\.chatStreamId\) window\.stopMessage\(\);/);
+test('Stop replaces Send while an answer is written, and Clear stops it first (#347)', () => {
+    const draw = fnBody('function draw(').slice(0, 1600);
+    assert.match(draw, /const stops = !!state\.chatStreamId;\s*ui\.stop\.style\.display = stops \? '' : 'none';\s*ui\.send\.style\.display = stops \? 'none' : '';/);
+    assert.match(fnBody('async function stop('), /window\.api\.nodeChatStop\(state\.chatStreamId\)/);
+    assert.match(fnBody('function clear('), /if \(state\.chatStreamId\) stop\(\);/);
 });
 
 test('the main process streams with the fit check, the update hold and a stream id check (#347)', () => {

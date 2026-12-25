@@ -34,6 +34,7 @@
     "test:model-source": "electron test-e2e/model-source-screen.js",
     "test:tokens": "electron test-e2e/tokens-tab.js",
     "test:chat-stream": "electron test-e2e/chat-stream.js",
+    "test:chat-box": "electron test-e2e/chat-box.js",
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
@@ -60,6 +61,7 @@
       "preload.js",
       "index.html",
       "modules.js",
+      "chat-view.js",
       "page-actions.js",
       "page.js",
       "compose-gpu.js",
