@@ -3,7 +3,7 @@
 **Purpose:** the single authoritative roadmap: where the platform is going,
 in what order, and how each step is judged done. Written for the maintainer,
 contributors and AI coding agents.
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-25 (section 5; the milestones are from 2026-12-16)
 **Supersedes:** the 2026-12-05 version of this file. `docs/governance/roadmap.md`
 is a summary of this file and must not disagree with it.
 **Work queue:** [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues).
@@ -151,49 +151,46 @@ Every PR and agent session must keep these:
 
 ## 5. Where we are (December 2026)
 
-**Shipped:**
+[Capabilities and use cases](capabilities-and-use-cases.md) has the complete
+list, one row for each capability.
 
-- 3-database PostgreSQL split, OpenBao with auto-unseal, LangGraph
-  supervisor, baseline `verify-deployment.sh` at `WARN: 0  FAIL: 0`.
-- Phase 0: draining heartbeats.
-- The NODE daemon (`nettrades-netsvc`, Go):
-  - loopback-only token API;
-  - keychain token;
-  - pinned and hash-checked `llama-server`;
-  - service install;
-  - SSRF-safe downloads;
-  - WireGuard on Windows (#70).
-- The Launcher:
-  - per-platform NODE bundle;
-  - Linux installers checked in CI;
-  - auto-update plumbing (#99);
-  - security review H1–H3: window lock, HTML escaping, IPC validation;
-  - Electron 45 (H4, PR #139).
+**Shipped on `main`:**
+
+- **NODE:**
+  - the Go daemon: a local API with keys, a pinned and hash-checked engine,
+    the memory check before a model loads (#102), checked downloads, limits
+    that protect the computer (#176), service install, WireGuard on Windows
+    (#70);
+  - the Launcher: a first start that suggests a model, streamed chat, the
+    Models page with search, the operational mode, installers built from the
+    source for Windows, Linux and macOS;
+  - joining a Coordinator with a one-time token (#181).
+- **Coordinator:**
+  - its own data in `nettrades_infra`, with automatic migrations: computers,
+    clusters, peers, notifications, settings (#24, #265, #266);
+  - tenants, workspaces and row-level security (#29), database accounts with
+    only the rights they need (#262), sign-in through Keycloak (#261);
+  - application keys (#179) and the OpenAI-compatible inference API (#26);
+  - data-centre engines as registered providers (#180), and the AI Router
+    with failover and the automatic model choice (#250, #435);
+  - the operational mode, applied to every request (#185);
+  - scheduled backups, with a restore that is tested in CI (#13), and
+    `status` and `doctor` (#12).
 
 **Not yet shipped** (the gaps this roadmap closes):
 
-- **Odoo still on the hot path:** control-plane state still in Odoo (Phase 1,
-  #17).
-- **No signed installers** for Windows and macOS (#10).
-- **NODE engine gaps:**
-  - Vulkan only on NVIDIA;
-  - no MLX;
-  - no streaming chat;
-  - one model at a time;
-  - the daemon's memory check (#102) is built; the Launcher still shows its own estimate (#28).
-- **NODE storage:** no SQLite store (#9).
-- **Coordinator identity:** no identity tables or row-level security (#29); no
-  SSO or SCIM.
-- **No public API contract or SDKs.**
-- **Coordinator operations:**
-  - no HA tier;
-  - no restore-tested backups (#13);
-  - no air-gapped install.
-- **Release integrity:**
-  - no SBOMs or signed images;
-  - open Dependabot alerts (#69);
-  - lint backlog (#42, #67).
-- **HUB and marketplaces** not started; the prototypes live in Odoo.
+- **Odoo is still installed:** the web pages sign people in through it
+  (#272), and agents and scripts use it (#267, #268, #269).
+- **No published installers.** Signing for Windows and macOS is #10.
+- **NODE engine:** Vulkan only on NVIDIA; no MLX; one model at a time.
+- **NODE storage:** no SQLite store, so chats aren't kept (#9).
+- **The expert loop** (#238, #239): only the frozen Odoo prototypes exist.
+- **Identity:** no SCIM, no roles from the customer's identity provider.
+- **No versioned public API contract or SDKs** (ADR-032).
+- **Coordinator operations:** no HA tier, no air-gapped install, no
+  automatic updates.
+- **Release integrity:** no SBOMs or signed images.
+- **HUB and marketplaces:** not started; the prototypes live in Odoo.
 
 ## 6. Milestones
 
@@ -306,10 +303,9 @@ and a NODE joins it in two minutes.
   Coordinator, with the same contract as the NODE (ADR-032), application
   keys (#179) and a usage record per request.
 - **NODE enrolment:** single-use enrolment token, then a per-NODE credential in
-  the keychain (ADR-034). The Coordinator side is merged (#167); the NODE
-  daemon's enrolment client comes with #181.
-- **One NODE daemon for every role** (ADR-047): the GPU worker
-  moves from `spoke-agent.py` into the Go daemon (#181).
+  the keychain (ADR-034). Done on both sides (#167, #181).
+- **One NODE daemon for every role** (ADR-047): the GPU worker is a role of
+  the Go daemon. Done (#181, #322).
 - **NODE fleet** (ADR-048): the NODE finds its Coordinator
   (configuration, DNS service record, mDNS); "found, not enrolled" in the
   dashboard; pairing codes and fleet tokens; a machine-wide service and model
@@ -664,6 +660,6 @@ Agents must not do these:
 | How to rework the recruitment, freelance and lead-generation agents | ADR-039 | candidates: expert vetting and onboarding, expert engagements, finding experts and customers |
 | First base models for organisation fine-tunes | ADR-039 | permissively licensed checkpoints (for example Apache-2.0), so adapters carry no naming or attribution duties |
 | Milestone dates | §6 | as written |
-| Accept ADR-043 to ADR-048 and the proposed changes to earlier ADRs | `DECISIONS.md` | accept; the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md` |
+| Accept ADR-042 (Agent Studio) and ADR-049 (autonomy kernel) | `DECISIONS.md` | accept; #288 and #293 build on them |
 | Does ADR-016's free grant to education cover selling GPU capacity commercially on the marketplace? | ADR-016, ADR-037, `LEGAL/` | — (a licensing question for the maintainer) |
 | One Coordinator for a whole site | ADR-031 | yes, with departments as workspaces; separate federated Coordinators only for other sites, legal entities or security domains |

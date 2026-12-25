@@ -2,6 +2,11 @@
 
 Welcome to the NETTRADES.AI user documentation. This section is designed for end-users – companies, freelancers, job-seekers, researchers, and partners.
 
+> **Availability.** Today you can use AI models on your own computer, and your
+> organisation's AI through its Coordinator: [Getting started](getting-started.md).
+> Job matching, Ask Someone and the GPU marketplace are prototypes; their pages
+> say what is planned.
+
 ---
 
 ## What Can You Do on NETTRADES.AI?

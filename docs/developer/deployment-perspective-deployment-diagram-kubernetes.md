@@ -1,5 +1,11 @@
 # DEPLOYMENT TEAM PERSPECTIVE — Deployment Diagram (Kubernetes)
 
+> **Status (ADR-043).** This diagram shows an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
+
 Purpose: Shows the physical deployment of all containers on a Kubernetes cluster, including namespaces, pod placements, and persistent volumes.
 
 ---
@@ -28,7 +34,7 @@ flowchart TB
             end
             
             subgraph DataPods["Data Layer Pods"]
-                PostgresPod["PostgreSQL Pod<br>━━━━━━━━━━━━━━━━<br>• Container: postgres:17<br>• Port: 5432<br>• Service: ClusterIP<br>• PVC: postgres-data (50GB)<br>• StatefulSet with HA"]
+                PostgresPod["PostgreSQL Pod<br>━━━━━━━━━━━━━━━━<br>• Container: PostgreSQL 16 + pgvector<br>• Port: 5432<br>• Service: ClusterIP<br>• PVC: postgres-data (50GB)<br>• StatefulSet with HA"]
                 
                 ValkeyPod["Valkey Pod<br>━━━━━━━━━━━━━━━━<br>• Container: valkey:8<br>• Port: 6379<br>• Service: ClusterIP<br>• PVC: valkey-data (10GB)"]
                 

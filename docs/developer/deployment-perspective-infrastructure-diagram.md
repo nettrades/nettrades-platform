@@ -1,5 +1,11 @@
 # DEPLOYMENT TEAM PERSPECTIVE — Infrastructure Diagram (Single VM)
 
+> **Status (ADR-043).** This diagram shows an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
+
 Purpose: Shows how all services are deployed on a single virtual machine, including container orchestration, resource allocation, and persistent storage.
 
 ---
@@ -31,7 +37,7 @@ flowchart TB
             
             GPUNodeC["gpu-node-agent:latest<br>━━━━━━━━━━━━━━━━<br>• Privileged: true<br>• GPUs: all<br>• Volumes: /dev, /proc<br>• Network: host"]
             
-            PostgresC["postgres:17<br>━━━━━━━━━━━━━━━━<br>• Port: 5432<br>• Volumes: ./postgres-data<br>• Environment: POSTGRES_*"]
+            PostgresC["pgvector/pgvector:pg16<br>━━━━━━━━━━━━━━━━<br>• Port: 5432<br>• Volumes: ./postgres-data<br>• Environment: POSTGRES_*"]
             
             ValkeyC["valkey:8<br>━━━━━━━━━━━━━━━━<br>• Port: 6379<br>• Volumes: ./valkey-data"]
             

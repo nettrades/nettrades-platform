@@ -1,6 +1,6 @@
-## `docs/developer/TRANSITIONS.md`
-
 # Transitions
+
+> **Status: archived on 25 December 2026.** T1 is the demo of autumn 2026 and is done. T2 and T3 are an earlier plan. The current plan is the [strategic roadmap](../developer/STRATEGIC-ROADMAP.md).
 
 **Purpose:** Numbered checklists for moving from one documented state to the next. Each step has a verification command. If a verification fails, do not proceed.
 

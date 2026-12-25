@@ -16,11 +16,13 @@ Welcome to the NETTRADES.AI documentation!
 
 ## What is NETTRADES.AI?
 
-NETTRADES.AI is an **open-source, autonomous enterprise platform** that builds **Sovereign AI Infrastructure** using spare GPU capacity. It acts as a **Sovereign AI Router** that lets organisations securely control their AI infrastructure from a single dashboard.
+NETTRADES.AI is a **source-available, autonomous enterprise platform** ([licence](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt)) that builds **Sovereign AI Infrastructure** using spare GPU capacity. It acts as a **Sovereign AI Router** that lets organisations securely control their AI infrastructure from a single dashboard.
 
 Organisations can decide to keep everything local or decide which types of requests are processed locally and which types of requests are routed to remote providers or a GPU marketplace, at peak time, based on administrative settings.
 
 ### Core Capabilities
+
+[Capabilities and use cases](developer/capabilities-and-use-cases.md) says which of these work today and which are planned.
 
 - **🧠 Sovereign AI Router** – Route requests between local and remote brains based on intent, company policy and GPU capacity
 - **🎮 NVIDIA Dynamo** – Production-grade distributed inference with vLLM and llama.cpp fallback
@@ -68,7 +70,7 @@ Organisations can decide to keep everything local or decide which types of reque
 | Component | Version | Purpose |
 |-----------|---------|---------|
 | **Odoo** | 19.0 CE | ERP, marketplace, CRM, HR, Projects, Accounting |
-| **PostgreSQL + pgvector** | 17 | Business data, vector embeddings, LangGraph checkpoints |
+| **PostgreSQL + pgvector** | 16 | Business data, vector embeddings, LangGraph checkpoints |
 | **Valkey** | 8 | Session storage, ORM cache, bus notifications |
 | **LangGraph** | ≥1.2.0 | Multi-agent orchestration, durable execution |
 | **NVIDIA Dynamo** | 1.2.1 | Distributed inference engine with vLLM and llama.cpp |

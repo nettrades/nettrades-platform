@@ -294,8 +294,8 @@ In a Ubuntu 24.04 or WSL terminal window run:
 # Update Ubuntu
 # apt update && apt upgrade -y
 
-# Clone the repository (use dev-deployment1 branch for latest development)
-git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
+# Clone the repository
+git clone https://github.com/nettrades/nettrades-platform.git
 
 # Go into the nettrades-platform folder
 cd nettrades-platform
@@ -306,10 +306,11 @@ chmod +x scripts/*.sh
 # Run the full deployment when setting up a totally new development environment - NOT ON PRODUCTION
 ./scripts/nettrades-setup.sh all --force
 
-# This command with the option "all" could take up to half an hour to run, so if you are using a laptop make sure it is plugged in.
+# This takes about 45 minutes on a fast connection, most of it for downloads, and needs 150 GB of free disk space.
+# If you are using a laptop, make sure it is plugged in.
 # You could run this with other options too, see the full instructions below
 # It asks for the web address and your password at the start, then it runs on its own.
-# Then after half an hour when it has finished installing everything, you could run the Launcher
+# When it has finished, you can build and start the Launcher
 
 cd launcher
 
@@ -393,7 +394,7 @@ ssh youruser@ServerIPaddress
 to get a new keys and reconnect
 
 
-Work on the dev-deployment1 branch not on the main branch
+To change the code, work on a branch of your own and open a pull request against `main` ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
 
 ### The Problem
@@ -849,8 +850,8 @@ The all profile automatically installs all NETTRADES modules. If you need to ins
 
 ```bash
 
-cd /root/nettrades-platform
-git pull origin dev-deployment1
+cd ~/nettrades-platform
+git pull
 ./scripts/install-modules.sh --force
 
 ```
@@ -955,7 +956,13 @@ npm start
 
 * Nodes/computers: End-user devices (workstations, Apple computers, Jetson Nanos, Linux Servers) that provide compute power for distributed inferencing.
     
-The deployment scripts and the Launcher implement the following flow
+> **Status.** The flow below is the plan, not what happens today.
+> `./scripts/nettrades-setup.sh` asks what to install: a Coordinator, a GPU
+> worker or a development environment. A NODE or a GPU worker joins a
+> Coordinator with an enrolment token that an administrator makes. There is no
+> HUB to install yet ([deployment roles](docs/developer/ROLES.md)).
+
+The planned flow of an installation:
 
 ```mermaid
 
@@ -1131,7 +1138,7 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 
 [Kubernetes Deployment](docs/developer/kubernetes-deployment.md)
 
-[GPU Node Deployment](docs/developer/gpu-node-deployment.md)
+[Adding computers with GPUs](docs/developer/gpu-node-deployment.md)
 
 [Developer Guide](docs/developer/index.md)
 
@@ -1146,7 +1153,7 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 | `Business Logic` | ERP / CRM / HR | Odoo (optional connector) | 19 CE | LGPL-3 | Optional. The Coordinator runs without it (ADR-030). |
 | `Job Queue` | Async processing | OCA queue_job | 19.0 | LGPL-3 | Background jobs |
 | `Payments` | Payment processing | Odoo & OCA payment_stripe | 19.0 | LGPL-3 | Payment integration |
-| `Database` | Primary database | PostgreSQL + pgvector | 17 | PostgreSQL | Vector embeddings |
+| `Database` | Primary database | PostgreSQL + pgvector | 16 | PostgreSQL | Vector embeddings |
 | `Cache` | Session / Rate limiting | Valkey | 8 | BSD-3 | High-performance cache |
 | `Object Storage` | Files / Models | MinIO / S3 | Latest | AGPL-3 | Model artifacts |
 | `Agent Orchestration` | Multi-agent framework | LangGraph | Latest | MIT | Stateful agents |
@@ -1291,6 +1298,15 @@ NETTRADES builds on the shoulders of many amazing open-source projects:
 
 ## 🏗️ Architecture
 
+> **Status (ADR-043).** Most diagrams from here to the end of the page show the
+> design as it was first drawn, with Odoo at the core and NVIDIA Dynamo in front
+> of every engine. Today the Coordinator's AI Router chooses the engine: its own
+> llama.cpp, or vLLM, SGLang and Dynamo servers that you
+> [connect](docs/developer/inference-providers.md). The platform's core is
+> leaving Odoo. The current design is in
+> [Architecture](docs/developer/architecture.md); what works today is in
+> [Capabilities and use cases](docs/developer/capabilities-and-use-cases.md).
+
 #### INFERENCE ARCHITECTURE:
 * Primary: NVIDIA Dynamo (GPU-accelerated, distributed, includes vLLM)
 * Fallback: llama.cpp (CPU, zero-dependency)
@@ -1371,7 +1387,7 @@ graph TB
     end
 
     subgraph Data["Data Layer"]
-        PG["PostgreSQL 17 + pgvector"]
+        PG["PostgreSQL 16 + pgvector"]
         Valkey["Valkey 8"]
         S3["MinIO / S3 (Models & Backups)"]
     end

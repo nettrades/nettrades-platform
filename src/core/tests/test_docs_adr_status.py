@@ -36,12 +36,22 @@ DATED_RECORDS = {
 ADR_HEADING = re.compile(r"^## ADR-(\d{3})\b", re.M)
 STATUS = re.compile(r"\*\*Status:\*\*\s*\*\*([^*]+)\*\*")
 
-# "proposed ADR-045", "ADR-045 (proposed", "ADR-045, proposed",
-# "ADR-045 decision 8, proposed".
+# "proposed ADR-045", "proposed by ADR-045", "proposed as ADR-045",
+# "proposed (ADR-045)", "ADR-045 (proposed", "ADR-045, proposed",
+# "ADR-045 decision 8, proposed". "A proposed change to ADR-034" is none of
+# them: an accepted ADR can have an open change.
 PROPOSED = re.compile(
-    r"proposed\s+ADR-(\d{3})\b|ADR-(\d{3})(?:\s+decisions?\s+[\d,\s-]+?)?\s*[,(]\s*proposed\b",
+    r"proposed\s+(?:(?:by|as|in)\s+)?ADR-(\d{3})\b"
+    r"|proposed\s*\(\s*ADR-(\d{3})\b"
+    r"|ADR-(\d{3})(?:\s+decisions?\s+[\d,\s-]+?)?\s*[,(]\s*proposed\b",
     re.I,
 )
+# A list or table under the words "Proposed decisions", up to the next heading
+# or line across the page, and the ADRs its rows are about.
+PROPOSED_LIST = re.compile(
+    r"\bproposed decisions\b.*?(?=^#|^---|\Z)", re.I | re.M | re.S
+)
+ROW = re.compile(r"^\s*[|*-]\s*(?:\*\*)?ADR-(\d{3})\b", re.M)
 
 
 def adr_statuses() -> dict:
@@ -75,10 +85,18 @@ def stale_mentions(statuses: dict, pages) -> list:
         # ("(ADR-048,\n  proposed)"), and every \s in the pattern matches a
         # line break too.
         text = path.read_text(encoding="utf-8", errors="replace")
-        for m in PROPOSED.finditer(text):
-            adr = m.group(1) or m.group(2)
+        mentions = [
+            (m.start(), next(g for g in m.groups() if g))
+            for m in PROPOSED.finditer(text)
+        ]
+        for part in PROPOSED_LIST.finditer(text):
+            mentions += [
+                (part.start() + row.start(1), row.group(1))
+                for row in ROW.finditer(part.group(0))
+            ]
+        for position, adr in sorted(set(mentions)):
             if statuses.get(adr) == "Accepted":
-                n = text.count("\n", 0, m.start()) + 1
+                n = text.count("\n", 0, position) + 1
                 found.append(f"{rel}:{n}: ADR-{adr} is Accepted in DECISIONS.md")
     return found
 
@@ -100,7 +118,20 @@ def test_the_pattern_finds_each_form(tmp_path):
         "the broker (ADR-045 decision 8, proposed).\n"
         "Agent Studio (ADR-042, proposed) waits\n"
         "ADR-047 (accepted) moved it\n"
-        "the model cache (ADR-048,\n  proposed).\n",
+        "the model cache (ADR-048,\n  proposed).\n"
+        "Proposed (ADR-048): on shared computers\n"
+        "Proposed by ADR-047: enrolment\n"
+        "both are proposed as ADR-045 decisions 10 and 11\n"
+        "a proposed change to ADR-044\n"
+        "- **Proposed decisions** (waiting for the maintainer):\n"
+        "\n"
+        "| ADR | What it changes |\n"
+        "|---|---|\n"
+        "| ADR-042 Agent Studio | a tab |\n"
+        "| ADR-047 One daemon | replaces ADR-044 here |\n"
+        "\n"
+        "## Accepted\n"
+        "| ADR-048 | enrolment |\n",
         encoding="utf-8",
     )
     found = stale_mentions(
@@ -113,7 +144,8 @@ def test_the_pattern_finds_each_form(tmp_path):
         },
         [("p.md", page)],
     )
-    assert [f.split(":")[1] for f in found] == ["1", "2", "3", "4", "7"], found
+    lines = [f.split(":")[1] for f in found]
+    assert lines == ["1", "2", "3", "4", "7", "9", "10", "11", "18"], found
 
 
 def test_no_page_calls_an_accepted_adr_proposed():

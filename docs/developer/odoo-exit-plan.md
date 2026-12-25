@@ -1,6 +1,6 @@
 # Odoo exit plan
 
-**Status:** accepted as ADR-043 (18 December 2026); decisions 9–11 proposed as amendments on 23 December 2026.
+**Status:** accepted as ADR-043 (18 December 2026); decisions 8–11 amended on 23 December 2026.
 **Scope:** the Coordinator first, then the HUB. The NODE never used Odoo.
 
 ## 1. Decision in one paragraph
@@ -81,7 +81,7 @@ control plane.
 | `src/core/bridge_integration.py` | `/api/bridge/route` (doesn't exist on the proxy) | **Deleted** (#17) |
 | `src/core/tools/odoo_tools.py` | generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | **Connector tools** through the Connector Gateway (§6). Odoo stays reachable as a customer system. |
 | `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; the vision agent's bridge call is removed (#17) |
-| `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | Coordinator routing policy (ADR-007, ADR-037 data classes) |
+| `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | **Removed** (#185): the mode is in `nettrades_infra` (`operational_mode.py`); the ADR-037 data classes are still to come |
 | `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | removed; sign-in goes through Keycloak (ADR-034) |
 | `nettrades-ui` (`admin.py`, `main.py`) | **user login through Odoo** (`/web/session/authenticate`), admin from Odoo groups; calls `/api/gpu/nodes` and `/api/bridge/discovery/peers` on the proxy, which don't exist | **Keycloak on the Coordinator** (ADR-034): sign-in through Keycloak, with the customer's identity provider behind it; roles in NETTRADES' tables; node and peer data from the Coordinator API |
 | Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. The Launcher signs in through Keycloak in the system browser (RFC 8252). `install-modules` and the Odoo password are removed (closes M1). |

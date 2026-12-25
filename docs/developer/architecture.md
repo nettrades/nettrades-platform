@@ -2,11 +2,11 @@
 
 # NETTRADES Architecture —  Authoritative Reference
 
-**Status:** This is the canonical architecture document. It supersedes `ARCHITECTURE-AND-PLAN.md` and any `architecture.txt` / `Target Architecture.txt` files in the repository.
+**Status:** This is the canonical architecture document. Section 0 says what has changed since a diagram was drawn.
 
-**Last updated:** 2026-12-17 (section 0; the rest as of 2026-12-05)
+**Last updated:** 2026-12-25 (sections 0, 1 and 16; the other sections name their own date or are from 2026-12-05)
 
-**Audience:** A fresh LLM session or human developer who needs to know, in one document, what the system is meant to look like, what it currently looks like, and what the next milestone is.
+**Audience:** Anyone, a person or an AI agent, who needs to know in one document what the system looks like and what it is meant to become.
 
 ---
 
@@ -14,12 +14,16 @@
 
 The diagrams below describe the system as it was on 2026-12-05. Since then:
 
-- **Names** (ADR-031): "hub" or "Sub Hub" is now the **Coordinator**, and "spoke" is now the **NODE**. A GPU worker is a NODE role. File and service names such as `spoke-agent.py`, `hub-manifest.json` and `nettrades-spoke` keep their old names until they are renamed in their own pull requests.
-- **Merged:**
-  - NODE enrolment with per-NODE credentials on the Coordinator (#167), replacing the shared registration token for new code;
-  - the GPU worker's `rpc-server` under its own account, with llama.cpp built from a pinned release (#163);
-  - NODE engine safety limits that are always on: GPU memory reserve through `--fit`, low priority, a memory cap (#176).
-- **Proposed decisions** (`DECISIONS.md`, waiting for the maintainer; the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md`, PR #177):
+- **Names** (ADR-031): "hub" or "Sub Hub" is now the **Coordinator**, and "spoke" is now the **NODE**. A GPU worker is a NODE role. File and option names such as `hub-manifest.json`, `install-spoke.sh` and `HUB_BIND_IP` keep their old names until they are renamed in their own pull requests.
+- **Built since then:**
+  - Computers, clusters, WireGuard peers and notifications are in the Coordinator's own database, not in Odoo (#24, #265, #266).
+  - Tenants, workspaces and row-level security (#29), database accounts with only the rights they need (#262), and sign-in through Keycloak (#261).
+  - NODE enrolment with a key pair for each computer (#167), and the GPU worker as a role of the Go daemon (#181). The Python agent `spoke-agent.py` is removed (#322).
+  - Application keys (#179) and the OpenAI-compatible [inference API](inference-api.md) (#26).
+  - The operational mode is stored durably and applied to every request (#185).
+  - The [AI Router](ai-router.md) chooses the engine by speed and load, and the next one when an engine fails (#250, #435).
+  - NODE engine safety limits that are always on: a reserve of GPU memory, low priority, a memory cap (#176).
+- **Decisions behind it** (`DECISIONS.md`, accepted on 2026-12-18; the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md`):
 
 | ADR | What it changes in this document |
 |---|---|
@@ -35,21 +39,17 @@ The diagrams below describe the system as it was on 2026-12-05. Since then:
 
 ## 1. How to use this document
 
-Read this document **first**, then the current handoff. Then the specific file named for the work item you are tackling. Do not read the whole codebase before acting.
+Read this document for the shape of the system: its tiers, its parts and how they talk to each other. [overview.md](overview.md) lists the page for every other question.
 
-**Reading order in every session:**
+**Reading order:**
 
-1. **This document** — the target shape, the current shape, and what the diagrams mean.
-2. **`HANDOFF-YYYY-MM-DD.md`** at the repository root — the most recent session's summary, current state, and specific next actions.
-3. **`docs/developer/CURRENT-STATE.md`** — the honest inventory of what exists today.
-4. **`docs/developer/TRANSITIONS.md`** — the checklist for the current transition (T1 = Current?Demo).
-5. **`docs/developer/FAILOVER-HIERARCHY.md`** — the detailed semantics of the six failover tiers, when you are touching `supervisor.py`, `rpc_scheduler.py`, or `node_health.py`.
-6. **`docs/developer/ROLES.md`** — the deployment roles and their installers, when you are deploying a machine.
-7. **`docs/developer/FUTURE-STATE.md`** — the roadmap beyond the demo, when you have completed the demo and are starting the next phase.
-8. **`docs/developer/STRATEGIC-ROADMAP.md`**
-9. **`README-AGENT.md`**
+1. [`HANDOFF.md`](HANDOFF.md): how the work is organised, and the rules that every change must keep.
+2. **This document**: the target shape, the current shape, and what the diagrams mean.
+3. [`STRATEGIC-ROADMAP.md`](STRATEGIC-ROADMAP.md): what is built next, and why in that order.
+4. The issue you work on, and the ADRs of its area in [`DECISIONS.md`](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md).
+5. The page for the area. For `supervisor.py`, `rpc_scheduler.py` and `node_health.py` that is [`FAILOVER-HIERARCHY.md`](FAILOVER-HIERARCHY.md); for installing a computer it is [`ROLES.md`](ROLES.md).
 
-**Do not read the whole codebase before acting.** The documents above name the specific files for each work item.
+**Do not read the whole codebase before acting.** The issue and these pages name the files for each work item.
 
 **What this document is not:** It is not a deployment guide. It is not a bug catalog. It is not a design rationale (that is `DECISIONS.md`). It is the shape of the system, in pictures, with enough commentary that a reader can reason about what should exist and what should not.
 
@@ -483,68 +483,38 @@ Why the pipeline is per-GPU, not per-machine. A machine with six GPUs does not p
 
 Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially support it. Without `HSA_OVERRIDE_GFX_VERSION=10.3.0`, ROCm silently ignores the card and llama.cpp falls back to CPU. The NODE daemon sets this env var per worker. If the AMD rig contributes layers but the GPU utilisation stays at 0%, the HSA override did not apply — check `journalctl -u nettrades-spoke | grep HSA`.
 
-## 9. Diagram 7 — NODE registration and heartbeat paths
+## 9. Diagram 7 — A NODE joins and stays known
 
-> **Being replaced.** This section shows the old `spoke-agent.py` registration. New NODEs enrol with a single-use token and a per-NODE key pair, and sign their heartbeats (ADR-034 decision 9, #167). ADR-047 and ADR-048 move the GPU worker into the NODE daemon, and add discovery, pairing codes and fleet tokens.
-
-A NODE talks to three different endpoints with three different purposes. Confusing them is a common source of "the NODE registered but the platform doesn't see it" bugs.
+NODEs and GPU workers use the same way: they join once with a one-time token, then send a signed heartbeat. Nothing of it goes through Odoo. The Python agent that registered there was removed with #322.
 
 ```mermaid
-flowchart TB
-    subgraph AMD["AMD rig (spoke-agent.py)"]
-        DETECT["Detect GPUs<br/>(sysfs, rocminfo, lspci)"]
-        REGISTER["register()<br/>(once, on start)"]
-        HB["heartbeat()<br/>(every 10s)"]
-        LOOP["run_heartbeat_loop()<br/>(rediscovery on failure)"]
+sequenceDiagram
+    actor Admin as Administrator
+    participant N as NODE or GPU worker<br/>(Go daemon)
+    participant C as Coordinator<br/>(TLS, port 8443)
+    participant DB as nettrades_infra
+
+    Admin->>C: POST /nodes/enrolment-tokens
+    C->>DB: hash of the token, role, expiry
+    C-->>Admin: join token, shown once
+    Admin->>N: join token
+    N->>N: make an Ed25519 key pair
+    N->>C: POST /nodes/enrol: token, public key
+    C->>DB: the credential of this NODE
+    C-->>N: its name, nd-…
+    loop every 10 seconds
+        N->>C: POST /nodes/heartbeat, signed
+        C->>C: NodeHealthMonitor (in memory)
+        C->>DB: the first one, every change, else once a minute
+        C-->>N: operational mode and NODE policy
     end
-
-    subgraph V100["V100 (Coordinator)"]
-        ODOO_REG["Odoo :8069<br/>POST /api/v1/gpu/register"]
-        ODOO_HB["Odoo :8069<br/>POST /api/v1/gpu/heartbeat"]
-        LG_HB["LangGraph :8000<br/>POST /nodes/heartbeat"]
-        HEALTH["NodeHealthMonitor<br/>(in-memory)"]
-        PG[("gpu.node<br/>(durable record)")]
-    end
-
-    subgraph MDNS["mDNS (avahi)"]
-        AVAHI["_nettrades._tcp<br/>(hub advertises)"]
-    end
-
-    DETECT --> REGISTER
-    REGISTER -->|"Bearer token<br/>(from install-spoke)"| ODOO_REG
-    ODOO_REG -->|"create gpu.node<br/>return node_id + cluster_id"| PG
-
-    LOOP --> HB
-    HB -->|"node_id + telemetry<br/>Bearer token"| ODOO_HB
-    HB -->|"node_id + vram + gpu_count<br/>+ rpc_backends + model_cached"| LG_HB
-
-    ODOO_HB -->|"update last_seen<br/>gpu_utilisation_pct<br/>status"| PG
-    LG_HB -->|"record_heartbeat()"| HEALTH
-
-    HEALTH -->|"supervisor reads<br/>_get_available_hardware()"| HEALTH
-
-    LOOP -.->|"3 consecutive failures:<br/>discover_hub_via_mdns()"| AVAHI
-    AVAHI -.->|"return hub IP"| LOOP
-
-    classDef spoke fill:#d4edda,stroke:#28a745,color:#155724
-    classDef hub fill:#cce5ff,stroke:#004085,color:#004085
-    class DETECT,REGISTER,HB,LOOP spoke
-    class ODOO_REG,ODOO_HB,LG_HB,HEALTH hub
 ```
 
-The three paths:
+- **Silent:** after 30 seconds without a heartbeat a computer counts as offline. The Coordinator looks every 10 seconds.
+- **Stopping:** a GPU worker says so in a last heartbeat (`draining`), and keeps running for a moment for the work that is already on it.
+- **Removed:** `POST /nodes/{node_key}/revoke`. From then on its heartbeats are refused.
 
-| Path | Endpoint | Purpose |
-|---|---|---|---|
-| Register | `POST http://<hub>:8069/api/v1/gpu/register` | Creates a `gpu.node` record. Called once at agent start. Returns `node_id` (used by all subsequent heartbeats) and `cluster_id`. | If the token is expired, register returns 401 and the agent exits. |
-| Odoo heartbeat | `POST http://<hub>:8069/api/v1/gpu/heartbeat` | Updates `gpu.node.last_seen`, `gpu_utilisation_pct`, `status`. The durable record. | If it fails, the node stays `state=active` in Odoo but its `last_seen` gets stale. _cron_health_watchdog will eventually mark it offline. |
-| LangGraph heartbeat | `POST http://<hub>:8000/nodes/heartbeat` | Updates the in-memory `NodeHealth` in `NodeHealthMonitor`. The real-time signal the supervisor reads. | If it fails, the health monitor's pull probe (TCP to rpc_backends) is the fallback health signal. |
-
-Why both Odoo and LangGraph heartbeats. They serve different concerns. Odoo is the durable record — it survives a LangGraph restart, and it's what the operator sees in the Odoo UI. LangGraph is the real-time signal — it feeds the supervisor's _get_available_hardware(), which sets rpc_vram_mb. If only Odoo heartbeat worked, the supervisor would see the cluster as empty on the next routing decision. If only LangGraph heartbeat worked, a LangGraph restart would lose the node until its next heartbeat.
-
-Why the register path sends subnet_ip rather than public_key. The demo topology uses LAN mode (use_wireguard=false). The NODE registers with its LAN IP; the RPC master connects over plain TCP. WireGuard is present in the code and tested, but it is not part of the demo. See DEMO-STATE.md §1.
-
-Why the mDNS rediscovery path is a risk. If the NODE's heartbeat to the V100 fails three times in a row, _rediscover_hub() calls avahi-browse _nettrades._tcp and returns the first Coordinator it finds. If both the V100 and the WSL dev PC are advertising at that moment, the NODE might find WSL first and register with the wrong Coordinator. This is why the WSL stack must be stopped before the demo (see [ROLES.md, "Retiring the WSL Coordinator"](ROLES.md#retiring-the-wsl-coordinator-windows-10-pc)).
+[Joining a Coordinator](node-architecture.md#joining-a-coordinator-and-the-gpu-worker-role-181) has the details: the token, the certificate and the signature.
 
 ## 10. Diagram 8 — Data ownership (three databases, one Valkey)
 
@@ -640,7 +610,7 @@ If all three live in odoo, swapping the ERP is a migration. If they live in thre
 
 * Phase 3 (#29, #30): runtime use of `nettrades_saga_log` and `nettrades_idempotency_keys` (their schema is already defined).
 
-* Verify with test-swap-erp.sh.
+* Planned: a script that swaps the ERP during a demonstration and compares both runs ([FUTURE-STATE.md](FUTURE-STATE.md), D1).
 
 ## 10a. The expert loop (ADR-039)
 
@@ -978,23 +948,15 @@ The four claims (§4) are what the demo proves. Everything else is supporting ev
 
 * `/nodes` curl output — shows the AMD rig's six GPUs with `vram_total_mb=73728` and six `host:port` strings.
 
-## 16. For future context windows — how to use this document
+## 16. Working with this document
 
-When you start a new session:
+* Read the sections that your issue touches. Do not read the whole codebase before acting.
 
-* Read this document in full. It is designed to be read linearly.
+* Do not decide architecture while you work on an issue. A new decision is a proposal for an ADR, and the maintainer accepts it.
 
-* Read the current handoff (`HANDOFF-YYYY-MM-DD.md` at the repository root). That tells you the specific work item for this session.
+* When a diagram is now wrong, correct it in the same pull request as the code it describes. If only a part of a page is still right, say so in a status note at its top.
 
-* Read the file named for that work item. Do not read the whole codebase before acting.
-
-* Do not make architectural decisions in this session that are not already in the handoff. If the handoff says "deploy the Coordinator on the V100", deploy the Coordinator on the V100. Do not decide, mid-session, to also build the marketplace.
-
-* Update this document if and only if a diagram is now wrong. Diagrams get updated when the code they describe changes, in the same commit. Never let a diagram drift from the code.
-
-When in doubt: ask the developer. Do not guess. The developer's time is the constraint.
-
-When this document disagrees with `HANDOFF-YYYY-MM-DD.md`: the handoff wins, because it is more recent. Then update this document to match.
+* When in doubt, ask in the issue. Do not guess.
 
 
 ## Updated flowchart TB — current code plus future enhancements
@@ -1286,9 +1248,9 @@ The hub holds no tenant business data. It holds federation metadata, marketplace
 
 * L1 — inference fabric on the Coordinator. Four tracks the Coordinator can serve from its own hardware: dynamo (vLLM on :8001), rpc (the RPC master on :8082, which connects to the NODEs), local (llama.cpp on :8080), and the external API client [planned].
 
-#### Band 3 — NODEs. Every machine that contributes compute. Each NODE runs rpc-server (one process per GPU) and spoke-agent.py (heartbeat and registration). No Odoo, no LangGraph, no database. The NODEs are the only band that does work rather than governing it.
+#### Band 3 — NODEs. Every machine that contributes compute. Each GPU worker runs the NODE daemon (enrolment and heartbeat), which starts one rpc-server per GPU. No Odoo, no LangGraph, no database. The NODEs are the only band that does work rather than governing it.
 
-The vendor sub-bands are not cosmetic. spoke-agent.py distinguishes vendors because each requires a different pinning mechanism:
+The vendor sub-bands are not cosmetic. Each vendor's cards are chosen in a different way:
 
 | Vendor | Env var | Override | Status |
 |---|---|---|---|
@@ -1322,327 +1284,18 @@ What is shipped vs. planned
 
 The colour coding is load-bearing:
 
-* Green (shipped): the code exists, the deployment scripts exist, and at least the component has been observed to work. Not every green box has been exercised end to end on the demo hardware — that distinction is in CURRENT-STATE.md.
+* Green (shipped): the code exists, the deployment scripts exist, and at least the component has been observed to work. Not every green box has been exercised end to end; [Capabilities and use cases](capabilities-and-use-cases.md) says what works today.
 
 * Yellow (partial): the code exists but is incomplete. The Connector Registry is the only yellow box: AbstractConnector and OdooConnector are real, salesforce.py and sap.py are stubs.
 
-* Red (planned): no code, or code exists as a model with no flow. Every red box has a phase number in FUTURE-STATE.md.
+* Red (planned): no code, or code exists as a model with no flow. The [roadmap](STRATEGIC-ROADMAP.md) says when each is due.
 
 The single most important reading rule: a red box turning green is the definition of progress. When all six hub boxes are green, the platform has reached the final state. When the red boxes inside the Coordinator turn green, the tenant-side platform is complete. When the [planned] NODE boxes turn green, the fabric is complete.
 
 ## Part 2 — What has to change to complete the solution
 
-The phases below are the dependency-ordered path from the current code to the final state. Each phase has a specific gap, a specific file, and a specific verification. This is the same sequence as TRANSITIONS.md but stated here so a reader of the diagram can see which red box each phase turns green.
+The [Strategic roadmap](STRATEGIC-ROADMAP.md) has the milestones, in the order they build on each other, each with its exit criteria. The [Odoo exit plan](odoo-exit-plan.md) has the steps by which the platform's core leaves Odoo.
 
-### Phase 0 — Demo stabilisation (current milestone)
+## Part 3 — Graceful shutdown
 
-The demo runs. The four claims in `DEMO-STATE.md` §4 pass. /invoke returns a real answer, the AMD rig registers six GPUs, the failover hierarchy fires at Tier 2 or Tier 6. No red box turns green in this phase. This phase proves the green boxes already work.
-
-Verification: `scripts/rehearse-demo.sh` exits 0.
-
-### Phase 1 — Database separation
-
-Red boxes turned green: `PGI` (`db: nettrades_infra`), PGC (`db: checkpoints`), `SAGA`, `IDEM`.
-
-Gaps:
-
-* `init-infra.sql` exists but has never been applied. It defines four tables: `nettrades_rpc_cluster`, `nettrades_rpc_node`, `nettrades_session_binding`, `nettrades_failure_log`.
-
-* Two more tables need to be created: nettrades_saga_log, `nettrades_idempotency_keys`.
-
-* `src/core/app.py` holds one connection (DB_URI). It needs three: odoo, `nettrades_infra`, checkpoints.
-
-* `src/core/node_health.py` writes heartbeats to memory only. It needs to write to nettrades_infra (the durable copy is currently in Odoo, but that will move).
-
-* `src/core/rpc_scheduler.py` reads cluster state from Odoo via the proxy. It needs to read from `nettrades_infra` instead, so the ERP is swappable.
-
-* The checkpointer is instantiated against `db: odoo`. It needs to point at `db: checkpoints`.
-
-Verification: `scripts/test-swap-erp.sh` runs the demo against Odoo, then against a mock ERP, and gets identical output for the mock's responses.
-
-Why this is first: the "swap Odoo for Salesforce" story is the platform's differentiator. If business state and execution state share a database, the swap is a migration. Three databases make it a connection-string change.
-
-### Phase 2 — Odoo 20 readiness
-
-No red box turns green. This phase keeps the green boxes green when Odoo upgrades.
-
-Gaps:
-
-* Six `_sql_constraints` blocks need to move to `models.Constraint` (Odoo 20 API).
-
-* `type='json'` ? `type='jsonrpc'` across every controller.
-
-* `nettrades_core/security/nettrades_secrets_security.xml` needs to be removed or rewritten.
-
-* Dead files listed in the handoff §7.2 need to be deleted.
-
-* version in every `__manifest__.py` needs to be bumped.
-
-Verification: `./scripts/nettrades-setup.sh all --force` succeeds against an Odoo 20 base image.
-
-### Phase 3 — Inference fabric extensions
-
-Red boxes turned green: `EXTAPI`, `AP_RPC`.
-
-Gaps:
-
-* External API adapter (Tier 5). `allow_external_api_fallback` is a config flag. No code implements the adapter. The adapter needs to be a new module (`src/core/agents/external_api_agent.py` or similar) that speaks OpenAI-compatible and Anthropic-compatible protocols, and the supervisor's Tier 5 branch in `_select_inference_track` needs to call it.
-
-* Apple Silicon NODE. `scripts/spoke-agent.py::_detect_apple_gpus()` exists and reports the GPU's unified memory budget. `install-spoke.sh` has no Metal build path. Apple Silicon NODE. spoke-agent.py::_detect_apple_gpus()` exists. `install-spoke.sh` has no Metal build path. The gap is the installer: add `-DGGML_METAL=ON` when `HAS_APPLE` is true, and add a `SK_AP` vendor branch to the installer's detection.
-
-* Hub inference pool (H200). The `dynamo` track currently points at the V100 vLLM on the same host. The H200 target is an upgrade of the same track: the same `LLM_BASE_URL` env var points at the H200 pool instead. No code change; a deployment change.
-
-Verification: Tier 5 fires when `allow_external_api_fallback=True` and all local tracks are unavailable. An Apple NODE registers and appears in `/nodes` with `vendor='apple'`.
-
-### Phase 4 — ERP adapters
-
-Red boxes turned green: `ADAPT` (and `CONN` goes from yellow to green).
-
-Gaps:
-
-* `src/connectors/salesforce.py` needs a full implementation: OAuth 2.0, SOQL, the same method surface as `OdooConnector`.
-
-* `src/connectors/sap.py` needs a full implementation.
-
-* A new `src/connectors/oracle.py` needs to be written.
-
-* `ConnectorRegistry` needs to resolve these by name, and the odoo-proxy needs to route by connector type instead of assuming Odoo.
-
-Verification: a tenant configured with `enterpriseBackend='salesforce'` can run the demo against Salesforce instead of Odoo, with no code change in the supervisor.
-
-### Phase 5 — Federation
-
-Red boxes turned green: `FEDREG`, `FEDUI`, `XCKPT`, `HWATCH`.
-
-Gaps:
-
-* Federation registry. No code. Needs a gossip protocol (the developer mentioned OpenTela-style) and a signed-invite flow (mTLS + WireGuard). This is the largest single piece of new code in the roadmap.
-
-* Federation dashboard. No code. Needs an Odoo view and a Launcher tab.
-
-* Cross-tenant checkpoint sync. No code. This is the hardest problem in the roadmap, because it requires the hub to hold a copy of a tenant's conversation state, which is a data-residency question. The design question is jurisdictional before it is technical.
-
-* Federation `health` watchdog. No code. A new service on the hub that polls every Coordinator's /health and raises alerts.
-
-Verification: two Coordinators on the same network can see each other's marketplace listings and one can rent capacity from the other.
-
-### Phase 6 — Marketplace
-
-Red boxes turned green: `MKT`, `MKTGPU`.
-
-Gaps:
-
-* Listing lifecycle. `gpu.sharing.schedule` model exists. No listing creation, publication, or expiry flow.
-
-* Booking flow. No booking record is created anywhere. Needs a `gpu.booking` model and a controller in the marketplace service.
-
-* Settlement. `gpu.cluster.platform_fee_percent` exists (default 5%). No payment code. Needs three paths: internal credits (simplest, demo-first), fiat (Stripe), token (USDC on Solana).
-
-* Routing. A booked node needs to appear in `/nodes` with `role='rpc_worker'` so the health monitor sees it. Today the health monitor only sees registered NODEs; a rented node is registered the same way, so this may be a code change in `_load_node_inventory_into_monitor` to also read marketplace bookings.
-
-Verification: a booking from a fresh Coordinator serves a real inference request, and settlement is recorded.
-
-### Phase 7 — Compliance
-
-Red box turned green: `COMPLY`.
-
-Gaps: not code. SOC 2 Type II, ISO 27001, GDPR/UK GDPR, and QFC regulatory alignment are evidence programs. They require the platform to be stable, which is why they are last.
-
-Verification: an external auditor's report.
-
-##### Summary table
-
-| Phase | Red boxes turned green | Hardest item |
-|---|---|---|
-| 0 | none | The demo itself |
-| 1 | `PGI`, `PGC`, `SAGA`, `IDEM` | Three connection pools in `app.py` |
-| 2 | none | Odoo 20 `models.Constraint` migration |
-| 3 | `EXTAPI`, `AP_RPC`, `HBRAIN` | External API adapter |
-| 4 | `ADAPT`, `CONN` | Salesforce/SAP/Oracle connectors |
-| 5 | `FEDREG`, `FEDUI`, `XCKPT`, `HWATCH` | Cross-tenant checkpoint sync |
-| 6 | `MKT`, `MKTGPU` | Settlement |
-| 7 | `COMPLY` | The evidence program |
-
-## Part 3 — Graceful shutdown extension: research and design
-
-This is the gap you identified: if a NODE is switched off mid-generation, the tokens generated so far are lost and the user has to re-ask. The checkpointer preserves the conversation up to the last checkpoint, but not the tokens generated since. The solution is to give the NODE time to notify the hub and finish or checkpoint its work before it powers off.
-
-#### How Windows handles shutdown
-
-Windows distinguishes between a GUI application and a service, and offers different notification paths for each.
-
-GUI applications receive `WM_QUERYENDSESSION` when shutdown begins. The application can return FALSE to block the shutdown, but since Windows Vista the ability to block is severely restricted — the system will only wait about 5 seconds before forcing the shutdown, and the user always has the option to force it regardless. The recommended pattern is to return `TRUE` immediately (signalling "I am ready") and do the cleanup in the `WM_ENDSESSION` handler, which is called after the shutdown is committed. The cleanup window is about 5 seconds for a GUI app.
-
-Services receive `SERVICE_CONTROL_SHUTDOWN` with a default grace period of about 20 seconds. The service can call `RequestAdditionalTime(milliseconds)` to request more, and the system honours the request up to a total of 125 seconds across all services. For a longer window, a service can declare `SERVICE_ACCEPT_PRESHUTDOWN` and receive `SERVICE_CONTROL_PRESHUTDOWN` earlier than other services, with its own configurable timeout via `SERVICE_CONFIG_PRESHUTDOWN_INFO`.
-
-`ShutdownBlockReasonCreate` registers a string that appears on the "this app is preventing shutdown" screen. It does not reliably block the shutdown — the user can override — but it is the correct way to tell the user why the app needs a moment.
-
-The constraint that matters for NETTRADES: a Windows service can get up to 125 seconds of additional time, which is enough for a 60-second drain plus margin. A GUI application cannot; it gets about 5 seconds. So the NODE agent on Windows must run as a service, not as a GUI process. The existing Go service `nettrades-netsvc` is already a Windows service and already has a `preshutdown` path (`SERVICE_ACCEPT_PRESHUTDOWN` is available in the Windows service framework). It can be extended to call the NODE agent's drain endpoint before the agent is killed.
-
-#### How Ubuntu/systemd handles shutdown
-
-systemd stops services in reverse dependency order. A service's shutdown behaviour is controlled by three unit-file directives:
-
-* `ExecStop=` runs when the service is stopped, including on shutdown. If `ExecStop` is defined, systemd runs it instead of sending `SIGTERM` directly. This is the hook that lets a service do work before it dies.
-
-* `TimeoutStopSec=` is how long systemd waits for ExecStop to finish (and for the process to exit). The default is 90 seconds on Ubuntu 24.04. If the timeout is exceeded, systemd sends `SIGTERM`, then `SIGKILL`.
-
-* `Before=shutdown.target` and `Conflicts=shutdown.target` ensure the service is stopped before the shutdown proceeds. Without these, the service may be stopped late, after filesystems begin to unmount, and network calls may fail.
-
-A oneshot service with `Before=shutdown.target` can deliberately delay the shutdown: the system will wait for the oneshot's `ExecStop` to complete before proceeding. The pattern is:
-
-```ini
-
-[Unit]
-Description=NETTRADES NODE graceful drain
-DefaultDependencies=no
-Before=shutdown.target
-Conflicts=shutdown.target
-
-[Service]
-Type=oneshot
-ExecStart=/bin/true
-RemainAfterExit=yes
-ExecStop=/opt/nettrades/spoke/graceful-drain.sh
-TimeoutStopSec=90
-
-[Install]
-WantedBy=multi-user.target
-```
-
-
-`graceful-drain.sh` does the work: notify the hub, wait for in-flight requests to finish (or checkpoint), then exit. The `TimeoutStopSec=90` gives the script 90 seconds, which is more than enough for a 60-second drain plus network calls.
-What the existing NETTRADES code already does
-
-`scripts/spoke-agent.py` already has a signal handler that fires on `SIGTERM` and `SIGINT`:
-
-```python
-
-def _shutdown(*_a):
-    logger.info("shutting down")
-    self.running = False
-    self.rpc.stop_all()
-    if self.use_wireguard:
-        wg_down()
-
-signal.signal(signal.SIGTERM, _shutdown)
-signal.signal(signal.SIGINT, _shutdown)
-```
-
-On Linux, systemd sends `SIGTERM` when the service is stopped. The agent catches it, stops the RPC workers, and exits. The gap is that it does not tell the hub it is going away. The hub only notices when the next heartbeat fails, which is up to 10 seconds later, and by then the node is already gone.
-
-On Windows, the agent runs as a plain Python process (started by the installer), not as a service. It receives neither `WM_ENDSESSION` nor `SERVICE_CONTROL_PRESHUTDOWN`. It is killed by the OS with no notification at all.
-The proposed design
-
-Three changes, in order of increasing scope. The first is a one-hour change; the third is a multi-day change.
-Change 1 — Add a `draining` state to the heartbeat protocol (the critical fix)
-
-What: Before the agent stops its RPC workers, it sends one final heartbeat with `"is_available": false` and `"draining": true`.
-
-Where: `scripts/spoke-agent.py::_shutdown`. Add a `self.heartbeat(draining=True)` call before `self.rpc.stop_all()`.
-
-How the hub reacts:
-
-* `src/core/app.py::node_heartbeat` accepts an optional `draining: bool` field on `_HeartbeatRequest`. It passes it to `monitor.record_heartbeat(..., draining=True)`.
-
-* `src/core/node_health.py::NodeHealth` gets a new field `draining: bool = False`. `record_heartbeat` sets it. `is_node_healthy` returns False if draining is true.
-
-* src/core/supervisor.py::_get_available_hardware` already filters on `get_healthy_nodes_by_role('rpc_worker')`. A draining node is not healthy, so it drops out of `rpc_nodes` automatically. No supervisor change needed.
-
-What this buys: the moment the NODE decides to shut down, the hub stops routing new requests to it. In-flight requests on that NODE still complete (the RPC master does not kill them), but new requests go elsewhere. The token generation that was already running is not interrupted.
-
-What it does not buy: if the NODE is powered off without warning (power cut, forced reset), this change has no effect. That is why Changes 2 and 3 exist.
-
-Verification: `systemctl stop nettrades-spoke` on the AMD rig, then immediately `curl http://localhost:8000/nodes` on the V100. The node should show `is_healthy: false` within one heartbeat interval (10 seconds), not 30 seconds.
-
-Change 2 — Give the OS time to let the drain complete
-
-On Ubuntu: add an `ExecStop` and `TimeoutStopSec` to the `nettrades-spoke.service` unit file that `install-spoke.sh` writes.
-
-```ini
-
-[Service]
-Type=simple
-ExecStart=/usr/bin/python3 /opt/nettrades/spoke/spoke-agent.py --config /etc/nettrades/spoke/config.yaml
-ExecStop=/opt/nettrades/spoke/graceful-drain.sh
-TimeoutStopSec=90
-Restart=always
-RestartSec=10
-```
-graceful-drain.sh:
-
-```bash
-
-#!/bin/bash
-set -euo pipefail
-
-# 1. Tell the hub we are draining. The agent does this on SIGTERM, but
-#    doing it again here guarantees it happens even if the agent is
-#    already dead (e.g. crashed).
-HUB="${HUB_HOST:-192.168.1.212}"
-TOKEN="$(grep registration_token /etc/nettrades/spoke/config.yaml | cut -d: -f2- | tr -d ' ')"
-curl -sf -X POST "http://${HUB}:8069/api/v1/gpu/heartbeat" \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Content-Type: application/json" \
-    -d '{"node_id": 0, "is_available": false, "draining": true}' || true
-
-# 2. Give in-flight requests a moment to finish. The agent's own
-#    SIGTERM handler stops the RPC workers; this sleep lets the
-#    master finish the current generation before the workers die.
-sleep 30
-
-# 3. The agent's SIGTERM handler has already run. Exit cleanly.
-exit 0
-
-```
-
-The `TimeoutStopSec=90` gives the script 90 seconds. The `sleep 30` is the grace window. If a generation is still running after 30 seconds, it is lost — but that is the trade-off, and 30 seconds is longer than most generations on the demo model.
-
-On Windows: the NODE agent must run as a service. There are two paths:
-
-Option A — extend the existing Go service (`nettrades-netsvc`). The Go service already runs as `LocalSystem` and already has a named-pipe server. It can be extended to:
-
-* Register with `SERVICE_ACCEPT_PRESHUTDOWN`.
-
-* On `SERVICE_CONTROL_PRESHUTDOWN`, send the drain heartbeat to the hub.
-
-* Call `RequestAdditionalTime(60000)` to get 60 seconds.
-
-* Wait for the Python NODE agent to exit (or kill it after 60 seconds).
-
-This is the cleanest path on Windows, because the Go service is already the Windows-native component and is already trusted with `LocalSystem`. It is a one-day change to `nettrades-netsvc/main.go` plus a small addition to the pipe protocol (a `drain` command).
-
-Option B — a PowerShell shutdown script registered via Group Policy. Windows allows shutdown scripts to run before services are stopped. A PowerShell script can send the drain heartbeat, wait 60 seconds, and exit. This is less reliable than Option A (Group Policy scripts can be disabled by the user, and the script runs after the user has already clicked "shut down"), but it requires no code changes.
-
-For the demo and the near-term, Option B is sufficient. For the final state, Option A is the correct design.
-
-Change 3 — Checkpoint mid-generation (the hardest fix)
-
-Changes 1 and 2 protect against graceful shutdown. They do not protect against a power cut, a kernel panic, or a forced reset. For those, the only defence is to checkpoint more often than the model generates a full response.
-
-What llama.cpp currently offers: in-memory context checkpoints. `-ctxcp` (default 32) and `-cms` (default 8192) control them. But they are in GPU memory; they do not survive a power loss. Disk-backed checkpoints (`--cache-disk`) are an open feature request (llama.cpp issue #20697) with no maintainer reply as of 2026-07-17.
-
-What this means for NETTRADES: there is no way to resume a partial generation from disk today. The only defence against a power cut is to make the generation short enough that losing it is cheap. That is a prompt design choice, not a code change.
-
-A future option: if llama.cpp adds disk-backed checkpoints, the supervisor could resume a generation from the last checkpoint after a failover. That would require:
-
-* The NODE agent to periodically flush the checkpoint to disk.
-
-* The hub to know where the checkpoint lives (a new field on `gpu.node`).
-
-* The failover hierarchy to route to a node that can read the checkpoint.
-
-None of that exists. It is a Phase 3+ enhancement, and it depends on an upstream feature that has not been implemented. Do not attempt this until the upstream issue is closed.
-
-Summary of the graceful shutdown design
-
-| Change | Effort | Protects against | Depends on |
-|---|---|---|---|
-| 1. `draining` heartbeat | one hour | Graceful stop (`systemctl stop`, normal shutdown) | none |
-| 2. `ExecStop` + `TimeoutStopSec` (Ubuntu) | one hour | The drain completing before the OS kills the process | change 1 |
-| 2. `PRESHUTDOWN` in the Go service (Windows) | one day | The drain completing on Windows | change 1 |
-| 3. Disk-backed checkpoints | blocked on upstream | Power cut, forced reset | llama.cpp #20697 |
-
-For tested distributed sovereign inference across heterogeneous hardware, with fail-loud failover, Change 1 was the one that mattered. It make the failover hierarchy safe: when a NODE is stopped for the Claim 4 demonstration, the hub stops routing to it within one heartbeat, and the in-flight request either finishes on the NODE or fails over to Tier 2 without losing the conversation. The user experience is: "the NODE went away, the platform fell back, the conversation continued." That is the claim.
-
-Changes 2 and 3 are for the production state, after the demo. They belong in `FUTURE-STATE.md` as an addendum to Phase 3 (inference fabric extensions), not in the current milestone.
+A GPU worker that stops tells the Coordinator first, gets no new work, and has 30 seconds to finish what it has begun. [Installing a GPU worker](gpu-worker.md#stopping-a-worker) describes it. An answer that isn't finished by then is lost, because llama.cpp can't move a running answer to another computer.
