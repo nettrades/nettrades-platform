@@ -149,7 +149,7 @@ Run `./scripts/install-modules.sh --force` from the project root. If the command
 
 ### How do I upgrade Odoo modules?
 
-Run `./scripts/install-modules.sh --upgrade --force` to upgrade all NETTRADES modules to the latest version.
+After `git pull`, run `./scripts/prepare-odoo-addons.sh --force` and then `./scripts/install-modules.sh --upgrade`. The data stays.
 
 ### Why do modules show "Activate" instead of "Upgrade"?
 
@@ -226,7 +226,7 @@ Add more GPU nodes, enable vLLM with tensor parallelism, and use NVIDIA Dynamo's
 
 ### How do I update the platform?
 
-For Docker Compose: `git pull` and run `./scripts/nettrades-setup.sh all --auto --force`. For Kubernetes: update the manifests and let Argo CD sync.
+For Docker Compose: run `./scripts/backup.sh`, `git pull` and `./scripts/nettrades-setup.sh coordinator --force`. It keeps the data, the passwords and `.env`. For Kubernetes: update the manifests and let Argo CD sync.
 
 ### How do I change the database password?
 
@@ -270,11 +270,11 @@ Log in to Odoo, go to Apps → search for nettrades. All installed modules will 
 
 * Check the password in PostgreSQL: `docker exec docker-postgres-1 printenv POSTGRES_PASSWORD`
 
-* Reset the password if they don't match:
+* If they don't match, repeat Phase 2. It sets the database's password to the one in `.env`, and the data stays:
 
 ```bash
 
-    docker exec -it docker-postgres-1 psql -U odoo -c "ALTER USER odoo WITH PASSWORD 'odoo123';"
+    ./scripts/nettrades-setup.sh --phases=2 --force
 ```
 
 #### Odoo modules show "Activate" not "Upgrade"

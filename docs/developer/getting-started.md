@@ -27,12 +27,12 @@ Use this if you are deploying the governance plane, managing multiple Nodes, or 
    cd nettrades-platform
    ```
 
-2. **Run the automated setup to destroy and rebuild everything:**
+2. **Run the setup. It asks what to install, for the web address and for your password:**
 
 ```bash
 
 chmod +x scripts/*.sh
-./scripts/destroy-rebuild.sh
+./scripts/nettrades-setup.sh
 ```
 
 3. **Access the UI: Open http://localhost:3002 in your browser.**
@@ -115,9 +115,6 @@ cd /mnt/c/nettrades-platform
 
 ```bash
 
-# If you want to rerun everything and over write everything
-rm -f .phase-*-complete
-
 # Make the script executable
 chmod +x scripts/*.sh
 chmod +x scripts/lib/*.sh
@@ -130,8 +127,8 @@ chmod +x scripts/nettrades-setup.sh
 
 ```bash
 
-# Run the full deployment (automatic)
-sudo ./scripts/nettrades-setup.sh all --force
+# Run the full deployment
+./scripts/nettrades-setup.sh all
 
 ```
 
@@ -147,18 +144,20 @@ apt update && apt upgrade -y
 
 # Clone the repository
 cd /root
-git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
+git clone https://github.com/nettrades/nettrades-platform.git
 cd nettrades-platform
 
 # Make the script executable
 chmod +x scripts/nettrades-setup.sh
 
 # Run the full deployment
-sudo ./scripts/nettrades-setup.sh all --force
+./scripts/nettrades-setup.sh all
 
 ```
 
-The --force overwrites everything so don't use this on an existing system.
+On an existing installation, `--force` repeats the finished phases with the code that is
+here now. The data, the passwords and `.env` stay. Only `--reset-data` deletes the data,
+after a question.
 
 ## Deployment Phases
 
@@ -408,9 +407,11 @@ cd /root/nettrades-platform
 ```bash
 
 cd /root/nettrades-platform
-rm -f .phase-*-complete
-sudo ./scripts/nettrades-setup.sh all --force
+./scripts/backup.sh
+./scripts/nettrades-setup.sh coordinator --force
 ```
+
+It repeats the installation and keeps the data.
 
 ### Restarting Services
 

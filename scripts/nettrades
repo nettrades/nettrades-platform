@@ -14,7 +14,7 @@
 #   nettrades version                      # The installed version
 #   nettrades phases                       # Which install phases have completed
 #   nettrades reset [--auto]               # Delete all the data and reinstall
-#   nettrades destroy [--force]            # Tear down everything
+#   nettrades destroy [--yes]              # Back up, then delete everything
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,16 +71,20 @@ case "${1:-}" in
     destroy)
         shift
         echo "⚠️  DESTROY: This will permanently delete everything."
-        if [[ "$1" != "--force" ]]; then
+        if [[ "${1:-}" != "--yes" ]]; then
             read -rp "Type 'DESTROY' to continue: " confirm
             [[ "$confirm" != "DESTROY" ]] && { echo "Aborted."; exit 0; }
         fi
-        # Backup option
-        if [[ -f "./scripts/backup.sh" ]]; then
-            ./scripts/backup.sh
+        cd "$PROJECT_ROOT" || exit 1
+        if ! ./scripts/backup.sh; then
+            echo "The backup failed, so nothing was deleted."
+            exit 1
         fi
-        # Destroy containers, volumes, and phase markers
-        docker compose -f deploy/docker/docker-compose.yaml down -v 2>/dev/null || true
+        # Containers and volumes of every profile, and the phase markers
+        if ! docker compose -f deploy/docker/docker-compose.yaml --profile "*" down --volumes; then
+            echo "Not everything could be deleted. The messages above say why."
+            exit 1
+        fi
         rm -f .phase-*-complete
         echo "✅ Destroy complete."
         ;;

@@ -67,13 +67,19 @@ ENVIRONMENT="${ENVIRONMENT:-development}"
 # even though the operator asked for --force. Diagnosed 2026-11-16.
 #
 # Precedence: argv overrides env. If both set FORCE, FORCE=true.
+#
+# RESET_DATA deletes data, so a variable that happens to be set isn't enough:
+# it counts here as --reset-data, or from nettrades-setup.sh, which has asked
+# for the confirmation (RESET_DATA_CONFIRMED).
 # -----------------------------------------------------------------------------
+[[ "${RESET_DATA_CONFIRMED:-false}" == true ]] || RESET_DATA=false
 for _arg in "$@"; do
     case "$_arg" in
         --force)   FORCE=true ;;
         --auto)    AUTO=true ;;
         --upgrade) UPGRADE=true ;;
         --with-dynamo) WITH_DYNAMO=true ;;
+        --reset-data) RESET_DATA=true ;;
     esac
 done
 unset _arg
@@ -402,10 +408,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Source .env to get runtime configuration
     # -------------------------------------------------------------------------
-    set -a
-    # shellcheck source=/dev/null
-    source "$ENV_FILE"
-    set +a
+    nettrades_load_env "$ENV_FILE"
 
     # -------------------------------------------------------------------------
     # Ensure VENV_DIR is available and activate the virtual environment
@@ -881,10 +884,7 @@ EOF
         log_info ".env already has LF line endings – skipping dos2unix"
     fi
 
-    set -a
-    # shellcheck source=/dev/null
-    source "$ENV_FILE"
-    set +a
+    nettrades_load_env "$ENV_FILE"
 
     configure_domain
 
@@ -1102,15 +1102,14 @@ EOF
 
     # Odoo's database is set up once, when its base module isn't installed
     # yet. That is also how an interrupted first installation goes on. An
-    # existing database is never dropped here. (An upgrade that was
-    # interrupted leaves "to upgrade".)
-    DB_INITIALISED=false
-    if grep -qx 1 < <(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
-            "SELECT 1 FROM ir_module_module WHERE name = 'base' AND state IN ('installed', 'to upgrade')" 2>/dev/null); then
-        DB_INITIALISED=true
-    fi
+    # existing database is never dropped here.
+    DB_STATE="$(nettrades_odoo_database_state)" || {
+        log_error "PostgreSQL doesn't say whether Odoo's database is set up. The data was not touched."
+        log_error "Its log says why: cd deploy/docker && docker compose logs postgres"
+        exit 1
+    }
 
-    if [[ "$DB_INITIALISED" == false ]]; then
+    if [[ "$DB_STATE" == new ]]; then
         log_info "The Odoo database is not set up yet. Running full initialisation..."
         # The postgres image creates it; an administrator may have removed it.
         if ! grep -qx 1 < <(docker compose exec -T postgres psql -U odoo -d postgres -tAc \
@@ -1410,9 +1409,17 @@ EOF
     # -----------------------------------------------------------------------------
     # Determine inference backend
     # -----------------------------------------------------------------------------
+    # LLM_BASE_URL and OPENAI_API_KEY in .env say which model server answers.
+    # When an administrator has entered their own, both stay. Otherwise the
+    # setup writes the engine it has started (nettrades_own_model_server).
     log_step "Determining inference backend..."
 
-    if [[ "$DYNAMO_HEALTHY" == true ]]; then
+    if OWN_MODEL_SERVER="$(nettrades_own_model_server "$ENV_FILE")"; then
+        LLM_BASE_URL="$OWN_MODEL_SERVER"
+        OPENAI_API_KEY="$(env_get OPENAI_API_KEY "$ENV_FILE")" || OPENAI_API_KEY=""
+        log_success "Your own model server stays: $LLM_BASE_URL"
+        log_info "For the built-in engine, set LLM_BASE_URL=http://llama-cpp:8080/v1 in $ENV_FILE"
+    elif [[ "$DYNAMO_HEALTHY" == true ]]; then
         log_success "Dynamo is healthy. Using Dynamo as the primary inference backend."
         LLM_BASE_URL="http://dynamo:8000/v1"
         OPENAI_API_KEY="$DYNAMO_API_KEY"
@@ -1422,10 +1429,12 @@ EOF
         OPENAI_API_KEY="dummy"
     fi
 
-    safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
-    safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
+    if [[ -z "$OWN_MODEL_SERVER" ]]; then
+        safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
+        safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
+        log_success ".env updated with inference backend settings"
+    fi
     safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
-    log_success ".env updated with inference backend settings"
 
     log_step "Restarting LangGraph to apply new inference settings..."
 
@@ -1443,7 +1452,7 @@ EOF
 
     # After restarting LangGraph, re-check Dynamo and update .env if needed
     log_step "Re-verifying inference backend after LangGraph restart..."
-    if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
+    if [[ -z "$OWN_MODEL_SERVER" ]] && grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
            -H "Authorization: Bearer $DYNAMO_API_KEY"); then
         MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
         if grep -q '"data":\[\]' <<<"$MODEL_LIST"; then
@@ -1455,56 +1464,6 @@ EOF
             safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
             docker compose restart langgraph-server
         fi
-    fi
-
-    # -----------------------------------------------------------------------------
-    # Update .env with inference backend settings — PRESERVING operator overrides.
-    # -----------------------------------------------------------------------------
-    # 2026-10-22: The previous version unconditionally overwrote LLM_BASE_URL
-    # with either 'http://dynamo:8000/v1' or 'http://llama-cpp:8080/v1'.
-    # That is fine for a fresh install, but for an operator who has set
-    # 'http://192.168.1.212:8001/v1' to point at their real vLLM, the
-    # overwrite silently kills the setup on the next re-run.
-    #
-    # We now distinguish between installer-owned values (safe to overwrite)
-    # and operator-owned values (leave alone). The installer-owned values
-    # are exactly the two strings this script itself would produce.
-    # -----------------------------------------------------------------------------
-    log_step "Updating .env with inference backend settings..."
-    _CURRENT_LLM_BASE_URL="$(grep -E '^LLM_BASE_URL=' "$ENV_FILE" 2>/dev/null \
-        | tail -1 | cut -d= -f2- | tr -d '\r' | tr -d "'" || true)"
-
-    case "$_CURRENT_LLM_BASE_URL" in
-        ""|http://dynamo:8000/v1|http://llama-cpp:8080/v1|changeit)
-            # Installer-owned (or missing). Safe to overwrite.
-            if [[ "$DYNAMO_HEALTHY" == true ]]; then
-                LLM_BASE_URL="http://dynamo:8000/v1"
-                OPENAI_API_KEY="$DYNAMO_API_KEY"
-            else
-                LLM_BASE_URL="http://llama-cpp:8080/v1"
-                OPENAI_API_KEY="dummy"
-            fi
-            safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
-            safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
-            log_success ".env updated with installer-chosen inference backend: $LLM_BASE_URL"
-            ;;
-        *)
-            # Operator-owned. Do NOT overwrite.
-            LLM_BASE_URL="$_CURRENT_LLM_BASE_URL"
-            log_info "Preserving operator-set LLM_BASE_URL=$LLM_BASE_URL"
-            log_info "To reset to the installer default, remove LLM_BASE_URL from $ENV_FILE"
-            ;;
-    esac
-
-    log_step "Restarting LangGraph..."
-    if ! timeout 120s docker compose restart langgraph-server; then
-        log_warning "Timeout or failure restarting langgraph-server. Attempting to recreate..."
-        docker compose stop langgraph-server
-        docker compose rm -f langgraph-server
-        nettrades_compose up -d langgraph-server
-        log_info "LangGraph container recreated."
-    else
-        log_success "LangGraph restarted successfully."
     fi
 
     # -------------------------------------------------------------------------
@@ -1800,9 +1759,8 @@ EOF
     # =============================================================================
     ensure_letsencrypt_certificate() {
         local domain="${DOMAIN:-nettrades.ai}"
-        local acme_file="$DEPLOY_DIR/traefik-data/acme.json"
         local max_attempts=6
-        local attempt=1
+        local attempt=1 end=""
 
         log_step "Certificate for https://$domain"
 
@@ -1812,75 +1770,58 @@ EOF
             return 0
         fi
 
-        if [[ -f "$acme_file" ]] && grep -q '"Certificate"' "$acme_file"; then
-            log_success "Certificate already exists in $acme_file"
-            expire_date=$(grep -o '"notAfter":"[^"]*"' "$acme_file" | head -1 | cut -d'"' -f4 | cut -d'T' -f1)
-            if [[ -n "$expire_date" ]]; then
-                log_info "Certificate expires on: $expire_date"
-            fi
+        # Traefik keeps the certificate in traefik-data/acme.json and renews it
+        # by itself. The file stays: Let's Encrypt gives only a few new
+        # certificates a week for the same name.
+        if end="$(nettrades_certificate_end "$domain")"; then
+            log_success "The certificate is valid until $end"
             return 0
         fi
 
-        log_info "Certificate not found or invalid. Triggering certificate request..."
-        mkdir -p "$DEPLOY_DIR/traefik-data"
-        chmod 755 "$DEPLOY_DIR/traefik-data"
-
-        if [[ -f "$acme_file" ]]; then
-            sudo rm -f "$acme_file"
-            log_info "Removed old acme.json"
-        fi
-
+        log_info "No certificate yet. Traefik asks Let's Encrypt for one when it starts."
         docker compose restart traefik
 
         while [[ $attempt -le $max_attempts ]]; do
             log_info "Checking for certificate (attempt $attempt/$max_attempts)..."
             sleep 15
 
-            if [[ -f "$acme_file" ]] && grep -q '"Certificate"' "$acme_file"; then
-                log_success "Certificate successfully obtained!"
-                docker compose restart traefik
+            if end="$(nettrades_certificate_end "$domain")"; then
+                log_success "The certificate is here, valid until $end"
                 return 0
             fi
 
-            if grep -q "acme: error" < <(docker compose logs traefik 2>/dev/null); then
-                log_error "ACME error detected. Check Traefik logs for details."
-                log_info "Common issues: domain not resolving, port 80 blocked, rate limiting."
-                log_info "You may need to accept the self-signed certificate in your browser for now."
+            if grep -q "acme: error" < <(docker compose logs --since 5m traefik 2>/dev/null); then
+                log_error "Let's Encrypt refused. The reason is in: cd $DEPLOY_DIR && docker compose logs traefik"
+                log_info "Often the domain name doesn't lead to this computer yet, or port 80 isn't open."
                 break
             fi
 
             attempt=$((attempt + 1))
         done
 
-        log_warning "Certificate could not be obtained after $max_attempts attempts."
-        log_warning "The site will still work with the self-signed certificate, but your browser will show a warning."
-        log_info "You can manually force a renewal by running:"
-        echo "  cd $DEPLOY_DIR && sudo rm -f traefik-data/acme.json && docker compose restart traefik"
+        log_warning "There is no certificate from Let's Encrypt yet. https works with one that this"
+        log_warning "computer made; browsers show a warning. To ask again:"
+        echo "  cd $DEPLOY_DIR && docker compose restart traefik"
     }
 
     ensure_letsencrypt_certificate
 
     # -----------------------------------------------------------------------------
-    # 16. Reset Grafana admin password
+    # 16. The password of Grafana's administrator
     # -----------------------------------------------------------------------------
-    log_step "Resetting Grafana admin password..."
-    if [[ -n "${GRAFANA_PASSWORD:-}" ]]; then
-        for i in {1..30}; do
-            if curl -s -f -o /dev/null http://localhost:3001/api/health; then
-                break
-            fi
-            sleep 2
-        done
-        for i in {1..5}; do
-            if docker exec grafana grafana cli admin reset-admin-password "$GRAFANA_PASSWORD" &>/dev/null; then
-                log_success "Grafana password reset successfully"
-                break
-            fi
-            sleep 3
-        done
-    else
-        log_warning "GRAFANA_PASSWORD not set – skipping password reset"
-    fi
+    # A new one in .env is set. One that was chosen in Grafana stays.
+    log_step "Checking the password of Grafana's administrator..."
+    for i in {1..30}; do
+        if curl -s -f -o /dev/null http://localhost:3001/api/health; then
+            break
+        fi
+        sleep 2
+    done
+    case "$(nettrades_set_grafana_password || true)" in
+        set) log_success "Grafana's administrator has the password in .env (GRAFANA_PASSWORD)" ;;
+        kept) log_success "The password of Grafana's administrator stays as it is" ;;
+        *) log_warning "Grafana's administrator didn't get the password in .env. Run this phase again, or see: docker logs grafana" ;;
+    esac
 
     # -----------------------------------------------------------------------------
     # 17. Start Self-Improving Service
@@ -1949,14 +1890,11 @@ EOF
         fi
     
         log_info "Configuring a fresh 32‑bit Wine prefix..."
-        # Remove any existing prefix to avoid conflicts
-        if [[ -d "$HOME/.wine" ]]; then
-            log_info "Removing old Wine prefix..."
-            rm -rf "$HOME/.wine"
-        fi
-    
+        # A folder of its own: ~/.wine belongs to the person's own programs.
         export WINEARCH=win32
-        export WINEPREFIX="$HOME/.wine"
+        export WINEPREFIX="$HOME/.local/share/nettrades/wine"
+        rm -rf "$WINEPREFIX"
+        mkdir -p "$(dirname "$WINEPREFIX")"
     
         # Initialise Wine – this downloads and configures 32‑bit components
         log_info "Initialising Wine (this may take a moment)..."

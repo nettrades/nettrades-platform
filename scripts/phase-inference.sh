@@ -21,10 +21,21 @@ export PROJECT_ROOT
 
 source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
+source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/gpu_detect.sh"
+# shellcheck source=lib/installation-data.sh
+source "$SCRIPT_DIR/lib/installation-data.sh"
 
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
 [[ -f "$ENV_FILE" ]] || { log_error ".env not found. Run Phase 1."; exit 1; }
+
+# An administrator's own model server stays, and then this computer needs no
+# engine for it.
+if OWN_MODEL_SERVER="$(nettrades_own_model_server "$ENV_FILE")"; then
+    log_success "Your own model server stays: $OWN_MODEL_SERVER (LLM_BASE_URL in .env)"
+    log_success "Phase 6 (Inference) completed. No engine was installed."
+    exit 0
+fi
 
 V100_IP=$(detect_primary_ip)
 BACKEND=$(select_inference_backend)

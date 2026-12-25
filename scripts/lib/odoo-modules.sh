@@ -48,3 +48,14 @@ nettrades_module_retired() {
     done
     return 1
 }
+
+# nettrades_module_states MODULE...: a line "name|state" for every one of them
+# that Odoo's database knows. Returns 1 when the database gives no answer. Run
+# it in the folder of docker-compose.yaml.
+nettrades_module_states() {
+    local IFS=,
+    timeout 30 docker compose exec -T postgres psql -qtAX -U odoo -d odoo \
+        -v ON_ERROR_STOP=1 -v names="$*" <<'SQL'
+SELECT name, state FROM ir_module_module WHERE name = ANY (string_to_array(:'names', ','));
+SQL
+}

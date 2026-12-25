@@ -294,8 +294,8 @@ In a Ubuntu 24.04 or WSL terminal window run:
 # Update Ubuntu
 # apt update && apt upgrade -y
 
-# Clone the repository (use dev-deployment1 branch for latest development)
-git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
+# Clone the repository
+git clone https://github.com/nettrades/nettrades-platform.git
 
 # Go into the nettrades-platform folder
 cd nettrades-platform
@@ -303,13 +303,14 @@ cd nettrades-platform
 # Make the scripts executable
 chmod +x scripts/*.sh
 
-# Run the full deployment when setting up a totally new development environment - NOT ON PRODUCTION
-./scripts/nettrades-setup.sh all --force
+# Install. It asks what to install, for the web address and for your password,
+# then it runs on its own.
+./scripts/nettrades-setup.sh
 
-# This command with the option "all" could take up to half an hour to run, so if you are using a laptop make sure it is plugged in.
-# You could run this with other options too, see the full instructions below
-# It asks for the web address and your password at the start, then it runs on its own.
-# Then after half an hour when it has finished installing everything, you could run the Launcher
+# This takes about 45 minutes on a fast connection, most of it for downloads.
+# If you are using a laptop, make sure it is plugged in.
+# The options are explained below, under "nettrades-setup.sh options".
+# When it has finished, you can build and start the Launcher
 
 cd launcher
 
@@ -569,18 +570,32 @@ It asks what it can't know. Enter takes the suggestion in brackets:
 
 All questions come before the first change to the computer. After that you don't have to stay at the terminal. On a server without an SSH key, Phase 0 asks for your public key a few minutes later; Enter goes on without one.
 
-All other passwords and keys are generated. They are in `deploy/docker/.env`, which only you can read. A Coordinator installed this way runs in production mode: scripts that overwrite or delete data refuse to run or ask first. Add `--development` for a computer to try things out on.
+All other passwords and keys are generated. They are in `deploy/docker/.env`, which only you can read. A Coordinator installed this way runs in production mode: scripts that delete data refuse to run or ask first. Add `--development` for a computer to try things out on.
 
 ##### With a profile
 
 ```bash
 
-./scripts/nettrades-setup.sh all --force
+./scripts/nettrades-setup.sh all
 
 ```
-This will run all phases (system preparation, environment setup, deployment and module installation) in development mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
+This runs all the phases of a Coordinator (system preparation, environment, services, Odoo modules, monitoring and the engine for the models). A new installation started this way is in development mode; add `--production` for production mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
 
-`--force` repeats every phase and keeps the data. The services stop and start again, so make a backup first (`./scripts/backup.sh`). To start from nothing, use `--reset-data`: it says what it deletes and asks before it starts.
+Phases that are finished are skipped, so you can start it again after an interruption.
+
+#### Updating an installation
+
+```bash
+
+./scripts/backup.sh
+git pull
+./scripts/nettrades-setup.sh coordinator --force
+
+```
+
+`--force` repeats the finished phases with the code that is here now. **It keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
+
+Phase 0 sets up the firewall, SSH and the administrators' VPN again. If you changed these yourself, leave it out: `./scripts/nettrades-setup.sh --phases=1,2,4,5,6 --force`.
 
 #### Usage
 
@@ -592,18 +607,19 @@ This will run all phases (system preparation, environment setup, deployment and 
 
 ### Phases
 
-The installer executes phases in this order:
+The profile decides which phases run. They run in this order:
 
 | Phase | Description | Purpose | Current Profiles Using It |
 |---------|-------------|-------------|-------------|
 | `0` | System Preparation & Hardening | Installs system-level dependencies - Docker, Docker Compose, UFW, NVIDIA drivers (if GPU), configures firewall, SSH hardening, installs fail2ban, sets system limits and checks for gVisor. | deploy, k8s, all |
 | `1` | Development Environment | All Python scripts are run inside the venv virtual environment. Phase 1 creates the venv virtual environment and installs dependencies, generates secure passwords, API keys, WireGuard keys, and creates .env. | dev, deploy, k8s, all |
-| `2` | Single-VM Deployment | Installs NVIDIA Dynamo + llama.cpp fallback, builds custom images (Odoo, LangGraph), prepares Odoo addons, initialises the database, starts all Docker Compose services and performs health checks. | deploy, all |
+| `2` | Single-VM Deployment | Downloads a model for llama.cpp, builds the images (Odoo, LangGraph, NETTRADES UI), prepares the Odoo addons, initialises an empty database, starts the Docker Compose services and checks their health. | deploy, all |
 | `3` | Kubernetes Scaling | Provisions Talos VMs, applies Kubernetes manifests, installs Argo CD, Prometheus, Grafana, NVIDIA Dynamo and WireGuard. | k8s |
 | `4` | Module Installation | Installs all NETTRADES custom Odoo modules in the correct dependency order. | all, modules |
-| `5` | Monitoring Setup | Deploys Prometheus and Grafana | all, monitoring |
+| `5` | Monitoring Setup | Configures Prometheus, Alertmanager and Grafana | all, monitoring |
+| `6` | Inference Backend | Starts the engine for the models that fits this computer. If you use a model server of your own, it stays in use. | all |
 
-All phases are idempotent – you can safely re-run the script to fix or upgrade your deployment.
+You can run the script again at any time to repair or update an installation.
 
 Phase 2 (Single-VM) and Phase 3 (Kubernetes) are mutually exclusive deployment models.
 
@@ -632,7 +648,7 @@ The `nettrades-platform\deploy\docker\docker-compose.yaml` then uses configs fro
 
 ### Management Architecture
 
-Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's bootstrap `.env` contains only four values: `POSTGRES_PASSWORD`, `OPENBAO_UNSEAL_KEY`, `DOMAIN`, and `ADMIN_EMAIL` (ADR-022). The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
+Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's `.env` holds the installation's settings and the passwords and keys that its services need to start; only its owner can read it. The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
 
 There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 
@@ -644,46 +660,50 @@ There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 
 #### ENVIRONMENTS
 
-    --development   Development mode (no SSH hardening, firewall relaxed) [default]
-    
-    --production    Production mode (SSH hardening, UFW, WireGuard, fail2ban)
-    
+    --development   Development mode: for trying things out and for development [default]
+
+    --production    Production mode: scripts that delete data refuse to run or ask first,
+                    and the services refuse to run without sign-in
+
+The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first installation. Phase 0 hardens SSH and turns on the firewall in both modes.
+
 #### PROFILES (CLI)    
 
 | Profile | Description |  Phase  | Environment |
 |---------|-------------|-------------|----------|
 | `dev` | Sets up a development environment (Python dependencies, .env, Odoo deps)   | Phase 1 only | Development Environment |
 | `deploy` | Sovereign AI in a Box |  Phases 0, 1, 2 | Single Computer or VM |
-| `router` | Sovereign AI Router (adds connector/routing config) |  Phases 0, 1, 2 | Single Computer or VM |
 | `k8s` | Kubernetes deployment (Talos, Argo CD, manifests) – advanced | Phases 0, 1, 3  | Kubernetes |
 | `modules` | Installs or upgrades all NETTRADES Odoo modules |  Phase 4 | Any |
 | `monitoring` | Deploys Prometheus + Grafana (on existing stack) | Phase 5  | Any |
-| `all` | Full production deployment + modules (e.g. for production website) | Phases 0, 1, 2, 4, 5  | Any |
+| `coordinator` or `all` | A Coordinator: the full installation | Phases 0, 1, 2, 4, 5, 6  | Any |
+| `node` | A GPU worker for a Coordinator (needs `--hub-host` and `--token-file`) | Its own installer | Computer with a GPU |
 
 ### ⚙️ Useful Options (CLI)
 
 | Option | Effect |
 |---------|-------------|
-| `--force` | Repeat phases that are already completed. The services stop and start again; the data is kept |
-| `--upgrade` | Upgrade Odoo modules instead of fresh install |
-| `--skip-installed` | Skip already installed Odoo modules. |
-| `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation. |
-| `--auto` | Run in non-interactive mode (use defaults, no prompts). For CI/CD testing (⚠️ WARNING: use with caution)|
-| `--production` | Set environment to production (applies hardening) |
-| `--development` | Set environment to development (no hardening) [default] |
+| `--force` | Repeat phases that are already completed, with the code that is here now. The data, passwords and `.env` stay. The services stop and start again |
+| `--reset-data` | Start from nothing: delete all the data and install again. You type `DELETE` to confirm. With `--auto` there is no question, and an installation in production mode refuses |
+| `--upgrade` | Update the Odoo modules that are installed (with the profile `modules`). It doesn't repeat completed phases: to bring in new code, use `--force` |
+| `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation |
+| `--auto` | Ask nothing and take the defaults, for scripts and CI |
+| `--interactive` | Ask what to install, as without a profile |
+| `--production` | Production mode, recorded at the first installation |
+| `--development` | Development mode, recorded at the first installation [default] |
+| `--regenerate-secrets` | Fill in the passwords and keys in `.env` that are empty or still have the template's value. The others stay. Brings `--force` |
+| `--phases=0,1,2` | Run these phases instead of the profile's |
 | `--with-finetune` | Install fine-tuning packages (torch, unsloth, axolotl) |
-| `--with-grove` | Deploy Grove observability platform (future scaling) |
-| `--with-kai` | Deploy KAI Scheduler for GPU scheduling (K8s) requires Phase 3 (Kubernetes)|
-| `--with-cuvs | Install RAPIDS cuVS for GPU-accelerated vector search (requires NVIDIA GPU) |
-| `--validate-config | Validate all configuration files before deployment |
+| `--with-cuvs` | Install RAPIDS cuVS for GPU-accelerated vector search (requires an NVIDIA GPU) |
+| `--with-dynamo` | Download the model for Dynamo (vLLM) even without an NVIDIA GPU |
+| `--with-grove` | Deploy Grove (future scaling) |
+| `--with-kai` | Deploy KAI Scheduler for GPU scheduling. Requires Phase 3 (Kubernetes) |
+| `--hub-host=IP` | For the profile `node`: the Coordinator's address |
+| `--token-file=FILE` | For the profile `node`: the file with the token from the Coordinator; `-` reads it from standard input |
 | `--platform` | Override platform detection (linux, macos, wsl) |
-| `--phases=0,1,2` | Run a custom list of phases (overrides profile) |
-| `--regenerate-secrets` | Regenerate all secrets in .env (⚠️ WARNING: use with caution, you will be locked out) |
-| `--reset-data` | ⚠️ Delete all the data, after a question, and install again. With `--auto` there is no question, and an installation in production mode refuses |
+| `--validate-config` | Check the configuration files and change nothing |
 
 Key Point: KAI Scheduler CANNOT run on a single VM. It requires Kubernetes (Phase 3).
-
-To update an installation: `./scripts/backup.sh`, `git pull`, then `./scripts/nettrades-setup.sh coordinator --auto --upgrade`.
 
 All Python scripts are run inside the venv virtual environment.
 
@@ -693,7 +713,7 @@ If you use the format
 
 --phases=0,1,2
 
-Make sure Phase 1 is always ran
+include Phase 1 on a new computer: it makes `.env`, which the others need.
 
 
 ### 🔹 Command-Line (CLI) Mode (for automation or advanced users)
@@ -705,7 +725,8 @@ You can specify a profile and options directly:
 | ./scripts/nettrades-setup.sh                        |  Asks what to install |
 | ./scripts/nettrades-setup.sh deploy --auto          |  Automated single computer deployment (development/internal) |
 | ./scripts/nettrades-setup.sh deploy --production    |  Deploy single computer with production hardening |
-| ./scripts/nettrades-setup.sh all --force            |  Full re-deployment |
+| ./scripts/nettrades-setup.sh coordinator --force    |  Repeat the installation with the code that is here now; the data stays |
+| ./scripts/nettrades-setup.sh coordinator --reset-data |  Delete all the data and install again (asks first) |
 | ./scripts/nettrades-setup.sh all --with-finetune    |  Include fine-tuning packages |
 | ./nettrades-setup.sh all --with-cuvs                |  Include RAPIDS cuVS for GPU-accelerated vector search |
 | ./nettrades-setup.sh all --validate-config          |  Validate configuration before deployment |
@@ -717,93 +738,43 @@ You can specify a profile and options directly:
 
 ```bash
 
---all installs  Phase 0 → Phase 1 → Phase 2 → Phase 4 → Phase 5
+all: Phase 0 → Phase 1 → Phase 2 → Phase 4 → Phase 5 → Phase 6
 
 ```
 
-The --all profile is idempotent - you can re-run it safely
-Hardens single-VM deployment
-During Phase 1 the .env file is generated in deploy/docker/  from the .env.example file 
-All Odoo modules installed
-Monitoring stack deployed
+During Phase 1 the file `deploy/docker/.env` is made from `deploy/docker/.env.example`. Later runs keep it and only add what is missing.
 
-If you wants to minimise resource usage and skip monitoring then you could still use the --phases option
+To run only some of the phases, name them:
 
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4
+./scripts/nettrades-setup.sh --phases=0,1,2,4,6
 
 ```
 
+After each phase a file is made in the project folder, `.phase-0-complete` to `.phase-6-complete`. A phase with such a file is skipped the next time; `--force` repeats it.
 
-Enterprise Production with kubernetes + grove + kai 
+
+### Starting from nothing
+
+To delete all the data of an installation, for example of a test computer, and install again:
 
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4 --grove --kai
+./scripts/nettrades-setup.sh coordinator --reset-data
 
 ```
-KAI requires Phase 3 (Kubernetes)
 
-
-
-
-After each phase is completed the following files are created:
-
-nettrades-platform\.phase-0-complete
-
-nettrades-platform\.phase-1-complete
-
-nettrades-platform\.phase-2-complete
-
-nettrades-platform\.phase-3-complete
-
-nettrades-platform\.phase-4-complete
-
-nettrades-platform\.phase-5-complete
-
-So that if you rerun it without --force it does not override the previous phase.
-
-Use --force flag to re-run even if already completed
-
-
-### If you want to REINSTALL everything on a development environment you could run the commands below 
-
--  DO NOT USE THIS ON PRODUCTION - IT WILL OVER WRITE EVERYTHING INCLUDING THE ADMIN LOGINS
-
-```bash
-
-# 1. Stop any running containers (optional but safe)
-# cd ~/nettrades-platform/deploy/docker && docker compose down
-
-# 2. Delete the existing .env and phase markers
-# cd ~/nettrades-platform
-# rm -f deploy/docker/.env .phase-*-complete
-
-# 3. Run the setup interactively (no --auto, so you can confirm settings)
-# ./scripts/nettrades-setup.sh all --force
-
-```
--  DO NOT USE THIS ON PRODUCTION - IT WILL OVER WRITE EVERYTHING INCLUDING THE ADMIN LOGINS
+It says what it deletes and waits until you type `DELETE`. Everything else, `--force` included, keeps the data.
 
 
 #### Finetuning
 
 The Docker-compose.yaml file uses the official, pre-built Unsloth image
 
-AI Startup (Full) single server with finetune
-
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4,5 --finetune 
-
-```
-
-Or you could run
-
-```bash
-
-./nettrades-setup.sh all --with-finetune
+./scripts/nettrades-setup.sh all --with-finetune
 
 ```
 
@@ -816,7 +787,7 @@ docker compose --profile finetune up -d self-improving
 ```
 
 
-Default installation: ./nettrades-setup.sh all --force (or the launcher's default) does not enable fine-tuning. This keeps the platform lightweight and fast for most users.
+Default installation: ./scripts/nettrades-setup.sh all (or the launcher's default) does not enable fine-tuning. This keeps the platform lightweight and fast for most users.
 
 On-demand activation: Users can enable fine-tuning later via the launcher, which will start the self-improving container (pulling the official Unsloth image) without rebuilding anything.
 
@@ -830,27 +801,27 @@ When checked, the launcher passes --with-finetune to the installation script. Th
 
 ### 🔑 Database Password Management
 
-During Phase 1, the script generates a random password for PostgreSQL. The password generator already removes special characters (+, /, =) to ensure compatibility with Odoo’s command-line tools.
+Phase 1 generates a random password for PostgreSQL and writes it into `deploy/docker/.env` (`POSTGRES_PASSWORD`). There is no need to change it or to make it simpler.
 
-In the past when people encountered authentication errors, they simplified the password by editing .env and updating the PostgreSQL user:
+If the database and `.env` ever have different passwords, repeat Phase 2: it sets the database's password to the one in `.env`. The data stays.
 
 ```bash
 
-docker exec -it docker-postgres-1 psql -U odoo -c "ALTER USER odoo WITH PASSWORD 'odoo123';"
+./scripts/nettrades-setup.sh --phases=2 --force
 
 ```
-Make sure you update the password in .env and restart Odoo if you do this.
 
 
 
 ### 📦 Installing Future Modules
 
-The all profile automatically installs all NETTRADES modules. If you need to install or upgrade them later, run:
+The all profile automatically installs all NETTRADES modules. If you need to install or update them later, run:
 
 ```bash
 
-cd /root/nettrades-platform
-git pull origin dev-deployment1
+cd ~/nettrades-platform
+git pull
+./scripts/prepare-odoo-addons.sh --force
 ./scripts/install-modules.sh --force
 
 ```
@@ -1013,14 +984,7 @@ For more information on [troubleshooting](docs/developer/troubleshooting.md) see
 
 ##### Odoo fails to start with “password authentication failed”
 
-* The POSTGRES_PASSWORD is in nettrades-platform\deploy\docker\.env
-
-* Use a simple password (e.g., odoo123) without special characters.
-
-* Update the PostgreSQL user password with ALTER USER odoo WITH PASSWORD 'your_password';.   or in wsl run Run: docker exec -it docker-postgres-1 psql -U odoo -c "ALTER USER odoo WITH PASSWORD 'odoo123';"
-
-* Change the POSTGRES_PASSWORD in nettrades-platform\deploy\docker\.env
-
+* The database and `deploy/docker/.env` have different passwords. Run `./scripts/nettrades-setup.sh --phases=2 --force`: it sets the database's password to the one in `.env`. The data stays.
 
 
 ##### Modules show "Activate" not "Upgrade"
@@ -1074,7 +1038,7 @@ docker compose up -d
 
 * Logs: Check docker compose -f deploy/docker/docker-compose.yaml logs for service logs.
 
-* Re-run safely: The script is idempotent; just run it again with --force if needed.
+* Run the installation again: `./scripts/nettrades-setup.sh coordinator --force` repeats it and keeps the data.
 
 * GPU not detected: Ensure NVIDIA drivers are installed and nvidia-smi works.
 

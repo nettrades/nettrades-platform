@@ -143,10 +143,10 @@ Expect: the Electron window opens with the NETTRADES dashboard.
 
 (Do this on a fresh VM. It's the ultimate test.)
 
-    git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
+    git clone https://github.com/nettrades/nettrades-platform.git
     cd nettrades-platform
     chmod +x scripts/*.sh scripts/lib/*.sh
-    ./scripts/nettrades-setup.sh all --force
+    ./scripts/nettrades-setup.sh all
 
 Expect: the installer completes with `ALL MODULES INSTALLED SUCCESSFULLY`.
 

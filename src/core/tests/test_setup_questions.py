@@ -392,6 +392,56 @@ def test_only_the_phase_with_the_data_can_delete_it(computer, args):
     assert (asked, computer.changes()) == ([], [])
 
 
+def test_a_variable_or_env_never_deletes_the_data(computer):
+    """Only --reset-data on the command line of this run does."""
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nRESET_DATA=true\n")
+    computer.env["RESET_DATA"] = "true"
+    code, out, asked = computer.setup("--phases=0,2,4")
+    assert code == 0, out
+    assert asked == []
+    assert all(p.endswith("RESET_DATA=false") for p in computer.phases())
+
+
+def _delete_everything(computer, *args, backup=0, answers=()):
+    (computer.root / "scripts/backup.sh").write_text(f"#!/bin/sh\nexit {backup}\n")
+    (computer.root / "scripts/backup.sh").chmod(0o755)
+    code, out, _ = person(
+        ["bash", str(computer.root / "scripts/nettrades"), "destroy", *args],
+        cwd=computer.root,
+        env=computer.env,
+        answers=list(answers),
+    )
+    return code, any("--volumes" in c for c in computer.changes())
+
+
+def test_destroy_needs_its_own_word_and_a_backup(computer):
+    # --force isn't an answer to the question.
+    assert _delete_everything(computer, "--force", answers=["no"]) == (0, False)
+    assert _delete_everything(computer, "--yes", backup=1) == (1, False)
+    assert _delete_everything(computer, "--yes") == (0, True)
+
+
+# -----------------------------------------------------------------------------
+# --force: repeating the installation
+# -----------------------------------------------------------------------------
+def test_force_in_production_asks_once_for_all_phases(computer):
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='production'\n")
+    force = ("--phases=0,2,4", "--force")
+    code, out, asked = computer.setup(*force, answers=["y"])
+    assert code == 0, out
+    assert _questions(asked) == ["Go on? [y/N]:"]
+    assert "The data stays." in out
+    assert len(computer.phases()) == 3
+
+
+def test_force_in_production_stops_without_a_yes(computer):
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='production'\n")
+    code, out, _ = computer.setup("--phases=0,2,4", "--force", answers=[""])
+    assert code == 1
+    assert "Nothing was changed." in out
+    assert computer.changes() == []
+
+
 # -----------------------------------------------------------------------------
 # Phase 1 (phase-env.sh) writes .env
 # -----------------------------------------------------------------------------

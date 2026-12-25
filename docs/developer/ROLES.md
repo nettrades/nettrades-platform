@@ -430,7 +430,7 @@ Stopping the WSL stack eliminates the ambiguity entirely.
 | GPU-worker NODE | `/etc/nettrades/spoke/config.yaml` |
 | Dev | `.phase-1-complete` |
 
-Re-running without `--force` is safe and does nothing. Re-running with `--force` rebuilds from scratch. Both installers are safe to re-run after a partial failure, including after the NVIDIA-driver reboot during Phase 0.
+Re-running without `--force` is safe and does nothing. Re-running with `--force` repeats the finished steps with the code that is there now; a Coordinator keeps its data. Both installers are safe to re-run after a partial failure, including after the NVIDIA-driver reboot during Phase 0.
 
 ### What to do if a role installer fails
 

@@ -70,7 +70,7 @@ cd nettrades-platform
 chmod +x scripts/nettrades-setup.sh
 
 # Run the full deployment
-sudo ./scripts/nettrades-setup.sh all --force
+./scripts/nettrades-setup.sh all
 
 ```
 
@@ -238,9 +238,12 @@ docker compose restart dynamo
 ```bash
 
 cd /root/nettrades-platform
-rm -f .phase-*-complete
-sudo ./scripts/nettrades-setup.sh all --force
+./scripts/backup.sh
+./scripts/nettrades-setup.sh coordinator --force
 ```
+
+It repeats the installation and keeps the data. To start from nothing, use
+`--reset-data` instead: it says what it deletes and asks first.
 
 ## Next Steps
 
