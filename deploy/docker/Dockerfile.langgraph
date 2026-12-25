@@ -5,7 +5,7 @@
 #   Builds the LangGraph Server image for serving the supervisor graph.
 # =============================================================================
 
-FROM python:3.12.13-slim
+FROM python:3.15.2-slim
 
 WORKDIR /app
 
