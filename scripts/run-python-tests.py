@@ -56,13 +56,14 @@ LIMIT_MINUTES = 10
 # copied from the end of a run's output ("Slowest files"). Every other file
 # counts as OTHER seconds. Wrong numbers make the parts uneven, nothing else.
 SECONDS = {
-    "test_openbao_init.py": 200,
-    "test_backup_restore.py": 110,
-    "test_ai_router.py": 40,
-    "test_keycloak_integration.py": 35,
-    "test_setup_questions.py": 15,
+    "test_openbao_init.py": 208,
+    "test_backup_restore.py": 90,
+    "test_keycloak_integration.py": 26,
+    "test_ai_router.py": 17,
+    "test_setup_questions.py": 11,
+    "test_run_python_tests.py": 10,
 }
-OTHER = 2
+OTHER = 1
 
 
 def test_files(core: Path = CORE) -> list[str]:
