@@ -89,6 +89,21 @@ updates:
       web-image-minor-patch:
         update-types: [minor, patch]
 
+  # The images that the Coordinator runs unchanged, each with its version and
+  # digest in docker-compose.yaml. The two engines are left out: both publish
+  # a new build almost every day, and a new one is chosen by hand, after a
+  # test with a model (docs/developer/container-images.md).
+  - package-ecosystem: docker-compose
+    directory: /deploy/docker
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      compose-images-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: ggml-org/llama.cpp
+      - dependency-name: unsloth/unsloth
+
   # Actions used by the workflows. A pull request here changes
   # .github/workflows/, which only the maintainer approves.
   - package-ecosystem: github-actions
