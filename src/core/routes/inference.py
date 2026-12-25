@@ -12,12 +12,12 @@ engine.
 """
 
 import asyncio
-import json
 import logging
 import time
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.requests import ClientDisconnect
 
 import engine_errors
 import inference_api
@@ -90,27 +90,18 @@ async def chat_completions(
     request_id = inference_api.new_request_id()
     headers = {"X-Request-Id": request_id, "Cache-Control": "no-store"}
 
-    if hasattr(request.state, "_sanitised_body"):
-        body = request.state._sanitised_body
-    else:
-        try:
-            body = json.loads(await request.body())
-        except ValueError:
-            return JSONResponse(
-                engine_errors.error_body(
-                    "the body is not valid JSON", "invalid_request_error"
-                ),
-                status_code=422,
-                headers=headers,
-            )
     try:
-        body = inference_api.check_body(body)
+        body = await inference_api.read_body(
+            request.stream(), request.headers.get("content-length")
+        )
     except inference_api.BadRequest as e:
         return JSONResponse(
             engine_errors.error_body(str(e), "invalid_request_error"),
-            status_code=422,
+            status_code=e.status,
             headers=headers,
         )
+    except ClientDisconnect:  # the caller left before the body was complete
+        return Response(status_code=400, headers=headers)
 
     stream = bool(body.get("stream"))
     record = inference_api.Record(

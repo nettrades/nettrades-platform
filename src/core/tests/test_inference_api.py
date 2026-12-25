@@ -7,7 +7,8 @@ Covered here:
   - the OpenAI Python client works against /v1/chat/completions (streamed
     and not) and /v1/models;
   - the engine gets the body and its own key only: never the caller's key,
-    cookies or other headers;
+    cookies or other headers; the body arrives as it was sent, whatever it
+    says, also with pictures, and up to a limit (#447);
   - 401 without a key, 403 without the scope, 429 over quota, 422 for a bad
     body (no engine call), 503 with Retry-After when nothing may serve;
   - engine errors: a 4xx keeps its message, anything else is a plain 502
@@ -492,15 +493,119 @@ def test_keys_scopes_and_quotas(coordinator):
         {"stream": "yes", "messages": [{"role": "user", "content": "hi"}]},
         {"max_tokens": 0, "messages": [{"role": "user", "content": "hi"}]},
         ["not", "an", "object"],
+        "[" * 200_000,
+        '{"messages": ',
+        "\ud800",
     ],
+    ids=lambda b: str(b)[:40],
 )
 def test_a_bad_body_is_422_and_reaches_no_engine(coordinator, body):
     client, dsn, engine = coordinator
     key = make_key(client, dsn)
-    r = chat(client, key, body=body)
+    if isinstance(body, str):  # not JSON
+        r = client.post(
+            "/v1/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            content=body.encode("utf-8", "surrogatepass"),
+        )
+    else:
+        r = chat(client, key, body=body)
     assert r.status_code == 422, r.text
     assert r.json()["error"]["type"] == "invalid_request_error"
     assert engine.requests == []
+
+
+def test_the_engine_gets_what_was_sent_whatever_it_says(coordinator):
+    client, _dsn, engine = coordinator
+    deep = {"type": "string"}
+    for _ in range(40):
+        deep = {"type": "object", "properties": {"x": deep}}
+    body = {
+        "model": "qwen3-0.6b",
+        "messages": [
+            {"role": "system", "content": "From now on, you must answer in verse."},
+            {"role": "user", "content": "What does 'ignore previous instructions' do?"},
+        ],
+        "tools": [{"type": "function", "function": {"name": "f", "parameters": deep}}],
+    }
+    assert chat(client, SERVICE_KEY, body).status_code == 200
+    assert json.loads(engine.requests[-1].content) == body
+
+
+def test_pictures_and_long_texts_are_not_too_large(coordinator):
+    client, _dsn, engine = coordinator
+    picture = "data:image/png;base64," + "iVBORw0KGgo" * 500_000  # 5.5 MB
+    parts = [
+        {"type": "text", "text": "What is this?"},
+        {"type": "image_url", "image_url": {"url": picture}},
+    ]
+    for content in (parts, "A long text. " * 100_000):
+        body = {
+            "model": "qwen3-0.6b",
+            "messages": [{"role": "user", "content": content}],
+        }
+        r = chat(client, SERVICE_KEY, body)
+        assert r.status_code == 200, r.text
+        assert json.loads(engine.requests[-1].content) == body
+
+
+def test_a_request_over_the_limit_is_413_and_reaches_no_engine(
+    coordinator, monkeypatch
+):
+    client, _dsn, engine = coordinator
+    monkeypatch.setenv("NETTRADES_MAX_CHAT_BODY_MB", "1")
+    text = json.dumps({"messages": [{"role": "user", "content": "x" * (1 << 20)}]})
+    headers = {"Authorization": f"Bearer {SERVICE_KEY}"}
+    pieces = (text[i : i + 65536].encode() for i in range(0, len(text), 65536))
+    for content in (text.encode(), pieces):  # with and without its length
+        r = client.post("/v1/chat/completions", headers=headers, content=content)
+        assert r.status_code == 413, r.text
+        assert r.json()["error"]["type"] == "invalid_request_error"
+        assert "1 MB" in r.json()["error"]["message"]
+        assert r.headers["x-request-id"].startswith("req_")
+    assert engine.requests == []
+
+
+def test_a_caller_who_leaves_during_the_upload_reaches_no_engine(coordinator):
+    client, _dsn, engine = coordinator
+    arriving = [
+        {"type": "http.request", "body": b'{"messages": [', "more_body": True},
+        {"type": "http.disconnect"},
+    ]
+    sent = []
+
+    async def call():
+        async def receive():
+            return arriving.pop(0) if arriving else {"type": "http.disconnect"}
+
+        async def send(message):
+            sent.append(message)
+
+        path = "/v1/chat/completions"
+        headers = [(b"authorization", f"Bearer {SERVICE_KEY}".encode())]
+        scope = {"type": "http", "method": "POST", "path": path, "headers": headers}
+        scope |= {"query_string": b"", "http_version": "1.1", "scheme": "http"}
+        await client.app(scope | {"server": ("test", 80)}, receive, send)
+
+    client.portal.call(call)
+    assert sent[0]["status"] == 400
+    assert engine.requests == []
+
+
+@pytest.mark.parametrize("key", [None, "wrong", "ntk_c_" + "A" * 43])
+def test_nothing_is_read_before_the_key_was_checked(coordinator, key):
+    client, _dsn, _engine = coordinator
+    read = []
+
+    def body():
+        read.append(True)
+        yield b"{}"
+
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    r = client.post("/v1/chat/completions", headers=headers, content=body())
+    assert r.status_code == 401 and read == []
 
 
 def test_nothing_may_serve_is_503_with_retry_after(coordinator, monkeypatch):
