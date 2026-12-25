@@ -488,6 +488,7 @@ def test_keys_scopes_and_quotas(coordinator):
         {"messages": [{"role": "boss", "content": "hi"}]},
         {"messages": [{"role": "user", "content": 5}]},
         {"model": "two words", "messages": [{"role": "user", "content": "hi"}]},
+        {"model": "a-line\n", "messages": [{"role": "user", "content": "hi"}]},
         {"stream": "yes", "messages": [{"role": "user", "content": "hi"}]},
         {"max_tokens": 0, "messages": [{"role": "user", "content": "hi"}]},
         ["not", "an", "object"],
@@ -564,21 +565,16 @@ def test_a_data_class_above_the_engines_ceiling_never_reaches_it(
         "jurisdiction": "GB",
     }
 
-    async def resolve(**kw):
-        p = inference_providers.choose(
-            [provider],
-            model=kw["model"],
-            data_class=kw["data_class"],
-            mode=kw["mode"],
-            prefer=kw.get("prefer"),
-        )
-        return {
-            "provider": p["name"],
-            "endpoint": p["endpoint"],
-            "api_key": PROVIDER_KEY,
-        }
+    class Store:
+        async def get(self, name, endpoint):
+            return PROVIDER_KEY
 
-    monkeypatch.setattr(placement, "resolver", lambda: resolve)
+    async def registry(pool):  # what is read in the background
+        inference_providers.use_registry(inference_providers.Registry.of([provider]))
+
+    monkeypatch.setattr(inference_providers, "refresh", registry)
+    monkeypatch.setattr(inference_providers, "_store", Store())
+    client.portal.call(registry, None)
     monkeypatch.setenv("NETTRADES_LOCAL_MODELS", "qwen3-0.6b")
     body = {"model": "big-model", "messages": [{"role": "user", "content": PROMPT}]}
 

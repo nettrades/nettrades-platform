@@ -365,7 +365,7 @@ def test_a_failed_provider_test_is_told_without_its_error_text(infra):
     )
 
     class NoKey:
-        async def get(self, name):
+        async def get(self, name, endpoint):
             raise inference_providers.CredentialStoreError("upstream said SECRET-TEXT")
 
     run(

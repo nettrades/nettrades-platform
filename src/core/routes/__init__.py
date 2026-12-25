@@ -8,6 +8,7 @@ from .inference import router as inference_router
 from .invoke import router as invoke_router
 from .metrics import router as metrics_router
 from .notifications import router as notifications_router
+from .routing import router as routing_router
 from .threads import router as threads_router
 from .wireguard import router as wireguard_router
 
@@ -20,4 +21,5 @@ __all__ = [
     "wireguard_router",
     "inference_router",
     "notifications_router",
+    "routing_router",
 ]

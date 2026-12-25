@@ -233,6 +233,42 @@
         "title": "_ApplicationKeyRequest",
         "type": "object"
       },
+      "_AutoModel": {
+        "additionalProperties": false,
+        "properties": {
+          "context_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Tokens"
+          },
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "model",
+          "images",
+          "tools",
+          "context_tokens"
+        ],
+        "title": "_AutoModel",
+        "type": "object"
+      },
       "_EnrolRequest": {
         "properties": {
           "hostname": {
@@ -499,6 +535,122 @@
           }
         },
         "title": "_RevokeRequest",
+        "type": "object"
+      },
+      "_RouterPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_models": {
+            "items": {
+              "$ref": "#/components/schemas/_AutoModel"
+            },
+            "maxItems": 20,
+            "title": "Auto Models",
+            "type": "array"
+          },
+          "failover": {
+            "title": "Failover",
+            "type": "boolean"
+          },
+          "first_token_limit_seconds": {
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "First Token Limit Seconds",
+            "type": "integer"
+          },
+          "max_attempts": {
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "wait_target_ms": {
+            "maximum": 60000.0,
+            "minimum": 100.0,
+            "title": "Wait Target Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "failover",
+          "max_attempts",
+          "wait_target_ms",
+          "first_token_limit_seconds",
+          "auto_models"
+        ],
+        "title": "_RouterPolicy",
+        "type": "object"
+      },
+      "_Sample": {
+        "additionalProperties": false,
+        "description": "A sample request, without its content.",
+        "properties": {
+          "answer_tokens": {
+            "default": 0,
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Answer Tokens",
+            "type": "integer"
+          },
+          "data_class": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Class"
+          },
+          "images": {
+            "default": false,
+            "title": "Images",
+            "type": "boolean"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sovereign",
+                  "hybrid",
+                  "cloud"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "prompt_tokens": {
+            "default": 0,
+            "maximum": 100000000.0,
+            "minimum": 0.0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "tools": {
+            "default": false,
+            "title": "Tools",
+            "type": "boolean"
+          }
+        },
+        "title": "_Sample",
         "type": "object"
       }
     }
@@ -1154,6 +1306,66 @@
         "summary": "Test Inference Provider"
       }
     },
+    "/inference/engines": {
+      "get": {
+        "description": "The NODEs and the registered engines: state, load and measurements.",
+        "operationId": "get_engines_inference_engines_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Engines",
+        "tags": [
+          "ai-router"
+        ]
+      }
+    },
+    "/inference/route-preview": {
+      "post": {
+        "description": "Which engine would serve such a request now, and why not the others.",
+        "operationId": "preview_route_inference_route_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Sample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Route",
+        "tags": [
+          "ai-router"
+        ]
+      }
+    },
     "/invoke": {
       "post": {
         "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: the pinned inference track is temporarily unreachable\n       (see ClusterRecovering below). The response carries a\n       Retry-After header so the client can back off and retry.\n\nCLUSTER RECOVERY POLICY (2026-10):\nWhen a session is pinned to the RPC track (state[\"inference_track\"]\n== \"rpc\") and the RPC cluster is temporarily unreachable, the\nsupervisor raises ClusterRecovering rather than silently falling\nback to local inference.\n\nSilent fallback was rejected because:\n  - The RPC cluster serves a larger model than the local fallback.\n  - Mid-conversation downgrade produces visibly worse answers and\n    can introduce factual inconsistencies between turns.\n  - Users cannot tell that the backend changed, so they interpret\n    the quality drop as a bug.\n\nFailing loudly is the correct behaviour. The user sees a clear\nmessage, retries once the cluster has recovered (typically within\ntens of seconds, because the supervisor promotes a warm spare or\nthe master restarts with a reduced topology), and the conversation\ncontinues from the last checkpoint.",
@@ -1754,6 +1966,64 @@
         "summary": "Readiness Check",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/router-policy": {
+      "get": {
+        "description": "How requests are routed.",
+        "operationId": "get_router_policy_router_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Router Policy",
+        "tags": [
+          "ai-router"
+        ]
+      },
+      "put": {
+        "description": "Change how requests are routed. It applies at once here, and within\nseconds at the other replicas.",
+        "operationId": "put_router_policy_router_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_RouterPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Router Policy",
+        "tags": [
+          "ai-router"
         ]
       }
     },

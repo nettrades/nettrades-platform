@@ -751,6 +751,76 @@ Validation Error
 
 
 
+## GET /inference/engines
+
+Get Engines
+
+The NODEs and the registered engines: state, load and measurements.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /inference/route-preview
+
+Preview Route
+
+Which engine would serve such a request now, and why not the others.
+
+
+
+
+### Request Body
+
+[_Sample](#_sample)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /invoke
 
 Invoke
@@ -1485,6 +1555,77 @@ Successful Response
 
 
 
+## GET /router-policy
+
+Get Router Policy
+
+How requests are routed.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /router-policy
+
+Put Router Policy
+
+Change how requests are routed. It applies at once here, and within
+seconds at the other replicas.
+
+
+
+
+### Request Body
+
+[_RouterPolicy](#_routerpolicy)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /routing/events
 
 Routing Events
@@ -2037,6 +2178,18 @@ exactly one of the two.
 | workspace_id |  |  |
 
 
+## _AutoModel
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| context_tokens |  |  |
+| images | boolean |  |
+| model | string |  |
+| tools | boolean |  |
+
+
 ## _EnrolRequest
 
 
@@ -2126,3 +2279,33 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason | string |  |
+
+
+## _RouterPolicy
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| auto_models | array |  |
+| failover | boolean |  |
+| first_token_limit_seconds | integer |  |
+| max_attempts | integer |  |
+| wait_target_ms | integer |  |
+
+
+## _Sample
+
+
+A sample request, without its content.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| answer_tokens | integer |  |
+| data_class |  |  |
+| images | boolean |  |
+| mode |  |  |
+| model |  |  |
+| prompt_tokens | integer |  |
+| tools | boolean |  |

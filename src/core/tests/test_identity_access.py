@@ -283,6 +283,10 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/notifications"),
             ("POST", "/notifications/read-all"),
             ("POST", "/notifications/{notification_id}/read"),
+            ("GET", "/router-policy"),
+            ("PUT", "/router-policy"),
+            ("GET", "/inference/engines"),
+            ("POST", "/inference/route-preview"),
         ]
     )
 
