@@ -129,6 +129,7 @@ from routes import (
     model_rules_router,
     notifications_router,
     routing_router,
+    service_accounts_router,
     threads_router,
     wireguard_router,
 )
@@ -791,6 +792,9 @@ app.include_router(notifications_router)
 # require_principal, so application keys never reach them.
 app.include_router(routing_router)
 app.include_router(model_rules_router)
+# Service accounts, the owners of machines' application keys (#378): each
+# route declares require_principal.
+app.include_router(service_accounts_router)
 
 
 # =============================================================================

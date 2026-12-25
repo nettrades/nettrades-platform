@@ -66,7 +66,7 @@ curl -X POST https://<domain>/api/application-keys/<key_id>/revoke \
   -H "Content-Type: application/json" -d '{"reason": "no longer needed"}'
 ```
 
-An administrator makes a key for a service account by adding `"principal_id": "prn_..."`. A key for another person is refused: people make their own.
+An administrator makes a key for a [service account](identity.md#service-accounts) by adding `"principal_id": "prn_..."`. A key for another person is refused: people make their own.
 
 Lists never hold the key or its hash. They show the name, last 4 characters, scopes, expiry, quotas, `total_requests`, `last_used_at` and whether the key is revoked, with when, by whom and why.
 

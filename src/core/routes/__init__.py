@@ -10,6 +10,7 @@ from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
 from .routing import router as routing_router
+from .service_accounts import router as service_accounts_router
 from .threads import router as threads_router
 from .wireguard import router as wireguard_router
 
@@ -24,4 +25,5 @@ __all__ = [
     "notifications_router",
     "routing_router",
     "model_rules_router",
+    "service_accounts_router",
 ]
