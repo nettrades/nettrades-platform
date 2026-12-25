@@ -158,6 +158,31 @@ func TestALostConnectionContinuesWhereItWas(t *testing.T) {
 	}
 }
 
+// A drive can need longer for its work than a silent connection is given. That
+// says nothing about the connection: the site has sent everything, and one
+// request must be enough.
+func TestASlowDriveIsNotALostConnection(t *testing.T) {
+	s := newSite(t, model)
+	dir := t.TempDir()
+	d := quick(s, dir)
+	flushes := 0
+	d.sync = func(f *os.File) error {
+		flushes++
+		time.Sleep(d.timing.stall + 50*time.Millisecond)
+		return f.Sync()
+	}
+	j := waitJob(t, d, start(t, d, s.request()).ID)
+	if j.State != StateDone || file(t, dir, "m.gguf") != model {
+		t.Fatalf("%+v", j)
+	}
+	if flushes == 0 {
+		t.Fatal("the drive was never slow")
+	}
+	if a := s.asked(); len(a) != 1 {
+		t.Errorf("asked %d times: %v", len(a), a)
+	}
+}
+
 func TestProgressCountsAsANewStart(t *testing.T) {
 	// More lost connections than maxTries, but each brings something.
 	s := newSite(t, model, breaks(1000), breaks(1000), breaks(1000), breaks(1000), breaks(1000), breaks(1000))

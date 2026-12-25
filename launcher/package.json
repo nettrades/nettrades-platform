@@ -83,7 +83,6 @@
       "models-view.css",
       "window-guard.js",
       "permission-policy.js",
-      "emergency-access.js",
       "external-url.js",
       "ipc-validate.js",
       "selling-view.js",

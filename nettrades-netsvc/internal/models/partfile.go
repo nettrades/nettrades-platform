@@ -98,16 +98,17 @@ type partFile struct {
 	name   string   // what the file is called when it is complete
 	f      *os.File
 	digest hash.Hash
-	size   int64 // written and in the digest
-	saved  int64 // size at the last flush
+	sync   func(*os.File) error // puts what was written on the disk
+	size   int64                // written and in the digest
+	saved  int64                // size at the last flush
 	meta   partMeta
 }
 
 // openPart opens (or creates) the unfinished file for req. What is already
 // there is kept when it belongs to the same SHA-256; the caller then reads it
 // with rehash before it writes. Otherwise the file starts empty.
-func openPart(root *os.Root, req Request) (*partFile, error) {
-	p := &partFile{root: root, name: req.Filename, digest: sha256.New(),
+func openPart(root *os.Root, req Request, sync func(*os.File) error) (*partFile, error) {
+	p := &partFile{root: root, name: req.Filename, digest: sha256.New(), sync: sync,
 		meta: partMeta{Version: 1, SHA256: req.SHA256, URL: plainURL(req.URL), Total: -1}}
 	have := int64(0)
 	if m, ok := readMeta(root, p.name); ok && req.SHA256 != "" && m.SHA256 == req.SHA256 {
@@ -190,7 +191,7 @@ func (p *partFile) restart() error {
 // was, and the next flush tries again.
 func (p *partFile) flush() error {
 	p.saved = p.size
-	if err := p.f.Sync(); err != nil {
+	if err := p.sync(p.f); err != nil {
 		return err
 	}
 	_ = p.describe()
@@ -229,7 +230,7 @@ func (p *partFile) sum() string { return hex.EncodeToString(p.digest.Sum(nil)) }
 
 // finish closes the complete file and gives it its name.
 func (p *partFile) finish() error {
-	if err := p.f.Sync(); err != nil {
+	if err := p.sync(p.f); err != nil {
 		return err
 	}
 	if err := p.f.Close(); err != nil {
