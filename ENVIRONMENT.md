@@ -33,7 +33,7 @@
 | Docker compose file | `~/nettrades-platform/deploy/docker/docker-compose.yaml` |
 | .env file | `~/nettrades-platform/deploy/docker/.env` |
 | Install logs | `~/nettrades-platform/logs/install-modules-*.log` |
-| Emergency access | `~/.nettrades/emergency/credentials.txt` |
+| Nobody can sign in to Odoo | `./scripts/reset-odoo-admin-password.sh` |
 
 ## Ports
 
@@ -70,8 +70,6 @@ The platform runs a single PostgreSQL instance with three verified logical datab
 Created by the seed script (if run):
 
 - `admin` / `<from .env ODOO_ADMIN_PASSWORD>` — system admin
-- `emergency` / `<random>` — created at deploy time, in
-  `~/.nettrades/emergency/credentials.txt`
 
 ## External Dependencies
 
