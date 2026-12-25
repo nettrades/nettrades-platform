@@ -190,8 +190,9 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
   `src/core/odoo_proxy/main.py` `/jsonrpc`.
 - **"Where is the model whitelist?"** → `src/core/odoo_proxy/main.py`,
   `ALLOWED_MODELS` set.
-- **"How do I register a GPU node?"** → `POST /api/v1/gpu/register` in
-  `odoo-modules/nettrades_gpu_admin/controllers/main.py`.
+- **"How does a computer join?"** → `POST /nodes/enrol` in `src/core/app.py`
+  and `src/core/node_enrolment.py`; its row in the node list is in
+  `src/core/node_store.py`.
 - **"Where does the health monitor run?"** → `src/core/node_health.py`,
   started in `src/core/app.py` lifespan.
 - **"Which model answers, and on which engine?"** → `placement.py` (`plan()`), under the rule of `model_rules.py`.
