@@ -104,7 +104,7 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
 | `tools/odoo_tools.py` | Async JSON-RPC helpers for Odoo models. |
 | `tools/ros2_tools.py` | ROS2 telemetry. **Uses `self.env` outside a model — needs restructuring.** |
-| `odoo_proxy/main.py` | FastAPI proxy to Odoo. `/jsonrpc` accepts only the models and methods on its list. |
+| `odoo_proxy/main.py` | FastAPI proxy to Odoo. `/jsonrpc` accepts only the models on its list. |
 | `odoo_proxy/auth.py` | `/auth/login`, `/auth/logout`, `/auth/status`. **Sessions not stored.** |
 | `odoo_proxy/mode.py` | Red/Yellow/Green modes. |
 | `odoo_proxy/requirements.txt` | Dependencies. Missing several (see `KNOWN-ISSUES.md`). |
