@@ -25,6 +25,21 @@ pytestmark = pytest.mark.skipif(not BAO, reason="no bao binary (set BAO_BIN)")
 SCRIPT = REPO / "scripts" / "init-openbao.sh"
 
 
+# The servers that these tests started.
+_servers: list[subprocess.Popen] = []
+
+
+def _end_servers():
+    """End the servers that are still running, and only those: another bao
+    server on this computer belongs to somebody else, for example to a part of
+    the tests that runs at the same time."""
+    while _servers:
+        server = _servers.pop()
+        if server.poll() is None:
+            os.killpg(server.pid, signal.SIGKILL)
+            server.wait(10)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def _kill_orphan_bao_servers():
     """Kill any bao server that outlived its test.
@@ -34,7 +49,27 @@ def _kill_orphan_bao_servers():
     shell waits on the pipe long after pytest has exited.
     """
     yield
-    subprocess.run(["pkill", "-9", "-f", "bao server"], check=False)
+    _end_servers()
+
+
+def test_only_the_servers_of_these_tests_are_ended():
+    def server():  # looks like one: "bao server ..." in the list of processes
+        return subprocess.Popen(
+            ["bash", "-c", "exec -a 'bao server -config=x' sleep 60"],
+            start_new_session=True,
+        )
+
+    ours, somebody_elses = server(), server()
+    try:
+        _servers.append(ours)
+        _end_servers()
+        assert ours.poll() == -signal.SIGKILL
+        assert somebody_elses.poll() is None
+    finally:
+        for p in (ours, somebody_elses):
+            if p.poll() is None:
+                p.kill()
+            p.wait(10)
 
 
 def _free_port():
@@ -44,6 +79,10 @@ def _free_port():
 
 
 class Vault:
+    """A real OpenBao server with an empty folder of its own. The
+    performance_multiplier only sets how long a server waits for others before
+    it elects itself: 2 seconds instead of 10, for every test here."""
+
     def __init__(self, root: Path):
         self.root = root
         self.port, self.cport = _free_port(), _free_port()
@@ -56,7 +95,7 @@ class Vault:
         (root / "cfg.hcl").write_text(f"""
 ui = false
 disable_mlock = true
-storage "raft" {{ path = "{self.data}"  node_id = "t1" }}
+storage "raft" {{ path = "{self.data}"  node_id = "t1"  performance_multiplier = 1 }}
 listener "tcp" {{ address = "127.0.0.1:{self.port}"  cluster_address = "127.0.0.1:{self.cport}"  tls_disable = 1 }}
 api_addr = "{self.addr}"
 cluster_addr = "http://127.0.0.1:{self.cport}"
@@ -81,6 +120,7 @@ cluster_addr = "http://127.0.0.1:{self.cport}"
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
+        _servers.append(self.proc)
         for _ in range(80):
             if self.bao("status").returncode in (0, 2):
                 return
