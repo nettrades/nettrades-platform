@@ -96,6 +96,9 @@ services:
       - --providers.docker=true
       - --providers.docker.endpoint=unix:///var/run/docker.sock
       - --providers.docker.exposedbydefault=false
+      # Traefik is only on "web". Several services are on "internal" too, and
+      # without this Traefik may pick that address, which it cannot reach.
+      - --providers.docker.network=web
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
       # Redirect all HTTP traffic to HTTPS
@@ -213,7 +216,9 @@ services:
     # with it the database manager) is off. The installer's first set-up
     # runs its own command (odoo -d odoo -i base), unaffected by this one.
     # "$$" is Compose for a literal "$": the filter is ^odoo$.
-    command: ["--database=odoo", "--db-filter=^odoo$$", "--no-database-list"]
+    # --proxy-mode: Traefik ends the TLS, so Odoo has to read the visitor's
+    # address and "https" from Traefik's headers (its live updates need it).
+    command: ["--database=odoo", "--db-filter=^odoo$$", "--no-database-list", "--proxy-mode"]
     # Odoo is the trusted governance layer - always use runc for performance
     runtime: ${RUNTIME_ODOO:-}
     ports:
@@ -247,15 +252,19 @@ services:
       - NUMEXPR_NUM_THREADS=1
     labels:
       - traefik.enable=true
-      # Route to /odoo path on the main domain
-      - traefik.http.routers.odoo.rule=Host(`${DOMAIN}`) && PathPrefix(`/odoo`)
+      # Odoo's pages are at /odoo, and they load and call the other paths below
+      # by their own names (/web/login, /web/assets, /mail, /websocket ...), so
+      # the path goes to Odoo unchanged. Not routed: the database manager and
+      # the remote-procedure interfaces (/jsonrpc, /xmlrpc, /json), which
+      # services reach inside the Docker network.
+      - "traefik.http.routers.odoo.rule=Host(`${DOMAIN}`) && !PathPrefix(`/web/database`) && PathRegexp(`^/((odoo|web|websocket|bus|mail|discuss|report|website|my|portal|html_editor|web_editor|web_unsplash|base_import|base_setup|auth_oauth|digest|llm|scoped_app|logo)(/|$$)|logo[.]png$$|[a-z0-9_]+/static/)`)"
+      # above the landing page (10), below the API (100)
+      - traefik.http.routers.odoo.priority=50
       - traefik.http.services.odoo.loadbalancer.server.port=8069
-      # Strip the /odoo prefix before forwarding to Odoo
-      - traefik.http.middlewares.odoo-strip.stripprefix.prefixes=/odoo
+      # burst: one page of Odoo loads dozens of files at once
       - traefik.http.middlewares.odoo-ratelimit.ratelimit.average=100
-      # one label only: a second 'routers.odoo.middlewares' silently replaced the first,
-      # which dropped the /odoo prefix strip
-      - traefik.http.routers.odoo.middlewares=odoo-strip,odoo-ratelimit
+      - traefik.http.middlewares.odoo-ratelimit.ratelimit.burst=200
+      - traefik.http.routers.odoo.middlewares=odoo-ratelimit
     networks:
       - web
       - internal
