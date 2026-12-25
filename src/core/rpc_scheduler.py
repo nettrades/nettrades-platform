@@ -23,15 +23,19 @@
 #     4. Reject no-op distributed offload: if -ngl is 0 or the remote
 #        share is < 1%, omit the --rpc flags entirely.
 #
-# WHY NOT IN ODOO:
-#   - Survives Odoo upgrades.
-#   - Can be triggered from the Launcher without going through the
-#     Odoo UI.
-#   - When the backend is swapped to Salesforce/SAP, only the read and
-#     persist calls change. The layer-assignment algorithm is unchanged.
+# WHERE THE CLUSTER COMES FROM (#24, ADR-043):
+#   The cluster and its workers are the Coordinator's own records in
+#   nettrades_infra (cluster_store.py, migration 0012): an administrator
+#   manages them through /rpc-clusters, and the workers' rows are kept
+#   current by their heartbeats (node_store.py). Nothing here calls Odoo,
+#   so a cluster starts, fails over and restarts with Odoo stopped or
+#   removed. Without the database the scheduler raises RPCSchedulerError
+#   and pre_generation_check returns False, so the supervisor applies the
+#   failover policy instead of guessing.
 #
 # INTEGRATION POINTS:
-#   - Odoo: reads gpu.cluster and gpu.node via the odoo-proxy.
+#   - nettrades_infra: cluster_store reads the cluster and its workers and
+#     keeps the last layer assignment.
 #   - Docker: recreates llama-rpc-master via the docker socket.
 #   - Supervisor: called from _on_rpc_node_failure and /rpc/relaunch.
 #
@@ -74,13 +78,9 @@
 #     failures and returns `vram_lost_mb` in the response.
 #
 # UPDATES (2026-10-19):
-#   - `_find_warm_spare()` is now async. It awaits `asyncio.to_thread`
-#     around `_odoo_rpc_sync_search` so the Odoo query does not block
-#     the asyncio event loop. A 15-second synchronous Odoo call inside
-#     an async function freezes every other request served by the
-#     LangGraph container for the duration of the call, which is
-#     especially damaging during a demo failover because the Launcher
-#     health probe and any in-flight chat request are stalled by it.
+#   - `_find_warm_spare()` is async, so its lookup never blocks the
+#     event loop during a failover. Since #24 the lookup is an async
+#     query on nettrades_infra.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -95,25 +95,18 @@ import json
 import logging
 import os
 import re
-import socket
 import subprocess
 from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from odoo_service_user import NOT_CONFIGURED, service_credentials
+import cluster_store
 
 _logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------
 # Configuration
 # -----------------------------------------------------------------------------
-PROXY_URL = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-PROXY_API_KEY = os.getenv("ODOO_API_KEY", "")
-ODOO_DB = os.getenv("ODOO_DB", "odoo")
-# The Odoo account comes from odoo_service_user at each call (#3): the
-# scoped service user only, never an administrator, and never a default.
-
 # Paths inside the langgraph-server container.
 COMPOSE_FILE = os.getenv(
     "RPC_COMPOSE_FILE",
@@ -224,63 +217,22 @@ class RPCScheduler:
 
     def __init__(self, connector=None):
         """
-        connector is an optional override for future use with the connector
-        framework. When None, uses the odoo-proxy directly over httpx.
+        connector is kept for callers that pass one; the cluster and its
+        workers are always read from nettrades_infra (cluster_store).
         """
         self.connector = connector
 
     # -------------------------------------------------------------------------
-    # Odoo RPC helpers
+    # nettrades_infra
     # -------------------------------------------------------------------------
 
     @staticmethod
-    def _service_user():
-        """The Odoo service user's (uid, password), or RPCSchedulerError."""
-        creds = service_credentials()
-        if creds is None:
-            raise RPCSchedulerError(NOT_CONFIGURED)
-        return creds
-
-    async def _odoo_rpc(
-        self,
-        model: str,
-        method: str,
-        args: List[Any],
-        kwargs: Optional[Dict[str, Any]] = None,
-    ) -> Any:
-        """
-        Call an Odoo model method via the odoo-proxy's JSON-RPC endpoint.
-
-        All reads and writes go through this helper. Using the proxy
-        instead of the direct Odoo endpoint means the scheduler works
-        inside the langgraph-server container without needing the Odoo
-        URL, and the proxy handles authentication with the service user.
-        """
-        payload = {
-            "jsonrpc": "2.0",
-            "method": "call",
-            "params": {
-                "service": "object",
-                "method": "execute_kw",
-                "args": [
-                    ODOO_DB,
-                    *self._service_user(),
-                    model,
-                    method,
-                    args,
-                    kwargs or {},
-                ],
-            },
-            "id": 1,
-        }
-        headers = {"X-API-Key": PROXY_API_KEY, "Content-Type": "application/json"}
-        async with httpx.AsyncClient(timeout=15) as client:
-            r = await client.post(f"{PROXY_URL}/jsonrpc", json=payload, headers=headers)
-            r.raise_for_status()
-            body = r.json()
-            if body.get("error"):
-                raise RPCSchedulerError(f"Odoo error: {body['error']}")
-            return body.get("result")
+    def _pool():
+        """The nettrades_infra pool, or RPCSchedulerError without it."""
+        try:
+            return cluster_store.pool()
+        except cluster_store.Unavailable as e:
+            raise RPCSchedulerError(str(e)) from None
 
     # -------------------------------------------------------------------------
     # Read cluster state
@@ -290,14 +242,13 @@ class RPCScheduler:
         self, cluster_id: int
     ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         """
-        Read the cluster record and its RPC worker nodes from Odoo.
+        Read the cluster record and its active RPC workers from
+        nettrades_infra (cluster_store.read_for_scheduler).
 
-        Field names — important:
-          The gpu.node model uses `wireguard_ip` (set at registration
-          time to either the WireGuard address or the spoke's LAN IP)
-          and `state` (active / inactive). Reading any other field name
-          causes search_read to silently drop the field, and the
-          scheduler then fails to find any usable workers.
+        Each worker is a dict with: id (its node_key), name, hostname,
+        wireguard_ip (its WireGuard address, else its endpoint's host),
+        gpus, compute_profile ({model_cached, vram_gb}), state and
+        last_seen (UTC, "%Y-%m-%d %H:%M:%S", from its last heartbeat).
 
         The `gpus` field is a JSON list. Each entry describes one GPU:
             {
@@ -308,55 +259,12 @@ class RPCScheduler:
               "rpc_port": 50052,
               ...
             }
-        Reading it lets effective_capacity compute real VRAM even when
-        the (non-stored) total_vram_gb compute field is unavailable.
+        Reading it lets effective_capacity compute real VRAM.
         """
-        clusters = await self._odoo_rpc(
-            "gpu.cluster",
-            "read",
-            [[cluster_id]],
-            {
-                "fields": [
-                    "id",
-                    "name",
-                    "layer_assignment",
-                    "wireguard_mesh_subnet",
-                    "allow_dynamo_fallback",
-                    "allow_rpc_partial_fallback",
-                    "allow_marketplace_fallback",
-                    "allow_external_api_fallback",
-                    "external_api_provider",
-                    "external_api_model",
-                ]
-            },
-        )
-        if not clusters:
-            raise RPCSchedulerError(f"Cluster {cluster_id} not found")
-
-        nodes = await self._odoo_rpc(
-            "gpu.node",
-            "search_read",
-            [
-                [
-                    ("cluster_id", "=", cluster_id),
-                    ("inference_capability", "=", "rpc_worker"),
-                    ("state", "=", "active"),
-                ]
-            ],
-            {
-                "fields": [
-                    "id",
-                    "name",
-                    "hostname",
-                    "wireguard_ip",
-                    "gpus",
-                    "compute_profile",
-                    "state",
-                    "last_seen",
-                ]
-            },
-        )
-        return clusters[0], nodes
+        try:
+            return await cluster_store.read_for_scheduler(self._pool(), cluster_id)
+        except cluster_store.NotFound:
+            raise RPCSchedulerError(f"Cluster {cluster_id} not found") from None
 
     # -------------------------------------------------------------------------
     # Pre-generation health check
@@ -385,20 +293,20 @@ class RPCScheduler:
         """
         try:
             cluster, nodes = await self.read_cluster_and_nodes(cluster_id)
-        except RPCSchedulerError:
-            _logger.warning("pre_generation_check: cluster %s not found", cluster_id)
+        except RPCSchedulerError as e:
+            _logger.warning("pre_generation_check: %s", e)
             return False
-        except httpx.HTTPError as e:
-            # Odoo or the proxy is unreachable or returned an error.
-            # Treat this as "cannot verify the cluster", which is what
-            # we want: the caller then evaluates the failover policy.
-            # If the policy permits Dynamo, the request routes there.
-            # If not, it fails loudly. It never silently downgrades to
-            # local CPU.
+        except Exception as e:
+            # The database is unreachable or returned an error. Treat
+            # this as "cannot verify the cluster", which is what we want:
+            # the caller then evaluates the failover policy. If the policy
+            # permits Dynamo, the request routes there. If not, it fails
+            # loudly. It never silently downgrades to local CPU.
             _logger.warning(
-                "pre_generation_check: Odoo unreachable (%s) — "
-                "cluster cannot be verified; treating as unreachable",
-                e,
+                "pre_generation_check: cluster %s cannot be read (%s); "
+                "treating it as unreachable",
+                cluster_id,
+                type(e).__name__,
             )
             return False
         if not nodes:
@@ -449,9 +357,10 @@ class RPCScheduler:
         # 1-deep accept queue fills with phantom connections, and the
         # worker becomes unreachable until the process is killed.
         #
-        # Instead use the spoke's 10-second heartbeat. Odoo's
-        # gpu.node.last_seen is updated on every /api/v1/gpu/heartbeat POST.
-        # A node whose last_seen is older than 30 seconds is offline.
+        # Instead use the worker's 10-second heartbeat: each one updates
+        # its row's last_heartbeat in nettrades_infra (node_store), which
+        # read_cluster_and_nodes gives as last_seen. A node whose last_seen
+        # is older than 30 seconds is offline.
         # Same threshold as the health monitor's heartbeat_staleness.
         from datetime import datetime as _dt
         from datetime import timezone
@@ -488,7 +397,7 @@ class RPCScheduler:
         # ---- Check (b): VRAM sufficiency ----------------------------------
         # Even if every worker is reachable, the cluster must have enough
         # total VRAM to hold the model. This catches the case where a
-        # worker was removed from gpu.node in Odoo, or where the cluster
+        # worker was removed from the cluster, or where the cluster
         # was undersized at launch and never had enough capacity.
         #
         # Without this check, an undersized cluster would pass the TCP
@@ -716,16 +625,15 @@ class RPCScheduler:
         self, cluster_id: int, assignment: Dict[str, Any]
     ) -> None:
         """
-        Write the layer assignment back to gpu.cluster.layer_assignment.
+        Keep the layer assignment in nettrades_rpc_cluster.layer_assignment.
 
         Preserved even when the cluster is stopped, so the operator can
         inspect the topology that was last running.
         """
-        await self._odoo_rpc(
-            "gpu.cluster",
-            "write",
-            [[cluster_id], {"layer_assignment": assignment}],
-        )
+        try:
+            await cluster_store.save_assignment(self._pool(), cluster_id, assignment)
+        except cluster_store.NotFound:
+            raise RPCSchedulerError(f"Cluster {cluster_id} not found") from None
 
     def write_rpc_env(self, rpc_backends: List[str], rpc_split: List[str]) -> None:
         """
@@ -1001,15 +909,11 @@ class RPCScheduler:
         fail-loud). The scheduler never silently degrades to a smaller
         model.
 
-        ## Async note (2026-10-19)
+        ## Async note
 
-        This method is `async` even though its body is mostly pure
-        Python. The one I/O call — the Odoo query for candidate spares —
-        is dispatched to a worker thread via `asyncio.to_thread` so the
-        synchronous `httpx.Client` inside `_odoo_rpc_sync_search` does
-        not block the LangGraph event loop. A 15-second Odoo call
-        inside an async function freezes every other request served by
-        the container for the duration of the call.
+        This method is `async` because its one I/O call, the query for
+        candidate spares (cluster_store.spare_candidates), is an async
+        database query: a failover never blocks the event loop.
         """
         # ---- 1. Compute surviving cluster VRAM ---------------------------
         surviving_vram_mb = sum(self._node_vram_mb(n) for n in surviving_nodes)
@@ -1022,48 +926,27 @@ class RPCScheduler:
         required_vram_mb = int((model_size_bytes / (1024 * 1024)) * 1.15)
 
         # ---- 3. Query candidate spares -----------------------------------
-        # A candidate is any gpu.node in the same cluster that:
-        #   - is an rpc_worker
-        #   - is active
+        # A candidate is any worker of the same cluster that:
+        #   - is an active rpc_worker
         #   - is not already contributing to the surviving cluster
         #   - is not the failed node itself
         #
-        # We include nodes that were never part of the cluster — a cold
-        # spare that has been warming up will appear here the moment its
+        # A spare that has been warming up appears here the moment its
         # `model_cached` flag flips true.
         #
-        # CRITICAL: do not pass an empty `not in []` list. Odoo's domain
-        # evaluator matches every row when the list is empty, which would
-        # cause the failed node to be returned as a viable spare for
-        # itself, followed by restart_without_node adding it back to the
-        # surviving set. That produces a "cluster" that contains only the
-        # node that just died, and the next request then has to fail
-        # over anyway — but the assignment is now corrupt.
-        #
-        # We also cast ids to int because Odoo's `not in` on an Integer
-        # field silently matches everything when the list contains
-        # strings instead of ints. That mistake is easy to make because
-        # the health monitor keys nodes by string (str(n.id)).
-        excluded_ids: List[int] = []
-        for n in surviving_nodes:
-            try:
-                excluded_ids.append(int(n["id"]))
-            except (KeyError, TypeError, ValueError):
-                pass
-        for eid in exclude_node_ids or []:
-            try:
-                excluded_ids.append(int(eid))
-            except (TypeError, ValueError):
-                pass
+        # CRITICAL: with nothing surviving and nothing excluded, refuse.
+        # "Exclude nobody" would offer the failed node as a spare for
+        # itself, and restart_without_node would add it back: a "cluster"
+        # holding only the node that just died, with a corrupt assignment.
+        # Node ids are node_keys (strings) and compared as strings.
+        excluded_ids: List[str] = [
+            str(n["id"]) for n in surviving_nodes if n.get("id") not in (None, "")
+        ]
+        excluded_ids += [
+            str(e) for e in (exclude_node_ids or []) if e not in (None, "")
+        ]
 
-        if excluded_ids:
-            domain = [
-                ("cluster_id", "=", cluster["id"]),
-                ("inference_capability", "=", "rpc_worker"),
-                ("state", "=", "active"),
-                ("id", "not in", excluded_ids),
-            ]
-        else:
+        if not excluded_ids:
             # No surviving nodes and no explicit exclusion. This should not
             # happen in practice because the caller always passes the
             # failed node id, but we fail safe: return None rather than
@@ -1078,22 +961,11 @@ class RPCScheduler:
             return None
 
         try:
-            spares = await asyncio.to_thread(
-                self._odoo_rpc_sync_search,
-                "gpu.node",
-                domain,
-                [
-                    "id",
-                    "name",
-                    "hostname",
-                    "wireguard_ip",
-                    "gpus",
-                    "compute_profile",
-                    "state",
-                ],
+            spares = await cluster_store.spare_candidates(
+                self._pool(), cluster["id"], excluded_ids
             )
         except Exception as e:
-            _logger.warning("Warm-spare lookup failed: %s", e)
+            _logger.warning("Warm-spare lookup failed: %s", type(e).__name__)
             return None
 
         # ---- 4. Filter candidates ----------------------------------------
@@ -1389,48 +1261,3 @@ class RPCScheduler:
             "failed_port": failed_port,
             "vram_lost_mb": failed_vram_mb,
         }
-
-    # -------------------------------------------------------------------------
-    # Synchronous Odoo search (used by _find_warm_spare)
-    # -------------------------------------------------------------------------
-
-    def _odoo_rpc_sync_search(self, model: str, domain: list, fields: list) -> list:
-        """
-        Synchronous Odoo search_read.
-
-        Used by `_find_warm_spare`. Since the 2026-10-19 fix, the caller
-        dispatches this method to a worker thread via
-        `asyncio.to_thread`, so the sync `httpx.Client` inside this
-        method does not block the asyncio event loop.
-
-        The function is kept synchronous because it is also reachable
-        from genuinely synchronous code paths (e.g. a future operator
-        CLI). The async/sync boundary lives at the caller, not here.
-        """
-        import httpx as _httpx
-
-        payload = {
-            "jsonrpc": "2.0",
-            "method": "call",
-            "params": {
-                "service": "object",
-                "method": "execute_kw",
-                "args": [
-                    ODOO_DB,
-                    *self._service_user(),
-                    model,
-                    "search_read",
-                    [domain],
-                    {"fields": fields},
-                ],
-            },
-            "id": 1,
-        }
-        headers = {"X-API-Key": PROXY_API_KEY, "Content-Type": "application/json"}
-        with _httpx.Client(timeout=15) as client:
-            r = client.post(f"{PROXY_URL}/jsonrpc", json=payload, headers=headers)
-            r.raise_for_status()
-            body = r.json()
-            if body.get("error"):
-                raise RPCSchedulerError(f"Odoo error: {body['error']}")
-            return body.get("result", []) or []

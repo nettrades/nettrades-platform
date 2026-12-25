@@ -39,7 +39,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | Module and function | Platform replacement | Issue | Status |
 |---|---|---|---|
 | **gpu_admin:** NODE registration and tokens | NODE enrolment, a per-NODE credential, signed heartbeats | #162, #167 | done |
-| gpu_admin: `gpu.node`, `gpu.cluster`, subnets | NODE registry and clusters in `nettrades_infra` | #24 | planned |
+| gpu_admin: `gpu.node`, `gpu.cluster`, subnets | NODE registry and clusters in `nettrades_infra` | #24 | clusters shipped (`/rpc-clusters`); subnets planned |
 | gpu_admin: health watchdog, high-utilisation alert (scheduled jobs) | Health monitor (ADR-008), plus alerts as notifications | #24, #266 | planned |
 | gpu_admin: model routing policy (`inference.model.policy`, `multimodal.config`) | Provider placement and ADR-037 data classes | #250 | planned |
 | gpu_admin: network scan, install and remove a node | NODE discovery and enrolment by the NODE itself; the dashboard lists unenrolled NODEs (ADR-048). Removing a NODE: revoke (#162) | #6, ADR-048 | planned |

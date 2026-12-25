@@ -8,6 +8,7 @@ has an entry, and that major versions come one per pull request (AGENTS.md
 makes a major bump a separate decision).
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,13 @@ import yaml
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / ".github" / "dependabot.yml"
 
-# What Dependabot looks for in a directory, per ecosystem.
+# What Dependabot looks for in a directory, per ecosystem. For docker it reads
+# every file with "dockerfile" in its name, such as Dockerfile.langgraph.
 MANIFESTS = {
-    "pip": ("requirements.txt", "requirements-dev.txt", "pyproject.toml"),
-    "npm": ("package.json",),
-    "gomod": ("go.mod",),
-    "docker": ("Dockerfile",),
+    "pip": r"requirements(-dev)?\.txt|pyproject\.toml",
+    "npm": r"package\.json",
+    "gomod": r"go\.mod",
+    "docker": r"(?i).*dockerfile.*",
 }
 
 # The manifests of the code we build and ship. Each must have an entry.
@@ -31,7 +33,8 @@ SHIPPED = [
     ("npm", "/launcher"),
     ("gomod", "/nettrades-netsvc"),
     ("gomod", "/deploy/kubernetes/distributed-gpu/controller/wg-peer-manager"),
-    ("docker", "/src/core"),
+    ("docker", "/deploy/docker"),
+    ("docker", "/deploy/docker/nettrades-ui"),
     ("github-actions", "/"),
 ]
 
@@ -54,8 +57,27 @@ def test_every_entry_points_at_a_manifest(config):
         if eco == "github-actions":
             assert (REPO / ".github" / "workflows").is_dir()
             continue
-        names = MANIFESTS[eco]
-        assert any((folder / n).is_file() for n in names), f"{eco} {d}: none of {names}"
+        wanted = MANIFESTS[eco]
+        assert any(
+            f.is_file() and re.fullmatch(wanted, f.name) for f in folder.iterdir()
+        ), f"{eco} {d}: no file like {wanted}"
+
+
+def test_the_coordinators_own_images_are_covered(config):
+    """The folders of the Dockerfiles that Compose builds for the default
+    installation, except the Odoo proxy, which leaves the platform (ADR-043)."""
+    compose = REPO / "deploy" / "docker" / "docker-compose.yaml"
+    folders = {
+        "/" + str(Path(b["dockerfile"]).parent)
+        for s in yaml.safe_load(compose.read_text(encoding="utf-8"))[
+            "services"
+        ].values()
+        if isinstance(b := s.get("build"), dict) and "dockerfile" in b
+    }
+    have = {
+        u["directory"] for u in config["updates"] if u["package-ecosystem"] == "docker"
+    }
+    assert folders and folders <= have, folders - have
 
 
 def test_every_shipped_manifest_has_an_entry(config):
@@ -74,3 +96,22 @@ def test_updates_are_weekly_grouped_and_limited(config):
         for g in groups.values():
             # Major versions are never grouped: each is its own pull request.
             assert set(g["update-types"]) <= {"minor", "patch"}, name
+
+
+def test_the_odoo_image_is_the_version_its_add_ons_are_written_for(config):
+    """The Odoo add-ons, ours and the ones the installer fetches, are written
+    for one major version. Another one stops a fresh installation, so an
+    update of the image alone is not offered."""
+    image = (REPO / "deploy" / "docker" / "Dockerfile.odoo").read_text(encoding="utf-8")
+    addons = (REPO / "scripts" / "prepare-odoo-addons.sh").read_text(encoding="utf-8")
+    [version] = re.findall(r"^FROM odoo:([\d.]+)$", image, re.MULTILINE)
+    branches = set(re.findall(r"git clone .*--branch ([\d.]+) \S*odoo/odoo", addons))
+    assert branches == {version}
+
+    [entry] = [
+        u
+        for u in config["updates"]
+        if (u["package-ecosystem"], u["directory"]) == ("docker", "/deploy/docker")
+    ]
+    ignored = {i["dependency-name"]: i["update-types"] for i in entry["ignore"]}
+    assert ignored == {"odoo": ["version-update:semver-major"]}

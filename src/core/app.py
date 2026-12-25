@@ -90,14 +90,18 @@ from pydantic import (
     ValidationError,
 )
 
+import application_keys
+import cluster_store
 import db
 import inference_providers
 import node_enrolment
 import node_policy
 import node_store
 import node_tls
+import notifications
 import operational_mode
 import placement
+import router_policy
 import tenancy
 from identity import access as identity_access
 from identity import principals as identity_principals
@@ -117,11 +121,15 @@ from odoo_service_user import NOT_CONFIGURED, service_credentials
 from routes import (
     assistants_router,
     health_router,
+    inference_router,
     invoke_router,
     metrics_router,
+    notifications_router,
+    routing_router,
     threads_router,
     wireguard_router,
 )
+from routes.inference import finish_cleanups
 from security.prompt_injection import PromptInjectionMiddleware
 
 # -----------------------------------------------------------------------------
@@ -496,6 +504,17 @@ async def _node_inventory_loop(interval_seconds: int = 60):
 # =============================================================================
 # APPLICATION LIFESPAN (Startup / Shutdown)
 # =============================================================================
+async def _notification_prune_loop(pool, every_seconds: int = 24 * 3600) -> None:
+    """Delete notifications older than NETTRADES_NOTIFICATION_DAYS: once at
+    start, then daily (#266). A failure is logged and tried again next time."""
+    while True:
+        try:
+            await notifications.prune(pool)
+        except Exception as e:
+            logger.error("old notifications not deleted: %s", e)
+        await asyncio.sleep(every_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -526,15 +545,21 @@ async def lifespan(app: FastAPI):
     # is the rest of the NODEs' policy (issue #184).
     operational_mode.configure(pools.infra)
     node_policy.configure(pools.infra)
+    # RPC clusters (#24): the scheduler and the supervisor read them here.
+    cluster_store.configure(pools.infra)
     # Data-centre inference providers (#180): their keys are in OpenBao under
     # the provider token; their hosts count as the organisation's own.
     inference_providers.configure(
         inference_providers.OpenBaoCredentialStore.from_env(os.environ)
     )
-    await inference_providers.refresh_hosts(pools.infra)
-    # Placement of general requests (#250): reads the provider registry from
-    # nettrades_infra; a wrong NETTRADES_LOCAL_QUEUE_TARGET stops the start.
-    placement.configure(pools.infra)
+    # The AI Router (#250, #435): a wrong NETTRADES_LOCAL_QUEUE_TARGET stops
+    # the start. What it needs for a decision (the registered engines and
+    # their keys, the routing policy, the operational mode) is read now and
+    # then every few seconds, so that no request waits for it.
+    placement.configure()
+    await placement.refresh(pools.infra)
+    # Notifications (#266): the NODE health callbacks write with this pool.
+    notifications.configure(pools.infra)
     # This Coordinator's tenant and default workspace (#29, ADR-028), created
     # at first start. A failure is logged, not fatal: nothing needs it yet,
     # and it is created at the next start.
@@ -574,6 +599,13 @@ async def lifespan(app: FastAPI):
         monitor = get_health_monitor()
         monitor.start()
         logger.info("Node health monitor started")
+        # Admins and operators are told when a NODE goes offline and when
+        # it is back (#266). Registered once per process.
+        notifications.watch_node_health(monitor)
+        prune_task = asyncio.create_task(_notification_prune_loop(pools.infra))
+        app.state.routing_task = asyncio.create_task(
+            placement.refresh_loop(pools.infra)
+        )
 
         # Start the periodic inventory refresh (every 60 seconds).
         inventory_task = asyncio.create_task(_node_inventory_loop())
@@ -599,6 +631,7 @@ async def lifespan(app: FastAPI):
         app.state.ml_models = ml_models
         app.state.health_monitor = monitor
         app.state.inventory_task = inventory_task
+        app.state.notification_prune_task = prune_task
 
         yield
 
@@ -621,6 +654,24 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.warning(f"Error stopping NODE TLS listener: {e}")
 
+        # Stop reading the routing data.
+        task = getattr(app.state, "routing_task", None)
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+        # Stop deleting old notifications.
+        task = getattr(app.state, "notification_prune_task", None)
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
         # Cancel the periodic inventory loop.
         try:
             if hasattr(app.state, "inventory_task"):
@@ -632,11 +683,22 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.warning(f"Error stopping inventory loop: {e}")
 
+        # Streamed requests write their records when they end: let the last
+        # ones finish before the pools are closed.
+        try:
+            await finish_cleanups()
+        except Exception as e:
+            logger.warning(f"Error finishing streamed requests: {e}")
+
         ml_models.clear()
         operational_mode.configure(None)
         node_policy.configure(None)
+        cluster_store.configure(None)
         inference_providers.configure(None)
-        placement.configure(None)
+        router_policy.reset()
+        placement.configure()
+        await placement.close()
+        notifications.configure(None)
         operational_mode.set_registered_hosts(set())
         await db.close_pools(pools)
         logger.info("LangGraph agent shutdown complete")
@@ -675,18 +737,40 @@ if _cors_origins:
         allow_origins=_cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-API-Key"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "X-API-Key",
+            "X-NETTRADES-Workspace",
+        ],
     )
 
 # Public routers — no API key required
 app.include_router(health_router)
 app.include_router(metrics_router)
 
-# Protected routers — API key required (per-router, not app-level)
-app.include_router(invoke_router, dependencies=[Depends(require_api_key)])
-app.include_router(threads_router, dependencies=[Depends(require_api_key)])
-app.include_router(assistants_router, dependencies=[Depends(require_api_key)])
-app.include_router(wireguard_router, dependencies=[Depends(require_api_key)])
+# The agent routers callers use: an application key with the "agents" scope
+# (#179), or the service key. identity_access.require_access checks the key,
+# its scope, its workspace and its quota; the caller is kept on
+# request.state.caller for the route.
+_agents = identity_access.require_access("agents")
+app.include_router(invoke_router, dependencies=[Depends(_agents)])
+app.include_router(threads_router, dependencies=[Depends(_agents)])
+app.include_router(assistants_router, dependencies=[Depends(_agents)])
+
+# The OpenAI-compatible inference API (#26): each route declares
+# require_access with its own scope (inference, models:read).
+app.include_router(inference_router)
+
+# WireGuard peers (#265): each route declares require_principal with its
+# roles, so a signed-in administrator or operator, or the service key, may
+# use them.
+app.include_router(wireguard_router)
+# Notifications (#266): each route declares require_principal.
+app.include_router(notifications_router)
+# The AI Router's settings, engines and preview (#435): each route declares
+# require_principal, so application keys never reach them.
+app.include_router(routing_router)
 
 
 # =============================================================================
@@ -1643,6 +1727,152 @@ async def revoke_invitation(
 
 
 # =============================================================================
+# APPLICATION KEYS (#179, ADR-044)
+# =============================================================================
+# Keys for the public API (application_keys.py). Managing them needs a
+# signed-in principal or the service key, never an application key
+# (require_principal refuses one with 403).
+#
+#   POST /application-keys               make a key; the key is in this answer
+#                                        only, and is never shown again
+#   GET  /application-keys               the caller's keys; an administrator
+#                                        or auditor sees every key
+#   POST /application-keys/{id}/revoke   the key's owner or an administrator
+#
+# A person makes keys for themselves. A key for a machine belongs to a
+# service account, made by an administrator (principal_id names it).
+# =============================================================================
+_signed_in = identity_access.require_principal()
+
+
+class _ApplicationKeyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=application_keys.MAX_NAME)
+    scopes: list[Literal["inference", "models:read", "agents", "review"]] = Field(
+        min_length=1, max_length=4
+    )
+    workspace_id: Optional[str] = None
+    principal_id: Optional[str] = None
+    expires_in_days: Optional[int] = Field(
+        default=None, ge=1, le=application_keys.MAX_DAYS
+    )
+    quota_per_minute: Optional[int] = Field(
+        default=None, ge=1, le=application_keys.MAX_PER_MINUTE
+    )
+    quota_per_day: Optional[int] = Field(
+        default=None, ge=1, le=application_keys.MAX_PER_DAY
+    )
+
+
+class _RevokeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reason: str = Field(default="", max_length=500)
+
+
+def _administers_keys(caller: identity_access.Caller) -> bool:
+    """The service key, the development opt-out, or an administrator."""
+    return caller.kind != "principal" or identity_access.has_role(
+        caller.roles, ("admin",)
+    )
+
+
+@app.post("/application-keys", status_code=status.HTTP_201_CREATED)
+async def create_application_key(
+    req: _ApplicationKeyRequest,
+    caller: identity_access.Caller = Depends(_signed_in),
+):
+    pool = _require_infra_pool()
+    owner = req.principal_id or caller.principal_id
+    if owner is None:
+        raise HTTPException(
+            status_code=422,
+            detail="principal_id is needed: name the service account the key is for",
+        )
+    if owner != caller.principal_id:
+        # Only an administrator makes a key for someone else, and only for a
+        # service account: a person's key is made by that person.
+        if not _administers_keys(caller):
+            raise HTTPException(
+                status_code=403, detail="only an administrator makes keys for others"
+            )
+        try:
+            target = await tenancy.resolve_principal(pool, owner)
+        except tenancy.Invalid as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        if target is None:
+            raise HTTPException(status_code=404, detail=f"no principal {owner}")
+        if target["kind"] != "service_account":
+            raise HTTPException(
+                status_code=403,
+                detail="a key for a person is made by that person; keys for "
+                "machines belong to a service account",
+            )
+    try:
+        key, record = await application_keys.create(
+            pool,
+            principal_id=owner,
+            workspace_id=req.workspace_id,
+            name=req.name,
+            scopes=list(req.scopes),
+            expires_in_days=req.expires_in_days,
+            quota_per_minute=req.quota_per_minute,
+            quota_per_day=req.quota_per_day,
+            created_by=caller.changed_by,
+        )
+    except (application_keys.Invalid, tenancy.Invalid) as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    except application_keys.NotFound as e:
+        raise HTTPException(status_code=404, detail=str(e)) from None
+    body = application_keys.public(record)
+    body["key"] = key  # shown once; the Coordinator keeps only its hash
+    return JSONResponse(
+        status_code=status.HTTP_201_CREATED,
+        content=body,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/application-keys")
+async def list_application_keys(
+    principal_id: Optional[str] = None,
+    caller: identity_access.Caller = Depends(_signed_in),
+):
+    sees_all = _administers_keys(caller) or identity_access.has_role(
+        caller.roles, ("auditor",)
+    )
+    if not sees_all:
+        if principal_id not in (None, caller.principal_id):
+            raise HTTPException(status_code=403, detail="you can list only your keys")
+        principal_id = caller.principal_id
+    rows = await application_keys.list_keys(
+        _require_infra_pool(), principal_id=principal_id
+    )
+    return [application_keys.public(r) for r in rows]
+
+
+@app.post("/application-keys/{key_id}/revoke")
+async def revoke_application_key(
+    key_id: str,
+    req: Optional[_RevokeRequest] = None,
+    caller: identity_access.Caller = Depends(_signed_in),
+):
+    owner = None if _administers_keys(caller) else caller.principal_id
+    try:
+        row = await application_keys.revoke(
+            _require_infra_pool(),
+            key_id,
+            reason=req.reason if req else "",
+            changed_by=caller.changed_by,
+            owner=owner,
+        )
+    except (application_keys.NotFound, tenancy.Invalid):
+        raise HTTPException(status_code=404, detail="no such application key") from None
+    except application_keys.Invalid as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    return application_keys.public(row)
+
+
+# =============================================================================
 # ROUTING EVENTS ENDPOINT (NEW 2026-10)
 # =============================================================================
 # Returns the supervisor's recent routing decisions so the Launcher can
@@ -1657,77 +1887,148 @@ async def routing_events(limit: int = 100):
 
 
 # =============================================================================
-# CLUSTER STATE ENDPOINT (NEW 2026-10)
+# RPC CLUSTERS (#24, ADR-024, ADR-043)
 # =============================================================================
-# Reads gpu.cluster.layer_assignment and related fields via the Odoo proxy,
-# then returns them alongside the live node state. Used by the Launcher's
-# Cluster tab to render the pipeline topology table.
+# The Coordinator's own records in nettrades_infra (cluster_store.py,
+# migration 0012). Reading needs a READ_ROLES principal; creating, changing,
+# naming the workers of and removing a cluster needs admin. Each change is
+# kept in nettrades_rpc_cluster_change with the caller.
+#
+#   GET    /rpc-clusters                 every cluster, with its workers
+#   POST   /rpc-clusters                 {"name", settings...} -> 201
+#   GET    /rpc-clusters/{id}
+#   PATCH  /rpc-clusters/{id}            {settings...}
+#   PUT    /rpc-clusters/{id}/members    {"node_keys": [...]}
+#   DELETE /rpc-clusters/{id}            its workers stay, in no cluster
+#   GET    /cluster/{id}                 a cluster and the live node state
+#                                        (the Launcher's Cluster tab; the
+#                                        service key only, as before)
+#
+# The settings are cluster_store.SETTINGS: the failover choices, which the
+# operational mode still limits (operational_mode.py), the external API's
+# provider and model, and the WireGuard mesh subnet.
 # =============================================================================
+def _cluster_error(e: Exception) -> HTTPException:
+    code = {
+        cluster_store.Invalid: status.HTTP_422_UNPROCESSABLE_ENTITY,
+        cluster_store.NotFound: status.HTTP_404_NOT_FOUND,
+        cluster_store.Conflict: status.HTTP_409_CONFLICT,
+        cluster_store.Unavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
+    }.get(type(e))
+    if code is None:
+        _logger.error("RPC cluster change not saved: %s", type(e).__name__)
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"error": "the change was not saved"},
+        )
+    return HTTPException(status_code=code, detail={"error": str(e)})
+
+
+async def _json_object(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": "the body must be JSON"},
+        ) from None
+    if not isinstance(body, dict):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": "the body must be a JSON object"},
+        )
+    return body
+
+
+@app.get("/rpc-clusters", dependencies=[Depends(_reader)])
+async def list_rpc_clusters():
+    pool = _require_infra_pool()
+    try:
+        return {"clusters": await cluster_store.list_clusters(pool)}
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.post("/rpc-clusters", status_code=status.HTTP_201_CREATED)
+async def create_rpc_cluster(
+    request: Request, caller: identity_access.Caller = Depends(_admin)
+):
+    body = await _json_object(request)
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.create(pool, body, changed_by=caller.changed_by)
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.get("/rpc-clusters/{cluster_id}", dependencies=[Depends(_reader)])
+async def get_rpc_cluster(cluster_id: int):
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.get(pool, cluster_id)
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.patch("/rpc-clusters/{cluster_id}")
+async def update_rpc_cluster(
+    cluster_id: int,
+    request: Request,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    body = await _json_object(request)
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.update(
+            pool, cluster_id, body, changed_by=caller.changed_by
+        )
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.put("/rpc-clusters/{cluster_id}/members")
+async def set_rpc_cluster_members(
+    cluster_id: int,
+    request: Request,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    body = await _json_object(request)
+    if set(body) != {"node_keys"}:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": 'the body must be {"node_keys": [...]}'},
+        )
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.set_members(
+            pool, cluster_id, body["node_keys"], changed_by=caller.changed_by
+        )
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.delete("/rpc-clusters/{cluster_id}")
+async def delete_rpc_cluster(
+    cluster_id: int, caller: identity_access.Caller = Depends(_admin)
+):
+    pool = _require_infra_pool()
+    try:
+        return await cluster_store.delete(
+            pool, cluster_id, changed_by=caller.changed_by
+        )
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
 @app.get("/cluster/{cluster_id}")
 async def cluster_state(cluster_id: int):
-    """Return the layer assignment and topology for a cluster."""
-    import httpx
-
-    from rpc_scheduler import RPCScheduler
-
-    # Only the scoped service user, never an administrator (#3).
-    creds = service_credentials()
-    if creds is None:
-        raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
-    odoo_user, odoo_password = creds
-    odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-    api_key = os.getenv("ODOO_API_KEY", "")
-    odoo_db = os.getenv("ODOO_DB", "odoo")
-
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                odoo_db,
-                odoo_user,
-                odoo_password,
-                "gpu.cluster",
-                "read",
-                [[cluster_id]],
-                {
-                    "fields": [
-                        "id",
-                        "name",
-                        "trust_mode",
-                        "status",
-                        "layer_assignment",
-                        "allow_dynamo_fallback",
-                        "allow_rpc_partial_fallback",
-                        "allow_marketplace_fallback",
-                        "allow_external_api_fallback",
-                    ]
-                },
-            ],
-        },
-        "id": 1,
-    }
-    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-
+    """Return the layer assignment and topology for a cluster, with the
+    health monitor's live node state."""
+    pool = _require_infra_pool()
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            r = await client.post(f"{odoo_url}/jsonrpc", json=payload, headers=headers)
-            r.raise_for_status()
-            body = r.json()
-            if body.get("error"):
-                raise HTTPException(status_code=502, detail=str(body["error"]))
-            clusters = body.get("result", [])
-            if not clusters:
-                raise HTTPException(
-                    status_code=404, detail=f"Cluster {cluster_id} not found"
-                )
-            cluster = clusters[0]
-    except HTTPException:
-        raise
+        cluster = await cluster_store.get(pool, cluster_id)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Odoo read failed: {e}")
+        raise _cluster_error(e) from None
 
     # Attach live node state from the health monitor.
     monitor = get_health_monitor()
@@ -1762,7 +2063,8 @@ async def cluster_state(cluster_id: int):
 # =============================================================================
 class _RelaunchRequest(BaseModel):
     cluster_id: int
-    exclude_node_id: Optional[int] = None
+    # The failed worker's node_key (nettrades_rpc_node, #24).
+    exclude_node_id: Optional[str] = None
     exclude_port: Optional[int] = None
 
 

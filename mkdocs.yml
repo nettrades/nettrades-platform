@@ -144,7 +144,11 @@ nav:
       - Kubernetes Deployment: developer/kubernetes-deployment.md
       - GPU Node Deployment: developer/gpu-node-deployment.md
       - Data-centre Inference Providers: developer/inference-providers.md
+      - RPC Clusters: developer/rpc-clusters.md
       - Identity and Sign-in: developer/identity.md
+      - Application Keys: developer/application-keys.md
+      - Inference API: developer/inference-api.md
+      - AI Router: developer/ai-router.md
       - Backup & Restore: developer/backup-and-restore.md
       - Performance Tuning: developer/performance-tuning.md
 

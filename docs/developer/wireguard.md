@@ -98,6 +98,56 @@ Send this .conf file to the user securely (e.g., encrypted email, shared via a s
 
 
 
+### Managing peers through the Coordinator API
+
+The Coordinator keeps the Admin VPN's peers in `nettrades_infra`
+(`nettrades_wireguard_peer`, migration 0015). A peer is a person's device or a
+NODE. Its address comes from `NETTRADES_WG_SUBNET`, which should equal the
+Admin VPN subnet above. Every add and revoke is recorded with the name of
+who made it.
+
+The device makes its own key pair, and only its public key is sent. The
+Coordinator never has, stores or returns a private key.
+
+```bash
+# On the device: make the key pair. The private key never leaves it.
+wg genkey | tee privatekey | wg pubkey > publickey
+
+# An administrator or operator adds the peer (signed in, or the service key).
+curl -sS -X POST https://coordinator.example/api/wireguard/users \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Alice laptop", "principal_id": "prn_...", "public_key": "'"$(cat publickey)"'"}'
+```
+
+The answer has the peer's address and the interface's public key and
+endpoint (`NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT`). The
+device puts them in its own `.conf`, beside its private key.
+
+| Route | Who | What |
+|---|---|---|
+| `GET /api/wireguard/status` | admin, operator, auditor | subnet, server address, public key, endpoint, number of peers |
+| `GET /api/wireguard/users` | admin, operator, auditor | the peers; `?include_revoked=true` adds revoked ones |
+| `POST /api/wireguard/users` | admin, operator | add a peer: `name`, `public_key`, `principal_id` or `node_key`, optional `allowed_ips` |
+| `DELETE /api/wireguard/users/{peer_id}` | admin, operator | revoke a peer; revoking twice changes nothing |
+| `GET /api/wireguard/peers.conf` | admin, operator | the `[Peer]` sections of every active peer |
+
+The rules for `allowed_ips`:
+
+- they are private networks only;
+- the peer's own `/32` is always included;
+- they may not overlap another peer's networks or the interface's address.
+
+Application keys cannot use these routes.
+
+The API never changes the host. The host side applies the peers with its own
+rights:
+
+```bash
+curl -sS -H "X-API-Key: $LANGGRAPH_API_KEY" \
+  https://coordinator.example/api/wireguard/peers.conf > /etc/wireguard/admin/peers.conf
+wg syncconf wg0 <(cat /etc/wireguard/admin/wg0.conf /etc/wireguard/admin/peers.conf)
+```
+
 ### Connecting from a Client
 
 #### Windows / macOS

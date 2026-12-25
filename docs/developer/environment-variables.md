@@ -67,8 +67,8 @@ read from the process environment (set by the Launcher) or from a local
 | :--- | :--- | :--- |
 | `POSTGRES_PASSWORD` | PostgreSQL superuser password (read by the `postgres` container before OpenBao is up) | ✅ |
 | `OPENBAO_UNSEAL_KEY` | OpenBao unseal key (read by the `openbao` container's bootstrap script) | ✅ |
-| `DOMAIN` | Public domain for Traefik TLS | ✅ |
-| `ADMIN_EMAIL` | Let's Encrypt registration | ✅ |
+| `DOMAIN` | The web address: a public domain name, this computer's IP address or `localhost`. The installation asks for it; `--domain=ADDRESS` changes it | ✅ |
+| `ADMIN_EMAIL` | Let's Encrypt registration, used only for a public domain name | ✅ |
 
 Everything else the Coordinator needs lives in **OpenBao** and is injected
 into containers at runtime via AppRole (Phase 3) or a scoped token (current).
@@ -110,9 +110,9 @@ is generated on first Coordinator start. They are **not** the same value.
 | `NETTRADES_KEYCLOAK_DB_PASSWORD_OWNER` | `uid:gid` the password file is handed to (the keycloak image's user) | `1000:0` in compose | `src/core/schema_migrate.py` |
 | `KEYCLOAK_ADMIN_PORT` | Host port of Keycloak's admin console, bound to 127.0.0.1 only | `8081` | `docker-compose.yaml` |
 | `LLAMA_ASR_HOST_PORT` | Host port of the speech-to-text server, bound to 127.0.0.1 only, for debugging; the `asr` service reaches it inside the network on 8081 | `8083` | `docker-compose.yaml` |
-| `NETTRADES_LOCAL_QUEUE_TARGET` | Requests in flight on the NODEs (per service replica) at which general requests overflow to a registered data-centre engine (#250); a positive whole number, or the service does not start | `4` | `src/core/placement.py` |
-| `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the NODEs serve whatever is asked | empty | `src/core/placement.py` |
-| `NETTRADES_DEFAULT_MODEL` | The model a general request uses when it names none, so it can overflow to an engine serving that model (#250). Unset: such requests stay on the NODEs | empty | `src/core/placement.py` |
+| `NETTRADES_LOCAL_QUEUE_TARGET` | Requests in flight on the NODEs (per service replica) from which they count as busy, so the [AI Router](ai-router.md) sends further requests to a registered data-centre engine first (#250); a positive whole number, or the service does not start | `4` | `src/core/placement.py` |
+| `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the NODEs serve whatever is asked, and in the automatic choice (`auto`) only their default model counts | empty | `src/core/placement.py` |
+| `NETTRADES_DEFAULT_MODEL` | The model a request uses when it names none, so an engine that has it can serve it too (#250). `auto` lets the router choose. Unset: such requests stay on the NODEs | empty | `src/core/placement.py` |
 
 ### 2.4 Inference engine env vars
 
@@ -163,6 +163,7 @@ Set only when this Coordinator is federating with nettrades.ai.
 | `GRAFANA_PASSWORD` | Grafana admin (**OpenBao**) | — | Grafana |
 | `PROMETHEUS_URL` | Prometheus URL | `http://prometheus:9090` | Grafana |
 | `LOG_LEVEL` | Log level | `info` | All |
+| `NETTRADES_NOTIFICATION_DAYS` | Days a notification is kept before it is deleted (1–3650) | `90` | `notifications.py` |
 
 ### 2.8 WireGuard (when Coordinator runs a mesh)
 
@@ -173,6 +174,10 @@ Set only when this Coordinator is federating with nettrades.ai.
 | `WG_ADMIN_PORT` | Admin VPN port | `51821` | WireGuard |
 | `WG_ADMIN_SUBNET` | Admin VPN CIDR | `10.10.10.0/24` | WireGuard |
 | `WG_ADMIN_SERVER_IP` | Admin VPN server IP | `10.10.10.1` | WireGuard |
+| `NETTRADES_WG_SUBNET` | The subnet the Coordinator gives peer addresses from: a private IPv4 network, /16 to /30. Keep it equal to `WG_ADMIN_SUBNET` | `10.10.10.0/24` | `wireguard_peers.py` |
+| `NETTRADES_WG_SERVER_ADDRESS` | The interface's own address, never given to a peer. Keep it equal to `WG_ADMIN_SERVER_IP` | the subnet's first address | `wireguard_peers.py` |
+| `NETTRADES_WG_SERVER_PUBLIC_KEY` | The interface's public key, returned to a new peer so it can set up its side | — | `wireguard_peers.py` |
+| `NETTRADES_WG_ENDPOINT` | The `host:port` peers connect to, returned to a new peer | — | `wireguard_peers.py` |
 
 Keys themselves are in OpenBao (`secret/nettrades/wireguard/*`) or the Node
 keychain — **not** here.
@@ -208,8 +213,7 @@ variables in §2.6.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `PUBLIC_IP` | Public IP for Let's Encrypt | auto-detect | installer |
-| `DEFAULT_LANDING_PAGE` | `coordinator` / `ui` / `custom` | `ui` | redirector |
+| `DEFAULT_LANDING_PAGE` | `odoo` / `ui` / `custom` | `odoo` | redirector |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
 ---

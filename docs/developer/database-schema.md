@@ -85,10 +85,8 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | Table | Purpose | Phase |
 | :--- | :--- | :--- |
 | `nettrades_rpc_node` | Node registry; heartbeat state incl. `draining` bool | Shipped |
-| `nettrades_rpc_cluster` | Cluster topology (model → node_ids) | Shipped |
-| `nettrades_agent_runs` | One row per agent invocation | Phase 1 |
-| `nettrades_agent_steps` | LangGraph step trace | Phase 1 |
-| `nettrades_tool_calls` | MCP / tool-call audit | Phase 1 |
+| `nettrades_rpc_cluster` | An RPC cluster: name, failover settings, WireGuard mesh subnet, last layer assignment; its workers are `nettrades_rpc_node` rows with its `cluster_id` (0012, #24). Changes in `nettrades_rpc_cluster_change` | Shipped |
+| `nettrades_agent_runs`, `nettrades_agent_steps`, `nettrades_tool_calls` | Agent runs, their steps and tool calls; defined with the autonomy kernel (ADR-049) | Planned |
 | `nettrades_saga_log` | Distributed saga state | Shipped (0001) |
 | `nettrades_idempotency_keys` | ACID idempotency for retried requests | Shipped (0001) |
 | `nettrades_session_binding` | Durable form of a session's pinned inference track | Shipped (0001) |
@@ -110,7 +108,11 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_tenancy_change` | One record per tenancy change | Shipped (0007) |
 | `nettrades_invitation` | Invitations to sign in for the first time: e-mail, tenant role, expiry; used once (#261) | Shipped (0009) |
 | `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
-| `application_key` | Hashed application keys with workspace, scopes and quotas | #179 |
+| `nettrades_application_key`, `nettrades_application_key_change` | Application keys for the public API: SHA-256 hash and last 4 characters only, owner, workspace, scopes, expiry, quotas and usage; a record per change (#179) | Shipped (0013) |
+| `nettrades_wireguard_peer`, `nettrades_wireguard_change` | WireGuard peers: a principal's device or a NODE, its public key (never a private key), its address in `NETTRADES_WG_SUBNET` and its allowed networks, revoked or not; a record per add and revoke (#265) | Shipped (0015) |
+| `nettrades_notification`, `nettrades_notification_read` | Notifications for one principal, a workspace's members or tenant roles (admin and operator for NODEs, the mode and providers); one read row per principal; deleted after `NETTRADES_NOTIFICATION_DAYS` (#266) | Shipped (0016) |
+| `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran, engines tried, data class, status, tokens and timings; never the prompt, the answer or a key (#26, #435) | Shipped (0014, 0017) |
+| `nettrades_router_policy`, `nettrades_router_policy_change` | The [AI Router](ai-router.md)'s settings, one row: failover, attempts, wait target, time to begin, the list for `auto`; a record per change (#435) | Shipped (0017) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 
@@ -150,9 +152,10 @@ local socket and needs no password.
 | Lifecycle | Deleted on successful turn; survives crash for resume |
 | Backup | Not backed up (regenerable from `nettrades_infra`) |
 
-**Fast-path rule (Phase 1):** a minimal checkpoint row is written **before
-the first token** and deleted on success. This guarantees crash recovery
-without the full supervisor overhead per turn.
+The OpenAI-compatible fast path (`/v1/chat/completions`, #26) writes no
+checkpoint: Chat Completions is stateless and the client holds the
+transcript. An interrupted request is recorded as `interrupted` in
+`nettrades_inference_request`, and the client retries.
 
 ---
 

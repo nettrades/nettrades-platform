@@ -206,13 +206,6 @@ fi
 echo
 log_success "Phase 1a complete."
 echo
-echo "Next steps (deferred to Database Initialization/ sessions):"
-echo "  1. Add three connection pools to src/core/app.py"
-echo "  2. Point the checkpointer at the checkpoints database"
-echo "  3. Add writes from src/core/node_health.py to nettrades_infra.nettrades_rpc_node"
-echo "  4. Add writes from src/core/rpc_scheduler.py to nettrades_infra.nettrades_rpc_cluster"
-echo "  5. Add a secrets loader reading from nettrades_infra.nettrades_secrets"
-echo
 echo "Rollback:   $0 --rollback"
 echo "Cleanup:    $0 --clean-orphans"
 echo
