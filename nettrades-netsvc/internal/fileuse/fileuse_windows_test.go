@@ -26,10 +26,19 @@ func hold(t *testing.T, path string) windows.Handle {
 func TestRetryWaitsForAProgramThatHasTheFileOpen(t *testing.T) {
 	dir := t.TempDir()
 	path, next := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
 	for name, op := range map[string]func() error{
 		"delete":  func() error { return os.Remove(path) },
 		"rename":  func() error { return os.Rename(path, next) },
 		"replace": func() error { return os.Rename(next, path) },
+		// The same through the directory (os.Root), as downloads do it.
+		"delete in a directory":  func() error { return root.Remove("a") },
+		"rename in a directory":  func() error { return root.Rename("a", "b") },
+		"replace in a directory": func() error { return root.Rename("b", "a") },
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, f := range []string{path, next} {

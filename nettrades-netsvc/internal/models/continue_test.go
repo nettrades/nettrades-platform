@@ -363,6 +363,52 @@ func TestAPartThatChangedOnTheDiskIsNoticed(t *testing.T) {
 	}
 }
 
+func TestADownloadStaysInsideTheModelsDirectory(t *testing.T) {
+	// The unfinished file, or its description, is a link to a file somewhere
+	// else on this computer.
+	for _, link := range []string{"m.gguf.part", "m.gguf.part.json"} {
+		t.Run(link, func(t *testing.T) {
+			s := newSite(t, model)
+			dir, other := t.TempDir(), filepath.Join(t.TempDir(), "letter.txt")
+			if err := os.WriteFile(other, []byte("Dear all"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(other, filepath.Join(dir, link)); err != nil {
+				t.Skip("this computer doesn't let us make a link: ", err)
+			}
+			d := quick(s, dir)
+			j := waitJob(t, d, start(t, d, s.request()).ID)
+			if b, err := os.ReadFile(other); err != nil || string(b) != "Dear all" {
+				t.Fatalf("the other file changed: %d bytes, %v (%+v)", len(b), err, j)
+			}
+			// Cancelling takes the link away, and then the download works.
+			if err := d.Remove(context.Background(), j.ID); err != nil {
+				t.Fatal(err)
+			}
+			os.Remove(filepath.Join(dir, "m.gguf"))
+			if j := waitJob(t, d, start(t, d, s.request()).ID); j.State != StateDone || file(t, dir, "m.gguf") != model {
+				t.Fatalf("%+v", j)
+			}
+			if b, err := os.ReadFile(other); err != nil || string(b) != "Dear all" {
+				t.Fatalf("the other file changed: %d bytes, %v", len(b), err)
+			}
+		})
+	}
+}
+
+func TestTheModelsDirectoryItselfCanBeALink(t *testing.T) {
+	// Somebody keeps the models on another drive.
+	s := newSite(t, model)
+	dir, drive := filepath.Join(t.TempDir(), "models"), t.TempDir()
+	if err := os.Symlink(drive, dir); err != nil {
+		t.Skip("this computer doesn't let us make a link: ", err)
+	}
+	d := quick(s, dir)
+	if j := waitJob(t, d, start(t, d, s.request()).ID); j.State != StateDone || file(t, drive, "m.gguf") != model {
+		t.Fatalf("%+v", j)
+	}
+}
+
 func TestTheDescriptionNeverClaimsMoreThanTheDiskHas(t *testing.T) {
 	s := newSite(t, model, goesQuiet(4500))
 	dir := t.TempDir()
@@ -370,14 +416,19 @@ func TestTheDescriptionNeverClaimsMoreThanTheDiskHas(t *testing.T) {
 	d.timing.stall = time.Minute
 	j := start(t, d, s.request())
 	waitFor(t, d, j.ID, 4500)
-	m, ok := readMeta(filepath.Join(dir, "m.gguf"))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	m, ok := readMeta(root, "m.gguf")
 	if !ok || m.Safe < 1000 || m.Safe > 4500 || m.Total != 10000 {
 		t.Fatalf("while it runs: %+v %v", m, ok)
 	}
 	if _, err := d.Pause(context.Background(), j.ID); err != nil {
 		t.Fatal(err)
 	}
-	if m, _ = readMeta(filepath.Join(dir, "m.gguf")); m.Safe != 4500 {
+	if m, _ = readMeta(root, "m.gguf"); m.Safe != 4500 {
 		t.Fatalf("after a pause: %+v", m)
 	}
 	if fi, _ := os.Stat(filepath.Join(dir, "m.gguf.part.json")); fi.Mode().Perm()&0o077 != 0 && os.PathSeparator == '/' {

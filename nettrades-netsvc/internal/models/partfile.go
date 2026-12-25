@@ -20,6 +20,9 @@
 //
 //   Only a download with a pinned SHA-256 is kept. Pieces of a file nobody
 //   can check are deleted when the download ends early.
+//
+//   Every file is opened, renamed and deleted through the models directory
+//   (os.Root), which refuses a name or a link that leads out of it.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -36,7 +39,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/fileuse"
 )
@@ -63,9 +65,10 @@ func (m partMeta) request(filename string) Request {
 	return Request{URL: m.URL, Filename: filename, SHA256: m.SHA256}
 }
 
-func readMeta(final string) (partMeta, bool) {
+// readMeta reads the description of name's unfinished file.
+func readMeta(root *os.Root, name string) (partMeta, bool) {
 	var m partMeta
-	f, err := os.Open(final + metaSuffix)
+	f, err := root.Open(name + metaSuffix)
 	if err != nil {
 		return m, false
 	}
@@ -76,11 +79,11 @@ func readMeta(final string) (partMeta, bool) {
 	return m, m.Version == 1 && m.SHA256 != "" && m.Safe >= 0 && (m.Total < 0 || m.Safe <= m.Total)
 }
 
-// removePart deletes the unfinished file and its description.
-func removePart(final string) error {
+// removePart deletes name's unfinished file and its description.
+func removePart(root *os.Root, name string) error {
 	var first error
-	for _, p := range []string{final + partSuffix, final + metaSuffix} {
-		err := fileuse.Retry(func() error { return os.Remove(p) })
+	for _, file := range []string{name + partSuffix, name + metaSuffix} {
+		err := fileuse.Retry(func() error { return root.Remove(file) })
 		if err != nil && !errors.Is(err, os.ErrNotExist) && first == nil {
 			first = err
 		}
@@ -91,7 +94,8 @@ func removePart(final string) error {
 // partFile is an open <name>.part: the bytes, their digest so far, and the
 // description beside it.
 type partFile struct {
-	final  string
+	root   *os.Root // the models directory; the caller closes it
+	name   string   // what the file is called when it is complete
 	f      *os.File
 	digest hash.Hash
 	size   int64 // written and in the digest
@@ -102,17 +106,17 @@ type partFile struct {
 // openPart opens (or creates) the unfinished file for req. What is already
 // there is kept when it belongs to the same SHA-256; the caller then reads it
 // with rehash before it writes. Otherwise the file starts empty.
-func openPart(final string, req Request) (*partFile, error) {
-	p := &partFile{final: final, digest: sha256.New(),
+func openPart(root *os.Root, req Request) (*partFile, error) {
+	p := &partFile{root: root, name: req.Filename, digest: sha256.New(),
 		meta: partMeta{Version: 1, SHA256: req.SHA256, URL: plainURL(req.URL), Total: -1}}
 	have := int64(0)
-	if m, ok := readMeta(final); ok && req.SHA256 != "" && m.SHA256 == req.SHA256 {
-		if fi, err := os.Lstat(final + partSuffix); err == nil && fi.Mode().IsRegular() {
+	if m, ok := readMeta(root, p.name); ok && req.SHA256 != "" && m.SHA256 == req.SHA256 {
+		if fi, err := root.Lstat(p.name + partSuffix); err == nil && fi.Mode().IsRegular() {
 			have = min(m.Safe, fi.Size())
 			p.meta.Total = m.Total
 		}
 	}
-	f, err := os.OpenFile(final+partSuffix, os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := root.OpenFile(p.name+partSuffix, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
 		return nil, err
 	}
@@ -201,19 +205,20 @@ func (p *partFile) describe() error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p.final), filepath.Base(p.final)+metaSuffix+".*")
+	next := p.name + metaSuffix + "." + newID() // Recover removes one that is left
+	f, err := p.root.OpenFile(next, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = tmp.Write(append(b, '\n')) // the file is private (0600)
-	if e := tmp.Close(); err == nil {
+	_, err = f.Write(append(b, '\n'))
+	if e := f.Close(); err == nil {
 		err = e
 	}
 	if err == nil {
-		err = fileuse.Retry(func() error { return os.Rename(tmp.Name(), p.final+metaSuffix) })
+		err = fileuse.Retry(func() error { return p.root.Rename(next, p.name+metaSuffix) })
 	}
 	if err != nil {
-		os.Remove(tmp.Name())
+		_ = p.root.Remove(next)
 		return err
 	}
 	p.meta = m
@@ -230,10 +235,10 @@ func (p *partFile) finish() error {
 	if err := p.f.Close(); err != nil {
 		return err
 	}
-	if err := fileuse.Retry(func() error { return os.Rename(p.final+partSuffix, p.final) }); err != nil {
+	if err := fileuse.Retry(func() error { return p.root.Rename(p.name+partSuffix, p.name) }); err != nil {
 		return err
 	}
-	_ = os.Remove(p.final + metaSuffix) // Recover removes it if this fails
+	_ = p.root.Remove(p.name + metaSuffix) // Recover removes it if this fails
 	return nil
 }
 
@@ -248,7 +253,7 @@ func (p *partFile) leave(keep bool) bool {
 	}
 	p.f.Close()
 	if !keep || p.meta.Safe == 0 {
-		_ = removePart(p.final)
+		_ = removePart(p.root, p.name)
 		return false
 	}
 	return true

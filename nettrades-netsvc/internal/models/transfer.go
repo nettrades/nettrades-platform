@@ -32,7 +32,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -85,7 +84,12 @@ func (d *Downloader) fetch(ctx context.Context, j *job) (kept bool, err error) {
 	d.mu.Lock()
 	req := j.req
 	d.mu.Unlock()
-	p, err := openPart(filepath.Join(d.Dir, req.Filename), req)
+	root, err := d.open()
+	if err != nil {
+		return false, err
+	}
+	defer root.Close() // after the file in it, which is closed below
+	p, err := openPart(root, req)
 	if err != nil {
 		return false, err
 	}

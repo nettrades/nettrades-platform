@@ -20,8 +20,9 @@
 //     - a SHA-256 is REQUIRED unless the caller explicitly sets
 //       AllowUnverified (the Launcher only does that after the user has
 //       confirmed an unverified download in the UI);
-//     - the file name is validated by engine.ValidModelName and joined to
-//       the models directory, so it cannot escape it;
+//     - the file name is validated by engine.ValidModelName, and every file
+//       is reached through the models directory (os.Root), which refuses a
+//       name or a link that leads out of it;
 //     - the connection is refused if the host resolves to a loopback,
 //       private, link-local, multicast, unspecified, CGNAT, benchmarking or
 //       reserved address (no SSRF into the LAN or into the daemon itself);
@@ -47,11 +48,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -268,6 +269,21 @@ func (r Request) check() (Request, *url.URL, error) {
 	return r, u, nil
 }
 
+// open returns the models directory, and makes it when it isn't there yet.
+// The caller closes it.
+func (d *Downloader) open() (*os.Root, error) {
+	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
+		return nil, err
+	}
+	return os.OpenRoot(d.Dir)
+}
+
+// exists reports whether something in the models directory has this name.
+func exists(root *os.Root, name string) bool {
+	_, err := root.Lstat(name)
+	return err == nil
+}
+
 // Start validates the request and begins the download in the background,
 // until ctx ends. When part of the same file (by its SHA-256) is already
 // here, from any site, the download continues from there.
@@ -276,11 +292,12 @@ func (d *Downloader) Start(ctx context.Context, req Request) (Job, error) {
 	if err != nil {
 		return Job{}, err
 	}
-	if err := os.MkdirAll(d.Dir, 0o755); err != nil {
+	root, err := d.open()
+	if err != nil {
 		return Job{}, err
 	}
-	path := filepath.Join(d.Dir, req.Filename)
-	if _, err := os.Stat(path); err == nil {
+	defer root.Close()
+	if exists(root, req.Filename) {
 		return Job{}, errors.New("model already exists: " + req.Filename)
 	}
 
@@ -298,7 +315,7 @@ func (d *Downloader) Start(ctx context.Context, req Request) (Job, error) {
 	d.seq++
 	j := &job{seq: d.seq, req: req, Job: Job{ID: newID(), Filename: req.Filename, Total: -1,
 		From: u.Hostname(), SHA256: req.SHA256}}
-	if m, ok := readMeta(path); ok && m.SHA256 == req.SHA256 {
+	if m, ok := readMeta(root, req.Filename); ok && m.SHA256 == req.SHA256 {
 		j.Downloaded, j.Total = m.Safe, m.Total // shown from the first moment
 	}
 	d.jobs[j.ID] = j
@@ -419,8 +436,13 @@ func (d *Downloader) Resume(ctx context.Context, id string) (Job, error) {
 	case !j.Resumable:
 		return Job{}, ErrNotResumable
 	}
+	root, err := d.open()
+	if err != nil {
+		return Job{}, err
+	}
+	defer root.Close()
 	// Another file may have taken the name in the meantime.
-	if _, err := os.Stat(filepath.Join(d.Dir, j.Filename)); err == nil {
+	if exists(root, j.Filename) {
 		return Job{}, errors.New("model already exists: " + j.Filename)
 	}
 	d.launch(ctx, j)
@@ -449,7 +471,12 @@ func (d *Downloader) Remove(ctx context.Context, id string) error {
 		return nil
 	}
 	if j.State != StateDone {
-		if err := removePart(filepath.Join(d.Dir, j.Filename)); err != nil {
+		root, err := d.open()
+		if err != nil {
+			return err
+		}
+		defer root.Close()
+		if err := removePart(root, j.Filename); err != nil {
 			return err
 		}
 	}
@@ -461,7 +488,12 @@ func (d *Downloader) Remove(ctx context.Context, id string) error {
 // directory: paused when they can be continued, failed when they can only be
 // removed. The daemon calls it once, when it starts.
 func (d *Downloader) Recover() {
-	ents, err := os.ReadDir(d.Dir)
+	root, err := os.OpenRoot(d.Dir)
+	if err != nil { // no models directory yet
+		return
+	}
+	defer root.Close()
+	ents, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
 		return
 	}
@@ -470,9 +502,9 @@ func (d *Downloader) Recover() {
 	for _, e := range ents {
 		// A description without its file, or one that was being written.
 		if name, _, isMeta := strings.Cut(e.Name(), metaSuffix); isMeta && engine.ValidModelName(name) {
-			_, err := os.Lstat(filepath.Join(d.Dir, name+partSuffix))
+			_, err := root.Lstat(name + partSuffix)
 			if e.Name() != name+metaSuffix || errors.Is(err, os.ErrNotExist) {
-				_ = os.Remove(filepath.Join(d.Dir, e.Name()))
+				_ = root.Remove(e.Name())
 			}
 			continue
 		}
@@ -480,11 +512,10 @@ func (d *Downloader) Recover() {
 		if !isPart || !engine.ValidModelName(name) || !e.Type().IsRegular() {
 			continue
 		}
-		final := filepath.Join(d.Dir, name)
-		if _, err := os.Stat(final); err == nil {
+		if exists(root, name) {
 			// The model is complete, so the rest of an earlier attempt is of
 			// no use to anyone.
-			_ = removePart(final)
+			_ = removePart(root, name)
 			continue
 		}
 		d.seq++
@@ -493,7 +524,7 @@ func (d *Downloader) Recover() {
 		if fi, err := e.Info(); err == nil {
 			j.Downloaded = fi.Size()
 		}
-		if m, ok := readMeta(final); ok {
+		if m, ok := readMeta(root, name); ok {
 			if req, u, err := m.request(name).check(); err == nil && req.SHA256 != "" {
 				j.req = req
 				j.State, j.Error, j.Resumable = StatePaused, "", true
