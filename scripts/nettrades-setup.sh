@@ -231,7 +231,7 @@ if [ "$PLATFORM" = "wsl" ]; then
             sudo groupadd docker
         fi
         sudo usermod -aG docker "$(whoami)"
-        log_warning "Docker group membership added. Please log out and back in, or run 'newgrp docker' to apply changes."
+        log_info "You can use Docker without sudo from your next sign-in; this installation goes on right now (run_phase)."
     fi
 
 fi
@@ -1147,18 +1147,18 @@ check_dependencies() {
             fi
         done
         if [[ ${#missing[@]} -gt 0 ]]; then
-            log_warning "Missing system packages: ${missing[*]}"
-            if [[ "$AUTO" == true ]]; then
-                log_info "Auto mode: Automatically installing missing packages..."
-                sudo apt-get update -qq
-                sudo apt-get install -y "${missing[@]}" || {
-                    log_error "Failed to install missing packages. Please install manually."
-                    exit 1
-                }
-            else
-                log_info "Install with: sudo apt-get install -y ${missing[*]}"
-                read -rp "Continue anyway? (y/N): " cont
-                [[ ! "$cont" =~ ^[Yy]$ ]] && exit 1
+            # Installed without a question: the phases install much more
+            # (Docker, Node.js, ...), and none of them works without these.
+            log_info "Installing the tools this script needs: ${missing[*]}"
+            if ! command -v apt-get &>/dev/null; then
+                log_error "This computer has no apt-get. Install them yourself, then run the same command again: ${missing[*]}"
+                exit 1
+            fi
+            sudo apt-get update -qq || true
+            if ! sudo apt-get install -y "${missing[@]}"; then
+                log_error "They could not be installed (see the messages above). Install them, then run the same command again:"
+                log_error "  sudo apt-get install -y ${missing[*]}"
+                exit 1
             fi
         fi
     fi
@@ -1341,13 +1341,42 @@ log_info "Platform: $PLATFORM"
 echo ""
 
 # -----------------------------------------------------------------------------
+# run_phase SCRIPT: start a phase script, with the rights to use Docker
+# -----------------------------------------------------------------------------
+# Phase 0 installs Docker and adds the person to the docker group. Linux gives
+# a group to new sessions only, so in this terminal `docker` would answer
+# "permission denied" and the first installation on a new computer would stop
+# here, until the person signs in again (in WSL: until it is restarted).
+#
+# `sg docker -c COMMAND` starts a command with the group, without a password,
+# for people who are in it. It also makes docker the main group, so every new
+# file would belong to it; the second `sg` puts the person's own group back,
+# and docker stays as an extra one. Settings (FORCE, AUTO, ...) are exported
+# above and go with it.
+run_phase() {
+    local script="$1" me main
+    me="$(id -un)"
+    main="$(id -gn)"
+    if [[ "$OS" == "linux" && $EUID -ne 0 ]] && command -v sg &>/dev/null \
+            && ! docker info &>/dev/null \
+            && ! grep -qw docker <<< "$(id -nG)" \
+            && grep -qw docker <<< "$(id -nG "$me" 2>/dev/null)"; then
+        log_info "Using the docker group that this terminal gets at the next sign-in."
+        # %q: the path can have spaces.
+        sg docker -c "exec sg $(printf '%q' "$main") -c $(printf '%q' "exec bash $(printf '%q' "$script")")"
+    else
+        bash "$script"
+    fi
+}
+
+# -----------------------------------------------------------------------------
 # Run phases in sequence
 # -----------------------------------------------------------------------------
 for phase in "${PHASES[@]}"; do
     case $phase in
         0)
             log_header "Phase 0 — System Preparation & Hardening"
-            bash "$SCRIPT_DIR/phase-system.sh"
+            run_phase "$SCRIPT_DIR/phase-system.sh"
             ;;
         1)
             log_header "Phase 1 — Development Environment"
@@ -1367,28 +1396,28 @@ for phase in "${PHASES[@]}"; do
             export VENV_DIR
             # Pass optional component flags to phase-deploy.sh
             export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_ROUTER WITH_CUVS WITH_DYNAMO DOMAIN
-            bash "$SCRIPT_DIR/phase-deploy.sh"
+            run_phase "$SCRIPT_DIR/phase-deploy.sh"
             ;;
         3)
             log_header "Phase 3 — Kubernetes Scaling"
             export VENV_DIR
             export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_CUVS
-            bash "$SCRIPT_DIR/phase-k8s.sh"
+            run_phase "$SCRIPT_DIR/phase-k8s.sh"
             ;;
         4)
             log_header "Phase 4 — Module Installation"
             export VENV_DIR
             export WITH_ROUTER DOMAIN
-            bash "$SCRIPT_DIR/phase-modules.sh"
+            run_phase "$SCRIPT_DIR/phase-modules.sh"
             ;;
         5)
             log_header "Phase 5 — Monitoring Setup"
             export VENV_DIR
-            bash "$SCRIPT_DIR/phase-monitoring.sh"
+            run_phase "$SCRIPT_DIR/phase-monitoring.sh"
             ;;
         6)
             log_header "Phase 6 — Inference Backend Deployment"
-            bash "$SCRIPT_DIR/phase-inference.sh"
+            run_phase "$SCRIPT_DIR/phase-inference.sh"
             ;;
         *)
             log_error "Invalid phase: $phase"

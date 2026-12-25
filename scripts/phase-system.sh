@@ -406,26 +406,29 @@ case "$GPU_VENDOR" in
             log_success "nvidia-container-toolkit installed"
         fi
 
-        # Configure the runtime
-        log_info "Configuring NVIDIA Container Toolkit runtime..."
-        sudo nvidia-ctk runtime configure --runtime=docker
-        sudo systemctl restart docker || sudo service docker restart
-        log_success "NVIDIA Container Toolkit configured"
+        # Tell Docker about the GPU. Docker is restarted for it, which stops
+        # every running container for a moment, so only when it is needed.
+        if grep -q '"nvidia"' < <(docker_cmd info --format '{{json .Runtimes}}' 2>/dev/null); then
+            log_success "Docker already knows the NVIDIA runtime"
+        else
+            log_info "Configuring NVIDIA Container Toolkit runtime..."
+            sudo nvidia-ctk runtime configure --runtime=docker
+            sudo systemctl restart docker || sudo service docker restart
+            log_success "NVIDIA Container Toolkit configured"
+        fi
 
         # =========================================================================
         # AUTOMATED VERIFICATION: Ensure Docker can actually see the GPU
         # =========================================================================
         log_step "Verifying GPU passthrough to Docker..."
-        log_info "Running test container to check CUDA access (this may take a moment on first run)..."
-        
-        if docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi &>/dev/null; then
-            log_success "✅ Docker successfully detected the NVIDIA GPU!"
-            log_info "Your RTX 5070 Ti / H100 / A100 is ready for inference."
+        log_info "Running nvidia-smi in a container (the first time, its image is downloaded)..."
+        if docker_says="$(nettrades_gpu_in_docker)"; then
+            log_success "Containers can use the GPU: $(get_gpu_name)"
         else
-            log_error "❌ Docker CANNOT see the NVIDIA GPU."
-            log_error "This usually means the NVIDIA Container Toolkit is not configured correctly, or Docker needs a full restart."
-            log_error "On WSL2, please run 'wsl --shutdown' in a Windows PowerShell prompt, then restart WSL and run this script again."
-            log_error "On bare metal, ensure the docker daemon is restarted: sudo systemctl restart docker"
+            log_error "A container could not use the NVIDIA GPU. Docker answered:"
+            printf '%s\n' "$docker_says"
+            log_error "If the message is about the GPU or the NVIDIA runtime, restart Docker (sudo systemctl restart docker;"
+            log_error "on WSL2 also: wsl --shutdown in a Windows PowerShell), then run the same command again."
             exit 1
         fi
         ;;
