@@ -1326,8 +1326,8 @@ services:
   # service that reads a secret fails with 503. The sidecar polls every 30
   # seconds and unseals when it sees Sealed: true.
   #
-  # It also renews the services' periodic token once a day (a periodic token
-  # that is never renewed expires), and the first-run init (init -> unseal ->
+  # It also renews the periodic tokens once a day (a periodic token that is
+  # never renewed expires), and the first-run init (init -> unseal ->
   # mount kv v2 -> write policy -> create orphan periodic token -> revoke root)
   # is done by scripts/init-openbao.sh, which is idempotent.
   #
@@ -1361,9 +1361,26 @@ services:
           fi
           sleep 2
         done
-        last_renew=0
-        last_recover_renew=0
-        last_provider_renew=0
+        # renew NAME FILE MODE renews one periodic token and says how it went.
+        # A token that is never renewed expires. MODE is the mode of
+        # scripts/init-openbao.sh that issues a new token, which is only the
+        # answer when the vault refused this one (403). Any other failure
+        # passes by itself: for a moment after an unseal the vault has no
+        # leader and answers every write with an error, a renewal too.
+        # `again` is the number of seconds until the next renewal.
+        renew() {
+          [ -f "$$2" ] || return 0
+          if error="$$(BAO_TOKEN="$$(cat "$$2")" bao token renew 2>&1 >/dev/null)"; then
+            echo "[openbao-unseal] $$1 token renewed"
+          elif echo "$$error" | grep -q "Code: 403"; then
+            echo "[openbao-unseal] WARNING: $$1 token renewal failed; run: scripts/init-openbao.sh $$3"
+            [ "$$again" -le 3600 ] || again=3600
+          else
+            echo "[openbao-unseal] the vault can't renew the $$1 token yet; trying again"
+            again=0
+          fi
+        }
+        next_renewal=0
         while true; do
           if bao status 2>&1 | grep -q "Initialized.*true" \
              && bao status 2>&1 | grep -q "Sealed.*true"; then
@@ -1375,36 +1392,18 @@ services:
             fi
           fi
           now=$$(date +%s)
-          # Renew the services' periodic token daily; without renewal it expires.
-          if [ $$((now - last_renew)) -ge 86400 ] && [ -f /openbao/token/openbao_token ] \
-             && bao status 2>&1 | grep -q "Sealed.*false"; then
-            if BAO_TOKEN="$$(cat /openbao/token/openbao_token)" bao token renew >/dev/null 2>&1; then
-              echo "[openbao-unseal] service token renewed"
-            else
-              echo "[openbao-unseal] WARNING: service token renewal failed; run: scripts/init-openbao.sh rotate-token"
-            fi
-            last_renew=$$now
-          fi
-          # Renew the recovery token daily too. OpenBao 2.7.3+ requires it for
-          # `rotate-token` and `put` to work (generate-root now needs auth).
-          if [ $$((now - last_recover_renew)) -ge 86400 ] && [ -f /openbao/unseal/openbao_recover_token ] \
-             && bao status 2>&1 | grep -q "Sealed.*false"; then
-            if BAO_TOKEN="$$(cat /openbao/unseal/openbao_recover_token)" bao token renew >/dev/null 2>&1; then
-              echo "[openbao-unseal] recovery token renewed"
-            else
-              echo "[openbao-unseal] WARNING: recovery token renewal failed; run: scripts/init-openbao.sh rotate-recover"
-            fi
-            last_recover_renew=$$now
-          fi
-          # Renew the provider credential token daily (#180).
-          if [ $$((now - last_provider_renew)) -ge 86400 ] && [ -f /openbao/provider/openbao_provider_token ] \
-             && bao status 2>&1 | grep -q "Sealed.*false"; then
-            if BAO_TOKEN="$$(cat /openbao/provider/openbao_provider_token)" bao token renew >/dev/null 2>&1; then
-              echo "[openbao-unseal] provider token renewed"
-            else
-              echo "[openbao-unseal] WARNING: provider token renewal failed; run: scripts/init-openbao.sh rotate-provider-token"
-            fi
-            last_provider_renew=$$now
+          # Once a day; an hour after a refusal; at the next pass when the
+          # vault was not ready.
+          if [ "$$now" -ge "$$next_renewal" ] && bao status 2>&1 | grep -q "Sealed.*false"; then
+            again=86400
+            # The services read their secrets with this one.
+            renew service /openbao/token/openbao_token rotate-token
+            # OpenBao 2.7.3+ requires this one for `rotate-token` and `put`
+            # to work (generate-root now needs auth).
+            renew recovery /openbao/unseal/openbao_recover_token rotate-recover
+            # The Coordinator keeps the providers' credentials with it (#180).
+            renew provider /openbao/provider/openbao_provider_token rotate-provider-token
+            next_renewal=$$((now + again))
           fi
           sleep 30
         done
