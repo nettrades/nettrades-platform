@@ -38,10 +38,6 @@
 //   - Extracted fetchHealthNodes / fetchRoutingEvents / fetchClusterState /
 //     fetchActiveTrack as plain functions. The individual IPC handlers and
 //     get-demo-status now both call them, instead of re-registering.
-//   - Added httpWithRetry() with Retry-After + exponential backoff for
-//     Odoo 429 responses. The GPU tab was showing "HTTP 429" because it
-//     polled every 5s without backoff.
-//   - get-platform-gpus now uses httpWithRetry.
 //
 // USAGE:
 //   npm start
@@ -71,7 +67,7 @@ const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
-const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
+const { requiredSetting } = require('./coordinator-settings');
 const policyView = require('./policy-view');
 const modeControl = require('./mode-control');
 const clusterControl = require('./cluster-control');
@@ -83,6 +79,7 @@ const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
 const enrolmentTokens = require('./enrolment-tokens');
 const coordinatorApi = require('./coordinator-api');
+const platformNodes = require('./platform-nodes');
 const ipcValidate = require('./ipc-validate');
 const { makeChangeLogger } = require('./log-throttle');
 
@@ -189,39 +186,6 @@ function registerSafe(channel, handler) {
         }
         return handler(event, ...args);
     });
-}
-
-// =============================================================================
-// HTTP WITH RETRY — handles 429 from the odoo-proxy (2026-10-30)
-// =============================================================================
-// The GPUs tab shows "Odoo GPU query: HTTP 429" because it polls every 5s
-// without backoff. Every Launcher HTTP call to the odoo-proxy MUST go
-// through this helper. Do not call fetch() directly against :8090.
-//
-// Behaviour:
-//   - Non-429 responses pass through unchanged.
-//   - 429 responses are retried up to `attempts` times, each after
-//     Retry-After seconds (capped at 10s) plus jitter.
-//   - Network errors also back off exponentially.
-// =============================================================================
-
-async function httpWithRetry(url, opts = {}, attempts = 3) {
-    let lastErr = null;
-    for (let i = 0; i < attempts; i++) {
-        try {
-            const resp = await fetch(url, opts);
-            if (resp.status !== 429) return resp;
-            const retryAfter = parseInt(resp.headers.get('Retry-After') || '5', 10);
-            const waitMs = Math.min(retryAfter * 1000, 10000) + Math.floor(Math.random() * 1000);
-            logInfo(`HTTP 429 from ${url} — backing off ${Math.round(waitMs/1000)}s (attempt ${i+1}/${attempts})`);
-            await new Promise(r => setTimeout(r, waitMs));
-            lastErr = new Error(`HTTP 429 after ${attempts} attempts`);
-        } catch (e) {
-            lastErr = e;
-            if (i < attempts - 1) await new Promise(r => setTimeout(r, 1000 * Math.pow(2, i)));
-        }
-    }
-    throw lastErr || new Error('httpWithRetry failed');
 }
 
 // -----------------------------------------------------------------------------
@@ -4423,14 +4387,10 @@ registerSafe('show-window', () => {
 });
 
 // =============================================================================
-// PLATFORM GPUs (fixed 2026-10-30 to use httpWithRetry)
+// PLATFORM GPUs
 // =============================================================================
-// Combines:
-//   - Local GPUs (V100) via nvidia-smi / sysfs
-//   - Spoke GPUs from Odoo `gpu.node.gpus` JSON, one entry per registered node
-//
-// The Odoo query now goes through httpWithRetry() so a 429 from the proxy
-// does not blank the GPUs tab.
+// The graphics cards of this computer, and the computers that have joined the
+// Coordinator (platform-nodes.js).
 // =============================================================================
 
 function _readEnvFile() {
@@ -4455,9 +4415,9 @@ function _readEnvFile() {
 }
 
 registerSafe('get-platform-gpus', async () => {
-    const result = { local: [], spokes: [], errors: [] };
+    const result = { local: [], nodes: [], errors: [] };
 
-    // ---- Local GPUs (V100 / host) ----
+    // ---- This computer ----
     try {
         const hardware = await (async () => {
             return detectGPUs();
@@ -4476,86 +4436,10 @@ registerSafe('get-platform-gpus', async () => {
         result.errors.push(`Local GPU detection: ${e.message}`);
     }
 
-    // ---- Spoke GPUs (from Odoo) ----
-    try {
-        const proxyUrl = 'http://localhost:8090';
-        // Throws (caught below, reported in result.errors) when a setting
-        // is missing or a placeholder.
-        const { db: odooDb, uid: odooUser, password: odooPass, apiKey: proxyKey } =
-            odooProxyCall(_readEnvFile());
-
-        const payload = {
-            jsonrpc: '2.0', method: 'call', id: 1,
-            params: {
-                service: 'object', method: 'execute_kw',
-                args: [
-                    odooDb, odooUser, odooPass,
-                    'gpu.node', 'search_read',
-                    [[['state', '=', 'active']]],
-                    {
-                        fields: [
-                            'id', 'hostname', 'endpoint', 'wireguard_ip',
-                            'gpus', 'compute_profile',
-                            'inference_capability', 'status',
-                            'gpu_utilisation_pct', 'last_seen',
-                        ]
-                    },
-                ],
-            },
-        };
-
-        const resp = await httpWithRetry(`${proxyUrl}/jsonrpc`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-API-Key': proxyKey },
-            body: JSON.stringify(payload),
-        });
-        if (!resp.ok) {
-            result.errors.push(`Odoo GPU query: HTTP ${resp.status}`);
-        } else {
-            const body = await resp.json();
-            if (body.error) {
-                result.errors.push(`Odoo GPU query: ${JSON.stringify(body.error).slice(0, 200)}`);
-            } else {
-                for (const node of body.result || []) {
-                    let gpus = node.gpus || [];
-                    if (typeof gpus === 'string') {
-                        try { gpus = JSON.parse(gpus); } catch { gpus = []; }
-                    }
-                    let profile = node.compute_profile || {};
-                    if (typeof profile === 'string') {
-                        try { profile = JSON.parse(profile); } catch { profile = {}; }
-                    }
-                    result.spokes.push({
-                        node_id: node.id,
-                        hostname: node.hostname || `node-${node.id}`,
-                        endpoint: node.endpoint || '',
-                        ip: node.wireguard_ip || '',
-                        status: node.status || 'unknown',
-                        inference_capability: node.inference_capability || 'rpc_worker',
-                        gpu_utilisation_pct: node.gpu_utilisation_pct || 0,
-                        last_seen: node.last_seen,
-                        model_cached: !!profile.model_cached,
-                        ram_gb: profile.ram_gb || 0,
-                        cpu_model: profile.cpu_model || '',
-                        cpu_cores: profile.cpu_cores || 0,
-                        rpc_backends: profile.rpc_backends || [],
-                        gpus: gpus.map((g, i) => ({
-                            index: g.index ?? i,
-                            vendor: g.vendor || 'unknown',
-                            model: g.model || 'Unknown',
-                            memory_mb: g.memory_mb || 0,
-                            rpc_port: g.rpc_port || (50052 + i),
-                            gfx_target: g.gfx_target || null,
-                            hsa_override: g.hsa_override_gfx_version || null,
-                            compute_capability: g.compute_capability || null,
-                        })),
-                    });
-                }
-            }
-        }
-    } catch (e) {
-        result.errors.push(`Spoke GPU query: ${e.message}`);
-    }
+    // ---- The computers that have joined the Coordinator ----
+    const joined = await platformNodes.readNodes(coordinatorDeps());
+    result.nodes = joined.nodes;
+    if (joined.error) result.errors.push(joined.error);
 
     return { success: true, data: result };
 });
