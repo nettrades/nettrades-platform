@@ -5,7 +5,7 @@
 //   elements say what they do with data attributes instead of inline
 //   onclick="..." code:
 //
-//       <button data-action="refreshModels">
+//       <button data-action="refreshLogs">
 //       <button data-action="restoreBackup" data-arg="${escapeHtml(path)}">
 //
 //   On a click, the listener finds the nearest element with data-action and
@@ -52,7 +52,6 @@
         'refreshContainers',
         'refreshHardwareProfile',
         'refreshLogs',
-        'refreshModels',
         'refreshMonitor',
         'refreshQueue',
         'refreshRouting',

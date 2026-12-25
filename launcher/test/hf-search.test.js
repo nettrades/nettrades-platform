@@ -167,8 +167,11 @@ test('main.js: search, files and download go through hf-search.js and the settin
     assert.match(preload, /hfDownload: \(repo, filename, site\) => ipcRenderer\.invoke\('hf-download', repo, filename, site\)/);
 });
 
-test('page.js: the search box says the words go to Hugging Face', () => {
-    const page = read('page.js');
-    assert.match(page, /function renderModelSearch\(/);
-    assert.match(page, /sent to Hugging Face/);
+test('the page says that the search words go to Hugging Face, at the box and in Settings', () => {
+    const view = read('models-view.js');
+    assert.match(view, /'Press Enter to search Hugging Face \(United States\) too\. Only the words you type are sent there\.'/);
+    // Typing filters our own list and sends nothing: only the form does, once.
+    assert.strictEqual((view.match(/'hfSearch'/g) || []).length, 1);
+    assert.match(view, /form\.addEventListener\('submit', async \(e\) => \{[\s\S]{0,500}'hfSearch'/);
+    assert.match(read('page.js'), /your search words are sent to Hugging Face/);
 });

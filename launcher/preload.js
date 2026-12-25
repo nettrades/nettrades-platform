@@ -379,6 +379,12 @@ contextBridge.exposeInMainWorld('api', {
     nodeModels: () => ipcRenderer.invoke('node-models'),
     nodeModelDownload: (req) => ipcRenderer.invoke('node-model-download', req),
     nodeModelDownloadStatus: (id) => ipcRenderer.invoke('node-model-download-status', id),
+    // Downloads that run, wait or stopped; and deleting a model (models-store.js).
+    nodeDownloads: () => ipcRenderer.invoke('node-downloads'),
+    nodeDownloadPause: (id) => ipcRenderer.invoke('node-download-pause', id),
+    nodeDownloadResume: (id) => ipcRenderer.invoke('node-download-resume', id),
+    nodeDownloadRemove: (id) => ipcRenderer.invoke('node-download-remove', id),
+    nodeModelDelete: (model) => ipcRenderer.invoke('node-model-delete', model),
     // Streamed chat (#347): text arrives through onNodeChatText as
     // { id, text, reasoning } until nodeChatStream resolves with the whole
     // answer.

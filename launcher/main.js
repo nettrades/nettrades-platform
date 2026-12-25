@@ -61,6 +61,7 @@ const crypto = require('crypto');
 const nodeDaemon = require('./node-daemon');
 const updater = require('./updater');
 const vramAdmission = require('./vram-admission');
+const modelFit = require('./model-fit');
 const ViewLevel = require('./view-level');
 const firstRun = require('./first-run');
 const hfSearch = require('./hf-search');
@@ -1261,6 +1262,7 @@ registerSafe('node-status', async () => {
         spawnedByLauncher: !!(h && h.child),
         service: !!(r.data && r.data.service),
         tokenSource: h ? h.tokenSource : undefined,
+        address: r.success && h ? h.addr : undefined, // where programs on this computer reach it
         // The installed service is a different version from the bundle this
         // Launcher ships (e.g. after a Launcher auto-update): offer "Update".
         updateAvailable: nodeDaemon.serviceUpdateAvailable(r.data,
@@ -1299,10 +1301,67 @@ registerSafe('node-model-download', async (_, req) => {
     // Remembered so an automatic update never restarts during a download.
     return trackNodeDownload(r);
 });
+const validDownloadId = (id) => typeof id === 'string' && /^[0-9a-f]{16}$/.test(id);
+const BAD_DOWNLOAD_ID = { success: false, error: 'invalid download id' };
 registerSafe('node-model-download-status', async (_, id) => {
-    if (typeof id !== 'string' || !/^[0-9a-f]{16}$/.test(id)) return { success: false, error: 'invalid download id' };
+    if (!validDownloadId(id)) return BAD_DOWNLOAD_ID;
     return nodeCall((c) => c.downloadStatus(id));
 });
+
+// Every download the daemon knows, for the Models screen and the bar at the
+// bottom of the window. Each has the name a person knows the model by, the
+// site it comes from, and its id in our catalogue, if it is there.
+registerSafe('node-downloads', async () => {
+    const r = withNodeError(await nodeCall((c) => c.downloads()));
+    if (!r.success) return { success: false, error: r.error, downloads: [], freeBytes: -1 };
+    const jobs = r.data && Array.isArray(r.data.downloads) ? r.data.downloads : [];
+    return { success: true, freeBytes: r.data && Number.isFinite(r.data.free_bytes) ? r.data.free_bytes : -1,
+        downloads: jobs.map((j) => ({ ...j, name: modelCatalog.nameOf(j.filename), site: downloadSites.siteOf(j.from),
+            entry: (modelCatalog.byFile(j.filename, j.sha256) || { id: null }).id })) };
+});
+registerSafe('node-download-pause', async (_, id) => {
+    if (!validDownloadId(id)) return BAD_DOWNLOAD_ID;
+    return withNodeError(await nodeCall((c) => c.downloadPause(id)));
+});
+// Continuing sends a request to the site again, so the same rules apply as
+// for starting: the organisation's model source, and for a model that isn't
+// in our catalogue also the switch for the model search.
+registerSafe('node-download-resume', async (_, id) => {
+    if (!validDownloadId(id)) return BAD_DOWNLOAD_ID;
+    const known = withNodeError(await nodeCall((c) => c.downloadStatus(id)));
+    if (!known.success) return known;
+    const ours = !!modelCatalog.byFile(known.data.filename, known.data.sha256);
+    if (!ours && !modelSearchEnabled()) return SEARCH_OFF;
+    const refused = await modelSourceGate(ours ? 'catalogue' : 'internet');
+    if (refused) return refused;
+    const r = await nodeCall((c) => c.downloadResume(id));
+    trackNodeDownload(r);
+    return withNodeError(r);
+});
+// Takes a download off the list. What has arrived of an unfinished one is deleted.
+registerSafe('node-download-remove', async (_, id) => {
+    if (!validDownloadId(id)) return BAD_DOWNLOAD_ID;
+    return withNodeError(await nodeCall((c) => c.downloadRemove(id)));
+});
+// Deletes a model from this computer; the daemon stops it first.
+registerSafe('node-model-delete', async (_, model) => {
+    if (typeof model !== 'string' || !NODE_MODEL_RE.test(model)) return { success: false, error: 'invalid model name' };
+    const r = withNodeError(await nodeCall((c) => c.deleteModel(model)));
+    if (r.success) logInfo(`[node] deleted the model ${model}`);
+    return r;
+});
+
+// What this computer has, for "Runs well on this computer" (model-fit.js).
+// It doesn't change while it runs, so an answer is kept for a minute; one
+// that could not be read is asked for again.
+let computerKnown = { at: 0, value: null };
+async function thisComputer() {
+    if (computerKnown.value && Date.now() - computerKnown.at < 60_000) return computerKnown.value;
+    const r = withNodeError(await nodeCall((c) => c.gpus()));
+    const value = { gpuResult: r.success ? r.data : null, gpuError: r.success ? '' : r.error, totalRamBytes: os.totalmem() };
+    if (modelFit.unreadable(value.gpuResult, value.gpuError) === null) computerKnown = { at: Date.now(), value };
+    return value;
+}
 
 // Streamed chat with the model on this computer (#347). The page names the
 // stream with an id it made (a UUID); text comes back as 'node-chat-text'
@@ -1495,9 +1554,18 @@ registerSafe('node-model-admission', async () => {
         const r = await vramAdmission.evaluateAll(h.client, {
             override, totalRamBytes: os.totalmem(), log: (l) => logInfo(`[node] ${l}`),
         });
-        // The name a person knows a model by, for a file of our catalogue.
-        const names = new Map(modelCatalog.CATALOG.map((e) => [e.filename, e.name]));
-        const models = (r.models || []).map((m) => ({ ...m, name: names.get(m.id) }));
+        const computer = await thisComputer();
+        const files = (r.models || []).map((m) => m.id);
+        const names = files.map(modelCatalog.nameOf);
+        const models = (r.models || []).map((m, i) => {
+            const entry = modelCatalog.byFile(m.id);
+            const quant = entry ? entry.quant : hfSearch.quantOf(m.id);
+            // Two versions of one model: the name says which is which.
+            const twice = names.indexOf(names[i]) !== names.lastIndexOf(names[i]);
+            return { ...m, name: twice ? `${names[i]} (${quant || m.id})` : names[i], quant, version: modelFit.versionText(quant),
+                maker: entry ? entry.maker : null, licence: entry ? entry.licence : null, about: entry ? entry.about : null,
+                suit: modelFit.suit(entry ? { ...entry, approx_size_bytes: m.size_bytes } : modelFit.asEntry({ filename: m.id, size_bytes: m.size_bytes }), computer) };
+        });
         return { success: r.ok, error: r.error, models, budget: r.budget, gpuError: r.gpuError, loaded: r.loaded, override };
     } catch (e) {
         return { success: false, error: e.message, models: [] };
@@ -1537,8 +1605,9 @@ registerSafe('node-unload-model', async () => {
 registerSafe('node-catalog', async () => {
     const dockerScript = path.join(PROJECT_ROOT, 'scripts', 'download-model.sh');
     const dockerAvailable = process.platform !== 'win32' && fs.existsSync(dockerScript);
-    const base = modelCatalog.CATALOG.map((e) => ({ id: e.id, name: e.name, quant: e.quant, filename: e.filename,
-        maker: e.maker, about: e.about, licence: e.licence,
+    const base = modelCatalog.CATALOG.map((e) => ({ id: e.id, name: e.name, quant: e.quant, version: modelFit.versionText(e.quant),
+        filename: e.filename, recommended: e.recommended,
+        maker: e.maker, about: e.about, licence: e.licence, sha256: e.sha256,
         verified: !!e.sha256, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
         sources: e.sources.map((s) => ({ id: s.id, label: s.label })) }));
     const dockerOnly = modelCatalog.DOCKER_ONLY.map((e) => ({ id: e.id, name: e.name, approx_size_bytes: e.approx_size_bytes, docker: e.docker }));
@@ -1550,12 +1619,17 @@ registerSafe('node-catalog', async () => {
         const byId = new Map(evals.map((x) => [x.id, x]));
         // The source in force, so the page shows only the downloads it allows (#310).
         const source = modelSource.inForce(await nodeCall((c) => c.policyGet()));
-        return { success: true, entries: base.map((e) => ({ ...e, ...byId.get(e.id) })), dockerOnly, dockerAvailable,
+        const computer = await thisComputer();
+        const best = firstRun.recommend({ catalog: modelCatalog.CATALOG, ...computer });
+        return { success: true, dockerOnly, dockerAvailable, searchEnabled: modelSearchEnabled(),
+            entries: base.map((e) => ({ ...e, ...byId.get(e.id), suit: modelFit.suit(modelCatalog.byId(e.id), computer) })),
+            recommended: best.entry && best.fits ? best.entry.id : null,
             modelSource: source, modelSourceText: modelSource.describe(source) };
     } catch (e) {
         // No daemon: still show the catalogue, unchecked.
-        return { success: true, nodeError: e.message, entries: base.map((x) => ({ ...x, badge: 'unknown', downloaded: false,
-            message: `The Node is not running (${e.message}).` })), dockerOnly, dockerAvailable };
+        return { success: true, nodeError: e.message, recommended: null, searchEnabled: modelSearchEnabled(),
+            entries: base.map((x) => ({ ...x, badge: 'unknown', downloaded: false, suit: modelFit.suit(null, { gpuError: e.message }),
+                message: `The Node is not running (${e.message}).` })), dockerOnly, dockerAvailable };
     }
 });
 
@@ -1589,6 +1663,11 @@ registerSafe('node-catalog-download', async (_, id, sourceId) => {
     if (r.success) logInfo(`[node] download ${r.data && r.data.id} started: ${entry.filename} from ${source.label} (${source.url})`);
     return r;
 });
+
+/** The daemon's answer with its reason as error, when it refused. */
+function withNodeError(r) {
+    return r.success || r.error ? r : { ...r, error: nodeErrorMessage(r) };
+}
 
 function nodeErrorMessage(r) {
     const e = r && r.data && r.data.error;
@@ -1781,12 +1860,15 @@ registerSafe('hf-files', async (_, repo) => {
         logInfo(`[hf] fit not checked: ${e.message}`);
     }
     const byName = new Map(fit.map((x) => [x.id, x]));
-    return { success: true, repo: listing.repo, licence: listing.licence,
-        files: listing.files.map((f) => {
-            const b = byName.get(f.filename) || { badge: 'unknown', downloaded: false, message: '' };
-            return { filename: f.filename, size_bytes: f.size_bytes, quant: f.quant,
-                badge: b.badge, downloaded: !!b.downloaded, message: b.message || '' };
-        }) };
+    const computer = await thisComputer();
+    const versions = listing.files.map((f) => {
+        const b = byName.get(f.filename) || { badge: 'unknown', downloaded: false, message: '' };
+        return { filename: f.filename, name: modelCatalog.nameOf(f.filename), size_bytes: f.size_bytes, quant: f.quant,
+            version: modelFit.versionText(f.quant), sha256: f.sha256,
+            badge: b.badge, downloaded: !!b.downloaded, message: b.message || '', suit: modelFit.suit(modelFit.asEntry(f), computer) };
+    });
+    const best = modelFit.best(versions);
+    return { success: true, repo: listing.repo, licence: listing.licence, best: best && best.filename, files: versions };
 });
 
 // site (#313) is where the file comes from: 'huggingface' (the default, as

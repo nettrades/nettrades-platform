@@ -13,9 +13,9 @@ test('the two levels, Simple first', () => {
     assert.deepStrictEqual(LEVELS, ['simple', 'advanced']);
 });
 
-test('Simple shows only AI Chat, Models, Settings and About', () => {
-    assert.deepStrictEqual([...SIMPLE_TABS].sort(), ['about', 'chat', 'models', 'settings']);
-    assert.deepStrictEqual(allTabs.filter((t) => isVisible('simple', t)).sort(), ['about', 'chat', 'models', 'settings']);
+test('Simple shows only AI Chat, Models, Connect apps, Settings and About', () => {
+    assert.deepStrictEqual([...SIMPLE_TABS].sort(), ['about', 'chat', 'connect', 'models', 'settings']);
+    assert.deepStrictEqual(allTabs.filter((t) => isVisible('simple', t)).sort(), ['about', 'chat', 'connect', 'models', 'settings']);
 });
 
 test('every Simple screen exists in the sidebar', () => {
