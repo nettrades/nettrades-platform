@@ -64,7 +64,10 @@
 #     --ignore-installed.
 # =============================================================================
 
-FROM odoo:20.0
+# The add-ons are written for Odoo 19: ours in odoo-modules/, and the ones that
+# scripts/prepare-odoo-addons.sh fetches. Odoo leaves the installation (#269),
+# so they are not ported to a newer version.
+FROM odoo:19.0
 
 # Switch to root to install additional packages
 USER root

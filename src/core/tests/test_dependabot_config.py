@@ -96,3 +96,22 @@ def test_updates_are_weekly_grouped_and_limited(config):
         for g in groups.values():
             # Major versions are never grouped: each is its own pull request.
             assert set(g["update-types"]) <= {"minor", "patch"}, name
+
+
+def test_the_odoo_image_is_the_version_its_add_ons_are_written_for(config):
+    """The Odoo add-ons, ours and the ones the installer fetches, are written
+    for one major version. Another one stops a fresh installation, so an
+    update of the image alone is not offered."""
+    image = (REPO / "deploy" / "docker" / "Dockerfile.odoo").read_text(encoding="utf-8")
+    addons = (REPO / "scripts" / "prepare-odoo-addons.sh").read_text(encoding="utf-8")
+    [version] = re.findall(r"^FROM odoo:([\d.]+)$", image, re.MULTILINE)
+    branches = set(re.findall(r"git clone .*--branch ([\d.]+) \S*odoo/odoo", addons))
+    assert branches == {version}
+
+    [entry] = [
+        u
+        for u in config["updates"]
+        if (u["package-ecosystem"], u["directory"]) == ("docker", "/deploy/docker")
+    ]
+    ignored = {i["dependency-name"]: i["update-types"] for i in entry["ignore"]}
+    assert ignored == {"odoo": ["version-update:semver-major"]}
