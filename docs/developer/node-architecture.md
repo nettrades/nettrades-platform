@@ -74,6 +74,8 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
 - `GET /v1/models/fit?model=NAME` — the memory check for a model, without loading it (#102; see "Memory check before a model loads").
 - `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
+- `GET /v1/models/download` — every download with its progress and speed, and the space left on the models drive. `POST /v1/models/download/{id}/pause` and `/resume` stop and continue one; `DELETE /v1/models/download/{id}` stops it and deletes what has arrived (see "Downloads" below).
+- `DELETE /v1/models/{name}` — delete a downloaded model. The loaded model is stopped first.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
 - `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
 - `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
@@ -163,7 +165,8 @@ is correct for the current code.
 ### API
 
 `GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
-`POST /v1/models/download`, `GET /v1/models/download/{id}`,
+`GET|POST /v1/models/download`, `GET|DELETE /v1/models/download/{id}`,
+`POST /v1/models/download/{id}/{pause,resume}`, `DELETE /v1/models/{name}`,
 `GET /v1/models/fit`,
 `POST /v1/chat/completions` (OpenAI Chat Completions, streamed through),
 `POST /v1/responses` (OpenAI Responses), `POST /v1/messages` and
@@ -225,6 +228,37 @@ A missing model is an error and is never substituted. With a GPU the engine
 can use, layers are placed by `--fit` with the host-safety reserve as
 `--fit-target`; with none, `-ngl 0` keeps every layer on the CPU
 (`internal/hostsafety`). `--llama-arg` replaces these defaults.
+
+### Downloads
+
+A model is several gigabytes, so a download can stop and go on
+(`internal/models`). `<name>.part` holds what has arrived, and
+`<name>.part.json` what it belongs to: the SHA-256 of the whole file, its
+address, its size, and how many bytes are certainly on the disk.
+
+- **States.** `running` (with a `phase`: `connecting`, `checking`,
+  `downloading` or `waiting`), `paused`, `done`, `failed`. `resumable` says
+  whether `/resume` continues it.
+- **A lost connection** isn't the end: the daemon waits (1 to 30 seconds) and
+  asks for the rest with an HTTP range. After 8 attempts in a row that bring
+  nothing new it stops, `failed` but `resumable`. An open connection on which
+  nothing arrives for 60 seconds counts as lost.
+- **When the daemon stops**, running downloads are saved, and listed as
+  `paused` when it starts again. After a crash or a power cut at most the last
+  256 MiB are fetched again.
+- **The other site.** A new `POST /v1/models/download` with the same SHA-256
+  goes on with what is here, also from another address.
+- **The checksum** is always taken over the whole file: what is here is read
+  again when a download continues. A wrong checksum deletes everything that
+  arrived.
+- **An unverified download** (`allow_unverified`) can't be paused, and nothing
+  of it is kept when it ends early.
+- **Space.** A download that would leave less than 1 GiB free on the drive is
+  refused before it writes anything; `free_bytes` in the list is the space
+  that is left (`-1`: not known).
+- **An address with a query** isn't written to the disk, because the query can
+  hold a token. After a restart, such a download goes on when it is started
+  again.
 
 ### Memory check before a model loads (#102)
 

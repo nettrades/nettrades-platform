@@ -525,6 +525,9 @@ func runDaemon(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
+	// Downloads that didn't finish the last time. The address is open now,
+	// so no other daemon is working in this data directory.
+	dl.Recover()
 	// Check the engine in the background so the "listening" line is not
 	// delayed (a first-run antivirus scan or an emulator can make it slow).
 	// It starts once the address is open: a daemon that can't listen
@@ -571,7 +574,8 @@ func runDaemon(ctx context.Context, o options) error {
 	//  2. stop llama-server, which ends any stream still being proxied, so
 	//     Shutdown is not left waiting for a 20-minute generation;
 	//  3. give in-flight requests httpDrainBudget, then force-close;
-	//  4. give downloads downloadStopBudget to remove their .part files.
+	//  4. give downloads downloadStopBudget to save how far they are; they
+	//     are listed as paused when the daemon starts again.
 	drainCtx, drainDone := context.WithTimeout(context.Background(), httpDrainBudget)
 	defer drainDone()
 	httpDone := make(chan error, 1)
