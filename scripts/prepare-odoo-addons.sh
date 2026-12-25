@@ -12,7 +12,8 @@
 #   Windows ↔ Linux corruption issues.
 #
 #   Automatically clones the Odoo repository if third-party/odoo is missing.
-#   With --force, always copies fresh modules (overwrites existing).
+#   With --force, every module of NETTRADES is copied again. Other modules in
+#   deploy/docker/odoo-modules, such as an organisation's own, stay.
 #
 #   VALIDATES that all files referenced in each module's manifest exist
 #   before copying. Fails loudly if any are missing.
@@ -112,9 +113,17 @@ for arg in "$@"; do
     esac
 done
 
-if [[ "$FORCE" == true ]]; then
-    log_info "Force mode – removing existing target directory"
-    rm -rf "$TARGET"
+if [[ "$FORCE" == true && -d "$TARGET" ]]; then
+    log_info "Copying every module of NETTRADES again (--force)"
+    for module in "$TARGET"/*/; do
+        [[ -d "$module" ]] || continue
+        module_name="$(basename "$module")"
+        if [[ -d "$ODOO_MODULES/$module_name" || -d "$THIRD_PARTY/$module_name" ]]; then
+            rm -rf "${TARGET:?}/$module_name"
+        else
+            log_info "  - $module_name stays: it isn't one of ours"
+        fi
+    done
 fi
 
 # -----------------------------------------------------------------------------

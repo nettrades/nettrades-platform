@@ -75,7 +75,7 @@ cd nettrades-platform
 chmod +x scripts/nettrades-setup.sh
 
 # Run the full deployment
-./scripts/nettrades-setup.sh all --force
+./scripts/nettrades-setup.sh all
 
 ```
 
@@ -242,13 +242,15 @@ docker compose restart dynamo
 
 ### Full Redeployment
 
-This repeats the whole installation and makes a new, empty Odoo database. To
-keep the data, [update](faq.md#how-do-i-update-the-platform) instead.
+This repeats the installation with the code that is here now and keeps the data.
+To start from nothing, use `--reset-data` instead: it says what it deletes and
+asks first.
 
 ```bash
 
 cd ~/nettrades-platform
-./scripts/nettrades-setup.sh all --force
+./scripts/backup.sh
+./scripts/nettrades-setup.sh coordinator --force
 ```
 
 ## Next Steps

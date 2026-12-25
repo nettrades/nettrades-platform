@@ -291,6 +291,61 @@ def test_the_component_map_names_only_modules_that_exist():
     )
 
 
+# --- The installation --------------------------------------------------------
+
+SETUP = REPO / "scripts" / "nettrades-setup.sh"
+# In --help, but not in the README's table: they are explained elsewhere or do
+# nothing that a person has to know.
+NOT_IN_README = {
+    "--help": "is in the README's section Usage",
+    "--skip-installed": "changes nothing: installed modules are skipped anyway",
+    "--inference-capability": "is explained in gpu-worker.md",
+}
+
+
+def test_the_readme_has_every_option_of_the_setup():
+    options = SETUP.read_text("utf-8").split("OPTIONS (CLI):")[1].split("EXAMPLES:")[0]
+    offered = set(re.findall(r"^    (--[a-z-]+)", options, re.M))
+    assert len(offered) > 15
+    table = text_of("README.md").split("Useful Options (CLI)")[1].split("\n### ")[0]
+    explained = set(re.findall(r"^\| `(--[a-z-]+)", table, re.M))
+    # The mode is explained above the profiles too, and stays in the table.
+    offered |= {"--production", "--development"}
+    assert explained == offered - set(NOT_IN_README)
+
+
+DELETES = re.compile(
+    r"(?:over ?writ|eras|delet|destroy|wip|drop|empty|from scratch|not on production)",
+    re.I,
+)
+
+
+def _says_that_force_deletes(sentence: str) -> bool:
+    return bool(
+        re.search(r"nettrades-setup\.sh[^\n]*--force|(?<![\w-])`?--force`?", sentence)
+        and DELETES.search(sentence)
+        and "--reset-data" not in sentence
+        and not re.search(r"\bkeeps?\b|\bstays?\b", sentence)
+    )
+
+
+def test_no_page_says_that_force_deletes_the_data():
+    """--force repeats the installation and keeps the data (#488).
+
+    A page that says something else frightens people away from an update, and
+    AI agents build on it.
+    """
+    assert _says_that_force_deletes("The --force overwrites everything.")
+    assert not _says_that_force_deletes("`--force` repeats it. The data stays.")
+    wrong = []
+    for page in PAGES:
+        for number, line in enumerate(text_of(page).splitlines(), 1):
+            for sentence in re.split(r"(?<=[.!?:])\s+", line):
+                if _says_that_force_deletes(sentence):
+                    wrong.append(f"{page}:{number}: {sentence.strip()[:120]}")
+    assert not wrong, "\n".join(wrong)
+
+
 # --- Pages that draw an earlier design --------------------------------------
 
 DIAGRAM = re.compile(r"^```mermaid\n(.*?)^```", re.M | re.S)

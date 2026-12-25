@@ -25,7 +25,7 @@ The architecture includes:
 graph TD
     START([Start]) --> CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification\n• Extract user message\n• Check for image\n• LLM classification\n• Set intent"]
 
-    CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nMedical/Legal Screening\n• Check if medical/legal\n• Multi-turn follow-up\n• Max 3 rounds\n• Set screening_done"]
+    CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nMedical/Legal Screening\n• Check if medical/legal\n• Asks the person back, once\n  for all that is missing\n• Set screening_done"]
 
     MEDICAL --> BRIDGE["bridge_route (retired)\n━━━━━━━━━━━━━━━━\nRouting\n• Get company_id\n• Coordinator chooses local or remote\n• No nettrades_bridge call"]
 
@@ -35,7 +35,7 @@ graph TD
 
     POST --> END([End])
 
-    MEDICAL -->|"screening_done = False"| MEDICAL
+    MEDICAL -->|"screening_done = False:<br>the question back is the answer"| POST
     MEDICAL -->|"screening_done = True"| BRIDGE
 
     BRIDGE -->|"inference track chosen"| ROUTE
@@ -59,7 +59,7 @@ graph TD
 | Field | Description |
 |-----------|----------|
 | `Input` | messages (last user message), image_base64 (optional) |
-| `Logic` | Calls an LLM to classify the intent into one of: recruitment, freelance, lead_gen, gpu_management, medical, legal, action, vision, or general. If an image is present, it forces vision. |
+| `Logic` | Asks the model for the topic of the last thing the person has said. The topics and what belongs to each are in `TOPICS`; whatever fits none is `general`. The model isn't to think first and may use 512 tokens at most, and of a long text it sees the first and the last 500 characters. If an image is present, it forces vision. |
 | `Output` | intent, followup_count = 0 |
 | `File` | src/core/supervisor.py |
 
@@ -69,7 +69,7 @@ graph TD
 | Field | Description |
 |-----------|----------|
 | `Trigger` | Only when intent is medical or legal |
-| `Logic` | Engages in a multi-turn dialogue (up to 3 rounds) to ask clarifying questions about comorbidities or medication interactions. If the LLM responds with SUFFICIENT, screening is marked done. |
+| `Logic` | Asks the model whether the conversation lacks something that the answer depends on: other illnesses, medicines, the country. If so, its question to the person is the answer of this turn, and the person's reply comes with the next one. If the model says SUFFICIENT, or the conversation already has 3 answers, the question is answered. |
 | `Output` | screening_done (boolean), updated messages |
 | `File` | src/core/supervisor.py |
 
@@ -320,9 +320,9 @@ text
 1. User sends a message (optionally with an image) to /invoke
 2. FastAPI receives the request, tracks metrics, and passes it to the Supervisor graph
 3. classify node determines the intent (or forces vision if an image is present)
-4. If medical or legal → medical_screening node engages in multi-turn dialogue (up to 3 rounds)
+4. If medical or legal → medical_screening node may ask the person for what is missing; the turn then ends with that question
 5. routing node decides inference track (legacy node name bridge_route; no bridge call)
-6. route node dispatches to the appropriate sub-agent
+6. route node dispatches to the appropriate sub-agent, or asks the model, with the whole conversation that the caller has sent
 7. Sub-agent processes the request and returns a result
 8. post_process node records the episode for the self-improving loop
 9. The final response is sent back to the user

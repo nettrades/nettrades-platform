@@ -183,6 +183,7 @@ nav:
           - "Diagram: network": developer/deployment-perspective-network-diagram.md
           - "Diagram: developer component": developer/developer-perspective-component-diagram.md
           - "Diagram: developer sequence": developer/developer-perspective-sequence-diagram.md
+          - "Diagrams of the first design": developer/first-design-diagrams.md
           - Ask Someone architecture: developer/ask-someone-architecture.md
           - Business solution value chain: developer/businesss-solution-architecture-value-chain.md
           - CV submission to candidate notification: developer/cv-submission-to-candidate-notification.md

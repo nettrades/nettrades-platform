@@ -33,8 +33,8 @@
 # NEW OPTIONS:
 #   --production        Set environment to production (applies hardening)
 #   --development       Set environment to development (no hardening) [default]
-#   --regenerate-secrets Regenerate all secrets in .env (use with caution)
-#   --reset-data        Wipe all containers and volumes (destroys data!)
+#   --regenerate-secrets Fill in missing passwords and keys in .env
+#   --reset-data        Delete all the data (asks first) and install again
 #   --with-finetune     Install fine-tuning packages (torch, unsloth, axolotl)
 #   --with-grove        Deploy Grove observability platform
 #   --with-kai          Deploy KAI Scheduler for GPU scheduling (K8s)
@@ -91,6 +91,8 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/installation-data.sh
+source "$SCRIPT_DIR/lib/installation-data.sh"
 
 # -----------------------------------------------------------------------------
 # Detect platform early (needed for AUTO-FIX PERMISSIONS)
@@ -290,8 +292,9 @@ export VENV_DIR
 # Defaults
 # -----------------------------------------------------------------------------
 ENVIRONMENT="${ENVIRONMENT:-development}"
-REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
-RESET_DATA="${RESET_DATA:-false}"
+# Only the command line turns these two on, never a variable or .env.
+REGENERATE_SECRETS=false
+RESET_DATA=false
 FORCE=false
 UPGRADE=false
 SKIP_INSTALLED=true
@@ -335,7 +338,7 @@ ${YELLOW}ENVIRONMENTS:${NC}
     --development   Development mode [default].
     --production    Production mode: recorded in .env (ENVIRONMENT=production), so
                     destroy-rebuild.sh and rebuild-odoo.sh refuse to run, the services
-                    refuse DISABLE_AUTH=true, and --force asks before it overwrites a phase.
+                    refuse DISABLE_AUTH=true, and --force asks once before it starts.
     Phase 0 hardens SSH and turns on the UFW firewall in both modes.
 
 ${YELLOW}PHASES:${NC}
@@ -360,13 +363,15 @@ ${YELLOW}PROFILES (CLI):${NC}
                   install-spoke.sh (old name: spoke)
 
 ${YELLOW}OPTIONS (CLI):${NC}
-    --force               Re-run phases even if already completed.
+    --force               Repeat phases that are already completed, with the code that is
+                          here now. The data, the passwords and .env stay.
     --upgrade             Upgrade existing modules instead of fresh install.
     --skip-installed      Skip already installed Odoo modules.
     --auto                Run in non-interactive mode (use defaults, no prompts).
     --interactive         Ask what to install, as without a profile.
-    --regenerate-secrets  Regenerate ALL secrets in .env (breaks running services!).
-    --reset-data          Wipe ALL containers and volumes (destroys all data!).
+    --regenerate-secrets  Fill in the passwords and keys in .env that are empty or still
+                          have the template's value. The others stay. Brings --force.
+    --reset-data          Delete ALL the data, after a question, and install again.
     --phases=LIST         Comma-separated list of phases (overrides profile).
     --with-finetune       Install large fine-tuning packages (torch, unsloth, axolotl).
     --with-grove          Deploy Grove observability platform (future scaling).
@@ -1291,10 +1296,33 @@ else
     exit 1
 fi
 
+ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
+
+# --reset-data: Phase 2 deletes the data. Afterwards every phase has to run
+# again, so it brings --force.
+if [[ "$RESET_DATA" == true ]]; then
+    if [[ "$PROFILE" == node || "$PROFILE" == spoke || " ${PHASES[*]} " != *" 2 "* ]]; then
+        log_error "--reset-data deletes the data of a Coordinator: use it with coordinator, all or deploy."
+        exit 1
+    fi
+    if ! nettrades_confirm_reset_data "$ENV_FILE"; then
+        log_info "Nothing was changed."
+        exit 1
+    fi
+    FORCE=true
+    # Phase 2 doesn't ask again.
+    export RESET_DATA_CONFIRMED=true
+fi
+
+# --force on an installation in production mode: one question for all phases.
+if [[ "$FORCE" == true && "$RESET_DATA" != true ]]; then
+    confirm_force_production "the installation"
+fi
+export FORCE_CONFIRMED=true
+
 # The web address belongs to the services, which Phases 2 and 3 install. The
 # first installation writes it into .env with everything else (phase-env.sh).
 # Later, --domain changes it there.
-ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
 if [[ "$PROFILE" != node && "$PROFILE" != spoke && " ${PHASES[*]} " == *" "[23]" "* ]]; then
     DOMAIN_GIVEN="$DOMAIN"
     nettrades_web_address "$ENV_FILE" || exit 1

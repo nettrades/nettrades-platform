@@ -142,8 +142,12 @@ Phase 4 installs them. To repeat it, run `./scripts/install-modules.sh --force` 
 ### How do I upgrade the Odoo modules?
 
 ```bash
-./scripts/install-modules.sh --upgrade --force
+./scripts/backup.sh
+git pull
+./scripts/nettrades-setup.sh --phases=2,4 --force
 ```
+
+Phase 2 builds the modules into Odoo's image and Phase 4 updates them. The data stays.
 
 ### Why do modules show "Activate" instead of "Upgrade"?
 
@@ -226,10 +230,10 @@ For Docker Compose:
 cd ~/nettrades-platform
 ./scripts/backup.sh
 git pull
-./scripts/nettrades-setup.sh coordinator --auto --upgrade
+./scripts/nettrades-setup.sh coordinator --force
 ```
 
-Don't use `--force` for an update: it repeats the installation and makes a new, empty Odoo database.
+`--force` repeats the finished phases with the new code. It keeps the data, the passwords and `.env`; in production mode it asks once before the services stop and start again. Only `--reset-data` deletes the data.
 
 For Kubernetes: update the manifests and let Argo CD sync.
 

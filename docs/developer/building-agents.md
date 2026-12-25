@@ -279,27 +279,18 @@ async def route_to_agent(self, state: SupervisorState) -> SupervisorState:
 
 ### Step 3: Update Intent Classification
 
-The `classify()` function in `supervisor.py` uses an LLM to determine the user's intent. Update the classification prompt to include your new intent, e.g., `my_new_intent`.
+`classify()` in `supervisor.py` asks the model for the topic of a message. Add yours to `TOPICS`, with a few words on what belongs to it. They go into the prompt as they are:
 
 ```python
-
-# In supervisor.py - classify() function
-
-classification_prompt = f"""
-Classify the user's intent into one of these categories:
-- "general": General chat or questions.
-- "recruitment": Matching CVs to job descriptions.
-- "freelance": Matching freelancers to projects.
-- "ask_someone": Looking for an internal expert.
-- "good_answer": Checking response quality.
-- "gpu_marketplace": Booking or managing GPU resources.
-- "my_new_intent": Description of what your new agent does.
-...
-User message: {user_message}
-Return only the intent category string.
-"""
-
+TOPICS = {
+    "general": "any other question or task, such as knowledge, writing, ...",
+    "recruitment": "find or rank applicants for a job",
+    ...
+    "my_new_intent": "what people want when they need your agent",
+}
 ```
+
+Describe what the person wants, narrowly, so that ordinary questions stay with `general`. Try it with the smallest model you support: with a list of bare names, a 2B model sent every ordinary question to one of the agents.
 
 ### Step 4: Testing Your Agent
 

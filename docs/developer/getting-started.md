@@ -91,7 +91,7 @@ cd nettrades-platform
 - **The questions come first.** The setup asks what to install (**1**, Coordinator), for the web address, and for your password. After that it runs on its own, for about 45 minutes on a fast connection.
 - **On a server you reach over SSH**, put your key into `~/.ssh/authorized_keys` before you start. Phase 0 closes password sign-in from outside your own network, and stops before it would lock you out.
 - **If it is interrupted**, run the same command again. Finished phases are skipped.
-- **`--force` repeats every phase** and makes a new, empty Odoo database. Use it to start over, not on a Coordinator that people work with.
+- **`--force` repeats the finished phases** with the code that is here now, and keeps the data, the passwords and `.env`. Only `--reset-data` deletes the data, after a question.
 
 `./scripts/nettrades-setup.sh --help` lists every profile and option.
 
@@ -153,13 +153,13 @@ docker compose logs --tail=50 langgraph-server     # the log of one service
 docker compose restart langgraph-server            # restart one service
 ```
 
-To update and keep the data:
+To update; the data stays:
 
 ```bash
 cd ~/nettrades-platform
 ./scripts/backup.sh
 git pull
-./scripts/nettrades-setup.sh coordinator --auto --upgrade
+./scripts/nettrades-setup.sh coordinator --force
 ```
 
 ---

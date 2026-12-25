@@ -314,7 +314,7 @@ def test_route_on_a_free_node_never_sees_a_key(monkeypatch):
     assert state["analysis"] == "from the NODE"
     assert state["inference_provider"] is None
     assert engine.calls == []
-    assert node.calls == ["hello"]
+    assert node.calls == [[{"role": "user", "content": "hello"}]]
     assert KEY not in json.dumps(state, default=str)
 
 

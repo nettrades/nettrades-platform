@@ -212,14 +212,14 @@ Odoo is one optional connector. It is not the identity provider, not the secrets
 
 ## 5. Diagram 3 — Supervisor graph (internal)
 
-The LangGraph supervisor is a five-node graph. Every request traverses it in order (with one loop back from `medical_screening` when the intent is medical or legal and the initial screening is incomplete). This is the internal shape of the `LG` box in Diagram 1.
+The LangGraph supervisor is a five-node graph. Every request traverses it in order (a medical or legal question that lacks something ends after `medical_screening`, with a question back to the person). This is the internal shape of the `LG` box in Diagram 1.
 
 ```mermaid
 flowchart TB
     START(["Incoming request<br/>POST /invoke<br/>body: messages, config, thread_id"])
 
     CLASSIFY["classify<br/>intent detection"]
-    SCREEN["medical_screening<br/>multi-turn Q&A for medical/legal"]
+    SCREEN["medical_screening<br/>asks back before a medical/legal answer"]
     BRIDGE["bridge_route<br/>hardware query + track selection"]
     ROUTE["route<br/>dispatch to sub-agent"]
     POST["post_process<br/>record episode"]
@@ -241,7 +241,7 @@ flowchart TB
     START --> CLASSIFY
     CLASSIFY -->|"image_base64 present"| SUB_VISION
     CLASSIFY --> SCREEN
-    SCREEN -->|"screening_done=false<br/>(follow-up needed)"| SCREEN
+    SCREEN -->|"screening_done=false<br/>(a question back)"| POST
     SCREEN -->|"screening_done=true"| BRIDGE
     BRIDGE -->|"track selected<br/>(dynamo | rpc | local | remote)"| ROUTE
     BRIDGE -.->|"ClusterRecovering<br/>if pinned RPC unreachable<br/>and no fallback allowed"| INVOKE
@@ -270,7 +270,7 @@ Node responsibilities:
 | Node | File | What it does |
 |---|---|---|
 | classify | supervisor.py::classify | Extracts the last user message. Runs a keyword override table first, then the company LLM. Produces state["intent"]. |
-| medical_screening | supervisor.py::medical_screening | Multi-turn Q&A for medical/legal intents. Loops back on itself until screening_done=true or MAX_FOLLOWUP_ROUNDS=3. |
+| medical_screening | supervisor.py::medical_screening | For medical/legal intents: asks the person for what the answer depends on. That question is the answer of the turn; the reply comes with the next one. Not after MAX_FOLLOWUP_ROUNDS=3 answers. |
 | bridge_route | supervisor.py::bridge_route | Calls _get_available_hardware(company_id) ? _select_inference_track(state, hardware) -> sets state["inference_track"]. Raises ClusterRecovering if Tier 6 fires. |
 | route | supervisor.py::route | Dispatches to the sub-agent named by state["intent"]. Falls back to the company LLM for unclassified intents. |
 | post_process | supervisor.py::post_process | Records the episode for the self-improving loop. Skips recording for remote-routed requests. |

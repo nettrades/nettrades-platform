@@ -6,16 +6,17 @@
 #   Installs all NETTRADES Odoo modules in the correct dependency order.
 #   The script runs inside the Odoo container using docker compose exec.
 #
-#   It is idempotent and can be re-run safely. With --upgrade, it upgrades
-#   existing modules; with --force, it reinstalls even if already installed.
+#   It can be repeated safely. A module that is missing is installed, and one
+#   that is installed is left alone. With --force or --upgrade, an installed
+#   module is updated to the code that is here now; its records stay.
 #
 # USAGE:
 #   ./install-modules.sh [--force] [--upgrade] [--auto] [--verbose] [--help]
 #                        [--with-parked] [--modules=module1,module2,...]
 #
 # OPTIONS:
-#   --force        Reinstall modules even if already installed
-#   --upgrade      Upgrade existing modules to the latest version
+#   --force        Update the installed modules, and restart Odoo first
+#   --upgrade      Update the installed modules
 #   --auto         Non-interactive; never prompt, always continue on failure
 #   --verbose, -v  Show every command before executing it (set -x)
 #   --with-parked  Also install the parked Odoo prototypes (ADR-039 §6:
@@ -41,8 +42,8 @@
 #     `docker volume rm postgres_data`), install `base` automatically rather
 #     than exiting with a "run this command manually" message. This makes
 #     `install-modules.sh --auto` self-healing on a fresh or wiped database.
-#   - SKIP-ALREADY-INSTALLED: in --auto mode (without --force or --upgrade),
-#     modules already in state='installed' are skipped. A healthy re-run now
+#   - SKIP-ALREADY-INSTALLED: without --force or --upgrade, modules already in
+#     state='installed' are skipped. A healthy re-run now
 #     takes ~5 s instead of ~90 s, and the summary reports both counts.
 #   - SQL CONSTRAINTS WARNING: Odoo 19 emits
 #         "Model attribute '_sql_constraints' is no longer supported"
@@ -306,14 +307,17 @@ fi
 # =============================================================================
 CURRENT_STEP_DESC="Check Odoo DB initialised"
 step "Verify Odoo database is initialised"
-DB_CHECK=$(timeout 20 docker compose exec -T postgres \
-    psql -U odoo -d odoo -tAc "SELECT to_regclass('public.ir_module_module');" \
-    </dev/null 2>/dev/null | tr -d '[:space:]' || echo "")
+# shellcheck source=lib/installation-data.sh
+source "$SCRIPT_DIR/lib/installation-data.sh"
+if ! DB_STATE="$(nettrades_odoo_database_state)"; then
+    log_error "PostgreSQL doesn't say whether Odoo's database is set up. Nothing was changed."
+    exit 1
+fi
 
-if [ "$DB_CHECK" = "ir_module_module" ]; then
+if [ "$DB_STATE" = ready ]; then
     log_success "Odoo database is initialised"
 else
-    log_warning "Odoo database is NOT initialised (got: '$DB_CHECK')"
+    log_warning "Odoo database is NOT initialised"
     log_info "Auto-installing base modules (safe, idempotent, ~90 s)..."
 
     PG_PASS_TMP=$(grep '^POSTGRES_PASSWORD=' "$ENV_FILE" | cut -d= -f2- | tr -d "\"'")
@@ -330,11 +334,8 @@ else
     fi
 
     # Re-verify
-    DB_CHECK=$(timeout 20 docker compose exec -T postgres \
-        psql -U odoo -d odoo -tAc "SELECT to_regclass('public.ir_module_module');" \
-        </dev/null 2>/dev/null | tr -d '[:space:]' || echo "")
-    if [ "$DB_CHECK" != "ir_module_module" ]; then
-        log_error "Base install completed but ir_module_module still missing"
+    if [ "$(nettrades_odoo_database_state || true)" != ready ]; then
+        log_error "Base install completed, but Odoo's database is still not set up"
         exit 1
     fi
     log_success "Base modules installed — continuing with module install"
@@ -440,59 +441,53 @@ for m in "${MODULES[@]}"; do
 done
 
 # =============================================================================
-# STEP 11: Query current module state (for skip-already-installed)
+# STEP 11: What has to be done with each module
 # =============================================================================
-CURRENT_STEP_DESC="Query installed modules"
-step "Query installed module states"
+CURRENT_STEP_DESC="Query module states"
+step "Query the modules' states"
 
-INSTALLED_MODULES_RAW=$(timeout 15 docker compose exec -T postgres \
-    psql -U odoo -d odoo -tAc \
-    "SELECT name FROM ir_module_module WHERE name IN ('$(IFS="','"; echo "${MODULES[*]}")') AND state='installed';" \
-    </dev/null 2>/dev/null | tr -d '\r' || echo "")
+if ! MODULE_STATES="$(nettrades_module_states "${MODULES[@]}")"; then
+    log_error "Odoo's database doesn't say which modules are installed. Nothing was changed."
+    exit 1
+fi
+declare -A MODULE_STATE=()
+while IFS='|' read -r name state; do
+    [ -z "$name" ] || MODULE_STATE["$name"]="$state"
+done <<< "$MODULE_STATES"
 
-# Build an associative array of already-installed module names.
-declare -A INSTALLED=()
-while IFS= read -r line; do
-    [ -z "$line" ] && continue
-    INSTALLED["$line"]=1
-done <<< "$INSTALLED_MODULES_RAW"
-
-INSTALLED_COUNT=0
-PENDING_COUNT=0
+# Odoo's -i does nothing for an installed module and its -u nothing for a
+# missing one, so each module gets the one that fits. "to upgrade" is left by an
+# update that was interrupted; it is finished now.
+module_action() {
+    case "${MODULE_STATE[$1]:-uninstalled}" in
+        "to upgrade") echo update ;;
+        installed)
+            if [ "$FORCE" = true ] || [ "$UPGRADE" = true ]; then echo update; else echo skip; fi ;;
+        *) echo install ;;
+    esac
+}
 for m in "${MODULES[@]}"; do
-    if [[ -n "${INSTALLED[$m]:-}" ]]; then
-        INSTALLED_COUNT=$((INSTALLED_COUNT + 1))
-    else
-        PENDING_COUNT=$((PENDING_COUNT + 1))
-    fi
+    log_info "  $m: ${MODULE_STATE[$m]:-new} -> $(module_action "$m")"
 done
 
-log_info "Already installed: ${INSTALLED_COUNT}/${#MODULES[@]}"
-log_info "To be processed:   ${PENDING_COUNT}/${#MODULES[@]}"
-
 # =============================================================================
-# STEP 12: Install each module
+# STEP 12: Install or update each module
 # =============================================================================
 CURRENT_STEP_DESC="Install modules"
-step "Install modules (one at a time, 120s timeout each)"
+step "Install or update the modules (one at a time, 120s timeout each)"
 
 install_module() {
     local module="$1"
-    local action="install"
-    local flag="-i"
-
-    if [ "$UPGRADE" = true ]; then
-        action="upgrade"
-        flag="-u"
-    elif [ "$FORCE" = true ]; then
-        action="reinstall"
-        flag="-i"
+    local action="$2"
+    local flag="-i" doing="Installing" done_word="installed"
+    if [ "$action" = update ]; then
+        flag="-u" doing="Updating" done_word="updated"
     fi
 
     local start_ts
     start_ts=$(date +%s)
 
-    log_info "┌─ ${action^}ing: ${BOLD}${module}${NC}"
+    log_info "┌─ ${doing}: ${BOLD}${module}${NC}"
     log_info "│  Starting at $(timestamp)..."
 
     cd "$PROJECT_ROOT/deploy/docker" || return 1
@@ -540,7 +535,7 @@ install_module() {
 
         local elapsed
         elapsed=$(elapsed_since "$start_ts")
-        log_success "└─ ✓ ${module} ${action}ed successfully (${elapsed}s)"
+        log_success "└─ ✓ ${module} ${done_word} successfully (${elapsed}s)"
         rm -f "$out_file"
         cd "$PROJECT_ROOT"
         return 0
@@ -567,6 +562,7 @@ install_module() {
 FAILED_MODULES=()
 SKIPPED_MODULES=()
 INSTALLED_LIST=()
+UPDATED_LIST=()
 TOTAL_MODULES=${#MODULES[@]}
 CURRENT=0
 
@@ -580,20 +576,15 @@ for module in "${MODULES[@]}"; do
     echo ""
     echo -e "${YELLOW}━━━ Module ${CURRENT}/${TOTAL_MODULES}: ${BOLD}${module}${NC} ${YELLOW}━━━${NC}"
 
-    # Skip-already-installed optimisation: only when --auto and neither
-    # --force nor --upgrade. This makes a re-run of a healthy system
-    # complete in seconds instead of re-loading the registry 14 times.
-    if [[ "$AUTO" == "true" ]] \
-       && [[ "$FORCE" != "true" ]] \
-       && [[ "$UPGRADE" != "true" ]] \
-       && [[ -n "${INSTALLED[$module]:-}" ]]; then
-        log_info "└─ ⊝ ${module} already installed — skipping (--auto without --force/--upgrade)"
+    action="$(module_action "$module")"
+    if [ "$action" = skip ]; then
+        log_info "└─ ⊝ ${module} is installed. To update it: --upgrade"
         SKIPPED_MODULES+=("$module")
         continue
     fi
 
-    if install_module "$module"; then
-        INSTALLED_LIST+=("$module")
+    if install_module "$module" "$action"; then
+        if [ "$action" = update ]; then UPDATED_LIST+=("$module"); else INSTALLED_LIST+=("$module"); fi
     else
         FAILED_MODULES+=("$module")
 
@@ -628,6 +619,7 @@ echo -e "${MAGENTA}${BOLD}  INSTALLATION SUMMARY${NC}"
 echo -e "${MAGENTA}${BOLD}══════════════════════════════════════════════════════════════════${NC}"
 echo -e "  Total modules:    ${#MODULES[@]}"
 echo -e "  Newly installed:  ${#INSTALLED_LIST[@]}"
+echo -e "  Updated:          ${#UPDATED_LIST[@]}"
 echo -e "  Skipped (already):${#SKIPPED_MODULES[@]}"
 echo -e "  Failed modules:   ${#FAILED_MODULES[@]}"
 echo -e "  Total time:       ${TOTAL_ELAPSED}s"

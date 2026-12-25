@@ -87,7 +87,7 @@ PURPOSE:
 
 **In the past, enterprises faced a critical choice: send sensitive data to external companies or spend years building their own AI infrastructure.**
 
-**Now they just install Ubuntu Linux on a computer and run the commands below to deploy the entire NETTRADES Sovereign AI Infrastructure in minutes — no cloud dependencies, no data leaving their control and no vendor lock-in.**
+**Now they just install Ubuntu Linux on a computer and run the commands below to deploy the entire NETTRADES Sovereign AI Infrastructure in under an hour — no cloud dependencies, no data leaving their control and no vendor lock-in.**
 
 **They use their spare GPU capacity to talk to their organisations data.** 
 
@@ -98,12 +98,12 @@ PURPOSE:
 ## Tiers
 
 ### 1. NETTRADES Node (Mass Market / Node)
-A 60-second, zero-dependency desktop application.
+A desktop application that needs nothing else.
 - **No Docker, No WSL2, No Odoo.**
 - Runs natively on Windows, macOS, and Linux.
-- Pools local GPUs into a single inference cluster.
+- Uses the graphics cards of the computer, or its processor.
 - **VRAM Admission Controller** prevents out-of-memory crashes.
-- Optional: **Join Coordinator** to contribute GPU or route requests upstream.
+- Optional: **join a Coordinator**, to lend its graphics cards and follow the organisation's rules.
 - *Perfect for: developers, small teams, and individuals wanting a local,
   private alternative to cloud AI.*
 
@@ -120,7 +120,7 @@ The control plane for organisational AI.
   and centralised GPU governance.*
 
 ### 3. NETTRADES Hub (Global / nettrades.ai)
-The public marketplace and brokerage plane.
+The public marketplace and brokerage plane. **Planned: there is no Hub to join yet.**
 - **GPU Marketplace:** Buy / sell idle GPU capacity across the federated network.
 - **Ask Someone:** Real-time expert consultation with Stripe escrow.
 - **Job Matching:** AI-driven candidate ↔ project matching across tenants.
@@ -130,7 +130,7 @@ The public marketplace and brokerage plane.
 
 ---
 
-> **Odoo is optional.** The Node and Coordinator run fully without Odoo. Odoo is an opt-in connector via `odoo-proxy` or the MCP gateway. See [ADR-030](DECISIONS.md#adr-030) and [coordinator-minimal.md](docs/developer/coordinator-minimal.md).
+> **Odoo is on its way out.** The Node has no Odoo. The Coordinator still installs it: the admin console and the web chat sign in through it. The platform's core is moving out of Odoo, which then stays as an optional connector ([ADR-043](DECISIONS.md), [plan](docs/developer/odoo-exit-plan.md)).
 
 ---
 
@@ -151,61 +151,50 @@ requires Hub to function.
 ## Quick Start
 
 **Desktop users (Node):**
-1. Download the installer for your OS (`.exe`, `.dmg`, `.AppImage`).
-2. Run the installer. No terminal required.
-3. The Launcher opens and guides you through downloading your first model.
+There is no installer to download yet: the first release is being prepared. Until then, build it from the source, as described in [Getting started, Path A](docs/developer/getting-started.md). The Launcher then recommends a model for the computer and downloads it.
 
 **System administrators (Coordinator):**
 See the [Coordinator Getting Started Guide](docs/developer/getting-started.md).
 ```bash
-git clone -b main https://github.com/nettrades/nettrades-platform.git
+git clone https://github.com/nettrades/nettrades-platform.git
 cd nettrades-platform
-./scripts/nettrades-setup.sh deploy --production
+./scripts/nettrades-setup.sh
 ```
+It asks what to install, for the web address and for your password.
 
-## Marketplace participants (Hub):
-Create an account at nettrades.ai and either connect an
-existing Coordinator or follow the Node onboarding flow.
+**Marketplace participants (Hub):**
+The Hub is planned; there is nothing to join yet.
 
-# Documentation
+## Where to read on
 
-    [Architecture](docs/developer/architecture.md)
+- [Architecture](docs/developer/architecture.md)
+- [Strategic Roadmap](docs/developer/STRATEGIC-ROADMAP.md)
+- [Handoff](docs/developer/HANDOFF.md)
+- [API Reference](docs/developer/api-reference.md)
+- [Connector Architecture](docs/developer/connector-architecture.md)
+- [Database Schema](docs/developer/database-schema.md)
+- [Environment Variables](docs/developer/environment-variables.md)
 
-    [Strategic Roadmap](docs/developer/STRATEGIC-ROADMAP.md)
-
-    [Handoff](docs/developer/HANDOFF.md)
-
-    [API Reference](docs/developer/api-reference.md)
-
-    [Connector Architecture](docs/developer/connector-architecture.md)
-
-    [Database Schema](docs/developer/database-schema.md)
-
-    [Environment Variables](docs/developer/environment-variables.md)
 ---
 
 
-### Deploy in minutes, not months
+### Three tiers, installed step by step
 
 NETTRADES Sovereign AI Platform uses a three-tier architecture:
 
-* NETTRADES Node: The mass-market, zero-dependency desktop app (zero Docker, zero WSL).
+* NETTRADES Node: the desktop app (no Docker, no WSL).
 
 * NETTRADES Coordinator: The enterprise tier that Nodes can connect to.
 
-* NETTRADES Hub: The public marketplace and federation plane (nettrades.ai). Optional; not self-hostable.
+* NETTRADES Hub: The public marketplace and federation plane (nettrades.ai). Planned; optional; not self-hostable.
 
-The NETTRADES Sovereign AI Platform development environment could be installed on a Ubuntu 24.04 machine. 
+A Coordinator runs on Ubuntu 24.04, on a server or in WSL 2 on Windows. You can also partition the drive for dual boot and have Ubuntu 24.04 on one of the partitions, so that the engines have direct access to the hardware.
 
-Or you could partition the drive for dual boot and have Ubuntu 24.04 on one of the partitians, so that the NVIDIA Dynamo workers have direct access to the hardware. 
-
-A production hub should run on Ubuntu bare metal or on a partitian, because:
+A Coordinator for production should run on Ubuntu itself, not in WSL, because:
 
 * The Dynamo/vLLM tensor-parallel path requires NVLink, which WSL does not expose.
 
 * WireGuard (ADR-009) requires a kernel module WSL does not reliably provide.
-
-* The Configured hub in phase-deploy.sh installs wireguard-tools and expects wg-quick up to succeed.
 
 A WSL GPU worker is a soft-fail. The NODE daemon will start, detect the NVIDIA GPU via nvidia-smi (which works in WSL), and enrol with the Coordinator. But:
 
@@ -303,13 +292,13 @@ cd nettrades-platform
 # Make the scripts executable
 chmod +x scripts/*.sh
 
-# Run the full deployment when setting up a totally new development environment - NOT ON PRODUCTION
-./scripts/nettrades-setup.sh all --force
+# Install. It asks what to install, for the web address and for your password,
+# then it runs on its own.
+./scripts/nettrades-setup.sh
 
 # This takes about 45 minutes on a fast connection, most of it for downloads, and needs 150 GB of free disk space.
 # If you are using a laptop, make sure it is plugged in.
-# You could run this with other options too, see the full instructions below
-# It asks for the web address and your password at the start, then it runs on its own.
+# The options are explained below, under "nettrades-setup.sh options".
 # When it has finished, you can build and start the Launcher
 
 cd launcher
@@ -329,32 +318,34 @@ npm start
 
 ### Accessing Your Platform
 
-During development the administration passwords are in the file:
+The passwords are in `deploy/docker/.env`, a file that only you can read. Open these addresses in a browser on the Coordinator itself:
 
-nettrades-platform\deploy\docker\.env 
+| What | Address | Sign in with |
+|---------|-------------|-------------|
+| Web chat | http://localhost:3002 | `admin` and `ODOO_ADMIN_PASSWORD`, or another user |
+| Admin console | http://localhost:3002/admin/login | `admin` and `ODOO_ADMIN_PASSWORD` |
+| Coordinator API | http://localhost:8000/health | An [application key](docs/developer/application-keys.md) for requests |
+| Grafana | http://localhost:3001 | `admin` and `GRAFANA_PASSWORD` |
+| Prometheus | http://localhost:9090 | `admin` and `PROMETHEUS_PASSWORD` |
+| Odoo | http://localhost:8069 | `admin` and `ODOO_ADMIN_PASSWORD` |
+| Keycloak (accounts) | http://localhost:8081 | See [Identity](docs/developer/identity.md) |
 
-(The Nettrades Platform uses the nettrades-platform\deploy\docker\.env and the nettrades-platform\deploy\docker\docker-compose.yaml file not the odoo.config file)
+These pages answer only on the server itself. From another computer, use an SSH tunnel and open the same address there:
 
-Once the installation is complete find the passwords in the nettrades-platform/deploy/docker/.env file, open your browser and go to:
+```bash
+ssh -L 3002:localhost:3002 youruser@ServerIPaddress
+```
 
-| Service | URL | Username | Password |
-|---------|-------------|---------|-------------|
-| Odoo Admin Console | http://YourDomainOrIP:8069 or http://localhost:8069 | admin | ODOO_ADMIN_PASSWORD in deploy/docker/.env |
-| NVIDIA Dynamo API | http://YourDomainOrIP:8001/v1 or http://localhost:8001/v1 | (API Key) | DYNAMO_API_KEY in the .env file |
-| Grafana | http://YourDomainOrIP:3001 or http://localhost:3001 | admin | GRAFANA_PASSWORD in the .env file |
-| Prometheus | http://YourDomainOrIP:9090 or http://localhost:9090 | admin | PROMETHEUS_PASSWORD in the .env file  |
-| NETTRADES-UI Chat | http://YourDomainOrIP:3002 or http://localhost:3002 | No login required yet | N/A  |
-| llama.cpp UI | http://YourDomainOrIP:8080 or http://localhost:8080 | No login required | PROMETHEUS_PASSWORD in the .env file  |
-| Forgejo | http://YourDomainOrIP:3000 or http://localhost:3000 | Set in after installation | Set in after installation  |
+The API and Odoo listen on the address in `HUB_BIND_IP` (`deploy/docker/.env`), at first `127.0.0.1`. Applications reach the [inference API](docs/developer/inference-api.md) through `https://<your domain>/api/v1`.
 
-Forgejo is optional. If you only need the Sovereign AI platform (GPU orchestration, model serving, admin console), you don't need to use Forgejo. It is provided for customers who want to self-host Git capabilities or want to use it for Git Actions to deloy Kubernetes cluster with Argo CD. I you need Forgejo, just uncomment it in the file nettrades-platform\deploy\dockernettrades-platform\deploy\docker\docker-compose.yaml file 
+Forgejo, for your own Git server, is optional. Its services are in `deploy/docker/docker-compose.forgejo.yaml`.
 
 For detailed step-by-step instructions, see the [Full Documentation](docs/index.md).
 
 
 ### One-Click NETTRADES Launcher
 
-The quickest way to learn to use the NETTRADES Sovereign AI Platform is to play around with the NETTRADES Launcher on a development machine:
+The Launcher is the desktop control centre. The quickest way to get to know the platform is to try it on a development machine:
 
 
 
@@ -422,7 +413,7 @@ To change the code, work on a branch of your own and open a pull request against
 
 ## The Solution
 
-**The NETTRADES Sovereign AI Platform deploys a complete, enterprise-grade AI engine entirely behind your corporate firewall in minutes, not months. It delivers local computational autonomy free from external cloud dependencies, unpredictable per-token pricing structures and structural legal exposure to foreign data-access legislation.**
+**The NETTRADES Sovereign AI Platform deploys a complete, enterprise-grade AI engine entirely behind your corporate firewall in hours, not months. It delivers local computational autonomy free from external cloud dependencies, unpredictable per-token pricing structures and structural legal exposure to foreign data-access legislation.**
 
 
 ## Why Enterprises Choose NETTRADES
@@ -458,12 +449,12 @@ The GPU marketplace and the choice of outside AI services are still being built.
 | Feature | Description |
 |---------|-------------|
 | **🎮 Steam-like Launcher** | One-click deployment, GPU detection, model management, node discovery, and WireGuard VPN management. |
-| **🔐 Secure & Sovereign** | WireGuard VPN, gVisor isolation and full on-premise deployment options. |
+| **🔐 Secure & Sovereign** | WireGuard VPN, a sandbox for the engine, optional gVisor isolation, and everything on your own hardware. |
 | **🔄 Private model serving** | Use your spare GPUs to serve models and provide API Keys |
-| **🎮 NVIDIA Dynamo** | Production-grade distributed inference with vLLM and llama.cpp fallback. |
+| **🎮 Engines** | llama.cpp is built in. vLLM, SGLang and NVIDIA Dynamo servers can be [connected](docs/developer/inference-providers.md), and the [AI Router](docs/developer/ai-router.md) chooses between them. |
 | **🌐 mDNS/Avahi Discovery** | Automatic discovery of other GPUs on your network. |
 | **📊 AI dashboards** | AI routing and montoring |
-| **📊 ERP, CRM, HR, business logic** | Companies could enable built in ERP, CRM, HR and business logic if required |
+| **📊 ERP, CRM, HR, business logic** | Through connectors to the systems the organisation has, such as Odoo |
 | **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Odoo through `odoo-proxy`; SAP, Salesforce and n8n through MCP. The retired `nettrades_bridge` addon is not used. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
@@ -530,9 +521,9 @@ This is the quick start guide for Developers. This guide will help you get the p
 
 ##### Minimum Requirements:
 
-* OS: Linux (Ubuntu 24.04 recommended) or macOS with Docker Desktop or Windows with WSL with Docker Desktop.
+* OS: Ubuntu 24.04, on a server of its own or in WSL 2 on Windows. The Launcher and the NODE run on Windows, macOS and Linux.
 
-* Hardware: Minimum 8 GB RAM (16 GB recommended), 50 GB free disk.
+* Hardware for a Coordinator: 16 GB RAM (32 GB or more recommended), 4 processor cores (8 or more recommended), 150 GB free disk.
 
 * Optional: NVIDIA GPU with drivers for GPU acceleration.
 
@@ -570,18 +561,32 @@ It asks what it can't know. Enter takes the suggestion in brackets:
 
 All questions come before the first change to the computer. After that you don't have to stay at the terminal. On a server without an SSH key, Phase 0 asks for your public key a few minutes later; Enter goes on without one.
 
-All other passwords and keys are generated. They are in `deploy/docker/.env`, which only you can read. A Coordinator installed this way runs in production mode: scripts that overwrite or delete data refuse to run or ask first. Add `--development` for a computer to try things out on.
+All other passwords and keys are generated. They are in `deploy/docker/.env`, which only you can read. A Coordinator installed this way runs in production mode: scripts that delete data refuse to run or ask first. Add `--development` for a computer to try things out on.
 
 ##### With a profile
 
 ```bash
 
-./scripts/nettrades-setup.sh all --force
+./scripts/nettrades-setup.sh all
 
 ```
-This will run all phases (system preparation, environment setup, deployment and module installation) in development mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
+This runs all the phases of a Coordinator (system preparation, environment, services, Odoo modules, monitoring and the engine for the models). A new installation started this way is in development mode; add `--production` for production mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
 
-⚠️ Warning: Do not use --force on existing systems or production systems - it will wipe all the data
+Phases that are finished are skipped, so you can start it again after an interruption.
+
+#### Updating an installation
+
+```bash
+
+./scripts/backup.sh
+git pull
+./scripts/nettrades-setup.sh coordinator --force
+
+```
+
+`--force` repeats the finished phases with the code that is here now. **It keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
+
+Phase 0 sets up the firewall, SSH and the administrators' VPN again. If you changed these yourself, leave it out: `./scripts/nettrades-setup.sh --phases=1,2,4,5,6 --force`.
 
 #### Usage
 
@@ -593,18 +598,19 @@ This will run all phases (system preparation, environment setup, deployment and 
 
 ### Phases
 
-The installer executes phases in this order:
+The profile decides which phases run. They run in this order:
 
 | Phase | Description | Purpose | Current Profiles Using It |
 |---------|-------------|-------------|-------------|
 | `0` | System Preparation & Hardening | Installs system-level dependencies - Docker, Docker Compose, UFW, NVIDIA drivers (if GPU), configures firewall, SSH hardening, installs fail2ban, sets system limits and checks for gVisor. | deploy, k8s, all |
 | `1` | Development Environment | All Python scripts are run inside the venv virtual environment. Phase 1 creates the venv virtual environment and installs dependencies, generates secure passwords, API keys, WireGuard keys, and creates .env. | dev, deploy, k8s, all |
-| `2` | Single-VM Deployment | Installs NVIDIA Dynamo + llama.cpp fallback, builds custom images (Odoo, LangGraph), prepares Odoo addons, initialises the database, starts all Docker Compose services and performs health checks. | deploy, all |
-| `3` | Kubernetes Scaling | Provisions Talos VMs, applies Kubernetes manifests, installs Argo CD, Prometheus, Grafana, NVIDIA Dynamo and WireGuard. | k8s |
+| `2` | Single-VM Deployment | Downloads a model for llama.cpp, builds the images (Odoo, LangGraph, NETTRADES UI), prepares the Odoo addons, initialises an empty database, starts the Docker Compose services and checks their health. | deploy, all |
+| `3` | Kubernetes Scaling | Not finished: checks the tools it needs and applies the Kubernetes manifests. Talos VMs have to exist already. | k8s |
 | `4` | Module Installation | Installs all NETTRADES custom Odoo modules in the correct dependency order. | all, modules |
-| `5` | Monitoring Setup | Deploys Prometheus and Grafana | all, monitoring |
+| `5` | Monitoring Setup | Configures Prometheus, Alertmanager and Grafana | all, monitoring |
+| `6` | Inference Backend | Starts the engine for the models that fits this computer. If you use a model server of your own, it stays in use. | all |
 
-All phases are idempotent – you can safely re-run the script to fix or upgrade your deployment.
+You can run the script again at any time to repair or update an installation.
 
 Phase 2 (Single-VM) and Phase 3 (Kubernetes) are mutually exclusive deployment models.
 
@@ -633,7 +639,7 @@ The `nettrades-platform\deploy\docker\docker-compose.yaml` then uses configs fro
 
 ### Management Architecture
 
-Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's bootstrap `.env` contains only four values: `POSTGRES_PASSWORD`, `OPENBAO_UNSEAL_KEY`, `DOMAIN`, and `ADMIN_EMAIL` (ADR-022). The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
+Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's `.env` holds the installation's settings and the passwords and keys that its services need to start; only its owner can read it. The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
 
 There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 
@@ -645,46 +651,50 @@ There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 
 #### ENVIRONMENTS
 
-    --development   Development mode (no SSH hardening, firewall relaxed) [default]
-    
-    --production    Production mode (SSH hardening, UFW, WireGuard, fail2ban)
-    
+    --development   Development mode: for trying things out and for development [default]
+
+    --production    Production mode: scripts that delete data refuse to run or ask first,
+                    and the services refuse to run without sign-in
+
+The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first installation. Phase 0 hardens SSH and turns on the firewall in both modes.
+
 #### PROFILES (CLI)    
 
 | Profile | Description |  Phase  | Environment |
 |---------|-------------|-------------|----------|
 | `dev` | Sets up a development environment (Python dependencies, .env, Odoo deps)   | Phase 1 only | Development Environment |
 | `deploy` | Sovereign AI in a Box |  Phases 0, 1, 2 | Single Computer or VM |
-| `router` | Sovereign AI Router (adds connector/routing config) |  Phases 0, 1, 2 | Single Computer or VM |
-| `k8s` | Kubernetes deployment (Talos, Argo CD, manifests) – advanced | Phases 0, 1, 3  | Kubernetes |
+| `k8s` | Kubernetes deployment (Talos, Argo CD, manifests) – not finished, for developers | Phases 0, 1, 3  | Kubernetes |
 | `modules` | Installs or upgrades all NETTRADES Odoo modules |  Phase 4 | Any |
 | `monitoring` | Deploys Prometheus + Grafana (on existing stack) | Phase 5  | Any |
-| `all` | Full production deployment + modules (e.g. for production website) | Phases 0, 1, 2, 4, 5  | Any |
+| `coordinator` or `all` | A Coordinator: the full installation | Phases 0, 1, 2, 4, 5, 6  | Any |
+| `node` | A GPU worker for a Coordinator (needs `--hub-host` and `--token-file`) | Its own installer | Computer with a GPU |
 
 ### ⚙️ Useful Options (CLI)
 
 | Option | Effect |
 |---------|-------------|
-| `--force` | Re-run phases even if they were already completed ⚠️ WARNING: OVER WRITES EVERYTHING |
-| `--upgrade` | Upgrade Odoo modules instead of fresh install |
-| `--skip-installed` | Skip already installed Odoo modules. |
-| `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation. |
-| `--auto` | Run in non-interactive mode (use defaults, no prompts). For CI/CD testing (⚠️ WARNING: use with caution)|
-| `--production` | Set environment to production (applies hardening) |
-| `--development` | Set environment to development (no hardening) [default] |
+| `--force` | Repeat phases that are already completed, with the code that is here now. The data, passwords and `.env` stay. The services stop and start again |
+| `--reset-data` | Start from nothing: delete all the data and install again. You type `DELETE` to confirm. With `--auto` there is no question, and an installation in production mode refuses |
+| `--upgrade` | Update the Odoo modules that are installed (with the profile `modules`). It doesn't repeat completed phases: to bring in new code, use `--force` |
+| `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation |
+| `--auto` | Ask nothing and take the defaults, for scripts and CI |
+| `--interactive` | Ask what to install, as without a profile |
+| `--production` | Production mode, recorded at the first installation |
+| `--development` | Development mode, recorded at the first installation [default] |
+| `--regenerate-secrets` | Fill in the passwords and keys in `.env` that are empty or still have the template's value. The others stay. Brings `--force` |
+| `--phases=0,1,2` | Run these phases instead of the profile's |
 | `--with-finetune` | Install fine-tuning packages (torch, unsloth, axolotl) |
-| `--with-grove` | Deploy Grove observability platform (future scaling) |
-| `--with-kai` | Deploy KAI Scheduler for GPU scheduling (K8s) requires Phase 3 (Kubernetes)|
-| `--with-cuvs | Install RAPIDS cuVS for GPU-accelerated vector search (requires NVIDIA GPU) |
-| `--validate-config | Validate all configuration files before deployment |
+| `--with-cuvs` | Install RAPIDS cuVS for GPU-accelerated vector search (requires an NVIDIA GPU) |
+| `--with-dynamo` | Download the model for Dynamo (vLLM) even without an NVIDIA GPU |
+| `--with-grove` | Deploy Grove (future scaling) |
+| `--with-kai` | Deploy KAI Scheduler for GPU scheduling. Requires Phase 3 (Kubernetes) |
+| `--hub-host=IP` | For the profile `node`: the Coordinator's address |
+| `--token-file=FILE` | For the profile `node`: the file with the token from the Coordinator; `-` reads it from standard input |
 | `--platform` | Override platform detection (linux, macos, wsl) |
-| `--phases=0,1,2` | Run a custom list of phases (overrides profile) |
-| `--regenerate-secrets` | Regenerate all secrets in .env (⚠️ WARNING: use with caution, you will be locked out) |
-| `--reset-data` | Wipe all containers and volumes (⚠️ WARNING: destroys data!) |
+| `--validate-config` | Check the configuration files and change nothing |
 
 Key Point: KAI Scheduler CANNOT run on a single VM. It requires Kubernetes (Phase 3).
-
-⚠️ WARNING: DO NOT RUN --force ON PRODUCTION ENVIRONMENTS
 
 All Python scripts are run inside the venv virtual environment.
 
@@ -694,7 +704,7 @@ If you use the format
 
 --phases=0,1,2
 
-Make sure Phase 1 is always ran
+include Phase 1 on a new computer: it makes `.env`, which the others need.
 
 
 ### 🔹 Command-Line (CLI) Mode (for automation or advanced users)
@@ -706,7 +716,8 @@ You can specify a profile and options directly:
 | ./scripts/nettrades-setup.sh                        |  Asks what to install |
 | ./scripts/nettrades-setup.sh deploy --auto          |  Automated single computer deployment (development/internal) |
 | ./scripts/nettrades-setup.sh deploy --production    |  Deploy single computer with production hardening |
-| ./scripts/nettrades-setup.sh all --force            |  Full re-deployment |
+| ./scripts/nettrades-setup.sh coordinator --force    |  Repeat the installation with the code that is here now; the data stays |
+| ./scripts/nettrades-setup.sh coordinator --reset-data |  Delete all the data and install again (asks first) |
 | ./scripts/nettrades-setup.sh all --with-finetune    |  Include fine-tuning packages |
 | ./nettrades-setup.sh all --with-cuvs                |  Include RAPIDS cuVS for GPU-accelerated vector search |
 | ./nettrades-setup.sh all --validate-config          |  Validate configuration before deployment |
@@ -718,93 +729,43 @@ You can specify a profile and options directly:
 
 ```bash
 
---all installs  Phase 0 → Phase 1 → Phase 2 → Phase 4 → Phase 5
+all: Phase 0 → Phase 1 → Phase 2 → Phase 4 → Phase 5 → Phase 6
 
 ```
 
-The --all profile is idempotent - you can re-run it safely
-Hardens single-VM deployment
-During Phase 1 the .env file is generated in deploy/docker/  from the .env.example file 
-All Odoo modules installed
-Monitoring stack deployed
+During Phase 1 the file `deploy/docker/.env` is made from `deploy/docker/.env.example`. Later runs keep it and only add what is missing.
 
-If you wants to minimise resource usage and skip monitoring then you could still use the --phases option
+To run only some of the phases, name them:
 
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4
+./scripts/nettrades-setup.sh --phases=0,1,2,4,6
 
 ```
 
+After each phase a file is made in the project folder, `.phase-0-complete` to `.phase-6-complete`. A phase with such a file is skipped the next time; `--force` repeats it.
 
-Enterprise Production with kubernetes + grove + kai 
+
+### Starting from nothing
+
+To delete all the data of an installation, for example of a test computer, and install again:
 
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4 --grove --kai
+./scripts/nettrades-setup.sh coordinator --reset-data
 
 ```
-KAI requires Phase 3 (Kubernetes)
 
-
-
-
-After each phase is completed the following files are created:
-
-nettrades-platform\.phase-0-complete
-
-nettrades-platform\.phase-1-complete
-
-nettrades-platform\.phase-2-complete
-
-nettrades-platform\.phase-3-complete
-
-nettrades-platform\.phase-4-complete
-
-nettrades-platform\.phase-5-complete
-
-So that if you rerun it without --force it does not override the previous phase.
-
-Use --force flag to re-run even if already completed
-
-
-### If you want to REINSTALL everything on a development environment you could run the commands below 
-
--  DO NOT USE THIS ON PRODUCTION - IT WILL OVER WRITE EVERYTHING INCLUDING THE ADMIN LOGINS
-
-```bash
-
-# 1. Stop any running containers (optional but safe)
-# cd ~/nettrades-platform/deploy/docker && docker compose down
-
-# 2. Delete the existing .env and phase markers
-# cd ~/nettrades-platform
-# rm -f deploy/docker/.env .phase-*-complete
-
-# 3. Run the setup interactively (no --auto, so you can confirm settings)
-# ./scripts/nettrades-setup.sh all --force
-
-```
--  DO NOT USE THIS ON PRODUCTION - IT WILL OVER WRITE EVERYTHING INCLUDING THE ADMIN LOGINS
+It says what it deletes and waits until you type `DELETE`. Everything else, `--force` included, keeps the data.
 
 
 #### Finetuning
 
 The Docker-compose.yaml file uses the official, pre-built Unsloth image
 
-AI Startup (Full) single server with finetune
-
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4,5 --finetune 
-
-```
-
-Or you could run
-
-```bash
-
-./nettrades-setup.sh all --with-finetune
+./scripts/nettrades-setup.sh all --with-finetune
 
 ```
 
@@ -817,7 +778,7 @@ docker compose --profile finetune up -d self-improving
 ```
 
 
-Default installation: ./nettrades-setup.sh all --force (or the launcher's default) does not enable fine-tuning. This keeps the platform lightweight and fast for most users.
+Default installation: ./scripts/nettrades-setup.sh all (or the launcher's default) does not enable fine-tuning. This keeps the platform lightweight and fast for most users.
 
 On-demand activation: Users can enable fine-tuning later via the launcher, which will start the self-improving container (pulling the official Unsloth image) without rebuilding anything.
 
@@ -831,28 +792,28 @@ When checked, the launcher passes --with-finetune to the installation script. Th
 
 ### 🔑 Database Password Management
 
-During Phase 1, the script generates a random password for PostgreSQL. The password generator already removes special characters (+, /, =) to ensure compatibility with Odoo’s command-line tools.
+Phase 1 generates a random password for PostgreSQL and writes it into `deploy/docker/.env` (`POSTGRES_PASSWORD`). There is no need to change it or to make it simpler.
 
-In the past when people encountered authentication errors, they simplified the password by editing .env and updating the PostgreSQL user:
+If the database and `.env` ever have different passwords, repeat Phase 2: it sets the database's password to the one in `.env`. The data stays.
 
 ```bash
 
-docker exec -it docker-postgres-1 psql -U odoo -c "ALTER USER odoo WITH PASSWORD 'odoo123';"
+./scripts/nettrades-setup.sh --phases=2 --force
 
 ```
-Make sure you update the password in .env and restart Odoo if you do this.
 
 
 
 ### 📦 Installing Future Modules
 
-The all profile automatically installs all NETTRADES modules. If you need to install or upgrade them later, run:
+The all profile automatically installs all NETTRADES modules. If you need to install or update them later, run the two phases that build them into Odoo's image and install them. The data stays.
 
 ```bash
 
 cd ~/nettrades-platform
+./scripts/backup.sh
 git pull
-./scripts/install-modules.sh --force
+./scripts/nettrades-setup.sh --phases=2,4 --force
 
 ```
 
@@ -882,24 +843,24 @@ If the command-line tool fails (e.g., due to password issues), you can install t
 
 * All services are defined in deploy/docker/docker-compose.yaml.
 
-* The Odoo container is named odoo and listens on port 8069.
+* `docker compose ps` shows what runs. `docker compose logs --tail=50 langgraph-server` shows the log of one service.
 
 * PostgreSQL uses a named volume postgres_data to persist data.
 
-* llama.cpp is configured for CPU inference; for GPU, replace the image with ghcr.io/ggml-org/llama.cpp:server-cuda and set -ngl 999 in the command.
+* llama.cpp uses an NVIDIA graphics card when the installation finds one, and the processor otherwise.
 
-* gVisor is used for container isolation on CPU services (Odoo, LangGraph). GPU services (NVIDIA Dynamo) use the default runtime.
+* gVisor can isolate containers further. It is off unless you turn it on: set, for example, `RUNTIME_LANGGRAPH=runsc` in `deploy/docker/.env`.
 
 
 ### 🛠️ Next Steps
 
-* Configure fairness – Settings → Technical → Fairness → Global Configuration
+* Decide where requests may go: the [operational mode](docs/user/getting-started.md#switching-the-operational-mode)
 
-* Set up GPU marketplace – Settings → GPU → Marketplace
+* Make [application keys](docs/developer/application-keys.md) for your applications
 
-* Connect WireGuard peers for secure distributed GPU communication
+* Connect more computers: a [GPU worker](docs/developer/gpu-worker.md), or a NODE that [joins](docs/developer/node-architecture.md#joining-a-coordinator-and-the-gpu-worker-role-181)
 
-* Import sample data (optional) – see docs/developer/import-demo-data.md
+* Make a [backup](docs/developer/backup-and-restore.md) and try to restore it
 
 
 ### Making A Release
@@ -921,14 +882,14 @@ If you want to generate hashes for security (recommended), add --generate-hashes
 
 cd nettrades-platform/requirements
 pip-compile requirements.in -o requirements-lock.txt --generate-hashes
-pip-compile requirements-dev.in -o requirements-dev-lock.txt –generate-hashes
+pip-compile requirements-dev.in -o requirements-dev-lock.txt --generate-hashes
 
 ```
 
 
 ### Building the Launcher
 
-You could build an Launcher for different environments
+You can build the Launcher for different environments
 
 To build Launcher for Windows in WSL run
 
@@ -956,47 +917,21 @@ npm start
 
 * Nodes/computers: End-user devices (workstations, Apple computers, Jetson Nanos, Linux Servers) that provide compute power for distributed inferencing.
     
-> **Status.** The flow below is the plan, not what happens today.
-> `./scripts/nettrades-setup.sh` asks what to install: a Coordinator, a GPU
-> worker or a development environment. A NODE or a GPU worker joins a
-> Coordinator with an enrolment token that an administrator makes. There is no
-> HUB to install yet ([deployment roles](docs/developer/ROLES.md)).
+#### How a computer gets its role
 
-The planned flow of an installation:
+`./scripts/nettrades-setup.sh` asks what to install: a Coordinator, a GPU worker or a development environment. A NODE or a GPU worker joins a Coordinator with an enrolment token that an administrator makes ([deployment roles](docs/developer/ROLES.md)). There is no HUB to install yet.
 
-```mermaid
+A NODE or a GPU worker has:
 
-flowchart TD
-    A[Start installation] --> B{Is there a NETTRADES Coordinator on the network?}
-    B -- Yes --> C[Install as a Nodes on computers]
-    B -- No --> D{Is Odoo installed on this machine?}
-    D -- Yes --> E{Is Odoo already running?}
-    E -- Yes --> F[Add NETTRADES schema and modules to existing Odoo]
-    E -- No --> G[Ask user: install as new hub?]
-    D -- No --> H[Ask user: install as new hub?]
-    G --> I[Install full NETTRADES hub]
-    H --> I
+* the NODE program, which reports to the Coordinator and takes its work from there;
 
-```
-#### Detection mechanisms:
+* the engine (llama.cpp);
 
-* mDNS / DNS-SD to discover other NETTRADES nodes.
+* encrypted connections to the Coordinator (TLS, and WireGuard over the internet).
 
-* Check for Odoo’s typical ports (8069, 8072) or attempt to connect to the Odoo database.
+It has no PostgreSQL, Odoo, Valkey or LangGraph.
 
-* The Launcher can prompt the user if automatic detection fails.
-
-#### Node installation installs only:
-
-* WireGuard client to connect to the Coordinator.
-
-* Inference engine (llama.cpp / vLLM / Dynamo worker).
-
-* A minimal heartbeat agent (Python or Go) that registers itself with the Coordinators proxy and pulls inference jobs.
-
-* No PostgreSQL, no Odoo, no Redis, no LangGraph.
-
-The Nettrades Sovereign AI Platform has transaction control, error handling and state control with LangGraph, therefore when working with Odoo it relies on Odoo's ORM and database for transaction control. Since the agents' tools (odoo_tools.py) perform CRUD operations directly on Odoo, all transactional integrity is managed by Odoo's database. This provides ACID guarantees. To prevent privilege escalation, the agent inherit the permissions of the human who triggered it. The Nettrades Sovereign AI Platform has its own nettrades_ tables too decouple from Odoo and make future upgrades easier and integration with other enterprise systems easier, while maintaining transaction control and error handling.  
+An agent acts with the permissions of the person who asked it, never with more. Changes in Odoo are made through Odoo's own interface, so its rules and its transactions apply.
 
 
 #### WireGuard
@@ -1005,12 +940,12 @@ There are two [WireGuard](docs/developer/wireguard.md) VPNs used in the NETTRADE
 
 * 'Admin VPN' – for secure administrative SSH access.
 
-* 'Internal WireGuard'  – For internal encrypted machine-to-machine communication between the different microservices that make up the NETTRADES platform (e.g., Odoo, LangGraph, Dynamo).
+* 'Internal WireGuard'  – for encrypted connections between the Coordinator and NODEs or GPU workers in other networks.
     
 | VPN | Port | Subnet |Purpose |Who Uses It |
 |--------|---------|--------------|--------------|--------------|
 | `Admin VPN` | 51821 | 10.10.10.0/24 | Secure SSH access for administrators| Secure SSH access for administrators|
-| `Internal WireGuard` | 51820 | 10.0.0.0/16 | Service-to-service encryption | Microservices (LangGraph, NVIDIA dynamo, etc.) |
+| `Internal WireGuard` | 51820 | 10.0.0.0/16 | Encryption between computers | The Coordinator, NODEs and GPU workers |
 
 
 ### ❓ Troubleshooting
@@ -1020,14 +955,7 @@ For more information on [troubleshooting](docs/developer/troubleshooting.md) see
 
 ##### Odoo fails to start with “password authentication failed”
 
-* The POSTGRES_PASSWORD is in nettrades-platform\deploy\docker\.env
-
-* Use a simple password (e.g., odoo123) without special characters.
-
-* Update the PostgreSQL user password with ALTER USER odoo WITH PASSWORD 'your_password';.   or in wsl run Run: docker exec -it docker-postgres-1 psql -U odoo -c "ALTER USER odoo WITH PASSWORD 'odoo123';"
-
-* Change the POSTGRES_PASSWORD in nettrades-platform\deploy\docker\.env
-
+* The database and `deploy/docker/.env` have different passwords. Run `./scripts/nettrades-setup.sh --phases=2 --force`: it sets the database's password to the one in `.env`. The data stays.
 
 
 ##### Modules show "Activate" not "Upgrade"
@@ -1055,24 +983,14 @@ docker compose up -d
 * Wait 30 seconds for PostgreSQL to start. Check `docker compose logs postgres`.
 
 
-##### `No such container: odoo` during module installation
-
-* Add `container_name: odoo` to the Odoo service in `docker-compose.yaml` and recreate the container.
-
-
-##### Port 8069 already in use
-
-* Change the host port in `docker-compose.yaml` (e.g., "8069:8069" → "8069:8069" is fixed; if you need a different port, change the left side).
-
-
 ##### LangGraph returns 500
 
-* Check `docker compose logs langgraph`. Verify `LANGGRAPH_API_KEY` in `.env`.
+* Check `docker compose logs langgraph-server`. Verify `LANGGRAPH_API_KEY` in `.env`.
 
 
 ##### LangGraph agent fails to start
 
-* Check logs: docker compose logs langgraph.
+* Check logs: docker compose logs langgraph-server.
 
 * Ensure DATABASE_URL in docker-compose.yaml points to postgres with the correct password.
 
@@ -1081,14 +999,14 @@ docker compose up -d
 
 * Logs: Check docker compose -f deploy/docker/docker-compose.yaml logs for service logs.
 
-* Re-run safely: The script is idempotent; just run it again with --force if needed.
+* Run the installation again: `./scripts/nettrades-setup.sh coordinator --force` repeats it and keeps the data.
 
 * GPU not detected: Ensure NVIDIA drivers are installed and nvidia-smi works.
 
 For more detailed information, see the docs/ folder.
 
 
-# All services
+##### Logs of all services
 
 To read the logs on all servers in WSL terminal window run 
 
@@ -1097,20 +1015,20 @@ cd nettrades-platform/deploy/docker
 docker compose logs -f
 ```
 
-# Specific service
+##### Logs of one service
 
 To read the logs on specific servers in WSL terminal window run: 
 ```bash
 cd nettrades-platform/deploy/docker
 docker compose logs -f odoo
 docker compose logs -f postgres
-docker compose logs -f langgraph
+docker compose logs -f langgraph-server
 ```
 
 
 #### 🧪 Advanced: Kubernetes / Distributed Deployment
 
-If you’re ready to scale to multiple nodes with Kubernetes, use:
+The Kubernetes installation isn’t finished. To work on it:
 ```bash
 
 ./scripts/nettrades-setup.sh k8s --auto
@@ -1126,7 +1044,7 @@ SSL certificate not issued – Ensure port 80 is open and DNS resolves correctly
 
 GPU not detected – Run nvidia-smi; if not available, install NVIDIA drivers.
 
-LangGraph returns 500 – Check docker compose logs langgraph and verify PROXY_API_KEY matches ODOO_API_KEY in .env.
+LangGraph returns 500 – Its log says why: docker compose logs langgraph-server.
 
 Proxy not responding – Run docker compose logs odoo-proxy and verify Odoo is reachable.
 
@@ -1152,28 +1070,25 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 |---------|-------------|-------------|---------|-------------|-------------|
 | `Business Logic` | ERP / CRM / HR | Odoo (optional connector) | 19 CE | LGPL-3 | Optional. The Coordinator runs without it (ADR-030). |
 | `Job Queue` | Async processing | OCA queue_job | 19.0 | LGPL-3 | Background jobs |
-| `Payments` | Payment processing | Odoo & OCA payment_stripe | 19.0 | LGPL-3 | Payment integration |
 | `Database` | Primary database | PostgreSQL + pgvector | 16 | PostgreSQL | Vector embeddings |
 | `Cache` | Session / Rate limiting | Valkey | 8 | BSD-3 | High-performance cache |
-| `Object Storage` | Files / Models | MinIO / S3 | Latest | AGPL-3 | Model artifacts |
 | `Agent Orchestration` | Multi-agent framework | LangGraph | Latest | MIT | Stateful agents |
 | `Agent State` | Checkpointing | LangGraph Checkpoint Postgres | Latest | MIT | Durable workflows |
-| `GPU Management` | Cluster management | NVIDIA Dynamo | Latest | Apache-2.0 | GPU orchestration |
+| `Data-centre engine` | Cluster inference | NVIDIA Dynamo | 1.3.1 | Apache-2.0 | Optional (Compose profile `dynamo`) |
 | `Fine-Tuning` | Model training | Unsloth | Latest | Apache-2.0 | LLM fine-tuning |
-| `Inference` | LLM serving | vLLM, llama.cpp, SGLang | Latest | MIT | High-performance inference |
-| `Ingress` | Reverse proxy | Traefik | Latest | MIT | Dynamic routing |
-| `Database Operator` | PostgreSQL operator | CloudNativePG | Latest | Apache-2.0 | PostgreSQL management |
+| `Inference` | LLM serving | llama.cpp | Latest | MIT | Built in; vLLM and SGLang servers (Apache-2.0) can be connected |
+| `Ingress` | Reverse proxy | Traefik | 3.6.13 | MIT | HTTPS and certificates |
+| `Identity` | Accounts and sign-in | Keycloak | 26.8.4 | Apache-2.0 | OpenID Connect; an organisation's own sign-in can be connected (ADR-034) |
 | `VPN` | Secure networking | WireGuard | Latest | GPL-2.0 | Secure tunnels |
 | `Keys Store` | Key vault | OpenBao | 2.7.3 | MPL-2.0 | The key vault: operator secrets, service credentials, provider and API keys, with every access in its audit log (ADR-020, ADR-022) |
-| `Sandboxing` | Container isolation | gVisor | Latest | Apache-2.0 | Secure containers (CPU services) |
+| `Sandboxing` | Container isolation | gVisor | Latest | Apache-2.0 | Optional, for CPU services |
 | `Metrics` | Monitoring | Prometheus | Latest | Apache-2.0 | Metrics collection |
 | `Dashboards` | Visualisation | Grafana | Latest | AGPL-3.0 | Monitoring dashboards |
-| `Git / CI` | Source control / CI | Forgejo | Latest | MIT | Self-hosted Git |
-| `GitOps` | Continuous delivery | Argo CD | Latest | Apache-2.0 | Declarative deployments |
+| `Git / CI` | Source control / CI | Forgejo | 15.0 | GPL-3.0 | Optional, self-hosted Git |
 
 > **Note:** The "License" column lists each third-party component's upstream license, **not** the NETTRADES platform's license. The platform itself is dual-licensed as described in the [Licensing](#-licensing) section. 
 
-The system currently uses hub, Coordinator, Node architecture with docker containers which scales well already. NVIDIA Dynamo is also being used. Kubernetes may be used on the Hub in the future. 
+A Coordinator runs in Docker containers on one server. Kubernetes manifests exist for larger installations and are partly implemented.
 
 
 ### Partially Implemented
@@ -1181,6 +1096,8 @@ The system currently uses hub, Coordinator, Node architecture with docker contai
 | Layer | Component | Technology | Version | License | Notes |
 |---------|-------------|-------------|---------|-------------|-------------|
 | `Orchestration` | Container orchestration | Kubernetes | Latest | Apache-2.0 | Container management |
+| `Database Operator` | PostgreSQL operator | CloudNativePG | Latest | Apache-2.0 | PostgreSQL on Kubernetes |
+| `GitOps` | Continuous delivery | Argo CD | Latest | Apache-2.0 | Declarative deployments on Kubernetes |
 | `OS` | Kubernetes OS | Talos Linux | Latest | MPL-2.0 | Immutable, secure |
 | `Load Balancing` | Bare-metal LB | MetalLB | Latest | Apache-2.0 | Load balancing |
 | `CNI` | Networking | Cilium | Latest | Apache-2.0 | eBPF networking |
@@ -1200,16 +1117,16 @@ Full documentation is available at: [Full Documentation](docs/index.md).
 
 | Section | Description |
 |---------|-------------|
-| `[User Guide](docs/user/index.md)`	| For end-users – companies, freelancers, job-seekers |
-| `[Developer Guide](docs/developer/index.md)`	| For developers extending the platform | 
-| `[Operations Guide](docs/developer/index.md)`	| For system administrators and DevOps |
-| `[API Reference](docs/developer/api-reference.md)`	| Complete API documentation |
-| `[Architecture Overview](docs/developer/architecture.md)`	| System architecture diagrams and explanations	|
-| `[Core Models](docs/developer/core-models.md)`	| Reference for all custom Odoo models |
-| `[Database Schema](docs/developer/database-schema.md)`	| Complete database schema |
-| `[Glossary](docs/developer/glossary.md)`	| Key terms and definitions |
-| `[Contributing Guide](CONTRIBUTING.md)`	| How to contribute to the project |
-| `[Roadmap](docs/governance/roadmap.md)`	| Project roadmap and milestones |
+| [User Guide](docs/user/index.md)	| For end-users – companies, freelancers, job-seekers |
+| [Developer Guide](docs/developer/index.md)	| For developers extending the platform | 
+| [Operations Guide](docs/developer/index.md)	| For system administrators and DevOps |
+| [API Reference](docs/developer/api-reference.md)	| Complete API documentation |
+| [Architecture Overview](docs/developer/architecture.md)	| System architecture diagrams and explanations	|
+| [Core Models](docs/developer/core-models.md)	| Reference for all custom Odoo models |
+| [Database Schema](docs/developer/database-schema.md)	| Complete database schema |
+| [Glossary](docs/developer/glossary.md)	| Key terms and definitions |
+| [Contributing Guide](CONTRIBUTING.md)	| How to contribute to the project |
+| [Roadmap](docs/governance/roadmap.md)	| Project roadmap and milestones |
 
 ## 🤝 Community & Support
 
@@ -1228,7 +1145,7 @@ NETTRADES has a growing community of developers, enterprises, and researchers. W
 
 * [Operations Guide](docs/developer/index.md) – Deployment, CI/CD, and Kubernetes configuration.
 
-* [Installation Guide](docs/developer/module-installation-order.md) – Step-by-step module installation.
+* [Getting started](docs/developer/getting-started.md) – Installation, step by step.
 
 ## 🌟 Community Highlights
 
@@ -1298,126 +1215,51 @@ NETTRADES builds on the shoulders of many amazing open-source projects:
 
 ## 🏗️ Architecture
 
-> **Status (ADR-043).** Most diagrams from here to the end of the page show the
-> design as it was first drawn, with Odoo at the core and NVIDIA Dynamo in front
-> of every engine. Today the Coordinator's AI Router chooses the engine: its own
-> llama.cpp, or vLLM, SGLang and Dynamo servers that you
-> [connect](docs/developer/inference-providers.md). The platform's core is
-> leaving Odoo. The current design is in
-> [Architecture](docs/developer/architecture.md); what works today is in
-> [Capabilities and use cases](docs/developer/capabilities-and-use-cases.md).
+The Coordinator is an organisation's control centre. People, applications and NODEs talk to it, and it decides which engine answers.
 
-#### INFERENCE ARCHITECTURE:
-* Primary: NVIDIA Dynamo (GPU-accelerated, distributed, includes vLLM)
-* Fallback: llama.cpp (CPU, zero-dependency)
-* **The Coordinator** provides governance and GPU resource management. **Odoo is an optional connector** — the Coordinator runs fully without it (ADR-030).
-
-##### [Universal Enterprise AI Fabric (UEAF)](docs/developer/nvidia-dynamo-integration.md)
-
-NetTrades leverages NVIDIA Dynamo as the central orchestrator, vLLM for homogeneous GPU clusters (NVIDIA/AMD), and llama.cpp for CPU/mixed environments. 
-
-
-```
-+-------------------------------------------------------+
-|              NetTrades Core (LangGraph Agents)        |
-|                  Odoo ERP & Business Logic            |
-+---------------------------+---------------------------+
-                            | (HTTP/REST, localhost:8000)
-                            ▼
-+-------------------------------------------------------+
-|           NVIDIA Dynamo Global Coordinator            |
-|  - OpenAI-compatible API gateway                      |
-|  - KV-cache aware smart router                        |
-|  - Global request queue & load balancing              |
-|  - Node health monitoring & failover                  |
-+---------------------------+---------------------------+
-                            |
-       (WireGuard VPN Mesh – encrypted overlay)
-                            |
-    +-----------+-----------+-----------+
-    |           |           |           |
-    ▼           ▼           ▼           ▼
-+--------+  +--------+  +--------+  +--------+
-| NVIDIA |  |  AMD   |  | Intel  |  |  CPU   |
-|  Node  |  |  Node  |  |  Node  |  |  Mesh  |
-|(vLLM)  |  |(vLLM)  |  |(vLLM)  |  |(llama) |
-+--------+  +--------+  +--------+  +--------+
-
-
-```
-
-### Architecture Overview And Future Enhancements
-
-### System Architecture
+> **Status.** This is what runs today. The web chat and the admin console still sign in through Odoo, until their own sign-in is finished (ADR-043).
 
 ```mermaid
-
-graph TB
-    subgraph Frontend["Frontend Layer"]
-        Web["Odoo Website / Portal"]
-        PWA["Mobile PWA"]
-        NettradesUI["Nettrades-UI (Talks to Odoo for Authentication via Odoo-Proxy) / AI Chat"]
-        Llamacpp["Llama.CPP-UI / AI Chat"]
-        VSCode["VS Code Extension"]
-        Launcher["NETTRADES Launcher (Electron)"]
+flowchart TB
+    subgraph Use["People and applications"]
+        Chat["Web chat and admin console"]
+        Apps["Applications (OpenAI-compatible API)"]
+        Launcher["Launcher and NODE"]
     end
-
-    subgraph Integration["Integration & Orchestration Layer"]
-        Supervisor["LangGraph Supervisor Agent"]
-        Agents["Specialised Sub-Agents"]
-        MCP["Odoo-Proxy Bridge"]
-        Connector["connector-gateway (retired nettrades_bridge)"]
+    subgraph Coordinator["Coordinator"]
+        Traefik["Traefik (HTTPS)"]
+        API["Coordinator API (FastAPI)"]
+        Rules["Operational mode, keys, workspaces"]
+        Router["AI Router"]
+        Agents["Agents (LangGraph)"]
+        PG["PostgreSQL + pgvector"]
+        Valkey["Valkey"]
+        Bao["OpenBao (key vault)"]
+        Keycloak["Keycloak (accounts)"]
     end
-
-    subgraph AI["AI Inference & Training Layer"]
-        Router["Provider Router Logic"]
-        Dynamo["NVIDIA Dynamo Server(s)"]
-        vLLM["vLLM Workers (GPU)"]
-        llama_cpp["llama.cpp (CPU)"]
-        llama_cppfallback["llama.cpp (CPU Fallback)"]
-        FineTune["Fine-Tuning Jobs (Unsloth/Axolotl)"]
-        External["External LLM APIs (OpenAI, Anthropic)"]
+    subgraph Engines["Engines"]
+        Llama["llama.cpp on the Coordinator"]
+        Workers["GPU workers and clusters"]
+        DC["vLLM, SGLang, Dynamo servers"]
     end
-
-    subgraph Core["Odoo Layer (Optional Connector)"]
-        Odoo["Odoo 19 CE Instance"]
-        Modules["Custom NETTRADES Modules"]
-        Fairness["nettrades_fairness"]
-        SelfImproving["Self-Improving Modules"]
-    end
-
-    subgraph Data["Data Layer"]
-        PG["PostgreSQL 16 + pgvector"]
-        Valkey["Valkey 8"]
-        S3["MinIO / S3 (Models & Backups)"]
-    end
-
-    subgraph Security["Security & Network Layer"]
-        WG["WireGuard Mesh/Coordinator"]
-        gVisor["gVisor Container Runtime (CPU Services)"]
-        TEE["TEE / Confidential Computing"]
-    end
-
-    Frontend --> Core
-    Frontend -->|Direct API Call| Integration
-    Integration --> MCP --> Core
-    Integration --> Router --> AI
-    AI --> Dynamo --> vLLM
-    AI --> Dynamo --> llama_cpp
-    AI --> llama_cppfallback
-    AI --> FineTune
-    AI --> External
-    Core --> Data
-    Core -. Orchestrates .-> Security
-    Security -. Secures .-> AI
-    Fairness --> Data
-    SelfImproving --> Data
-
+    Connectors["Connectors: Odoo and others"]
+    Apps --> Traefik --> API
+    Chat --> API
+    Launcher --> API
+    API --> Rules --> Router --> Engines
+    API --> Agents --> Router
+    Agents --> Connectors
+    API --> PG
+    API --> Valkey
+    API --> Bao
+    API --> Keycloak
 ```
 
+* **The AI Router** chooses the engine that may serve a request and answers soonest, and takes the next one when it fails ([AI Router](docs/developer/ai-router.md)).
+* **The operational mode** decides what may leave the organisation. In 100% Sovereign AI nothing does ([Operational mode](docs/user/getting-started.md#switching-the-operational-mode)).
+* **NODEs** connect outwards to the Coordinator and work on their own when it is away ([NODE architecture](docs/developer/node-architecture.md)).
 
-
-Detailed architecture diagrams are available in the [docs/developer/](docs/developer/index.md) folder.
+[Architecture](docs/developer/architecture.md) describes all of it, and [Capabilities and use cases](docs/developer/capabilities-and-use-cases.md) says what works today and what is planned. The diagrams of the first design, with the workflows of Ask Someone, Good Answer and the GPU marketplace, are on a [page of their own](docs/developer/first-design-diagrams.md).
 
 ### Connector Architecture 
 
@@ -1433,1001 +1275,7 @@ The Connector Architecture is odoo-proxy for Odoo and MCP for SAP/Salesforce/n8n
 
 odoo-proxy remains the fast Odoo connector while MCP covers SAP/Salesforce/n8n
 
-For more details look at the (connector architecture)[docs/developer/connector-architecture.md]
-
-
-### NETTRADES AI Hub Architecture
-
-```mermaid
-
-graph TB
-    subgraph External["External Access"]
-        Users["Users"]
-        DNS["GeoDNS"]
-    end
-
-    subgraph Hub["NETTRADES Hub (nettrades.ai)"]
-        subgraph Edge["Edge Layer"]
-            Traefik["Traefik Cluster"]
-            MetalLB["MetalLB"]
-        end
-
-        subgraph Control["Control Plane"]
-            K8s["Kubernetes API"]
-            KAI["KAI Scheduler (GPU-aware)"]
-            Argo["Argo CD"]
-        end
-
-        subgraph App["Application Layer"]
-            Odoo["Odoo 19 CE (3+ replicas)"]
-            LangGraph["LangGraph (3+ replicas)"]
-            Proxy["Odoo Proxy"]
-        end
-
-        subgraph GPU["GPU Worker Pool"]
-            Dynamo["NVIDIA Dynamo Controller"]
-            Prefill["Prefill Workers"]
-            Decode["Decode Workers"]
-            Llama["llama.cpp Workers"]
-            gVisor["gVisor Runtime (CPU services)"]
-        end
-
-        subgraph Data["Data Layer"]
-            PG["PostgreSQL + pgvector<br/>(CloudNativePG)"]
-            Valkey["Valkey Cluster"]
-            MinIO["MinIO / S3"]
-            Longhorn["Longhorn Storage"]
-        end
-
-        subgraph Observability["Observability Layer"]
-            Prom["Prometheus"]
-            Loki["Loki"]
-            Tempo["Tempo"]
-            Grove["Grove (Unified Observability)"]
-        end
-    end
-
-    subgraph Node["Client Company (Node)"]
-        NodeApp["Local Odoo/LangGraph"]
-        NodeGPU["Local GPU Pool"]
-        NodeVPN["WireGuard Tunnel"]
-    end
-
-    Users --> DNS --> Traefik
-    Traefik --> Odoo
-    Traefik --> LangGraph
-    LangGraph --> Dynamo
-    Dynamo --> Prefill
-    Dynamo --> Decode
-    Dynamo --> Llama
-    KAI --> Prefill
-    KAI --> Decode
-    KAI --> Llama
-    Prom --> Grove
-    Loki --> Grove
-    Tempo --> Grove
-    NodeVPN -->|"Encrypted Tunnel"| Hub
-    NodeGPU -->|"Distributed Inference"| Dynamo
-
-```
-
-
-
-```text
-┌───────────────────────────────────────────────────────────────────────────────────────┐
-│                              NETTRADES HUB (nettrades.ai)                             │
-│                                                                                       │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │
-│  │   ODOO      │  │  LANGGRAPH  │  │   DYNAMO    │  │  LLAMA.CPP  │  │  POSTGRES   │  │
-│  │  Governance │  │  Agents     │  │  NVIDIA     │  │  Fallback   │  │  + pgvector │  │
-│  │  Marketplace│  │  Orchestr.  │  │  Inference  │  │  CPU        │  │  RAG        │  │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  │
-│                                                                                       │
-│  ┌─────────────────────────────────────────────────────────────────────────────────┐  │
-│  │                         GPU Marketplace & Training                              │  │
-│  └─────────────────────────────────────────────────────────────────────────────────┘  │
-│                                                                                       │
-└───────────────────────────────────────────────────────────────────────────────────────┘
-                                          │                                     │
-                                    WireGuard VPN                               │
-                                          │                                     │
-                                          ▼                                     │
-┌───────────────────────────────────────────────────────────────────────┐       │
-│                          CLIENT COMPANY (Coordinator)                       │       │
-│                                                                       │       │
-│ ┌───────────┐ ┌───────────┐ ┌───────────┐ ┌───────────┐ ┌───────────┐ │       │
-│ │   ODOO    │ │ LANGGRAPH │ │ DYNAMO    │ │ LLAMA.CPP │ │ POSTGRES  │ │       │
-│ │  Company  │ │ Local     │ │ Local     │ │ Fallback  │ │ + pgvector│ │       │
-│ │  Admin    │ │ Agents    │ │ Inference │ │ CPU       │ │ RAG       │ │       │
-│ └───────────┘ └───────────┘ └───────────┘ └───────────┘ └───────────┘ │       │
-│                                                                       │       │
-│  ┌─────────────────────────────────────────────────────────────────┐  │       │
-│  │            Company GPUs for Local Inference & Training          │  │       │
-│  └─────────────────────────────────────────────────────────────────┘  │       │
-│                                                                       │       │
-│  ┌─────────────────────────────────────────────────────────────────┐  │       │
-│  │                  NETTRADES LAUNCHER (Employees)                 │  │       │
-│  │            Chat, Models, GPU Management, Marketplace            │  │       │
-│  └─────────────────────────────────────────────────────────────────┘  │       │
-│                                                                       │       │
-└───────────────────────────────────────────────────────────────────────┘       │
-                                                                                │
-                                                                          WireGuard VPN
-                                                                                │
-                                                                                ▼
-┌───────────────────────────────────────────────────────────────────────────────────────┐
-│                          OR HOME USER (Node)                                    │
-│                                                                                       │
-│  ┌────────────────────────────────────────────────────────────────────────────────┐   │
-│  │                         NETTRADES LAUNCHER                                     │   │
-│  │                    Chat, Models, GPU Sharing, Distributed Inference            │   │
-│  └────────────────────────────────────────────────────────────────────────────────┘   │
-│                                                                                       │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐                   │
-│  │  LLAMA.CPP  │  │   DYNAMO    │  │  WIREGUARD  │  │  VALKEY     │                   │
-│  │  CPU        │  │  Local      │  │  VPN        │  │  Cache      │                   │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘                   │
-│                                                                                       │
-└───────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-
-### NETTRADES LAUNCHER
-
-```text
-┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│                              NETTRADES LAUNCHER (Electron)                              │
-│                          Primary Interface – Steam-like Experience                      │
-├─────────────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                         │
-│  ┌─────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌───────────┐   │
-│  │    HOME     │  │   CHAT       │  │  MODELS      │  │   NETWORK    │  │   MARKET  │   │
-│  │  Dashboard  │  │  AI Chat     │  │  Library     │  │  Nodes/VPN   │  │  GPUs     │   │
-│  └─────────────┘  └──────────────┘  └──────────────┘  └──────────────┘  └───────────┘   │
-│                                                                                         │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌───────────┐  │
-│  │    TRAIN     │  │    AGENTS    │  │   QUEUE      │  │   MONITOR    │  │   SETUP   │  │
-│  │  Fine-Tune   │  │    Manage    │  │   Tasks      │  │  Health      │  │  Deploy   │  │
-│  └──────────────┘  └──────────────┘  └──────────────┘  └──────────────┘  └───────────┘  │
-│                                                                                         │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
-                                          │
-                                          ▼
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│                              BACKEND SERVICES                                          │
-├────────────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                        │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐   │
-│  │   ODOO      │  │  LANGGRAPH  │  │   DYNAMO    │  │  LLAMA.CPP  │  │  POSTGRES   │   │
-│  │  19 CE      │  │  Agents     │  │  NVIDIA     │  │  Fallback   │  │  + pgvector │   │
-│  │  Governance │  │  Orchestr.  │  │  Inference  │  │  CPU        │  │  RAG        │   │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘   │
-│                                                                                        │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐   │
-│  │  VALKEY     │  │  TRAEFIK    │  │  PROMETHEUS │  │  GRAFANA    │  │  WIREGUARD  │   │
-│  │  Cache      │  │  Proxy/SSL  │  │  Metrics    │  │  Dashboards │  │  VPN Mesh   │   │
-│  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘  └─────────────┘   │
-│                                                                                        │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
-
-
-### Hub, Coordinator With User Roles
-
-```text
-┌───────────────────────────────────────────────────────────────────┐
-│             NETTRADES PLATFORM ECOSYSTEM (nettrades.ai)           │
-├───────────────────────────────────────────────────────────────────┤
-│                                                                   │
-│  ┌─────────────────────────────────────────────────────────────┐  │
-│  │                         GLOBAL HUB                          │  │
-│  │  • Central registry                                         │  │
-│  │  • Discovery coordination                                   │  │
-│  │  • Marketplace listings                                     │  │
-│  └─────────────────────────────────────────────────────────────┘  │
-│                                    │                              │
-│                                    ▼                              │
-│  ┌─────────────────────────────────────────────────────────────┐  │
-│  │               COMPANIES/ORGANISATIONS COORDINATORS              │  │
-│  │                                                             │  │
-│  │  • Full NETTRADES stack (Odoo, Dynamo, etc.)                │  │
-│  │  • Admin manages with root/sudo                             │  │
-│  │  • WireGuard VPN server for secure internal communication   │  │
-│  │  • GPU node discovery and management                        │  │
-│  │  • User accounts (admin + regular users)                    │  │
-│  └─────────────────────────────────────────────────────────────┘  │
-│         │                    │                    │               │
-│         ▼                    ▼                    ▼               │
-│  ┌─────────────┐    ┌─────────────┐    ┌─────────────┐            │
-│  │  Admin User │    │  Regular    │    │  GPU Node   │            │
-│  │  (Full      │    │  User       │    │  (Headless) │            │
-│  │  Access)    │    │  (Browser/  │    │             │            │
-│  └─────────────┘    │  Launcher)  │    │             │            │
-│                     └─────────────┘    └─────────────┘            │
-└───────────────────────────────────────────────────────────────────┘
-```
-
-
-
-### Scaling Architecture
-
-```mermaid
-
-graph TB
-    subgraph Global["Global Edge & DNS"]
-        DNS["Global DNS
-        ━━━━━━━━━━━━━━━━
-        • GeoDNS / Route53
-        • Latency-based Routing
-        • Health Checks"]
-        WAF["Global WAF & DDoS
-        ━━━━━━━━━━━━━━━━
-        • Rate Limiting
-        • Bot Mitigation"]
-        CDN["CDN Edge
-        ━━━━━━━━━━━━━━━━
-        • Static Asset Caching
-        • Image Optimization"]
-    end
-
-    subgraph Region1["Region 1: Primary"]
-        subgraph R1_Edge["Edge Layer"]
-            R1_Traefik["Traefik Fleet
-            ━━━━━━━━━━━━━━━━
-            • 3+ Replicas
-            • HPA: CPU > 70%"]
-        end
-        subgraph R1_App["Application Layer"]
-            R1_Odoo["Odoo Fleet
-            ━━━━━━━━━━━━━━━━
-            • 5+ Replicas
-            • HPA: CPU > 65%"]
-            R1_LangGraph["LangGraph Fleet
-            ━━━━━━━━━━━━━━━━
-            • 5+ Replicas
-            • HPA: CPU > 60%"]
-            R1_Dynamo["NVIDIA Dynamo Fleet
-            ━━━━━━━━━━━━━━━━
-            • 3+ Replicas
-            • GPU: 4x A100 each
-            • Model Sharding"]
-        end
-        subgraph R1_Data["Data Layer"]
-            R1_Postgres["PostgreSQL Cluster
-            ━━━━━━━━━━━━━━━━
-            • Primary + 2 Standbys
-            • CloudNativePG"]
-            R1_Valkey["Valkey Cluster
-            ━━━━━━━━━━━━━━━━
-            • 6 Nodes (3+3)
-            • Sharded Cache"]
-            R1_Longhorn["Longhorn Storage
-            ━━━━━━━━━━━━━━━━
-            • 5+ Replicas
-            • Distributed Block"]
-            R1_S3["S3-Compatible Storage
-            ━━━━━━━━━━━━━━━━
-            • MinIO / AWS S3
-            • Multi-region Replication"]
-        end
-        subgraph R1_ML["ML Pipeline"]
-            R1_DataJuicer["Data-Juicer Workers
-            ━━━━━━━━━━━━━━━━
-            • 3+ Replicas
-            • Queue-based"]
-            R1_Trainer["Training Cluster
-            ━━━━━━━━━━━━━━━━
-            • 4x GPU Nodes
-            • Multi-GPU Training"]
-        end
-    end
-
-    subgraph Region2["Region 2: Active-Active"]
-        R2_Edge["Edge Layer
-        ━━━━━━━━━━━━━━━━
-        • Traefik Fleet"]
-        R2_App["Application Layer
-        ━━━━━━━━━━━━━━━━
-        • Odoo: 5+ Replicas
-        • LangGraph: 5+ Replicas
-        • NVIDIA Dynamo: 3+ Replicas"]
-        R2_Data["Data Layer
-        ━━━━━━━━━━━━━━━━
-        • PostgreSQL (Replica)
-        • Valkey Cluster
-        • S3 Replication"]
-    end
-
-    CDN --> R1_Traefik
-    CDN --> R2_Edge
-    R1_Traefik --> R1_Odoo
-    R1_Traefik --> R1_LangGraph
-    R1_Traefik --> R1_Dynamo
-    R1_Odoo --> R1_Postgres
-    R1_Odoo --> R1_Valkey
-    R1_LangGraph --> R1_Postgres
-    R1_LangGraph --> R1_Dynamo
-    R1_Dynamo --> R1_Longhorn
-
-```
-
-### Scaling Dimensions
-
-
-| Dimension | Single VM | Small K8s (3-5) | Medium K8s (10-20) | Large K8s (50+) | Global |
-|---------|-------------|---------|-------------|---------|-------------|
-| Nodes | 1 | 3-5 | 10-20 | 50+ | 150+ |
-| GPUs | 1-4 | 4-16 | 16-64 | 64-256 | 256-1000+ |
-| Users | 100 | 100-500 | 500-5,000 | 5,000-50,000 | 50,000+ |
-| Odoo Replicas | 1 | 3 | 5 | 10 | 15+ |
-| LangGraph Replicas | 1 | 3 | 5 | 10 | 15+ |
-| GPU Scheduling | None | KAI Scheduler | KAI Scheduler | KAI Scheduler | KAI Scheduler |
-| Observability | Prometheus/Grafana | +Grove | +Grove | +Grove | +Grove |
-| Availability | 99.0% | 99.5% | 99.9% | 99.95% | 99.99% |
-
-
-
-### Self-Improving AI Loop
-
-The platform continuously learns from user interactions and improves its models. This closed-loop system is the engine of NETTRADES’ self-improvement capability.
-
-> **The expert loop is core to NETTRADES** (ADR-039).
-> 1. An AI answer can be reviewed by an expert, or the question handed to a
->    human (Ask Someone).
-> 2. The experts' corrections and answers become your organisation's own
->    training and evaluation data.
-> 3. Your model improves, but only after passing an **evaluation gate**: it
->    must beat the current version on your experts' held-out answers without
->    regressing elsewhere.
->
-> Each improvement is a new named model version that can be rolled back.
-> Your data trains only your models unless you opt in. The diagram below
-> shows the current **Odoo prototype**. The loop is being rebuilt on the
-> Coordinator:
-> - **M3:** review;
-> - **M4:** fine-tuning and the evaluation gate;
-> - **M6:** outside experts through the HUB.
->
-> See [docs/developer/architecture.md §10a](docs/developer/architecture.md#10a-the-expert-loop-adr-039).
-
-```mermaid
-
-graph TD
-    subgraph Monitor["1. MONITOR (nettrades_data_collection)"]
-        A1["User Interactions"] --> A2["LangGraph Agents"]
-        A2 --> A3["data.episode"]
-        A3 --> A4["Quality Score"]
-        A3 --> A5["Edge Case Detection"]
-    end
-
-    subgraph Analyze["2. ANALYZE (nettrades_trigger)"]
-        B1["Trigger Evaluation"] --> B2{"Quality Drop?"}
-        B2 -->|Yes| B3["Trigger Fired"]
-        B2 -->|No| B4{"Data Volume?"}
-        B4 -->|Yes| B3
-        B4 -->|No| B5["Wait"]
-    end
-
-    subgraph Plan["3. PLAN (nettrades_loop)"]
-        C1["Create Training Job"] --> C2["llm_training.dataset"]
-        C2 --> C3["llm_training.job"]
-        C3 --> C4["NVIDIA Dynamo Training"]
-    end
-
-    subgraph Execute["4. EXECUTE (nettrades_loop)"]
-        D1["Model Validation"] --> D2["A/B Test"]
-        D2 -->|Pass| D3["Deploy Model"]
-        D2 -->|Fail| D4["Rollback"]
-        D3 --> D5["Update LangGraph Agents"]
-        D5 --> D6["Monitor Performance"]
-    end
-
-    Monitor --> Analyze --> Plan --> Execute
-    Execute -->|"Feedback Loop"| Monitor
-
-```
-
-### LangGraph Agent State Machine (Simplified)
-
-For Agentic AI, NETTRADES uses LangGraph. For regulated fields like Medical or Legal the Agents take extra care. The LangGraph supervisor orchestrates all sub-agents, incorporating bridge routing and self-improvement hooks. 
-
-```mermaid
-
-graph TD
-    START([Start]) --> CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification"]
-    CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nClinical/Legal Screening"]
-    MEDICAL -->|"screening_done = True"| CONNECTOR["connector-gateway\n━━━━━━━━━━━━━━━━\nOdoo / external systems"]
-    BRIDGE -->|"inference track chosen"| ROUTE
-    ROUTE["route\n━━━━━━━━━━━━━━━━\nIntent Router"] --> POST["post_process\n━━━━━━━━━━━━━━━━\nSelf-Improving Loop"]
-    POST --> END([End])
-    MEDICAL -->|"screening_done = False"| MEDICAL
-
-```
-
-### CI/CD Pipeline
-
-The platform uses Forgejo Actions for CI and Argo CD for GitOps deployment on Kubernetes.
-
-```mermaid
-
-flowchart LR
-    subgraph Dev["Developer Workstation"]
-        Code["Write Code"]
-        Commit["git commit & push"]
-    end
-
-    subgraph Forgejo["Forgejo (Self-Hosted Git)"]
-        Repo["Repository"]
-        Actions["Forgejo Actions"]
-    end
-
-    subgraph Registry["Container Registry"]
-        Images["Stored Images"]
-    end
-
-    subgraph GitOps["GitOps (Argo CD)"]
-        Manifests["K8s Manifests"]
-        ArgoCD["Argo CD"]
-    end
-
-    subgraph K8s["Kubernetes Cluster"]
-        Pods["Running Pods"]
-    end
-
-    Code --> Commit
-    Commit -->|"git push"| Repo
-    Repo -->|"Triggers"| Actions
-    Actions -->|"Build & Push"| Registry
-    Repo -->|"Stores"| Manifests
-    ArgoCD -->|"Pulls"| Manifests
-    ArgoCD -->|"Pulls"| Registry
-    ArgoCD -->|"Deploys"| Pods
-
-```
-
-## User Workflow: NETTRADES Platform
-
-
-
-
-### 1. Detailed Ask Someone Workflow
-
-```mermaid
-graph TD
-    START([User Requests Help]) --> A[Ask Someone Module]
-
-    A --> B[Select Professional Field]
-    B --> C[Describe Question / Problem]
-    C --> D[Set Budget / Timeframe]
-
-    D --> E[Search Experts]
-    E --> F{Expert Available?}
-
-    F -->|Yes| G[Display Expert Profiles]
-    F -->|No| H[Route to Hub]
-    H --> I[Search Global Experts]
-    I --> G
-
-    G --> J[User Selects Expert]
-    J --> K[Create Escrow Hold]
-    K --> L[Payment Processing]
-    L --> M[Payment Confirmed]
-
-    M --> N[Start Consultation Session]
-    N --> O[Chat / Video / Document Sharing]
-    O --> P[Expert Provides Answer]
-
-    P --> Q{User Satisfied?}
-    Q -->|Yes| R[Release Payment to Expert]
-    Q -->|No| S[Dispute Resolution]
-
-    R --> T[Session Complete]
-    T --> U[User Rates Expert]
-    U --> V[Expert Reputation Updated]
-    V --> W[Good Answer Vote?]
-
-    W -->|Yes| X[Vote Recorded in nettrades_good_answer]
-    W -->|No| Y[Session Ends]
-
-    X --> Z[Reputation Decay Applied]
-    Z --> AA[Karma Updated]
-    AA --> AB{Qualification Threshold?}
-    AB -->|Yes| AC[User Qualified as Expert]
-    AB -->|No| AD[Continue]
-
-    S --> AE[Admin Review]
-    AE --> AF{Resolved?}
-    AF -->|Yes| AG[Payment Released/Refunded]
-    AF -->|No| AH[Escalated]
-
-    AC --> AI[Expert Marketplace Expanded]
-
-```
-
-### 2. Good Answer Voting Workflow
-
-```mermaid
-graph TD
-    START([User Receives Answer]) --> A[Review Answer Quality]
-
-    A --> B{Good Answer?}
-    B -->|Yes| C[Click Good Answer Button]
-    B -->|No| D[Skip / Report]
-
-    C --> E[Vote Recorded]
-    E --> F[Answer Score Updated]
-    F --> G[Answerer Karma Increased]
-
-    G --> H{Threshold Met?}
-    H -->|Yes| I[Answerer Qualified]
-    H -->|No| J[Continue]
-
-    I --> K[Autonomous Administration Check]
-    K --> L[Reputation Decay Applied]
-    L --> M[Vote Processed for AI Training]
-
-    M --> N[data.episode Created]
-    N --> O[data.annotation Created]
-    O --> P[Quality Score Calculated]
-
-    P --> Q{Score > Threshold?}
-    Q -->|Yes| R[Episode Marked as Qualified]
-    Q -->|No| S[Episode Rejected]
-
-    R --> T[Dataset Prepared]
-    T --> U[Fine-Tuning Pipeline Triggered]
-    U --> V[Unsloth/Axolotl Training]
-    V --> W[Model Improved]
-
-    W --> X[Deploy to LangGraph Agents]
-    X --> Y[Self-Improving Loop Continues]
-
-    Y --> Z[Monitor Performance]
-    Z --> AA[Edge Case Detection]
-    AA --> AB[New Triggers Identified]
-    AB --> AC[New Cycle]
-```
-
-### 3. Distributed GPU Functionality Workflow
-
-```mermaid
-graph TD
-    START([GPU Request]) --> A{Request Type?}
-
-    A -->|Inference| B[NVIDIA Dynamo Inference Request]
-    A -->|Training| C[Fine-Tuning Job]
-    A -->|GPU Sharing| D[GPU Marketplace]
-
-    B --> E{Local GPU Available?}
-    C --> E
-
-    E -->|Yes| F[Process Locally]
-    E -->|No| G[Check GPU Overflow]
-    G --> H{Overflow Enabled?}
-
-    H -->|Yes| I[Route to Hub]
-    H -->|No| J[Queue Request]
-    I --> K[Global GPU Marketplace]
-
-    K --> L[Allocate GPU Resources]
-    L --> M[Run Inference/Training]
-    M --> N[Return Results]
-
-    D --> O[User Shares GPU]
-    O --> P[GPU Registered]
-    P --> Q[GPU Health Watchdog]
-    Q --> R[GPU Available for Others]
-
-    R --> S[User Earns Tokens]
-    S --> T[Token Balance Updated]
-    T --> U[Spend Tokens on Inference/Training]
-
-    F --> V[GPU Utilisation Updated]
-    V --> W[Autonomous Administration]
-    W --> X[Utilisation Alerts]
-    X --> Y[Scaling Recommendations]
-
-    Y --> Z[GPU Cluster Management]
-    Z --> AA[Add/Remove Nodes]
-    AA --> AB[Cluster Scaled]
-```
-
-### 4. Self-Improving Loop with GPU Integration
-
-```mermaid
-graph TD
-    subgraph Monitor["1. MONITOR (nettrades_data_collection)"]
-        A1["User Interactions"] --> A2["Good Answer Votes"]
-        A1 --> A3["Ask Someone Sessions"]
-        A1 --> A4["LangGraph Agent Interactions"]
-        A2 --> A5["data.episode"]
-        A3 --> A5
-        A4 --> A5
-        A5 --> A6["Quality Score"]
-        A5 --> A7["Edge Case Detection"]
-    end
-
-    subgraph Analyze["2. ANALYZE (nettrades_trigger)"]
-        B1["Trigger Evaluation"] --> B2{"Quality Drop?"}
-        B2 -->|Yes| B3["Trigger Fired"]
-        B2 -->|No| B4{"Data Volume?"}
-        B4 -->|Yes| B3
-        B4 -->|No| B5["Wait"]
-        B3 --> B6["Create Training Job"]
-    end
-
-    subgraph Plan["3. PLAN (nettrades_loop)"]
-        C1["llm_training.dataset"] --> C2["llm_training.job"]
-        C2 --> C3{"Local GPU Available?"}
-        C3 -->|Yes| C4["Local NVIDIA Dynamo Training"]
-        C3 -->|No| C5["Route to Hub"]
-        C5 --> C6["Global GPU Marketplace"]
-        C6 --> C7["Distributed Training"]
-        C4 --> C8["Unsloth/Axolotl"]
-        C7 --> C8
-        C8 --> C9["Model Fine-Tuned"]
-    end
-
-    subgraph Execute["4. EXECUTE (nettrades_loop)"]
-        D1["Model Validation"] --> D2["A/B Test"]
-        D2 -->|Pass| D3["Deploy Model"]
-        D2 -->|Fail| D4["Rollback"]
-        D3 --> D5["Update LangGraph Agents"]
-        D5 --> D6["Monitor Performance"]
-        D6 --> D7["GPU Utilisation"]
-        D7 --> D8["Autonomous Scaling"]
-    end
-
-    Monitor --> Analyze --> Plan --> Execute
-    Execute -->|"Feedback Loop"| Monitor
-```
-
-### 5. Complete System Workflow with All Components
-
-```mermaid
-graph TB
-    subgraph UserLayer["User Layer"]
-        U1["Company / Employer"]
-        U3["Expert / Professional"]
-        U5["System Administrator"]
-    end
-
-    subgraph FrontendLayer["Frontend Layer"]
-        F1["Odoo CE Admin / Portal"]
-        F2["NETTRADES Launcher"]
-        F3["AI Chatbot UI"]
-        F4["VS Code Extension"]
-        F5["REST API / GraphQL"]
-    end
-
-    subgraph OrchestrationLayer["Orchestration Layer (LangGraph)"]
-        O1["Supervisor Agent"]
-        O5["GPU Management Agent"]
-        O6["Vision Agent"]
-        O7["Action Agent"]
-        O8["MCP-Odoo Bridge"]
-    end
-
-    subgraph BridgeLayer["Bridge Layer"]
-        Connector["connector-gateway (retired nettrades_bridge)"]
-        B2["Local Brain Routing"]
-        B3["Remote Brain Routing"]
-        B4["GPU Overflow Detection"]
-    end
-
-    subgraph CoreModules["Core Odoo Modules"]
-        C1["nettrades_core"]
-        C2["nettrades_good_answer"]
-        C3["nettrades_ask_someone"]
-        C4["nettrades_gpu_admin"]
-        C5["nettrades_NVIDIA Dynamo_adapter"]
-        C6["nettrades_queue"]
-        C7["nettrades_notifications"]
-        C10["nettrades_chatbot"]
-    end
-
-    subgraph SelfImprovingModules["Self-Improving Modules"]
-        S1["nettrades_data_collection"]
-        S2["nettrades_trigger"]
-        S3["nettrades_loop"]
-        S4["nettrades_self_improving_config"]
-    end
-
-    subgraph TrainingLayer["Training & Inference Layer"]
-        T1["NVIDIA Dynamo"]
-        T2["GPU Workers (vLLM)"]
-        T3["GPU Workers (llama.cpp)"]
-        T4["Unsloth / Axolotl"]
-        T5["llm_training"]
-        T6["External LLM APIs"]
-    end
-
-    subgraph DataLayer["Data Layer"]
-        D1["PostgreSQL + pgvector"]
-        D2["Valkey 8"]
-        D3["MinIO / S3"]
-    end
-
-    subgraph Infrastructure["Infrastructure Layer"]
-        I1["Kubernetes (Talos Linux)"]
-        I2["Cilium CNI"]
-        I3["Longhorn Storage"]
-        I4["MetalLB"]
-        I5["cert-manager"]
-        I6["CloudNativePG"]
-        I7["NVIDIA GPU Operator"]
-        I8["KubeRay"]
-    end
-
-    subgraph GitOpsLayer["GitOps Layer"]
-        G1["Forgejo"]
-        G2["Argo CD"]
-    end
-
-    subgraph MonitoringLayer["Monitoring Layer"]
-        M1["Prometheus"]
-        M2["Grafana"]
-    end
-
-    UserLayer --> FrontendLayer
-    FrontendLayer --> OrchestrationLayer
-    OrchestrationLayer --> BridgeLayer
-    BridgeLayer --> CoreModules
-    OrchestrationLayer --> SelfImprovingModules
-    SelfImprovingModules --> TrainingLayer
-    TrainingLayer --> CoreModules
-    CoreModules --> DataLayer
-    Infrastructure --> CoreModules
-    Infrastructure --> DataLayer
-    GitOpsLayer --> Infrastructure
-    MonitoringLayer --> Infrastructure
-    MonitoringLayer --> TrainingLayer
-```
-
-### 6. Key Workflow Sequences
-#### 6.1 Ask Someone Flow
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant Portal as Odoo Portal
-    participant Ask as nettrades_ask_someone
-    participant Connector as connector-gateway
-    participant Expert
-    participant Payment
-    participant NVIDIA Dynamo
-
-    User->>Portal: Request help
-    Portal->>Ask: Create consultation request
-    Ask->>Bridge: Route request
-    Bridge->>Expert: Search local experts
-    alt Expert Found
-        Expert-->>Bridge: Available
-        Bridge-->>Ask: Expert found
-    else No Expert
-        Bridge->>Hub: Search global experts
-        Hub-->>Bridge: Expert found
-        Bridge-->>Ask: Expert found
-    end
-    Ask->>Payment: Create escrow hold
-    Payment-->>Ask: Hold confirmed
-    Ask->>Expert: Notify assignment
-    Expert-->>User: Start session
-    User-->>Expert: Provide details
-    Expert-->>User: Provide answer
-    User->>Ask: Rate answer
-    Ask->>Payment: Release payment
-    Ask->>NVIDIA Dynamo: Record for training
-```
-
-
-#### 6.2 GPU Sharing & Inference Flow
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant Portal as Odoo Portal
-    participant GPU as nettrades_gpu_admin
-    participant Adapter as nettrades_gpustack_adapter
-    participant Connector as connector-gateway
-    participant NVIDIA Dynamo
-    participant Token
-
-    User->>Portal: Share GPU
-    Portal->>GPU: Register GPU
-    GPU->>Adapter: Sync with NVIDIA Dynamo
-    Adapter->>NVIDIA Dynamo: Register node
-    NVIDIA Dynamo-->>Adapter: Node registered
-    Adapter-->>GPU: Node confirmed
-    GPU->>Token: Earn tokens
-    Token-->>User: Tokens added
-
-    User->>Portal: Request inference
-    Portal->>Bridge: Route request
-    Bridge->>GPU: Check local capacity
-    alt Local Capacity Available
-        GPU->>Adapter: Run inference
-        Adapter->>NVIDIA Dynamo: Execute
-        NVIDIA Dynamo-->>Adapter: Result
-    else No Capacity
-        Bridge->>NVIDIA Dynamo: Route to hub
-        NVIDIA Dynamo-->>Bridge: Result
-    end
-    Bridge-->>User: Return result
-```
-
-#### 6.3 Good Answer Flow
-
-```mermaid
-sequenceDiagram
-    participant User
-    participant Portal
-    participant Vote
-    participant Core
-    participant Data
-    participant Trigger
-    participant Trainer
-    participant GPU
-
-    User->>Portal: Views answer
-    Portal->>User: Displays answer
-    User->>Portal: Clicks "Good Answer"
-    Portal->>Vote: Submit vote
-    Vote->>Vote: Validate & record
-    Vote->>Core: Update Karma
-    Core-->>Vote: Karma updated
-    Vote->>Data: Create episode
-    Data->>Data: Calculate quality
-    Data->>Trigger: Check triggers
-    Trigger->>Trigger: Evaluate quality
-    Trigger->>Data: Mark episode
-    Trigger->>Trainer: Start improvement
-    Trainer->>GPU: Submit training
-    GPU-->>Trainer: Training done
-    Trainer->>Portal: Deploy new model
-```
-
-```mermaid
-
-graph TB
-    START([User views answer]) --> A[Portal displays answer]
-    A --> B[User clicks Good Answer button]
-    B --> C[Portal submits vote]
-
-    C --> D[Vote Module validates user]
-    D --> E[Vote Module checks for duplicates]
-    E --> F[Vote Module records vote]
-
-    F --> G[Update Karma in Core Module]
-    G --> H[Core Module recalculates reputation]
-    H --> I[Karma updated]
-
-    I --> J[Create data.episode in Data Module]
-    J --> K[Data Module calculates quality_score]
-
-    K --> L[Trigger Module checks triggers]
-    L --> M{Trigger Module evaluates quality}
-
-    M -->|Quality Good| N[Mark episode as qualified]
-    M -->|Quality Poor| O[Mark episode as rejected]
-
-    N --> P[Trigger Module starts self-improvement loop]
-    P --> Q[Loop Module prepares training dataset]
-    Q --> R[Loop Module submits fine-tuning job]
-
-    R --> S[NVIDIA Dynamo allocates GPU resources]
-    S --> T[NVIDIA Dynamo runs Unsloth/Axolotl training]
-    T --> U[NVIDIA Dynamo validates model]
-
-    U --> V[Loop Module A/B tests new model]
-    V --> W{Model improved?}
-
-    W -->|Yes| X[Loop Module deploys improved model]
-    W -->|No| Y[Loop Module rolls back]
-
-    X --> Z[Portal displays improved responses]
-    O --> END1([End - Rejected])
-    Y --> END2([End - Rollback])
-
-    style START fill:#4CAF50,color:white
-    style END1 fill:#f44336,color:white
-    style END2 fill:#ff9800,color:black
-    style M fill:#2196F3,color:white
-    style W fill:#2196F3,color:white
-
-```
-
-## 7. File Locations Summary
-
-| Component | File Path |
-|---------|-------------|
-| Supervisor Agent | src/core/supervisor.py |
-| Self-Improving Integration | src/core/self_improving_integration.py |
-| Recruitment Agent | src/core/agents/recruitment_agent.py |
-| Freelance Agent | src/core/agents/freelance_agent.py |
-| Lead Gen Agent | src/core/agents/lead_gen_agent.py |
-| GPU Management Agent | src/core/agents/gpu_management_agent.py |
-| Vision Agent | src/core/agents/vision_agent.py |
-| Action Agent | src/core/agents/action_agent.py |
-| Ask Someone | odoo-modules/nettrades_ask_someone/models/ |
-| Good Answer | odoo-modules/nettrades_good_answer/models/ |
-| GPU Admin | odoo-modules/nettrades_gpu_admin/models/ |
-| NVIDIA Dynamo Adapter | odoo-modules/nettrades_NVIDIA Dynamo_adapter/models/ |
-| Data Collection | odoo-modules/nettrades_data_collection/models/ |
-| Trigger | odoo-modules/nettrades_trigger/models/ |
-| Loop | odoo-modules/nettrades_loop/models/ |
-| Self-Improving Config | odoo-modules/nettrades_self_improving_config/models/ |
-| Retired bridge | odoo-modules/nettrades_bridge/models/ (retired — not current) |
-
-## 8. Summary of Workflows
-
-| Workflow | Key Modules  | Key Features |
-|---------|----------|-------------|
-| `Ask Someone` | `nettrades_ask_someone, Stripe` | Expert consultation, escrow payments, reputation |
-| `Good Answer Voting` | `nettrades_good_answer, nettrades_core, nettrades_data_collection` | User feedback, karma, qualification |
-| `GPU Sharing` | `nettrades_gpu_admin, nettrades_gpustack_adapter, NVIDIA Dynamo` | GPU marketplace, token economy |
-| `Self-Improving Loop` | `nettrades_data_collection, nettrades_trigger, nettrades_loop` | Continuous learning, fine-tuning, deployment |
-| `Agent Routing` | `connector-gateway (odoo-proxy + MCP), LangGraph Agents` | Odoo / external-system routing; Coordinator-owned failover |
-
-
-
-
-
-#### Step-by-Step flow
-
-| Step | From | To | Description |
-|---------|--------|---------|-------------|
-| 1 | User | Traefik | User request enters via browser, mobile, chat, VS Code, or API. |
-| 2 | Traefik | Coordinator (LangGraph / FastAPI) | Traefik routes requests to the Coordinator with SSL termination. If Odoo is deployed as an optional connector, it is reached via `odoo-proxy`, not directly. |
-| 3 | Odoo | Custom Odoo Modules | Odoo processes business logic via custom modules. |
-| 4 | Odoo | OCA queue_job | Long-running tasks are queued. |
-| 5 | Odoo | OCA payment_stripe | Payment processing for expert consultations. |
-| 6 | Odoo | MCP-Odoo Bridge | Odoo communicates with LangGraph via the bridge. |
-| 7 | MCP-Odoo Bridge | Supervisor Agent | The bridge forwards to the supervisor for intent classification. |
-| 8 | Supervisor | Sub-Agents | Supervisor routes to specialised sub-agents (Recruitment, Freelance, GPU Management, Vision, Action). |
-| 9 | Sub-Agents | Coordinator routing | Sub-agents use Coordinator routing for local vs remote. |
-| 10 | Coordinator | Local Brain | If local processing is chosen, the request is processed by local LangGraph agents. |
-| 11 | Coordinator | Remote Brain | If remote processing is chosen, the request is forwarded to NETTRADES.AI. |
-| 12 | Coordinator | NVIDIA Dynamo | If local GPU capacity is exceeded, requests overflow to NVIDIA Dynamo. |
-| 13 | Odoo | nettrades_data_collection | All interactions are recorded as data episodes. |
-| 14 | data_collection | nettrades_trigger | Trigger module evaluates quality scores and data volume. |
-| 15 | nettrades_trigger | nettrades_loop | If triggers fire, the loop initiates self-improvement. |
-| 16 | nettrades_loop | llm_training | Training jobs are prepared and submitted. |
-| 17 | llm_training | NVIDIA Dynamo | Training jobs are executed on NVIDIA Dynamo. |
-| 18 | NVIDIA Dynamo | GPU Workers (vLLM) | Inference workloads run on vLLM. |
-| 19 | NVIDIA Dynamo | Fine-Tune (Unsloth/Axolotl) | Fine-tuning runs on Unsloth/Axolotl. |
-| 20 | NVIDIA Dynamo | External LLM APIs | Optionally route to external providers. |
-| 21 | Odoo | PostgreSQL + pgvector | All transaction data and embeddings are persisted. |
-| 22 | Odoo | Valkey 8 | Session caching and rate limiting. |
-| 23 | Odoo | MinIO / S3 | File attachments and model artifacts are stored. |
-| 24 | NVIDIA Dynamo | PostgreSQL + pgvector | Embeddings and training metadata are stored. |
-| 25 | Kubernetes | All Services | All services run as Kubernetes pods. |
-| 26 | Cilium | Kubernetes | Cilium provides eBPF networking. |
-| 27 | Longhorn | PostgreSQL | Longhorn provides persistent block storage. |
-| 28 | MetalLB | Traefik | MetalLB provides load balancing for Traefik. |
-| 29 | cert-manager | Traefik | Automates TLS certificate provisioning. |
-| 30 | CloudNativePG | PostgreSQL | Manages PostgreSQL clustering and failover. |
-| 31 | NVIDIA GPU Operator | NVIDIA Dynamo | Provisions and manages GPU resources. |
-| 32 | KubeRay | NVIDIA Dynamo | Enables distributed training via Ray. |
-| 33 | Forgejo | Argo CD | Git repository triggers Argo CD for GitOps. |
-| 34 | Argo CD | Kubernetes | Argo CD syncs manifests and applies changes. |
-| 35 | Prometheus | Odoo, NVIDIA Dynamo, PostgreSQL | Scrapes metrics from all services. |
-| 36 | Grafana | Prometheus | Visualises metrics on dashboards. |
-| 37 | WireGuard | Kubernetes | Provides secure VPN access. |
-| 38 | gVisor | Containers | Sandboxes containers for enhanced security. |
-
-
-
-#### Summary of Flow Paths
-
-
-| Path | Steps | Description |
-|---------|-------------|-------------|
-|` User → Local Processing` |	1-3, 6-10 |	User request → Odoo → LangGraph → Local Brain |
-|` User → Remote Processing` |	1-3, 6-9, 11 |	User request → Odoo → LangGraph → Remote Brain |
-|` Self-Improving Loop` | 13-17, 19 |	User interaction → data_episode → trigger → loop → fine-tuning |
-|` GPU Inference` | 12, 18, 20 |	Bridge → NVIDIA Dynamo → vLLM / External APIs |
-|` Data Persistence` | 21-24 |	Odoo → PostgreSQL, Valkey, MinIO; NVIDIA Dynamo → PostgreSQL |
+For more details look at the [connector architecture](docs/developer/connector-architecture.md)
 
 
 ### Screenshots
@@ -2487,7 +1335,7 @@ graph TB
 
 
 
-Uses NVIDIA Dynamo with VLLM and Llama.cpp backend and Llama.cpp as failover
+The page of llama.cpp, the built-in engine
 
 <img src="docs/screenshots/llamacpp.jpg" alt="NETTRADES Launcher" width="100%">
 
