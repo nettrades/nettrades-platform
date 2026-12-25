@@ -19,7 +19,7 @@ The NODE daemon serves the same routes, with the same contract, on one computer.
 | Route | Scope | |
 |---|---|---|
 | `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
-| `GET /v1/models` | `models:read` | The models this Coordinator can serve now, in the OpenAI list shape |
+| `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape |
 
 Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator.
 
@@ -27,7 +27,7 @@ Every answer carries `X-Request-Id`, the ID of the request's record, and `Server
 
 ## Where a request runs
 
-The [AI Router](ai-router.md) decides (#250, #435):
+The model is the one the request names, unless the administrator's [rule](model-rules.md) says otherwise. The [AI Router](ai-router.md) then decides (#250, #435):
 1. This Coordinator's NODEs serve the request, when they have the model and are free and quick enough.
 2. Otherwise a registered data-centre engine (#180), the quickest first. An engine is used only for its own models, and only up to its data-class ceiling.
 3. If an engine fails before it has sent any of its answer, the next one is asked.
@@ -41,7 +41,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 
 ## What is sent on
 
-- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. Only the model's name is filled in when the caller left the choice open. The caller's key, cookies and other headers never go further, and redirects are not followed.
+- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. Only the model's name is filled in when it is another one than in the body, and the temperature and seed when the administrator's [rule](model-rules.md) sets them. The caller's key, cookies and other headers never go further, and redirects are not followed.
 - **Answer:** the engine's answer comes back unchanged, and streamed chunks are passed on as they arrive. The engine's key never reaches the caller.
 - **Waiting:** if no engine has begun a streamed answer after 10 seconds, the answer's headers are sent. A comment line (`: waiting for the model`) then follows every 15 seconds, so that nothing in between closes the connection. OpenAI clients skip comment lines.
 
@@ -51,10 +51,11 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 |---|---|
 | 200 | The engine's answer |
 | 401, 403, 429 | The key: missing or invalid, without the scope, over quota ([Application keys](application-keys.md)) |
+| 403, code `model_not_allowed` | The administrator's [rule](model-rules.md) refuses the model; the message says what to ask for |
 | 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
 | 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |
 | 502 | The engine failed, could not be reached, or refused the Coordinator's own key. No engine internals are shown |
-| 503 | No NODE and no registered engine may serve the request; `Retry-After: 30` |
+| 503 | No NODE and no registered engine may serve the request, or the rules for the models were not read yet; `Retry-After: 30` |
 | 504 | The engine did not answer in time: ten minutes in all for an answer that is not streamed, two minutes between two pieces of a streamed one |
 
 The router tries other engines first ([when an engine fails](ai-router.md#when-an-engine-fails)); an error here is the last engine's.

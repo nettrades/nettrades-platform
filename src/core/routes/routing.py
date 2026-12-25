@@ -11,9 +11,11 @@ settings in router_policy.py.
   GET  /inference/engines         the NODEs and the registered engines with
                                   their state and what was measured (readers)
   POST /inference/route-preview   what would happen to a sample request: the
-                                  engines in the order they would be tried,
-                                  those left out, and why (readers). Nothing
-                                  is sent to an engine.
+                                  model that would answer, the engines in the
+                                  order they would be tried, those left out,
+                                  and why; also under a rule for the models
+                                  that is not saved yet (readers). Nothing is
+                                  sent to an engine.
 
 Readers are the admin, operator and auditor roles. The service key also
 works; an application key never does, so an ordinary caller learns neither
@@ -28,28 +30,19 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+import inference_providers
+import model_rules
 import operational_mode
 import placement
 import router_policy
 from identity import access as identity_access
+from routes._shared import infra_pool
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["ai-router"])
 
 _reader = identity_access.require_principal("admin", "operator", "auditor")
 _admin = identity_access.require_principal("admin")
-
-
-def _pool(request: Request):
-    """The nettrades_infra pool, or 503 while the database is not up."""
-    pools = getattr(request.app.state, "db", None)
-    pool = pools.infra if pools is not None else None
-    if pool is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="nettrades_infra is not available yet",
-        )
-    return pool
 
 
 # -----------------------------------------------------------------------------
@@ -94,7 +87,7 @@ def _policy_body(row: dict) -> dict:
 @router.get("/router-policy", dependencies=[Depends(_reader)])
 async def get_router_policy(request: Request):
     """How requests are routed."""
-    pool = _pool(request)
+    pool = infra_pool(request)
     try:
         return _policy_body(await router_policy.read(pool))
     except Exception as e:
@@ -113,7 +106,7 @@ async def put_router_policy(
 ):
     """Change how requests are routed. It applies at once here, and within
     seconds at the other replicas."""
-    pool = _pool(request)
+    pool = infra_pool(request)
     try:
         row = await router_policy.set_policy(
             pool, req.model_dump(), changed_by=caller.changed_by
@@ -138,22 +131,24 @@ async def put_router_policy(
 @router.get("/inference/engines", dependencies=[Depends(_reader)])
 async def get_engines():
     """The NODEs and the registered engines: state, load and measurements."""
-    stats, now = placement.stats(), placement.situation()
-    models = now.local_models or ({now.local_default} if now.local_default else None)
+    stats, queue = placement.stats(), placement.queue()
+    registry = inference_providers.registry()
+    refusal = placement.nodes_refusal(operational_mode.cached_mode())
     engines = [
         {
             "engine": placement.NODES,
             "kind": "local",
-            "models": sorted(models) if models else None,
-            "usable": now.local_refusal is None,
-            "why_not": now.local_refusal,
-            "queue": {"in_flight": now.queue.in_flight, "target": now.queue.target},
+            # None: it isn't known yet which models they serve.
+            "models": sorted(placement.local_models()) or None,
+            "usable": refusal is None,
+            "why_not": refusal,
+            "queue": {"in_flight": queue.in_flight, "target": queue.target},
             **_measured(stats.describe(placement.NODES)),
         }
     ]
-    for p in now.registry.providers:
+    for p in registry.providers:
         why = None
-        if not now.registry.known():
+        if not registry.known():
             why = "the provider registry is not available"
         elif not p["enabled"]:
             why = "it is disabled"
@@ -199,6 +194,10 @@ class _Sample(BaseModel):
     tools: bool = False
     # Another operational mode than the one in force, to see its effect.
     mode: Optional[Literal["sovereign", "hybrid", "cloud"]] = None
+    # The workspace the request comes from, for its rule (model_rules.py), or
+    # a rule to try before it is saved.
+    workspace_id: Optional[str] = Field(default=None, max_length=100)
+    rule: Optional[dict] = None
 
 
 def _excluded(found) -> list[dict]:
@@ -207,24 +206,42 @@ def _excluded(found) -> list[dict]:
 
 @router.post("/inference/route-preview", dependencies=[Depends(_reader)])
 async def preview_route(sample: _Sample):
-    """Which engine would serve such a request now, and why not the others."""
-    now = placement.situation()
-    if sample.mode is not None and sample.mode != now.mode:
-        now = dataclasses.replace(
-            now,
-            mode=sample.mode,
-            local_refusal=placement.refusal(sample.mode, placement.local_endpoint()[0]),
-        )
+    """Which model and engine would serve such a request now, and why not the
+    others."""
+    mode = operational_mode.cached_mode()
     data_class = placement.normalise_data_class(sample.data_class)
     out = {
-        "mode": now.mode,
-        "mode_name": operational_mode.DISPLAY[now.mode],
+        "mode": mode,
+        "mode_name": operational_mode.DISPLAY[mode],
         "data_class": data_class,
+        "rule": None,
+        "replaced": "",
+        "settings": {},
         "order": [],
         "excluded": [],
         "refusal": None,
     }
     try:
+        now = placement.situation(sample.workspace_id)
+        if sample.mode is not None:
+            now = dataclasses.replace(
+                now,
+                mode=sample.mode,
+                local_refusal=placement.nodes_refusal(sample.mode),
+            )
+        if sample.rule is not None:
+            scope = sample.workspace_id or model_rules.ORGANISATION
+            rule = model_rules.validate(sample.rule)
+            now = dataclasses.replace(now, rule=rule | {"scope": scope})
+        out |= {
+            "mode": now.mode,
+            "mode_name": operational_mode.DISPLAY[now.mode],
+            "rule": {
+                "scope": now.rule["scope"],
+                "choice": now.rule["choice"],
+                "saved": sample.rule is None,
+            },
+        }
         decided = placement.plan(
             model=sample.model,
             data_class=data_class,
@@ -236,9 +253,17 @@ async def preview_route(sample: _Sample):
                 tools=sample.tools,
             ),
         )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"error": f"rule: {e}"},
+        ) from None
+    except model_rules.NotAllowed as e:
+        return {**out, "refusal": str(e)}
     except placement.NoPlacement as e:
         return {**out, "refusal": str(e), "excluded": _excluded(e.excluded)}
     tried = len(decided.tries(now.policy))
+    out["replaced"], out["settings"] = decided.replaced, decided.settings
     out["order"] = [
         {
             "engine": p.engine,

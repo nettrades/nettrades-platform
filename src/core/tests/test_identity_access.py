@@ -310,6 +310,10 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/router-policy"),
             ("GET", "/inference/engines"),
             ("POST", "/inference/route-preview"),
+            ("GET", "/model-rules"),
+            ("GET", "/model-rules/changes"),
+            ("PUT", "/model-rules/{scope}"),
+            ("DELETE", "/model-rules/{scope}"),
         ]
     )
 

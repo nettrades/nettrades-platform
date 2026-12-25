@@ -778,7 +778,8 @@ Successful Response
 
 Preview Route
 
-Which engine would serve such a request now, and why not the others.
+Which model and engine would serve such a request now, and why not the
+others.
 
 
 
@@ -922,6 +923,167 @@ registered with the Prometheus registry.
 
 Successful Response
 
+
+
+
+
+
+
+
+## GET /model-rules
+
+Get Model Rules
+
+Which model answers: the rules, and what they can choose from.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /model-rules/changes
+
+Get Model Rule Changes
+
+Who changed which rule, when, and what it was before.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /model-rules/{scope}
+
+Delete Model Rule
+
+Take a rule away.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| scope | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /model-rules/{scope}
+
+Put Model Rule
+
+Decide which model answers. It applies at once here, and within
+seconds at the other replicas.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| scope | string | True |  |
+| even_if_not_served | boolean | False |  |
+
+
+### Request Body
+
+[_Rule](#_rule)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -2296,6 +2458,20 @@ exactly one of the two.
 | wait_target_ms | integer |  |
 
 
+## _Rule
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| choice | string |  |
+| default_model |  |  |
+| models | array |  |
+| other_models | string |  |
+| seed |  |  |
+| temperature |  |  |
+
+
 ## _Sample
 
 
@@ -2310,4 +2486,6 @@ A sample request, without its content.
 | mode |  |  |
 | model |  |  |
 | prompt_tokens | integer |  |
+| rule |  |  |
 | tools | boolean |  |
+| workspace_id |  |  |

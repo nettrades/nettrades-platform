@@ -19,16 +19,19 @@
 #        object, 1 to MAX_MESSAGES messages, each with a known role; an
 #        optional model name of safe characters; stream a boolean. A bad body
 #        is 422 and reaches no engine.
-#     2. placement.plan() decides which engines may serve it and in which
-#        order they are tried (#250, #435): this Coordinator's NODEs, and
-#        the registered data-centre engines (#180) for their own models at or
-#        below their data-class ceiling. The model "auto" lets the router
-#        choose from the administrator's list. The data class comes from the
+#     2. placement.plan() decides which model answers, which engines may
+#        serve it and in which order they are tried (#250, #435): this
+#        Coordinator's NODEs, and the registered data-centre engines (#180)
+#        for their own models at or below their data-class ceiling. The model
+#        is the one asked for, unless the administrator's rule says otherwise
+#        (model_rules.py, #437): a model the rule refuses is 403. The model
+#        "auto" lets the router choose. The data class comes from the
 #        X-NETTRADES-Data-Class header; missing or unknown means "network",
 #        the most restricted class. No external API and no marketplace is
 #        ever used here. Nothing may serve: 503 with Retry-After.
 #     3. The body is sent on unchanged (only the model's name is filled in
-#        when the caller left the choice open), to that endpoint only, with
+#        when it is not the one in the body, and the settings of the
+#        administrator's rule), to that endpoint only, with
 #        only its own key: the caller's key, cookies and other headers never
 #        go further, and redirects are not followed. Just before it is sent,
 #        placement.address() checks once more that the engine is still in use
@@ -347,7 +350,8 @@ class Exchange:
     def __init__(self, body: dict, record: Record, caller: Optional[str] = None):
         """Decides where a checked body may run. ``caller`` tells the
         conversations of different callers apart. Raises
-        placement.NoPlacement, placement.Unsuitable or BadRequest."""
+        placement.NoPlacement, placement.Unsuitable, model_rules.NotAllowed
+        or BadRequest."""
         self._since = time.perf_counter()
         self.body, self.record = body, record
         self.policy = router_policy.current()
@@ -358,7 +362,7 @@ class Exchange:
         self.plan = placement.plan(
             model=body.get("model"),
             data_class=record.data_class,
-            now=placement.situation(),
+            now=placement.situation(record.workspace_id),
             needs=needs_of(body),
             previous=conversations.engine(self._conversation),
         )
@@ -377,12 +381,13 @@ class Exchange:
         self._held = b""
 
     def _payload(self, model: Optional[str]) -> bytes:
-        """The body for an engine: as it came, with the model's name when the
-        caller left the choice to the router."""
+        """The body for an engine: as it came, with the model's name when it
+        is another one than in the body, and the settings that the
+        administrator's rule gives every answer."""
         if model not in self._payloads:
-            body = self.body
-            if model is not None and body.get("model") != model:
-                body = {**body, "model": model}
+            body = {**self.body, **self.plan.settings}
+            if model is not None:
+                body["model"] = model
             self._payloads[model] = json.dumps(
                 body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ).encode()
@@ -620,17 +625,15 @@ class Exchange:
         await stack.aclose()
 
 
-def model_list() -> dict:
-    """GET /v1/models: the NODEs' models and the models of registered
-    engines that may serve now, and "auto" when the administrator has made a
-    list for it. Engines' names and endpoints are not shown."""
-    names = placement.served_models()
-    if any(e["model"] in names for e in router_policy.current()["auto_models"]):
-        names.add(placement.AUTO)
+def model_list(workspace_id: Optional[str] = None) -> dict:
+    """GET /v1/models: the models that something can serve now and that the
+    administrator's rule allows this caller's workspace, and "auto" when it
+    stands for one of them. Engines' names and endpoints are not shown.
+    Raises placement.NoPlacement while the rule isn't known."""
     return {
         "object": "list",
         "data": [
             {"id": n, "object": "model", "created": 0, "owned_by": "organisation"}
-            for n in sorted(names)
+            for n in sorted(placement.allowed_models(workspace_id))
         ],
     }

@@ -7,10 +7,12 @@ It serves the [inference API](inference-api.md) and the general questions of the
 ## How an engine is chosen
 
 **First, what is allowed.** An engine may serve a request only if all of this is true. No setting and no measurement can widen it.
-- It has the model the request names. A different model is never used silently (ADR-007).
+- It has the model: the one the request names, or the one the administrator's [rule for the models](model-rules.md) puts in its place. A different model is never used silently (ADR-007).
 - Its data-class ceiling allows the request's data class (ADR-037).
 - The operational mode allows its address.
 - It is enabled, and passed its last test.
+
+The Coordinator asks the NODEs' engine every five seconds which models it has. If the engine can't say, list them in `NETTRADES_LOCAL_MODELS`.
 
 **Then, the order.** The engines that are left are tried in this order:
 
@@ -62,6 +64,8 @@ The next engine of the order is asked, as long as the first one has not sent any
 
 A caller can ask for the model `auto`. It stands for a list the administrator makes, the best model first. The router takes the first model that can begin within the wait target. If none can, it takes the fastest.
 
+An administrator's [rule](model-rules.md) can narrow the list, for everyone or for one workspace. `auto` then stands only for the models the rule allows.
+
 Models that can't take the request are left out: when it has pictures or tools the model can't handle, or is longer than the model's context. If no model fits, the answer is 422 and says why.
 
 `GET /v1/models` lists `auto` once a model of the list is served. Without a list, `auto` is the default model. The model that answered is in the engine's answer and in the request's record (`served_model`).
@@ -108,7 +112,7 @@ curl -sS -X PUT https://coordinator.example/api/router-policy \
 EOF
 ```
 
-The **preview** answers "where would this go, and why not there?". A sample has `model`, `data_class`, `prompt_tokens`, `answer_tokens`, `images`, `tools` and, to see another operational mode's effect, `mode`. All are optional.
+The **preview** answers "where would this go, and why not there?". A sample has `model`, `data_class`, `prompt_tokens`, `answer_tokens`, `images` and `tools`. To see the effect of something else, add an operational mode (`mode`), a workspace (`workspace_id`), or a [rule for the models](model-rules.md) that is not saved yet (`rule`). All are optional.
 
 ```bash
 curl -sS -X POST https://coordinator.example/api/inference/route-preview \
@@ -121,6 +125,9 @@ curl -sS -X POST https://coordinator.example/api/inference/route-preview \
   "mode": "sovereign",
   "mode_name": "100% Sovereign AI",
   "data_class": "organisation",
+  "rule": {"scope": "organisation", "choice": "any", "saved": true},
+  "replaced": "",
+  "settings": {},
   "order": [
     {"engine": "dc1", "model": "llama-3.1-70b", "state": "ready",
      "reason": "no NODE serves model 'llama-3.1-70b'",
@@ -135,9 +142,11 @@ curl -sS -X POST https://coordinator.example/api/inference/route-preview \
 }
 ```
 
+`replaced` says why another model than the one asked for would answer, and `settings` what every answer is written with.
+
 ## Speed
 
-A decision reads only memory. The registered engines, their keys, the settings and the operational mode are read every five seconds in the background, and the connections to the engines stay open.
+A decision reads only memory. The registered engines, their keys, the settings, the rules for the models and the operational mode are read every five seconds in the background, and the connections to the engines stay open.
 
 | Measured (24-thread desktop, December 2026) | Median | 99 of 100 |
 |---|---|---|
@@ -180,6 +189,7 @@ Prometheus reads them from `/metrics` inside the stack; the gateway doesn't pass
 | `engine_stats.py` | The measurements and the rest after a failure |
 | `engine_errors.py` | What counts as a failure, and what the caller sees |
 | `router_policy.py` | The settings (migration 0017) |
+| `model_rules.py` | Which model may answer ([rules](model-rules.md), migration 0018) |
 | `router_metrics.py` | The metrics |
 | `inference_api.py`, `routes/inference.py` | Sending a request and passing the answer on |
 | `routes/routing.py` | The administrator's routes |

@@ -321,6 +321,14 @@ services:
       # other dotted host is external (src/core/operational_mode.py, #185).
       - NETTRADES_LOCAL_INFERENCE_HOSTS=${NETTRADES_LOCAL_INFERENCE_HOSTS:-}
       - DYNAMO_API_KEY=${DYNAMO_API_KEY:-dummy}
+      # The model the NODEs' engine was started with (its -a below), until
+      # the service has asked the engine itself (src/core/placement.py), and
+      # the AI Router's settings. Who may use which model is not decided
+      # here but by the administrator (docs/developer/model-rules.md).
+      - MODEL_NAME=${MODEL_NAME:-fanar-9b}
+      - NETTRADES_DEFAULT_MODEL=${NETTRADES_DEFAULT_MODEL:-}
+      - NETTRADES_LOCAL_MODELS=${NETTRADES_LOCAL_MODELS:-}
+      - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}
       # The scoped Odoo service user only, never the administrator (#3).

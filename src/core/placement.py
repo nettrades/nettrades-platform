@@ -1,13 +1,17 @@
 # =============================================================================
 # FILE: src/core/placement.py
 # PURPOSE:
-#   The AI Router (#250, #435, ADR-045): which engines a request may use,
-#   and in which order they are tried. An engine is this Coordinator's NODEs
-#   (the local endpoint) or a data-centre engine registered with
-#   inference_providers (#180).
+#   The AI Router (#250, #435, ADR-045): which model answers a request, which
+#   engines it may use, and in which order they are tried. An engine is this
+#   Coordinator's NODEs (the local endpoint) or a data-centre engine
+#   registered with inference_providers (#180).
+#
+#   0. The model is the one that was asked for, as far as the administrator's
+#      rule allows it (model_rules.py, #437): a rule can answer everything
+#      with one model, or limit the choice.
 #
 #   1. What is allowed comes first, and no preference can widen it. An engine
-#      may serve a request only if it has the model that was asked for
+#      may serve a request only if it is known to have the model
 #      (ADR-007: never a silently different one), its data-class ceiling and
 #      the operational mode allow the request, and it is enabled and tested.
 #      Registered engines are the organisation's own computing, so they serve
@@ -38,9 +42,15 @@
 #   sample request (ADR-045 decision 9).
 #
 #   Fast: a decision reads only memory. refresh_loop() keeps the registry,
-#   the keys, the routing policy and the operational mode up to date in the
-#   background. The connections to the engines are kept open and shared
-#   (engine_client()); making a new client costs more time than the decision.
+#   the keys, the routing policy, the rules for the models, the operational
+#   mode and the list of the NODEs' models up to date in the background. The
+#   connections to the engines are kept open and shared (engine_client());
+#   making a new client costs more time than the decision.
+#
+#   The NODEs' models are asked of their engine (GET /v1/models), unless
+#   NETTRADES_LOCAL_MODELS lists them. An engine with one model answers with
+#   it whatever name a request holds, so a request for a model that the NODEs
+#   are not known to have never goes there.
 #
 #   Each attempt is checked once more just before it is sent (address()):
 #   the engine may have been disabled or moved, or the mode changed, while
@@ -62,7 +72,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import dataclasses
 import http.cookiejar
 import logging
 import math
@@ -77,6 +86,7 @@ import httpx
 import engine_errors
 import engine_stats
 import inference_providers
+import model_rules
 import operational_mode
 import router_policy
 
@@ -109,6 +119,9 @@ FEW_IN_FLIGHT = 4
 # may hold that up.
 REFRESH_SECONDS = 5.0
 KEYS_WITHIN_SECONDS = 15.0
+
+# How long the NODEs' engine may take to list its models.
+NODES_WITHIN_SECONDS = 3.0
 
 
 class NoPlacement(Exception):
@@ -301,6 +314,10 @@ class Plan:
     placements: tuple[Placement, ...]
     excluded: tuple[Excluded, ...] = ()
     size: int = 0  # engine_stats.size_class() of the prompt
+    # Why another model than the one asked for answers; "" when it doesn't.
+    replaced: str = ""
+    # What the answer is written with, whatever the request says.
+    settings: dict = field(default_factory=dict)
 
     @property
     def first(self) -> Placement:
@@ -324,11 +341,11 @@ class Situation:
     registry: inference_providers.Registry
     queue: LocalQueue
     policy: dict = field(default_factory=lambda: dict(router_policy.DEFAULTS))
+    # The administrator's rule for the models, of the request's workspace.
+    rule: dict = field(default_factory=lambda: dict(model_rules.OPEN))
     stats: engine_stats.EngineStats = field(default_factory=engine_stats.EngineStats)
-    # The models the NODEs serve; None: whatever is asked for. The default
-    # model is the one they are known to have in that case.
-    local_models: Optional[set] = None
-    local_default: Optional[str] = None
+    # The models the NODEs are known to serve.
+    local_models: frozenset[str] = frozenset()
     # Why the NODEs may not be used at all, or None.
     local_refusal: Optional[str] = None
     jurisdictions: Optional[set] = None
@@ -477,9 +494,9 @@ def _for_model(
     excluded = [Excluded(name, model, why) for name, why in left_out.items()]
 
     # The NODEs, unless they don't have the model or the mode forbids their
-    # address.
+    # address. Without a model name their engine's own default answers.
     ranked: list[tuple[_Order, Placement]] = []
-    if None not in (model, now.local_models) and model not in now.local_models:
+    if model is not None and model not in now.local_models:
         before_nodes = f"no NODE serves model {model!r}"
         excluded.append(Excluded(NODES, model, before_nodes))
     elif now.local_refusal:
@@ -520,19 +537,20 @@ def _by_readiness(group: list[Placement]) -> tuple[int, int]:
 
 
 def _auto(
-    data_class: str, needs: Needs, size: int, previous: Optional[str], now: Situation
-) -> Plan:
-    """The plan for the model "auto". The NODEs take part with the models
-    they are known to serve, not with any name in the list."""
-    if now.local_models is None:
-        known = {now.local_default} if now.local_default else set()
-        now = dataclasses.replace(now, local_models=known)
+    entries: tuple[dict, ...],
+    data_class: str,
+    needs: Needs,
+    size: int,
+    previous: Optional[str],
+    now: Situation,
+) -> tuple[list[Placement], list[Excluded]]:
+    """The engines for the model "auto", which stands for these entries."""
     groups: list[list[Placement]] = []
     excluded: list[Excluded] = []
     fits = False
     why_none = ""
     enough = 0  # engines of models that can begin in time
-    for entry in now.policy["auto_models"]:
+    for entry in entries:
         if enough >= router_policy.ATTEMPTS_MAX:
             break  # no request tries more engines than that
         why = _misfit(entry, needs)
@@ -562,7 +580,7 @@ def _auto(
     # the others, the fastest first; then those whose engines all rest.
     # sort() keeps the order of equals.
     groups.sort(key=_by_readiness)
-    return Plan(tuple(p for g in groups for p in g), tuple(excluded), size)
+    return [p for g in groups for p in g], excluded
 
 
 def plan(
@@ -575,20 +593,30 @@ def plan(
 ) -> Plan:
     """Which engines may serve a request, in the order they are tried; see
     the file header. ``previous`` is the provider that served the previous
-    turn, or None. Raises NoPlacement or Unsuitable."""
+    turn, or None. Raises NoPlacement, Unsuitable, or model_rules.NotAllowed
+    when the rule refuses the model."""
     data_class = normalise_data_class(data_class)
-    model = model or os.environ.get("NETTRADES_DEFAULT_MODEL", "").strip() or None
     size = engine_stats.size_class(needs.prompt_tokens)
-    if model == AUTO:
-        if now.policy["auto_models"]:
-            return _auto(data_class, needs, size, previous, now)
-        # No list: the default model, whatever it is.
-        model = os.environ.get("NETTRADES_DEFAULT_MODEL", "").strip() or None
-        model = None if model == AUTO else model
-    placements, excluded, why_none = _for_model(model, data_class, size, previous, now)
-    if not placements:
-        raise NoPlacement(why_none, excluded)
-    return Plan(tuple(placements), tuple(excluded), size)
+    decision = model_rules.decide(
+        now.rule, model, now.policy["auto_models"], default_model()
+    )
+    if decision.model == AUTO:
+        placements, excluded = _auto(
+            decision.entries, data_class, needs, size, previous, now
+        )
+    else:
+        placements, excluded, why_none = _for_model(
+            decision.model, data_class, size, previous, now
+        )
+        if not placements:
+            raise NoPlacement(why_none, excluded)
+    return Plan(
+        tuple(placements),
+        tuple(excluded),
+        size,
+        decision.replaced,
+        model_rules.settings(now.rule),
+    )
 
 
 # -----------------------------------------------------------------------------
@@ -600,16 +628,18 @@ _conversations = Conversations()
 _transport = None  # httpx transport for engine calls; None = the network
 _client: Optional[httpx.AsyncClient] = None
 _client_for: Optional[tuple] = None  # the event loop and transport it is for
+_nodes_models: Optional[frozenset[str]] = None  # what ask_nodes() found out
 
 
 def configure(*, transport=None) -> None:
     """Start with nothing measured. Reads NETTRADES_LOCAL_QUEUE_TARGET, so a
     wrong value stops the start. ``transport`` is for tests."""
-    global _queue, _stats, _conversations, _transport
+    global _queue, _stats, _conversations, _transport, _nodes_models
     _queue = LocalQueue.from_env()
     _stats = engine_stats.EngineStats()
     _conversations = Conversations()
     _transport = transport
+    _nodes_models = None
 
 
 def queue() -> LocalQueue:
@@ -627,33 +657,75 @@ def conversations() -> Conversations:
     return _conversations
 
 
-def local_models() -> Optional[set]:
-    """NETTRADES_LOCAL_MODELS: the models the NODEs serve, comma-separated.
-    Unset means the NODEs serve whatever is asked."""
-    raw = os.environ.get("NETTRADES_LOCAL_MODELS", "")
-    names = {m.strip() for m in raw.split(",") if m.strip()}
-    return names or None
+def default_model() -> Optional[str]:
+    """NETTRADES_DEFAULT_MODEL: the model of a request that names none, when
+    the administrator's rule doesn't say. It can be "auto"."""
+    return os.environ.get("NETTRADES_DEFAULT_MODEL", "").strip() or None
 
 
-def local_default() -> Optional[str]:
-    """The model the NODEs are known to serve when no list is set."""
-    for variable in ("NETTRADES_DEFAULT_MODEL", "MODEL_NAME"):
-        model = os.environ.get(variable, "").strip()
-        if model and model != AUTO:
-            return model
-    return None
+def local_models() -> frozenset[str]:
+    """The models the NODEs are known to serve: those NETTRADES_LOCAL_MODELS
+    lists, comma-separated; else what their engine answered when it was asked
+    (ask_nodes()); before that, MODEL_NAME, the model it was set up with."""
+    listed = os.environ.get("NETTRADES_LOCAL_MODELS", "").split(",")
+    names = frozenset(m.strip() for m in listed if m.strip())
+    if names:
+        return names
+    if _nodes_models is not None:
+        return _nodes_models
+    configured = os.environ.get("MODEL_NAME", "").strip()
+    return frozenset({configured} if configured else ())
+
+
+def _names_in(answer: Any) -> frozenset[str]:
+    """The model names in an OpenAI model list, with their other names."""
+    names = []
+    for entry in answer["data"]:
+        aliases = entry.get("aliases")
+        names += [entry.get("id"), *(aliases if isinstance(aliases, list) else ())]
+    valid = router_policy.MODEL_NAME.fullmatch
+    return frozenset(n for n in names if isinstance(n, str) and valid(n) and n != AUTO)
+
+
+async def ask_nodes() -> None:
+    """Ask the NODEs' engine which models it serves. Without an answer, or
+    when it lists no name that a request could use, what was known stays."""
+    global _nodes_models
+    base, key = local_endpoint()
+    if os.environ.get("NETTRADES_LOCAL_MODELS", "").strip():
+        return
+    if refusal(operational_mode.cached_mode(), base):
+        return
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    try:
+        async with asyncio.timeout(NODES_WITHIN_SECONDS):
+            response = await engine_client().get(base + "/models", headers=headers)
+            names = _names_in(response.json()) if response.status_code == 200 else None
+    except Exception as e:  # not up yet, or not a model list
+        _logger.debug("the NODEs' models are not known: %s", type(e).__name__)
+        return
+    if names and names != _nodes_models:
+        _logger.info("the NODEs serve: %s", ", ".join(sorted(names)))
+        _nodes_models = names
 
 
 def served_models() -> set[str]:
     """The models that something can serve now, as far as is known: the
     NODEs' and those of registered engines that are enabled and tested."""
-    default = local_default()
-    names = set(local_models() or ({default} if default else ()))
+    names = set(local_models())
     registry = inference_providers.registry()
     mode = operational_mode.cached_mode()
     if registry.known() and operational_mode.allows(mode, operational_mode.LOCAL):
         names |= registry.models()
     return names
+
+
+def allowed_models(workspace_id: Optional[str] = None) -> set[str]:
+    """The names a caller of this workspace may ask for now, "auto" with
+    them. Raises NoPlacement while the administrator's rule isn't known."""
+    return model_rules.allowed(
+        _rule(workspace_id), served_models(), router_policy.current()["auto_models"]
+    )
 
 
 def local_endpoint() -> tuple[str, Optional[str]]:
@@ -679,6 +751,11 @@ def refusal(mode: str, url: str) -> Optional[str]:
     )
 
 
+def nodes_refusal(mode: str) -> Optional[str]:
+    """Why the NODEs may not be used in this mode, or None."""
+    return refusal(mode, local_endpoint()[0])
+
+
 async def address(p: Placement) -> tuple[str, Optional[str]]:
     """The base URL (ending in /v1) and the key for a request to this engine,
     to be used at once. Raises EngineFailure when the engine may no longer be
@@ -700,27 +777,39 @@ async def address(p: Placement) -> tuple[str, Optional[str]]:
     return base, key
 
 
-def situation() -> Situation:
-    """What a decision depends on right now. Only memory is read."""
+def _rule(workspace_id: Optional[str]) -> dict:
+    """The administrator's rule for a workspace's requests."""
+    try:
+        return model_rules.rule_for(workspace_id)
+    except model_rules.Unknown as e:
+        raise NoPlacement(str(e)) from None
+
+
+def situation(workspace_id: Optional[str] = None) -> Situation:
+    """What a decision depends on right now, for a request from this
+    workspace. Only memory is read. Raises NoPlacement while the
+    administrator's rule isn't known."""
     mode = operational_mode.cached_mode()
     return Situation(
         mode=mode,
         registry=inference_providers.registry(),
         queue=queue(),
         policy=router_policy.current(),
+        rule=_rule(workspace_id),
         stats=_stats,
         local_models=local_models(),
-        local_default=local_default(),
-        local_refusal=refusal(mode, local_endpoint()[0]),
+        local_refusal=nodes_refusal(mode),
     )
 
 
 async def refresh(pool) -> None:
     """Read again what routing needs: the registered engines, the routing
-    policy, the operational mode, and the engines' keys. Never raises; each
-    part says itself what happens while it can't be read."""
+    policy, the rules for the models, the operational mode, and the engines'
+    keys. Never raises; each part says itself what happens while it can't be
+    read."""
     await inference_providers.refresh(pool)
     await router_policy.refresh(pool)
+    await model_rules.refresh(pool)
     await operational_mode.refresh()
     registry = inference_providers.registry()
     _stats.keep([NODES, *(p["name"] for p in registry.providers)])
@@ -732,11 +821,14 @@ async def refresh(pool) -> None:
 
 
 async def refresh_loop(pool) -> None:
-    """refresh(), every REFRESH_SECONDS, until it is cancelled."""
+    """refresh() and ask_nodes(), every REFRESH_SECONDS, until it is
+    cancelled. The NODEs' engine is asked here only, so the service starts
+    without waiting for it; until then MODEL_NAME says what it has."""
     while True:
         await asyncio.sleep(REFRESH_SECONDS)
         try:
             await refresh(pool)
+            await ask_nodes()
         except Exception as e:
             _logger.error("routing data not refreshed: %s", type(e).__name__)
 
@@ -771,7 +863,7 @@ async def close() -> None:
 
 
 # -----------------------------------------------------------------------------
-# The general route of the supervisor graph
+# The supervisor graph
 # -----------------------------------------------------------------------------
 async def chat_model(p: Placement):
     """A chat client for a placement on an engine. The key goes only into
@@ -790,32 +882,44 @@ async def chat_model(p: Placement):
     )
 
 
-async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
-    """Answer a general request on the first engine of its plan that can.
+def _with(llm, model: Optional[str], settings: dict):
+    """The chat client, with this model and these settings in place of its
+    own."""
+    if model is not None and model != getattr(llm, "model_name", None):
+        settings = {"model": model, **settings}
+    return llm.bind(**settings) if settings else llm
+
+
+async def ask(state: dict, prompt: Any, local_llm: Callable[[], object]) -> str:
+    """The answer to one prompt of the supervisor graph, by the first engine
+    of its plan that can give one. The model is the one the state names, as
+    far as the rule of the state's workspace allows.
 
     Records in the state only the ADR-037 data class and the provider's name
-    (None for a NODE). Raises NoPlacement when nothing may serve, and the
-    last engine's error when every engine tried has failed.
+    (None for a NODE). Raises NoPlacement when nothing may serve,
+    model_rules.NotAllowed, and the last engine's error when every engine
+    tried has failed.
     """
     data_class = normalise_data_class(state.get("data_class"))
     state["data_class"] = data_class
-    user_msg = (state.get("messages") or [{}])[-1].get("content", "")
-    size = estimate_tokens(user_msg) if isinstance(user_msg, str) else 0
+    size = estimate_tokens(prompt) if isinstance(prompt, str) else 0
+    now = situation(state.get("workspace_id"))
     decided = plan(
         model=state.get("model"),
         data_class=data_class,
-        now=situation(),
+        now=now,
         needs=Needs(prompt_tokens=size),
         previous=state.get("inference_provider"),
     )
-    tries = decided.tries(router_policy.current())
+    tries = decided.tries(now.policy)
     for n, p in enumerate(tries, 1):
         _logger.info("placement: %s (%s)", p.public(), p.reason)
         state["inference_provider"] = p.provider
         attempt = _stats.start(p.engine, p.model, decided.size)
         try:
             if p.kind == "provider":
-                response = await (await chat_model(p)).ainvoke(user_msg)
+                llm = _with(await chat_model(p), None, decided.settings)
+                response = await llm.ainvoke(prompt)
             else:
                 llm = local_llm()
                 if not llm:
@@ -823,7 +927,8 @@ async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
                         "no local model is available", "none"
                     )
                 async with queue().slot():
-                    response = await llm.ainvoke(user_msg)
+                    llm = _with(llm, p.model, decided.settings)
+                    response = await llm.ainvoke(prompt)
         except Exception as e:
             failure = engine_errors.of_client(e)
             if failure is None:
@@ -837,5 +942,11 @@ async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
             attempt.end()
         usage = getattr(response, "usage_metadata", None) or {}
         attempt.answered(usage.get("output_tokens"))
-        return {"analysis": response.content}
+        return response.content
     raise NoPlacement("no engine was tried")  # not reached: a plan is never empty
+
+
+async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
+    """Answer the last message of a general request (ask())."""
+    user_msg = (state.get("messages") or [{}])[-1].get("content", "")
+    return {"analysis": await ask(state, user_msg, local_llm)}

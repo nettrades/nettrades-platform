@@ -611,6 +611,84 @@
         "title": "_RouterPolicy",
         "type": "object"
       },
+      "_Rule": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "any",
+              "listed",
+              "fixed",
+              "auto"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "default_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Models",
+            "type": "array"
+          },
+          "other_models": {
+            "enum": [
+              "refuse",
+              "use_default"
+            ],
+            "title": "Other Models",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "choice",
+          "models",
+          "default_model",
+          "other_models",
+          "temperature",
+          "seed"
+        ],
+        "title": "_Rule",
+        "type": "object"
+      },
       "_Sample": {
         "additionalProperties": false,
         "description": "A sample request, without its content.",
@@ -674,10 +752,34 @@
             "title": "Prompt Tokens",
             "type": "integer"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
           "tools": {
             "default": false,
             "title": "Tools",
             "type": "boolean"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
           }
         },
         "title": "_Sample",
@@ -1358,7 +1460,7 @@
     },
     "/inference/route-preview": {
       "post": {
-        "description": "Which engine would serve such a request now, and why not the others.",
+        "description": "Which model and engine would serve such a request now, and why not the\nothers.",
         "operationId": "preview_route_inference_route_preview_post",
         "requestBody": {
           "content": {
@@ -1463,6 +1565,170 @@
         "summary": "Metrics",
         "tags": [
           "metrics"
+        ]
+      }
+    },
+    "/model-rules": {
+      "get": {
+        "description": "Which model answers: the rules, and what they can choose from.",
+        "operationId": "get_model_rules_model_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Rules",
+        "tags": [
+          "ai-router"
+        ]
+      }
+    },
+    "/model-rules/changes": {
+      "get": {
+        "description": "Who changed which rule, when, and what it was before.",
+        "operationId": "get_model_rule_changes_model_rules_changes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Rule Changes",
+        "tags": [
+          "ai-router"
+        ]
+      }
+    },
+    "/model-rules/{scope}": {
+      "delete": {
+        "description": "Take a rule away.",
+        "operationId": "delete_model_rule_model_rules__scope__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Model Rule",
+        "tags": [
+          "ai-router"
+        ]
+      },
+      "put": {
+        "description": "Decide which model answers. It applies at once here, and within\nseconds at the other replicas.",
+        "operationId": "put_model_rule_model_rules__scope__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "even_if_not_served",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Even If Not Served",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Rule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Model Rule",
+        "tags": [
+          "ai-router"
         ]
       }
     },

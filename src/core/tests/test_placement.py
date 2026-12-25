@@ -258,7 +258,11 @@ class LocalNode:
     """The NODE's chat model as get_llm() returns it, recording what it got."""
 
     def __init__(self):
-        self.calls = []
+        self.calls, self.bound = [], {}
+
+    def bind(self, **settings):
+        self.bound = settings
+        return self
 
     async def ainvoke(self, message):
         self.calls.append(message)
@@ -315,6 +319,7 @@ def test_route_on_a_free_node_never_sees_a_key(monkeypatch):
     assert state["inference_provider"] is None
     assert engine.calls == []
     assert node.calls == ["hello"]
+    assert node.bound == {"model": MODEL}  # the model of the plan, by name
     assert KEY not in json.dumps(state, default=str)
 
 

@@ -113,6 +113,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_notification`, `nettrades_notification_read` | Notifications for one principal, a workspace's members or tenant roles (admin and operator for NODEs, the mode and providers); one read row per principal; deleted after `NETTRADES_NOTIFICATION_DAYS` (#266) | Shipped (0016) |
 | `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran, engines tried, data class, status, tokens and timings; never the prompt, the answer or a key (#26, #435) | Shipped (0014, 0017) |
 | `nettrades_router_policy`, `nettrades_router_policy_change` | The [AI Router](ai-router.md)'s settings, one row: failover, attempts, wait target, time to begin, the list for `auto`; a record per change (#435) | Shipped (0017) |
+| `nettrades_model_rule`, `nettrades_model_rule_change` | [Which model answers](model-rules.md): one rule for the organisation (no workspace) and one for each workspace that has its own; a record per change, with the rule before and after (#437) | Shipped (0018) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

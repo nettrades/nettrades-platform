@@ -783,19 +783,6 @@ async def classify(state: dict) -> dict:
             )
             return state
 
-    # Retrieve the company-specific LLM using the LLMFactory.
-    # The LLM is selected based on the company's configuration in Odoo.
-    company_id = state.get("company_id", 1)
-    llm = get_llm(company_id=company_id, intent="classification")
-
-    # If no LLM is available, fallback to general intent.
-    if not llm:
-        _logger.error(f"No LLM available for company {company_id}")
-        state["intent"] = "general"
-        state["followup_count"] = 0
-        state["screening_done"] = True
-        return state
-
     # Build the classification prompt
     # The LLM must choose from a predefined set of intents.
     # Original prompt asked for a category but the model kept adding
@@ -828,9 +815,17 @@ async def classify(state: dict) -> dict:
         "general",
     ]
 
+    # The model the administrator's rule and the request choose (#437). When
+    # nothing can serve it, the request counts as general. With a copy of the
+    # state: where this step ran is not where the answer comes from.
+    company_id = state.get("company_id", 1)
     try:
-        response = await llm.ainvoke(prompt)
-        raw = response.content.strip().lower()
+        reply = await placement.ask(
+            dict(state),
+            prompt,
+            lambda: get_llm(company_id=company_id, intent="classification"),
+        )
+        raw = reply.strip().lower()
         # Parse: exact match against the model's reply, not substring scan.
         # If the model echoed the whole prompt list (which contains every
         # intent name), a substring scan matches the first entry in
@@ -895,15 +890,6 @@ async def medical_screening(state: dict) -> dict:
     # Get the last user message for screening
     user_msg = state["messages"][-1]["content"]
 
-    # Get the company-specific LLM for screening
-    company_id = state.get("company_id", 1)
-    llm = get_llm(company_id=company_id, intent="screening")
-
-    if not llm:
-        _logger.error(f"No LLM available for company {company_id}")
-        state["screening_done"] = True
-        return state
-
     # Construct the screening prompt
     # The LLM is asked to determine if the user's question is complete enough.
     # If not, it should ask a follow-up question about comorbidities or interactions.
@@ -914,10 +900,14 @@ async def medical_screening(state: dict) -> dict:
         f"about them. If the question is clear and complete, respond with 'SUFFICIENT'."
     )
 
-    # Call the LLM for screening
+    # Call the LLM for screening: its question is shown to the person, so it
+    # follows the administrator's rule for the models like any answer.
+    company_id = state.get("company_id", 1)
     try:
-        response = await llm.ainvoke(prompt)
-        answer = response.content.strip()
+        reply = await placement.ask(
+            state, prompt, lambda: get_llm(company_id=company_id, intent="screening")
+        )
+        answer = reply.strip()
 
         if "SUFFICIENT" in answer.upper():
             # The question is complete; mark screening as done
@@ -1135,16 +1125,16 @@ async def route(state: dict) -> dict:
             else:
                 # No analysis and no recommendations. Fall back to general LLM.
                 company_id = state.get("company_id", 1)
-                _fallback_llm = get_llm(company_id=company_id, intent="general")
-                reply_text = "I processed your request."
-                if _fallback_llm:
-                    _user_msg = state.get("messages", [{}])[-1].get("content", "")
-                    try:
-                        _resp = await _fallback_llm.ainvoke(_user_msg)
-                        reply_text = _resp.content
-                    except Exception as _e:
-                        _logger.warning(f"Fallback LLM call failed: {_e}")
-                        reply_text = f"Fallback Error: {_e}"
+                _user_msg = state.get("messages", [{}])[-1].get("content", "")
+                try:
+                    reply_text = await placement.ask(
+                        state,
+                        _user_msg,
+                        lambda: get_llm(company_id=company_id, intent="general"),
+                    )
+                except Exception as _e:
+                    _logger.warning(f"Fallback LLM call failed: {_e}")
+                    reply_text = f"Fallback Error: {_e}"
 
                 state["analysis"] = reply_text
 
