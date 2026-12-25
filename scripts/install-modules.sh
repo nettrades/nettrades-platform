@@ -64,6 +64,8 @@ stdbuf -oL -eL true 2>/dev/null || true
 # -----------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
 COMMON_SH="$SCRIPT_DIR/lib/common.sh"
@@ -362,7 +364,7 @@ step "Wait for Odoo HTTP /web/health to respond"
 ODOO_READY=false
 for i in $(seq 1 30); do
     if curl -s --connect-timeout 2 --max-time 4 -f -o /dev/null \
-        http://localhost:8069/web/health 2>/dev/null; then
+        "http://$(published_host):8069/web/health" 2>/dev/null; then
         log_success "Odoo HTTP is ready (after ${i} attempts)"
         ODOO_READY=true
         break

@@ -35,6 +35,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 
 SKIP_BUILD=false
@@ -83,7 +85,7 @@ docker compose up -d --force-recreate odoo
 
 echo "     Waiting for Odoo HTTP /web/health..."
 for i in $(seq 1 45); do
-    if curl -sf -o /dev/null --max-time 3 "http://localhost:8069/web/health"; then
+    if curl -sf -o /dev/null --max-time 3 "http://$(published_host):8069/web/health"; then
         echo "     Odoo HTTP ready"
         break
     fi

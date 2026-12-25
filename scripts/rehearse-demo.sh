@@ -29,6 +29,8 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 cd "$PROJECT_ROOT" || { echo "ERROR: cannot cd to $PROJECT_ROOT" >&2; exit 1; }
 
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
@@ -46,7 +48,7 @@ set +a
 : "${DYNAMO_API_KEY:?DYNAMO_API_KEY not set (check $ENV_FILE)}"
 
 case "${LANGGRAPH_URL:-}" in
-    "" | http://langgraph-server*) LANGGRAPH_URL="http://localhost:8000" ;;
+    "" | http://langgraph-server*) LANGGRAPH_URL="http://$(published_host):8000" ;;
 esac
 AMD_HOST="${AMD_HOST:-192.168.1.189}"
 MODEL_NAME="${MODEL_NAME:-deepseek-7b}"
@@ -125,7 +127,7 @@ grep -q 'Up' < <(docker ps --filter name=vllm-demo --format '{{.Status}}') ; che
 step "Endpoints"
 curl -sf --max-time 5 -o /dev/null http://localhost:8080/health ; check "llama.cpp 8080" $?
 curl -sf --max-time 5 -o /dev/null -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models ; check "vLLM 8001" $?
-curl -sf --max-time 5 -o /dev/null http://localhost:8000/health ; check "LangGraph 8000" $?
+curl -sf --max-time 5 -o /dev/null "http://$(published_host):8000/health" ; check "LangGraph 8000" $?
 
 step "Node health (from /nodes)"
 RPC=$(healthy_count rpc_worker)

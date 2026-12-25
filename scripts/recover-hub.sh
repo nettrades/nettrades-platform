@@ -47,6 +47,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 ENV_FILE="$DEPLOY_DIR/.env"
 HUB_CONFIG="${HUB_CONFIG:-/tmp/hub-config.json}"
@@ -128,7 +130,7 @@ docker compose up -d valkey odoo
 log "Waiting for odoo HTTP /web/health (up to 90s)..."
 for i in $(seq 1 45); do
     if curl -s --connect-timeout 2 --max-time 4 -f -o /dev/null \
-        http://localhost:8069/web/health 2>/dev/null; then
+        "http://$(published_host):8069/web/health" 2>/dev/null; then
         ok "odoo HTTP ready"
         break
     fi

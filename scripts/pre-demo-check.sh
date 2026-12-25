@@ -65,6 +65,8 @@ set -uo pipefail
 # from any checkout and any working directory.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 cd "$PROJECT_ROOT" || { echo "ERROR: cannot cd to $PROJECT_ROOT" >&2; exit 1; }
 
 ENV_FILE="deploy/docker/.env"
@@ -130,9 +132,9 @@ check "llama-rpc-master up" \
 echo ""
 echo "== Endpoints =="
 check "Odoo health" \
-    curl -sf -o /dev/null http://localhost:8069/web/health
+    curl -sf -o /dev/null "http://$(published_host):8069/web/health"
 check "LangGraph health" \
-    curl -sf -o /dev/null http://localhost:8000/health
+    curl -sf -o /dev/null "http://$(published_host):8000/health"
 
 DYNAMO_KEY="$(env_get DYNAMO_API_KEY)"
 if [[ -z "$DYNAMO_KEY" ]]; then
@@ -193,7 +195,7 @@ echo ""
 echo "== Spoke =="
 
 LANGGRAPH_KEY="$(env_get LANGGRAPH_API_KEY)"
-NODES_JSON="$(curl -s -H "X-API-Key: ${LANGGRAPH_KEY}" http://localhost:8000/nodes 2>/dev/null)"
+NODES_JSON="$(curl -s -H "X-API-Key: ${LANGGRAPH_KEY}" "http://$(published_host):8000/nodes" 2>/dev/null)"
 
 # The rpc_worker-specific check is what the RPC claims need. A healthy
 # dynamo_worker alone does not satisfy Claim 2 (distributed RPC across

@@ -8,7 +8,7 @@
 #   PASS|WARN|FAIL  <subsystem>  <reason>
 #
 #   containers  every core service is running (docker compose ps)
-#   api         the Coordinator API answers /health on 127.0.0.1:8000
+#   api         the Coordinator API answers /health on the address in HUB_BIND_IP, port 8000
 #   postgres    PostgreSQL accepts TCP connections (pg_isready -h 127.0.0.1 in the container)
 #   openbao     the secret store is initialised and unsealed (bao status)
 #   disk        free space on the Docker data root: WARN below 10 %, FAIL below 5 %
@@ -39,6 +39,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 BACKUP_PROM="$DEPLOY_DIR/node-exporter-textfile/nettrades_backup.prom"
 MAX_AGE_H="${NETTRADES_BACKUP_MAX_AGE_HOURS:-24}"
@@ -75,10 +77,10 @@ else
 fi
 
 # ── api ─────────────────────────────────────────────────────────────────────
-if curl -sf -o /dev/null --max-time 5 "http://127.0.0.1:8000/health"; then
+if curl -sf -o /dev/null --max-time 5 "http://$(published_host):8000/health"; then
     line PASS api "Coordinator API /health answers"
 else
-    line FAIL api "Coordinator API /health does not answer on 127.0.0.1:8000"
+    line FAIL api "Coordinator API /health does not answer on $(published_host):8000"
 fi
 
 # ── postgres ────────────────────────────────────────────────────────────────
