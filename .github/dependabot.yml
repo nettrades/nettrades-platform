@@ -66,13 +66,22 @@ updates:
       wg-peer-manager-minor-patch:
         update-types: [minor, patch]
 
-  # The Coordinator's container base image.
+  # The base images of the Coordinator's own containers: Dockerfile.langgraph
+  # and Dockerfile.odoo (Dependabot reads every file with "Dockerfile" in its
+  # name), and the web pages.
   - package-ecosystem: docker
-    directory: /src/core
+    directory: /deploy/docker
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 3
     groups:
-      core-image-minor-patch:
+      coordinator-images-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /deploy/docker/nettrades-ui
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      web-image-minor-patch:
         update-types: [minor, patch]
 
   # Actions used by the workflows. A pull request here changes

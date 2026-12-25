@@ -117,6 +117,8 @@ source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/web-address.sh
+source "$SCRIPT_DIR/lib/web-address.sh"
 
 # -----------------------------------------------------------------------------
 # Detect WSL2 (needed later)
@@ -377,7 +379,6 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     LOGS_DIR="$PROJECT_ROOT/logs"
     DYNAMO_DATA_DIR="$DEPLOY_DIR/dynamo-data"
     MODELS_DIR="$DYNAMO_DATA_DIR/models"
-    ODOO_DATA_DIR="$DEPLOY_DIR/odoo-data"
 
     if [[ ! -f "$ENV_FILE" ]]; then
         log_error ".env not found. Please run Phase 1 first."
@@ -475,59 +476,19 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     }
 
     # -----------------------------------------------------------------------------
-    # DOMAIN CONFIGURATION & LET'S ENCRYPT SETUP
+    # THE WEB ADDRESS AND ITS CERTIFICATE
     # -----------------------------------------------------------------------------
+    # Phase 1 has written both values into .env. An older .env without them gets
+    # them here, in the same way (lib/web-address.sh).
     configure_domain() {
-        local domain="${DOMAIN:-}"
-        local acme_file="$DEPLOY_DIR/traefik-data/acme.json"
-
-        # If DOMAIN is already set and valid, use it — do NOT auto-detect.
-        if [[ -n "$domain" && "$domain" != "changeit" && "$domain" != "localhost" && "$domain" != "nettrades.ai" ]]; then
-            if is_valid_domain_or_ip "$domain"; then
-                log_info "Using existing DOMAIN from .env: $domain"
-                if [[ "$domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$domain" == "localhost" ]]; then
-                    log_warning "DOMAIN is an IP or localhost. Let's Encrypt cannot issue certificates."
-                    USE_LETSENCRYPT=false
-                else
-                    USE_LETSENCRYPT=true
-                fi
-                export DOMAIN USE_LETSENCRYPT
-                return
-            fi
+        nettrades_web_address "$ENV_FILE" || exit 1
+        if [[ "$DOMAIN" != "$(env_get DOMAIN "$ENV_FILE")" ]]; then
+            safe_sed_replace "$ENV_FILE" DOMAIN "$DOMAIN"
+            safe_sed_replace "$ENV_FILE" ADMIN_EMAIL "$ADMIN_EMAIL"
         fi
-
-        # Only auto-detect if DOMAIN is empty or still a placeholder
-        log_info "DOMAIN not configured or using default. Auto-detecting..."
-        local public_ip
-        public_ip=$(curl -s ifconfig.me 2>/dev/null || echo "")
-        if [[ -n "$public_ip" ]]; then
-            DOMAIN="$public_ip"
-            log_info "Using detected public IP: $DOMAIN"
-        else
-            DOMAIN="localhost"
-            log_info "Could not detect public IP. Using localhost."
-        fi
-        safe_sed_replace "$ENV_FILE" "DOMAIN" "$DOMAIN"
-        log_success "DOMAIN set to: $DOMAIN"
-        
-        if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$DOMAIN" == "localhost" ]]; then
-            log_warning "DOMAIN is an IP or localhost. Let's Encrypt cannot issue certificates."
-            log_info "Using self-signed certificate. Your browser will show a warning."
-            USE_LETSENCRYPT=false
-        else
-            if command -v dig &>/dev/null; then
-                if grep -q . < <(dig +short "$DOMAIN"); then
-                    log_success "Domain $DOMAIN resolves to an IP address."
-                    USE_LETSENCRYPT=true
-                else
-                    log_warning "Domain $DOMAIN does not resolve. Using self-signed certificate."
-                    USE_LETSENCRYPT=false
-                fi
-            else
-                # No DNS tools – assume domain is valid
-                USE_LETSENCRYPT=true
-            fi
-        fi
+        USE_LETSENCRYPT=false
+        if nettrades_public_name "$DOMAIN"; then USE_LETSENCRYPT=true; fi
+        log_info "Web address: https://$DOMAIN"
         export DOMAIN USE_LETSENCRYPT
     }
 
@@ -654,7 +615,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     log_step "Creating required directories..."
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
-    mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR" "$ODOO_DATA_DIR"
+    mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
     mkdir -p "redirector/landing-page"
 
     # Host folders under the home directory that docker-compose.yaml
@@ -848,52 +809,15 @@ EOF
     fi
 
     # -----------------------------------------------------------------------------
-    # Build custom Docker images
+    # Download and build all images
     # -----------------------------------------------------------------------------
-    log_step "Building custom Docker images..."
-
-    ODOO_DOCKERFILE="$DEPLOY_DIR/Dockerfile.odoo"
-    if [[ -f "$ODOO_DOCKERFILE" ]]; then
-        if [[ "$FORCE" == true ]] || ! docker image inspect nettrades-odoo:latest &>/dev/null; then
-            log_info "Building Odoo image (force=$FORCE)..."
-            docker build -f "$ODOO_DOCKERFILE" -t nettrades-odoo:latest "$DEPLOY_DIR"
-            log_success "Odoo image built"
-        else
-            log_success "Odoo image already exists (use --force to rebuild)"
-        fi
-    else
-        log_warning "Dockerfile.odoo not found – skipping Odoo image build"
+    log_step "Downloading and building the images (the first time this takes several minutes)..."
+    if ! nettrades_fetch_images; then
+        log_error "Not all images could be downloaded and built. The messages above say why."
+        log_error "If the network was the reason, run the same command again: what is here already stays."
+        exit 1
     fi
-
-    LANGGRAPH_DOCKERFILE="$PROJECT_ROOT/src/core/Dockerfile"
-    if [[ -f "$LANGGRAPH_DOCKERFILE" ]]; then
-        if [[ "$FORCE" == true ]] || ! docker image inspect nettrades-langgraph:latest &>/dev/null; then
-            log_info "Building LangGraph image (force=$FORCE)..."
-            docker build -f "$LANGGRAPH_DOCKERFILE" -t nettrades-langgraph:latest "$PROJECT_ROOT/src/core"
-            log_success "LangGraph image built"
-        else
-            log_success "LangGraph image already exists (use --force to rebuild)"
-        fi
-    else
-        log_warning "Dockerfile for LangGraph not found – skipping build"
-    fi
-
-    # -----------------------------------------------------------------------------
-    # Query the Odoo user UID from the built image
-    # -----------------------------------------------------------------------------
-    ODOO_UID=""
-    if docker image inspect nettrades-odoo:latest &>/dev/null; then
-        ODOO_UID=$(docker run --rm nettrades-odoo:latest id -u odoo 2>/dev/null || echo "")
-    fi
-    if [[ -z "$ODOO_UID" ]]; then
-        log_warning "Could not determine Odoo UID from image. Falling back to UID 100."
-        ODOO_UID="100"
-    fi
-    log_info "Odoo user UID: $ODOO_UID"
-
-    mkdir -p "$ODOO_DATA_DIR"
-    chown -R "$ODOO_UID:$ODOO_UID" "$ODOO_DATA_DIR" 2>/dev/null || true
-    log_success "Odoo data directory permissions set to UID $ODOO_UID"
+    log_success "All images are here"
 
     # -----------------------------------------------------------------------------
     # Generate init-db.sql with all NETTRADES tables
@@ -1192,27 +1116,12 @@ EOF
     if [[ "$FORCE" == true ]]; then
         log_info "Force mode – recreating containers..."
 
-        REMOVE_ORPHANS=""
-        if [[ "$AUTO" == true ]]; then
-            REMOVE_ORPHANS="--remove-orphans"
-            log_info "Auto mode: removing orphans without prompt."
-        else
-            echo ""
-            echo -e "${YELLOW}Do you want to remove orphan containers (containers that were part of this NETTRADES stack but are no longer defined in the compose file)?${NC}"
-            echo "This will NOT affect other containers running on this server from different projects."
-            read -rp "Remove orphans? (y/N): " confirm_orphans
-            if [[ "$confirm_orphans" =~ ^[Yy]$ ]]; then
-                REMOVE_ORPHANS="--remove-orphans"
-            else
-                REMOVE_ORPHANS=""
-            fi
-        fi
-
+        nettrades_remove_retired_containers "$DEPLOY_DIR"
         if [[ "$RESET_DATA" == true ]]; then
-            docker compose down $REMOVE_ORPHANS -v
+            docker compose down -v
             log_info "Removed all containers and volumes (--reset-data)"
         else
-            docker compose down $REMOVE_ORPHANS
+            docker compose down
             log_info "Removed containers (data preserved)"
         fi
 
@@ -1302,21 +1211,6 @@ EOF
         log_warning "init-databases.sh not found — skipping Phase 1a."
     fi
 
-    # -----------------------------------------------------------------------------
-    # Build and start the full Docker Compose stack (with retry)
-    # -----------------------------------------------------------------------------
-    log_step "Building and starting Docker Compose stack (with retries)..."
-
-    # nettrades_compose (lib/compose-gpu.sh) adds docker-compose.gpu.yaml on GPU hosts. A bare
-    # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
-    # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
-    RUNTIME_ODOO="${RUNTIME_ODOO:-}" \
-    RUNTIME_LANGGRAPH="${RUNTIME_LANGGRAPH:-}" \
-    RUNTIME_SELF_IMPROVING="${RUNTIME_SELF_IMPROVING:-}" \
-    RUNTIME_UI="${RUNTIME_UI:-}" \
-    RUNTIME_DYNAMO="${RUNTIME_DYNAMO:-}" \
-    RUNTIME_POSTGRES="${RUNTIME_POSTGRES:-}" \
-    RUNTIME_VALKEY="${RUNTIME_VALKEY:-}" \
     # NODE TLS certificate (#192): made or renewed before langgraph-server
     # starts, because it is read at startup. Without a NODE address in .env
     # this does nothing, and NODEs can only enrol from this computer.
@@ -1325,7 +1219,16 @@ EOF
             || log_warning "NODE TLS certificate could not be made: NODEs on other computers cannot enrol. Run scripts/init-node-tls.sh to see why."
     fi
 
-    nettrades_compose up -d --build
+    # -----------------------------------------------------------------------------
+    # Start the full Docker Compose stack
+    # -----------------------------------------------------------------------------
+    log_step "Starting the Docker Compose stack..."
+
+    # nettrades_compose (lib/compose-gpu.sh) adds docker-compose.gpu.yaml on GPU hosts. A bare
+    # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
+    # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
+    # The images are here already (nettrades_fetch_images above).
+    nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
     # Phase 1a — OpenBao bootstrap (ADR-020)
@@ -1379,7 +1282,7 @@ EOF
         fi
     fi
 
-    # The main "docker compose up -d --build" command it will not start self-improving because it now uses profile
+    # The start above leaves out self-improving, which has a profile of its own.
     # Self-improving can be started with "docker compose --profile finetune up -d self-improving"
 
     if [[ "${WITH_FINETUNE:-false}" == "true" ]]; then
@@ -1952,17 +1855,11 @@ EOF
         local max_attempts=6
         local attempt=1
 
-        log_step "Ensuring Let's Encrypt certificate for domain: $domain"
-
-        if [[ "$domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$domain" == "localhost" ]]; then
-            log_warning "DOMAIN is an IP or localhost – Let's Encrypt cannot issue certificates."
-            log_info "Using self-signed certificate. Your browser will show a warning."
-            log_info "To use Let's Encrypt, set DOMAIN to a valid domain name with DNS resolution."
-            return 0
-        fi
+        log_step "Certificate for https://$domain"
 
         if [[ "${USE_LETSENCRYPT:-true}" == "false" ]]; then
-            log_info "Let's Encrypt disabled. Using self-signed certificate."
+            log_info "Let's Encrypt gives certificates only for public domain names. https works with a"
+            log_info "certificate made on this computer; browsers show a warning before the first visit."
             return 0
         fi
 

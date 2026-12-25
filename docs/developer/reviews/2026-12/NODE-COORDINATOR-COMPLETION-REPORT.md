@@ -536,7 +536,7 @@ plan. They should be tracked as separate, testable work items.
   confirmation. Make the ordinary setup path non-destructive, label reset as
   development-only, and explain exactly which state it deletes and preserves.
 - Align the two LangGraph image definitions. CI builds
-  [src/core/Dockerfile](../../src/core/Dockerfile), while the production
+  `src/core/Dockerfile`, while the production
   Compose service uses [Dockerfile.langgraph](../../deploy/docker/Dockerfile.langgraph).
   Build and test the same image used by Compose, or consolidate the definitions
   so CI validates the production artifact and its runtime dependencies.

@@ -67,8 +67,8 @@ read from the process environment (set by the Launcher) or from a local
 | :--- | :--- | :--- |
 | `POSTGRES_PASSWORD` | PostgreSQL superuser password (read by the `postgres` container before OpenBao is up) | ✅ |
 | `OPENBAO_UNSEAL_KEY` | OpenBao unseal key (read by the `openbao` container's bootstrap script) | ✅ |
-| `DOMAIN` | Public domain for Traefik TLS | ✅ |
-| `ADMIN_EMAIL` | Let's Encrypt registration | ✅ |
+| `DOMAIN` | The web address: a public domain name, this computer's IP address or `localhost`. The installation asks for it; `--domain=ADDRESS` changes it | ✅ |
+| `ADMIN_EMAIL` | Let's Encrypt registration, used only for a public domain name | ✅ |
 
 Everything else the Coordinator needs lives in **OpenBao** and is injected
 into containers at runtime via AppRole (Phase 3) or a scoped token (current).
@@ -213,8 +213,7 @@ variables in §2.6.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `PUBLIC_IP` | Public IP for Let's Encrypt | auto-detect | installer |
-| `DEFAULT_LANDING_PAGE` | `coordinator` / `ui` / `custom` | `ui` | redirector |
+| `DEFAULT_LANDING_PAGE` | `odoo` / `ui` / `custom` | `odoo` | redirector |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
 ---

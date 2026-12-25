@@ -64,7 +64,7 @@
 #     --ignore-installed.
 # =============================================================================
 
-FROM odoo:19.0
+FROM odoo:20.0
 
 # Switch to root to install additional packages
 USER root

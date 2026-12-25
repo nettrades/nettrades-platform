@@ -30,7 +30,7 @@ huggingface-hub>=0.20.0
 # -----------------------------------------------------------------------------
 # Core LangChain & LangGraph (v1.x)
 # -----------------------------------------------------------------------------
-langchain>=1.3.14,<2.0.0
+langchain>=1.7.1,<2.0.0
 langgraph>=1.3.5,<2.0.0
 langgraph-checkpoint-postgres>=3.0.3,<4.0.0
 
@@ -55,7 +55,7 @@ langchain-openai>=1.3.0,<2.0.0
 # Core LangGraph service
 fastapi==0.168.4
 uvicorn[standard]>=0.58.0,<1.0.0
-pydantic>=2.13.4,<3.0.0
+pydantic>=2.14.4,<3.0.0
 python-dotenv>=1.0.0,<2.0.0
 
 # nettrades-ui (FastAPI + static HTML/JS) – using same versions as Core
@@ -92,7 +92,7 @@ prometheus-client>=0.27.0,<1.0.0
 # Security & Utilities
 # -----------------------------------------------------------------------------
 python-multipart>=0.0.32,<1.0.0
-numpy>=2.4.6
+numpy>=2.5.5
 opencv-python-headless
 psycopg_pool
 psycopg
