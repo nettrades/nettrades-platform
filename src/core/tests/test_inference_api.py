@@ -745,7 +745,7 @@ def test_the_inference_routes_need_their_scopes():
     import app as app_module
 
     scopes = {}
-    for route in app_module.app.routes:
+    for route in access.every_route(app_module.app.routes):
         if access.accepts_application_key(route) and route.path.startswith("/v1/"):
             for dep in route.dependant.dependencies:
                 if getattr(dep.call, "accepts_application_key", False):
