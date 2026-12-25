@@ -94,6 +94,7 @@ import node_tls
 import notifications
 import operational_mode
 import placement
+import router_policy
 import tenancy
 from identity import access as identity_access
 from identity import principals as identity_principals
@@ -117,6 +118,7 @@ from routes import (
     invoke_router,
     metrics_router,
     notifications_router,
+    routing_router,
     threads_router,
     wireguard_router,
 )
@@ -542,10 +544,12 @@ async def lifespan(app: FastAPI):
     inference_providers.configure(
         inference_providers.OpenBaoCredentialStore.from_env(os.environ)
     )
-    await inference_providers.refresh_hosts(pools.infra)
-    # Placement of general requests (#250): reads the provider registry from
-    # nettrades_infra; a wrong NETTRADES_LOCAL_QUEUE_TARGET stops the start.
-    placement.configure(pools.infra)
+    # The AI Router (#250, #435): a wrong NETTRADES_LOCAL_QUEUE_TARGET stops
+    # the start. What it needs for a decision (the registered engines and
+    # their keys, the routing policy, the operational mode) is read now and
+    # then every few seconds, so that no request waits for it.
+    placement.configure()
+    await placement.refresh(pools.infra)
     # Notifications (#266): the NODE health callbacks write with this pool.
     notifications.configure(pools.infra)
     # This Coordinator's tenant and default workspace (#29, ADR-028), created
@@ -591,6 +595,9 @@ async def lifespan(app: FastAPI):
         # it is back (#266). Registered once per process.
         notifications.watch_node_health(monitor)
         prune_task = asyncio.create_task(_notification_prune_loop(pools.infra))
+        app.state.routing_task = asyncio.create_task(
+            placement.refresh_loop(pools.infra)
+        )
 
         # Start the periodic inventory refresh (every 60 seconds).
         inventory_task = asyncio.create_task(_node_inventory_loop())
@@ -639,6 +646,15 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.warning(f"Error stopping NODE TLS listener: {e}")
 
+        # Stop reading the routing data.
+        task = getattr(app.state, "routing_task", None)
+        if task is not None:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
         # Stop deleting old notifications.
         task = getattr(app.state, "notification_prune_task", None)
         if task is not None:
@@ -671,7 +687,9 @@ async def lifespan(app: FastAPI):
         node_policy.configure(None)
         cluster_store.configure(None)
         inference_providers.configure(None)
-        placement.configure(None)
+        router_policy.reset()
+        placement.configure()
+        await placement.close()
         notifications.configure(None)
         operational_mode.set_registered_hosts(set())
         await db.close_pools(pools)
@@ -742,6 +760,9 @@ app.include_router(inference_router)
 app.include_router(wireguard_router)
 # Notifications (#266): each route declares require_principal.
 app.include_router(notifications_router)
+# The AI Router's settings, engines and preview (#435): each route declares
+# require_principal, so application keys never reach them.
+app.include_router(routing_router)
 
 
 # =============================================================================

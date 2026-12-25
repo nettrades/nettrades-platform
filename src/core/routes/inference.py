@@ -6,7 +6,9 @@ GET /v1/models. What happens to a request is described in inference_api.py.
 Each route declares identity.access.require_access with its scope, so an
 application key (#179) reaches it with its scope, workspace and quotas
 checked; the service key also works. Every answer carries X-Request-Id, the
-ID of the request's record in nettrades_inference_request.
+ID of the request's record in nettrades_inference_request, and Server-Timing
+with the router's own time ("route", in milliseconds) once it was sent to an
+engine.
 """
 
 import asyncio
@@ -14,9 +16,10 @@ import json
 import logging
 import time
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
+import engine_errors
 import inference_api
 import placement
 from identity import access as identity_access
@@ -36,6 +39,15 @@ def _pool(request: Request):
 # Clean-ups still running. asyncio itself keeps only a weak reference to a
 # task, so one that outlives its request is held here until it is done.
 _cleanups: set[asyncio.Task] = set()
+
+
+async def _finish(cleanup) -> None:
+    """Run a clean-up as a task of its own, so that it also finishes when the
+    request's task is cancelled."""
+    task = asyncio.create_task(cleanup())
+    _cleanups.add(task)
+    task.add_done_callback(_cleanups.discard)
+    await asyncio.shield(task)
 
 
 async def finish_cleanups(within: float = 5.0) -> None:
@@ -65,10 +77,7 @@ class _Stream(StreamingResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            task = asyncio.create_task(self._cleanup())
-            _cleanups.add(task)
-            task.add_done_callback(_cleanups.discard)
-            await asyncio.shield(task)
+            await _finish(self._cleanup)
 
 
 @router.post("/v1/chat/completions")
@@ -87,7 +96,7 @@ async def chat_completions(
             body = json.loads(await request.body())
         except ValueError:
             return JSONResponse(
-                inference_api.error_body(
+                engine_errors.error_body(
                     "the body is not valid JSON", "invalid_request_error"
                 ),
                 status_code=422,
@@ -97,7 +106,7 @@ async def chat_completions(
         body = inference_api.check_body(body)
     except inference_api.BadRequest as e:
         return JSONResponse(
-            inference_api.error_body(str(e), "invalid_request_error"),
+            engine_errors.error_body(str(e), "invalid_request_error"),
             status_code=422,
             headers=headers,
         )
@@ -115,57 +124,72 @@ async def chat_completions(
     )
     pool = _pool(request)
 
+    def timed() -> dict:
+        if record.route_us is not None:
+            headers["Server-Timing"] = f"route;dur={record.route_us / 1000:.3f}"
+        return headers
+
+    def refusal(error: dict, status: int, **more) -> JSONResponse:
+        return JSONResponse(error, status_code=status, headers={**timed(), **more})
+
     try:
-        target = await inference_api.choose(record.model, record.data_class)
+        exchange = inference_api.Exchange(
+            body, record, caller.key_id or caller.principal_id
+        )
+    except (inference_api.BadRequest, placement.Unsuitable) as e:
+        return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
     except placement.NoPlacement as e:
         logger.warning("inference request %s: no placement: %s", request_id, e)
         record.status, record.http_status = "no_placement", 503
         await inference_api.write(pool, record)
-        return JSONResponse(
-            inference_api.error_body(str(e), "no_placement"),
-            status_code=503,
-            headers={
-                **headers,
-                "Retry-After": str(inference_api.NO_PLACEMENT_RETRY_AFTER),
-            },
+        return refusal(
+            engine_errors.error_body(str(e), "no_placement"),
+            503,
+            **{"Retry-After": str(inference_api.NO_PLACEMENT_RETRY_AFTER)},
         )
-    record.placement, record.provider = target.kind, target.provider
-    logger.info(
-        "inference request %s: %s (%s)",
-        request_id,
-        target.placement.public(),
-        target.placement.reason,
-    )
 
     if not stream:
-        status, answer = await inference_api.complete(target, body, record)
-        record.http_status = status
+        try:
+            result = await exchange.complete()
+        except engine_errors.EngineFailure as e:
+            await inference_api.write(pool, record)
+            return refusal(e.error, e.status, **e.headers())
         await inference_api.write(pool, record)
-        return JSONResponse(answer, status_code=status, headers=headers)
+        return Response(result, media_type="application/json", headers=timed())
 
-    status, err, chunks, close = await inference_api.open_stream(target, body, record)
-    if chunks is None:
-        record.http_status = status
-        await inference_api.write(pool, record)
-        return JSONResponse(err, status_code=status, headers=headers)
+    # The first piece comes from whichever engine gives one. If it takes
+    # long, the answer's headers go out before it (Exchange.stream).
+    opening = asyncio.create_task(exchange.open())
 
     async def cleanup():
+        opening.cancel()
+        await asyncio.wait({opening})
+        if not opening.cancelled():
+            opening.exception()  # looked at here if nobody has
         try:
-            await close()
+            await exchange.close()
         finally:
             await inference_api.write(pool, record)
 
+    try:
+        await asyncio.wait({opening}, timeout=inference_api.HEADERS_WITHIN_SECONDS)
+        failed = opening.exception() if opening.done() else None
+    except BaseException:
+        await _finish(cleanup)
+        raise
+    if failed is not None:
+        await _finish(cleanup)
+        if not isinstance(failed, engine_errors.EngineFailure):
+            raise failed
+        return refusal(failed.error, failed.status, **failed.headers())
     return _Stream(
-        chunks,
+        exchange.stream(opening),
         cleanup,
         media_type="text/event-stream",
-        headers={**headers, "X-Accel-Buffering": "no"},
+        headers={**timed(), "X-Accel-Buffering": "no"},
     )
 
 
 @router.get("/v1/models")
-async def models(
-    request: Request,
-    caller: identity_access.Caller = Depends(_models_read),
-):
-    return await inference_api.model_list(_pool(request))
+async def models(caller: identity_access.Caller = Depends(_models_read)):
+    return inference_api.model_list()

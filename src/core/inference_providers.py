@@ -20,13 +20,28 @@
 #   Anything else, including an unreachable endpoint or a redirect, refuses
 #   the registration. "Test" repeats checks 3 and 4 and records the result.
 #
-#   Routing (choose / resolve): a provider is used only for its own models, for
+#   Routing (usable): a provider is used only for its own models, for
 #   requests at or below its data-class ceiling, within the allowed
 #   jurisdictions, while enabled and last tested OK. Registered data-centre
 #   engines are the organisation's own computing (ADR-045 decision 8), so they
 #   may serve in every mode, including 100% Sovereign AI; their hosts are
 #   reported to operational_mode as the organisation's own. No match fails
-#   loudly with NoProvider (ADR-007): there is no fallback here.
+#   loudly with NoProvider (ADR-007): there is no fallback here. In which
+#   order the usable ones are tried is placement.py's part.
+#
+#   In memory (#435), so that a request waits for neither the database nor
+#   OpenBao:
+#     - the registry as last read. It is read again after every change made
+#       here and every few seconds in the background (placement.refresh), so
+#       a change made through another replica applies within seconds. A copy
+#       older than REGISTRY_SECONDS counts as unknown: no provider is used.
+#     - the keys, for at most KEY_SECONDS each, and only of providers that are
+#       enabled. An engine that refuses a key gets one more try with the key
+#       as it is in OpenBao now (renewed_api_key).
+#
+#   A key belongs to one endpoint. The two are stored together in OpenBao and
+#   held together in memory, and a key is given out only for its own
+#   endpoint, also while another replica still has an older registry.
 #
 #   Every change writes a change record in the same transaction (migration
 #   0006). Registration stores the credential first; if the database write
@@ -36,10 +51,13 @@
 # =============================================================================
 from __future__ import annotations
 
+import functools
 import json
 import logging
 import re
 import secrets
+import ssl
+import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import urlsplit
@@ -63,11 +81,20 @@ DATA_CLASSES = (
     "trusted-provider",
     "shareable",
 )
-DEFAULT_DATA_CLASS = "network"
 
 CREDENTIAL_PREFIX = "nettrades-providers"
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
+# For the one short completion of the checks; requests have placement.py's.
 COMPLETION_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
+
+# A copy of the registry older than this is no longer used.
+REGISTRY_SECONDS = 60.0
+# The longest a provider's key stays in memory.
+KEY_SECONDS = 300.0
+
+# The model name that asks the router to choose (router_policy.AUTO); no
+# engine can register a model under it.
+RESERVED_MODELS = ("auto",)
 
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 _JURISDICTION = re.compile(r"^[A-Z]{2}$")
@@ -99,18 +126,31 @@ class NotFound(ProviderError):
 
 
 class NoProvider(ProviderError):
-    """No registered provider may serve this request (fail loud, ADR-007)."""
+    """No registered provider may serve this request (fail loud, ADR-007).
+    ``excluded`` says why for each provider that has the model."""
+
+    def __init__(self, message: str, excluded: Optional[dict[str, str]] = None):
+        super().__init__(message)
+        self.excluded = excluded or {}
 
 
 class CredentialStoreError(ProviderError):
     """OpenBao refused or could not be reached."""
 
 
+@functools.lru_cache(maxsize=1)
+def _tls() -> ssl.SSLContext:
+    """httpx's own TLS settings, made once: making them takes about 15 ms, in
+    which this process does nothing else."""
+    return httpx.create_ssl_context()
+
+
 # -----------------------------------------------------------------------------
 # Credential store (OpenBao KV v2)
 # -----------------------------------------------------------------------------
 class OpenBaoCredentialStore:
-    """Provider credentials in OpenBao KV v2 at <mount>/nettrades-providers/<name>.
+    """Provider credentials in OpenBao KV v2 at <mount>/nettrades-providers/<name>:
+    the API key, and the endpoint it is for.
 
     The token is read from its file on every call, so a rotated token
     (init-openbao.sh rotate-provider-token) is used without a restart.
@@ -147,6 +187,7 @@ class OpenBaoCredentialStore:
         return httpx.AsyncClient(
             base_url=self._addr,
             transport=self._transport,
+            verify=_tls(),
             timeout=TIMEOUT,
             follow_redirects=False,
             headers={"X-Vault-Token": self._token()},
@@ -164,12 +205,16 @@ class OpenBaoCredentialStore:
                 f"OpenBao can't be reached: {type(e).__name__}"
             ) from None
 
-    async def put_new(self, name: str, api_key: str) -> None:
-        """Store a credential that must not exist yet (check-and-set 0)."""
+    async def put_new(self, name: str, api_key: str, endpoint: str) -> None:
+        """Store the key for a provider's endpoint. Nothing may be stored for
+        the provider yet (check-and-set 0)."""
         r = await self._call(
             "POST",
             self._data(name),
-            json={"data": {"api_key": api_key}, "options": {"cas": 0}},
+            json={
+                "data": {"api_key": api_key, "endpoint": endpoint},
+                "options": {"cas": 0},
+            },
         )
         if r.status_code == 400 and "check-and-set" in r.text:
             raise Exists(f"a credential for provider {name!r} is already stored")
@@ -178,7 +223,8 @@ class OpenBaoCredentialStore:
                 f"OpenBao refused the write (HTTP {r.status_code})"
             )
 
-    async def get(self, name: str) -> str:
+    async def get(self, name: str, endpoint: str) -> str:
+        """The provider's key, which must be the one for this endpoint."""
         r = await self._call("GET", self._data(name))
         if r.status_code == 404:
             raise CredentialStoreError(f"no credential is stored for provider {name!r}")
@@ -187,11 +233,16 @@ class OpenBaoCredentialStore:
                 f"OpenBao refused the read (HTTP {r.status_code})"
             )
         try:
-            key = r.json()["data"]["data"]["api_key"]
+            stored = r.json()["data"]["data"]
+            key, stored_for = stored["api_key"], stored["endpoint"]
         except (ValueError, KeyError, TypeError):
             raise CredentialStoreError("the stored credential is malformed") from None
         if not isinstance(key, str) or not key:
             raise CredentialStoreError("the stored credential is malformed")
+        if stored_for != endpoint:
+            raise CredentialStoreError(
+                f"the credential of provider {name!r} is for another endpoint"
+            )
         return key
 
     async def delete(self, name: str) -> None:
@@ -214,10 +265,14 @@ _transport = None  # httpx transport for provider calls; None = the network
 
 def configure(store, *, transport=None) -> None:
     """Set the credential store (None = unavailable) and, in tests, the
-    transport the provider checks use."""
-    global _store, _transport
+    transport the provider checks use. Forgets the registry and the keys
+    held in memory."""
+    global _store, _transport, _registry, _registry_readable
     _store = store
     _transport = transport
+    _registry, _registry_readable = Registry(), True
+    _keys.clear()
+    _unreadable_keys.clear()
 
 
 def store():
@@ -276,6 +331,8 @@ def validate(spec: Any) -> dict:
         if not isinstance(m, dict) or set(m) != {"name", "identity"}:
             raise Invalid("each model needs exactly name and identity")
         n = _text(m["name"], "model name")
+        if n in RESERVED_MODELS:
+            raise Invalid(f"the model name {n!r} is reserved")
         if n in seen:
             raise Invalid(f"model {n!r} is listed twice")
         seen.add(n)
@@ -438,6 +495,8 @@ async def _record(
 
 
 async def list_providers(pool) -> list[dict]:
+    """The providers from the database; routing uses this copy from now on."""
+    started = time.monotonic()
     async with pool.connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
@@ -445,7 +504,7 @@ async def list_providers(pool) -> list[dict]:
             )
             rows = await cur.fetchall()
     providers = [_public(r) for r in rows]
-    _publish_hosts(providers)
+    use_registry(Registry(providers, started))
     return providers
 
 
@@ -472,13 +531,158 @@ def _publish_hosts(providers: Iterable[dict]) -> None:
     operational_mode.set_registered_hosts(hosts)
 
 
-async def refresh_hosts(pool) -> None:
-    """Load the registered hosts at start-up; on failure none are known."""
+# -----------------------------------------------------------------------------
+# In memory
+# -----------------------------------------------------------------------------
+class Registry:
+    """The providers as read at one moment, indexed by model."""
+
+    __slots__ = ("providers", "read_at", "_by_model")
+
+    def __init__(self, providers: Iterable[dict] = (), read_at: Optional[float] = None):
+        self.providers = tuple(providers)
+        # When reading it began (time.monotonic()); None = never read.
+        self.read_at = read_at
+        self._by_model: dict[str, list[dict]] = {}
+        for p in sorted(self.providers, key=lambda p: p["name"]):
+            for m in p["models"]:
+                self._by_model.setdefault(m["name"], []).append(p)
+
+    @classmethod
+    def of(cls, providers: Iterable[dict]) -> "Registry":
+        """The registry as read just now."""
+        return cls(providers, time.monotonic())
+
+    def known(self) -> bool:
+        """Read, and not so long ago that it may have changed unnoticed."""
+        return (
+            self.read_at is not None
+            and time.monotonic() - self.read_at <= REGISTRY_SECONDS
+        )
+
+    def serving(self, model: str) -> list[dict]:
+        """The providers that list this model, by name."""
+        return self._by_model.get(model, [])
+
+    def still_serves(self, name: str, endpoint: str) -> bool:
+        """Whether a provider chosen a moment ago may still be used: known,
+        enabled, tested OK, and at the same endpoint."""
+        return self.known() and any(
+            p["name"] == name
+            and p["endpoint"] == endpoint
+            and p["enabled"]
+            and p["status"] == "ok"
+            for p in self.providers
+        )
+
+    def models(self) -> set[str]:
+        """The models of the providers that are enabled and tested OK."""
+        return {
+            m["name"]
+            for p in self.providers
+            if p["enabled"] and p["status"] == "ok"
+            for m in p["models"]
+        }
+
+
+_registry = Registry()
+_registry_readable = True
+
+# (provider name, endpoint) -> (key, when it was read)
+_keys: dict[tuple[str, str], tuple[str, float]] = {}
+_unreadable_keys: set[str] = set()
+
+
+def registry() -> Registry:
+    """The registry routing uses."""
+    return _registry
+
+
+def use_registry(new: Registry) -> None:
+    """Route with this copy from now on, unless the one in use was read
+    later: reads can overlap, and a slow one must not undo a change. The keys
+    of providers that are gone, disabled or at another endpoint are
+    forgotten."""
+    global _registry
+    if None not in (new.read_at, _registry.read_at):
+        if new.read_at < _registry.read_at:
+            return
+    _registry = new
+    _publish_hosts(new.providers)
+    in_use = {(p["name"], p["endpoint"]) for p in new.providers if p["enabled"]}
+    for old in [k for k in _keys if k not in in_use]:
+        del _keys[old]
+
+
+async def refresh(pool) -> None:
+    """Read the registry again. While it can't be read, the last copy is used
+    until it is REGISTRY_SECONDS old; after that no provider serves and none
+    of their hosts counts as the organisation's own. The first failure and
+    the recovery are logged, not every try."""
+    global _registry_readable
     try:
         await list_providers(pool)
     except Exception as e:
-        operational_mode.set_registered_hosts(set())
-        _logger.error("inference providers unreadable: %s", type(e).__name__)
+        if not _registry.known():
+            operational_mode.set_registered_hosts(set())
+        if _registry_readable:
+            _logger.error("inference providers unreadable: %s", type(e).__name__)
+        _registry_readable = False
+        return
+    if not _registry_readable:
+        _logger.info("inference providers can be read again")
+    _registry_readable = True
+
+
+async def api_key(name: str, endpoint: str) -> str:
+    """The key for this provider at this endpoint: from memory if it was read
+    in the last KEY_SECONDS, else from OpenBao. Raises CredentialStoreError."""
+    held = _keys.get((name, endpoint))
+    if held is not None and time.monotonic() - held[1] <= KEY_SECONDS:
+        return held[0]
+    if _store is None:
+        raise CredentialStoreError("OpenBao's provider token is not configured")
+    key = await _store.get(name, endpoint)
+    _keys[(name, endpoint)] = (key, time.monotonic())
+    return key
+
+
+async def renewed_api_key(name: str, endpoint: str, refused: str) -> Optional[str]:
+    """The provider's key as it is in OpenBao now, if that is another one
+    than the key its endpoint has just refused; otherwise None."""
+    _keys.pop((name, endpoint), None)
+    try:
+        key = await api_key(name, endpoint)
+    except CredentialStoreError as e:
+        _logger.error("the key of inference provider %s can't be read: %s", name, e)
+        return None
+    return key if key != refused else None
+
+
+async def warm_keys() -> None:
+    """Read the keys of the providers in use before a request needs them:
+    those not in memory yet, and those past half their time. Stops at the
+    first failure (OpenBao is sealed or can't be reached); the next round
+    tries again."""
+    if _store is None:
+        return
+    for p in _registry.providers:
+        if not p["enabled"] or p["status"] != "ok":
+            continue
+        held = _keys.get((p["name"], p["endpoint"]))
+        if held is not None and time.monotonic() - held[1] < KEY_SECONDS / 2:
+            continue
+        try:
+            key = await _store.get(p["name"], p["endpoint"])
+        except CredentialStoreError as e:
+            if p["name"] not in _unreadable_keys:
+                _logger.error(
+                    "the key of inference provider %s can't be read: %s", p["name"], e
+                )
+            _unreadable_keys.add(p["name"])
+            return
+        _unreadable_keys.discard(p["name"])
+        _keys[(p["name"], p["endpoint"])] = (key, time.monotonic())
 
 
 async def register(
@@ -505,7 +709,7 @@ async def register(
     if not result["ok"]:
         raise Refused(result["error"])
 
-    await store.put_new(p["name"], key)
+    await store.put_new(p["name"], key, p["endpoint"])
     ref = f"{CREDENTIAL_PREFIX}/{p['name']}"
     try:
         async with pool.connection() as conn:
@@ -560,7 +764,7 @@ async def register(
         p["kind"],
         p["endpoint"],
     )
-    await refresh_hosts(pool)
+    await refresh(pool)
     return _public(row)
 
 
@@ -568,7 +772,7 @@ async def test(pool, store, name: str, *, changed_by: str, transport=None) -> di
     """Re-run the authenticated checks and record the result."""
     p = await get(pool, name)
     try:
-        key = await store.get(name)
+        key = await store.get(name, p["endpoint"])
     except CredentialStoreError as e:
         result = {
             "ok": False,
@@ -605,6 +809,7 @@ async def test(pool, store, name: str, *, changed_by: str, transport=None) -> di
         _logger.error(
             "inference provider %s failed its test: %s", name, result["error"]
         )
+    await refresh(pool)
     return result
 
 
@@ -631,6 +836,7 @@ async def set_enabled(pool, name: str, enabled: bool, *, changed_by: str) -> dic
         "enabled" if enabled else "disabled",
         changed_by,
     )
+    await refresh(pool)
     return _public(row)
 
 
@@ -660,30 +866,39 @@ async def remove(pool, store, name: str, *, changed_by: str) -> dict:
             "inference provider %s removed, but its credential was not: %s", name, e
         )
     _logger.warning("inference provider %s removed by %s", name, changed_by)
-    await refresh_hosts(pool)
+    await refresh(pool)
     return {"removed": True, "credential_removed": credential_removed}
 
 
 # -----------------------------------------------------------------------------
 # Routing
 # -----------------------------------------------------------------------------
-def choose(
-    providers: Iterable[dict],
+def why_not(
+    p: dict, *, data_class: str, jurisdictions: Optional[set] = None
+) -> Optional[str]:
+    """Why this provider may not serve a request, or None if it may."""
+    if not p["enabled"]:
+        return "it is disabled"
+    if p["status"] != "ok":
+        return "it failed its last test"
+    if DATA_CLASSES.index(p["data_class_ceiling"]) > DATA_CLASSES.index(data_class):
+        return f"it may not receive data class {data_class!r}"
+    if jurisdictions is not None and p["jurisdiction"] not in jurisdictions:
+        return "it is not in an allowed jurisdiction"
+    return None
+
+
+def usable(
+    registry: Registry,
     *,
     model: str,
     data_class: str,
     mode: str,
     jurisdictions: Optional[set] = None,
-    prefer: Optional[str] = None,
-) -> dict:
-    """The provider for a request, or NoProvider saying why none may serve it.
-
-    Deterministic: of the providers that may serve, the one named ``prefer``
-    if it is among them (per-turn affinity, ADR-045: the previous turn's
-    engine still holds the conversation's cache), otherwise the first by name.
-    ``prefer`` never widens the choice; a preferred provider that no longer
-    qualifies is simply not chosen.
-    """
+) -> tuple[list[dict], dict[str, str]]:
+    """The providers that may serve a request, by name, and why each other
+    provider of the model may not. Raises NoProvider, saying why, when none
+    may."""
     if data_class not in DATA_CLASSES:
         raise NoProvider(f"unknown data class {data_class!r}")
     if mode not in operational_mode.MODES:
@@ -693,58 +908,27 @@ def choose(
         raise NoProvider(
             f"the {operational_mode.DISPLAY[mode]} mode allows no local provider"
         )
-    rank = DATA_CLASSES.index(data_class)
-    serving = [p for p in providers if any(m["name"] == model for m in p["models"])]
+    if not registry.known():
+        raise NoProvider("the provider registry is not available")
+    serving = registry.serving(model)
     if not serving:
         raise NoProvider(f"no registered provider serves model {model!r}")
-    usable = [p for p in serving if p["enabled"] and p["status"] == "ok"]
-    if not usable:
-        raise NoProvider(
-            f"every provider of model {model!r} is disabled or failed its test"
-        )
-    usable = [p for p in usable if DATA_CLASSES.index(p["data_class_ceiling"]) <= rank]
-    if not usable:
-        raise NoProvider(
-            f"no provider of model {model!r} may receive data class {data_class!r}"
-        )
-    if jurisdictions is not None:
-        usable = [p for p in usable if p["jurisdiction"] in jurisdictions]
-        if not usable:
-            raise NoProvider(
-                f"no provider of model {model!r} is in the allowed jurisdictions"
-            )
-    for p in usable:
-        if prefer is not None and p["name"] == prefer:
-            return p
-    return sorted(usable, key=lambda p: p["name"])[0]
+    may, excluded = [], {}
+    for p in serving:
+        why = why_not(p, data_class=data_class, jurisdictions=jurisdictions)
+        if why is None:
+            may.append(p)
+        else:
+            excluded[p["name"]] = why
+    if may:
+        return may, excluded
 
-
-async def resolve(
-    pool,
-    store,
-    *,
-    model: str,
-    data_class: str = DEFAULT_DATA_CLASS,
-    mode: Optional[str] = None,
-    jurisdictions: Optional[set] = None,
-    prefer: Optional[str] = None,
-) -> dict:
-    """The chosen provider's endpoint and key, for the caller to send the
-    request to. ``mode`` defaults to the Coordinator's current mode;
-    ``prefer`` is passed to choose()."""
-    if mode is None:
-        mode = operational_mode.cached_mode()
-    p = choose(
-        await list_providers(pool),
-        model=model,
-        data_class=data_class,
-        mode=mode,
-        jurisdictions=jurisdictions,
-        prefer=prefer,
-    )
-    return {
-        "provider": p["name"],
-        "endpoint": p["endpoint"],
-        "model": model,
-        "api_key": await store.get(p["name"]),
-    }
+    # None may: say it by the first rule that leaves nobody.
+    left = [p for p in serving if p["enabled"] and p["status"] == "ok"]
+    if not left:
+        why = f"every provider of model {model!r} is disabled or failed its test"
+    elif all(why_not(p, data_class=data_class) is not None for p in left):
+        why = f"no provider of model {model!r} may receive data class {data_class!r}"
+    else:
+        why = f"no provider of model {model!r} is in the allowed jurisdictions"
+    raise NoProvider(why, excluded)

@@ -19,68 +19,103 @@
 #        object, 1 to MAX_MESSAGES messages, each with a known role; an
 #        optional model name of safe characters; stream a boolean. A bad body
 #        is 422 and reaches no engine.
-#     2. placement.place() decides where it runs (#250): this Coordinator's
-#        NODEs, or a registered data-centre engine (#180) for its own models
-#        at or below its data-class ceiling. The data class comes from the
+#     2. placement.plan() decides which engines may serve it and in which
+#        order they are tried (#250, #435): this Coordinator's NODEs, and
+#        the registered data-centre engines (#180) for their own models at or
+#        below their data-class ceiling. The model "auto" lets the router
+#        choose from the administrator's list. The data class comes from the
 #        X-NETTRADES-Data-Class header; missing or unknown means "network",
 #        the most restricted class. No external API and no marketplace is
 #        ever used here. Nothing may serve: 503 with Retry-After.
-#     3. The body is sent on unchanged, to that endpoint only, with only its
-#        own key: the caller's key, cookies and other headers never go
-#        further, and redirects are not followed. The local endpoint is also
-#        checked against the operational mode.
-#     4. The engine's answer comes back unchanged; streamed chunks are
-#        passed on as they arrive. An engine error is reported without the
-#        engine's internals: its own message for a 4xx (shortened), a plain
-#        502 otherwise.
-#     5. One nettrades_inference_request row records the request (migration
-#        0014): who, which model, where it ran, the data class, the status,
-#        the token counts and the timings. Never the prompt, the answer or a
-#        key. A failure to write it is logged and does not fail the request.
+#     3. The body is sent on unchanged (only the model's name is filled in
+#        when the caller left the choice open), to that endpoint only, with
+#        only its own key: the caller's key, cookies and other headers never
+#        go further, and redirects are not followed. Just before it is sent,
+#        placement.address() checks once more that the engine is still in use
+#        and that the operational mode allows its address.
+#     4. If an engine fails before it has sent a piece of its answer, the
+#        next engine of the plan is asked, as the administrator's policy
+#        allows (router_policy.py): it can't be reached, refuses the
+#        Coordinator's key, doesn't have the model, is overloaded, breaks, or
+#        doesn't begin in time; also when the conversation is too long for
+#        it. Any other refusal is about the request itself and goes to the
+#        caller. An answer that has begun is never started again (ADR-007),
+#        and a request that is not streamed has placement.REQUEST_SECONDS for
+#        all its attempts together.
+#     5. The engine's answer comes back unchanged; streamed pieces are passed
+#        on as they arrive. An engine error is reported without the engine's
+#        internals: its own message for a 4xx (shortened), a plain 502 or 504
+#        otherwise, or an error event once a stream has begun. While no
+#        engine has answered a streamed request yet, the caller gets a
+#        comment line now and then, so nothing in between gives up on the
+#        connection.
+#     6. One nettrades_inference_request row records the request (migrations
+#        0014 and 0017): who, which model, where it ran, the data class, the
+#        status, the token counts, the attempts and the timings. Never the
+#        prompt, the answer or a key. A failure to write it is logged and
+#        does not fail the request.
 #
-#   The local endpoint: LLM_BASE_URL, else OPENAI_BASE_URL, else the
-#   llama-cpp service (http://llama-cpp:8080/v1), with DYNAMO_API_KEY when
-#   set. Requests placed there hold a slot in placement's local queue while
-#   they run, so overflow to a registered engine sees the real load.
+#   The local endpoint is placement.local_endpoint(). Requests placed there
+#   hold a slot in placement's local queue while they run, so overflow to a
+#   registered engine sees the real load.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
-import os
-import re
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any, AsyncIterator, Awaitable, Callable, Optional
 
 import httpx
 
 import inference_providers
-import operational_mode
 import placement
+import router_metrics
+import router_policy
+from engine_errors import (
+    EngineFailure,
+    broken,
+    cannot_answer,
+    error_event,
+    refused,
+    reported_in_the_answer,
+)
 
 _logger = logging.getLogger(__name__)
 
-DEFAULT_LOCAL_BASE = "http://llama-cpp:8080/v1"
 MAX_MESSAGES = 2048
 ROLES = ("system", "developer", "user", "assistant", "tool", "function")
 NO_PLACEMENT_RETRY_AFTER = 30
 DATA_CLASS_HEADER = "x-nettrades-data-class"
 
-_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$")
+# About what one picture adds to a prompt.
+IMAGE_TOKENS = 1_000
+
+# A streamed request: how long the caller waits for the first piece before the
+# answer's headers are sent anyway (until then a failure still has its own
+# HTTP status), how often a comment line follows while no engine has answered,
+# and how long an engine may pause within an answer.
+HEADERS_WITHIN_SECONDS = 10.0
+KEEP_ALIVE_SECONDS = 15.0
+STALL_SECONDS = 120.0
+WAITING = b": waiting for the model\n\n"
+
+# Another engine is asked only while at least this much of the request's time
+# is left. With less, it would be cut off and look like a slow one.
+ANOTHER_TRY_SECONDS = 30.0
+
+# A streamed line longer than this is passed on without looking into it.
+MAX_LINE = 1 << 20
 
 
 class BadRequest(Exception):
     """The body is not a valid request; the message is safe to show."""
-
-
-def error_body(message: str, kind: str, code: Optional[str] = None) -> dict:
-    """An error in the OpenAI shape, which OpenAI clients read."""
-    return {"error": {"message": message, "type": kind, "code": code}}
 
 
 # -----------------------------------------------------------------------------
@@ -102,7 +137,9 @@ def check_body(body: Any) -> dict:
         if content is not None and not isinstance(content, (str, list)):
             raise BadRequest(f"messages[{i}].content must be text or a list of parts")
     model = body.get("model")
-    if model is not None and (not isinstance(model, str) or not _MODEL.match(model)):
+    if model is not None and (
+        not isinstance(model, str) or not router_policy.MODEL_NAME.fullmatch(model)
+    ):
         raise BadRequest("'model' must be a model name from GET /v1/models")
     if "stream" in body and not isinstance(body["stream"], bool):
         raise BadRequest("'stream' must be true or false")
@@ -119,86 +156,48 @@ def data_class_of(headers) -> str:
 
 
 # -----------------------------------------------------------------------------
-# 2. Where it runs
+# 2. What it needs, and where it may run
 # -----------------------------------------------------------------------------
-def local_endpoint() -> tuple[str, Optional[str]]:
-    """The NODEs' OpenAI base URL (ending in /v1) and its key, if any."""
-    base = (
-        os.environ.get("LLM_BASE_URL", "").strip()
-        or os.environ.get("OPENAI_BASE_URL", "").strip()
-        or DEFAULT_LOCAL_BASE
+def needs_of(body: dict) -> placement.Needs:
+    """What a checked body asks of a model: the size of the conversation, and
+    whether it brings pictures or tools."""
+    tokens, images = 0, False
+    for m in body["messages"]:
+        content = m.get("content")
+        if isinstance(content, str):
+            tokens += placement.estimate_tokens(content)
+        for part in content if isinstance(content, list) else ():
+            if not isinstance(part, dict):
+                continue
+            if part.get("type") in ("image_url", "input_image", "image"):
+                images = True
+                tokens += IMAGE_TOKENS
+            elif isinstance(part.get("text"), str):
+                tokens += placement.estimate_tokens(part["text"])
+        if m.get("tool_calls"):
+            tokens += placement.estimate_tokens(json.dumps(m["tool_calls"]))
+    tools = body.get("tools") or body.get("functions")
+    if tools:
+        tokens += placement.estimate_tokens(json.dumps(tools))
+    answer = body.get("max_completion_tokens") or body.get("max_tokens") or 0
+    return placement.Needs(
+        prompt_tokens=tokens, answer_tokens=answer, images=images, tools=bool(tools)
     )
-    key = os.environ.get("DYNAMO_API_KEY", "").strip() or None
-    return base.rstrip("/"), key
 
 
-@dataclass
-class Target:
-    placement: placement.Placement
-    url: str  # the chat completions URL
-    api_key: Optional[str]
-
-    @property
-    def kind(self) -> str:
-        return self.placement.kind
-
-    @property
-    def provider(self) -> Optional[str]:
-        return self.placement.provider
-
-
-async def choose(model: Optional[str], data_class: str) -> Target:
-    """Where the request runs, or placement.NoPlacement saying why not."""
-    mode = operational_mode.cached_mode()
-    p = await placement.place(
-        model=model,
-        data_class=data_class,
-        mode=mode,
-        resolver=placement.resolver(),
-        queue=placement.queue(),
-        local_models=placement.local_models(),
-    )
-    if p.kind == "provider":
-        return Target(p, p.endpoint.rstrip("/") + "/v1/chat/completions", p.api_key)
-    base, key = local_endpoint()
-    destination = operational_mode.destination_of_url(base)
-    if not operational_mode.allows(mode, destination):
-        raise placement.NoPlacement(
-            f"the local endpoint is {destination} and the "
-            f"{operational_mode.DISPLAY[mode]} mode does not allow it"
-        )
-    return Target(p, base + "/chat/completions", key)
-
-
-def forward_headers(target: Target, stream: bool) -> dict:
+def forward_headers(api_key: Optional[str], stream: bool) -> dict:
     """The only headers sent on: never the caller's key or cookies."""
     h = {
         "Content-Type": "application/json",
         "Accept": "text/event-stream" if stream else "application/json",
     }
-    if target.api_key:
-        h["Authorization"] = f"Bearer {target.api_key}"
+    if api_key:
+        h["Authorization"] = f"Bearer {api_key}"
     return h
 
 
-def engine_error(status: int, raw: bytes) -> tuple[int, dict]:
-    """What the caller sees for an engine's error answer."""
-    if 400 <= status < 500 and status not in (401, 403, 407):
-        message = "the engine refused the request"
-        try:
-            err = json.loads(raw).get("error")
-            text = err.get("message") if isinstance(err, dict) else err
-            if isinstance(text, str) and text.strip():
-                message = text.strip()[:500]
-        except (ValueError, AttributeError):
-            pass
-        return status, error_body(message, "invalid_request_error")
-    # 5xx, or the engine refusing our own key: not the caller's doing.
-    return 502, error_body("the engine could not answer", "engine_error")
-
-
 # -----------------------------------------------------------------------------
-# 5. The record
+# 6. The record
 # -----------------------------------------------------------------------------
 def new_request_id() -> str:
     return "req_" + uuid.uuid4().hex
@@ -221,6 +220,9 @@ class Record:
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
     first_token_ms: Optional[int] = None
+    served_model: Optional[str] = None
+    attempts: int = 0
+    route_us: Optional[int] = None
 
     def usage(self, usage: Any) -> None:
         if isinstance(usage, dict):
@@ -231,20 +233,21 @@ class Record:
 
 
 async def write(pool, r: Record) -> None:
-    """Write the request's record. A failure is logged, not raised: the
-    caller already has its answer."""
+    """Count the finished request in the metrics and write its record. A
+    failure is logged, not raised: the caller already has its answer."""
+    seconds = max(0.0, time.monotonic() - r.started)
+    router_metrics.count(r, seconds)
     if pool is None:
         return
-    duration = max(0, int((time.monotonic() - r.started) * 1000))
     try:
         async with pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO nettrades_inference_request (request_id, route, key_id,"
                 " principal_id, workspace_id, model, placement, provider, data_class,"
                 " stream, status, http_status, prompt_tokens, completion_tokens,"
-                " first_token_ms, duration_ms)"
+                " first_token_ms, duration_ms, served_model, attempts, route_us)"
                 " VALUES (%s, 'chat.completions', %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-                " %s, %s, %s, %s, %s)",
+                " %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     r.request_id,
                     r.key_id,
@@ -260,7 +263,10 @@ async def write(pool, r: Record) -> None:
                     r.prompt_tokens,
                     r.completion_tokens,
                     r.first_token_ms,
-                    duration,
+                    int(seconds * 1000),
+                    r.served_model,
+                    r.attempts,
+                    r.route_us,
                 ),
             )
     except Exception as e:
@@ -270,166 +276,357 @@ async def write(pool, r: Record) -> None:
 
 
 # -----------------------------------------------------------------------------
-# 3 and 4. Sending and answering
+# 3 to 5. Sending and answering
 # -----------------------------------------------------------------------------
-def engine_client() -> httpx.AsyncClient:
-    """placement's engine client: no redirects, the engine timeout."""
-    return placement.engine_client()
+class _Events:
+    """Reads an engine's streamed answer as it passes: the number of pieces,
+    the usage object, the end mark, and an error in place of an answer. The
+    text is not changed; what is not a complete line yet is held back until
+    the rest of it has arrived."""
 
+    def __init__(self):
+        self.pieces = 0
+        self.usage: Optional[dict] = None
+        self.done = False
+        # The status and error answer of an error event.
+        self.error: Optional[tuple[int, bytes]] = None
+        self._tail = b""
 
-async def complete(target: Target, body: dict, record: Record) -> tuple[int, Any]:
-    """A request that is not streamed: (status, JSON answer)."""
-    async with contextlib.AsyncExitStack() as stack:
-        if target.kind == "local":
-            await stack.enter_async_context(placement.queue().slot())
-        client = await stack.enter_async_context(engine_client())
+    def feed(self, chunk: bytes) -> bytes:
+        """What can be passed on after this chunk: every complete line up to
+        an error, which is the caller's to report."""
+        self._tail += chunk
+        cut = self._tail.rfind(b"\n") + 1
+        if not cut and len(self._tail) <= MAX_LINE:
+            return b""
+        cut = cut or len(self._tail)
+        text, self._tail = self._tail[:cut], self._tail[cut:]
+        position = 0
+        for line in text.splitlines(keepends=True):
+            self._line(line.strip())
+            if self.error is not None:
+                return text[:position]
+            position += len(line)
+        return text
+
+    def rest(self) -> bytes:
+        """The end of an answer that did not end with a line break."""
+        text, self._tail = self._tail, b""
+        self._line(text.strip())
+        return b"" if self.error is not None else text
+
+    def _line(self, line: bytes) -> None:
+        if not line.startswith(b"data:"):
+            return
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            self.done = True
+            return
+        if not data:
+            return
+        self.pieces += 1
+        if b'"usage"' not in data and b'"error"' not in data:
+            return
         try:
-            r = await client.post(
-                target.url, json=body, headers=forward_headers(target, False)
-            )
-        except httpx.HTTPError as e:
-            _logger.warning(
-                "inference request %s: engine unreachable (%s)",
-                record.request_id,
-                type(e).__name__,
-            )
-            record.status, record.http_status = "engine_error", 502
-            return 502, error_body("the engine could not be reached", "engine_error")
-        if r.status_code != 200:
-            status, err = engine_error(r.status_code, r.content)
-            _logger.warning(
-                "inference request %s: engine answered %d",
-                record.request_id,
-                r.status_code,
-            )
-            record.status, record.http_status = "engine_error", status
-            return status, err
-        try:
-            answer = r.json()
+            obj = json.loads(data)
         except ValueError:
-            record.status, record.http_status = "engine_error", 502
-            return 502, error_body("the engine's answer was not JSON", "engine_error")
-        if isinstance(answer, dict):
-            record.usage(answer.get("usage"))
-        return 200, answer
+            return
+        if isinstance(obj, dict) and isinstance(obj.get("usage"), dict):
+            self.usage = obj["usage"]
+        self.error = reported_in_the_answer(obj)
 
 
-class _SSEUsage:
-    """Reads the usage object and the end mark from streamed chunks as they
-    pass, without changing them. Only complete lines are parsed."""
+class Exchange:
+    """One request on its way through the engines of its plan.
 
-    def __init__(self, record: Record):
-        self.record = record
-        self.buffer = b""
+    Not streamed: complete(). Streamed: open() returns once an engine has
+    sent the first piece of its answer, stream() gives the answer, and close()
+    must be awaited once the response is over, whatever happened.
+    """
 
-    def feed(self, chunk: bytes) -> None:
-        self.buffer += chunk
-        *lines, self.buffer = self.buffer.split(b"\n")
-        for line in lines:
-            line = line.strip()
-            if not line.startswith(b"data:"):
-                continue
-            data = line[5:].strip()
-            if data == b"[DONE]":
-                # The answer is complete. OpenAI clients close the stream as
-                # soon as they read this, often before the engine's stream
-                # is read to its end.
-                self.record.status = "ok"
-                continue
-            if not data:
-                continue
-            try:
-                obj = json.loads(data)
-            except ValueError:
-                continue
-            if isinstance(obj, dict) and obj.get("usage"):
-                self.record.usage(obj["usage"])
-        if len(self.buffer) > 1 << 20:  # a line this long is not usage
-            self.buffer = b""
-
-
-async def open_stream(target: Target, body: dict, record: Record):
-    """Start a streamed request. Returns (status, error JSON, None, None)
-    when the engine refuses, or (200, None, chunks, close): chunks passes
-    the engine's bytes on; close releases the engine connection and the
-    local queue slot, and must be awaited once the response is over, even
-    when chunks was never read (the caller went away first)."""
-    stack = contextlib.AsyncExitStack()
-    if target.kind == "local":
-        await stack.enter_async_context(placement.queue().slot())
-    client = await stack.enter_async_context(engine_client())
-    try:
-        req = client.build_request(
-            "POST", target.url, json=body, headers=forward_headers(target, True)
+    def __init__(self, body: dict, record: Record, caller: Optional[str] = None):
+        """Decides where a checked body may run. ``caller`` tells the
+        conversations of different callers apart. Raises
+        placement.NoPlacement, placement.Unsuitable or BadRequest."""
+        self._since = time.perf_counter()
+        self.body, self.record = body, record
+        self.policy = router_policy.current()
+        conversations = placement.conversations()
+        self._conversation = conversations.key(
+            body.get("model"), caller, body["messages"]
         )
-        resp = await client.send(req, stream=True)
-    except httpx.HTTPError as e:
-        await stack.aclose()
-        _logger.warning(
-            "inference request %s: engine unreachable (%s)",
-            record.request_id,
-            type(e).__name__,
+        self.plan = placement.plan(
+            model=body.get("model"),
+            data_class=record.data_class,
+            now=placement.situation(),
+            needs=needs_of(body),
+            previous=conversations.engine(self._conversation),
         )
-        record.status, record.http_status = "engine_error", 502
-        return (
-            502,
-            error_body("the engine could not be reached", "engine_error"),
-            None,
-            None,
-        )
-    stack.push_async_callback(resp.aclose)
-    if resp.status_code != 200:
-        raw = await resp.aread()
-        await stack.aclose()
-        status, err = engine_error(resp.status_code, raw)
-        record.status, record.http_status = "engine_error", status
-        return status, err, None, None
-
-    usage = _SSEUsage(record)
-
-    record.status = "interrupted"  # until the stream ends cleanly
-
-    async def chunks():
+        self._payloads: dict[Optional[str], bytes] = {}
         try:
-            # Decoded bytes: the engine may compress its answer, and the
-            # caller gets our own headers, not the engine's encoding.
-            async for chunk in resp.aiter_bytes():
-                if record.first_token_ms is None:
-                    record.first_token_ms = int(
-                        (time.monotonic() - record.started) * 1000
-                    )
-                usage.feed(chunk)
-                yield chunk
-            record.status = "ok"
-        except (httpx.HTTPError, httpx.StreamError) as e:
-            _logger.warning(
-                "inference request %s: stream broke (%s)",
-                record.request_id,
-                type(e).__name__,
+            self._payload(self.plan.first.model)
+        except ValueError:  # NaN, or half of a surrogate pair
+            raise BadRequest(
+                "the body holds a number or a text that JSON can't carry"
+            ) from None
+        # Of the engine that serves a streamed request:
+        self._stack: Optional[contextlib.AsyncExitStack] = None
+        self._attempt = None
+        self._read: Optional[AsyncIterator[bytes]] = None
+        self._events = _Events()
+        self._held = b""
+
+    def _payload(self, model: Optional[str]) -> bytes:
+        """The body for an engine: as it came, with the model's name when the
+        caller left the choice to the router."""
+        if model not in self._payloads:
+            body = self.body
+            if model is not None and body.get("model") != model:
+                body = {**body, "model": model}
+            self._payloads[model] = json.dumps(
+                body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+            ).encode()
+        return self._payloads[model]
+
+    def _left(self) -> float:
+        """How much of the time for one request is left, in seconds."""
+        return placement.REQUEST_SECONDS - (time.monotonic() - self.record.started)
+
+    async def _in_turn(
+        self, ask: Callable[..., Awaitable[Any]], limit: Optional[float]
+    ) -> Any:
+        """Ask the engines of the plan one after the other until one serves.
+        ``limit`` is the time each may take to begin while a better one is
+        left: one that has not just failed itself. Raises the last
+        EngineFailure when none serves."""
+        record = self.record
+        tries = self.plan.tries(self.policy)
+        failure: Optional[EngineFailure] = None
+        for n, p in enumerate(tries, 1):
+            record.placement, record.provider = p.kind, p.provider
+            record.served_model, record.attempts = p.model, n
+            _logger.info(
+                "inference request %s: %s (%s)", record.request_id, p.public(), p.reason
             )
+            attempt = placement.stats().start(p.engine, p.model, self.plan.size)
+            better = any(other.state != "resting" for other in tries[n:])
+            try:
+                result = await ask(p, attempt, limit if better else None)
+            except EngineFailure as e:
+                attempt.end()
+                self._failed(p, attempt, e)
+                failure = e
+                if not e.elsewhere or self._left() < ANOTHER_TRY_SECONDS:
+                    break
+                continue
+            except BaseException:  # the caller went away, or the service stops
+                attempt.end()
+                raise
+            if n > 1:
+                router_metrics.FAILOVERS.inc()
+            return result
+        record.status, record.http_status = "engine_error", failure.status
+        raise failure
 
-    return 200, None, chunks(), stack.aclose
-
-
-async def model_list(pool) -> dict:
-    """GET /v1/models: the NODEs' models and the models of registered
-    engines that may serve now. Engines' names and endpoints are not shown."""
-    names = set(placement.local_models() or ())
-    if not names:
-        default = (
-            os.environ.get("NETTRADES_DEFAULT_MODEL", "").strip()
-            or os.environ.get("MODEL_NAME", "").strip()
+    def _failed(self, p: placement.Placement, attempt, e: EngineFailure) -> None:
+        e.tell(attempt)
+        router_metrics.FAILURES.labels(p.engine, e.why).inc()
+        _logger.warning(
+            "inference request %s: engine %s failed (%s)",
+            self.record.request_id,
+            p.engine,
+            e.why,
         )
-        if default:
-            names.add(default)
-    mode = operational_mode.cached_mode()
-    if pool is not None and operational_mode.allows(mode, operational_mode.LOCAL):
+
+    async def _call(
+        self, p: placement.Placement, stream: bool, stack: contextlib.AsyncExitStack
+    ) -> httpx.Response:
+        """Send the request to one engine: its answer with status 200, not
+        read yet, or EngineFailure. ``stack`` closes what this opens. An
+        engine that refuses its key is asked once more if the key in OpenBao
+        is a new one."""
+        if p.kind == "local":
+            await stack.enter_async_context(placement.queue().slot())
+        base, key = await placement.address(p)
+        client = placement.engine_client()
+        for again in (True, False):
+            request = client.build_request(
+                "POST",
+                base + "/chat/completions",
+                content=self._payload(p.model),
+                headers=forward_headers(key, stream),
+            )
+            if self.record.route_us is None:
+                self.record.route_us = int((time.perf_counter() - self._since) * 1e6)
+            try:
+                response = await client.send(request, stream=True)
+            except httpx.HTTPError as e:
+                raise broken(e) from None
+            stack.push_async_callback(response.aclose)
+            if not (again and p.provider and response.status_code in (401, 403)):
+                break
+            key = await inference_providers.renewed_api_key(p.provider, p.endpoint, key)
+            if key is None:
+                break
+            await response.aclose()
+        if response.status_code != 200:
+            try:
+                raw = await response.aread()
+            except httpx.HTTPError:
+                raw = b""
+            raise refused(response.status_code, raw, response.headers)
+        return response
+
+    def _served(self, tokens: Optional[int]) -> None:
+        """An engine's answer is complete."""
+        self._attempt.answered(tokens)
+        placement.conversations().served(self._conversation, self.record.provider)
+
+    # --- not streamed ---------------------------------------------------------
+    async def complete(self) -> bytes:
+        """The answer, JSON as the engine wrote it, or EngineFailure."""
+        return await self._in_turn(self._whole, None)
+
+    async def _whole(self, p, attempt, _limit) -> bytes:
+        self._attempt = attempt
+        async with contextlib.AsyncExitStack() as stack:
+            try:
+                async with asyncio.timeout(self._left()):
+                    response = await self._call(p, False, stack)
+                    raw = await response.aread()
+            except (httpx.HTTPError, TimeoutError) as e:
+                raise broken(e) from None
+            try:
+                answer = json.loads(raw)
+            except ValueError:
+                raise cannot_answer("invalid") from None
+            error = reported_in_the_answer(answer)
+            if error is not None:
+                raise refused(*error)
+        if isinstance(answer, dict):
+            self.record.usage(answer.get("usage"))
+        self._served(self.record.completion_tokens)
+        attempt.end()
+        return raw
+
+    # --- streamed ---------------------------------------------------------------
+    async def open(self) -> None:
+        """Returns once an engine has sent the first piece of its answer.
+        Raises EngineFailure when none does."""
+        self.record.status = "interrupted"  # until the answer is complete
+        await self._in_turn(self._begin, self.policy["first_token_limit_seconds"])
+
+    async def _begin(self, p, attempt, limit: Optional[float]) -> None:
+        self._events = _Events()
+        async with contextlib.AsyncExitStack() as stack:
+            try:
+                async with asyncio.timeout(limit):
+                    response = await self._call(p, True, stack)
+                    # Decoded bytes: the engine may compress its answer, and
+                    # the caller gets our own headers, not the engine's.
+                    self._read = response.aiter_bytes()
+                    self._held = await self._first_piece()
+            except (httpx.HTTPError, httpx.StreamError, TimeoutError) as e:
+                raise broken(e) from None
+            attempt.piece()
+            self._attempt = attempt
+            self._stack = stack.pop_all()
+        record = self.record
+        record.first_token_ms = int((time.monotonic() - record.started) * 1000)
+
+    async def _first_piece(self) -> bytes:
+        """The beginning of the answer, up to its first piece. An engine can
+        still report an error here, after its status 200."""
+        held, events = b"", self._events
+        async for chunk in self._read:
+            held += events.feed(chunk)
+            if events.error is not None:
+                raise refused(*events.error)
+            if events.pieces or events.done or len(held) > MAX_LINE:
+                return held
+        held += events.rest()
+        if events.error is not None:
+            raise refused(*events.error)
+        if events.pieces or events.done:
+            return held
+        raise cannot_answer("invalid")
+
+    async def stream(self, opening: asyncio.Task) -> AsyncIterator[bytes]:
+        """The response's body. ``opening`` is the task that runs open(); as
+        long as it isn't done, a comment line is sent now and then."""
+        while not opening.done():
+            await asyncio.wait({opening}, timeout=KEEP_ALIVE_SECONDS)
+            if not opening.done():
+                yield WAITING
         try:
-            for p in await inference_providers.list_providers(pool):
-                if p["enabled"] and p["status"] == "ok":
-                    names.update(m["name"] for m in p["models"])
-        except Exception as e:
-            _logger.error("provider models not listed: %s", type(e).__name__)
+            opening.result()
+        except EngineFailure as e:
+            self.record.http_status = 200  # the headers were sent already
+            yield error_event(e.error)
+            return
+        async for piece in self._pieces():
+            yield piece
+
+    async def _pieces(self) -> AsyncIterator[bytes]:
+        events, record = self._events, self.record
+        failure: Optional[EngineFailure] = None
+        text, self._held = self._held, b""
+        while True:
+            if events.done:
+                # The answer is complete, which is noted before the end mark
+                # is passed on: OpenAI clients close the stream as soon as
+                # they read it, often before the engine's stream is read to
+                # its end.
+                record.status = "ok"
+            if text:
+                yield text
+            if events.error is not None:
+                break
+            try:
+                async with asyncio.timeout(STALL_SECONDS):
+                    chunk = await anext(self._read)
+            except StopAsyncIteration:
+                text = events.rest()
+                if text:
+                    yield text
+                break
+            except (httpx.HTTPError, httpx.StreamError, TimeoutError) as e:
+                failure = broken(e)
+                break
+            self._attempt.piece()
+            text = events.feed(chunk)
+        if events.error is not None:
+            failure = refused(*events.error)
+            record.status = "engine_error"
+        if failure is None or events.done:
+            record.status = "ok"
+            return
+        self._failed(self._tried(), self._attempt, failure)
+        yield error_event(failure.error)
+
+    def _tried(self) -> placement.Placement:
+        """The engine that is serving, for the log."""
+        return self.plan.placements[self.record.attempts - 1]
+
+    async def close(self) -> None:
+        """Release the engine's connection and the place in the queue."""
+        stack, self._stack = self._stack, None
+        if stack is None:
+            return
+        self.record.usage(self._events.usage)
+        if self.record.status == "ok":
+            self._served(self.record.completion_tokens or self._events.pieces)
+        self._attempt.end()
+        await stack.aclose()
+
+
+def model_list() -> dict:
+    """GET /v1/models: the NODEs' models and the models of registered
+    engines that may serve now, and "auto" when the administrator has made a
+    list for it. Engines' names and endpoints are not shown."""
+    names = placement.served_models()
+    if any(e["model"] in names for e in router_policy.current()["auto_models"]):
+        names.add(placement.AUTO)
     return {
         "object": "list",
         "data": [

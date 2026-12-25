@@ -26,10 +26,14 @@
 #   Reading the mode:
 #     refresh()      async; reads the database (through the pool given to
 #                    configure() at startup) and remembers the value.
-#                    The supervisor calls it once per request.
+#                    The supervisor calls it once per request, and the
+#                    router every few seconds (placement.refresh).
 #     cached_mode()  sync; the value refresh() last read, if it is at most
 #                    CACHE_SECONDS old, otherwise "sovereign". For code that
-#                    cannot await, such as the LLM factory.
+#                    cannot await, such as the LLM factory, or should not
+#                    wait for the database, such as the router.
+#   Reads can overlap with each other and with a change: the one that began
+#   last counts, so a slow read never brings back an older mode.
 #
 #   Destinations of an LLM base URL (destination_of_url):
 #     LOCAL     loopback, private and unique-local addresses, single-label
@@ -171,9 +175,13 @@ def reset_cache() -> None:
     _cached, _cached_at = None, 0.0
 
 
-def _remember(mode: str) -> None:
+def _remember(mode: str, as_of: Optional[float] = None) -> None:
+    """Keep the mode as it was at ``as_of`` (time.monotonic(); None = now),
+    unless a later one is known already."""
     global _cached, _cached_at
-    _cached, _cached_at = normalise(mode), time.monotonic()
+    as_of = time.monotonic() if as_of is None else as_of
+    if _cached is None or as_of >= _cached_at:
+        _cached, _cached_at = normalise(mode), as_of
 
 
 def cached_mode() -> str:
@@ -208,16 +216,17 @@ async def refresh() -> str:
     sovereign, and sovereign is remembered, so nothing is sent out of the
     organisation while the mode cannot be confirmed.
     """
+    started = time.monotonic()
     if _pool is None:
-        _remember(DEFAULT)
+        _remember(DEFAULT, started)
         return DEFAULT
     try:
         mode = (await read(_pool))["mode"]
     except Exception as e:  # fail closed on any read problem
         _logger.error("Operational mode unreadable, using 100%% Sovereign AI: %s", e)
         mode = DEFAULT
-    _remember(mode)
-    return mode
+    _remember(mode, started)
+    return _cached or DEFAULT
 
 
 async def set_mode(pool, mode: str, *, changed_by: str) -> dict:

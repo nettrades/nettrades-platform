@@ -276,16 +276,22 @@ def provider(
     }
 
 
-def test_choose_uses_only_the_providers_own_models():
+def usable(providers, **request):
+    """The names of the providers that may serve a request."""
+    request = {
+        "model": "llama-3.1-70b",
+        "data_class": "network",
+        "mode": "sovereign",
+    } | request
+    may, _excluded = ip.usable(ip.Registry.of(providers), **request)
+    return [p["name"] for p in may]
+
+
+def test_only_a_models_own_providers_are_used():
     ps = [provider("a", models=("other",)), provider("b")]
-    assert (
-        ip.choose(ps, model="llama-3.1-70b", data_class="network", mode="sovereign")[
-            "name"
-        ]
-        == "b"
-    )
+    assert usable(ps) == ["b"]
     with pytest.raises(ip.NoProvider):
-        ip.choose(ps, model="not-registered", data_class="shareable", mode="cloud")
+        usable(ps, model="not-registered", data_class="shareable", mode="cloud")
 
 
 def test_a_request_above_the_ceiling_is_not_routed_there():
@@ -294,27 +300,18 @@ def test_a_request_above_the_ceiling_is_not_routed_there():
     ps = [provider("other-site", ceiling="organisation")]
     for mode in ("sovereign", "hybrid", "cloud"):
         with pytest.raises(ip.NoProvider) as e:
-            ip.choose(ps, model="llama-3.1-70b", data_class="network", mode=mode)
+            usable(ps, mode=mode)
         assert "data class" in str(e.value)
+        assert list(e.value.excluded) == ["other-site"]
     for data_class in ("organisation", "trusted-provider", "shareable"):
-        assert (
-            ip.choose(ps, model="llama-3.1-70b", data_class=data_class, mode="cloud")[
-                "name"
-            ]
-            == "other-site"
-        )
+        assert usable(ps, data_class=data_class, mode="cloud") == ["other-site"]
 
 
 def test_registered_engines_serve_in_100_percent_sovereign_ai():
     # ADR-045 decision 8: the organisation's own data centre is local computing.
     ps = [provider("dc1")]
     for mode in ("sovereign", "hybrid", "cloud"):
-        assert (
-            ip.choose(ps, model="llama-3.1-70b", data_class="network", mode=mode)[
-                "name"
-            ]
-            == "dc1"
-        )
+        assert usable(ps, mode=mode) == ["dc1"]
 
 
 def test_registered_hosts_count_as_the_organisations_own(monkeypatch):
@@ -337,37 +334,56 @@ def test_disabled_failed_and_foreign_providers_are_not_chosen():
         provider("bad", status="failed"),
         provider("abroad", jurisdiction="US"),
     ]
-    with pytest.raises(ip.NoProvider):
-        ip.choose(
-            ps,
-            model="llama-3.1-70b",
-            data_class="shareable",
-            mode="cloud",
-            jurisdictions={"GB", "DE"},
-        )
+    request = {
+        "data_class": "shareable",
+        "mode": "cloud",
+        "jurisdictions": {"GB", "DE"},
+    }
+    with pytest.raises(ip.NoProvider) as e:
+        usable(ps, **request)
+    # Each one has its own reason; so does each next to a provider that may.
+    reasons = {
+        "off": "it is disabled",
+        "bad": "it failed its last test",
+        "abroad": "it is not in an allowed jurisdiction",
+    }
+    assert e.value.excluded == reasons
+    may, excluded = ip.usable(
+        ip.Registry.of([*ps, provider("dc1")]), model="llama-3.1-70b", **request
+    )
+    assert [p["name"] for p in may] == ["dc1"] and excluded == reasons
 
 
-def test_choose_is_deterministic_and_refuses_unknown_inputs():
+def test_the_order_is_fixed_and_unknown_inputs_are_refused():
     ps = [provider("zeta"), provider("alpha")]
-    assert (
-        ip.choose(ps, model="llama-3.1-70b", data_class="shareable", mode="cloud")[
-            "name"
-        ]
-        == "alpha"
-    )
-    assert (
-        ip.choose(
-            list(reversed(ps)),
-            model="llama-3.1-70b",
-            data_class="shareable",
-            mode="cloud",
-        )["name"]
-        == "alpha"
-    )
+    request = {"data_class": "shareable", "mode": "cloud"}
+    assert usable(ps, **request) == ["alpha", "zeta"]
+    assert usable(reversed(ps), **request) == ["alpha", "zeta"]
     with pytest.raises(ip.NoProvider):
-        ip.choose(ps, model="llama-3.1-70b", data_class="public", mode="cloud")
+        usable(ps, data_class="public", mode="cloud")
     with pytest.raises(ip.NoProvider):
-        ip.choose(ps, model="llama-3.1-70b", data_class="shareable", mode="unknown")
+        usable(ps, data_class="shareable", mode="unknown")
+
+
+def test_a_registry_that_is_unknown_or_old_serves_nothing(monkeypatch):
+    request = {
+        "model": "llama-3.1-70b",
+        "data_class": "network",
+        "mode": "sovereign",
+    }
+    with pytest.raises(ip.NoProvider, match="registry is not available"):
+        ip.usable(ip.Registry(), **request)
+    registry = ip.Registry.of([provider("dc1")])
+    assert ip.usable(registry, **request)
+    monkeypatch.setattr(ip, "REGISTRY_SECONDS", -1.0)
+    with pytest.raises(ip.NoProvider, match="registry is not available"):
+        ip.usable(registry, **request)
+
+
+def test_the_name_that_asks_for_a_choice_can_not_be_registered():
+    spec = {**SPEC, "models": [{"name": "auto", "identity": "x"}]}
+    with pytest.raises(ip.Invalid, match="reserved"):
+        ip.validate(spec)
 
 
 # -----------------------------------------------------------------------------
@@ -427,7 +443,7 @@ def test_an_authenticated_endpoint_is_registered_with_the_key_only_in_openbao(
         assert [p["name"] for p in listed] == ["dc1"]
 
     run(infra, go)
-    assert kv.data == {"dc1": {"api_key": KEY}}
+    assert kv.data == {"dc1": {"api_key": KEY, "endpoint": SPEC["endpoint"]}}
     assert KEY not in everything_in_the_database(infra)
     assert KEY not in caplog.text
     # The checks ran: no key, a wrong key, the right key for the list and one completion.
@@ -465,7 +481,7 @@ def test_a_second_provider_with_the_same_name_does_not_touch_the_first(infra, tm
             )
 
     run(infra, go)
-    assert kv.data == {"dc1": {"api_key": KEY}}
+    assert kv.data == {"dc1": {"api_key": KEY, "endpoint": SPEC["endpoint"]}}
 
 
 def test_a_database_failure_removes_the_credential_it_stored(infra, tmp_path):
@@ -491,6 +507,13 @@ def test_test_disable_enable_and_remove(infra, tmp_path, caplog):
     server = FakeProvider()
     t = httpx.MockTransport(server)
 
+    ip.configure(store)
+    request = {
+        "model": "llama-3.1-70b",
+        "data_class": "shareable",
+        "mode": "sovereign",
+    }
+
     async def go(pool):
         await ip.register(pool, store, SPEC, KEY, changed_by="t", transport=t)
 
@@ -499,13 +522,7 @@ def test_test_disable_enable_and_remove(infra, tmp_path, caplog):
         assert result["ok"] is False and result["checks"]["completion"] is False
         assert (await ip.get(pool, "dc1"))["status"] == "failed"
         with pytest.raises(ip.NoProvider):
-            await ip.resolve(
-                pool,
-                store,
-                model="llama-3.1-70b",
-                data_class="shareable",
-                mode="sovereign",
-            )
+            ip.usable(ip.registry(), **request)
 
         server.completion_status = 200
         result = await ip.test(pool, store, "dc1", changed_by="t", transport=t)
@@ -514,20 +531,13 @@ def test_test_disable_enable_and_remove(infra, tmp_path, caplog):
             "checks": {"auth": True, "models": True, "completion": True},
             "error": "",
         }
-        chosen = await ip.resolve(
-            pool, store, model="llama-3.1-70b", data_class="shareable", mode="sovereign"
-        )
-        assert chosen["endpoint"] == ENDPOINT and chosen["api_key"] == KEY
+        (chosen,), _ = ip.usable(ip.registry(), **request)
+        assert chosen["endpoint"] == ENDPOINT
+        assert await ip.api_key("dc1", ENDPOINT) == KEY
 
         await ip.set_enabled(pool, "dc1", False, changed_by="t")
         with pytest.raises(ip.NoProvider):
-            await ip.resolve(
-                pool,
-                store,
-                model="llama-3.1-70b",
-                data_class="shareable",
-                mode="sovereign",
-            )
+            ip.usable(ip.registry(), **request)
         await ip.set_enabled(pool, "dc1", True, changed_by="t")
 
         out = await ip.remove(pool, store, "dc1", changed_by="t")
@@ -538,6 +548,7 @@ def test_test_disable_enable_and_remove(infra, tmp_path, caplog):
             await ip.remove(pool, store, "dc1", changed_by="t")
 
     run(infra, go)
+    ip.configure(None)
     assert kv.data == {}
     assert KEY not in caplog.text
     assert [
@@ -556,8 +567,26 @@ def test_the_store_refuses_without_its_token(tmp_path):
         "http://openbao:8200", token, transport=httpx.MockTransport(kv)
     )
     with pytest.raises(ip.CredentialStoreError):
-        asyncio.run(store.put_new("dc1", KEY))
+        asyncio.run(store.put_new("dc1", KEY, SPEC["endpoint"]))
     assert kv.data == {}
+
+
+def test_a_key_is_given_out_only_for_its_own_endpoint(tmp_path):
+    """A provider can be removed and registered again elsewhere, under the
+    same name, while a request or another replica still has the old address."""
+    kv = FakeKV()
+    store = make_store(tmp_path, kv)
+
+    async def go():
+        await store.put_new("dc1", KEY, SPEC["endpoint"])
+        assert await store.get("dc1", SPEC["endpoint"]) == KEY
+        with pytest.raises(ip.CredentialStoreError, match="another endpoint"):
+            await store.get("dc1", "https://elsewhere.example")
+        del kv.data["dc1"]["endpoint"]
+        with pytest.raises(ip.CredentialStoreError, match="malformed"):
+            await store.get("dc1", SPEC["endpoint"])
+
+    asyncio.run(go())
 
 
 # -----------------------------------------------------------------------------

@@ -148,6 +148,7 @@ nav:
       - Identity and Sign-in: developer/identity.md
       - Application Keys: developer/application-keys.md
       - Inference API: developer/inference-api.md
+      - AI Router: developer/ai-router.md
       - Backup & Restore: developer/backup-and-restore.md
       - Performance Tuning: developer/performance-tuning.md
 
