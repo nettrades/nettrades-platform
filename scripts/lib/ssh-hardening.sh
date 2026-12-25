@@ -22,6 +22,14 @@
 #                           script (SSH_CONNECTION, SSH_CLIENT, else
 #                           `who -m`), or nothing for a local console.
 #   address_in_networks <ip> <list>   0 if <ip> is in one of the networks.
+#   ssh_login_key_present   0 if a user other than root (root can't sign in
+#                           over SSH) has a key in ~/.ssh/authorized_keys.
+#   nettrades_ask_ssh_key <user> <home>   asks the person for their public
+#                           key and lets <user> sign in with it. Enter goes on
+#                           without one.
+#   ssh_answers <host> <port> [<seconds>]   0 if an SSH server answers there,
+#                           at once or within that time. It is only greeted:
+#                           nobody signs in.
 #   nettrades_sshd_dropin <list>      the contents of
 #                           /etc/ssh/sshd_config.d/00-nettrades.conf: no root
 #                           login and no password sign-in, except password
@@ -81,6 +89,62 @@ try:
 except ValueError:
     sys.exit(1)
 ' "$1" "$2"
+}
+
+ssh_login_key_present() {
+    local home f
+    for home in "${NETTRADES_HOMES:-/home}"/*; do
+        f="$home/.ssh/authorized_keys"
+        if sudo test -s "$f" && sudo grep -qE '^(ssh-|ecdsa-|sk-)' "$f"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+nettrades_ask_ssh_key() {
+    local user="$1" home="$2" group line keys="$2/.ssh/authorized_keys"
+    echo ""
+    echo "Do you want to sign in to this computer from outside its network? Then it"
+    echo "needs your public SSH key. On your own computer, this shows it:"
+    echo "  cat ~/.ssh/id_ed25519.pub      (or make one first: ssh-keygen -t ed25519)"
+    for _ in 1 2 3; do
+        read -rp "Paste the public key, or press Enter to go on without: " line || line=""
+        line="$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' <<< "$line")"
+        if [[ -z "$line" ]]; then
+            echo "No key added. You can add it later to $keys."
+            return 0
+        fi
+        # A public key starts with its type. ssh-keygen also reads private
+        # keys, which must not end up in this file.
+        if [[ "$line" =~ ^(ssh-|ecdsa-|sk-) ]] && ssh-keygen -l -f - <<< "$line" &> /dev/null; then
+            group="$(id -gn "$user")"
+            sudo install -d -m 700 -o "$user" -g "$group" "$home/.ssh"
+            sudo touch "$keys"
+            if ! sudo grep -qxF "$line" "$keys"; then
+                # A last line without a line end would swallow the new key.
+                if [[ -n "$(sudo tail -c 1 "$keys")" ]]; then echo | sudo tee -a "$keys" > /dev/null; fi
+                echo "$line" | sudo tee -a "$keys" > /dev/null
+            fi
+            sudo chown "$user:$group" "$keys"
+            sudo chmod 600 "$keys"
+            echo "$user can now sign in with this key."
+            return 0
+        fi
+        echo "That is not a public key. It is one line that starts with ssh-ed25519, ssh-rsa or ecdsa-."
+    done
+    echo "No key added. You can add it later to $keys."
+}
+
+ssh_answers() {
+    local until=$((SECONDS + ${3:-0}))
+    # bash -c, so that `timeout` can end it; the server says "SSH-2.0-..."
+    # as soon as somebody connects.
+    until timeout 5 bash -c 'exec 3<> "/dev/tcp/$1/$2" && read -r hello <&3 && [[ "$hello" == SSH-* ]]' \
+            ssh_answers "$1" "$2" 2> /dev/null; do
+        ((SECONDS < until)) || return 1
+        sleep 1
+    done
 }
 
 nettrades_sshd_dropin() {
