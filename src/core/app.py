@@ -710,11 +710,9 @@ async def _apply_changes(announced: Optional[set[str]]) -> None:
             if kind == "node":
                 _forget_credential(node_key)
                 get_health_monitor().unregister_node(node_key)
-        if all(change.startswith("node:") for change in announced):
-            return
     pool = _infra_pool()
     if pool is not None:
-        await placement.read_settings(pool)
+        await placement.read_settings(pool, announced)
 
 
 async def _node_credential(pool, node_key: str) -> Optional[dict]:

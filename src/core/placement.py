@@ -999,14 +999,24 @@ def situation(workspace_id: Optional[str] = None) -> Situation:
     )
 
 
-async def read_settings(pool) -> None:
+# What administrators set, by the name that the database announces a change of
+# it with (migration 0024).
+_SETTINGS = {
+    "inference_provider": lambda pool: inference_providers.refresh(pool),
+    "router_policy": lambda pool: router_policy.refresh(pool),
+    "model_rule": lambda pool: model_rules.refresh(pool),
+    "operational_mode": lambda pool: operational_mode.refresh(),
+}
+
+
+async def read_settings(pool, changed: Optional[set[str]] = None) -> None:
     """Read again what administrators set: the registered engines, the
-    routing policy, the rules for the models and the operational mode. Never
-    raises; each part says itself what happens while it can't be read."""
-    await inference_providers.refresh(pool)
-    await router_policy.refresh(pool)
-    await model_rules.refresh(pool)
-    await operational_mode.refresh()
+    routing policy, the rules for the models and the operational mode; with
+    ``changed``, only those. Never raises; each part says itself what happens
+    while it can't be read."""
+    for name, read in _SETTINGS.items():
+        if changed is None or name in changed:
+            await read(pool)
 
 
 async def refresh(pool) -> None:
