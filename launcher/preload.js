@@ -46,7 +46,6 @@ contextBridge.exposeInMainWorld('api', {
     getModelsDir: () => ipcRenderer.invoke('get-models-dir'),
     getServerUrl: () => ipcRenderer.invoke('get-server-url'),
     saveServerUrl: (url) => ipcRenderer.invoke('save-server-url', url),
-    listEmergencyAudit: () => ipcRenderer.invoke('list-emergency-audit'),
     showWindow: () => ipcRenderer.invoke('show-window'),
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -85,14 +84,6 @@ contextBridge.exposeInMainWorld('api', {
     // ──────────────────────────────────────────────────────────────────────────
     getHubConfig: () => ipcRenderer.invoke('get-hub-config'),
     saveHubConfig: (hub) => ipcRenderer.invoke('save-hub-config', hub),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Emergency Access Management
-    // ──────────────────────────────────────────────────────────────────────────
-
-    listEmergencyUsers: () => ipcRenderer.invoke('list-emergency-users'),
-    revokeEmergencyUser: (login) => ipcRenderer.invoke('revoke-emergency-user', login),
-    createEmergencyUser: (duration) => ipcRenderer.invoke('create-emergency-user', duration),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Container Management (Docker)

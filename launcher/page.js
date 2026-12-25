@@ -604,7 +604,6 @@
 			    'install-log': refreshInstallLog,
 			    credentials: refreshCredentials,
 			    modules: renderModules,
-			    emergency: loadEmergencyUsers,
             };
             if (refreshMap[tabName]) refreshMap[tabName]();
         }
@@ -3604,28 +3603,6 @@
             return container;
         };
 
-        // ─── Emergency Access ───
-        views.emergency = function() {
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <div class="dashboard-header">
-                    <h2>🔐 Emergency Access Management</h2>
-                    <div class="subtitle">Manage break-glass emergency users for Odoo</div>
-                </div>
-                <div style="margin-bottom: 1rem;">
-                    <button class="btn btn-primary" data-action="createEmergencyUser">➕ Create Emergency User</button>
-                    <button class="btn btn-secondary" data-action="loadEmergencyUsers">🔄 Refresh</button>
-                </div>
-                <div id="emergency-users-list"><p>Loading...</p></div>
-                <div style="margin-top: 24px;">
-                    <button class="btn btn-secondary" data-action="loadEmergencyAudit">📋 View Audit Log</button>
-                    <div id="emergency-audit-list" style="margin-top: 12px;"></div>
-                </div>
-            `;
-            setTimeout(loadEmergencyUsers, 100);
-            return container;
-        };
-
         // ─── IPC Listeners ───
         function setupIpcListeners() {
             window.api.onInstallOutput((data) => {
@@ -4323,114 +4300,6 @@
             }
         };
 
-        window.loadEmergencyUsers = async function() {
-            const result = await window.api.listEmergencyUsers();
-            const container = document.getElementById('emergency-users-list');
-            if (container) {
-                if (result.success && result.data) {
-                    const lines = result.data.trim().split('\n').filter(l => l.trim());
-                    if (lines.length === 0) {
-                        container.innerHTML = '<p style="color:#6a6a7a;">No emergency users configured.</p>';
-                    } else {
-                        container.innerHTML = `
-                            <table style="width:100%;border-collapse:collapse;font-size:13px;">
-                                <thead>
-                                    <tr style="border-bottom:1px solid rgba(255,255,255,0.1);">
-                                        <th style="text-align:left;padding:8px;">Login</th>
-                                        <th style="text-align:left;padding:8px;">Valid Until</th>
-                                        <th style="text-align:left;padding:8px;">Last Used</th>
-                                        <th style="text-align:left;padding:8px;">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${lines.map(line => {
-                                        const parts = line.split('|').map(s => s.trim());
-                                        if (parts.length >= 3) {
-                                            return `
-                                                <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-                                                    <td style="padding:8px;">${escapeHtml(parts[0])}</td>
-                                                    <td style="padding:8px;">${escapeHtml(parts[1])}</td>
-                                                    <td style="padding:8px;">${escapeHtml(parts[2] || 'Never')}</td>
-                                                    <td style="padding:8px;">
-                                                        <button class="btn btn-danger" style="padding:2px 12px;font-size:11px;" data-action="revokeEmergencyUser" data-arg="${escapeHtml(parts[0])}">Revoke</button>
-                                                    </td>
-                                                </tr>
-                                            `;
-                                        }
-                                        return '';
-                                    }).join('')}
-                                </tbody>
-                            </table>
-                        `;
-                    }
-                } else {
-                    container.innerHTML = '<p style="color:#6a6a7a;">Failed to load emergency users.</p>';
-                }
-            }
-        };
-
-        window.createEmergencyUser = async function() {
-            const duration = prompt('Enter validity duration in hours (default: 4):', '4');
-            if (duration === null) return;
-            const hours = parseInt(duration) || 4;
-            const result = await window.api.createEmergencyUser(hours);
-            if (result.success) {
-                showToast(`Emergency user created. Password: ${result.password}`, 'success', 10000);
-                await loadEmergencyUsers();
-            } else { showToast(`Failed to create emergency user: ${result.error}`, 'error'); }
-        };
-
-        window.revokeEmergencyUser = async function(login) {
-            if (!confirm(`Revoke emergency user '${login}'?`)) return;
-            const result = await window.api.revokeEmergencyUser(login);
-            if (result.success) { showToast(`User ${login} revoked`, 'success'); await loadEmergencyUsers(); }
-            else { showToast(`Failed to revoke user: ${result.error}`, 'error'); }
-        };
-
-        window.loadEmergencyAudit = async function() {
-            const result = await window.api.listEmergencyAudit();
-            const container = document.getElementById('emergency-audit-list');
-            if (container) {
-                if (result.success && result.data) {
-                    const lines = result.data.trim().split('\n').filter(l => l.trim());
-                    if (lines.length === 0) {
-                        container.innerHTML = '<p style="color:#6a6a7a;">No audit entries.</p>';
-                    } else {
-                        container.innerHTML = `
-                            <table style="width:100%;border-collapse:collapse;font-size:12px;">
-                                <thead>
-                                    <tr style="border-bottom:1px solid rgba(255,255,255,0.1);">
-                                        <th style="text-align:left;padding:6px;">Login</th>
-                                        <th style="text-align:left;padding:6px;">Action</th>
-                                        <th style="text-align:left;padding:6px;">IP</th>
-                                        <th style="text-align:left;padding:6px;">Time</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    ${lines.map(line => {
-                                        const parts = line.split('|').map(s => s.trim());
-                                        if (parts.length >= 4) {
-                                            return `
-                                                <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-                                                    <td style="padding:6px;">${escapeHtml(parts[0])}</td>
-                                                    <td style="padding:6px;">${escapeHtml(parts[1])}</td>
-                                                    <td style="padding:6px;">${escapeHtml(parts[2])}</td>
-                                                    <td style="padding:6px;">${escapeHtml(parts[3])}</td>
-                                                </tr>
-                                            `;
-                                        }
-                                        return '';
-                                    }).join('')}
-                                </tbody>
-                            </table>
-                        `;
-                    }
-                } else {
-                    container.innerHTML = '<p style="color:#6a6a7a;">Failed to load audit log.</p>';
-                }
-            }
-        };
-
         window.runQuickSetup = async function() {
             if (state.setupRunning) return;
             state.setupRunning = true;
@@ -5070,8 +4939,6 @@
         window.refreshMarketplace = refreshMarketplace;
         window.refreshContainers = refreshContainers;
         window.runSystemCheck = runSystemCheck;
-        window.loadEmergencyUsers = loadEmergencyUsers;
-        window.loadEmergencyAudit = loadEmergencyAudit;
         window.showModal = showModal;
         window.closeModal = closeModal;
         window.showToast = showToast;

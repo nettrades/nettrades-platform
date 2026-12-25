@@ -753,52 +753,6 @@ install_dependencies() {
 
 
 # =============================================================================
-# Emergency Access Functions (Hub-and-Spoke Security)
-# =============================================================================
-
-# Check if a login is a valid emergency user
-check_emergency_access() {
-    local login="$1"
-    local password="$2"
-    local result
-    # login and password go in as psql variables (:'login' quotes and escapes
-    # them), never pasted into the SQL text. psql only expands variables in
-    # SQL read from stdin, not in -c.
-    result=$(docker compose exec -T postgres psql -U odoo -d odoo -t -X \
-        -v login="$login" -v password="$password" 2>/dev/null <<'SQL' | tr -d ' '
-SELECT COUNT(*) FROM nettrades_emergency_users
-WHERE login = :'login'
-AND password_hash = crypt(:'password', password_hash)
-AND valid_until > NOW();
-SQL
-    ) || true
-
-    if [[ "$result" == "1" ]]; then
-        # Update last_used timestamp
-        docker compose exec -T postgres psql -U odoo -d odoo -X \
-            -v login="$login" 2>/dev/null <<'SQL'
-UPDATE nettrades_emergency_users
-SET last_used = NOW()
-WHERE login = :'login';
-SQL
-        return 0
-    fi
-    return 1
-}
-
-# Log emergency access actions for audit
-log_emergency_action() {
-    local login="$1"
-    local action="$2"
-    local ip="${3:-unknown}"
-    
-    docker compose exec -T postgres psql -U odoo -d odoo -c "
-        INSERT INTO nettrades_emergency_audit (login, action, ip_address)
-        VALUES ('$login', '$action', '$ip');
-    " 2>/dev/null
-}
-
-# =============================================================================
 # Domain Validation
 # =============================================================================
 

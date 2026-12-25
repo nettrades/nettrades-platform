@@ -78,7 +78,6 @@ const modeView = require('./mode-view');
 const modelSource = require('./model-source');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
-const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
 const enrolmentTokens = require('./enrolment-tokens');
@@ -4441,78 +4440,6 @@ async function getServerUrlInternal() {
     }
     return 'http://localhost';
 }
-
-
-// =============================================================================
-// EMERGENCY ACCESS (SQL injection fix)
-// =============================================================================
-// SECURITY: no user-supplied string is pasted into SQL. Create and revoke
-// send their SQL on stdin with psql variables (see emergency-access.js):
-// psql does not expand :'var' inside -c, so those statements used to fail
-// with a syntax error every time.
-// =============================================================================
-
-// input: optional psql script written to stdin.
-function _psql(args, input) {
-    return new Promise((resolve) => {
-        const proc = spawn('docker', [
-            'compose', '-f', COMPOSE_FILE, 'exec', '-T', 'postgres',
-            'psql', '-U', 'odoo', '-d', 'odoo', ...args,
-        ], {
-            cwd: path.dirname(COMPOSE_FILE),
-            shell: false,
-        });
-        let output = '';
-        proc.stdout.on('data', d => { output += d.toString(); });
-        proc.stderr.on('data', d => { output += d.toString(); });
-        proc.on('error', err => resolve({ code: -1, output: err.message }));
-        proc.on('close', code => resolve({ code, output }));
-        proc.stdin.on('error', () => {});
-        proc.stdin.end(input || '');
-    });
-}
-
-registerSafe('list-emergency-audit', async () => {
-    const result = await _psql([
-        '-t', '-c',
-        'SELECT login, action, ip_address, performed_at FROM nettrades_emergency_audit ORDER BY performed_at DESC LIMIT 50;',
-    ]);
-    return result.code === 0
-        ? { success: true, data: result.output }
-        : { success: false, error: result.output };
-});
-
-registerSafe('list-emergency-users', async () => {
-    const result = await _psql([
-        '-t', '-c',
-        'SELECT login, valid_until, last_used FROM nettrades_emergency_users ORDER BY created_at DESC;',
-    ]);
-    return result.code === 0
-        ? { success: true, data: result.output }
-        : { success: false, error: result.output };
-});
-
-registerSafe('revoke-emergency-user', async (event, login) => {
-    if (!emergencyAccess.validateLogin(login)) {
-        return { success: false, error: `Invalid login: ${login}` };
-    }
-    const result = await _psql(['-X', '-q'], emergencyAccess.revokeScript(login));
-    return result.code === 0
-        ? { success: true }
-        : { success: false, error: result.output };
-});
-
-registerSafe('create-emergency-user', async (event, duration) => {
-    const password = emergencyAccess.generatePassword();
-    const hours = emergencyAccess.clampHours(duration);
-    const validUntil = new Date(Date.now() + hours * 3600000)
-        .toISOString().replace('T', ' ').slice(0, 19);
-
-    const result = await _psql(['-X', '-q'], emergencyAccess.createScript(password, validUntil));
-    return result.code === 0
-        ? { success: true, password, validUntil }
-        : { success: false, error: result.output };
-});
 
 
 // ─────────────────────────────────────────────────────────────────────────────
