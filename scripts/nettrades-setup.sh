@@ -1296,6 +1296,13 @@ else
     exit 1
 fi
 
+# Phase 2 installs what the profile says (phase-deploy.sh).
+case "$PROFILE" in
+    "") ;; # --phases without a profile
+    node|spoke) export DETECTION_MODE=spoke ;;
+    *) export DETECTION_MODE=hub ;;
+esac
+
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
 
 # --reset-data: Phase 2 deletes the data. Afterwards every phase has to run

@@ -180,11 +180,18 @@ check_docker() {
         log_error "Docker not found. Please install Docker."
         return 1
     fi
-    if ! docker info &>/dev/null; then
-        log_error "Docker daemon not running."
-        return 1
+    local answer
+    answer="$(docker info 2>&1 >/dev/null)" && return 0
+    if grep -qi "permission denied" <<< "$answer"; then
+        log_error "Docker is installed, but $(id -un) may not use it."
+        log_error "Add yourself to the docker group, then run the same command again:"
+        log_error "    sudo usermod -aG docker $(id -un)"
+        log_error "The docker group gives the same rights as root on this computer."
+    else
+        log_error "Docker doesn't answer: ${answer:-no message}"
+        log_error "Start it (sudo systemctl start docker, or Docker Desktop), then run the same command again."
     fi
-    return 0
+    return 1
 }
 
 # Removes the containers of this installation whose service this version no
