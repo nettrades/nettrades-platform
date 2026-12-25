@@ -641,6 +641,9 @@
                 container.appendChild(banner);
             }
 
+            // ─── The operational mode, as three buttons (mode-switch.js) ───
+            container.appendChild(operationalModePanel('dashboard'));
+
             // ─── NETTRADES Node status (all platforms) ───
             //
             // History: this panel used to show the Windows-only "NETTRADES
@@ -722,22 +725,6 @@
                     refreshNode();
                 });
             }
-
-            // Mode Selector
-            const modeSelector = document.createElement('div');
-            modeSelector.className = 'mode-selector';
-            modeSelector.innerHTML = `
-                <button class="mode-btn ${state.mode === 'hub' ? 'active' : ''}" data-mode="hub">
-                    <span class="mode-icon">🌐</span> Hub
-                </button>
-                <button class="mode-btn ${state.mode === 'spoke' ? 'active' : ''}" data-mode="spoke">
-                    <span class="mode-icon">🔄</span> Spoke
-                </button>
-                <button class="mode-btn ${state.mode === 'development' ? 'active' : ''}" data-mode="development">
-                    <span class="mode-icon">🛠️</span> Development
-                </button>
-            `;
-            container.appendChild(modeSelector);
 
             // Stats — uses the array declared at the top of this function.
             // The previous version redeclared `const stats` here, which is a
@@ -824,23 +811,6 @@
 
 			// (Interval moved to top-level DOMContentLoaded — see "UI polling")
 
-            // Bind mode selector events
-            container.querySelectorAll('.mode-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    container.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-                    btn.classList.add('active');
-                    state.mode = btn.dataset.mode;
-
-                    // Show/hide the spoke panel based on the selected mode.
-                    const spokePanel = document.getElementById('spoke-config-panel');
-                    if (spokePanel) {
-                        spokePanel.style.display = (state.mode === 'spoke') ? 'block' : 'none';
-                    }
-
-                    updateModeUI(state.mode);
-                });
-            });
-
             return container;
         };
 
@@ -868,7 +838,7 @@
 		    // Application keys for this computer's local API (#178).
 		    container.appendChild(renderNodeKeysSection());
 
-		    // The operational mode and the API formats this NODE serves (#184).
+		    // The API formats this NODE serves (#184). The mode is in Settings.
 		    container.appendChild(renderNodePolicySection());
 
 		    // Models in the Coordinator's Docker stack folder (dynamo-data/models).
@@ -1795,7 +1765,22 @@
         }
         // ─── end of application keys ───
 
-        // ─── The NODE's operational mode and API formats (#184) ───
+        // ─── The operational mode (#428) ───
+        // Three buttons (mode-switch.js). On the Dashboard they are the
+        // organisation's when this Launcher administers a Coordinator,
+        // otherwise this computer's; in Settings always this computer's. The
+        // main process changes the mode, and asks before a looser one.
+        function operationalModePanel(where) {
+            const read = async () => {
+                const r = where === 'settings' ? { scope: 'computer' } : await window.api.operationalModeGet();
+                if (r.scope === 'organisation') return ModeSwitch.fromCoordinator(r);
+                return ModeSwitch.fromNode(PolicyView.policyView(await window.api.nodePolicyGet()));
+            };
+            const change = (_send, view, mode) => window.api.operationalModeSet({ scope: view.scope, mode });
+            return ModeSwitch.panel({ read, change, asks: true });
+        }
+
+        // ─── The API formats of the NODE (#184) ───
         // PolicyView (policy-view.js) turns the daemon's GET /v1/policy into
         // what is shown here. For an enrolled NODE the organisation's values
         // are a ceiling: what it switched off is greyed out with "Set by
@@ -1808,7 +1793,7 @@
             section.style.cssText = 'margin-bottom:20px;padding:16px;';
             const h = document.createElement('h3');
             h.style.margin = '0 0 6px';
-            h.textContent = '🧭 Mode and API formats';
+            h.textContent = '🧭 API formats';
             const intro = document.createElement('p');
             intro.style.cssText = 'font-size:12px;color:#8a9bb5;margin:0 0 12px;line-height:1.5;';
             intro.textContent = 'Applications built for the OpenAI or Anthropic APIs can use this computer\'s own models '
@@ -1832,33 +1817,12 @@
                 body.textContent = `Settings unavailable: ${v.error}`;
                 return;
             }
-            const now = document.createElement('p');
-            now.style.cssText = 'margin:0 0 4px;font-size:13px;';
-            now.textContent = `In force: ${v.mode.label}`;
-            const detail = document.createElement('p');
-            detail.style.cssText = 'margin:0 0 12px;font-size:12px;color:#8a9bb5;';
-            detail.textContent = v.mode.detail;
             // Where models may come from (#310): set by the organisation on
             // an enrolled NODE, shown here with the mode.
             const models = document.createElement('p');
             models.id = 'node-policy-model-source';
             models.style.cssText = 'margin:0 0 12px;font-size:12px;color:#8a9bb5;';
             models.textContent = ModelSource.describe(ModelSource.inForce(r));
-
-            const modeRow = document.createElement('label');
-            modeRow.style.cssText = 'display:flex;gap:8px;align-items:center;margin-bottom:12px;font-size:13px;';
-            modeRow.append('Operational mode on this computer: ');
-            const select = document.createElement('select');
-            select.id = 'node-policy-mode';
-            for (const m of v.modes) {
-                const o = document.createElement('option');
-                o.value = m.value;
-                o.textContent = m.label;
-                o.disabled = m.disabled;
-                select.appendChild(o);
-            }
-            select.value = v.selectedMode;
-            modeRow.appendChild(select);
 
             const boxes = {};
             const list = document.createElement('div');
@@ -1889,7 +1853,7 @@
             save.addEventListener('click', async () => {
                 const formats = {};
                 for (const k of Object.keys(boxes)) formats[k] = boxes[k].checked;
-                const req = PolicyView.settingsBody(v, { mode: select.value, formats });
+                const req = PolicyView.formatsBody(v, formats);
                 if (!req) { showToast('❌ Those settings are not valid', 'error'); return; }
                 save.disabled = true;
                 let res;
@@ -1901,7 +1865,7 @@
                 }
                 refreshNodePolicy();
             });
-            body.append(now, detail, models, modeRow, list, save);
+            body.append(models, list, save);
         }
         // ─── end of the NODE policy ───
 
@@ -3376,6 +3340,9 @@
                     }
                 });
             }, 0);
+            // The operational mode of this computer, first: it says where
+            // questions and files go (mode-switch.js).
+            container.querySelector('h2').after(operationalModePanel('settings'));
             return container;
         };
 

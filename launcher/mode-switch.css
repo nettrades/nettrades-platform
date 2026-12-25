@@ -1,0 +1,36 @@
+/* =============================================================================
+   FILE: launcher/mode-switch.css
+   PURPOSE:
+     How the three operational modes look (mode-switch.js), in the Launcher and
+     in the admin console of the Coordinator, light and dark. The colours of
+     the page are used where it names them (--border, --muted, ...); each
+     colour of a mode can be told from both backgrounds, and the mode in force
+     is also written on its button.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.mode-switch { margin-bottom: 20px; }
+.mode-switch p, .mode-switch h3, .mode-switch h4 { margin: 0; }
+.mode-switch .failed { color: var(--danger, #ff7b72); }
+.mode-switch-detail { margin-top: 4px; font-size: 13px; color: var(--muted, #8a9bb5); }
+.mode-switch-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-top: 14px; }
+.mode-switch-buttons > .btn { justify-self: start; }
+.mode-switch-button {
+    display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-align: start;
+    font: inherit; color: inherit; background: transparent; cursor: pointer;
+    border: 2px solid var(--border, rgba(255, 255, 255, 0.12)); border-radius: 10px;
+}
+.mode-switch-button:hover:not(:disabled) { background: rgba(127, 127, 127, 0.1); }
+.mode-switch-button:focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.mode-switch-button:disabled { cursor: default; opacity: 0.55; }
+.mode-switch-button[aria-pressed="true"] { opacity: 1; cursor: default; border-color: var(--mode); background: color-mix(in srgb, var(--mode) 10%, transparent); }
+.mode-switch-button[data-mode="sovereign"] { --mode: #e5484d; }
+.mode-switch-button[data-mode="hybrid"] { --mode: #b8860b; }
+.mode-switch-button[data-mode="cloud"] { --mode: #2da44e; }
+.mode-switch-name { font-size: 15px; font-weight: 600; }
+.mode-switch-about { font-size: 12px; line-height: 1.5; color: var(--muted, #8a9bb5); }
+.mode-switch-note { margin-top: auto; min-height: 1.3em; font-size: 12px; font-weight: 600; }
+.mode-switch-question { margin-top: 14px; padding: 16px; border: 1px solid var(--warning, #b8860b); border-radius: 10px; }
+.mode-switch-question p { margin-top: 8px; font-size: 13px; line-height: 1.5; }
+.mode-switch-answers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.mode-switch .mode-switch-status { margin-top: 10px; min-height: 1.3em; font-size: 13px; }

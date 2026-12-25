@@ -38,7 +38,11 @@ The NETTRADES Launcher provides three one-click operational modes to control how
 | **Hybrid Mode** | 🟡 | Local first. Use GPU marketplace when local capacity exceeded. |
 | **Cloud** | 🟢 | Local GPUs → GPU Marketplace → External APIs (user-selectable) |
 
-Admins can switch modes instantly from the Launcher dashboard. Changes take effect in real-time via Valkey cache.
+An administrator switches with one press, on the Launcher's Dashboard or in the Coordinator's admin console. A stricter mode applies at once. Before a looser one, the screen says what may leave and where to, and asks. The change applies from the next message, also in conversations that are open, reaches every connected computer within about 10 seconds, and is kept in the audit log with the name of who made it.
+
+A computer on its own has the same three buttons, in the Launcher's Settings. On a computer that belongs to an organisation, they can make the mode stricter, never looser.
+
+The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless you connected an engine outside your network yourself; the screen names it before you switch.
 
 ---
 

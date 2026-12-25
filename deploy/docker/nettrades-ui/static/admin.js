@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h */
+/* global h, ModeSwitch */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -18,9 +18,9 @@ const byId = (id) => document.getElementById(id);
 // -----------------------------------------------------------------------------
 
 /** Sends a request, a POST when there is a body, and refuses a failure. */
-async function request(path, body) {
+async function request(path, body, method = 'POST') {
     const r = await fetch(path, body === undefined ? {} : {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (r.ok) return r;
     const { detail } = await r.json().catch(() => ({}));
@@ -33,6 +33,23 @@ async function ask(path, body) {
     if (d.error) throw new Error(d.error);
     return d;
 }
+
+// -----------------------------------------------------------------------------
+// The operational mode: the same panel as in the Launcher (mode-switch.js)
+// -----------------------------------------------------------------------------
+const MODE = '/admin/api/operational-mode';
+const modePanel = ModeSwitch.panel({
+    read: async () => {
+        try { return ModeSwitch.fromCoordinator({ success: true, data: await ask(MODE) }); } catch (e) {
+            return ModeSwitch.fromCoordinator({ success: false, error: e.message });
+        }
+    },
+    change: async (_send, view, mode) => {
+        await request(MODE, { mode, previous_mode: view.mode }, 'PUT');
+        return { success: true };
+    },
+});
+byId('tab-mode').append(modePanel);
 
 // -----------------------------------------------------------------------------
 // The lists
@@ -203,6 +220,13 @@ async function loadRepository() {
     byId('repo-schedule').value = d.schedule || '0 2 * * *';
 }
 
+let repositoryIsShown = false;
+function openBackups() {
+    say(loadBackups);
+    // Only once: what somebody is typing there stays.
+    if (!repositoryIsShown) say(async () => { await loadRepository(); repositoryIsShown = true; });
+}
+
 /** Tests something and says how it went. */
 async function test(what, path) {
     appendLog(`[INFO] Testing ${what}…`);
@@ -213,7 +237,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting };
+const LISTS = { mode: modePanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting };
 
 const ACTIONS = {
     ...LISTS,
@@ -241,10 +265,10 @@ function switchTab(id) {
     for (const n of document.querySelectorAll('.nav-item')) n.classList.toggle('active', n.dataset.tab === id);
     for (const t of document.querySelectorAll('.tab-content')) t.classList.toggle('active', t.id === `tab-${id}`);
     byId('page-title').textContent = document.querySelector('.nav-item.active').textContent;
-    if (id in LISTS) LISTS[id](); // filled each time its tab opens
+    // A list is filled each time its tab opens.
+    if (id === 'backup') openBackups();
+    else if (id in LISTS) LISTS[id]();
 }
 
 for (const n of document.querySelectorAll('[data-tab]')) n.addEventListener('click', () => switchTab(n.dataset.tab));
 for (const b of document.querySelectorAll('[data-do]')) b.addEventListener('click', () => say(ACTIONS[b.dataset.do]));
-say(loadRepository);
-say(loadBackups);

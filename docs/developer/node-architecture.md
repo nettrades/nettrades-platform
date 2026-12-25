@@ -431,9 +431,31 @@ NODE follows it:
 - A looser mode (Hybrid Mode or Cloud) lapses to 100% Sovereign AI after
   15 minutes without a fresh answer, so a change to a stricter mode can't be
   missed for long. 100% Sovereign AI never lapses.
-- A NODE that isn't enrolled uses only its own computer: 100% Sovereign AI.
+- A NODE that isn't enrolled starts in 100% Sovereign AI. The person at the
+  computer can choose another mode.
 
-The Launcher's Node panel shows the mode in force, with "Set by your
+**The three buttons (#428).** One panel (`launcher/mode-switch.js`) shows
+the modes in the Launcher and in the Coordinator's admin console, whose image
+holds a copy of it:
+
+| Where | Whose mode | How it is stored |
+|---|---|---|
+| Launcher, Dashboard, on a computer that administers a Coordinator | the organisation's | `PUT /operational-mode` with the service key |
+| Launcher, Settings, and the Dashboard of any other computer | this computer's | `PUT /v1/policy` of the NODE |
+| Admin console, Operational mode | the organisation's | `PUT /operational-mode` with the service key |
+
+- A stricter mode is one press. Before a looser one, the panel says what may
+  leave, where to, and what is connected now. The Launcher asks this in its
+  main process (`launcher/mode-control.js`), so a script in the page can't
+  skip it.
+- `previous_mode` names the mode the change was decided on. When somebody else
+  changed it in the meantime, the Coordinator answers 409 with the mode in
+  force and changes nothing.
+- `on_behalf_of` names the person who pressed the button. Only the service key
+  may send it, and the audit log keeps it.
+- What can't be read is shown as an error, never as a mode.
+
+The Launcher's Node panel also shows the mode in force, with "Set by your
 organisation" for an enrolled NODE (`launcher/mode-view.js`).
 
 **API formats and "stricter wins" (#184, ADR-045).** Applications built for

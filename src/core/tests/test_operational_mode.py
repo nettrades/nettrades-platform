@@ -15,7 +15,9 @@ Covered here:
     not used unless the mode allows it;
   - operational_mode.py with PostgreSQL: migration 0004, reading, changing
     (with a change record), and a failed change;
-  - app.py routes: GET and PUT /operational-mode.
+  - app.py routes: GET and PUT /operational-mode, with what a screen needs to
+    ask an administrator well (#428): who changed the mode, what is set up
+    outside the organisation, and a change refused when the screen was old.
 
 Database tests use the pg_database fixture (conftest.py): a local PostgreSQL
 or NETTRADES_TEST_PG_DSN.
@@ -530,3 +532,75 @@ def test_a_put_that_cannot_be_saved_returns_an_error_and_the_mode_in_force(
         assert r.status_code == 503
         assert r.json()["detail"]["mode_in_force"] == "hybrid"
         assert c.get("/operational-mode", headers=KEY).json()["mode"] == "hybrid"
+
+
+def test_a_change_decided_on_an_old_screen_is_refused(monkeypatch, infra, pg_database):
+    # Two administrators see 100% Sovereign AI. One switches to Hybrid Mode.
+    # The other was asked about the step from 100% Sovereign AI, so the
+    # answer no longer counts: the screen has to ask again.
+    with _client(monkeypatch, infra, pg_database) as c:
+
+        def switch(mode, previous):
+            return c.put(
+                "/operational-mode",
+                headers=KEY,
+                json={"mode": mode, "previous_mode": previous},
+            )
+
+        assert switch("hybrid", "sovereign").status_code == 200
+        r = switch("cloud", "sovereign")
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"]["mode_in_force"] == "hybrid"
+        assert r.json()["detail"]["name"] == "Hybrid Mode"
+        assert c.get("/operational-mode", headers=KEY).json()["mode"] == "hybrid"
+        assert switch("cloud", "purple").status_code == 422
+    assert q(
+        infra, "SELECT previous_mode, mode FROM nettrades_operational_mode_change"
+    ) == [("sovereign", "hybrid")]
+
+
+def test_a_screen_with_the_service_key_says_who_pressed_the_button(
+    monkeypatch, infra, pg_database
+):
+    with _client(monkeypatch, infra, pg_database) as c:
+
+        def switch(name):
+            return c.put(
+                "/operational-mode",
+                headers=KEY,
+                json={"mode": "hybrid", "on_behalf_of": name},
+            )
+
+        assert c.get("/operational-mode", headers=KEY).json()["changed_by_name"] == ""
+        r = switch(" Ada L. ")
+        assert r.status_code == 200, r.text
+        assert (r.json()["changed_by"], r.json()["changed_by_name"]) == (
+            "service:Ada L.",
+            "Ada L.",
+        )
+        assert (
+            c.get("/operational-mode", headers=KEY).json()["changed_by_name"]
+            == "Ada L."
+        )
+        for bad in ("", "  ", "a\nb", "x" * 121, 7):
+            assert switch(bad).status_code == 422, bad
+    assert q(infra, "SELECT changed_by FROM nettrades_operational_mode_change") == [
+        ("service:Ada L.",)
+    ]
+
+
+def test_the_answer_names_what_is_set_up_outside_the_organisation(
+    monkeypatch, infra, pg_database
+):
+    # A screen says it before an administrator allows a looser mode. The
+    # name of the host is enough: an address can hold a password.
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.setenv("LLM_BASE_URL", "https://user:pw@api.example.com/v1?key=k")
+    with _client(monkeypatch, infra, pg_database) as c:
+
+        def connected():
+            return c.get("/operational-mode", headers=KEY).json()["connected"]
+
+        assert connected() == {"marketplace": [], "external": ["api.example.com"]}
+        monkeypatch.setenv("LLM_BASE_URL", "http://llama-cpp:8080/v1")
+        assert connected() == {"marketplace": [], "external": []}

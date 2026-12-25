@@ -399,6 +399,10 @@ contextBridge.exposeInMainWorld('api', {
     // The NODE's operational mode and API formats (#184).
     nodePolicyGet: () => ipcRenderer.invoke('node-policy-get'),
     nodePolicySet: (body) => ipcRenderer.invoke('node-policy-set', body),
+    // The operational mode (mode-switch.js): what to show, and { scope, mode }
+    // when a button was pressed. A looser mode is asked about in a dialog.
+    operationalModeGet: () => ipcRenderer.invoke('operational-mode-get'),
+    operationalModeSet: (req) => ipcRenderer.invoke('operational-mode-set', req),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),

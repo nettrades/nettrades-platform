@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { policyView, settingsBody, FORMATS } = require('../policy-view');
+const { policyView, formatsBody, validBody, FORMATS } = require('../policy-view');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ok = (data) => ({ success: true, data });
@@ -77,27 +77,30 @@ test('anything unclear is shown as sovereign, with an error', () => {
 test('the body sent: locked formats are left out, so the organisation decides them', () => {
     // PUT /v1/policy is a merge patch: a format left out keeps its value,
     // and sending a locked format as on would be refused (409) because it
-    // loosens the organisation's policy.
+    // loosens the organisation's policy. The mode is never part of it: it is
+    // changed on its own, and a value read earlier must not come back.
     const v = policyView(enrolled);
-    const body = settingsBody(v, { mode: '', formats: { chat_completions: true, responses: false, messages: false } });
-    assert.deepStrictEqual(body, { operational_mode: null, api_formats: { chat_completions: true, responses: false } });
-    const withMode = settingsBody(v, { mode: 'sovereign', formats: { chat_completions: false, responses: true, messages: false } });
-    assert.deepStrictEqual(withMode, { operational_mode: 'sovereign', api_formats: { chat_completions: false, responses: true } });
-    assert.strictEqual(Object.prototype.hasOwnProperty.call(withMode.api_formats, 'messages'), false);
+    const body = formatsBody(v, { chat_completions: true, responses: false, messages: false });
+    assert.deepStrictEqual(body, { api_formats: { chat_completions: true, responses: false } });
+    assert.strictEqual(validBody(body), true);
 });
 
 test('the body for a NODE on its own is what was chosen', () => {
-    const v = policyView(standalone);
-    assert.deepStrictEqual(settingsBody(v, { mode: 'hybrid', formats: { chat_completions: true, responses: true, messages: false } }), {
-        operational_mode: 'hybrid', api_formats: { chat_completions: true, responses: true, messages: false },
-    });
+    const chosen = { chat_completions: true, responses: true, messages: false };
+    assert.deepStrictEqual(formatsBody(policyView(standalone), chosen), { api_formats: chosen });
 });
 
 test('bad choices give null', () => {
     const v = policyView(standalone);
-    assert.strictEqual(settingsBody(v, { mode: 'turbo', formats: {} }), null);
-    assert.strictEqual(settingsBody(v, { mode: 'sovereign', formats: { chat_completions: 'yes' } }), null);
-    assert.strictEqual(settingsBody(v, null), null);
+    assert.strictEqual(formatsBody(v, {}), null);
+    assert.strictEqual(formatsBody(v, { chat_completions: 'yes', responses: true, messages: true }), null);
+    assert.strictEqual(formatsBody(v, null), null);
+    assert.strictEqual(formatsBody(null, { chat_completions: true }), null);
+});
+
+test("the mode of the organisation, for the three buttons (mode-switch.js)", () => {
+    assert.strictEqual(policyView(enrolled).organisationMode, 'hybrid');
+    assert.strictEqual(policyView(standalone).organisationMode, null);
 });
 
 test('wired through the daemon client, preload, main and the page', () => {
@@ -108,8 +111,9 @@ test('wired through the daemon client, preload, main and the page', () => {
     assert.match(pre, /nodePolicySet:\s*\(body\)\s*=>\s*ipcRenderer\.invoke\('node-policy-set',\s*body\)/);
     const main = read('main.js');
     assert.match(main, /registerSafe\('node-policy-get'/);
-    // The body is checked again in the main process before it is sent.
-    assert.match(main, /registerSafe\('node-policy-set'[\s\S]{0,300}policyView\.validBody\(/);
+    // The body is checked again in the main process before it is sent, and
+    // it can't change the mode there: mode-control.js asks before a looser one.
+    assert.match(main, /registerSafe\('node-policy-set'[\s\S]{0,120}!policyView\.validBody\(body\) \|\| 'operational_mode' in body/);
     const html = read('index.html');
     assert.match(html, /<script src="policy-view.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
     assert.ok(JSON.parse(read('package.json')).build.files.includes('policy-view.js'));
@@ -124,7 +128,6 @@ test('wired through the daemon client, preload, main and the page', () => {
 });
 
 test('validBody accepts only the settings shape', () => {
-    const { validBody } = require('../policy-view');
     assert.strictEqual(validBody({}), true);
     assert.strictEqual(validBody({ operational_mode: 'cloud' }), true);
     // null removes the local limit (follow the organisation).
