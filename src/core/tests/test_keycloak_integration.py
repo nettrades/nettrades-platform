@@ -39,6 +39,11 @@ KEYCLOAK_IMAGE = (
 )
 REPO = Path(__file__).resolve().parents[3]
 REDIRECT = "http://127.0.0.1/cb"
+# How long to wait for one answer. The first request of a kind is slow while
+# Keycloak loads what it needs for it, and slower on a busy computer: the HTTP
+# library's own limit of 5 seconds is too short for that. No test here is
+# about speed.
+ANSWER_SECONDS = 60
 
 
 def _docker_ok() -> bool:
@@ -193,6 +198,7 @@ def test_anonymous_client_registration_is_refused(configured):
     r = httpx.post(
         f"{configured['base']}/realms/nettrades/clients-registrations/openid-connect",
         json={"redirect_uris": ["https://evil.example/cb"], "client_name": "x"},
+        timeout=ANSWER_SECONDS,
     )
     assert r.status_code in (401, 403), r.status_code
 
@@ -216,7 +222,7 @@ def _sign_in(base, username, password, *, challenge=None):
     }
     if challenge:
         params.update(code_challenge=challenge, code_challenge_method="S256")
-    with httpx.Client(follow_redirects=False) as c:
+    with httpx.Client(follow_redirects=False, timeout=ANSWER_SECONDS) as c:
         r = c.get(
             f"{base}/realms/nettrades/protocol/openid-connect/auth", params=params
         )
@@ -286,6 +292,7 @@ def test_sign_in_with_pkce_then_call_node_policy(configured, monkeypatch, pg_dat
             "client_secret": configured["ui_secret"],
             "code_verifier": verifier,
         },
+        timeout=ANSWER_SECONDS,
     )
     assert r.status_code == 200, r.text
     access_token = r.json()["access_token"]
