@@ -266,7 +266,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
 
     got = sorted(
         (sorted(r.methods)[0], r.path)
-        for r in app_module.app.routes
+        for r in access.every_route(app_module.app.routes)
         if access.accepts_signin(r)
     )
     assert got == sorted(

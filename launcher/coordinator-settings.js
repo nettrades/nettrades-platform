@@ -41,25 +41,4 @@ function requiredSetting(env, name) {
     return raw;
 }
 
-// What an odoo-proxy JSON-RPC call (execute_kw) needs:
-//   db        ODOO_DB, default 'odoo' (a database name, not a secret)
-//   uid       ODOO_USER, default 2 (Odoo's administrator user id); must be
-//             a whole number of at least 1
-//   password  ODOO_ADMIN_PASSWORD, required
-//   apiKey    PROXY_API_KEY (or its older name ODOO_API_KEY), required; sent
-//             as X-API-Key to odoo-proxy
-function odooProxyCall(env) {
-    const uidText = String((env && env.ODOO_USER) || '2').trim();
-    if (!/^[1-9][0-9]*$/.test(uidText)) {
-        throw new Error(`ODOO_USER must be a user id (a whole number), not '${uidText}'`);
-    }
-    const keyName = env && env.PROXY_API_KEY ? 'PROXY_API_KEY' : (env && env.ODOO_API_KEY ? 'ODOO_API_KEY' : 'PROXY_API_KEY');
-    return {
-        db: (env && env.ODOO_DB) || 'odoo',
-        uid: Number(uidText),
-        password: requiredSetting(env, 'ODOO_ADMIN_PASSWORD'),
-        apiKey: requiredSetting(env, keyName),
-    };
-}
-
-module.exports = { PLACEHOLDERS, requiredSetting, odooProxyCall };
+module.exports = { PLACEHOLDERS, requiredSetting };
