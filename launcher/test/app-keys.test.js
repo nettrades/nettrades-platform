@@ -82,7 +82,9 @@ test('the page shows keys with textContent only, the new key once, and no inline
     assert.doesNotMatch(block, /\son[a-z]+=/);
     assert.doesNotMatch(block, /localStorage|sessionStorage/);
     assert.match(block, /shown once/i);
-    assert.match(html, /renderNodeModelsSection\(\)[\s\S]{0,200}renderNodeKeysSection\(\)/);
+    // The keys are on the screen for other programs, "Connect apps".
+    const connect = html.slice(html.indexOf('views.connect = function()'), html.indexOf('function connectCard('));
+    assert.match(connect, /container\.append\([^)]*renderNodeAddressSection\(\), renderNodeKeysSection\(\)/);
 });
 
 // A module main.js requires but the installer leaves out stops the packaged

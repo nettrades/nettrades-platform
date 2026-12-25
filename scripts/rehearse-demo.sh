@@ -15,8 +15,10 @@
 # PREREQUISITES:
 #   1. invoke.py patched to honour _force_track in the request input
 #   2. V100 stack running (Odoo 8069, LangGraph 8000, vLLM 8001, llama.cpp 8080)
-#   3. AMD spoke registered (systemctl status nettrades-spoke on the AMD rig)
+#   3. AMD spoke registered (systemctl status nettrades-node on the AMD rig)
 #   4. Passwordless SSH from V100 to amd@$AMD_HOST (for --auto failover tests)
+#   5. An RPC cluster (number CLUSTER_ID, default 1) with its workers and its
+#      model chosen (docs/developer/rpc-clusters.md)
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -46,9 +48,10 @@ set +a
 : "${DYNAMO_API_KEY:?DYNAMO_API_KEY not set (check $ENV_FILE)}"
 
 case "${LANGGRAPH_URL:-}" in
-    "" | http://langgraph-server*) LANGGRAPH_URL="http://localhost:8000" ;;
+    "" | http://langgraph-server*) LANGGRAPH_URL="http://${HUB_BIND_IP:-127.0.0.1}:8000" ;;
 esac
 AMD_HOST="${AMD_HOST:-192.168.1.189}"
+CLUSTER_ID="${CLUSTER_ID:-1}"
 MODEL_NAME="${MODEL_NAME:-deepseek-7b}"
 
 MODE="interactive"
@@ -102,6 +105,20 @@ healthy_count() {
         | python3 -c "import sys,json; d=json.load(sys.stdin); print(sum(1 for n in d.get('nodes',[]) if n.get('role')=='$role' and n.get('is_healthy')))"
 }
 
+# cluster_api <method> <path below the cluster> [body]: the RPC cluster.
+cluster_api() {
+    curl -s --max-time 60 -X "$1" "$LANGGRAPH_URL/rpc-clusters/$CLUSTER_ID$2" \
+        -H "Content-Type: application/json" -H "X-API-Key: $LANGGRAPH_API_KEY" \
+        -d "${3:-{\}}"
+}
+# engine_state: "ready", or another state with the reason.
+engine_state() {
+    cluster_api GET "" | python3 -c "
+import json, sys
+e = json.load(sys.stdin).get('engine') or {}
+print(e.get('state', 'no cluster'), e.get('why', ''))" 2>/dev/null || echo "no answer"
+}
+
 # -----------------------------------------------------------------------------
 # Pre-flight
 # -----------------------------------------------------------------------------
@@ -125,7 +142,7 @@ grep -q 'Up' < <(docker ps --filter name=vllm-demo --format '{{.Status}}') ; che
 step "Endpoints"
 curl -sf --max-time 5 -o /dev/null http://localhost:8080/health ; check "llama.cpp 8080" $?
 curl -sf --max-time 5 -o /dev/null -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models ; check "vLLM 8001" $?
-curl -sf --max-time 5 -o /dev/null http://localhost:8000/health ; check "LangGraph 8000" $?
+curl -sf --max-time 5 -o /dev/null "$LANGGRAPH_URL/health" ; check "LangGraph 8000" $?
 
 step "Node health (from /nodes)"
 RPC=$(healthy_count rpc_worker)
@@ -174,22 +191,21 @@ fi
 if [[ -z "$CLAIM" || "$CLAIM" == "2" ]]; then
     banner "CLAIM 2 — Distributed RPC (six AMD GPUs)"
 
-    step "Launching RPC cluster (POST /rpc/relaunch)"
-    RELAUNCH=$(curl -s --max-time 180 -X POST "$LANGGRAPH_URL/rpc/relaunch" \
-        -H "Content-Type: application/json" -H "X-API-Key: $LANGGRAPH_API_KEY" \
-        -d '{"cluster_id": 1}')
-    echo "  Response: ${RELAUNCH:0:200}"
+    step "Starting the RPC cluster (POST /rpc-clusters/$CLUSTER_ID/start)"
+    START=$(cluster_api POST /start)
+    echo "  Response: ${START:0:200}"
 
-    step "Waiting for llama-rpc-master to load the model (RPC handshake proof)"
-    LISTENING=0
-    for i in $(seq 1 36); do
-        LISTENING=$(docker logs llama-rpc-master 2>&1 | grep -c 'server_on_li: listening on' || true)
-        [[ "$LISTENING" -ge 1 ]] && { echo "  master is listening on 8082"; break; }
+    step "Waiting for the cluster's engine to load the model"
+    STATE=""
+    for _ in $(seq 1 60); do
+        STATE="$(engine_state)"
+        [[ "$STATE" == ready* ]] && break
         sleep 5
     done
-    rc=1; [[ "$LISTENING" -ge 1 ]] && rc=0
-    check "rpc-master listening on 8082" "$rc"
-    [[ "$LISTENING" -lt 1 ]] && { echo "  Last master logs:"; docker logs llama-rpc-master --tail 20 2>&1 | sed 's/^/    /'; }
+    echo "  Engine: $STATE"
+    rc=1; [[ "$STATE" == ready* ]] && rc=0
+    check "RPC cluster ready" "$rc"
+    [[ "$rc" == 0 ]] || { echo "  Last lines of the engine:"; docker logs llama-rpc-master --tail 20 2>&1 | sed 's/^/    /'; }
 
     step "POST /invoke with _force_track=rpc"
     RESP=$(invoke_chat "rehearse-rpc-$(date +%s)" "rpc" "Explain pipeline parallelism briefly.")
@@ -225,9 +241,9 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
 
     if [[ "$SSH_OK" == "1" ]]; then
         step "Stopping AMD spoke"
-        ssh "amd@$AMD_HOST" "sudo systemctl stop nettrades-spoke" || warn "stop failed"
+        ssh "amd@$AMD_HOST" "sudo systemctl stop nettrades-node" || warn "stop failed"
     else
-        echo "  On the AMD rig, run: sudo systemctl stop nettrades-spoke"
+        echo "  On the AMD rig, run: sudo systemctl stop nettrades-node"
         read -r -p "  Press Enter when done... " _
     fi
 
@@ -249,10 +265,9 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
 
     banner "CLAIM 4b — Tier 6 fail-loud (HTTP 503 + Retry-After: 30)"
 
-    step "Disabling dynamo fallback in Odoo (allow_dynamo_fallback=false)"
-    if docker compose -f "$COMPOSE_FILE" exec -T postgres \
-        psql -U odoo -d odoo -c \
-        "UPDATE gpu_cluster SET allow_dynamo_fallback=false WHERE id=1;" >/dev/null 2>&1; then
+    step "Disabling dynamo fallback (allow_dynamo_fallback=false)"
+    CHANGED=$(cluster_api PATCH "" '{"allow_dynamo_fallback": false}')
+    if [[ "$CHANGED" == *'"allow_dynamo_fallback":false'* ]]; then
         pass "dynamo fallback disabled"
     else
         fail "could not disable dynamo fallback — Claim 4b will not test Tier 6"
@@ -273,22 +288,21 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
     check "Retry-After: 30" "$rc"
 
     step "Restoring dynamo fallback"
-    if docker compose -f "$COMPOSE_FILE" exec -T postgres \
-        psql -U odoo -d odoo -c \
-        "UPDATE gpu_cluster SET allow_dynamo_fallback=true WHERE id=1;" >/dev/null 2>&1; then
+    CHANGED=$(cluster_api PATCH "" '{"allow_dynamo_fallback": true}')
+    if [[ "$CHANGED" == *'"allow_dynamo_fallback":true'* ]]; then
         pass "dynamo fallback restored"
     else
         fail "could not restore dynamo fallback — MANUAL FIX NEEDED:"
-        echo "  UPDATE gpu_cluster SET allow_dynamo_fallback=true WHERE id=1;"
+        echo "  PATCH /rpc-clusters/$CLUSTER_ID {\"allow_dynamo_fallback\": true}"
     fi
 
     banner "RECOVERY"
 
     if [[ "$SSH_OK" == "1" ]]; then
         step "Starting AMD spoke"
-        ssh "amd@$AMD_HOST" "sudo systemctl start nettrades-spoke" || warn "start failed"
+        ssh "amd@$AMD_HOST" "sudo systemctl start nettrades-node" || warn "start failed"
     else
-        echo "  On the AMD rig, run: sudo systemctl start nettrades-spoke"
+        echo "  On the AMD rig, run: sudo systemctl start nettrades-node"
         read -r -p "  Press Enter when done... " _
     fi
 

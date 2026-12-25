@@ -7,17 +7,19 @@ This document provides a comprehensive overview of the NETTRADES.AI platform arc
 
 ```mermaid
 stateDiagram-v2
-    [*] --> classify
+    [*] --> bridge_route
+    bridge_route --> classify: inference track chosen
+    bridge_route --> [*]: its RPC cluster is away, try again later
     classify --> medical_screening: intent=medical/legal
     classify --> route: else
     
     state medical_screening {
         [*] --> CheckSufficiency
         CheckSufficiency --> AskFollowUp: insufficient context
-        AskFollowUp --> CheckSufficiency
         CheckSufficiency --> ScreeningDone: sufficient
     }
     
+    medical_screening --> [*]: the question back is the answer
     medical_screening --> route: screening_done
     route --> recruitment_agent: recruit
     route --> freelance_agent: freelance

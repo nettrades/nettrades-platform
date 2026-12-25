@@ -8,11 +8,16 @@
 //   same panel: its image holds a copy of this file, model-rule.css and
 //   dom.js.
 //
+//   First it says which engines run, with which models: they set the limits
+//   of the choice. An RPC cluster, for example, has one model for everyone,
+//   and nobody gets another one there for a single request.
+//
 //   Four cards say who chooses the model. Below them are only the settings of
 //   the chosen card, and in words what the rule means (explain), before it is
-//   saved too. Nothing changes until Save. The Coordinator checks a rule once
-//   more: when nothing runs its model, or when somebody else changed a rule in
-//   the meantime, the panel says so and asks.
+//   saved too, also for the time when an engine is away. Nothing changes until
+//   Save. The Coordinator checks a rule once more: when nothing runs its
+//   model, or when somebody else changed a rule in the meantime, the panel
+//   says so and asks.
 //
 //   The panel asks the Coordinator through call(method, path, body), which
 //   the page provides: a promise of { ok, status, data }, with an error for a
@@ -44,7 +49,7 @@
         },
         {
             value: AUTO, icon: '⚡', name: 'The AI Router chooses',
-            about: 'Every request goes to the best model of its list that can begin soon.',
+            about: 'Every request goes to the best model of its list that can begin soon. Work goes on while an engine is away.',
         },
         {
             value: 'any', icon: '👥', name: 'People choose freely',
@@ -62,6 +67,35 @@
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
     // -------------------------------------------------------------------------
+    // The engines: what there is to choose from
+    // -------------------------------------------------------------------------
+    const NODES = 'NODEs';
+    const CLUSTER = 'RPC cluster';
+    const engineName = (name) => ([NODES, CLUSTER].includes(name) ? `the ${name}` : name);
+
+    /** The engines that have one of these models; engines: from GET /inference/engines. */
+    const having = (models, engines) => engines.filter((e) => (e.models || []).some((m) => models.includes(m)));
+
+    /** What there is to choose from, in one sentence. */
+    function choiceNow(served) {
+        if (!served.length) return 'No model runs here now, so no request gets an answer.';
+        if (served.length === 1) return `One model runs here: ${served[0]}. For a choice, another engine has to run a second one.`;
+        return `${served.length} models run here. No engine loads another one because a request asks for it.`;
+    }
+
+    /** What happens while an engine is away, when these are the models that may answer. */
+    function whileAway(models, engines) {
+        const have = having(models, engines);
+        const [only] = have;
+        if (have.length !== 1) return '';
+        const which = models.length > 1 ? 'these models' : 'it';
+        const away = only.kind === 'cluster'
+            ? 'While one of its computers is missing, or the model is being loaded, nobody gets an answer, and people are told to ask again in half a minute.'
+            : 'When that one fails, nobody gets an answer until it is back.';
+        return `Only ${engineName(only.engine)} runs ${which}. ${away}`;
+    }
+
+    // -------------------------------------------------------------------------
     // Rules in words
     // -------------------------------------------------------------------------
 
@@ -70,6 +104,14 @@
         if (rule.choice === 'fixed') return `always ${rule.models[0]}`;
         if (rule.choice === 'listed') return `people choose from ${and(rule.models)}`;
         return rule.choice === AUTO ? 'the AI Router chooses' : 'people choose freely';
+    }
+
+    /** The model of a request that names none, when the rule doesn't say, and why. */
+    function usualModel({ usual, from, engines = [] }) {
+        const why = { cluster: 'the RPC cluster runs it for everyone', setting: 'the installation is set up like this (NETTRADES_DEFAULT_MODEL)' }[from];
+        if (usual) return `${usual} answers${why ? `: ${why}` : ''}`;
+        const loaded = (engines.find((e) => e.engine === NODES) || {}).models || [];
+        return loaded.length === 1 ? `${loaded[0]} answers: the NODEs have it loaded` : 'the model that the NODEs have loaded answers';
     }
 
     /**
@@ -84,19 +126,29 @@
         return `${instead} answers, because ${list.length ? 'none of your models is on' : 'nothing is on'} the AI Router's list`;
     }
 
-    /** What a rule does, in sentences. */
+    /**
+     * What a rule does, in sentences. about: { list, usual, from, engines }:
+     * the names on the AI Router's list, the installation's default model and
+     * where it comes from, and the engines.
+     */
     function explain(rule, about) {
         const { choice, models, default_model: first } = rule;
+        const engines = about.engines || [];
         const lines = [];
         const router = () => routerChoice(rule, about);
         if (choice === 'fixed') {
-            lines.push(`Every answer comes from ${models[0]}. When its engine fails, only another engine with the same model takes over.`);
+            const have = having(models, engines).map((e) => engineName(e.engine));
+            lines.push(`Every answer comes from ${models[0]}. When its engine fails, only another engine with the same model takes over${have.length > 1 ? `: it runs on ${and(have)}` : ''}.`);
+            lines.push(whileAway(models, engines));
         } else if (choice === AUTO) {
             lines.push(`For every request ${router()}.`);
+            const away = whileAway(about.list, engines);
+            lines.push(away && `${away} A model of another engine on the list keeps work going.`);
         } else {
             lines.push(choice === 'listed' ? `People and applications choose from ${and(models)}.` : 'People and applications choose any model that runs.');
-            const usual = first === AUTO ? router() : `${first || about.usual || "the installation's default model"} answers`;
+            const usual = first === AUTO ? router() : first ? `${first} answers` : usualModel(about);
             lines.push(`When a request names no model, ${usual}.`);
+            lines.push(choice === 'listed' && whileAway(models, engines));
         }
         if (choice !== 'any') {
             const other = choice === 'fixed' ? models[0] : first === AUTO || choice === AUTO ? "the AI Router's choice" : first;
@@ -106,10 +158,8 @@
         }
         const fixed = [['temperature', rule.temperature], ['seed', rule.seed]].filter(([, v]) => v !== null).map(([name, v]) => `${name} ${v}`);
         if (fixed.length) lines.push(`Every answer is written with ${and(fixed)}, whatever the request says.`);
-        return lines;
+        return lines.filter(Boolean);
     }
-
-    const engineName = (name) => (name === 'NODEs' ? 'the NODEs' : name);
 
     /** What the Coordinator's preview says about a request, in sentences. */
     function foretell(answer, asked) {
@@ -132,8 +182,12 @@
     // The Coordinator's answers, and the form
     // -------------------------------------------------------------------------
 
-    /** What the panel shows, from GET /model-rules and GET /router-policy. */
-    function viewOf(rules, router) {
+    /**
+     * What the panel shows, from GET /model-rules, GET /router-policy and GET
+     * /inference/engines. The last one may be missing (null): the panel then
+     * says nothing about the engines.
+     */
+    function viewOf(rules, router, engines = null) {
         const scope = (id, name, rule) => ({
             id, name, own: !!rule, rule: settingsOf(rule || rules.organisation),
             idle: rule ? rule.not_served_now : [], by: rule ? rule.changed_by_name : '', at: rule ? rule.changed_at : null,
@@ -143,7 +197,9 @@
             ...rules.workspaces_without_a_rule.map((w) => scope(w.workspace_id, w.name, null)),
         ].sort((a, b) => a.name.localeCompare(b.name));
         return {
-            version: rules.version, router, served: rules.served_models, usual: rules.installation_default || '',
+            version: rules.version, router, served: rules.served_models,
+            usual: rules.installation_default || '', from: rules.installation_default_from || '',
+            engines: engines ? engines.engines : [], kinds: engines ? engines.kinds : {},
             scopes: [scope(EVERYONE, 'Everyone', rules.organisation), ...workspaces],
         };
     }
@@ -216,7 +272,7 @@
 
         const here = () => view.scopes.find((s) => s.id === scope);
         const names = () => unique([...view.served, ...added, form.model, ...form.models, form.usual !== AUTO && form.usual, ...form.list.map((e) => e.model)]).sort();
-        const about = () => ({ list: form.list.map((e) => e.model), usual: view.usual });
+        const about = () => ({ list: form.list.map((e) => e.model), usual: view.usual, from: view.from, engines: view.engines });
         const listChanged = () => !same(form.list, view.router.auto_models);
         const runs = (model) => view.served.includes(model);
         const say = (text, failed = false) => {
@@ -237,8 +293,9 @@
         const field = (label, input, help) => h('label', { class: 'model-rule-field' }, h('span', {}, label), input, help && h('small', {}, help));
         const tick = (key, label, checked, edit) => h('label', { class: 'model-rule-tick' },
             h('input', { type: 'checkbox', 'data-key': key, checked, change: (e) => change(() => edit(e.target.checked)) }), h('span', {}, label));
-        const idle = (model) => !runs(model) && h('em', {}, " doesn't run now");
-        const label = (model) => (runs(model) ? model : `${model} (doesn't run now)`);
+        const where = (model) => having([model], view.engines).map((e) => e.engine).join(', ');
+        const idle = (model) => h('em', {}, runs(model) ? where(model) && ` · ${where(model)}` : " doesn't run now");
+        const label = (model) => (runs(model) ? [model, where(model)].filter(Boolean).join(' · ') : `${model} (doesn't run now)`);
         const select = (key, value, options, edit) => h('select', { 'data-key': key, change: (e) => change(() => edit(e.target.value)) },
             options.map(([v, text]) => option(v, text, value)));
         const fold = (key, title, ...inside) => h('details', {
@@ -256,6 +313,29 @@
             return h('p', { class: 'model-rule-now' },
                 s.own ? `Now: ${brief(s.rule)}. ${s.at ? set(s.by, s.at) : ''}` : `${s.name} follows everyone's rule: ${brief(s.rule)}.`,
                 missing && h('strong', {}, ` ⚠️ ${missing}`));
+        }
+
+        /** The engines, their models and what each kind can do: the limits of the choice. */
+        function whatRuns() {
+            if (!view.engines.length) return null;
+            const kind = (e) => view.kinds[e.kind] || { name: e.kind, models: '', change: '', limits: [] };
+            const place = (e) => (e.kind === 'cluster' ? `on the RPC cluster ${e.name}: one model for everyone`
+                : `on ${engineName(e.engine)}${['vllm', 'sglang', 'dynamo'].includes(e.kind) ? ` (${kind(e).name})` : ''}`);
+            const models = (e) => {
+                const names = e.models || [];
+                return names.length > 6 ? `${names.slice(0, 5).join(', ')} and ${names.length - 5} more` : and(names) || 'not known yet';
+            };
+            const state = (e) => h('span', { class: e.usable ? 'model-rule-ready' : 'model-rule-away' }, e.usable ? '✓ ready' : `Not now: ${e.why_not}`);
+            const present = [...new Map(view.engines.map((e) => [e.kind, kind(e)])).entries()];
+            return h('section', { class: 'model-rule-engines', 'aria-label': 'What runs here now' }, h('strong', {}, 'What runs here now'),
+                h('ul', {}, view.engines.map((e) => h('li', {},
+                    h('span', { class: 'model-rule-engine' }, h('strong', {}, models(e)), h('small', {}, place(e))),
+                    state(e)))),
+                h('p', {}, choiceNow(view.served)),
+                fold('kinds', 'What each engine can do', h('dl', {}, present.map(([, k]) => [
+                    h('dt', {}, `${capital(k.name)}. ${k.models === 'several' ? 'Several models at a time.' : 'One model at a time.'}`),
+                    h('dd', {}, h('ul', {}, [k.change && `Another model: ${k.change}`, ...k.limits].filter(Boolean).map((line) => h('li', {}, line)))),
+                ]))));
         }
 
         const cards = () => h('fieldset', { class: 'model-rule-cards' }, h('legend', {}, 'Who chooses the model?'),
@@ -290,7 +370,7 @@
             auto: () => [routerList(), byName()],
             any: () => [
                 field('When a request names no model', select('usual', form.usual,
-                    [['', `${view.usual || "the installation's default model"} answers`],
+                    [['', view.usual ? `${view.usual} answers` : 'the model that the NODEs have loaded answers'],
                         ...names().filter((m) => m !== view.usual).map((m) => [m, `${label(m)} answers`]), [AUTO, 'the AI Router chooses']],
                     (m) => { form.usual = m; })),
                 form.usual === AUTO && routerList(),
@@ -426,8 +506,8 @@
             asking.replaceChildren();
             box.replaceChildren(...[
                 h('h3', {}, TITLE),
-                h('p', { class: 'model-rule-intro' }, 'It applies to people, applications and agents, from their next message.'),
-                forWhom(), inForce(), cards(),
+                h('p', { class: 'model-rule-intro' }, 'It applies to people, applications and agents, from their next message. A model on a person\'s own computer stays that person\'s choice.'),
+                whatRuns(), forWhom(), inForce(), cards(),
                 h('div', { class: 'model-rule-settings' }, settings(), otherModels(), evenAnswers()),
                 h('div', { class: 'model-rule-meaning' }, h('strong', {}, 'What this means'), result),
                 buttons, asking, status, tryIt(), history(),
@@ -503,7 +583,7 @@
         }
 
         async function refresh() {
-            const [rules, router] = await Promise.all([call('GET', '/model-rules'), call('GET', '/router-policy')]);
+            const [rules, router, engines] = await Promise.all([call('GET', '/model-rules'), call('GET', '/router-policy'), call('GET', '/inference/engines')]);
             const bad = [rules, router].find((r) => !r.ok);
             if (bad) {
                 view = null;
@@ -512,7 +592,7 @@
                     h('button', { type: 'button', class: 'btn btn-secondary', click: refresh }, 'Try again'));
                 return;
             }
-            view = viewOf(rules.data, router.data);
+            view = viewOf(rules.data, router.data, engines.ok ? engines.data : null);
             if (!here()) scope = EVERYONE;
             start();
             draw();
@@ -524,7 +604,7 @@
         return box;
     }
 
-    const api = { CHOICES, OPEN, brief, explain, foretell, understood, viewOf, formOf, ruleOf, panel };
+    const api = { CHOICES, OPEN, brief, choiceNow, explain, foretell, understood, viewOf, formOf, ruleOf, panel };
     root.ModelRule = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

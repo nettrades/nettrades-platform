@@ -33,8 +33,24 @@ function rulesCoordinator({ person = 'Ada', served = ['acme-assistant@v3', 'big-
         organisation: shown(rules.organisation || OPEN),
         workspaces: Object.keys(names).filter((id) => rules[id]).map((id) => ({ workspace_id: id, name: names[id], ...shown(rules[id]) })),
         workspaces_without_a_rule: Object.keys(names).filter((id) => !rules[id]).map((id) => ({ workspace_id: id, name: names[id] })),
-        served_models: [...served].sort(), automatic_models: policy.auto_models.map((e) => e.model), installation_default: 'big-model',
+        served_models: [...served].sort(), automatic_models: policy.auto_models.map((e) => e.model), installation_default: 'big-model', installation_default_from: 'setting',
     });
+    // One engine for each model: the last one is the NODEs', and the first one the RPC cluster's.
+    const [own, big, quick] = served;
+    const engines = {
+        engines: [
+            { engine: 'NODEs', kind: 'local', models: [quick], usable: true, why_not: null },
+            { engine: 'RPC cluster', kind: 'cluster', name: 'office <i>1</i>', models: [own], usable: false, why_not: 'it is loading the model', places: null, context_tokens: null, images: false },
+            { engine: 'engine-b', kind: 'vllm', models: [big], usable: true, why_not: null },
+        ],
+        unknown: '',
+        kinds: {
+            local: { name: 'llama.cpp, one engine on one computer', models: 'one', change: 'It is started again.', limits: ['The model has to fit into the memory of one computer.'] },
+            cluster: { name: 'llama.cpp RPC cluster', models: 'one', change: 'Every computer loads its part.', limits: ['It makes a larger model possible, not faster answers.'] },
+            vllm: { name: 'vLLM', models: 'one', change: 'It is started again.', limits: [] },
+            dynamo: { name: 'NVIDIA Dynamo', models: 'several', change: 'Workers are added.', limits: [] },
+        },
+    };
     const refuse = (status, code, error) => ({ status, data: { detail: { code, error } } });
     function change(scope, rule, by) {
         changes.unshift({
@@ -60,6 +76,7 @@ function rulesCoordinator({ person = 'Ada', served = ['acme-assistant@v3', 'big-
                 replaced: body.model && body.model !== answers ? `the organisation uses only ${answers}` : null,
             } };
         }
+        if (pathname === '/inference/engines') return { status: 200, data: engines };
         if (pathname === '/model-rules/changes') return { status: 200, data: { changes } };
         if (method === 'GET') return { status: 200, data: all() };
         if (searchParams.has('version') && Number(searchParams.get('version')) !== changes.length) return refuse(409, 'changed_meanwhile', 'somebody changed a rule in the meantime');

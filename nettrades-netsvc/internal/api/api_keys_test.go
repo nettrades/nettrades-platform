@@ -54,6 +54,9 @@ func TestAppKeyReachesOnlyInferenceAndModelList(t *testing.T) {
 	// Administration routes are for the Launcher's token only.
 	admin := [][2]string{
 		{"POST", "/v1/models/download"}, {"GET", "/v1/models/download/j1"}, {"POST", "/v1/models/unload"},
+		{"GET", "/v1/models/download"}, {"POST", "/v1/models/download/j1/pause"},
+		{"POST", "/v1/models/download/j1/resume"}, {"DELETE", "/v1/models/download/j1"},
+		{"DELETE", "/v1/models/a.gguf"},
 		{"POST", "/v1/shutdown"}, {"GET", "/v1/wireguard"}, {"POST", "/v1/wireguard/install"},
 		{"POST", "/v1/wireguard/stop"}, {"GET", "/v1/gpus"}, {"GET", "/v1/selling/eligibility"},
 		{"GET", "/v1/keys"}, {"POST", "/v1/keys"}, {"DELETE", "/v1/keys/x"}, {"GET", "/v1/anything-new"},

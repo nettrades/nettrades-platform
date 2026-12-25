@@ -755,7 +755,7 @@ Validation Error
 
 Get Engines
 
-The NODEs and the registered engines: state, load and measurements.
+The engines: state, load and measurements.
 
 
 
@@ -844,28 +844,15 @@ Error responses:
 - 401: missing or invalid API key
 - 422: missing required field
 - 500: unexpected failure inside the graph
-- 503: the pinned inference track is temporarily unreachable
-       (see ClusterRecovering below). The response carries a
-       Retry-After header so the client can back off and retry.
+- 503: only the RPC cluster has the model of this request, and it is
+       away for a moment. The Retry-After header says when to ask again.
 
-CLUSTER RECOVERY POLICY (2026-10):
-When a session is pinned to the RPC track (state["inference_track"]
-== "rpc") and the RPC cluster is temporarily unreachable, the
-supervisor raises ClusterRecovering rather than silently falling
-back to local inference.
-
-Silent fallback was rejected because:
-  - The RPC cluster serves a larger model than the local fallback.
-  - Mid-conversation downgrade produces visibly worse answers and
-    can introduce factual inconsistencies between turns.
-  - Users cannot tell that the backend changed, so they interpret
-    the quality drop as a bug.
-
-Failing loudly is the correct behaviour. The user sees a clear
-message, retries once the cluster has recovered (typically within
-tens of seconds, because the supervisor promotes a warm spare or
-the master restarts with a reduced topology), and the conversation
-continues from the last checkpoint.
+While the RPC cluster is away, no other model answers in its place
+unless the administrator allows it: people couldn't tell, and would take
+a different answer for a fault. The cluster is usually back within a
+minute, because it starts again with the computers that are left. The
+conversation is kept: the same thread_id goes on after its last complete
+answer.
 
 
 ### Parameters
@@ -2040,22 +2027,58 @@ Validation Error
 
 
 
-## POST /rpc/relaunch
+## POST /rpc-clusters/{cluster_id}/start
 
-Rpc Relaunch
-
-
+Start Rpc Cluster
 
 
 
-### Request Body
+### Parameters
 
-[_RelaunchRequest](#_relaunchrequest)
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
 
 
 
 
 
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /rpc-clusters/{cluster_id}/stop
+
+Stop Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
 
 
 ### Responses
@@ -2079,6 +2102,28 @@ Validation Error
 
 
 [HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /rpc-models
+
+List Rpc Models
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
 
 
 
@@ -2424,17 +2469,6 @@ exactly one of the two.
 |-------|------|-------------|
 | mode | string |  |
 | previous_mode |  |  |
-
-
-## _RelaunchRequest
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| cluster_id | integer |  |
-| exclude_node_id |  |  |
-| exclude_port |  |  |
 
 
 ## _RevokeRequest

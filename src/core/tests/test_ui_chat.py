@@ -247,8 +247,12 @@ def test_the_agents_answer_in_the_same_form():
         ],
     }
     said = {"messages": [{"role": "assistant", "content": "Good day.\nAda"}]}
+    # The RPC cluster with their model is away: the Coordinator says how long.
+    away = "The model 'a' can't answer now. Please try again in about 30 seconds."
     out, asked = run(
         ask(question, (200, {}, json.dumps(said))),
+        ask(question, (503, {"Retry-After": "30"}, json.dumps({"detail": away}))),
+        ask(question, (503, {}, '{"detail": "Graph not ready"}')),
         ask(question, (500, {}, '{"detail": "KeyError: 10.9.8.7"}')),
         ask(question, None),
     )
@@ -269,7 +273,9 @@ def test_the_agents_answer_in_the_same_form():
     first, end = events(out[0][2])
     assert json.loads(first)["choices"][0]["delta"]["content"] == "Good day.\nAda"
     assert end == "[DONE]"
-    for status, _, text in out[1:]:
+    (event,) = events(out[1][2])
+    assert json.loads(event) == {"error": {"message": away}}
+    for status, _, text in out[2:]:
         (event,) = events(text)  # an error, not an answer, and nothing after it
         assert status == 200 and "10.9.8.7" not in text
         assert json.loads(event)["error"]["message"].startswith("the agents could not")

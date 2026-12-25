@@ -3,11 +3,14 @@ from types import SimpleNamespace
 import httpx
 from fastapi.testclient import TestClient
 
+import a_cluster
 import supervisor
+from routes._shared import CLUSTER_RECOVERY_RETRY_AFTER_SECONDS
 
 
 def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
-    """POST /invoke through bridge_route with the given operational mode.
+    """POST /invoke through bridge_route with the given operational mode,
+    while the RPC cluster that the administrator has started is away.
 
     The default is Hybrid Mode; the same request in 100% Sovereign AI
     keeps the same local track (issues #185, #259).
@@ -19,8 +22,8 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     import app as app_module
     import cluster_store
     import routes.invoke as invoke_route
-    from rpc_scheduler import RPCScheduler
 
+    a_cluster.started("waiting")
     policy_reads = []  # reads of the cluster's failover policy (cluster_store, #24)
     odoo_calls = []  # any HTTP client the supervisor opens: there must be none
     tracks = []  # the inference track bridge_route() chose, per request
@@ -52,9 +55,6 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
             tracks.append(result.get("inference_track"))
             return result
 
-    async def pre_generation_check(self, cluster_id):
-        return False
-
     async def operational_mode_in_force():
         return mode
 
@@ -63,7 +63,6 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
     )
     monkeypatch.setattr(supervisor.httpx, "AsyncClient", NoHttp)
     monkeypatch.setattr(supervisor, "get_health_monitor", lambda: HealthMonitor())
-    monkeypatch.setattr(RPCScheduler, "pre_generation_check", pre_generation_check)
     monkeypatch.setattr(
         supervisor,
         "record_routing_event",
@@ -81,25 +80,21 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
             "input": {
                 "company_id": 1,
                 "intent": "general",
-                "inference_track": "rpc",
-                "rpc_cluster_id": 17,
                 "model_size_bytes": 1024,
             }
         },
     )
     assert odoo_calls == []
-    return response, tracks, routing_events, policy_reads, invoke_route
+    return response, tracks, routing_events, policy_reads
 
 
 def test_failed_policy_read_returns_503_without_fallback(monkeypatch):
-    response, tracks, routing_events, policy_reads, invoke_route = (
-        _invoke_with_policy_read(monkeypatch, fail_policy_read=True)
+    response, tracks, routing_events, policy_reads = _invoke_with_policy_read(
+        monkeypatch, fail_policy_read=True
     )
 
     assert response.status_code == 503
-    assert response.headers["Retry-After"] == str(
-        invoke_route.CLUSTER_RECOVERY_RETRY_AFTER_SECONDS
-    )
+    assert response.headers["Retry-After"] == str(CLUSTER_RECOVERY_RETRY_AFTER_SECONDS)
     assert len(policy_reads) == 1
     assert tracks == []
     assert ("failover_tier6", "cluster_recovering") in routing_events
@@ -115,7 +110,7 @@ def test_failed_policy_read_returns_503_without_fallback(monkeypatch):
 
 
 def test_allowed_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
-    response, tracks, _, policy_reads, _ = _invoke_with_policy_read(
+    response, tracks, _, policy_reads = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False
     )
 
@@ -126,7 +121,7 @@ def test_allowed_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
 
 def test_sovereign_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
     # Dynamo is the organisation's own computing, so 100% Sovereign AI keeps it.
-    response, tracks, _, policy_reads, _ = _invoke_with_policy_read(
+    response, tracks, _, policy_reads = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False, mode="sovereign"
     )
 

@@ -1,0 +1,446 @@
+"""What an installation asks, and when.
+
+nettrades-setup.sh asks what it can't know: what to install (only without a
+profile), the web address, and the password for sudo. All of it comes before
+the first change to the computer, so nobody has to stay at the terminal.
+Everything else is generated, detected or an option.
+
+The scripts run here in a terminal of their own and are answered as a person
+would answer them. The phases and the commands that change a computer are
+replaced by ones that only record their calls.
+"""
+
+from __future__ import annotations
+
+import os
+import pty
+import re
+import select
+import shutil
+import stat
+import subprocess
+import time
+
+import pytest
+
+from conftest import REPO
+
+SCRIPTS = REPO / "scripts"
+IP = "192.0.2.10"
+# Every question ends like this, without a line end after it.
+QUESTION = re.compile(rb"([^\r\n]*(?:\]|\?|:|>) )$")
+
+
+def person(command, cwd, env, answers, before_answer=lambda: None, timeout=60):
+    """Run a command in a terminal and answer its questions in order.
+
+    Returns (exit code, output, questions). before_answer() is called at each
+    question; its result is kept with the question."""
+    master, slave = pty.openpty()
+    proc = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        start_new_session=True,
+        close_fds=True,
+    )
+    os.close(slave)
+    out, new, asked, left = b"", b"", [], list(answers)
+    end = time.monotonic() + timeout
+    try:
+        while time.monotonic() < end:
+            ready, _, _ = select.select([master], [], [], 0.15)
+            if ready:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:  # the terminal is closed: the command ended
+                    break
+                if not data:
+                    break
+                out, new = out + data, new + data
+                continue
+            # Nothing new for a moment: is it waiting for an answer?
+            m = QUESTION.search(new)
+            if m and proc.poll() is None:
+                asked.append((m.group(1).decode().strip(), before_answer()))
+                if not left:
+                    raise AssertionError(f"unexpected question: {asked[-1][0]}")
+                os.write(master, left.pop(0).encode() + b"\n")
+                new = b""
+            elif proc.poll() is not None:
+                break
+        code = proc.wait(timeout=10)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        os.close(master)
+    assert not left, f"never asked for: {left}"
+    return code, out.decode(errors="replace").replace("\r\n", "\n"), asked
+
+
+@pytest.fixture
+def computer(tmp_path):
+    """A copy of the scripts on a computer where nothing really changes."""
+    root = tmp_path / "platform"
+    shutil.copytree(
+        SCRIPTS, root / "scripts", ignore=shutil.ignore_patterns("__pycache__")
+    )
+    docker = root / "deploy" / "docker"
+    docker.mkdir(parents=True)
+    shutil.copy(REPO / "deploy/docker/.env.example", docker)
+    # The Python environment of Phase 1 isn't what is tested here.
+    (root / ".phase-1-complete").touch()
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    for p in [*root.glob("scripts/phase-*.sh"), root / "scripts/install-spoke.sh"]:
+        if p.name != "phase-env.sh":
+            p.write_text(
+                f'#!/bin/bash\necho "{p.name} DOMAIN=$DOMAIN ADMIN_EMAIL=$ADMIN_EMAIL'
+                f" ENVIRONMENT=$ENVIRONMENT HUB_HOST=${{HUB_HOST:-}}"
+                f' TOKEN_FILE=${{TOKEN_FILE:-}}" >> "{calls}"\n'
+            )
+    stubs = tmp_path / "bin"
+    stubs.mkdir()
+    for name, code in {"docker": 0, "sudo": 0, "pkill": 0, "curl": 1}.items():
+        (stubs / name).write_text(
+            f'#!/bin/sh\necho "{name} $*" >> "{calls}"\nexit {code}\n'
+        )
+    (stubs / "ip").write_text(
+        f'#!/bin/sh\necho "1.1.1.1 via 192.0.2.1 dev eth0 src {IP} uid 1000"\n'
+    )
+    for f in stubs.iterdir():
+        f.chmod(0o755)
+
+    class Computer:
+        env_file = docker / ".env"
+        compose_dir = docker
+
+        def __init__(self):
+            self.root = root
+            self.env = {
+                k: v
+                for k, v in os.environ.items()
+                if k
+                not in (
+                    "DOMAIN",
+                    "ADMIN_EMAIL",
+                    "ENVIRONMENT",
+                    "HUB_HOST",
+                    "TOKEN_FILE",
+                    "AUTO",
+                    "PLATFORM",
+                    "DOCKER_CMD",
+                )
+            }
+            self.env["PATH"] = f"{stubs}:{self.env['PATH']}"
+            self.env["HOME"] = str(tmp_path)
+
+        def calls(self):
+            return calls.read_text().splitlines()
+
+        def changes(self):
+            """What was called that could change the computer."""
+            harmless = ("docker info", "docker ps", "sudo -n true")
+            return [c for c in self.calls() if not c.startswith(harmless)]
+
+        def phases(self):
+            return [c for c in self.calls() if c.startswith("phase-")]
+
+        def setup(self, *args, answers=(), platform="linux"):
+            command = ["bash", str(root / "scripts" / "nettrades-setup.sh"), *args]
+            if platform:
+                command += ["--platform", platform]
+            return person(command, root, self.env, answers, self.changes)
+
+        def values(self):
+            values = {}
+            for line in self.env_file.read_text().splitlines():
+                if "=" in line and not line.startswith("#"):
+                    key, value = line.split("=", 1)
+                    values[key] = value.strip("'\"")
+            return values
+
+    return Computer()
+
+
+def _questions(asked):
+    return [question for question, _ in asked]
+
+
+# -----------------------------------------------------------------------------
+# Without a profile: what to install
+# -----------------------------------------------------------------------------
+def test_enter_three_times_installs_a_coordinator(computer):
+    code, out, asked = computer.setup(answers=["", "", ""])
+    assert code == 0, out
+    assert _questions(asked) == [
+        "Your choice [1]:",
+        f"Address [{IP}]:",
+        "Start? [Y/n]:",
+    ]
+    # Nothing had changed at any of the questions.
+    assert [changes for _, changes in asked] == [[], [], []]
+    phases = computer.phases()
+    assert [p.split()[0] for p in phases] == [
+        "phase-system.sh",
+        "phase-deploy.sh",
+        "phase-modules.sh",
+        "phase-monitoring.sh",
+        "phase-inference.sh",
+    ]
+    # An installation for people protects their data from the start.
+    assert "ENVIRONMENT=production" in phases[1]
+    assert f"DOMAIN={IP} ADMIN_EMAIL=admin@localhost" in phases[1]
+
+
+def test_no_at_the_last_question_changes_nothing(computer):
+    code, out, _ = computer.setup(answers=["1", "", "n"])
+    assert code == 0, out
+    assert "Nothing was changed" in out
+    assert computer.changes() == []
+    assert not (computer.root / ".line-endings-fixed").exists()
+
+
+def test_a_wrong_number_is_asked_again(computer):
+    _, out, asked = computer.setup(answers=["7", "1", "", "n"])
+    assert "Please type 1, 2 or 3." in out
+    assert _questions(asked)[:2] == ["Your choice [1]:", "Your choice [1]:"]
+
+
+def test_a_gpu_worker_needs_its_coordinator(computer):
+    code, out, asked = computer.setup(answers=["2", "192.0.2.5", "~/token.txt", ""])
+    assert code == 0, out
+    assert _questions(asked) == [
+        "Your choice [1]:",
+        "IP address of the Coordinator:",
+        "Path of the token file here:",
+        "Start? [Y/n]:",
+    ]
+    (phase,) = computer.phases()
+    assert phase.startswith("phase-deploy.sh")
+    assert "HUB_HOST=192.0.2.5" in phase
+    assert f"TOKEN_FILE={computer.env['HOME']}/token.txt" in phase
+
+
+def test_a_gpu_worker_without_an_address_stops_before_any_change(computer):
+    code, out, _ = computer.setup(answers=["2", "", ""])
+    assert code == 1
+    assert "requires --hub-host and --token-file" in out
+    assert computer.changes() == []
+
+
+def test_development_mode_can_be_chosen(computer):
+    code, out, _ = computer.setup("--development", answers=["", "", ""])
+    assert code == 0, out
+    assert "ENVIRONMENT=development" in computer.phases()[1]
+
+
+# -----------------------------------------------------------------------------
+# With a profile: only the web address
+# -----------------------------------------------------------------------------
+def test_a_profile_leaves_one_question(computer):
+    code, out, asked = computer.setup("all", answers=[""])
+    assert code == 0, out
+    assert asked == [(f"Address [{IP}]:", [])]
+
+
+def test_an_address_from_the_browser_is_understood(computer):
+    code, out, asked = computer.setup(
+        "coordinator", answers=[" https://AI.Example.org/ ", ""]
+    )
+    assert code == 0, out
+    assert _questions(asked) == [
+        f"Address [{IP}]:",
+        "E-mail address [admin@ai.example.org]:",
+    ]
+    assert (
+        "DOMAIN=ai.example.org ADMIN_EMAIL=admin@ai.example.org" in computer.phases()[1]
+    )
+
+
+def test_a_wrong_answer_is_explained_and_asked_again(computer):
+    code, out, _ = computer.setup(
+        "coordinator",
+        answers=["my server!", "ai.example.org", "nobody", "me@example.org"],
+    )
+    assert code == 0, out
+    assert "is not a domain name or an IP address" in out
+    assert "'nobody' is not an e-mail address" in out
+    assert "DOMAIN=ai.example.org ADMIN_EMAIL=me@example.org" in computer.phases()[1]
+
+
+def test_wsl_uses_localhost(computer):
+    """WSL has a new IP address after each restart."""
+    code, out, asked = computer.setup("coordinator", answers=[""], platform="wsl")
+    assert code == 0, out
+    assert _questions(asked) == ["Address [localhost]:"]
+    deploy = next(p for p in computer.phases() if p.startswith("phase-deploy.sh"))
+    assert "DOMAIN=localhost" in deploy
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["all", "--auto"], ["all", "--domain=ai.example.org"], ["dev"], ["modules"]],
+    ids=" ".join,
+)
+def test_nothing_is_asked(computer, args):
+    code, out, asked = computer.setup(*args)
+    assert code == 0, out
+    assert asked == []
+
+
+def test_nothing_is_asked_without_a_terminal(computer):
+    proc = subprocess.run(
+        ["bash", str(computer.root / "scripts/nettrades-setup.sh"), "coordinator"],
+        cwd=computer.root,
+        env=computer.env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert computer.phases()
+
+
+def test_a_wrong_domain_option_changes_nothing(computer):
+    code, out, _ = computer.setup("all", "--domain=my_server!")
+    assert code == 1
+    assert "--domain: 'my_server!' is not a domain name or an IP address" in out
+    assert computer.changes() == []
+
+
+def test_the_domain_option_changes_an_existing_installation(computer):
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nADMIN_EMAIL='admin@localhost'\n")
+    code, out, asked = computer.setup("all", "--domain=ai.example.org")
+    assert code == 0, out
+    assert asked == []
+    assert computer.values() == {
+        "DOMAIN": "ai.example.org",
+        "ADMIN_EMAIL": "admin@ai.example.org",
+    }
+    # Running again without the option keeps it, and doesn't ask.
+    assert computer.setup("all")[2] == []
+    assert computer.values()["DOMAIN"] == "ai.example.org"
+
+
+# -----------------------------------------------------------------------------
+# Phase 1 (phase-env.sh) writes .env
+# -----------------------------------------------------------------------------
+def _phase_env(computer, answers=(), **env):
+    return person(
+        ["bash", str(computer.root / "scripts" / "phase-env.sh")],
+        computer.root,
+        {**computer.env, "PLATFORM": "linux", **env},
+        answers,
+        timeout=300,
+    )
+
+
+def test_phase_1_generates_every_password(computer):
+    (computer.root / ".phase-1-complete").unlink()
+    code, out, asked = _phase_env(computer, answers=[""])
+    values = computer.values()
+    assert code == 0, out[-1500:]
+    assert _questions(asked) == [f"Address [{IP}]:"]
+    assert values["DOMAIN"] == IP
+    for name in ("POSTGRES_PASSWORD", "ODOO_ADMIN_PASSWORD", "GRAFANA_PASSWORD"):
+        assert re.fullmatch(r"[A-Za-z0-9]{20,24}", values[name]), name
+    assert len({v for k, v in values.items() if k.endswith("_PASSWORD") and v}) >= 4
+    assert stat.S_IMODE(computer.env_file.stat().st_mode) == 0o600
+
+
+def test_new_secrets_keep_the_address_and_the_old_file(computer):
+    computer.env_file.write_text(
+        "DOMAIN='ai.example.org'\nADMIN_EMAIL='me@example.org'\nPOSTGRES_PASSWORD='old'\n"
+    )
+    code, out, asked = _phase_env(
+        computer, answers=["YES"], FORCE="true", REGENERATE_SECRETS="true"
+    )
+    assert code == 0, out[-1500:]
+    assert len(asked) == 1
+    values = computer.values()
+    assert (values["DOMAIN"], values["ADMIN_EMAIL"]) == (
+        "ai.example.org",
+        "me@example.org",
+    )
+    assert values["POSTGRES_PASSWORD"] != "old"
+    (backup,) = computer.compose_dir.glob(".env.backup.*")
+    assert "POSTGRES_PASSWORD='old'" in backup.read_text()
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
+# -----------------------------------------------------------------------------
+# The libraries
+# -----------------------------------------------------------------------------
+def _lib(computer, code, **env):
+    proc = subprocess.run(
+        [
+            "bash",
+            "-c",
+            "set -euo pipefail; for l in colors logging common web-address; do"
+            f' source "scripts/lib/$l.sh"; done; {code}',
+        ],
+        cwd=computer.root,
+        env={**computer.env, **env},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc.stdout
+
+
+@pytest.mark.parametrize(
+    "name, public",
+    [
+        ("ai.example.org", True),
+        ("AI.Example.ORG", True),
+        ("192.0.2.10", False),
+        ("localhost", False),
+        ("server1", False),
+        ("server1.local", False),
+        ("nettrades.internal", False),
+        ("box.home.arpa", False),
+    ],
+)
+def test_only_public_names_get_a_public_certificate(computer, name, public):
+    out = _lib(
+        computer, f"if nettrades_public_name '{name}'; then echo yes; else echo no; fi"
+    )
+    assert out.strip() == ("yes" if public else "no")
+
+
+def test_the_address_comes_from_this_computer(computer):
+    """No service on the internet is asked for it."""
+    out = _lib(
+        computer,
+        'nettrades_web_address deploy/docker/.env; echo "$DOMAIN $ADMIN_EMAIL"',
+        PLATFORM="linux",
+    )
+    assert out.strip() == f"{IP} admin@localhost"
+    assert not [c for c in computer.calls() if c.startswith("curl")]
+    assert "ifconfig.me" not in (SCRIPTS / "phase-deploy.sh").read_text()
+
+
+def test_only_containers_of_retired_services_are_removed(computer, tmp_path):
+    """Those of optional parts (docker-compose.*.yaml) stay."""
+    (computer.compose_dir / "docker-compose.yaml").write_text(
+        "services:\n  postgres:\n    image: x\n"
+    )
+    (computer.compose_dir / "docker-compose.extra.yaml").write_text(
+        "services:\n  forge:\n    image: x\n"
+    )
+    docker = tmp_path / "bin" / "docker"
+    docker.write_text(
+        f'#!/bin/sh\necho "docker $*" >> "{tmp_path}/calls"\n'
+        '[ "$1" = ps ] && printf "a1\\tpostgres\\nb2\\told-gateway\\nc3\\tforge\\n"\nexit 0\n'
+    )
+    _lib(computer, 'nettrades_remove_retired_containers "$PWD/deploy/docker"')
+    listed, removed = computer.calls()
+    assert f"working_dir={computer.compose_dir}" in listed
+    assert removed == "docker rm -f b2"

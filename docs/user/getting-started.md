@@ -5,9 +5,9 @@
 NETTRADES gives you sovereign AI. Your data stays on your hardware.
 
 1. **Download the App:** Get the Launcher for Windows, Mac, or Linux from our website.
-2. **First Run:** Open the Launcher. The welcome shows your GPU, your memory, and where your questions and files go.
-3. **Pick a Model:** The welcome suggests the best of our recommended models for your computer, and says who made it and what it is good at. Press **Download and start**, or **Choose another model**. If other programs are using much of the memory, it says so; close them before you start the model.
-4. **Chat:** Open **AI Chat** and ask a question. On a computer on its own, all processing happens on that computer. If your organisation connected it to its Coordinator, the administrator there sets the mode, and the welcome says what it means.
+2. **First Run:** Open the Launcher. The welcome shows your graphics card, your memory, and where your questions and files go.
+3. **Pick a Model:** The welcome suggests the best of our recommended models for your computer, and says who made it and what it is good at. Press **Download and start**, or **Choose another model**. You can hide the welcome while the model downloads. If other programs are using much of the memory, it says so; close them before you start the model.
+4. **Chat:** The chat opens as soon as the model is here. Ask a question. On a computer on its own, all processing happens on that computer. If your organisation connected it to its Coordinator, the administrator there sets the mode, and the welcome says what it means.
 
 *Need help? See the [FAQ](faq.md).*
 
@@ -35,6 +35,25 @@ These are the models the welcome suggests. All of them may be used for business 
 | No graphics card, 4 GB | Qwen3.5 0.8B | Alibaba Cloud |
 
 Even the best model can be wrong. Check facts, sums and names that matter.
+
+### Your models
+
+**Models** shows what is on your computer and what you can get. Each model says how it runs on your computer, for example "Runs well on this computer" or "Too large for this computer".
+
+- **Get one:** press **Download**. The bar at the bottom shows on every screen how far it is. You can pause it, and it goes on where it stopped, also after a restart. When the model is here, press **Chat**.
+- **Look for another one:** type a word, such as "code", to filter our tested models. Press Enter to search Hugging Face too; only then are your words sent there. Of the versions of a model, the best one for your computer comes first.
+- **If a download fails,** the Launcher says why and offers the other site. It is the same file, and the Launcher checks that it is.
+- **Make room:** open **Details** and press **Delete from this computer**. You can download it again later.
+
+### Using your models in other programs
+
+A program that works with ChatGPT or Claude can use the models on your computer instead, for example a code editor. Nothing is sent to OpenAI or Anthropic. **Connect apps** has the three things the program asks for:
+
+1. **Address** – copy the one for the program's format.
+2. **Key** – give each program its own. You see it once, and you can revoke it at any time.
+3. **Model** – the name of the model, to copy.
+
+Only programs on your own computer can reach this address.
 
 ### Switching the operational mode
 

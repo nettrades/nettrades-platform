@@ -3,8 +3,8 @@
 // PURPOSE:
 //   One request from the main process to the Coordinator's API, with the
 //   service key from the .env file, for the screens of an administrator:
-//   enrolment-tokens.js and mode-control.js. The Coordinator's change records
-//   say who used the Launcher (deps.person).
+//   enrolment-tokens.js, mode-control.js and cluster-control.js. The
+//   Coordinator's change records say who used the Launcher (deps.person).
 //
 //   passOn() is for a panel that the admin console of the Coordinator has too
 //   (model-rule.js): the panel asks for one of the requests on a short list,
@@ -20,10 +20,19 @@
 
 const NO_ANSWER_AFTER_MS = 10_000;
 
+// Why the Coordinator refuses, in its own words. FastAPI puts them in
+// "detail": a text, or { error: text } from the routes that say more.
+function reason(data) {
+    const detail = data && data.detail;
+    const said = detail && typeof detail === 'object' ? detail.error : detail;
+    return typeof said === 'string' ? said.slice(0, 300) : '';
+}
+
 /**
- * deps: { fetch, baseUrl, apiKey, person }. A promise of
- * { ok: true, status, data }, or { ok: false, error, status, data } where
- * status and data are missing when the Coordinator didn't answer.
+ * deps: { fetch, baseUrl, apiKey, person, waitMs }; waitMs is for a request
+ * that takes longer than others. A promise of { ok: true, status, data }, or
+ * { ok: false, error, status, data } where status and data are missing when
+ * the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
     if (!deps.apiKey) {
@@ -32,7 +41,7 @@ async function call(deps, method, path, body) {
     const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
     // A header holds only ASCII; a name can have any letters.
     if (deps.person) headers['X-NETTRADES-On-Behalf-Of'] = encodeURIComponent(deps.person);
-    const init = { method, headers, signal: AbortSignal.timeout(NO_ANSWER_AFTER_MS) };
+    const init = { method, headers, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS) };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
@@ -51,8 +60,7 @@ async function call(deps, method, path, body) {
         data = null;
     }
     if (!resp.ok) {
-        const detail = data && typeof data.detail === 'string' ? data.detail.slice(0, 300) : '';
-        return { ok: false, status: resp.status, data, error: detail || `The Coordinator answered HTTP ${resp.status}.` };
+        return { ok: false, status: resp.status, data, error: reason(data) || `The Coordinator answered HTTP ${resp.status}.` };
     }
     return { ok: true, status: resp.status, data };
 }
@@ -67,6 +75,7 @@ const PASSED_ON = Object.freeze([
     ['DELETE', `model-rules/${SCOPE}`],
     ['GET', 'router-policy'],
     ['PUT', 'router-policy'],
+    ['GET', 'inference/engines'],
     ['POST', 'inference/route-preview'],
 ]);
 

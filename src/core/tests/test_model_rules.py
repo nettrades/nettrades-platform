@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import itertools
-import json
 
 import httpx
 import psycopg
@@ -690,7 +689,7 @@ def test_the_preview_shows_a_rule_before_it_is_saved(running):
     assert r.status_code == 422 and "exactly one model" in r.text
 
 
-def test_the_supervisor_follows_the_rule_of_the_workspace(running):
+def test_the_supervisor_follows_the_rule_of_the_workspace(running, monkeypatch):
     """Agents and the chat of the supervisor graph: the model of the rule
     answers, on a registered engine and on the NODEs."""
     people = setup_people(running.dsn)
@@ -710,9 +709,11 @@ def test_the_supervisor_follows_the_rule_of_the_workspace(running):
         async def ainvoke(self, prompt):
             return type("Answer", (), {"content": "from the NODEs"})()
 
+    monkeypatch.setattr(placement, "nodes_model", Nodes)
+
     def ask(**state):
         state["messages"] = [{"role": "user", "content": QUESTION}]
-        return running.client.portal.call(placement.answer, state, Nodes)["analysis"]
+        return running.client.portal.call(placement.answer, state)["analysis"]
 
     assert ask(model=SMALL) == "from alpha"
     sent = running.engines.bodies[-1]

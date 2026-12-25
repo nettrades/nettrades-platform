@@ -86,7 +86,7 @@ class _Boom:
     async def get(self, *a, **k):
         raise RuntimeError(SECRET)
 
-    post = get
+    post = request = get
 
 
 @pytest.fixture()
@@ -102,7 +102,9 @@ def failing_admin(admin_mod, monkeypatch, tmp_path):
     monkeypatch.setenv("BACKUP_DIR", str(backups))
     api = FastAPI()
     api.include_router(admin_mod.router)
-    api.dependency_overrides[admin_mod.require_admin] = lambda: {"uid": 2}
+    # As the sign-in makes it: requests to the Coordinator carry the name.
+    admin = {"uid": 2, "username": "ada", "is_admin": True}
+    api.dependency_overrides[admin_mod.require_admin] = lambda: admin
     return TestClient(api, raise_server_exceptions=False)
 
 
@@ -111,7 +113,8 @@ ADMIN_CALLS = [
     ("post", "/admin/api/containers/restart/odoo", None),
     ("get", "/admin/api/nodes", None),
     ("get", "/admin/api/cluster", None),
-    ("post", "/admin/api/cluster/relaunch", None),
+    ("post", "/admin/api/cluster/8/start", None),
+    ("post", "/admin/api/cluster/8/stop", None),
     ("get", "/admin/api/routing", None),
     ("post", "/admin/api/voice/test", None),
     ("post", "/admin/api/backup/run", None),

@@ -6,6 +6,8 @@
 //   (rules-stand-in.js). It checks that:
 //     - Settings has the panel only when the Launcher administers a
 //       Coordinator;
+//     - it says which engines run, with which models, what each kind can do,
+//       and what happens while one is away;
 //     - filling something in changes nothing, and says what it would mean;
 //       Save sends the rule, once, with the version it was decided on;
 //     - a model that doesn't run is asked about before it is saved;
@@ -53,6 +55,16 @@ app.whenReady().then(async () => {
     checks.whatIsInForce = await js(`${now('Now: people choose freely.')} && ${find('[data-choice=any]')}.textContent.includes('✓ In force') && ${panel}.querySelectorAll('[data-choice] :checked').length === 1`);
     checks.nothingToSaveYet = await js(`${button('Save')}.disabled && !${find('.model-rule-unsaved')}`);
 
+    // What there is to choose from.
+    const engines = await js(`[...${panel}.querySelectorAll('.model-rule-engines > ul > li')].map((e) => [...e.children].map((c) => [...c.childNodes].map((n) => n.textContent).join(' | ')))`);
+    checks.whatRunsHere = same(engines, [
+        ['quick-model | on the NODEs', '✓ ready'],
+        ['acme-assistant@v3 | on the RPC cluster office <i>1</i>: one model for everyone', 'Not now: it is loading the model'],
+        ['big-model | on engine-b (vLLM)', '✓ ready'],
+    ]);
+    checks.whatEachEngineCanDo = await js(`(() => { const t = ${text('.model-rule-engines details')}; return t.includes('One model at a time.') && t.includes('Another model: Every computer loads its part.') && t.includes('It makes a larger model possible, not faster answers.') && !t.includes('Dynamo'); })()`);
+    checks.whyTheUsualModel = await js(`${text('.model-rule-meaning')}.includes('When a request names no model, big-model answers: the installation is set up like this')`);
+
     // Always the same model.
     await card('fixed');
     checks.saysWhatIsMissing = await js(`${text('.model-rule-meaning')}.includes('Choose the model.') && ${button('Save')}.disabled`);
@@ -61,6 +73,7 @@ app.whenReady().then(async () => {
     await press(find('[data-key=others-use_default]'));
     await js(`${find('[data-key=temperature]')}.closest('details').open = true; 0;`);
     await fill('temperature', '0', 'input');
+    checks.saysWhatHappensWhileItIsAway = await js(`${text('.model-rule-meaning')}.includes('Only the RPC cluster runs it.') && [...${find('[data-key=model]')}.options].some((o) => o.textContent === 'acme-assistant@v3 · RPC cluster')`);
     checks.saysWhatItMeans = await js(`(${text('.model-rule-meaning')}).includes('Every answer comes from acme-assistant@v3.') && (${text('.model-rule-meaning')}).includes('acme-assistant@v3 answers instead') && (${text('.model-rule-meaning')}).includes('written with temperature 0')`);
     checks.nothingChangesBeforeSave = (await changesAsked()).length === 0 && await js(`!!${find('.model-rule-unsaved')}`);
     await press(button('Save'));
@@ -95,7 +108,7 @@ app.whenReady().then(async () => {
     await fill('add', 'big-model');
     await press(find('[data-key="up-big-model"]'));
     await press(find('[data-key="images-big-model"]'));
-    checks.theRoutersOrder = same(await js(`[...${panel}.querySelectorAll('.model-rule-model')].map((e) => e.textContent)`), ['big-model', 'quick-model']);
+    checks.theRoutersOrder = same(await js(`[...${panel}.querySelectorAll('.model-rule-model')].map((e) => e.textContent)`), ['big-model · engine-b', 'quick-model · NODEs']);
     checks.keyboardStaysOnTheTick = await focusOn('images-big-model');
     await js(`window.__rules.elsewhere('organisation', { choice: 'auto', default_model: 'auto' }, 'Grace'); 0;`);
     await press(button('Save'));

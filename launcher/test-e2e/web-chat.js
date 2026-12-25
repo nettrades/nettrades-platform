@@ -131,6 +131,13 @@ app.whenReady().then(async () => {
     q.refuse(503, { error: { message: `no NODE serves ${EVIL}`, type: 'no_placement' } });
     await finished(`${note}?.textContent.startsWith("No answer: nothing can answer right now (no NODE serves <img")`);
     checks.whyIsText = await p.js(harmless) && (await text(note)).endsWith('). If it stays like this, your administrator can help. Try again');
+    // An RPC cluster that is away says itself when to ask again.
+    await press(`${note}.querySelector('button')`);
+    q = await question();
+    const away = "The model 'big' can't answer now: the computers that run it together are loading it. Please try again in about 30 seconds.";
+    q.refuse(503, { error: { message: away, type: 'no_placement', code: 'cluster_recovering' } });
+    await finished();
+    checks.aClusterThatIsAway = await text(note) === `No answer: ${away} Try again`;
     q = await ask('Are you there?');
     checks.twoQuestionsAreSentAsOne = JSON.stringify(q.asked.messages.at(-1)) === JSON.stringify({ role: 'user', content: 'Hello\n\nAre you there?' });
     checks.onlyTheLastCanBeAskedAgain = await p.js("document.querySelectorAll('.note button').length === 0");

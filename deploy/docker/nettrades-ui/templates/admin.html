@@ -119,8 +119,12 @@
         <div class="tab-content" id="tab-cluster">
             <div class="card">
                 <div class="card-head">
-                    <h3>🕸️ RPC Cluster Topology</h3>
-                    <button class="btn btn-secondary" data-do="cluster">🔄 Refresh</button>
+                    <h3>🕸️ RPC Cluster</h3>
+                    <div class="row">
+                        <button class="btn btn-secondary" data-do="cluster">🔄 Refresh</button>
+                        <button class="btn btn-secondary" id="cluster-stop" data-do="cluster-stop" hidden>⏹ Stop</button>
+                        <button class="btn btn-primary" id="cluster-start" data-do="cluster-start" hidden>▶️ Start</button>
+                    </div>
                 </div>
                 <div id="cluster-list"></div>
             </div>

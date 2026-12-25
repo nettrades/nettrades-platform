@@ -1,7 +1,7 @@
 # FILE: deploy/docker/nettrades-ui/Dockerfile
 
 # Use the official Docker CLI image to get the statically linked binary
-FROM docker:24-cli AS docker-cli
+FROM docker:29-cli AS docker-cli
 
 FROM python:3.12-slim
 

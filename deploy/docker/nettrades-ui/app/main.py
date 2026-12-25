@@ -333,6 +333,11 @@ async def chat_with_agents(request: ChatRequest):
                 json={"messages": _messages(request, _text_of)},
                 timeout=600,
             )
+            if r.status_code == 503 and "retry-after" in r.headers:
+                # The model they work with is away for a moment. The
+                # Coordinator says which one, why, and when to ask again.
+                yield _event({"error": {"message": r.json()["detail"]}})
+                return
             r.raise_for_status()
             text = r.json()["messages"][0]["content"]
         except Exception as e:

@@ -9,7 +9,7 @@ This guide explains how to create new LangGraph sub-agents for the NETTRADES.AI 
 LangGraph agents are self-contained workflows that:
 
 - **Receive input** from the supervisor (user messages, conversation state).
-- **Process data** using LLMs (via the unified inference backend) and Odoo API tools.
+- **Process data** using models (through the [AI Router](ai-router.md)) and Odoo API tools.
 - **Return structured results** back to the supervisor for final response formatting.
 
 Agents are ideal for tasks like:
@@ -83,7 +83,7 @@ graph LR
     end
 
     subgraph Tools["Shared Tooling"]
-        Inference["Inference Backend (NVIDIA Dynamo/vLLM/llama.cpp)"]
+        Inference["AI Router: placement.ask()<br/>(the administrator's rule, then the engine)"]
         OdooTools["Odoo API Tools (search, create, update)"]
     end
 
@@ -115,8 +115,8 @@ from typing import TypedDict, List, Dict, Any, Optional
 from langgraph.graph import StateGraph, END, START
 from langgraph.graph.state import CompiledStateGraph
 
-# Correct import path for the unified inference backend
-from tools import get_inference_backend
+# The AI Router: every question to a model goes through it
+import placement
 
 # Correct import path for Odoo tools (available via the tools package)
 from tools.odoo_tools import (
@@ -161,24 +161,23 @@ async def fetch_data(state: MyAgentState) -> Dict[str, Any]:
     return state
 
 async def process_with_llm(state: MyAgentState) -> Dict[str, Any]:
-    """Process the fetched data using the LLM inference backend."""
+    """Process the fetched data with a model."""
     if state.get("error"):
         return state
 
     try:
-        # Get the inference backend (handles Dynamo, vLLM, or llama.cpp fallback)
-        backend = get_inference_backend()
-
         # Prepare the conversation/messages for the LLM
         messages = [
             {"role": "system", "content": "You are a helpful assistant specialised in this domain."},
             {"role": "user", "content": json.dumps(state.get("data", []))}
         ]
 
-        # Invoke the backend (this is async)
-        result = await backend.ainvoke(messages)  # or backend.invoke() for sync
-        state["llm_result"] = result
+        # The model that the administrator's rule and the request say, on the
+        # engine that the router chooses for it. The answer is a text.
+        state["llm_result"] = await placement.ask(state, messages, {"temperature": 0.1})
         state["error"] = None
+    except placement.ClusterRecovering:
+        raise  # answered with 503 and the time to try again
     except Exception as e:
         _logger.error(f"process_with_llm error: {e}", exc_info=True)
         state["error"] = str(e)
@@ -234,6 +233,8 @@ def create_my_new_agent() -> CompiledStateGraph:
 
 ```
 
+Don't create a chat client of your own in an agent. The administrator's [rule for the models](model-rules.md), the operational mode, the measurements and the failover are applied by `placement.ask()`, and only there.
+
 ### Step 2: Register the Agent in the Supervisor
 
 Update src/core/supervisor.py to import the factory function and route to your new agent.
@@ -279,27 +280,18 @@ async def route_to_agent(self, state: SupervisorState) -> SupervisorState:
 
 ### Step 3: Update Intent Classification
 
-The `classify()` function in `supervisor.py` uses an LLM to determine the user's intent. Update the classification prompt to include your new intent, e.g., `my_new_intent`.
+`classify()` in `supervisor.py` asks the model for the topic of a message. Add yours to `TOPICS`, with a few words on what belongs to it. They go into the prompt as they are:
 
 ```python
-
-# In supervisor.py - classify() function
-
-classification_prompt = f"""
-Classify the user's intent into one of these categories:
-- "general": General chat or questions.
-- "recruitment": Matching CVs to job descriptions.
-- "freelance": Matching freelancers to projects.
-- "ask_someone": Looking for an internal expert.
-- "good_answer": Checking response quality.
-- "gpu_marketplace": Booking or managing GPU resources.
-- "my_new_intent": Description of what your new agent does.
-...
-User message: {user_message}
-Return only the intent category string.
-"""
-
+TOPICS = {
+    "general": "any other question or task, such as knowledge, writing, ...",
+    "recruitment": "find or rank applicants for a job",
+    ...
+    "my_new_intent": "what people want when they need your agent",
+}
 ```
+
+Describe what the person wants, narrowly, so that ordinary questions stay with `general`. Try it with the smallest model you support: with a list of bare names, a 2B model sent every ordinary question to one of the agents.
 
 ### Step 4: Testing Your Agent
 

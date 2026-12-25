@@ -20,7 +20,9 @@
 #     any other 4xx: the request is wrong    no            no
 #
 #   The caller sees the engine's own message for a 4xx (shortened), and a
-#   plain 502 or 504 for everything else: never the engine's internals.
+#   plain 502 or 504 for everything else: never the engine's internals. When
+#   the RPC cluster breaks, it is back after a moment: then it is a 503 with
+#   Retry-After (comes_back()).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -32,6 +34,11 @@ import re
 from typing import Optional
 
 import httpx
+
+# The code of an error that passes by itself: the RPC cluster that has the
+# model is away for a moment, and the message says when to ask again. Without
+# it, a 503 can mean that nobody has the model at all.
+CLUSTER_RECOVERING = "cluster_recovering"
 
 
 def error_body(message: str, kind: str, code: Optional[str] = None) -> dict:
@@ -72,7 +79,8 @@ class EngineFailure(Exception):
         self.whole_engine, self.retry_after = whole_engine, retry_after
 
     def headers(self) -> dict:
-        """Retry-After for the caller, when the engine was overloaded."""
+        """Retry-After for the caller, when the engine is overloaded or comes
+        back."""
         if self.status in (429, 503) and self.retry_after:
             return {"Retry-After": str(max(1, round(self.retry_after)))}
         return {}
@@ -93,6 +101,18 @@ def cannot_answer(why: str) -> EngineFailure:
 def not_allowed(message: str, why: str) -> EngineFailure:
     """The engine may not be asked (any more); it did nothing wrong."""
     return EngineFailure(503, error_body(message, "no_placement"), why, rests=False)
+
+
+def comes_back(message: str, seconds: float) -> EngineFailure:
+    """The engine is away for a moment; the caller is told when to ask
+    again."""
+    return EngineFailure(
+        503,
+        error_body(message, "no_placement", CLUSTER_RECOVERING),
+        "unreachable",
+        rests=False,
+        retry_after=seconds,
+    )
 
 
 def shown(status: int, raw: bytes) -> tuple[int, dict]:

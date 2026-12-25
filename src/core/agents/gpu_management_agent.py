@@ -18,8 +18,9 @@
 #   This file was previously a PLACEHOLDER stub. It has been replaced
 #   with the full implementation from src/agent/gpu_management_agent.py.
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation inside generate_recommendations().
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 # =============================================================================
 
 import json
@@ -28,7 +29,7 @@ from datetime import datetime, timedelta
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (
     gpu_cluster_search,
     gpu_node_search,
@@ -62,8 +63,7 @@ def create_gpu_management_agent() -> StateGraph:
     2. check_health - Check node health and utilisation
     3. generate_recommendations - Generate scaling recommendations
 
-    The LLM is constructed per invocation inside generate_recommendations()
-    based on state["inference_track"].
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -148,11 +148,6 @@ def create_gpu_management_agent() -> StateGraph:
     async def generate_recommendations(state: GPUManagementState):
         """
         Generate scaling and management recommendations using the LLM.
-
-        The LLM is constructed per invocation from the supervisor's track
-        selection. This matters especially for GPU-management queries, since
-        the recommendations may themselves need to run on a specific
-        backend (e.g., RPC for cluster diagnosis when Dynamo is down).
         """
         cluster = state.get("cluster", {})
         nodes = state.get("nodes", [])
@@ -182,21 +177,21 @@ def create_gpu_management_agent() -> StateGraph:
         """
 
         try:
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            _logger.debug(f"LLM response: {response.content}")
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
 
             import re
 
-            json_match = re.search(r"\{.*\}", response.content, re.DOTALL)
+            json_match = re.search(r"\{.*\}", reply, re.DOTALL)
             if json_match:
                 recommendations = json.loads(json_match.group())
             else:
-                recommendations = json.loads(response.content)
+                recommendations = json.loads(reply)
 
             state["recommendations"] = recommendations
             _logger.info("Generated recommendations successfully")
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Recommendation generation failed: {e}")
             state["recommendations"] = {

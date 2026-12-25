@@ -50,6 +50,41 @@ def test_rpc_ports_are_not_world_reachable(services):
                 assert not str(p).startswith(("0.0.0.0", "50052", "50053")), (name, p)
 
 
+def test_the_cluster_engine_can_only_read_its_order_and_the_models(services):
+    """Its messages come from other computers, so it holds nothing else. It is
+    in every installation: without an order it does nothing."""
+    engine = services["llama-rpc-master"]
+    assert "profiles" not in engine
+    assert "ports" not in engine and engine["networks"] == ["internal"]
+    assert engine["read_only"] is True and engine["cap_drop"] == ["ALL"]
+    assert engine["security_opt"] == ["no-new-privileges:true"]
+    assert _vols(engine) == [
+        "./dynamo-data/models:/models:ro",
+        "./rpc.env:/etc/nettrades/rpc.env:ro",
+    ]
+    assert not {"environment", "env_file", "privileged", "deploy"} & set(engine)
+    image = (REPO / engine["build"]["dockerfile"]).read_text()
+    assert re.findall(r"^USER (.+)$", image, re.M) == ["engine"]
+
+
+def test_a_computer_that_loses_its_power_is_noticed_in_seconds(services):
+    """It closes no connection, and the engine waits for as long as Linux
+    does: about 15 seconds with this setting, 15 minutes without."""
+    assert services["llama-rpc-master"]["sysctls"] == ["net.ipv4.tcp_retries2=5"]
+
+
+def test_the_coordinator_has_no_way_to_docker(services):
+    """It starts and stops the cluster's engine with an order in a file."""
+    image = (REPO / "deploy" / "docker" / "Dockerfile.langgraph").read_text()
+    installs = "\n".join(
+        l for l in image.splitlines() if not l.lstrip().startswith("#")
+    )
+    assert "docker.io" not in installs and "docker-ce" not in installs
+    assert "docker-compose" not in installs
+    vols = _vols(services["langgraph-server"])
+    assert not any("docker.sock" in v or "docker-compose" in v for v in vols)
+
+
 def test_metrics_is_not_routed_through_traefik(services):
     labels = services["langgraph-server"]["labels"]
     rule = [l for l in labels if "routers.langgraph-api.rule" in l][0]

@@ -22,8 +22,13 @@
 #
 # USAGE:
 #   ./nettrades-setup.sh <PROFILE> [options]   (CLI mode)
-#   ./nettrades-setup.sh                       (Interactive wizard)
+#   ./nettrades-setup.sh                       (asks what to install)
 #   ./nettrades-setup.sh --help                Show help.
+#
+# QUESTIONS:
+#   They all come before the first change to the computer: what to install (only
+#   without a profile), the web address, and the password for sudo. After that
+#   nobody has to stay at the terminal. --auto asks nothing.
 #
 # NEW OPTIONS:
 #   --production        Set environment to production (applies hardening)
@@ -35,7 +40,7 @@
 #   --with-kai          Deploy KAI Scheduler for GPU scheduling (K8s)
 #   --with-router       Install and configure the bridge module for routing
 #   --with-cuvs         Install RAPIDS cuVS for GPU-accelerated vector search
-#   --domain=DOMAIN     Set domain name for external access (enables HTTPS)
+#   --domain=ADDRESS    The web address: a domain name or an IP address
 #   --platform          Override platform detection (linux, macos, wsl)
 #
 # UPDATES (2026-08):
@@ -84,6 +89,8 @@ source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/web-address.sh
+source "$SCRIPT_DIR/lib/web-address.sh"
 
 # -----------------------------------------------------------------------------
 # Detect platform early (needed for AUTO-FIX PERMISSIONS)
@@ -231,7 +238,7 @@ if [ "$PLATFORM" = "wsl" ]; then
             sudo groupadd docker
         fi
         sudo usermod -aG docker "$(whoami)"
-        log_warning "Docker group membership added. Please log out and back in, or run 'newgrp docker' to apply changes."
+        log_info "You can use Docker without sudo from your next sign-in; this installation goes on right now (run_phase)."
     fi
 
 fi
@@ -299,6 +306,7 @@ DOMAIN=""
 PHASES_LIST=""
 PROFILE=""
 INTERACTIVE=false
+ENVIRONMENT_GIVEN=false
 PLATFORM_OVERRIDE=""
 VALIDATE_CONFIG=false
 
@@ -314,7 +322,7 @@ ${GREEN}NETTRADES.AI – Unified Setup Orchestrator${NC}
 
 ${YELLOW}USAGE:${NC}
     ./nettrades-setup.sh <PROFILE> [options]   (CLI mode)
-    ./nettrades-setup.sh                       (Interactive wizard)
+    ./nettrades-setup.sh                       (asks what to install)
     ./nettrades-setup.sh --help                Show help.
 
 ${YELLOW}TIERS (ADR-031):${NC}
@@ -356,6 +364,7 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --upgrade             Upgrade existing modules instead of fresh install.
     --skip-installed      Skip already installed Odoo modules.
     --auto                Run in non-interactive mode (use defaults, no prompts).
+    --interactive         Ask what to install, as without a profile.
     --regenerate-secrets  Regenerate ALL secrets in .env (breaks running services!).
     --reset-data          Wipe ALL containers and volumes (destroys all data!).
     --phases=LIST         Comma-separated list of phases (overrides profile).
@@ -365,7 +374,8 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --with-cuvs           Install RAPIDS cuVS for GPU-accelerated vector search.
     --with-dynamo         Download the Dynamo (vLLM) model even without an NVIDIA GPU
                           (by default Phase 2 downloads it only when one is found).
-    --domain=DOMAIN       Set domain name for external access (enables HTTPS).
+    --domain=ADDRESS      The web address, a domain name or an IP address. Without it the
+                          installation asks; Enter takes this computer's own address.
     --platform            Override platform detection (linux, macos, wsl).
     --validate-config     Validate all configuration files before deployment
     --hub-host=IP         Required for the 'node' profile. The Coordinator's LAN IP.
@@ -374,7 +384,7 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --inference-capability=rpc_worker|rpc_master|dynamo_worker|local_only
 
 ${YELLOW}EXAMPLES:${NC}
-    ./nettrades-setup.sh                        # Interactive wizard
+    ./nettrades-setup.sh                        # Asks what to install
     ./nettrades-setup.sh deploy --auto          # Automated deploy (development)
     ./nettrades-setup.sh deploy --production    # Deploy with production hardening
     ./nettrades-setup.sh all --force            # Full re-deployment (keeps data)
@@ -389,124 +399,89 @@ EOF
 }
 
 # =============================================================================
-# INTERACTIVE WIZARD
+# WHAT TO INSTALL (without a profile, or with --interactive)
 # =============================================================================
-
+# Asks and sets PROFILE, and changes nothing. Everything else has a default that
+# fits a new computer, or an option (--help).
 run_interactive() {
-    log_header "NETTRADES Setup Wizard (Interactive Mode)"
-
-    # --- Profile selection ---
+    local answer
+    log_header "NETTRADES Setup"
     echo ""
-    echo "Available profiles:"
-    echo "  1) dev         - Development environment (Phase 1 only)"
-    echo "  2) deploy      - Single-VM Docker deployment (with NVIDIA Dynamo + llama.cpp)"
-    echo "  3) k8s         - Kubernetes scaling (Talos, Argo CD)"
-    echo "  4) monitoring  - Prometheus & Grafana monitoring stack (Phase 5)"
-    echo "  5) modules     - Install/upgrade Odoo modules only (Phase 4)"
-    echo "  6) all         - Full deployment (Phases 0,1,2,4,5)"
+    echo "What do you want to install on this computer?"
     echo ""
-    read -rp "Enter the number of your choice (1-6): " profile_choice
-
-    case "$profile_choice" in
-        1) PROFILE="dev" ;;
-        2) PROFILE="deploy" ;;
-        3) PROFILE="k8s" ;;
-        4) PROFILE="monitoring" ;;
-        5) PROFILE="modules" ;;
-        6) PROFILE="all" ;;
-        *) log_error "Invalid choice"; exit 1 ;;
-    esac
-    log_info "Selected profile: $PROFILE"
-
+    echo "  1) Coordinator   the NETTRADES server of an organisation: the AI Router, the"
+    echo "                   web chat, the administration and the monitoring"
+    echo "  2) GPU worker    lends this computer's graphics cards to a Coordinator"
+    echo "  3) Development   the Python environment for working on NETTRADES itself"
     echo ""
-    echo "Select environment:"
-    echo "  1) Development (no hardening, SSH password auth kept)"
-    echo "  2) Production (SSH hardening, UFW, WireGuard, fail2ban)"
-    read -rp "Enter 1 or 2: " env_choice
-    case "$env_choice" in
-        1) ENVIRONMENT="development" ;;
-        2) ENVIRONMENT="production" ;;
-        *) log_error "Invalid choice"; exit 1 ;;
-    esac
-    log_info "Environment: $ENVIRONMENT"
+    echo "For a desktop or a laptop there is the NETTRADES Launcher (README.md)."
+    while [[ -z "$PROFILE" ]]; do
+        read -rp "Your choice [1]: " answer || answer=""
+        case "${answer:-1}" in
+            1) PROFILE=coordinator ;;
+            2) PROFILE=node ;;
+            3) PROFILE=dev ;;
+            *) echo "Please type 1, 2 or 3." ;;
+        esac
+    done
 
-    # --- Domain (only for production) ---
-    if [[ "$ENVIRONMENT" == "production" ]]; then
+    if [[ "$PROFILE" == coordinator && "$ENVIRONMENT_GIVEN" != true ]]; then
+        # Whoever answers these questions installs for people. Production mode
+        # protects their data: see --production in the help.
+        ENVIRONMENT=production
+    fi
+    if [[ "$PROFILE" == node && ( -z "${HUB_HOST:-}" || -z "${TOKEN_FILE:-}" ) ]]; then
         echo ""
-        read -rp "Enter domain name for external access (e.g., ai.company.com): " domain_input
-        if [[ -n "$domain_input" ]]; then
-            DOMAIN="$domain_input"
-            log_info "Domain: $DOMAIN"
+        echo "The Coordinator makes a token file for each GPU worker. On the Coordinator, run"
+        echo "  ./scripts/configure-hub-for-spokes.sh"
+        echo "and copy the file to this computer."
+        read -rp "IP address of the Coordinator: " HUB_HOST || HUB_HOST=""
+        read -rp "Path of the token file here: " TOKEN_FILE || TOKEN_FILE=""
+        # Typed at a question, ~ stays as it is; the shell doesn't expand it.
+        TOKEN_FILE="${TOKEN_FILE/#\~\//$HOME/}"
+    fi
+}
+
+# ask_to_start: the last question of the wizard, once everything is known.
+ask_to_start() {
+    local answer
+    echo ""
+    echo -e "${YELLOW}This installation:${NC}"
+    case "$PROFILE" in
+        coordinator) echo "  A Coordinator, in $ENVIRONMENT mode, at https://$DOMAIN" ;;
+        node | spoke) echo "  A GPU worker of the Coordinator at $HUB_HOST" ;;
+        dev) echo "  The development environment in $VENV_DIR" ;;
+        *) echo "  Profile $PROFILE" ;;
+    esac
+    echo "  It needs the internet, and your password for this computer (sudo)."
+    echo "  Steps that are already finished are skipped (to repeat them: --force)."
+    read -rp "Start? [Y/n]: " answer || answer=n
+    if [[ "$answer" =~ ^[Nn] ]]; then
+        log_info "Nothing was changed."
+        exit 0
+    fi
+}
+
+# =============================================================================
+# THE PASSWORD FOR SUDO, asked once
+# =============================================================================
+# sudo forgets the password some minutes after its last use. Getting the images
+# can take longer, and then the next phase would wait for a person who has left.
+keep_sudo() {
+    [[ "$OS" == linux && $EUID -ne 0 ]] || return 0
+    if ! sudo -n true 2>/dev/null; then
+        echo ""
+        echo "Your password for this computer is needed to install programs and to set up"
+        echo "the firewall. You are asked for it once."
+        if ! sudo -v; then
+            log_error "Without sudo nothing can be installed. Use an account that may use it."
+            exit 1
         fi
     fi
-
-    echo ""
-    read -rp "Force re-run completed phases? (y/N): " force_yn
-    [[ "$force_yn" =~ ^[Yy]$ ]] && FORCE=true || FORCE=false
-
-    read -rp "Upgrade modules instead of fresh install? (y/N): " upgrade_yn
-    [[ "$upgrade_yn" =~ ^[Yy]$ ]] && UPGRADE=true || UPGRADE=false
-
-    read -rp "Auto mode (non-interactive, no prompts)? (y/N): " auto_yn
-    [[ "$auto_yn" =~ ^[Yy]$ ]] && AUTO=true || AUTO=false
-
-    # --- Optional components ---
-    echo ""
-    echo "Optional modules:"
-    read -rp "Install fine-tuning packages (torch, unsloth, axolotl)? (y/N): " finetune_yn
-    [[ "$finetune_yn" =~ ^[Yy]$ ]] && WITH_FINETUNE=true || WITH_FINETUNE=false
-
-    echo ""
-    read -rp "Deploy Grove observability platform (Prometheus, Loki, Tempo)? (y/N): " grove_yn
-    [[ "$grove_yn" =~ ^[Yy]$ ]] && WITH_GROVE=true || WITH_GROVE=false
-
-    echo ""
-    read -rp "Deploy KAI Scheduler for GPU scheduling (requires Kubernetes)? (y/N): " kai_yn
-    [[ "$kai_yn" =~ ^[Yy]$ ]] && WITH_KAI=true || WITH_KAI=false
-
-    echo ""
-
-    echo ""
-    read -rp "Install RAPIDS cuVS for GPU-accelerated vector search (requires NVIDIA GPU)? (y/N): " cuvs_yn
-    [[ "$cuvs_yn" =~ ^[Yy]$ ]] && WITH_CUVS=true || WITH_CUVS=false
-
-    # --- Determine phases ---
-    case "$PROFILE" in
-        dev)       PHASES=(1) ;;
-        hub)       PHASES=(0 1 2 4 5 6) ;;
-        coordinator|sub-hub) PHASES=(0 1 2 4 5 6); export SUB_HUB_MODE=true ;;
-        node|spoke) PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
-        deploy)    PHASES=(0 1 2) ;;
-        k8s)       PHASES=(0 1 3) ;;
-        monitoring) PHASES=(5) ;;
-        modules)   PHASES=(4) ;;
-        all)       PHASES=(0 1 2 4 5 6) ;;
-        *)
-            log_error "Unknown profile: $PROFILE"
-            show_help
-            exit 1
-            ;;
-    esac
-
-    # --- Confirm ---
-    echo ""
-    echo -e "${YELLOW}Summary:${NC}"
-    echo "  Profile: $PROFILE"
-    echo "  Environment: $ENVIRONMENT"
-    echo "  Domain: ${DOMAIN:-none}"
-    echo "  Force: $FORCE"
-    echo "  Upgrade: $UPGRADE"
-    echo "  Auto: $AUTO"
-    echo "  With Fine-tuning: $WITH_FINETUNE"
-    echo "  With Grove: $WITH_GROVE"
-    echo "  With KAI Scheduler: $WITH_KAI"
-    echo "  With RAPIDS cuVS: $WITH_CUVS"
-    echo "  Phases: ${PHASES[*]}"
-    echo ""
-    read -rp "Proceed with these settings? (y/N): " confirm
-    [[ ! "$confirm" =~ ^[Yy]$ ]] && { log_info "Aborted."; exit 0; }
-
-    export FORCE UPGRADE AUTO ENVIRONMENT WITH_FINETUNE WITH_GROVE WITH_KAI WITH_ROUTER WITH_CUVS DOMAIN
+    # It ends with this script: within a minute, if the script is killed.
+    while kill -0 "$$" 2>/dev/null && sudo -n true; do sleep 50; done < /dev/null &> /dev/null &
+    SUDO_KEEPER=$!
+    trap 'kill "$SUDO_KEEPER" 2>/dev/null || true' EXIT
 }
 
 
@@ -902,8 +877,8 @@ while [[ $# -gt 0 ]]; do
         --upgrade) UPGRADE=true; shift ;;
         --skip-installed) SKIP_INSTALLED=true; shift ;;
         --auto) AUTO=true; shift ;;
-        --production) ENVIRONMENT="production"; shift ;;
-        --development) ENVIRONMENT="development"; shift ;;
+        --production) ENVIRONMENT="production"; ENVIRONMENT_GIVEN=true; shift ;;
+        --development) ENVIRONMENT="development"; ENVIRONMENT_GIVEN=true; shift ;;
         --regenerate-secrets) REGENERATE_SECRETS=true; shift ;;
         --reset-data) RESET_DATA=true; shift ;;
         --with-finetune) WITH_FINETUNE=true; shift ;;
@@ -962,6 +937,10 @@ if [[ "$INTERACTIVE" == true && "$AUTO" == true ]]; then
     log_error "--interactive and --auto can't be used together."
     exit 1
 fi
+# Without a profile the person at the terminal is asked what to install.
+if [[ -z "$PROFILE$PHASES_LIST" && "$AUTO" != true && "$VALIDATE_CONFIG" != true && -t 0 ]]; then
+    INTERACTIVE=true
+fi
 
 if [[ "$REGENERATE_SECRETS" == "true" && "$FORCE" != "true" ]]; then
     log_warning "--regenerate-secrets requires --force to take effect."
@@ -1007,6 +986,11 @@ check_options() {
             exit 1
             ;;
     esac
+
+    if [[ -n "$DOMAIN" ]] && ! is_valid_domain_or_ip "$DOMAIN"; then
+        log_error "--domain: '$DOMAIN' is not a domain name or an IP address."
+        exit 1
+    fi
 
     local phase
     local -a requested=()
@@ -1147,18 +1131,18 @@ check_dependencies() {
             fi
         done
         if [[ ${#missing[@]} -gt 0 ]]; then
-            log_warning "Missing system packages: ${missing[*]}"
-            if [[ "$AUTO" == true ]]; then
-                log_info "Auto mode: Automatically installing missing packages..."
-                sudo apt-get update -qq
-                sudo apt-get install -y "${missing[@]}" || {
-                    log_error "Failed to install missing packages. Please install manually."
-                    exit 1
-                }
-            else
-                log_info "Install with: sudo apt-get install -y ${missing[*]}"
-                read -rp "Continue anyway? (y/N): " cont
-                [[ ! "$cont" =~ ^[Yy]$ ]] && exit 1
+            # Installed without a question: the phases install much more
+            # (Docker, Node.js, ...), and none of them works without these.
+            log_info "Installing the tools this script needs: ${missing[*]}"
+            if ! command -v apt-get &>/dev/null; then
+                log_error "This computer has no apt-get. Install them yourself, then run the same command again: ${missing[*]}"
+                exit 1
+            fi
+            sudo apt-get update -qq || true
+            if ! sudo apt-get install -y "${missing[@]}"; then
+                log_error "They could not be installed (see the messages above). Install them, then run the same command again:"
+                log_error "  sudo apt-get install -y ${missing[*]}"
+                exit 1
             fi
         fi
     fi
@@ -1272,30 +1256,13 @@ check_options
 if [[ "$VALIDATE_CONFIG" == true ]]; then
     validate_configuration
 fi
-prepare_machine
 
-# Register the Windows service (if on WSL)
-if [[ "$PLATFORM" == "wsl" ]] && [[ -f "$SCRIPT_DIR/phase-windows-service.sh" ]]; then
-    log_header "Registering Windows networking service"
-    if bash "$SCRIPT_DIR/phase-windows-service.sh"; then
-        log_success "NETTRADES Networking Service registered"
-    else
-        log_warning "Windows service registration failed"
-        log_info "Run manually: ./scripts/phase-windows-service.sh"
-    fi
-fi
-
-
-# =============================================================================
-# Main execution
-# =============================================================================
-
-# Prepare environment (OS/WSL checks and dependencies)
-prepare_environment
-
-# Interactive mode if requested (never with --auto: refused above)
+# -----------------------------------------------------------------------------
+# The questions. After the last one the installation needs nobody any more.
+# -----------------------------------------------------------------------------
 if [[ "$INTERACTIVE" == true && "$AUTO" != true ]]; then
     run_interactive
+    check_options # the answers, like options
 fi
 
 # Determine phases
@@ -1324,6 +1291,47 @@ else
     exit 1
 fi
 
+# The web address belongs to the services, which Phases 2 and 3 install. The
+# first installation writes it into .env with everything else (phase-env.sh).
+# Later, --domain changes it there.
+ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
+if [[ "$PROFILE" != node && "$PROFILE" != spoke && " ${PHASES[*]} " == *" "[23]" "* ]]; then
+    DOMAIN_GIVEN="$DOMAIN"
+    nettrades_web_address "$ENV_FILE" || exit 1
+    if [[ -n "$DOMAIN_GIVEN" && -f "$ENV_FILE" && "$DOMAIN" != "$(env_get DOMAIN "$ENV_FILE")" ]]; then
+        safe_sed_replace "$ENV_FILE" DOMAIN "$DOMAIN"
+        safe_sed_replace "$ENV_FILE" ADMIN_EMAIL "$ADMIN_EMAIL"
+        log_info "The web address is now $DOMAIN. Services that run already take it over with:"
+        log_info "  cd deploy/docker && docker compose up -d"
+    fi
+fi
+
+if [[ "$INTERACTIVE" == true && "$AUTO" != true ]]; then
+    ask_to_start
+fi
+keep_sudo
+
+prepare_machine
+
+# Register the Windows service (if on WSL)
+if [[ "$PLATFORM" == "wsl" ]] && [[ -f "$SCRIPT_DIR/phase-windows-service.sh" ]]; then
+    log_header "Registering Windows networking service"
+    if bash "$SCRIPT_DIR/phase-windows-service.sh"; then
+        log_success "NETTRADES Networking Service registered"
+    else
+        log_warning "Windows service registration failed"
+        log_info "Run manually: ./scripts/phase-windows-service.sh"
+    fi
+fi
+
+
+# =============================================================================
+# Main execution
+# =============================================================================
+
+# Prepare environment (OS/WSL checks and dependencies)
+prepare_environment
+
 export PROJECT_ROOT FORCE UPGRADE SKIP_INSTALLED AUTO
 
 log_header "NETTRADES.AI – Unified Setup"
@@ -1341,13 +1349,42 @@ log_info "Platform: $PLATFORM"
 echo ""
 
 # -----------------------------------------------------------------------------
+# run_phase SCRIPT: start a phase script, with the rights to use Docker
+# -----------------------------------------------------------------------------
+# Phase 0 installs Docker and adds the person to the docker group. Linux gives
+# a group to new sessions only, so in this terminal `docker` would answer
+# "permission denied" and the first installation on a new computer would stop
+# here, until the person signs in again (in WSL: until it is restarted).
+#
+# `sg docker -c COMMAND` starts a command with the group, without a password,
+# for people who are in it. It also makes docker the main group, so every new
+# file would belong to it; the second `sg` puts the person's own group back,
+# and docker stays as an extra one. Settings (FORCE, AUTO, ...) are exported
+# above and go with it.
+run_phase() {
+    local script="$1" me main
+    me="$(id -un)"
+    main="$(id -gn)"
+    if [[ "$OS" == "linux" && $EUID -ne 0 ]] && command -v sg &>/dev/null \
+            && ! docker info &>/dev/null \
+            && ! grep -qw docker <<< "$(id -nG)" \
+            && grep -qw docker <<< "$(id -nG "$me" 2>/dev/null)"; then
+        log_info "Using the docker group that this terminal gets at the next sign-in."
+        # %q: the path can have spaces.
+        sg docker -c "exec sg $(printf '%q' "$main") -c $(printf '%q' "exec bash $(printf '%q' "$script")")"
+    else
+        bash "$script"
+    fi
+}
+
+# -----------------------------------------------------------------------------
 # Run phases in sequence
 # -----------------------------------------------------------------------------
 for phase in "${PHASES[@]}"; do
     case $phase in
         0)
             log_header "Phase 0 — System Preparation & Hardening"
-            bash "$SCRIPT_DIR/phase-system.sh"
+            run_phase "$SCRIPT_DIR/phase-system.sh"
             ;;
         1)
             log_header "Phase 1 — Development Environment"
@@ -1367,28 +1404,28 @@ for phase in "${PHASES[@]}"; do
             export VENV_DIR
             # Pass optional component flags to phase-deploy.sh
             export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_ROUTER WITH_CUVS WITH_DYNAMO DOMAIN
-            bash "$SCRIPT_DIR/phase-deploy.sh"
+            run_phase "$SCRIPT_DIR/phase-deploy.sh"
             ;;
         3)
             log_header "Phase 3 — Kubernetes Scaling"
             export VENV_DIR
             export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_CUVS
-            bash "$SCRIPT_DIR/phase-k8s.sh"
+            run_phase "$SCRIPT_DIR/phase-k8s.sh"
             ;;
         4)
             log_header "Phase 4 — Module Installation"
             export VENV_DIR
             export WITH_ROUTER DOMAIN
-            bash "$SCRIPT_DIR/phase-modules.sh"
+            run_phase "$SCRIPT_DIR/phase-modules.sh"
             ;;
         5)
             log_header "Phase 5 — Monitoring Setup"
             export VENV_DIR
-            bash "$SCRIPT_DIR/phase-monitoring.sh"
+            run_phase "$SCRIPT_DIR/phase-monitoring.sh"
             ;;
         6)
             log_header "Phase 6 — Inference Backend Deployment"
-            bash "$SCRIPT_DIR/phase-inference.sh"
+            run_phase "$SCRIPT_DIR/phase-inference.sh"
             ;;
         *)
             log_error "Invalid phase: $phase"

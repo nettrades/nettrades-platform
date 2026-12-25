@@ -33,6 +33,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+import a_cluster
 import operational_mode as om
 import schema_migrate as sm
 import supervisor
@@ -156,13 +157,8 @@ ALL_FALLBACKS = {
 
 
 def _select(monkeypatch, mode, policy):
-    """Pinned RPC, cluster unreachable, no local alternative left."""
-    from rpc_scheduler import RPCScheduler
-
-    async def unreachable(self, cluster_id):
-        return False
-
-    monkeypatch.setattr(RPCScheduler, "pre_generation_check", unreachable)
+    """The RPC cluster has the model and is away, no local alternative left."""
+    a_cluster.started("waiting")
     monkeypatch.setattr(supervisor, "record_routing_event", lambda *a: None)
     hardware = {
         "dynamo_vram_mb": 0,
@@ -172,8 +168,7 @@ def _select(monkeypatch, mode, policy):
     }
     if mode is not None:
         hardware["operational_mode"] = mode
-    state = {"inference_track": "rpc", "rpc_cluster_id": 3, "_pin_recorded": True}
-    return asyncio.run(supervisor._select_inference_track(state, hardware))
+    return asyncio.run(supervisor._select_inference_track({}, hardware))
 
 
 def test_sovereign_never_leaves_even_with_every_fallback_on(monkeypatch):
@@ -266,7 +261,6 @@ def _bridge_route(monkeypatch, mode):
             "dynamo_vram_mb": 8192,
             "rpc_vram_mb": 0,
             "rpc_nodes": [],
-            "rpc_cluster_id": None,
             "fallback_policy": {},
         }
 

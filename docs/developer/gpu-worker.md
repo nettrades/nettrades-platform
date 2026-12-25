@@ -71,6 +71,10 @@ curl -s http://127.0.0.1:47800/health | jq .coordinator
 
 `last_ok` is the time of the last heartbeat the Coordinator accepted. The worker also appears in the Coordinator's NODE list with its `rpc_backends`.
 
+## 4. Add it to a cluster
+
+A worker computes nothing until an administrator adds it to an RPC cluster and starts that ([RPC clusters](rpc-clusters.md)). From then on the cluster's model fills the memory it offers: a model of the computer's own doesn't fit beside it.
+
 ## Stopping a worker
 
 `systemctl stop nettrades-node`, a shutdown or a restart first *drains* the worker:
@@ -85,6 +89,7 @@ If the Coordinator can't be reached, the daemon still waits, then stops. The Coo
 
 ## Not yet covered
 
+- **Computers without a graphics card:** they can run `rpc-server` on the processor, but a cluster doesn't use them yet.
 - **Discovery:** a worker can't find its Coordinator by DNS or mDNS yet (ADR-048 decision 1). It is given the address.
 - **WireGuard:** the daemon doesn't manage WireGuard on Linux. `--wireguard-config` takes a configuration the administrator made.
 - **Number of `rpc-server` processes:** there is one per GPU, with no cap. To use fewer GPUs, hide the others with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES` in the service.

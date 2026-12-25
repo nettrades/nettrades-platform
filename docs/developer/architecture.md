@@ -25,7 +25,7 @@ The diagrams below describe the system as it was on 2026-12-05. Since then:
 |---|---|
 | ADR-043 Odoo exit | §4 and §10: Odoo leaves the Coordinator and the HUB. `odoo-proxy` becomes the `connector-gateway`, and Odoo is one connected system. NODEs never use Odoo. |
 | ADR-044 Application access | §13: shared `LANGGRAPH_API_KEY` and `PROXY_API_KEY` give way to scoped `ntk_` application keys and service identities. Departments become workspaces on one Coordinator. |
-| ADR-045 Providers and placement | §6 and §7: the operational mode (100% Sovereign AI, Hybrid Mode, Cloud, unchanged) becomes a hard sovereignty limit, set only by the administrator, 100% Sovereign AI by default, enforced where requests leave the Coordinator. Within it, the administrator's preferences for cost, quality and speed choose the provider, and the fixed track order becomes the default order. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
+| ADR-045 Providers and placement | §6 and §7: the operational mode (100% Sovereign AI, Hybrid Mode, Cloud, unchanged) becomes a hard sovereignty limit, set only by the administrator, 100% Sovereign AI by default, enforced where requests leave the Coordinator. Within it, the administrator's rule says which models may answer ([Which model answers](model-rules.md)), and the administrator's preferences for cost, quality and speed choose the provider; the fixed track order becomes the default order. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
 | ADR-046 Host safety | NODEs on desktops people use: modes, quiet hours, no record of anyone's activity. |
 | ADR-047 One NODE daemon | §9: the GPU worker becomes a role of the Go NODE daemon, and `spoke-agent.py` is retired. |
 | ADR-048 NODE fleet | §9: NODEs find their Coordinator and enrol by pairing code or fleet token. Machine-wide model store, and a model cache on the Coordinator. |
@@ -184,7 +184,7 @@ sequenceDiagram
     participant N1 as Node (RPC worker)
     participant N2 as Node (Dynamo)
     U->>C: POST /v1/chat/completions
-    C->>N1: pinned RPC request
+    C->>N1: request for the cluster's model
     N1--xN1: node dies
     C->>C: Tier 2 — same-model fallback
     C->>N2: retry on Dynamo
@@ -212,15 +212,15 @@ Odoo is one optional connector. It is not the identity provider, not the secrets
 
 ## 5. Diagram 3 — Supervisor graph (internal)
 
-The LangGraph supervisor is a five-node graph. Every request traverses it in order (with one loop back from `medical_screening` when the intent is medical or legal and the initial screening is incomplete). This is the internal shape of the `LG` box in Diagram 1.
+The LangGraph supervisor is a five-node graph. Every request traverses it in order (a medical or legal question that lacks something ends after `medical_screening`, with a question back to the person). The model and its engine are looked up first, so a request whose model nobody can serve now is told at once. Every later question to a model, by the graph or by an agent, goes through the [AI Router](ai-router.md) (`placement.ask()`), under the administrator's [rule](model-rules.md). This is the internal shape of the `LG` box in Diagram 1.
 
 ```mermaid
 flowchart TB
     START(["Incoming request<br/>POST /invoke<br/>body: messages, config, thread_id"])
 
-    CLASSIFY["classify<br/>intent detection"]
-    SCREEN["medical_screening<br/>multi-turn Q&A for medical/legal"]
     BRIDGE["bridge_route<br/>hardware query + track selection"]
+    CLASSIFY["classify<br/>intent detection"]
+    SCREEN["medical_screening<br/>asks back before a medical/legal answer"]
     ROUTE["route<br/>dispatch to sub-agent"]
     POST["post_process<br/>record episode"]
 
@@ -236,15 +236,16 @@ flowchart TB
     SUB_GOOD["good_answer_agent"]
     SUB_LLM["Company LLM<br/>(default fallback)"]
 
-    INVOKE(["Response returned to caller<br/>or ClusterRecovering ? HTTP 503"])
+    INVOKE(["Response returned to caller<br/>or ClusterRecovering → HTTP 503"])
 
-    START --> CLASSIFY
+    START --> BRIDGE
+    BRIDGE -->|"track selected<br/>(dynamo | rpc | local | remote)"| CLASSIFY
+    BRIDGE -.->|"ClusterRecovering<br/>if only the RPC cluster has<br/>the model, it is away, and<br/>no fallback is allowed"| INVOKE
     CLASSIFY -->|"image_base64 present"| SUB_VISION
     CLASSIFY --> SCREEN
-    SCREEN -->|"screening_done=false<br/>(follow-up needed)"| SCREEN
-    SCREEN -->|"screening_done=true"| BRIDGE
-    BRIDGE -->|"track selected<br/>(dynamo | rpc | local | remote)"| ROUTE
-    BRIDGE -.->|"ClusterRecovering<br/>if pinned RPC unreachable<br/>and no fallback allowed"| INVOKE
+    SCREEN -->|"screening_done=false<br/>(a question back)"| POST
+    SCREEN -->|"screening_done=true"| ROUTE
+    ROUTE -.->|"ClusterRecovering<br/>if the cluster breaks<br/>during the answer"| INVOKE
     ROUTE --> SUBS
     SUBS --> SUB_RECRUIT
     SUBS --> SUB_FREELANCE
@@ -269,111 +270,86 @@ Node responsibilities:
 
 | Node | File | What it does |
 |---|---|---|
-| classify | supervisor.py::classify | Extracts the last user message. Runs a keyword override table first, then the company LLM. Produces state["intent"]. |
-| medical_screening | supervisor.py::medical_screening | Multi-turn Q&A for medical/legal intents. Loops back on itself until screening_done=true or MAX_FOLLOWUP_ROUNDS=3. |
-| bridge_route | supervisor.py::bridge_route | Calls _get_available_hardware(company_id) ? _select_inference_track(state, hardware) -> sets state["inference_track"]. Raises ClusterRecovering if Tier 6 fires. |
-| route | supervisor.py::route | Dispatches to the sub-agent named by state["intent"]. Falls back to the company LLM for unclassified intents. |
+| bridge_route | supervisor.py::bridge_route | Asks the AI Router which model answers, and where (`_select_inference_track`), and sets state["inference_track"], the name of that decision. Raises ClusterRecovering if Tier 6 fires. |
+| classify | supervisor.py::classify | Extracts the last user message. Runs a keyword override table first, then asks the model. Produces state["intent"]. |
+| medical_screening | supervisor.py::medical_screening | For medical/legal intents: asks the person for what the answer depends on. That question is the answer of the turn; the reply comes with the next one. Not after MAX_FOLLOWUP_ROUNDS=3 answers. |
+| route | supervisor.py::route | Dispatches to the sub-agent named by state["intent"]. A general question goes to `placement.answer()`; the agents ask with `placement.ask()`. Both use the same model, rule and engines. |
 | post_process | supervisor.py::post_process | Records the episode for the self-improving loop. Skips recording for remote-routed requests. |
 
 The sub-agent dispatch is inside route, not a graph node. The sub-agents are separate compiled graphs; route calls await sub_agent.ainvoke(state). The dispatch order in supervisor.py::route has one documented quirk — the gpu_marketplace check must come before the gpu_management check, or marketplace requests get routed to the GPU manager. This is fixed in the current code (see the comment in route).
 
-Where the fail-loud policy lives. Only bridge_route can raise ClusterRecovering. The invoke.py route catches it and returns HTTP 503 with Retry-After: 30. Nothing else in the graph blocks, retries, or downgrades on failover. This is invariant #1 in FAILOVER-HIERARCHY.md.
+Where the fail-loud policy lives. `ClusterRecovering` comes from the AI Router (`placement.py`): only the RPC cluster has the model of the request, and it is away. bridge_route raises it before anything was asked, once the cluster's failover settings have nothing to offer; the later nodes pass it on when the cluster breaks during an answer. `/invoke`, `/runs` and `/threads/{id}/runs` catch it and return HTTP 503 with Retry-After: 30. Nothing else in the graph blocks, retries, or downgrades on failover. See [Failover hierarchy](FAILOVER-HIERARCHY.md).
 
-## 6. Diagram 4 — Inference track selection (initial routing)
+## 6. Diagram 4 — Which model answers, and where
 
-This is the decision tree inside `_select_inference_track` (called from `bridge_route`). It runs once per request when the thread is not already pinned, and it produces the `inference_track` that the sub-agents will use for the LLM call.
+Every question to a model goes through the [AI Router](ai-router.md) (`placement.py`): the requests of the inference API, and those of the supervisor graph and its agents. It decides in this order. The deployment shapes behind it (one computer, a cluster, a data centre) are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 
 ```mermaid
 flowchart TB
-    REQ(["Request arrives at<br/>_select_inference_track(state, hardware)"])
+    REQ(["A question to a model<br/>(it may name one, or auto)"])
 
-    PIN{"state.inference_track<br/>already set?<br/>(session affinity)"}
+    RULE{"The administrator's rule:<br/>may this model answer?"}
+    REFUSED(["403: the rule doesn't allow it"])
+    MODEL["The model: the one asked for,<br/>or the rule's, or the installation's<br/>default (the model of a started cluster)"]
 
-    DYN_FIT{"model_size_bytes<br/>fits in<br/>hardware.dynamo_vram_mb?"}
-    RPC_FIT{"model_size_bytes<br/>fits in<br/>hardware.rpc_vram_mb?"}
-    LOC_FIT{"model_size_bytes<br/>fits in<br/>hardware.local_profile.total_vram_mb?"}
-    REMOTE["track = remote"]
+    WHO{"Which engines have this model<br/>and may get this request?<br/>(mode, data class, enabled,<br/>pictures, length)"}
+    ORDER["Their order: the last turn's engine,<br/>free NODEs, then the shortest<br/>expected time"]
+    ANSWER(["The first one that answers.<br/>The next one if it fails<br/>before its first word"])
 
-    PREFLIGHT{"pinned == 'rpc'?<br/>pre_generation_check<br/>all workers reachable?"}
-    FAILOVER["Evaluate failover<br/>policy (see Diagram 5)"]
+    AWAY{"Only the RPC cluster<br/>has it, and it is away?"}
+    TIERS["Agents' graph: the cluster's<br/>failover settings (Diagram 5)"]
+    WAIT(["503, Retry-After: 30"])
+    NONE(["503 or 422 with the reason"])
 
-    USE_PIN["track = pinned<br/>(use it)"]
-    USE_DYN["track = dynamo"]
-    USE_RPC["track = rpc"]
-    USE_LOC["track = local"]
-
-    REC(["Return track<br/>(recorded in routing event buffer)"])
-
-    REQ --> PIN
-    PIN -->|"yes"| PREFLIGHT
-    PIN -->|"no"| DYN_FIT
-
-    DYN_FIT -->|"yes"| USE_DYN
-    DYN_FIT -->|"no"| RPC_FIT
-    RPC_FIT -->|"yes"| USE_RPC
-    RPC_FIT -->|"no"| LOC_FIT
-    LOC_FIT -->|"yes"| USE_LOC
-    LOC_FIT -->|"no"| REMOTE
-
-    PREFLIGHT -->|"yes"| USE_PIN
-    PREFLIGHT -->|"no"| FAILOVER
-
-    USE_DYN --> REC
-    USE_RPC --> REC
-    USE_LOC --> REC
-    REMOTE --> REC
-    USE_PIN --> REC
+    REQ --> RULE
+    RULE -->|"no"| REFUSED
+    RULE -->|"yes"| MODEL
+    MODEL --> WHO
+    WHO -->|"one or more"| ORDER
+    ORDER --> ANSWER
+    WHO -->|"none"| AWAY
+    AWAY -->|"yes, /invoke and /runs"| TIERS
+    AWAY -->|"yes, inference API"| WAIT
+    AWAY -->|"no"| NONE
 
     classDef selected fill:#d4edda,stroke:#28a745,color:#155724
     classDef failover fill:#fff3cd,stroke:#ffc107,color:#856404
-    class USE_DYN,USE_RPC,USE_LOC,REMOTE,USE_PIN selected
-    class FAILOVER failover
+    classDef terminal fill:#f8d7da,stroke:#dc3545,color:#721c24
+    class ANSWER selected
+    class TIERS failover
+    class REFUSED,WAIT,NONE terminal
 ```
 
-What the numbers mean. Each track has a VRAM budget populated from hardware:
+* The model comes before the engine. An engine that has another model is never used instead, however idle it is.
+* An RPC cluster runs one model, the administrator's choice ([RPC clusters](rpc-clusters.md)). That GPU workers are online isn't enough: without a cluster that has been started, nobody would answer.
+* `auto` chooses among the models of the administrator's list that are loaded now. No engine loads another model for a request.
 
-* `dynamo_vram_mb` — total VRAM of all nodes with `inference_capability='dynamo_worker'` (the V100 vLLM, registered by `configure-hub-for-spokes.sh`'s probe).
+`inference_track` in the graph's state is the name of the decision for the event log and the screens: `rpc` (the RPC cluster), `dynamo` (Dynamo workers behind the Coordinator's own address, when `MODEL_SIZE_BYTES` fits in the memory of the healthy nodes with the role `dynamo_worker`) or `local` (the Coordinator's own engine, or a registered one).
 
-* `rpc_vram_mb` — total VRAM of all nodes with `inference_capability='rpc_worker'` that the health monitor considers healthy (the AMD rig, once registered).
-
-* `local_profile.total_vram_mb` — the VRAM of the machine the LangGraph container is running on (the V100, via `hardware_detection.py`).
-
-If `model_size_bytes` is not set in state, `classify` defaults it to `4 GiB`. Set `MODEL_SIZE_BYTES` in `.env` to match the served model (default `4683073248` for DeepSeek-R1-7B-Q4_K_M).
-
-Session affinity. Once `state["inference_track"]` is set, all subsequent turns of the same thread go through the pinned branch. The checkpointer persists the state across turns, so the pin survives even a container restart of the sub-agent (though not necessarily of LangGraph itself).
-
-The dynamo track never fires on a fresh WSL deployment. `dynamo_vram_mb` is 0 until `configure-hub-for-spokes.sh` successfully probes the vLLM endpoint and registers a `dynamo_worker`. On the V100 deployment, this works only if `LLM_BASE_URL` is the LAN IP (see `ROLES.md` §"Wire vLLM into LangGraph"). With `localhost`, the probe fails and dynamo is never selected.
+Session affinity. It is per turn (ADR-045, decision 4). The next turn of a conversation prefers the engine that answered the last one, because that engine still holds the conversation in its memory. When it is busy, away or gone, another engine with the same model takes over. Each turn brings a state of its own, so `invoke_supervisor_with_retry` takes the engine's name over from the thread's last saved state.
 
 ## 7. Diagram 5 — Failover hierarchy (six tiers)
 
-When a pinned RPC request arrives, `pre_generation_check` runs first (Diagram 4, `PREFLIGHT` branch). If the check fails — some worker is unreachable, or the surviving cluster cannot hold the model — the supervisor evaluates the six tiers in order.
+When only the RPC cluster has the model of a request and it can't answer (Diagram 4), the supervisor evaluates the cluster's failover settings in order. The operational mode and the administrator's rule for the models limit every one of them. The details are in [Failover hierarchy](FAILOVER-HIERARCHY.md).
 
 ```mermaid
 flowchart TB
-    FAIL(["Pinned RPC cluster unreachable<br/>or pre_generation_check failed"])
+    FAIL(["Only the RPC cluster has the<br/>model, and it can't answer now"])
+    T1["Tier 1, always: the scheduler starts<br/>the cluster again with every computer<br/>that is online (rpc_scheduler.py)"]
 
-    POLICY["Resolve policy:<br/>inference.model.policy.resolve_policy<br/>(cluster_id, model_name)"]
+    T2{"Tier 2:<br/>allow_dynamo_fallback, Dynamo<br/>workers there, and the rule<br/>lets their model answer?"}
+    T3{"Tier 3:<br/>allow_rpc_partial_fallback<br/>and ready within 20 s?"}
+    T4{"Tier 4:<br/>allow_marketplace_fallback<br/>and Hybrid Mode or Cloud?"}
+    T5{"Tier 5:<br/>allow_external_api_fallback<br/>and Cloud?"}
+    T6["Tier 6: ClusterRecovering<br/>HTTP 503, Retry-After: 30"]
 
-    T1{"Tier 1: warm spare?<br/>_find_warm_spare()<br/>model_cached AND spare_vram >= failed_vram<br/>AND surviving + spare >= required"}
-    T2{"Tier 2: dynamo fallback?<br/>allow_dynamo_fallback<br/>AND dynamo_vram_mb > 0"}
-    T3{"Tier 3: partial RPC?<br/>allow_rpc_partial_fallback<br/>AND rpc_nodes non-empty"}
-    T4{"Tier 4: marketplace?<br/>allow_marketplace_fallback"}
-    T5{"Tier 5: external API?<br/>allow_external_api_fallback"}
-    T6["Tier 6: raise ClusterRecovering<br/>HTTP 503 + Retry-After: 30"]
+    DYN["track = dynamo"]
+    RPCPART["track = rpc<br/>same model, fewer computers"]
+    MKT["track = remote_marketplace<br/>(not connected yet)"]
+    EXT["track = remote_external<br/>(not connected yet)"]
 
-    WARM["Promote spare<br/>rebuild layer assignment<br/>restart master<br/>track = rpc"]
-    DYN["Route to dynamo<br/>(vLLM on :8001)<br/>track = dynamo"]
-    RPCPART["Rebuild RPC<br/>with surviving workers<br/>track = rpc"]
-    MKT["Route to marketplace<br/>track = remote_marketplace"]
-    EXT["Route to external API<br/>track = remote_external"]
-
-    OK(["Continue inference on selected track"])
-    CLIENT(["Client shows retry UI<br/>checkpointer preserves thread"])
-
-    FAIL --> POLICY
-    POLICY --> T1
-    T1 -->|"yes"| WARM
-    T1 -->|"no"| T2
+    FAIL -.->|"meanwhile"| T1
+    FAIL --> T2
     T2 -->|"yes"| DYN
     T2 -->|"no"| T3
     T3 -->|"yes"| RPCPART
@@ -383,105 +359,48 @@ flowchart TB
     T5 -->|"yes"| EXT
     T5 -->|"no"| T6
 
-    WARM --> OK
-    DYN --> OK
-    RPCPART --> OK
-    MKT --> OK
-    EXT --> OK
-    T6 --> CLIENT
-
     classDef success fill:#d4edda,stroke:#28a745,color:#155724
     classDef terminal fill:#f8d7da,stroke:#dc3545,color:#721c24
     classDef check fill:#fff3cd,stroke:#ffc107,color:#856404
-    class WARM,DYN,RPCPART,MKT,EXT success
+    class T1,DYN,RPCPART,MKT,EXT success
     class T6 terminal
-    class T1,T2,T3,T4,T5 check
-
+    class T2,T3,T4,T5 check
 ```
 
-
-##### What fires on the current demo topology:
-
-| Tier | Fires? | Why |
-|---|---|---|
-| Tier 1 — warm spare | No | Only one NODE registered. `_find_warm_spare` returns None. |
-| Tier 2 — dynamo fallback | Yes, if `allow_dynamo_fallback=True` and the vLLM probe succeeded | Requires `LLM_BASE_URL=http://192.168.1.212:8001/v1`, not `localhost`. |
-| Tier 3 — partial RPC | No by default | `allow_rpc_partial_fallback=False` is the default. Enabling it would need a way to rebuild with fewer workers, which requires the master to survive a partial loss. |
-| Tier 4 — marketplace | No | No marketplace. |
-| Tier 5 — external API | No by default | `allow_external_api_fallback=False` is the default (data leaves the network). |
-| Tier 6 — fail loud | Always | Cannot be disabled. |
-
-The invariant. Tier 6 is terminal. `ClusterRecovering` propagates to the client and does not open the circuit breaker. If it did, a burst of RPC requests would trip the breaker and block all traffic (dynamo, local, remote) for 30 seconds. This is intentional and must not be relaxed.
-
-The demo stance: do not say the failover hierarchy "works". Say it is "designed and testable". It has never fired on real hardware. It fires for the first time when you complete `rehearse-demo.sh` Claim 4 on the V100 + AMD rig.
+The invariant. Tier 6 is terminal. `ClusterRecovering` propagates to the client and does not open the circuit breaker. If it did, a burst of RPC requests would trip the breaker and block all traffic (dynamo, local) for 30 seconds. This is intentional and must not be relaxed.
 
 ## 8. Diagram 6 — RPC pipeline topology (per-GPU layer assignment)
 
-The RPC track uses pipeline parallelism. The model's transformer layers are split into contiguous chunks; each chunk lives in the VRAM of exactly one worker. A machine with N GPUs contributes N workers, not one. This is why the AMD rig runs six `rpc-server` processes.
+The RPC track uses pipeline parallelism. The model's layers are split into contiguous parts, and each part lives in the memory of exactly one worker. A machine with N GPUs contributes N workers, not one: this example has a machine with two cards and one with a single card.
 
 ```mermaid
 flowchart LR
-    REQ(["Chat request<br/>to llama-rpc-master"])
+    REQ(["Chat request"])
 
-    subgraph MASTER["llama-rpc-master<br/>(on V100, port 8082)"]
-        LA["Layer assignment<br/>compute_layer_assignment()"]
-        SPLIT["VRAM-proportional split<br/>--tensor-split 0.166,0.166,0.166,0.166,0.166,0.170"]
-        BACKENDS["--rpc host:50052,host:50053,<br/>host:50054,host:50055,<br/>host:50056,host:50057"]
+    subgraph MASTER["llama-rpc-master (Coordinator, port 8082)"]
+        ENGINE["llama-server<br/>--rpc 10.0.0.5:50052,10.0.0.5:50053,10.0.0.6:50052<br/>--tensor-split 11800,11800,23000"]
     end
 
-    subgraph AMD["AMD rig (192.168.1.x, DHCP)"]
-        R0["rpc-server :50052<br/>GPU 0 — 12 GB — gfx1031"]
-        R1["rpc-server :50053<br/>GPU 1 — 12 GB — gfx1031"]
-        R2["rpc-server :50054<br/>GPU 2 — 12 GB — gfx1031"]
-        R3["rpc-server :50055<br/>GPU 3 — 12 GB — gfx1031"]
-        R4["rpc-server :50056<br/>GPU 4 — 12 GB — gfx1031"]
-        R5["rpc-server :50057<br/>GPU 5 — 12 GB — gfx1031"]
+    subgraph A["GPU worker 10.0.0.5"]
+        R0["rpc-server :50052<br/>GPU 0, 12 GB<br/>layers 0-11"]
+        R1["rpc-server :50053<br/>GPU 1, 12 GB<br/>layers 12-23"]
+    end
+    subgraph B["GPU worker 10.0.0.6"]
+        R2["rpc-server :50052<br/>GPU 0, 24 GB<br/>layers 24-47"]
     end
 
-    LAYERS["Model layers<br/>0–4 ? GPU 0<br/>5–9 ? GPU 1<br/>§"]
-
-    REQ --> LA
-    LA --> SPLIT
-    SPLIT --> BACKENDS
-    BACKENDS -->|"rpc://50052"| R0
-    BACKENDS -->|"rpc://50053"| R1
-    BACKENDS -->|"rpc://50054"| R2
-    BACKENDS -->|"rpc://50055"| R3
-    BACKENDS -->|"rpc://50056"| R4
-    BACKENDS -->|"rpc://50057"| R5
-
-    R0 --- LAYERS
-    R1 --- LAYERS
-    R2 --- LAYERS
-    R3 --- LAYERS
-    R4 --- LAYERS
-    R5 --- LAYERS
+    REQ --> ENGINE
+    ENGINE --> R0
+    ENGINE --> R1
+    ENGINE --> R2
 
     classDef master fill:#cce5ff,stroke:#004085,color:#004085
     classDef worker fill:#d4edda,stroke:#28a745,color:#155724
-    class LA,SPLIT,BACKENDS master
-    class R0,R1,R2,R3,R4,R5 worker
+    class ENGINE master
+    class R0,R1,R2 worker
 ```
 
-How the split is computed (`rpc_scheduler.py::compute_layer_assignment`):
-
-* Expand each node into one entry per GPU (`gpus` field of `gpu.node`).
-
-* Compute per-GPU capacity as `memory_mb / 1024` (GB).
-
-* `share = cap / total_cap` for each GPU.
-
-* `layers = max(1, round(MODEL_LAYERS * share))`.
-
-* `start_layer`, `end_layer` are contiguous across the sorted GPU list.
-
-* `rpc_split` is normalised so it sums to exactly 1.0 (llama.cpp rejects sums that drift).
-
-The resulting strings are written to `rpc.env` as `RPC_BACKENDS`, `RPC_SPLIT`, and `RPC_N_GPU_LAYERS`, and the master is recreated with `docker compose --profile rpc up -d --force-recreate llama-rpc-master`.
-
-Why the pipeline is per-GPU, not per-machine. A machine with six GPUs does not present one 72 GB device; it presents six 12 GB devices. rpc-server must be started once per device, with `HIP_VISIBLE_DEVICES=<n>` (or `CUDA_VISIBLE_DEVICES=<n>`, or `ONEAPI_DEVICE_SELECTOR=level_zero:<n>`). The The NODE daemon starts one `RpcWorker` per GPU, each with its own environment. If the installer started a single `rpc-server`, only one GPU would be used.
-
-Why HSA override matters. The RX 6700 XT is `gfx1031`. ROCm does not officially support it. Without `HSA_OVERRIDE_GFX_VERSION=10.3.0`, ROCm silently ignores the card and llama.cpp falls back to CPU. The NODE daemon sets this env var per worker. If the AMD rig contributes layers but the GPU utilisation stays at 0%, the HSA override did not apply — check `journalctl -u nettrades-spoke | grep HSA`.
+The layers are divided in proportion to the memory that is free on each worker just before the start. How the Coordinator gives its orders to the engine without access to Docker, why every part must be the same release of llama.cpp, and how to find a fault is in [RPC fabric](rpc-fabric.md); how to set up a cluster in [RPC clusters](rpc-clusters.md).
 
 ## 9. Diagram 7 — NODE registration and heartbeat paths
 
@@ -812,7 +731,7 @@ This diagram is the ceiling. Everything before it is the demo. Everything after 
 
 These are non-negotiable. Every diagram in this document assumes them. If a diagram suggests a change to them, the diagram is wrong, not the invariant.
 
-* Never silently downgrade to a smaller model. A pinned RPC request that finds its cluster unreachable either routes to a same-model fallback (warm spare, Dynamo, partial RPC, marketplace) or fails loudly with HTTP 503. Local single-node llama.cpp is not a failover tier.
+* Never silently downgrade to a smaller model. A request for the RPC cluster's model that finds the cluster unreachable either goes to another engine with the same model or a fallback that the administrator has allowed (Dynamo, the cluster with the computers that are left, marketplace), or fails loudly with HTTP 503. Local single-node llama.cpp is not a failover tier.
 
 * Fail loudly, not quietly. ClusterRecovering propagates straight to the client and does not open the circuit breaker.
 
@@ -820,7 +739,9 @@ These are non-negotiable. Every diagram in this document assumes them. If a diag
 
 * Administrators control every fallback that could leak data. allow_external_api_fallback is False by default and opt-in per cluster and per model.
 
-* Session affinity preserves KV cache locality. A conversation pinned to a track stays on that track unless failover is explicitly permitted.
+* Session affinity preserves KV cache locality. The next turn of a conversation prefers the engine that answered the last one. It may move to another engine with the same model, never to another model (ADR-045, decision 4).
+
+* The administrator has the last word on the model. A [rule](model-rules.md) holds for every request, on every way in, and no preference, `auto` included, goes past it.
 
 * Every externally facing endpoint requires authentication. No anonymous control-plane endpoints.
 
@@ -851,7 +772,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | odoo-proxy | 8090 |	The Launcher talks to this, not Odoo directly |
 | llama.cpp | 8080 |	Single-node baseline (Claim 1) |
 | vLLM | 8001 |	Override of vLLM's default 8000. Mandatory — 8000 is LangGraph. |
-| RPC master | 8082 |	Only active when the rpc profile is up |
+| RPC master | 8082 |	Internal network only. Runs an engine while an [RPC cluster](rpc-clusters.md) is started |
 | Prometheus | 9090 |	 |
 | Grafana | 3001 |	 |
 | AI Chat UI | 3002 |	 |
@@ -889,7 +810,6 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 |---|---|---|
 | Ubuntu Desktop 24.04 on V100 | 192.168.1.212 | `ip addr`, `nvidia-smi` (4Ã— V100) |
 | iLO 4 | https://192.168.1.10 | Browsable, remote console operational |
-| `src/core/rpc_scheduler.py` (with `_find_warm_spare` async fix) | git log | `ast.parse` OK |
 | `src/core/odoo_proxy/auth.py` (with parameter list fix) | git log | `ast.parse` OK |
 | `scripts/phase-scale.sh` (with `COMPOSE_ARGS` fix) | git log | `bash -n` OK |
 | WSL Coordinator fully stopped | `docker ps -a` empty | — |
@@ -913,8 +833,8 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Full Coordinator Docker stack | `scripts/nettrades-setup.sh sub-hub` | Has run on WSL; has not run on V100 |
 | vLLM deployment | scripts/deploy-v100-vllm.sh | Has run on the Contabo V100 box (different hardware); has not run on this DL580 |
 | AMD NODE installer | scripts/install-spoke.sh | Has run on the AMD rig once, but with an old binary name; the current RPC_BIN search will pick up ggml-rpc-server if rpc-server is missing |
-| RPC track end-to-end | llama-rpc-master + rpc-server | Never served a request |
-| Failover hierarchy | supervisor.py::_select_inference_track | Never fired |
+| [RPC cluster](rpc-clusters.md) | llama-rpc-master + rpc-server | Has run with three GPU workers on a complete test installation, including computers that leave and come back; not on the demo hardware |
+| [Failover hierarchy](FAILOVER-HIERARCHY.md) | supervisor.py::_instead_of_the_cluster | Tiers 1, 3 and 6 have run with real GPU workers on a complete test installation (`scripts/tests/failover/run-all.sh`). Tier 2 needs Dynamo workers; tiers 4 and 5 aren't connected yet |
 
 ### Planned (code does not exist, or exists as a model with no flow)
 
@@ -925,7 +845,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Federation registry | FUTURE-STATE.md Phase 2 | No code |
 | Marketplace booking | FUTURE-STATE.md Phase 2 | gpu.sharing.schedule model exists; no booking flow |
 | External API adapters (OpenAI, Anthropic, Google) | ADR-045 | `allow_external_api_fallback` exists in the supervisor settings; the Odoo bridge route that carried it was removed (#259). Planned: keys in OpenBao on the Coordinator per NODE group, or on chosen computers where the administrator allows it; rules by workspace, NODE group, task and data class, set in the admin screens |
-| Provider registry: Dynamo and other data-centre engines | ADR-045, #180, #250 | Built: `inference_providers.py` registers Dynamo, vLLM, SGLang and OpenAI-compatible endpoints behind a gateway that must check keys, and the [AI Router](ai-router.md) places requests on them by data class, measured speed and load, with failover (#250, #435). Still planned: keys per NODE group, quotas and budgets |
+| Provider registry: Dynamo and other data-centre engines | ADR-045, #180, #250 | Built: `inference_providers.py` registers Dynamo, vLLM, SGLang and OpenAI-compatible endpoints behind a gateway that must check keys, and the [AI Router](ai-router.md) places requests on them by model, data class, measured speed and load, with failover (#250, #435), within the administrator's [rule for the models](model-rules.md) (#437). Still planned: keys per NODE group, quotas and budgets |
 | Application keys and workspaces | ADR-044, #178, #179 | NODE application keys built (#178, `internal/appkeys`); Coordinator keys, workspaces and quotas not started (#179) |
 | NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 | Enrolment with single-use tokens is built (#167), and the organisation's model source is in review (#310); discovery, pairing codes, fleet tokens and the model cache are not |
 | Host safety modes and settings | ADR-046, #173 to #175 | Always-on limits merged (#176); modes not built |
@@ -948,13 +868,13 @@ The four claims (§4) are what the demo proves. Everything else is supporting ev
 
 * "The data-centre tier. The full model, entirely in VRAM, tensor-parallel across four NVLink-connected GPUs." (Claim 3)
 
-* "When a NODE fails, the platform evaluates the failover hierarchy. It either promotes a same-model spare, routes to the data-centre tier, or fails loudly with HTTP 503. It never silently downgrades to a smaller model." (Claim 4, with the code visible)
+* "When a NODE fails, the platform evaluates the failover hierarchy. It starts the same model again on the computers that are left, routes to the data-centre tier, or fails loudly with HTTP 503. It never silently downgrades to a smaller model." (Claim 4, with the code visible)
 
-* "The failover hierarchy is designed and testable. It is being exercised live for the first time today."
+* "Tiers 1, 3 and 6 of the failover hierarchy have run with real GPU workers. The script that shows it is `scripts/tests/failover/run-all.sh`."
 
 ### Do not say
 
-* "The failover hierarchy works." It has never fired before this session. Say "designed and testable" until Claim 4 passes.
+* "All six tiers work." Tiers 4 and 5 aren't connected yet, and tier 2 needs Dynamo workers.
 
 * "The marketplace is up." It is not built. Say "documented as future work."
 
@@ -1041,14 +961,13 @@ flowchart TB
             direction TB
 
             subgraph SUP["Supervisor (src/core/)"]
-                GRAPH["LangGraph :8000<br/>app.py<br/>classify ? screen ? bridge ? route ? post"]
+                GRAPH["LangGraph :8000<br/>app.py<br/>bridge → classify → screen → route → post"]
                 HM["NodeHealthMonitor<br/>node_health.py<br/>push + pull probes<br/>/nodes — /nodes/heartbeat"]
-                ROUTER["_select_inference_track<br/>failover T1–T6<br/>ClusterRecovering (2026-10-20 fix)"]
+                ROUTER["AI Router: placement.py<br/>model rule, engines, order<br/>failover T1–T6 in supervisor.py"]
                 HWDET["HealthMonitor / manifest<br/>from gpu.node + hub-manifest.json"]
                 EVENTS["RoutingEvent ring buffer<br/>200-entry deque — _pin_recorded guard<br/>/routing/events"]
-                SCHED["RPCScheduler<br/>rpc_scheduler.py<br/>_find_warm_spare async<br/>(2026-10-20 fix)"]
+                SCHED["RPCScheduler<br/>rpc_scheduler.py"]
                 LLMFAC["LLMFactory<br/>tools/llm_factory.py"]
-                INFSEL["make_llm_for_track<br/>tools/inference.py"]
                 SI["SelfImprovingService<br/>self_improving_integration.py"]
             end
 
@@ -1088,7 +1007,7 @@ flowchart TB
         subgraph L1["L1 — Inference Fabric"]
             DYN["Dynamo track<br/>vLLM :8001/v1<br/>V100 NVLink — TP=4<br/>--dtype half — --enforce-eager<br/>(H200 target upgrade)"]
             RPCM["llama-rpc-master :8082<br/>pipeline parallel — --rpc"]
-            RPCW["RPC NODEs — N GPUs<br/>spoke-agent.py<br/>rpc-server :50052..N"]
+            RPCW["RPC NODEs — N GPUs<br/>NODE daemon<br/>rpc-server :50052..N"]
             LCPP["llama-cpp :8080<br/>single node — CPU or 1 GPU<br/>(baseline)"]
             VENDORS["Mixed vendor RPC (shipped)<br/>NVIDIA CUDA — AMD ROCm gfx1031<br/>+ HSA_OVERRIDE=10.3.0<br/>Intel SYCL (shipped)<br/>Apple Metal [planned]"]
             MKTGPU["Rented GPU [planned Phase 2]<br/>(marketplace tier)"]
@@ -1122,7 +1041,7 @@ flowchart TB
     %% EDGES — L4 to L3 (entry points ? orchestration)
     %% ========================================================================
     LAUNCH -.->|"IPC ? docker compose"| DOCKER
-    LAUNCH -->|"HTTP /rpc/relaunch<br/>/cluster /tokens /nodes /routing"| GRAPH
+    LAUNCH -->|"HTTP /rpc-clusters<br/>/nodes /routing"| GRAPH
     LAUNCH -->|"HTTP /auth /mode"| AUTHSVC
     ODOOUI -->|"HTTP"| ODOO
     CHAT -->|"POST /invoke"| GRAPH
@@ -1136,21 +1055,19 @@ flowchart TB
     %% ========================================================================
     GRAPH --> HM
     GRAPH --> ROUTER
-    GRAPH --> LLMFAC
-    GRAPH --> INFSEL
+    ROUTER --> LLMFAC
     GRAPH --> SI
     ROUTER --> HWDET
     ROUTER --> EVENTS
     ROUTER --> SCHED
-    SCHED -.->|"docker compose<br/>--profile rpc"| DOCKER
-    SCHED -.->|"_on_rpc_node_failure<br/>callback (drain + restart)"| HM
+    SCHED -.->|"orders in rpc.env"| RPCM
+    SCHED -.->|"_on_rpc_node_failure<br/>callback"| HM
 
     %% ========================================================================
     %% EDGES — L3 to L2 (all via the gateway)
     %% ========================================================================
     GRAPH -->|"tool calls<br/>(JSON-RPC)"| PROXY
-    SCHED -->|"read/write<br/>cluster state"| PROXY
-    LLMFAC -->|"get_effective_config"| PROXY
+    SCHED -->|"read/write<br/>cluster state"| PGI
     SI -->|"record episode"| PROXY
     HM -.->|"heartbeats [planned Phase 1]"| PGI
     PROXY --> WHITELIST
@@ -1217,7 +1134,7 @@ flowchart TB
     class LAUNCH,ODOOUI,CHAT,REDIR shipped
     class FEDUI,FEDREG,MKT,XCKPT,HBRAIN,HWATCH,COMPLY,SAGA,IDEM,ADAPT,MKTGPU,EXTAPI planned
     class CONN partial
-    class GRAPH,HM,ROUTER,HWDET,EVENTS,SCHED,LLMFAC,INFSEL,SI shipped
+    class GRAPH,HM,ROUTER,HWDET,EVENTS,SCHED,LLMFAC,SI shipped
     class PROXY,WHITELIST,AUTHSVC shipped
     class ODOO,POLICY,CLUSTERCFG,DYN,RPCM,RPCW,LCPP,VENDORS shipped
     class PGO,VK shipped
@@ -1280,7 +1197,7 @@ The hub holds no tenant business data. It holds federation metadata, marketplace
 
 * L4 — entry points. The Launcher (desktop app), Odoo Web UI, AI Chat UI, Redirector, and the Federation Dashboard [planned]. A user arriving at the system starts here.
 
-* L3 — orchestration and gateway. The supervisor graph (classify ? screen ? bridge ? route ? post), the health monitor, the track router, the scheduler, and the odoo-proxy gateway. The gateway is the only path from L3 to L2 — no supervisor component reads business data except through it, which is where the model whitelist is enforced.
+* L3 — orchestration and gateway. The supervisor graph (bridge → classify → screen → route → post), the health monitor, the track router, the scheduler, and the odoo-proxy gateway. The gateway is the only path from L3 to L2 — no supervisor component reads business data except through it, which is where the model whitelist is enforced.
 
 * L2 — business systems and storage. Odoo holds business entities; gpu.cluster, gpu.node, and inference.model.policy hold the failover configuration. db: odoo is the current single database. db: nettrades_infra and db: checkpoints are the planned splits.
 

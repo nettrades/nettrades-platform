@@ -519,7 +519,8 @@ async function whyNot(r, m) {
         loadModels();
         return "this model isn't offered any more. The menu at the top has the ones you can choose from";
     }
-    if (error?.type === 'no_placement') return `nothing can answer right now (${error.message}). If it stays like this, your administrator can help`;
+    // An RPC cluster that is away for a moment says itself why, and when to ask again.
+    if (error?.type === 'no_placement' && error.code !== 'cluster_recovering') return `nothing can answer right now (${error.message}). If it stays like this, your administrator can help`;
     return error?.message || (typeof detail === 'string' && detail) || `HTTP ${r.status}`;
 }
 

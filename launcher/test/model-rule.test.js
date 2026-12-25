@@ -12,7 +12,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { CHOICES, OPEN, brief, explain, foretell, understood, viewOf, formOf, ruleOf } = require('../model-rule');
+const { CHOICES, OPEN, brief, choiceNow, explain, foretell, understood, viewOf, formOf, ruleOf } = require('../model-rule');
 
 const ROUTER = { auto_models: [{ model: 'big', images: true, tools: true, context_tokens: null }, { model: 'small', images: false, tools: true, context_tokens: 8192 }] };
 const EMPTY = { auto_models: [] };
@@ -20,6 +20,9 @@ const rule = (over = {}) => ({ ...OPEN, ...over });
 const FIXED = rule({ choice: 'fixed', models: ['acme@v3'], default_model: 'acme@v3', other_models: 'use_default', temperature: 0, seed: 1 });
 const LISTED = rule({ choice: 'listed', models: ['big', 'small'], default_model: 'small' });
 const about = { list: ['big', 'small'], usual: 'usual-model' };
+const NODES = { engine: 'NODEs', kind: 'local', models: ['small'], usable: true, why_not: null };
+const CLUSTER = { engine: 'RPC cluster', kind: 'cluster', name: 'office', models: ['acme@v3'], usable: true, why_not: null };
+const ALPHA = { engine: 'alpha', kind: 'vllm', models: ['big'], usable: true, why_not: null };
 const words = (r, a = about) => explain(r, a).join('\n');
 
 test('four choices, the strictest first', () => {
@@ -69,7 +72,10 @@ test("everyone's rule first, then the workspaces by name, each with the rule tha
         ['wsp_B', 'Research', true, 'always acme@v3'],
     ]);
     assert.deepStrictEqual(v.scopes[2].idle, ['acme@v3']);
-    assert.deepStrictEqual([v.version, v.usual, v.served], [7, '', ['big']]);
+    assert.deepStrictEqual([v.version, v.usual, v.from, v.served, v.engines], [7, '', '', ['big'], []]);
+    const engines = { engines: [NODES], kinds: { local: { name: 'llama.cpp' } } };
+    const more = viewOf({ version: 7, organisation: OPEN, workspaces: [], workspaces_without_a_rule: [], served_models: [], installation_default: 'big', installation_default_from: 'cluster' }, ROUTER, engines);
+    assert.deepStrictEqual([more.usual, more.from, more.engines, more.kinds], ['big', 'cluster', engines.engines, engines.kinds]);
 });
 
 test('one model for everything: said so, with what happens to other names', () => {
@@ -84,7 +90,41 @@ test('one model for everything: said so, with what happens to other names', () =
 test('a list, and what answers when a request names no model', () => {
     assert.match(words(LISTED), /^People and applications choose from big and small\.\nWhen a request names no model, small answers\.\nA request for another model is refused/);
     assert.match(words(OPEN), /^People and applications choose any model that runs\.\nWhen a request names no model, usual-model answers\.$/);
-    assert.match(words(OPEN, { list: [], usual: '' }), /names no model, the installation's default model answers\.$/);
+});
+
+test('a request that names no model: what answers it, and why', () => {
+    const usual = (a) => words(OPEN, { list: [], ...a }).split('\n').at(-1).replace('When a request names no model, ', '');
+    assert.strictEqual(usual({ usual: 'acme@v3', from: 'cluster', engines: [NODES, CLUSTER] }), 'acme@v3 answers: the RPC cluster runs it for everyone.');
+    assert.strictEqual(usual({ usual: 'big', from: 'setting', engines: [NODES, ALPHA] }), 'big answers: the installation is set up like this (NETTRADES_DEFAULT_MODEL).');
+    assert.strictEqual(usual({ usual: '', from: 'nodes', engines: [NODES] }), 'small answers: the NODEs have it loaded.');
+    // Which model they have isn't known yet, or they have several.
+    assert.strictEqual(usual({ usual: '', from: 'nodes', engines: [{ ...NODES, models: null }] }), 'the model that the NODEs have loaded answers.');
+    assert.strictEqual(usual({ usual: '' }), 'the model that the NODEs have loaded answers.');
+    assert.strictEqual(words(rule({ default_model: 'big' }), { ...about, from: 'cluster' }).split('\n')[1], 'When a request names no model, big answers.');
+});
+
+test('while the only engine of a model is away', () => {
+    const engines = [NODES, CLUSTER, ALPHA];
+    const none = /^Only the RPC cluster runs it\. While one of its computers is missing, or the model is being loaded, nobody gets an answer, and people are told to ask again in half a minute\.$/m;
+    assert.match(words(FIXED, { ...about, engines }), none);
+    assert.match(words(rule({ ...FIXED, models: ['big'], default_model: 'big' }), { ...about, engines }), /^Only alpha runs it\. When that one fails, nobody gets an answer until it is back\.$/m);
+    // A second engine with the same model takes over.
+    const two = words(FIXED, { ...about, engines: [...engines, { ...ALPHA, engine: 'beta', models: ['acme@v3'] }] });
+    assert.match(two, /only another engine with the same model takes over: it runs on the RPC cluster and beta\.$/m);
+    assert.doesNotMatch(two, /Only the/);
+    // Nothing runs it yet: that is said elsewhere.
+    assert.doesNotMatch(words(FIXED, { ...about, engines: [NODES] }), /Only/);
+    const auto = rule({ choice: 'auto', default_model: 'auto' });
+    assert.match(words(auto, { list: ['acme@v3'], usual: '', engines }), /^Only the RPC cluster runs it\..* A model of another engine on the list keeps work going\.$/m);
+    assert.doesNotMatch(words(auto, { list: ['acme@v3', 'small'], usual: '', engines }), /Only/);
+    assert.match(words(rule({ choice: 'listed', models: ['acme@v3'], default_model: 'acme@v3' }), { ...about, engines }), none);
+    assert.doesNotMatch(words(LISTED, { ...about, engines }), /Only/);
+});
+
+test('what there is to choose from', () => {
+    assert.match(choiceNow([]), /^No model runs here now/);
+    assert.strictEqual(choiceNow(['acme@v3']), 'One model runs here: acme@v3. For a choice, another engine has to run a second one.');
+    assert.match(choiceNow(['a', 'b', 'c']), /^3 models run here\. No engine loads another one because a request asks for it\.$/);
 });
 
 test("the AI Router's choice is said as what it comes down to", () => {

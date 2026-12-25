@@ -27,6 +27,20 @@
 .model-rule summary { cursor: pointer; font-weight: 600; }
 .model-rule details > * + * { margin-top: 10px; }
 
+/* What runs here: the model first, then its engine, and whether it answers now. */
+.model-rule-engines { display: flex; flex-direction: column; gap: 8px; }
+.model-rule-engines ul { padding: 0; list-style: none; }
+.model-rule-engines > ul > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.model-rule-engine { flex: 1 1 14em; overflow-wrap: anywhere; }
+.model-rule-engine small { display: block; }
+.model-rule-engines p { font-size: 13px; }
+.model-rule-ready { color: var(--success, #3fb950); }
+.model-rule-away { max-width: 34em; font-size: 13px; color: var(--warning, #d29922); }
+.model-rule-engines dl { margin: 0; font-size: 13px; }
+.model-rule-engines dt { margin-top: 10px; font-weight: 600; }
+.model-rule-engines dd { margin: 2px 0 0; }
+.model-rule-engines dd ul { padding-inline-start: 18px; list-style: disc; }
+
 /* Four cards in one row, in two, or below each other: never three and one. */
 .model-rule-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .model-rule-cards legend { grid-column: 1 / -1; }

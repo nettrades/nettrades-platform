@@ -23,9 +23,10 @@
 #        engine.
 #     2. placement.plan() decides which model answers, which engines may
 #        serve it and in which order they are tried (#250, #435): this
-#        Coordinator's NODEs, and the registered data-centre engines (#180)
-#        for their own models at or below their data-class ceiling. The model
-#        is the one asked for, unless the administrator's rule says otherwise
+#        Coordinator's NODEs, the RPC cluster while the administrator runs
+#        one (#480), and the registered data-centre engines (#180) for their
+#        own models at or below their data-class ceiling. The model is the
+#        one asked for, unless the administrator's rule says otherwise
 #        (model_rules.py, #437): a model the rule refuses is 403. The model
 #        "auto" lets the router choose. The data class comes from the
 #        X-NETTRADES-Data-Class header; missing or unknown means "network",
@@ -50,15 +51,16 @@
 #     5. The engine's answer comes back unchanged; streamed pieces are passed
 #        on as they arrive. An engine error is reported without the engine's
 #        internals: its own message for a 4xx (shortened), a plain 502 or 504
-#        otherwise, or an error event once a stream has begun. While no
-#        engine has answered a streamed request yet, the caller gets a
-#        comment line now and then, so nothing in between gives up on the
-#        connection.
+#        otherwise, or an error event once a stream has begun. The RPC
+#        cluster starts again by itself when it breaks, so the caller gets a
+#        503 with Retry-After for it. While no engine has answered a
+#        streamed request yet, the caller gets a comment line now and then,
+#        so nothing in between gives up on the connection.
 #     6. One nettrades_inference_request row records the request (migrations
-#        0014 and 0017): who, which model, where it ran, the data class, the
-#        status, the token counts, the attempts and the timings. Never the
-#        prompt, the answer or a key. A failure to write it is logged and
-#        does not fail the request.
+#        0014, 0017 and 0020): who, which model, where it ran, the data
+#        class, the status, the token counts, the attempts and the timings.
+#        Never the prompt, the answer or a key. A failure to write it is
+#        logged and does not fail the request.
 #
 #   The local endpoint is placement.local_endpoint(). Requests placed there
 #   hold a slot in placement's local queue while they run, so overflow to a
@@ -88,6 +90,7 @@ from engine_errors import (
     EngineFailure,
     broken,
     cannot_answer,
+    comes_back,
     error_event,
     refused,
     reported_in_the_answer,
@@ -125,9 +128,13 @@ MAX_LINE = 1 << 20
 
 
 class BadRequest(Exception):
-    """The body is not a valid request; the message is safe to show."""
+    """The body is not a valid request; ``message`` says why, for the caller."""
 
     status = 422
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
 class TooLarge(BadRequest):
@@ -448,6 +455,7 @@ class Exchange:
         record = self.record
         tries = self.plan.tries(self.policy)
         failure: Optional[EngineFailure] = None
+        back_soon = ""
         for n, p in enumerate(tries, 1):
             record.placement, record.provider = p.kind, p.provider
             record.served_model, record.attempts = p.model, n
@@ -462,6 +470,7 @@ class Exchange:
                 attempt.end()
                 self._failed(p, attempt, e)
                 failure = e
+                back_soon = back_soon or placement.lost(p, e)
                 if not e.elsewhere or self._left() < ANOTHER_TRY_SECONDS:
                     break
                 continue
@@ -471,6 +480,8 @@ class Exchange:
             if n > 1:
                 router_metrics.FAILOVERS.inc()
             return result
+        if back_soon and failure.elsewhere:
+            failure = comes_back(back_soon, NO_PLACEMENT_RETRY_AFTER)
         record.status, record.http_status = "engine_error", failure.status
         raise failure
 
@@ -509,7 +520,8 @@ class Exchange:
             except httpx.HTTPError as e:
                 raise broken(e) from None
             stack.push_async_callback(response.aclose)
-            if not (again and p.provider and response.status_code in (401, 403)):
+            refuses_the_key = response.status_code in (401, 403)
+            if not (again and refuses_the_key and p.kind == "provider"):
                 break
             key = await inference_providers.renewed_api_key(p.provider, p.endpoint, key)
             if key is None:
@@ -647,7 +659,11 @@ class Exchange:
         if failure is None or events.done:
             record.status = "ok"
             return
-        self._failed(self._tried(), self._attempt, failure)
+        engine = self._tried()
+        self._failed(engine, self._attempt, failure)
+        back_soon = placement.lost(engine, failure)
+        if back_soon:
+            failure = comes_back(back_soon, NO_PLACEMENT_RETRY_AFTER)
         yield error_event(failure.error)
 
     def _tried(self) -> placement.Placement:

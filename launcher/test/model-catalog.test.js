@@ -121,16 +121,30 @@ test('the renderer can only ask for a catalogue id, never a URL', () => {
 test('the Models screen and the welcome show the maker, the licence and what a model is good for', () => {
     const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
     const page = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
+    const models = fs.readFileSync(path.join(__dirname, '..', 'models-view.js'), 'utf8');
     const between = (s, from, to) => { const a = s.indexOf(from); assert.ok(a >= 0, from); return s.slice(a, s.indexOf(to, a)); };
     for (const handler of [between(main, "registerSafe('node-catalog', ", 'const dockerOnly'), between(main, "registerSafe('first-run-get'", 'recommendation: {')]) {
         for (const field of ['maker', 'about', 'licence']) assert.match(handler, new RegExp(`${field}: `), `${field} is not sent to the page`);
     }
-    for (const view of [between(page, 'function catalogCard(', 'card.append(title'), between(page, 'function renderWelcome(', "document.createElement('select')")]) {
-        assert.match(view, /modelBy\(/);
-        assert.match(view, /\.about/);
-    }
-    // Set as text, like everything else on the card.
-    assert.match(page, /const modelBy = \(e\) => /);
+    const welcome = between(page, 'function renderWelcome(', "document.createElement('select')");
+    assert.match(welcome, /modelBy\(entry\)/);
+    assert.match(welcome, /entry\.about/);
+    // A row says what it is good for and who made it, with the country; the
+    // licence is in its details.
+    const row = between(models, 'function entryRow(', 'return li;');
+    assert.match(row, /put\(parts\.about, e\.about\)/);
+    assert.match(row, /facts\(parts, e\.suit, \[e\.maker\]\)/);
+    assert.match(row, /\.\.\.madeBy\(e\)/);
+    assert.match(models, /const madeBy = \(m\) => \[\['Made by', m\.maker\], \['Licence', m\.licence\]\];/);
+    const { modelBy } = require('../models-view');
+    const gemma = cat.CATALOG.find((e) => e.id === 'gemma-4-12b-it-qat-q4_0');
+    assert.strictEqual(modelBy(gemma), `${gemma.maker}, licence ${gemma.licence}`);
+    // Set as text, like everything else in a row.
+    assert.doesNotMatch(models, /innerHTML|insertAdjacentHTML|outerHTML/);
+});
+
+test('what a model is good for does not say where it runs: model-fit.js says that for each computer', () => {
+    for (const e of cat.CATALOG) assert.doesNotMatch(e.about, /\d+ GB/, e.id);
 });
 
 // ---- badges for catalogue entries ----

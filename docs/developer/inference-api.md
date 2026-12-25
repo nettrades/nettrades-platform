@@ -29,9 +29,11 @@ Every answer carries `X-Request-Id`, the ID of the request's record, and `Server
 
 The model is the one the request names, unless the administrator's [rule](model-rules.md) says otherwise. The [AI Router](ai-router.md) then decides (#250, #435):
 1. This Coordinator's NODEs serve the request, when they have the model and are free and quick enough.
-2. Otherwise a registered data-centre engine (#180), the quickest first. An engine is used only for its own models, and only up to its data-class ceiling.
+2. Otherwise the [RPC cluster](rpc-clusters.md) that is started, or a registered data-centre engine (#180), the quickest first. An engine is used only for its own models, and a registered one only up to its data-class ceiling.
 3. If an engine fails before it has sent any of its answer, the next one is asked.
 4. With nothing qualifying, the answer is 503 with `Retry-After: 30`.
+
+Without a model name, the [installation's default](model-rules.md#when-a-request-names-no-model) answers, for example the model of the RPC cluster while one is started.
 
 An external API or the marketplace is never used on this path. With the model `auto`, the router also chooses the model, from the administrator's list.
 
@@ -56,7 +58,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 | 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
 | 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |
 | 502 | The engine failed, could not be reached, or refused the Coordinator's own key. No engine internals are shown |
-| 503 | No NODE and no registered engine may serve the request, or the rules for the models were not read yet; `Retry-After: 30` |
+| 503 | No engine may serve the request now; the RPC cluster that has its model is loading it, waits for computers, or has just broken; or the Coordinator has just started and doesn't know the rules for the models yet. With `Retry-After: 30`. The code `cluster_recovering` means that the cluster is expected back by itself: ask again |
 | 504 | The engine did not answer in time: ten minutes in all for an answer that is not streamed, two minutes between two pieces of a streamed one |
 
 The router tries other engines first ([when an engine fails](ai-router.md#when-an-engine-fails)); an error here is the last engine's.
@@ -65,9 +67,9 @@ Errors are in the OpenAI shape: `{"error": {"message", "type", "code"}}`. Once a
 
 ## Records
 
-When a request ends, it writes one row in `nettrades_inference_request` (migrations 0014 and 0017):
+When a request ends, it writes one row in `nettrades_inference_request` (migrations 0014, 0017 and 0020):
 - **who:** the key ID, its owner and workspace;
-- **what and where:** the model asked for and the one that answered (`served_model`), where it ran (`local`, or `provider` with the engine's name), how many engines were tried (`attempts`), and the data class;
+- **what and where:** the model asked for and the one that answered (`served_model`), where it ran (`local`, `cluster`, or `provider` with the engine's name), how many engines were tried (`attempts`), and the data class;
 - **outcome:** whether it was streamed, the status (`ok`, `engine_error`, `interrupted`, `no_placement`) and the HTTP status;
 - **usage:** the token counts the engine reports, the router's own time in microseconds (`route_us`), the time to the first streamed chunk, and the duration.
 
