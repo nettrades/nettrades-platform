@@ -119,6 +119,8 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/ports.sh
+source "$SCRIPT_DIR/lib/ports.sh"
 
 # -----------------------------------------------------------------------------
 # Detect WSL2 (needed later)
@@ -608,6 +610,10 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     log_info "  Dynamo: ${RUNTIME_DYNAMO:-runc}"
     log_info "  PostgreSQL: ${RUNTIME_POSTGRES:-runc}"
     log_info "  Valkey: ${RUNTIME_VALKEY:-runc}"
+
+    # Before anything is downloaded or built: a web server that already runs
+    # here would otherwise end the installation at its last step.
+    nettrades_ports_free 80 443 || exit 1
 
     # -------------------------------------------------------------------------
     # 1. Create required directories (including redirector landing page)
@@ -1228,6 +1234,8 @@ EOF
     # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
     # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
     # The images are here already (nettrades_fetch_images above).
+    # Building took a while, so the ports are looked at once more.
+    nettrades_ports_free 80 443 || exit 1
     nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
