@@ -24,6 +24,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy the UI code
 COPY deploy/docker/nettrades-ui/app/ ./app/
 COPY deploy/docker/nettrades-ui/templates/ ./templates/
+COPY deploy/docker/nettrades-ui/static/ ./static/
+# Shows answers with their formatting, the same way as in the Launcher
+COPY launcher/markdown.js ./static/
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -25,6 +25,10 @@ npm run build:all
 
 The Launcher opens in the **Simple** view: AI Chat, Models, Settings and About, starting on AI Chat. **Show advanced screens** at the foot of the sidebar, or **Settings → Screens**, shows every screen (Coordinator, network, operations and tools). Simple only hides screens and turns nothing off. The choice is saved as `viewLevel` in the Launcher's `config.json` and applies at once (#300).
 
+## The chat
+
+`chat-view.js` is the AI Chat screen: the model list, the messages and the message box (#420). Its functions that decide what is sent (`toSend`) and what is said about an answer (`finish`) don't touch the page, so they are tested without one. A message is drawn once and then brought up to date, so a selection in it survives while the next answer is written.
+
 ## How an answer is shown
 
 Models write their answers in Markdown. `markdown.js` reads it and builds the page's elements (#416): headings, lists, tables, quotes, code and links. It is our own file, with no library, because the page it runs in can reach `window.api`:

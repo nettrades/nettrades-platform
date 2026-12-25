@@ -19,6 +19,7 @@ import asyncio
 import json
 import logging
 import os
+from pathlib import Path
 from typing import List, Optional
 from urllib.parse import urlsplit
 
@@ -38,9 +39,12 @@ from .admin_validation import (
     validate_service,
     write_env_atomic,
 )
+from .headers import web_origin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-templates = Jinja2Templates(directory="templates")
+templates = Jinja2Templates(
+    directory=Path(__file__).resolve().parent.parent / "templates"
+)
 
 ADMIN_WEB_ENABLED = os.getenv("ADMIN_WEB_ENABLED", "true").lower() == "true"
 ENV_FILE = os.getenv("NETTRADES_ENV_FILE", "/app/deploy/docker/.env")
@@ -265,9 +269,11 @@ async def admin_index(request: Request, user=Depends(require_admin)):
         request,
         "admin.html",
         {
-            "user": user,
+            "user_name": user["username"],
             "asr_service_url": ASR_SERVICE_URL,
-            "langgraph_studio_url": LANGGRAPH_STUDIO_URL,
+            "studio_url": (
+                LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else ""
+            ),
         },
     )
 

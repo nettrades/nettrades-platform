@@ -1,11 +1,11 @@
 // =============================================================================
 // FILE: launcher/test/screens.test.js
 // PURPOSE:
-//   Runs the screen tests (test-e2e/): each opens the real Launcher page in
-//   Electron and looks at what it shows. The list comes from package.json:
-//   every script "test:<name>" that starts Electron. So a new screen test
-//   runs here, and on CI, as soon as it has its script. electron.js says
-//   when they are skipped.
+//   Runs the screen tests (test-e2e/): each opens the real Launcher page, or
+//   the Coordinator's web pages, in Electron and looks at what it shows. The
+//   list comes from package.json: every script "test:<name>" that starts
+//   Electron. So a new screen test runs here, and on CI, as soon as it has
+//   its script. electron.js says when they are skipped.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -40,7 +40,7 @@ function run(electron, file, display) {
 
 test('every screen test has its script', () => {
     const files = fs.readdirSync(path.join(ROOT, 'test-e2e'))
-        .filter((f) => /\bopen\(/.test(fs.readFileSync(path.join(ROOT, 'test-e2e', f), 'utf8')) && f !== 'screen.js')
+        .filter((f) => f !== 'screen.js' && fs.readFileSync(path.join(ROOT, 'test-e2e', f), 'utf8').includes("require('./screen')"))
         .map((f) => `test-e2e/${f}`);
     assert.ok(files.length >= 5, files.join());
     assert.deepStrictEqual(screens.map((s) => s.file).sort(), files.sort());

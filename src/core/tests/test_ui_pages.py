@@ -1,0 +1,238 @@
+"""The Coordinator's web pages (nettrades-ui): the chat, the sign-in page and the
+admin console run only the scripts this app serves, load nothing from another
+site, and show what they get from a model, a NODE or a person as text.
+
+Part of this is a rule for the browser (the Content Security Policy that
+app/headers.py sends) and part is how the pages are written. Both are checked
+here: the policy only helps while the pages work under it, so a page with a
+script or a style inside it must not come back. launcher/test-e2e/web-pages.js
+opens the same pages in a browser.
+
+main.py runs in a subprocess because the UI's package is also called ``app``
+(so is src/core/app.py) and the two cannot share sys.modules.
+"""
+
+import html
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+from html.parser import HTMLParser
+
+import pytest
+
+from conftest import REPO
+
+UI = REPO / "deploy" / "docker" / "nettrades-ui"
+PAGES = sorted((UI / "templates").glob("*.html"))
+SCRIPTS = sorted((UI / "static").glob("*.js"))
+STYLES = sorted((UI / "static").glob("*.css"))
+ADMIN = {"uid": 2, "username": "ada", "name": "Ada", "is_admin": True}
+
+_DRIVER = textwrap.dedent("""
+    import base64, json, os, sys
+    sys.path.insert(0, {ui!r})
+    from fastapi.testclient import TestClient
+    from itsdangerous import TimestampSigner
+    import app.main as m
+
+    c = TestClient(m.app, client=("127.0.0.1", 5000), raise_server_exceptions=False)
+    out = []
+    for path, user in json.loads(sys.argv[1]):
+        headers = {{"accept": "text/html"}}
+        if user:
+            raw = base64.b64encode(json.dumps({{"user": user}}).encode())
+            cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(raw).decode()
+            headers["cookie"] = "nettrades_admin_session=" + cookie
+        r = c.get(path, headers=headers, follow_redirects=False)
+        out.append([r.status_code, dict(r.headers), r.text])
+    print("RESULT" + json.dumps(out))
+""")
+
+
+def get(*requests, env=None):
+    """(status, headers, text) of each (path, who is signed in) asked of the app."""
+    full_env = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": tempfile.gettempdir(),
+        "SESSION_SECRET": "s" * 40,
+        "LANGGRAPH_STUDIO_URL": "",
+        **(env or {}),
+    }
+    r = subprocess.run(
+        [sys.executable, "-c", _DRIVER.format(ui=str(UI)), json.dumps(requests)],
+        env=full_env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=tempfile.gettempdir(),  # the app must find its files from anywhere
+    )
+    line = [x for x in r.stdout.splitlines() if x.startswith("RESULT")]
+    assert line, r.stdout + r.stderr
+    return json.loads(line[0][6:])
+
+
+def rules(headers):
+    """The policy a browser gets, as {"script-src": ["'self'"], ...}."""
+    parts = [p.split() for p in headers["content-security-policy"].split(";")]
+    return {p[0]: p[1:] for p in parts if p}
+
+
+# ---------------------------------------------------------------------------
+# What the app tells the browser
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def answers():
+    asked = {
+        "chat": ("/", None),
+        "sign-in": ("/admin/login", None),
+        "admin": ("/admin", ADMIN),
+        "refused": ("/admin", {**ADMIN, "is_admin": False}),
+        "to sign-in": ("/admin", None),
+        "missing": ("/no-such-page", None),
+        "api": ("/api/health", None),
+        "script": ("/static/chat.js", None),
+    }
+    return dict(zip(asked, get(*asked.values())))
+
+
+def test_every_answer_limits_what_a_page_may_do(answers):
+    assert {n: a[0] for n, a in answers.items()} == {
+        "chat": 200,
+        "sign-in": 200,
+        "admin": 200,
+        "refused": 403,
+        "to sign-in": 303,
+        "missing": 404,
+        "api": 200,
+        "script": 200,
+    }
+    for name, (_, headers, _) in answers.items():
+        policy = rules(headers)
+        assert policy["default-src"] == ["'none'"], name
+        for kind in ("script-src", "style-src", "connect-src", "form-action"):
+            assert policy[kind] == ["'self'"], (name, kind)
+        # No other site can show a page of ours, and no text of any kind can
+        # be turned into HTML by a script, whoever wrote the script.
+        assert policy["frame-ancestors"] == ["'none'"], name
+        assert policy["base-uri"] == ["'none'"], name
+        assert policy["require-trusted-types-for"] == ["'script'"], name
+        assert policy["trusted-types"] == ["'none'"], name
+        assert headers["x-content-type-options"] == "nosniff", name
+        assert headers["x-frame-options"] == "DENY", name
+        assert headers["referrer-policy"] == "same-origin", name
+        # Only the chat's microphone button needs anything from the device.
+        assert headers["permissions-policy"] == (
+            "camera=(), geolocation=(), microphone=(self)"
+        ), name
+
+
+def test_nothing_personal_is_kept_and_scripts_are_never_out_of_date(answers):
+    for name in ("chat", "sign-in", "admin", "api"):
+        assert answers[name][1]["cache-control"] == "no-store", name
+    assert answers["script"][1]["cache-control"] == "no-cache"  # asks if it changed
+
+
+def test_the_app_has_no_page_about_its_own_api():
+    # FastAPI's own pages for this load their scripts from another site.
+    for status, _, _ in get(
+        ("/docs", ADMIN), ("/redoc", ADMIN), ("/openapi.json", None)
+    ):
+        assert status == 404
+
+
+def test_only_the_studio_that_was_set_up_may_be_shown_inside_the_console():
+    def frames(url):
+        ((_, headers, _),) = get(("/admin", ADMIN), env={"LANGGRAPH_STUDIO_URL": url})
+        return rules(headers).get("frame-src")
+
+    assert frames("http://localhost:2024/studio?graph=1") == ["http://localhost:2024"]
+    assert frames("") is None
+    # What isn't a web address adds nothing: not a rule of its own either.
+    for odd in ("javascript:alert(1)", "https://x; script-src *", "localhost:2024"):
+        assert frames(odd) is None, odd
+
+
+def test_names_are_put_into_the_pages_as_text():
+    name = '"><script src=//x.example></script>'
+    user = {**ADMIN, "username": name, "name": name}
+    for status, _, text in get(("/", user), ("/admin", user)):
+        assert status == 200
+        assert name not in text and html.escape(name, quote=False)[2:] in text
+
+
+# ---------------------------------------------------------------------------
+# How the pages are written
+# ---------------------------------------------------------------------------
+class _Page(HTMLParser):
+    def __init__(self, text):
+        super().__init__()
+        self.inside, self.files, self.handlers = [], [], []
+        self._open = None
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name.startswith("on") or name == "style":
+                self.handlers.append(f"<{tag} {name}={value!r}>")
+            if name in ("src", "href") and tag in ("script", "link", "img"):
+                self.files.append(value)
+        self._open = tag if tag in ("script", "style") else None
+
+    def handle_data(self, data):
+        if self._open and data.strip():
+            self.inside.append(f"<{self._open}> {data.strip()[:60]}")
+
+
+def test_there_are_pages_and_scripts_to_check():
+    assert [p.name for p in PAGES] == ["admin.html", "index.html", "login.html"]
+    assert {"admin.js", "chat.js", "dom.js", "theme.js"} <= {p.name for p in SCRIPTS}
+
+
+@pytest.mark.parametrize("path", PAGES, ids=lambda p: p.name)
+def test_a_page_has_no_script_or_style_inside_it(path):
+    page = _Page(path.read_text(encoding="utf-8"))
+    assert page.inside == []
+    assert page.handlers == []
+
+
+@pytest.mark.parametrize("path", PAGES, ids=lambda p: p.name)
+def test_a_page_only_asks_for_files_the_image_has(path):
+    page = _Page(path.read_text(encoding="utf-8"))
+    copied = re.findall(
+        r"^COPY \S+/([\w.-]+) \./static/$",
+        (UI / "Dockerfile").read_text(encoding="utf-8"),
+        re.M,
+    )
+    have = {f"/static/{n}" for n in copied} | {
+        f"/static/{p.name}" for p in (UI / "static").iterdir()
+    }
+    assert page.files and set(page.files) <= have
+
+
+@pytest.mark.parametrize("path", SCRIPTS + STYLES, ids=lambda p: p.name)
+def test_a_script_never_reads_text_as_html_and_names_no_other_site(path):
+    text = path.read_text(encoding="utf-8")
+    for bad in (
+        r"\.(inner|outer)HTML",
+        r"insertAdjacentHTML",
+        r"document\.write",
+        r"\beval\(",
+        r"new Function",
+        r"setHTMLUnsafe",
+        r"createContextualFragment",
+        r"@import",
+        r"(https?:)?//[\w-]+\.[a-z]{2,}",
+    ):
+        assert not re.search(bad, text), f"{path.name}: {bad}"
+
+
+def test_the_image_gets_the_formatter_the_launcher_uses():
+    dockerfile = (UI / "Dockerfile").read_text(encoding="utf-8")
+    assert "\nCOPY launcher/markdown.js ./static/\n" in dockerfile
+    assert "\nCOPY deploy/docker/nettrades-ui/static/ ./static/\n" in dockerfile
+    assert '"/static/markdown.js"' in (UI / "templates" / "index.html").read_text()
+    # Its own copy here would be a second one to keep up to date.
+    assert not (UI / "static" / "markdown.js").exists()

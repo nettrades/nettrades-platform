@@ -6,11 +6,13 @@ CI downloads one; see .github/workflows/tests.yml.
 
 import json
 import os
+import re
 import shutil
 import signal
 import socket
 import stat
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -444,12 +446,22 @@ def _sidecar_script(vault, sleep="1"):
     return (
         body.replace("/openbao/unseal", str(vault.secrets / "unseal"))
         .replace("/openbao/token", str(vault.secrets / "app"))
+        .replace("/openbao/provider", str(vault.secrets / "provider"))
         .replace("sleep 30", f"sleep {sleep}")
     )
 
 
-def _run_sidecar(vault, seconds=8):
+def _run_sidecar(vault, until, timeout=60, path=None):
+    """Runs the sidecar until it has printed `until`, and returns what it said.
+
+    It waits for the line, not for a number of seconds: how long a vault needs
+    to open depends on how busy the computer is. After `timeout` seconds it
+    returns what there is, and the caller's assertion shows what is missing.
+    `path` is a folder with another `bao` in it, to be found first.
+    """
     env = {**vault.env, "BAO_ADDR": vault.addr}
+    if path:
+        env["PATH"] = f"{path}:{env['PATH']}"
     p = subprocess.Popen(
         ["sh", "-c", _sidecar_script(vault)],
         env=env,
@@ -458,41 +470,94 @@ def _run_sidecar(vault, seconds=8):
         text=True,
         start_new_session=True,
     )
-    time.sleep(seconds)
-    os.killpg(p.pid, signal.SIGTERM)
-    return p.communicate(timeout=10)[0]
+    give_up = threading.Timer(timeout, os.killpg, (p.pid, signal.SIGKILL))
+    give_up.start()
+    said = ""
+    for line in p.stdout:
+        said += line
+        if until in line:
+            break
+    give_up.cancel()
+    if p.poll() is None:
+        os.killpg(p.pid, signal.SIGKILL)
+    p.wait(10)
+    return said + p.stdout.read()
 
 
-def test_sidecar_unseals_after_a_restart_and_renews_the_token(ready):
+def test_sidecar_unseals_after_a_restart_and_renews_the_tokens(ready):
     ready.stop()
     ready.start()
     assert ready.bao("status").returncode == 2  # sealed
-    out = _run_sidecar(ready)
+    out = _run_sidecar(ready, until="provider token renewed")
     assert "unsealing" in out
     assert ready.bao("status").returncode == 0  # unsealed by the sidecar loop
-    assert "service token renewed" in out
+    for name in ("service", "recovery", "provider"):
+        assert f"{name} token renewed" in out, out
     assert ready.lookup(ready.token())["period"] == 720 * 3600
 
 
 def test_sidecar_reports_a_failed_renewal_instead_of_hiding_it(ready):
     (ready.secrets / "app" / "openbao_token").write_text("s.dead")
-    out = _run_sidecar(ready, seconds=5)
-    assert "renewal failed" in out and "rotate-token" in out
+    out = _run_sidecar(ready, until="provider token renewed")
+    assert "service token renewal failed" in out and "rotate-token" in out
+    # The other tokens are renewed all the same.
+    assert "recovery token renewed" in out and "provider token renewed" in out
 
 
-def test_sidecar_never_needs_anything_from_the_application_directory_but_the_token(
-    ready,
-):
-    """It only reads openbao_unseal (unseal dir) and openbao_token (app dir)."""
-    script = _sidecar_script(ready)
-    assert (
-        "/openbao/secrets"
-        not in (REPO / "deploy/docker/docker-compose.yaml").read_text()
-    )
-    assert (
-        script.count(str(ready.secrets / "unseal")) >= 2
-        and script.count(str(ready.secrets / "app")) >= 2
-    )
+def test_sidecar_tries_again_when_the_vault_has_only_just_been_unsealed(tmp_path):
+    """For a moment after an unseal the vault has no leader and refuses every
+    write, a renewal too. The token is fine, so the sidecar tries again at its
+    next pass and doesn't tell anyone to replace it. A stand-in for `bao` gives
+    the answer that a real server gives in that moment, for the first renewal
+    of each token."""
+    vault = Vault(tmp_path / "vault")
+    for folder, name in (
+        ("unseal", "openbao_unseal"),
+        ("unseal", "openbao_recover_token"),
+        ("app", "openbao_token"),
+        ("provider", "openbao_provider_token"),
+    ):
+        (vault.secrets / folder).mkdir(parents=True, exist_ok=True)
+        (vault.secrets / folder / name).write_text(f"{name}-value")
+    stand_in = tmp_path / "bin"
+    stand_in.mkdir()
+    (stand_in / "bao").write_text(f"""#!/bin/sh
+case "$1 $2" in
+  "status "*) printf 'Initialized  true\\nSealed  false\\n' ;;
+  "token renew")
+    seen="{tmp_path}/seen-$BAO_TOKEN"
+    [ -e "$seen" ] && exit 0
+    : > "$seen"
+    echo "Error renewing token: Error making API request." >&2
+    echo "URL: PUT http://127.0.0.1:8200/v1/auth/token/renew-self" >&2
+    echo "Code: 500. Errors:" >&2
+    echo "* local node not active but active cluster node not found" >&2
+    exit 2 ;;
+  *) echo "unexpected: bao $*" >&2; exit 1 ;;
+esac
+""")
+    (stand_in / "bao").chmod(0o755)
+    out = _run_sidecar(vault, until="provider token renewed", timeout=15, path=stand_in)
+    for name in ("service", "recovery", "provider"):
+        assert f"{name} token renewed" in out, out
+    assert "rotate" not in out and "unexpected" not in out, out
+    # The tokens themselves never reach the log.
+    assert "-value" not in out, out
+
+
+def test_sidecar_never_needs_anything_from_the_application_directory_but_the_token():
+    """The key and the tokens it renews are the only files that it names."""
+    import yaml
+
+    text = (REPO / "deploy/docker/docker-compose.yaml").read_text()
+    script = yaml.safe_load(text)["services"]["openbao-unseal"]["command"][0]
+    assert "/openbao/secrets" not in text
+    assert set(re.findall(r"/openbao/[\w./-]+", script)) == {
+        "/openbao/unseal/openbao_unseal",
+        "/openbao/unseal/openbao_recover_token",
+        "/openbao/token/openbao_token",
+        "/openbao/provider/openbao_provider_token",
+    }
 
 
 # ---- provider credential token (#180) -----------------------------------------

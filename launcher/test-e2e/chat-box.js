@@ -1,0 +1,148 @@
+// =============================================================================
+// FILE: launcher/test-e2e/chat-box.js
+// PURPOSE:
+//   Writing in the chat, in the real Launcher page, with a stand-in for the
+//   main process (chat-stream-stub-preload.js). It checks that:
+//     - the message box takes several lines and grows with them; Enter
+//       sends, Shift+Enter does not;
+//     - what a person types while an answer is written stays, also when they
+//       look at another tab;
+//     - "Try again" asks the same question again and replaces the answer,
+//       also after a failure;
+//     - "Edit" puts an earlier message back in the box, and sending it
+//       replaces what came after it; Cancel changes nothing;
+//     - the chat says where the words go, offers the Coordinator only where
+//       there is one, and helps a person who has no model yet;
+//     - a temperature is sent only when the person chose one;
+//     - messages that are finished stay in place while others are written.
+//   Prints a JSON summary and exits 1 on any failure.
+//
+//   Run: npm run test:chat-box   (needs a display). test/screens.test.js runs
+//   it on a virtual one, also on CI.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const { app, open, finish } = require('./screen');
+
+const PRELOAD = 'chat-stream-stub-preload.js';
+process.env.NT_TEST_STREAMS = JSON.stringify([['One.'], ['Two.'], ['Three.'], [], ['Four.'], ['Five.']]);
+
+app.whenReady().then(async () => {
+    const checks = {};
+    process.env.NT_TEST_MODELS = JSON.stringify(['known.gguf', 'other.gguf']);
+    const { win, js, until, violations } = await open(PRELOAD);
+    const box = "document.getElementById('chat-input')";
+    const type = (text) => js(`(() => { ${box}.value = ${JSON.stringify(text)}; ${box}.dispatchEvent(new Event('input')); })()`);
+    const press = (more = {}) => js(`(() => { const e = new KeyboardEvent('keydown', ${JSON.stringify({ key: 'Enter', bubbles: true, cancelable: true, ...more })}); ${box}.dispatchEvent(e); return e.defaultPrevented; })()`);
+    const said = () => js("[...document.querySelectorAll('.message')].map((m) => m.querySelector('.message-text').textContent)");
+    const idle = "!document.getElementById('chat-send').disabled && document.getElementById('chat-send').style.display !== 'none'";
+    // The buttons under message n that can be seen, and a click on one.
+    const under = (n) => `[...document.querySelectorAll('.message')[${n}].querySelectorAll('.message-foot button')].filter((b) => b.style.display !== 'none')`;
+    const buttonsOf = (n) => js(`${under(n)}.map((b) => b.textContent)`);
+    const choose = (n, name) => js(`${under(n)}.find((b) => b.textContent === ${JSON.stringify(name)}).click(); 0;`);
+    const sent = async () => (await js('window.__chatCalls()')).filter((c) => c.name === 'nodeChatStream').map((c) => c.args[1]);
+    const answered = async (words, result = {}) => {
+        await until('an answer being written', "document.getElementById('chat-stop').style.display !== 'none'");
+        await js(`window.__chatSend(9); window.__chatEnd(${JSON.stringify(result)}); 0;`);
+        await until(`the answer ${words}`, `${idle} && [...document.querySelectorAll('.message-assistant .message-text')].pop().textContent.includes(${JSON.stringify(words)})`);
+    };
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+    await until('the models', "document.getElementById('chat-model').options.length === 2");
+    checks.modelsByName = same(await js("[...document.getElementById('chat-model').options].map((o) => o.textContent)"), ['💻 Known 4B (loaded)', '💻 other']);
+    checks.greets = await js("/What would you like to know/.test(document.querySelector('.welcome-message').textContent)");
+    checks.saysWhereWordsGo = await js("/stays here/.test(document.querySelector('.chat-where').textContent)");
+    checks.readyToType = await js(`document.activeElement === ${box}`);
+
+    // Several lines, and the keys.
+    const oneLine = await js(`${box}.offsetHeight`);
+    await type('first line');
+    const shift = await press({ shiftKey: true });
+    const composing = await press({ isComposing: true });
+    checks.newLineAndComposingDontSend = !shift && !composing && same(await said(), []);
+    await type('first line\nsecond line\nthird line\nfourth line');
+    checks.boxGrows = await js(`${box}.offsetHeight`) > oneLine + 30;
+    checks.enterSends = await press();
+    await until('the message', "document.querySelector('.message-user')");
+    checks.boxIsEmptyAgain = await js(`${box}.value === '' && ${box}.offsetHeight === ${oneLine}`);
+
+    // Typing the next message while this one is answered.
+    await type('next question');
+    await js("switchTab('models'); switchTab('chat'); 0;");
+    checks.typedTextStays = await js(`${box}.value === 'next question'`);
+    await answered('One.', { speed: { tokens: 120, perSecond: 36.4 } });
+    checks.typedTextStaysAfterTheAnswer = await js(`${box}.value === 'next question'`);
+    checks.linesKept = await js("document.querySelector('.message-user .message-text').textContent === 'first line\\nsecond line\\nthird line\\nfourth line'");
+    checks.saysWhoWroteIt = await js("document.querySelector('.message-assistant .message-by').textContent === 'Written on this computer by Known 4B'");
+    checks.speedOnlyInAdvanced = await js(`(() => { const s = document.querySelector('.message-assistant .message-speed'); const simple = getComputedStyle(s).display;
+        return s.textContent === '120 tokens, 36.4 per second' && document.body.classList.contains('view-simple') && simple === 'none'; })()`);
+    checks.whatCanBeDone = same(await buttonsOf(0), ['Edit']) && same(await buttonsOf(1), ['Copy', 'Try again']);
+
+    // The second question. What is finished stays where it is.
+    await js("window.__one = document.querySelectorAll('.message')[1].querySelector('p'); 0;");
+    await press();
+    await answered('Two.');
+    checks.finishedMessagesStay = await js("window.__one.isConnected && document.querySelectorAll('.message')[1].contains(window.__one)");
+    checks.onlyTheLastCanBeTriedAgain = same(await buttonsOf(1), ['Copy']) && same(await buttonsOf(3), ['Copy', 'Try again']);
+
+    // Try again: the same question, another answer.
+    await choose(3, 'Try again');
+    await answered('Three.');
+    checks.triedAgain = same((await said()).slice(1), ['One.', 'next question', 'Three.']) && same((await sent())[2], (await sent())[1]);
+
+    // A failure, then again. The error is not part of the conversation.
+    await type('third question');
+    await press();
+    await answered('did not answer', { success: false, error: 'the engine ended' });
+    checks.failureCanBeTriedAgain = same(await buttonsOf(5), ['Try again']);
+    await choose(5, 'Try again');
+    await answered('Four.');
+    checks.errorsAreNotSent = same((await sent())[4].messages.map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user']);
+
+    // Edit: Cancel first, then for real.
+    const editing = "document.querySelector('.chat-editing').style.display !== 'none'";
+    await choose(2, 'Edit');
+    checks.editFillsTheBox = await js(`${box}.value === 'next question' && ${editing} && document.activeElement === ${box}`);
+    await js("document.querySelector('.chat-editing button').click(); 0;");
+    checks.cancelChangesNothing = await js(`${box}.value === '' && !(${editing})`) && (await said()).length === 6;
+    await choose(2, 'Edit');
+    await type('better question');
+    await press();
+    await answered('Five.');
+    checks.editReplacesWhatFollowed = same((await said()).slice(1), ['One.', 'better question', 'Five.']) && await js(`!(${editing})`);
+
+    checks.noTemperatureUnlessChosen = (await sent()).every((b) => !('temperature' in b));
+    await js("(() => { const own = document.getElementById('chat-temp-own'); own.click(); const s = document.getElementById('chat-temp'); s.value = '0.2'; s.dispatchEvent(new Event('input')); })()");
+    await type('precise question');
+    await press();
+    await answered('', {});
+    checks.chosenTemperatureIsSent = (await sent()).pop().temperature === 0.2;
+
+    await js("[...document.querySelectorAll('.chat-controls button')].find((b) => b.textContent === 'Clear').click(); 0;");
+    checks.clearStartsAgain = same(await said(), []) && await js("!!document.querySelector('.welcome-message')");
+    win.destroy();
+
+    // A computer that belongs to a Coordinator: its agent can answer too.
+    process.env.NT_TEST_ENROLLED = '1';
+    const second = await open(PRELOAD);
+    await second.until('the Coordinator in the list', "document.getElementById('chat-model').options.length === 3");
+    await second.js("(() => { const s = document.getElementById('chat-model'); s.value = 'coordinator'; s.dispatchEvent(new Event('change')); })()");
+    checks.saysWordsGoToTheCoordinator = await second.js("/goes there/.test(document.querySelector('.chat-where').textContent)");
+    await second.js(`(() => { ${box}.value = 'hello'; ${box}.dispatchEvent(new Event('input')); document.getElementById('chat-send').click(); })()`);
+    await second.until("the Coordinator's answer", "document.querySelector('.message-assistant strong')");
+    checks.coordinatorAnswers = await second.js("document.querySelector('.message-assistant .message-by').textContent === 'Coordinator, track: rpc, intent: general'");
+    second.win.destroy();
+
+    // No model and no Coordinator: the way to one, and nothing to send to.
+    process.env.NT_TEST_ENROLLED = '0';
+    process.env.NT_TEST_MODELS = '[]';
+    const third = await open(PRELOAD);
+    await third.until('that there is no model yet', "/no model on this computer yet/.test(document.querySelector('.welcome-message').textContent)");
+    checks.nothingToSendTo = await third.js("document.getElementById('chat-send').disabled && document.getElementById('chat-model').textContent === 'No model yet'");
+    await third.js("document.querySelector('.welcome-message button').click(); 0;");
+    checks.theWayToAModel = await third.js("document.getElementById('tab-models').classList.contains('active')");
+
+    checks.noCspViolation = [violations, second.violations, third.violations].every((v) => v.length === 0);
+    finish(checks, { violations });
+});

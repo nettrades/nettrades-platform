@@ -14,6 +14,9 @@
 //         finish({ ok: true });
 //     });
 //
+//   visit(url) opens a page of a web server the same way, as a browser does:
+//   web-pages.js looks at the Coordinator's pages with it.
+//
 //   A screen test never waits a fixed time for something to appear. It waits
 //   until it is there (until), so it gives the same result on a slow or busy
 //   computer; what never comes fails the test, which then says what was
@@ -48,21 +51,15 @@ setTimeout(() => { console.error(`the test did not end within ${LIMIT_MS / 1000}
 // A test may open one window after another: closing one must not end it.
 app.on('window-all-closed', () => {});
 
-/**
- * Opens the page with a stand-in for the main process. prepare(win) can set
- * the window up before the page loads.
- */
-async function open(preloadFile, { prepare = () => {} } = {}) {
-    const win = new BrowserWindow({
-        show: false,
-        webPreferences: { preload: path.join(__dirname, preloadFile), contextIsolation: true, sandbox: false },
-    });
+/** A window that shows a page, and the ways to look at it. */
+async function look(webPreferences, prepare, load) {
+    const win = new BrowserWindow({ show: false, webPreferences });
     const violations = [];
     win.webContents.on('console-message', (event) => {
         if (/Content Security Policy/i.test(event.message)) violations.push(event.message);
     });
     await prepare(win);
-    await win.loadFile(PAGE);
+    await load(win);
     const js = (code) => win.webContents.executeJavaScript(code);
     const until = async (what, code) => {
         for (const end = Date.now() + PATIENCE_MS; Date.now() < end; await wait(25)) {
@@ -72,15 +69,32 @@ async function open(preloadFile, { prepare = () => {} } = {}) {
     };
     // A dialog would wait for a person.
     await js('window.confirm = () => false; window.alert = () => {}; window.prompt = () => null; 0;');
-    // The page asks the main process a few things first, and then opens the
-    // tab it starts on: AI Chat, in the Simple view.
-    await until('its start tab', "document.querySelector('#tab-chat.active #chat-input')");
     return {
         win, js, until, violations,
         /** A click by a person: some things, such as the clipboard, need one. */
         click: (what) => win.webContents.executeJavaScript(`${what}.click(); 0;`, true),
     };
 }
+
+/**
+ * Opens the page with a stand-in for the main process. prepare(win) can set
+ * the window up before the page loads.
+ */
+async function open(preloadFile, { prepare = () => {} } = {}) {
+    const page = await look({ preload: path.join(__dirname, preloadFile), contextIsolation: true, sandbox: false },
+        prepare, (win) => win.loadFile(PAGE));
+    // The page asks the main process a few things first, and then opens the
+    // tab it starts on: AI Chat, in the Simple view.
+    await page.until('its start tab', "document.querySelector('#tab-chat.active #chat-input')");
+    return page;
+}
+
+/**
+ * Opens a page of a web server, with nothing a browser doesn't have. What the
+ * pages store is kept from one to the next, and gone when the test ends.
+ */
+const visit = (url, { prepare = () => {} } = {}) => look({ partition: 'visit', contextIsolation: true, sandbox: true },
+    prepare, (win) => win.loadURL(url));
 
 /** Ends the test: every check must be true. */
 function finish(checks, more = {}) {
@@ -89,4 +103,4 @@ function finish(checks, more = {}) {
     app.exit(ok ? 0 : 1);
 }
 
-module.exports = { app, open, finish, wait, ROOT, PAGE };
+module.exports = { app, open, visit, finish, wait, ROOT, PAGE };

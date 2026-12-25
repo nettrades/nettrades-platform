@@ -187,15 +187,44 @@ docker compose ps
 
 ## Step 4: Building the Launcher Installer
 
-If you want to build the launcher for distribution, run these commands on your development machine:
+An installer holds the Launcher, the NODE's daemon and its AI engine, so the
+person who installs it needs nothing else. The files are in `launcher/dist`
+when the build is finished.
 
 ```bash
-
 cd launcher
 npm install
-npm run build:all   # or build:win / build:mac / build:linux
-npm run build:win
-npm run build:linux
+npm run build:win     # or build:linux, build:linux-arm64, build:mac
+```
+
+| Installer | Build it on | What it needs, besides Node.js 22.12 or later and Go |
+|---|---|---|
+| Windows (`.exe`) | Windows, in WSL | Wine in WSL; on Windows, Visual Studio or its free Build Tools with "Desktop development with C++" |
+| Linux (`.AppImage`, `.deb`) | Linux or WSL | |
+| macOS (`.dmg`, `.zip`) | A Mac | Apple's command line tools |
+
+Go may be older than the version that `nettrades-netsvc/go.mod` asks for: it
+then downloads that version by itself.
+
+**Windows.** The engine needs three files of the Visual C++ runtime, which a
+new Windows doesn't have. The build takes them from the newest Visual Studio
+on the computer. To see where it finds them, or to give it another folder:
+
+```bash
+bash scripts/build-node-bundle.sh vc-runtime
+VCRT_DIR="/mnt/c/some/folder" npm run build:win
+```
+
+The first Windows build also makes the WireGuard files, in a Docker container.
+That takes five to ten minutes, once.
+
+At the end of every build, `scripts/check-node-bundle.py` reads which
+libraries the daemon and the engine need, and stops the build when one is
+neither in the installer nor a part of the operating system.
+
+To start the Launcher without building an installer:
+
+```bash
 npm start
 ```
 

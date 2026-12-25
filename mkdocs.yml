@@ -110,6 +110,7 @@ nav:
       - 'Use case: a large organisation': developer/use-case-large-organisation.md
       - "Use case: NETTRADES API keys": developer/use-case-api-keys.md
       - Capabilities and use cases: developer/capabilities-and-use-cases.md
+      - 'Agent standards and marketplace': developer/agent-standards-and-marketplace.md
       - NODE host safety and idle capacity: developer/node-host-safety.md
 
   - 👤 User:

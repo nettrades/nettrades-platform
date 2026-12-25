@@ -533,6 +533,10 @@ the HUB without giving up sovereignty.
   - experts see only what the data class or an explicit share allows;
   - answers return to the asking organisation's loop.
 - **Model and module catalogue** for signed modules (ADR-023).
+- **Agent marketplace** (#430, proposed): agents and skills as signed
+  packages that run on the buyer's own NODE or Coordinator, also without a
+  connection. Design: `agent-standards-and-marketplace.md`. It builds on
+  Agent Studio (#288), whose packages can already be shared as files.
 - **Port the Odoo prototypes:** payments, escrow, pricing, token economics
   and directories move to the HUB. Review, reputation and training moved to
   the Coordinator in M3 and M4.

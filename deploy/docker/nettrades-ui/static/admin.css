@@ -1,0 +1,110 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/admin.css
+   PURPOSE:
+     How the admin console looks (templates/admin.html), light and dark.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+:root, html[data-theme="dark"] {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #f0f6fc; --muted: #8b949e;
+    --blue: #58a6ff; --primary: #1f6feb;
+    --warning: #d29922; --success: #3fb950; --danger: #da3633;
+}
+html[data-theme="light"] {
+    --bg: #f6f8fa; --panel: #ffffff; --border: #d0d7de;
+    --text: #1f2328; --muted: #57606a;
+    --blue: #1f6feb; --primary: #0969da;
+    --warning: #9a6700; --success: #1a7f37; --danger: #cf222e;
+}
+* { box-sizing: border-box; }
+body { display: flex; height: 100vh; background: var(--bg); margin: 0;
+       color: var(--text); font-family: -apple-system, sans-serif; }
+
+/* Sidebar */
+.sidebar { width: 240px; background: var(--panel);
+           border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
+.logo { padding: 20px; font-size: 18px; font-weight: bold;
+        display: flex; gap: 10px; align-items: center; }
+.badge { font-size: 10px; background: var(--primary); padding: 2px 6px; border-radius: 4px; color: #fff; }
+.nav-item { padding: 10px 20px; color: var(--muted); cursor: pointer; background: none; text-align: start;
+            display: flex; gap: 10px; font: inherit; font-size: 13px;
+            border: 0; border-left: 3px solid transparent; }
+.nav-item:hover { background: rgba(127,127,127,0.08); color: var(--text); }
+.nav-item.active { background: rgba(88,166,255,0.1); color: var(--blue); border-left-color: var(--blue); }
+
+/* Main */
+.main { flex: 1; min-width: 0; padding: 32px; overflow-y: auto; }
+.row { display: flex; align-items: center; gap: 10px; }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.hint { font-size: 13px; color: var(--muted); }
+.hint strong { color: var(--text); }
+.link { color: var(--blue); font-size: 13px; text-decoration: none; }
+.failed { color: var(--danger); }
+.done { color: var(--success); }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+.card { background: var(--panel); border: 1px solid var(--border);
+        border-radius: 12px; padding: 24px; margin-bottom: 20px; }
+.card h3 { margin-top: 0; font-size: 16px; }
+.card-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.card-head h3 { margin: 0; }
+.list-title { font-size: 16px; margin-top: 32px; }
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+input, select { width: 100%; background: var(--bg); border: 1px solid var(--border);
+                color: var(--text); padding: 10px; border-radius: 6px; }
+.btn { padding: 10px 16px; border-radius: 6px; border: none; font-weight: 600;
+       cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 6px;
+       text-decoration: none; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--blue); }
+.btn-secondary { background: var(--border); color: var(--text); }
+.btn-warning { background: var(--warning); color: #fff; }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn-block { width: 100%; justify-content: center; }
+.btn-small { padding: 4px 8px; font-size: 11px; }
+.log-terminal { background: #010409; border: 1px solid var(--border); border-radius: 8px;
+                padding: 16px; font-family: monospace; font-size: 12px; height: 200px;
+                overflow-y: auto; white-space: pre-wrap; margin-top: 16px; display: none;
+                color: #c9d1d9; }
+.log-terminal.open { display: block; }
+.backup-list { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.backup-item { display: flex; justify-content: space-between; align-items: center;
+               background: rgba(127,127,127,0.05); padding: 12px 16px;
+               border-radius: 8px; border: 1px solid var(--border); }
+.backup-name { font-weight: 600; color: var(--blue); }
+.backup-meta { font-size: 12px; color: var(--muted); }
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+.container-row { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+                 padding: 12px; border-radius: 8px; border: 1px solid var(--border);
+                 margin-bottom: 8px; background: rgba(127,127,127,0.04); font-size: 13px; }
+.pill { padding: 2px 10px; border-radius: 12px; font-size: 11px; font-weight: 600; }
+.pill.running { background: rgba(63,185,80,0.15); color: var(--success); }
+.pill.exited { background: rgba(218,54,51,0.15); color: var(--danger); }
+.pill.other { background: rgba(139,148,158,0.15); color: var(--muted); }
+iframe.studio { width: 100%; height: 70vh; border: 1px solid var(--border);
+                border-radius: 8px; background: #fff; }
+
+/* Data Tables */
+.data-table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; }
+.data-table th { text-align: left; padding: 10px; border-bottom: 1px solid var(--border); color: var(--muted); }
+.data-table td { padding: 10px; border-bottom: 1px solid var(--border); }
+.data-table tr:last-child td { border-bottom: none; }
+.mono { font-family: monospace; }
+
+/* Routing */
+.active-track { background: rgba(74,138,255,0.05); border-color: rgba(74,138,255,0.3); }
+.active-track h3 { font-size: 14px; color: var(--muted); text-transform: uppercase; }
+.track { margin: 8px 0; font-size: 32px; font-weight: bold; text-transform: uppercase; color: var(--muted); }
+.track-dynamo { color: var(--success); }
+.track-rpc { color: var(--blue); }
+
+@media (max-width: 768px) {
+    body { flex-direction: column; }
+    .sidebar { width: 100%; flex-direction: row; overflow-x: auto; }
+    .nav-item { white-space: nowrap; border-left: none; border-bottom: 3px solid transparent; }
+    .nav-item.active { border-bottom-color: var(--blue); }
+    .main { padding: 16px; }
+    .halves { grid-template-columns: 1fr; }
+}
