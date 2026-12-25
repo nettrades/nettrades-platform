@@ -80,12 +80,12 @@ test('the panel is wired, read only, and uses textContent', () => {
     // Nothing in the panel can turn selling on: the switch is always disabled
     // unless the daemon said yes, and even then selling isn't built yet (#205).
     assert.match(block, /disabled = true/);
-    // The panel is part of the Models view, and selling-view.js loads
+    // The panel is part of the Marketplace view, and selling-view.js loads
     // before page.js, which uses SellingView.
-    const m = html.indexOf('views.models = function()');
+    const m = html.indexOf('views.marketplace = function()');
     const mEnd = html.indexOf('\n        };', m);
     assert.ok(m > 0 && mEnd > m);
-    assert.match(html.slice(m, mEnd), /container\.appendChild\(renderNodeSellingSection\(\)\)/);
+    assert.match(html.slice(m, mEnd), /const selling = renderNodeSellingSection\(\);[\s\S]*container\.appendChild\(selling\);/);
     const index = read('index.html');
     const sv = index.indexOf('<script src="selling-view.js"></script>');
     assert.ok(sv > 0 && sv < index.indexOf('<script src="page.js"></script>'));

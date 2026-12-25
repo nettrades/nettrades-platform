@@ -213,9 +213,11 @@ static, cgo-free binary: `nvidia-smi`, `rocm-smi --json`, sysfs for Intel,
 capped at 8 s. A value of `-1` means unknown (for example free VRAM on Apple
 unified memory). The Launcher shows these readings before a load
 (`launcher/vram-admission.js`, #28): it compares the model's size with the free
-GPU memory (green fits, amber fits with a smaller context, red does not fit), and
-the catalogue and model search show the same badge before a download. The
-daemon makes the final decision: it refuses a model that will not fit, see
+GPU memory, and says whether the model fits, fits with a smaller context, or
+does not fit. Before a download it says how well a model runs on this computer
+(`launcher/model-fit.js`), from what the computer has, not from what is free at
+that moment. The daemon makes the final decision: it refuses a model that will
+not fit, see
 [Memory check before a model loads](#memory-check-before-a-model-loads-102).
 
 ### Engine
@@ -297,8 +299,8 @@ needed    = model file size + KV cache at 4096 tokens (--fit-ctx)
   The Coordinator's NODE policy may set it too, and the stricter of the two
   is in force. A looser local choice is refused with 409.
 
-The Launcher shows the daemon's answer on the Models tab, on catalogue
-entries already downloaded, and before **Start** (`launcher/vram-admission.js`,
+The Launcher shows the daemon's answer in a model's **Details** on the Models
+screen ("Right now"), and before it starts one (`launcher/vram-admission.js`,
 source `daemon`). Its own size estimate is used only for catalogue entries
 not downloaded yet, and when the daemon can't answer. **Allow models that may
 not fit** in Settings sets `memory_check` to `off`, and clearing it sets it

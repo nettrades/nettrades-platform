@@ -30,7 +30,7 @@ test('a graphics card gets the best model that fits its memory', () => {
         const r = pick({ gpuResult: nvidia(gib, gib), totalRamBytes: 32 * GiB });
         assert.strictEqual(r.entry.id, id, `${gib} GB`);
         assert.strictEqual(r.fits, true, `${gib} GB`);
-        assert.match(r.reason, /GPU memory/, `${gib} GB`);
+        assert.match(r.reason, /This computer's graphics card has \d+\.0 GB of memory/, `${gib} GB`);
     }
 });
 
@@ -58,7 +58,7 @@ test('without a graphics card: half the memory, and only models that read little
         const r = pick({ gpuResult: cpu, totalRamBytes: gib * GiB });
         assert.strictEqual(r.entry.id, id, `${gib} GB`);
         assert.ok(readBytes(r.entry) <= READ_LIMIT.cpu, `${gib} GB: ${r.entry.id}`);
-        assert.match(r.reason, /CPU/);
+        assert.match(r.reason, /runs on the processor/);
     }
     // Computers report a little less than the memory they are sold with.
     for (const [bytes, id] of [[7.6, 'qwen3.5-4b-q4_k_m'], [15.4, 'gemma-4-e4b-it-qat-q4_0'], [31.2, 'gemma-4-26b-a4b-it-qat-q4_0']]) {
@@ -98,7 +98,7 @@ test('the advice is for what the computer has, not for what happens to be free',
     const busy = pick({ gpuResult: nvidia(24, 2), totalRamBytes: 64 * GiB });
     assert.strictEqual(busy.entry.id, 'muse-glimmer-1.5-30b-int4');
     assert.strictEqual(busy.fits, true);
-    assert.match(busy.reason, /This computer has 24\.0 GB of GPU memory/);
+    assert.match(busy.reason, /This computer's graphics card has 24\.0 GB of memory/);
     assert.match(busy.now, /Only 2\.0 GB is free right now/);
     assert.match(busy.now, /[Cc]lose other programs/);
     // The same computer with nothing open: the same model, no remark.
@@ -116,12 +116,14 @@ test('the advice is for what the computer has, not for what happens to be free',
     assert.strictEqual(pick({ gpuResult: cpu, totalRamBytes: 16 * GiB }).now, '');
 });
 
-test('some GPU memory is kept for the screen and the engine', () => {
+test('some graphics memory is kept for the screen and the engine', () => {
     // 16 GB: the 30B needs about 15.6 GB, more than 16 GB less 1 GB.
     assert.strictEqual(pick({ gpuResult: nvidia(16, 16), totalRamBytes: 64 * GiB }).entry.id, 'gemma-4-26b-a4b-it-qat-q4_0');
     // Per GPU: 2 x 8 GB leaves 14 GB, and the 26B needs about 14.4 GB.
     const two = { gpus: [nvidia(8, 8).gpus[0], nvidia(8, 8).gpus[0]], errors: {} };
-    assert.strictEqual(pick({ gpuResult: two, totalRamBytes: 64 * GiB }).entry.id, 'gemma-4-12b-it-qat-q4_0');
+    const pair = pick({ gpuResult: two, totalRamBytes: 64 * GiB });
+    assert.strictEqual(pair.entry.id, 'gemma-4-12b-it-qat-q4_0');
+    assert.match(pair.reason, /This computer's 2 graphics cards have 16\.0 GB of memory\./);
 });
 
 test('every reason is made of whole sentences', () => {
@@ -132,12 +134,13 @@ test('every reason is made of whole sentences', () => {
         apple: pick({ gpuResult: apple, totalRamBytes: 18 * GiB }).reason,
     };
     assert.strictEqual(reasons.cpu, 'The best of our recommended models for this computer: it needs about 3.6 GB. '
-        + 'No GPU was found, so it runs on the CPU, in up to 4.0 GB of this computer\'s 8.0 GB of memory.');
-    assert.strictEqual(reasons.gpu, 'The best of our recommended models for this computer: it needs about 15.6 GB. This computer has 24.0 GB of GPU memory.');
-    assert.strictEqual(reasons.apple, 'The best of our recommended models for this computer: it needs about 7.5 GB. This computer has '
-        + '13.5 GB of memory for the GPU (shared with the system).');
-    assert.match(reasons.tiny, /^Even the smallest model may not fit: it needs about 1\.5 GB\. No GPU was found/);
-    for (const [k, r] of Object.entries(reasons)) assert.doesNotMatch(r, /has no GPU was found|: no GPU/, k);
+        + 'No graphics card was found, so it runs on the processor, in up to 4.0 GB of this computer\'s 8.0 GB of memory.');
+    assert.strictEqual(reasons.gpu, 'The best of our recommended models for this computer: it needs about 15.6 GB. '
+        + 'This computer\'s graphics card has 24.0 GB of memory.');
+    assert.strictEqual(reasons.apple, 'The best of our recommended models for this computer: it needs about 7.5 GB. '
+        + 'This computer can use 13.5 GB of its memory for models.');
+    assert.match(reasons.tiny, /^Even the smallest model may not fit: it needs about 1\.5 GB\. No graphics card was found/);
+    for (const [k, r] of Object.entries(reasons)) assert.doesNotMatch(r, /has no graphics card was found|: no graphics|\.\.|  /, k);
 });
 
 test('hardware that cannot be read: a small model, saying why', () => {
@@ -160,7 +163,7 @@ test('the hardware summary names the GPUs and memory in GB', () => {
     assert.match(s.gpu, /RTX/);
     assert.match(s.gpu, /24\.0 GB/);
     assert.strictEqual(s.ram, '64.0 GB');
-    assert.match(hardwareSummary({ gpuResult: { gpus: [], errors: {} }, totalRamBytes: 8 * GiB }).gpu, /No GPU/);
+    assert.match(hardwareSummary({ gpuResult: { gpus: [], errors: {} }, totalRamBytes: 8 * GiB }).gpu, /^none found, so models run on the processor$/);
     assert.match(hardwareSummary({ gpuError: 'x', totalRamBytes: 8 * GiB }).gpu, /could not be read/);
 });
 
@@ -186,7 +189,14 @@ test('the page shows the welcome, and Settings can run it again', () => {
     assert.ok(read('page-actions.js').includes("'showWelcome'"));
     assert.match(page, /data-action="showWelcome"/);
     // The download goes through the catalogue path: an id, never a URL.
-    assert.match(page, /window\.api\.nodeCatalogDownload\(/);
+    assert.match(page, /modelStore\.download\(ModelsStore\.itemOf\(entry\), source\.value\)/);
+    assert.match(read('models-store.js'), /item\.entry \? await call\('nodeCatalogDownload', item\.entry, site\)/);
+    const { itemOf } = require('../models-store');
+    for (const e of cat.CATALOG) {
+        const item = itemOf(e);
+        assert.strictEqual(item.entry, e.id);
+        assert.doesNotMatch(JSON.stringify(item), /https?:/, e.id);
+    }
     assert.ok(JSON.parse(read('package.json')).build.files.includes('first-run.js'));
 });
 
@@ -213,7 +223,9 @@ test('the welcome says where questions go, from the mode in force', () => {
 
 test('the page shows the line it is given and has no mode text of its own', () => {
     const page = read('page.js');
-    const welcome = page.slice(page.indexOf('function renderWelcome('), page.indexOf('async function welcomeDownload('));
+    const end = page.indexOf('// ─── Connect apps ───');
+    const welcome = page.slice(page.indexOf('function renderWelcome('), end);
+    assert.ok(end > 0 && welcome.length > 1000, 'the welcome was found');
     assert.doesNotMatch(welcome, /Sovereign/);
     assert.match(welcome, /r\.privacy/);
     assert.match(read('main.js'), /privacy: modeView\.welcomeLine\(/);

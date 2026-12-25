@@ -11,23 +11,11 @@
 //   The catalogue lists them from the simplest to the best, and the
 //   recommendation is the best one that fits and answers quickly enough.
 //
-//   Memory: what the computer has, not what is free at this moment. A game
-//   or a browser open during the welcome must not decide which model the
-//   person gets. Which memory counts follows the VRAM admission check (#28,
-//   vram-admission.js memoryBudget):
-//     - GPU memory: the total, summed over the GPUs the daemon offloads to,
-//       less GPU_RESERVE_MIB for each (the screen and the engine; the
-//       daemon's own check keeps the same reserve, --fit-target). A lookup
-//       table in the file (table_bytes) stays in ordinary memory: it must
-//       fit in half of that instead;
-//     - Apple: 75% of the memory the GPU shares with the system;
-//     - CPU only: half of system memory.
-//   A model needs its weights + 1 GiB (vram-admission.estimate).
-//
-//   Speed: each word of an answer reads the model's weights once
-//   (readBytes), so the speed is the memory's speed divided by that.
-//   Ordinary memory is much slower than a graphics card's, so READ_LIMIT
-//   caps what is recommended there.
+//   Which memory counts and how fast a model answers: model-fit.js, which
+//   says the same for every model in the list. The recommendation is
+//   stricter than "runs well": on a graphics card the whole model must fit
+//   (a lookup table in half of the ordinary memory), on a Mac in the memory
+//   shared with the GPU, and without a graphics card in half of the memory.
 //
 //   Hardware that cannot be read: a small model (FALLBACK_ID), which runs
 //   nearly everywhere, with the reason shown.
@@ -41,62 +29,15 @@
 // =============================================================================
 'use strict';
 
-const vramAdmission = require('./vram-admission');
+const { READ_LIMIT, CPU_RAM_FRACTION, readBytes, unreadable, capacity, needMiB: needOf, gb } = require('./model-fit');
 
 const MIB = 1024 * 1024;
-const GIB = 1024 * MIB;
-const CPU_RAM_FRACTION = 0.5;
-const UNIFIED_FRACTION = 0.75; // the share of memory macOS lets the GPU use
-const GPU_RESERVE_MIB = 1024;
-// The most a recommended model may read for each word; no limit on a graphics card.
-const READ_LIMIT = Object.freeze({ cpu: 3 * GIB, unified: 8 * GIB });
 const FALLBACK_ID = 'qwen3.5-2b-q4_k_m';
-
-const gb = (mib) => (Math.max(0, mib) / 1024).toFixed(1);
 
 /** The recommended models with a pinned digest, from the simplest to the best. */
 function candidates(catalog) {
     return (Array.isArray(catalog) ? catalog : [])
         .filter((e) => e && e.recommended === true && typeof e.sha256 === 'string' && /^[0-9a-f]{64}$/.test(e.sha256));
-}
-
-/** The weights a model reads for each word it writes, in bytes. */
-function readBytes(entry) {
-    return entry.read_bytes || entry.approx_size_bytes - (entry.table_bytes || 0);
-}
-
-function unreadable(gpuResult, gpuError) {
-    if (gpuError) return String(gpuError);
-    if (!gpuResult || !Array.isArray(gpuResult.gpus)) return 'no answer from the NODE';
-    const budget = vramAdmission.memoryBudget(gpuResult);
-    if (budget.kind === 'unknown') return budget.note;
-    return null;
-}
-
-/**
- * The memory a model may use on this computer:
- *   { kind, budgetMiB, freeMiB, has }
- * freeMiB is what is free right now, or -1 when that is not known. has is a
- * sentence that says which memory it is.
- */
-function capacity(gpuResult, totalRamBytes, freeRamBytes) {
-    const now = vramAdmission.memoryBudget(gpuResult, { totalRamBytes });
-    const ramMiB = Math.floor(Number(totalRamBytes) / MIB) || 0;
-    if (now.kind === 'cpu') {
-        const budgetMiB = Math.floor(ramMiB * CPU_RAM_FRACTION);
-        const free = Number(freeRamBytes);
-        return { kind: 'cpu', budgetMiB, freeMiB: Number.isFinite(free) && free > 0 ? Math.floor(free / MIB) : -1,
-            has: `No GPU was found, so it runs on the CPU, in up to ${gb(budgetMiB)} GB of this computer's ${gb(ramMiB)} GB of memory.` };
-    }
-    const freeMiB = now.measured ? now.freeMiB : -1;
-    if (now.kind === 'unified') {
-        const budgetMiB = ramMiB > 0 ? Math.floor(ramMiB * UNIFIED_FRACTION) : now.totalMiB;
-        return { kind: 'unified', budgetMiB, freeMiB,
-            has: `This computer has ${gb(budgetMiB)} GB of memory for the GPU (shared with the system).` };
-    }
-    const gpus = vramAdmission.offloadGpus(gpuResult.gpus).length;
-    return { kind: 'vram', budgetMiB: Math.max(0, now.totalMiB - GPU_RESERVE_MIB * gpus), freeMiB,
-        has: `This computer has ${gb(now.totalMiB)} GB of GPU memory.` };
 }
 
 /**
@@ -114,12 +55,12 @@ function recommend({ catalog, gpuResult, gpuError, totalRamBytes = 0, freeRamByt
     if (why) {
         const entry = list.find((e) => e.id === FALLBACK_ID) || list[0];
         return { entry, fits: true, now: '', budgetMiB: -1, kind: 'unknown',
-            reason: `We could not read this computer's GPU (${why}), so we suggest a small model that runs on almost any computer.` };
+            reason: `We could not read this computer's graphics card (${why}), so we suggest a small model that runs on almost any computer.` };
     }
     const { kind, budgetMiB, freeMiB, has } = capacity(gpuResult, totalRamBytes, freeRamBytes);
     // On a graphics card, a lookup table stays in ordinary memory.
     const apart = (e) => (kind === 'vram' && e.table_bytes) || 0;
-    const needMiB = (e) => vramAdmission.estimate(e.approx_size_bytes - apart(e)).requiredMiB;
+    const needMiB = (e) => needOf(e, kind);
     const fitting = list.filter((e) => needMiB(e) <= budgetMiB
         && readBytes(e) <= (READ_LIMIT[kind] || Infinity)
         && apart(e) <= totalRamBytes * CPU_RAM_FRACTION);
@@ -130,7 +71,7 @@ function recommend({ catalog, gpuResult, gpuError, totalRamBytes = 0, freeRamByt
     const entry = fitting[fitting.length - 1];
     const need = needMiB(entry);
     const now = freeMiB >= 0 && freeMiB < need
-        ? `Only ${gb(freeMiB)} GB is free right now. Close other programs that use much ${kind === 'vram' ? 'GPU memory, such as games,' : 'memory'} before you start the model.`
+        ? `Only ${gb(freeMiB)} GB is free right now. Close other programs that use much ${kind === 'vram' ? 'graphics memory, such as games,' : 'memory'} before you start the model.`
         : '';
     return { entry, fits: true, now, budgetMiB, kind,
         reason: `The best of our recommended models for this computer: it needs about ${gb(need)} GB. ${has}` };
@@ -140,12 +81,12 @@ function recommend({ catalog, gpuResult, gpuError, totalRamBytes = 0, freeRamByt
 function hardwareSummary({ gpuResult, gpuError, totalRamBytes = 0 } = {}) {
     const ram = `${gb(Math.floor(Number(totalRamBytes) / MIB) || 0)} GB`;
     const why = unreadable(gpuResult, gpuError);
-    if (why) return { gpu: `The GPU could not be read (${why}).`, ram };
+    if (why) return { gpu: `could not be read (${why})`, ram };
     const gpus = gpuResult.gpus.filter(Boolean);
-    if (gpus.length === 0) return { gpu: 'No GPU found: models run on the CPU.', ram };
+    if (gpus.length === 0) return { gpu: 'none found, so models run on the processor', ram };
     const gpu = gpus.map((g) => {
         const total = Number(g.vram_total_mib) > 0 ? `, ${gb(Number(g.vram_total_mib))} GB` : (g.unified_memory || g.vendor === 'apple' ? ', shared memory' : '');
-        return `${String(g.name || g.vendor || 'GPU')}${total}`;
+        return `${String(g.name || g.vendor || 'not named')}${total}`;
     }).join('; ');
     return { gpu, ram };
 }

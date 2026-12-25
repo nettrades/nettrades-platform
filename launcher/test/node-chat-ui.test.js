@@ -9,10 +9,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const html = require('./page-source').pageSource();
-const fnBody = (name) => {
-    const i = html.indexOf(name);
+const chatView = fs.readFileSync(path.join(__dirname, '..', 'chat-view.js'), 'utf8');
+const fnBody = (name, source = html) => {
+    const i = source.indexOf(name);
     assert.ok(i >= 0, `${name} not found`);
-    return html.slice(i, i + 6000);
+    return source.slice(i, i + 6000);
 };
 
 test('chat sends to this computer\'s Node when a local model is selected', () => {
@@ -31,7 +32,13 @@ test('the chat model list comes from the Node, not a hard-coded model', () => {
 });
 
 test('model counts include the Node\'s models', () => {
-    assert.match(fnBody('async function refreshModels()'), /nodeModels\(/);
+    // Asked for at the start of the Launcher and with every refresh.
+    assert.match(fnBody('async function refreshModels()').slice(0, 900), /modelStore\.refreshModels\(\)/);
+    assert.match(fnBody('async function refreshModels() {', fs.readFileSync(path.join(__dirname, '..', 'models-store.js'), 'utf8')).slice(0, 300), /call\('nodeModelAdmission'\)/);
+    // The number in the sidebar follows the store.
+    const count = fnBody('function showModelCounts()').slice(0, 500);
+    assert.match(count, /state\.models\.length \+ \(modelStore\.state\.models \? modelStore\.state\.models\.length : 0\)/);
+    assert.match(html, /modelStore\.watch\([\s\S]{0,400}showModelCounts\(\)/);
 });
 
 test('the Docker-folder list does not claim "No models installed" on its own', () => {
@@ -63,7 +70,7 @@ test('every element the formatter makes has its style (#416)', () => {
 });
 
 test('Stop replaces Send while an answer is written, and Clear stops it first (#347)', () => {
-    const draw = fnBody('function draw(').slice(0, 1600);
+    const draw = fnBody('function draw(', chatView).slice(0, 1600);
     assert.match(draw, /const stops = !!state\.chatStreamId;\s*ui\.stop\.style\.display = stops \? '' : 'none';\s*ui\.send\.style\.display = stops \? 'none' : '';/);
     assert.match(fnBody('async function stop('), /window\.api\.nodeChatStop\(state\.chatStreamId\)/);
     assert.match(fnBody('function clear('), /if \(state\.chatStreamId\) stop\(\);/);

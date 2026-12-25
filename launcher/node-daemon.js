@@ -396,6 +396,17 @@ class NodeClient {
         return this._r('POST', '/v1/models/download', body);
     }
     downloadStatus(id) { return this._r('GET', '/v1/models/download/' + encodeURIComponent(id)); }
+    // Every download the daemon knows, also those that were interrupted, and
+    // the free space on the drive with the models: { downloads, free_bytes }.
+    downloads() { return this._r('GET', '/v1/models/download'); }
+    downloadPause(id) { return this._r('POST', '/v1/models/download/' + encodeURIComponent(id) + '/pause'); }
+    downloadResume(id) { return this._r('POST', '/v1/models/download/' + encodeURIComponent(id) + '/resume'); }
+    // Takes a download off the list. An unfinished file is deleted; a model
+    // that is complete stays.
+    downloadRemove(id) { return this._r('DELETE', '/v1/models/download/' + encodeURIComponent(id)); }
+    // Deletes a model, and stops it first when it is loaded: 409 while it is
+    // answering. The time-out leaves room for the engine to end.
+    deleteModel(name) { return this._r('DELETE', '/v1/models/' + encodeURIComponent(name), undefined, 30000); }
     // Non-streaming chat; long timeout because the first call may load the model.
     chat(body) { return this._r('POST', '/v1/chat/completions', { ...body, stream: false }, this.chatTimeoutMs); }
     // Streamed chat (#347); see chatStream. The wait for the first answer is

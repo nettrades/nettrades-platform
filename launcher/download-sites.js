@@ -9,6 +9,8 @@
 //                     the company that runs it; the page names a site with
 //                     siteLabel(), e.g. "ModelScope (China)", so a person
 //                     knows where a request goes before sending it.
+//   siteOf            the site a host name belongs to: the NODE says where
+//                     each download comes from.
 //   DEFAULTS          Hugging Face first, no automatic retry.
 //   normalisePrefs    the stored preferences, read safely: an unknown site
 //                     is Hugging Face; the retry is on only if exactly true.
@@ -35,8 +37,8 @@
     'use strict';
 
     const SITES = Object.freeze({
-        huggingface: Object.freeze({ id: 'huggingface', label: 'Hugging Face', country: 'United States' }),
-        modelscope: Object.freeze({ id: 'modelscope', label: 'ModelScope', country: 'China' }),
+        huggingface: Object.freeze({ id: 'huggingface', label: 'Hugging Face', country: 'United States', host: 'huggingface.co' }),
+        modelscope: Object.freeze({ id: 'modelscope', label: 'ModelScope', country: 'China', host: 'www.modelscope.cn' }),
     });
     const DEFAULTS = Object.freeze({ preferred: 'huggingface', autoFallback: false });
 
@@ -48,6 +50,12 @@
 
     function siteLabel(id) {
         return has(id) ? `${SITES[id].label} (${SITES[id].country})` : String(id);
+    }
+
+    /** The site a host name belongs to, or null. */
+    function siteOf(host) {
+        const site = Object.values(SITES).find((s) => s.host === host);
+        return site ? site.id : null;
     }
 
     function normalisePrefs(raw) {
@@ -74,7 +82,7 @@
         return { action: auto ? 'auto' : 'offer', source: next };
     }
 
-    const api = { SITES, DEFAULTS, validSite, siteLabel, normalisePrefs, validPrefs, orderSources, afterFailure };
+    const api = { SITES, DEFAULTS, validSite, siteLabel, siteOf, normalisePrefs, validPrefs, orderSources, afterFailure };
     root.DownloadSites = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

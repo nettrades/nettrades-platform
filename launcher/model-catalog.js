@@ -24,8 +24,10 @@
 //
 //   maker, licence, about: shown with the model. The maker is who trained
 //   it, with the company's country; the publisher of the file is in repo.
+//   about says what the model is good at. Whether it runs on this computer
+//   is not in it: model-fit.js says that for each computer.
 //
-//   How fast a model answers, and where it fits (first-run.js):
+//   How fast a model answers, and where it fits (model-fit.js):
 //     read_bytes   the weights read for each word of an answer, when that
 //                  is not the whole file. A mixture of experts reads a
 //                  small part, a looped model reads its layers again.
@@ -50,6 +52,8 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
+
+const { quantOf } = require('./hf-search');
 
 const GiB = 1024 * 1024 * 1024;
 
@@ -89,7 +93,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'qwen3.5-2b-q4_k_m', name: 'Qwen3.5 2B', quant: 'Q4_K_M', maker: ALIBABA, recommended: true,
-        about: 'Small and quick, for older computers.',
+        about: 'Small and quick, for older computers. Good for short questions.',
         repo: 'unsloth/Qwen3.5-2B-GGUF', filename: 'Qwen3.5-2B-Q4_K_M.gguf',
         commits: ['f6d5376be1edb4d416d56da11e5397a961aca8ae', '90057e31161eb95cc0bc1413c4f53b44de9b49c8'],
         sha256: 'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223', approx_size_bytes: 1280835840,
@@ -97,7 +101,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'qwen3.5-4b-q4_k_m', name: 'Qwen3.5 4B', quant: 'Q4_K_M', maker: ALIBABA, recommended: true,
-        about: 'A good all-round model for computers with 8 GB of memory.',
+        about: 'A good all-round model for smaller computers.',
         repo: 'unsloth/Qwen3.5-4B-GGUF', filename: 'Qwen3.5-4B-Q4_K_M.gguf',
         commits: ['e87f176479d0855a907a41277aca2f8ee7a09523', '167b4afc359863325cb4164418c715421b4e9118'],
         sha256: '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4', approx_size_bytes: 2740937888,
@@ -114,7 +118,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'qwen3.5-9b-q4_k_m', name: 'Qwen3.5 9B', quant: 'Q4_K_M', maker: ALIBABA, recommended: true,
-        about: 'Stronger answers, for graphics cards with 8 GB.',
+        about: 'Clearly stronger answers than the small models, and still quick.',
         repo: 'unsloth/Qwen3.5-9B-GGUF', filename: 'Qwen3.5-9B-Q4_K_M.gguf',
         commits: ['3885219b6810b007914f3a7950a8d1b469d598a5', 'ae90f0d1c1be2b9250b0ef68265615f6fe3c777b'],
         sha256: '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8', approx_size_bytes: 5680522464,
@@ -122,7 +126,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'gemma-4-12b-it-qat-q4_0', name: 'Gemma 4 12B', quant: 'Q4_0 QAT', maker: GOOGLE, recommended: true,
-        about: 'A strong all-round model in many languages, for graphics cards with 12 GB.',
+        about: 'A strong all-round model in many languages.',
         repo: 'google/gemma-4-12B-it-qat-q4_0-gguf', filename: 'gemma-4-12b-it-qat-q4_0.gguf',
         commits: ['29d097773436b69ff9feafd636ab4cf873786537', 'caefce2fdf0f1ec67d46e4513db200c035cf07e3'],
         sha256: '93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b', approx_size_bytes: 6975879296,
@@ -130,7 +134,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'gemma-4-26b-a4b-it-qat-q4_0', name: 'Gemma 4 26B A4B', quant: 'Q4_0 QAT', maker: GOOGLE, recommended: true,
-        about: 'A large model that answers as quickly as a small one. For graphics cards with 16 GB, or 32 GB of memory without one.',
+        about: 'A large model that answers as quickly as a small one.',
         repo: 'google/gemma-4-26B-A4B-it-qat-q4_0-gguf', filename: 'gemma-4-26B_q4_0-it.gguf',
         commits: ['d1c082be9cf3c8a514acf63b8761f4b41935842e', '904db1ffcd7df46c475c578badfe14a2740bfc16'],
         sha256: '3eca3b8f6d7baf218a7dd6bba5fb59a56ee25fe2d567b6f5f589b4f697eca51d', approx_size_bytes: 14439363584,
@@ -139,7 +143,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'qwen4-35b-a3b-q4_k_m', name: 'Qwen4 35B A3B', quant: 'Q4_K_M', maker: ALIBABA, recommended: true,
-        about: 'Very capable and quick, for computers with 48 GB of memory or more.',
+        about: 'Very capable and quick, but it needs a lot of memory.',
         repo: 'lmstudio-community/Qwen4-35B-A3B-GGUF', filename: 'Qwen4-35B-A3B-Q4_K_M.gguf',
         commits: ['bfb8d610311d828f233e15a756c7e99210ec1bf2', 'e4276c2537d0c9cc3c706f09a389414845268b19'],
         sha256: 'f471cd0986419792f35f7f8459f710490375c91eec7960a3a72bbde8fd50b88b', approx_size_bytes: 36078191840,
@@ -148,7 +152,7 @@ const CATALOG = Object.freeze([
     }),
     model({
         id: 'muse-glimmer-1.5-30b-int4', name: 'Muse Glimmer 1.5 30B', quant: 'Q4_K QAT', maker: META, recommended: true,
-        about: 'The strongest model here at using tools and writing code, for graphics cards with 20 GB or more.',
+        about: 'The strongest model here at using tools and writing code.',
         repo: 'meta-models/Muse-Glimmer-1.5-30B-GGUF', filename: 'Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf',
         commits: ['916bf4e6737f6e99751310a7d4c569f21da516aa', '0bbb15e57d04ab2901f50abc9e98e920c99ce9e7'],
         sha256: 'ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91', approx_size_bytes: 15686273440,
@@ -182,4 +186,26 @@ function sourceOf(id, sourceId) {
     return (e && typeof sourceId === 'string' && e.sources.find((s) => s.id === sourceId)) || null;
 }
 
-module.exports = { CATALOG, DOCKER_ONLY, byId, sourceOf };
+/**
+ * The entry a file belongs to, or null. With a sha256, only when the file has
+ * the content that is pinned here.
+ */
+function byFile(filename, sha256) {
+    return CATALOG.find((e) => e.filename === filename && (sha256 === undefined || e.sha256 === sha256)) || null;
+}
+
+/**
+ * The name a person knows a model by: ours for a file of the catalogue, else
+ * what the file name says without its version, "Llama 3.2 3B Instruct" for
+ * Llama-3.2-3B-Instruct-Q4_K_M.gguf.
+ */
+function nameOf(filename) {
+    const e = byFile(filename);
+    if (e) return e.name;
+    const plain = String(filename).replace(/\.gguf$/i, '');
+    const quant = quantOf(filename);
+    const name = (quant ? plain.slice(0, -quant.length) : plain).replace(/[-_. ]+$/, '').replace(/-UD$/i, '');
+    return name.replace(/[-_]+/g, ' ').trim() || plain;
+}
+
+module.exports = { CATALOG, DOCKER_ONLY, byId, byFile, sourceOf, nameOf };
