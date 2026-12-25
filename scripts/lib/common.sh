@@ -274,6 +274,20 @@ docker_compose() {
         docker compose "$@"
     fi
 }
+
+# nettrades_gpu_in_docker: whether a container can use the NVIDIA GPU, asked
+# by running nvidia-smi in one. When it can't, Docker's own last lines are
+# printed, because the reason decides what helps: a missing right, a GPU
+# that Docker doesn't see, or an image that couldn't be downloaded.
+NETTRADES_GPU_TEST_IMAGE="nvidia/cuda:12.4.1-base-ubuntu22.04"
+nettrades_gpu_in_docker() {
+    local answer
+    if answer="$(docker_cmd run --rm --gpus all "$NETTRADES_GPU_TEST_IMAGE" nvidia-smi 2>&1)"; then
+        return 0
+    fi
+    tail -n 5 <<< "$answer"
+    return 1
+}
 export -f init_docker_cmd
 export -f docker_cmd
 export -f docker_compose
