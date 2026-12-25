@@ -76,6 +76,11 @@ updates:
     groups:
       coordinator-images-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # The Odoo add-ons are written for this major version (see
+      # Dockerfile.odoo), so the image alone can't move to the next one.
+      - dependency-name: odoo
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /deploy/docker/nettrades-ui
     schedule: { interval: weekly, day: monday }
