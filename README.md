@@ -580,7 +580,7 @@ All other passwords and keys are generated. They are in `deploy/docker/.env`, wh
 ```
 This will run all phases (system preparation, environment setup, deployment and module installation) in development mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
 
-⚠️ Warning: Do not use --force on existing systems or production systems - it will wipe all the data
+`--force` repeats every phase and keeps the data. The services stop and start again, so make a backup first (`./scripts/backup.sh`). To start from nothing, use `--reset-data`: it says what it deletes and asks before it starts.
 
 #### Usage
 
@@ -664,7 +664,7 @@ There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 
 | Option | Effect |
 |---------|-------------|
-| `--force` | Re-run phases even if they were already completed ⚠️ WARNING: OVER WRITES EVERYTHING |
+| `--force` | Repeat phases that are already completed. The services stop and start again; the data is kept |
 | `--upgrade` | Upgrade Odoo modules instead of fresh install |
 | `--skip-installed` | Skip already installed Odoo modules. |
 | `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation. |
@@ -679,11 +679,11 @@ There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 | `--platform` | Override platform detection (linux, macos, wsl) |
 | `--phases=0,1,2` | Run a custom list of phases (overrides profile) |
 | `--regenerate-secrets` | Regenerate all secrets in .env (⚠️ WARNING: use with caution, you will be locked out) |
-| `--reset-data` | Wipe all containers and volumes (⚠️ WARNING: destroys data!) |
+| `--reset-data` | ⚠️ Delete all the data, after a question, and install again. With `--auto` there is no question, and an installation in production mode refuses |
 
 Key Point: KAI Scheduler CANNOT run on a single VM. It requires Kubernetes (Phase 3).
 
-⚠️ WARNING: DO NOT RUN --force ON PRODUCTION ENVIRONMENTS
+To update an installation: `./scripts/backup.sh`, `git pull`, then `./scripts/nettrades-setup.sh coordinator --auto --upgrade`.
 
 All Python scripts are run inside the venv virtual environment.
 

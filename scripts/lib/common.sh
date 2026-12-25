@@ -152,9 +152,8 @@ confirm_force_production() {
         echo "      WARNING      "
         echo ""
         echo "You are running '--force' on Phase $phase_name in a PRODUCTION environment."
-        echo "This will OVERWRITE existing configuration and may cause data loss."
-        echo ""
-        echo "This action CANNOT be undone."
+        echo "It repeats the phase: generated configuration files are written again, and"
+        echo "services stop and start. The data is kept."
         echo ""
         read -r -p "Type 'YES' to continue: " CONFIRM
         if [[ "$CONFIRM" != "YES" ]]; then

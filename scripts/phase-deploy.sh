@@ -81,6 +81,8 @@ export FORCE AUTO UPGRADE
 
 REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
 RESET_DATA="${RESET_DATA:-false}"
+# What --reset-data deletes has to be set up again, by all of this phase.
+[[ "$RESET_DATA" != true ]] || FORCE=true
 WITH_CUVS="${WITH_CUVS:-false}"
 # --with-dynamo: download the Dynamo (vLLM) model even without an NVIDIA GPU.
 WITH_DYNAMO="${WITH_DYNAMO:-false}"
@@ -119,6 +121,8 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/installation-data.sh
+source "$SCRIPT_DIR/lib/installation-data.sh"
 
 # -----------------------------------------------------------------------------
 # Detect WSL2 (needed later)
@@ -390,6 +394,11 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         exit 1
     fi
 
+    # nettrades-setup.sh has asked already. Started on its own, this phase asks.
+    if [[ "$RESET_DATA" == true && "${RESET_DATA_CONFIRMED:-false}" != true ]]; then
+        nettrades_confirm_reset_data "$ENV_FILE" || exit 1
+    fi
+
     # -------------------------------------------------------------------------
     # Source .env to get runtime configuration
     # -------------------------------------------------------------------------
@@ -427,7 +436,10 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         local delay=2
         log_step "Waiting for PostgreSQL to become ready..."
         for i in $(seq 1 $retries); do
-            if docker compose exec -T postgres psql -U odoo -d odoo -c "SELECT 1" &>/dev/null; then
+            # Over TCP, like the health check in docker-compose.yaml: while the
+            # image prepares a new volume, a temporary server answers on the
+            # local socket, and it stops again.
+            if docker compose exec -T postgres psql -h 127.0.0.1 -U odoo -d postgres -c "SELECT 1" &>/dev/null; then
                 log_success "PostgreSQL is ready"
                 return 0
             fi
@@ -876,55 +888,6 @@ EOF
 
     configure_domain
 
-    check_postgres_password() {
-        local pg_container
-        pg_container=$(docker compose ps -q postgres 2>/dev/null)
-        if [[ -n "$pg_container" ]] && grep -q true < <(docker inspect -f '{{.State.Running}}' "$pg_container" 2>/dev/null); then
-            local actual_pass
-            actual_pass=$(docker exec "$pg_container" env | grep POSTGRES_PASSWORD | cut -d= -f2)
-            # TRIM whitespace and newlines
-            actual_pass=$(echo -n "$actual_pass" | tr -d '\n\r')
-            # Force alphanumeric only to prevent corruption
-            actual_pass=$(echo -n "$actual_pass" | tr -cd 'a-zA-Z0-9')
-            if [[ -n "$actual_pass" && "$actual_pass" != "$POSTGRES_PASSWORD" ]]; then
-                log_warning "PostgreSQL password mismatch."
-                log_warning "  .env password: $POSTGRES_PASSWORD"
-                log_warning "  Container password: $actual_pass"
-                if [[ "$FORCE" == true ]] || [[ "$AUTO" == true ]]; then
-                    log_info "Updating .env to match the container's password (trimmed)."
-                    safe_sed_replace "$ENV_FILE" "POSTGRES_PASSWORD" "$actual_pass"
-                    export POSTGRES_PASSWORD="$actual_pass"
-                else
-                    log_error "Please either set the correct password in .env or use --force to update .env."
-                    exit 1
-                fi
-            fi
-        fi
-    }
-    check_postgres_password
-
-    POSTGRES_PRESERVED=false
-    PG_CONTAINER=$(docker compose -f "$COMPOSE_FILE" ps -q postgres 2>/dev/null)
-    if [[ -n "$PG_CONTAINER" ]]; then
-        if grep -q true < <(docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null); then
-            CURRENT_PG_PASS=$(docker exec "$PG_CONTAINER" env | grep POSTGRES_PASSWORD | cut -d= -f2)
-            # TRIM whitespace and newlines
-            CURRENT_PG_PASS=$(echo -n "$CURRENT_PG_PASS" | tr -d '\n\r')
-            # Force alphanumeric only to prevent corruption
-            CURRENT_PG_PASS=$(echo -n "$CURRENT_PG_PASS" | tr -cd 'a-zA-Z0-9')
-            if [[ -n "$CURRENT_PG_PASS" ]]; then
-                log_info "PostgreSQL container is running. Using its password: $CURRENT_PG_PASS"
-                safe_sed_replace "$ENV_FILE" "POSTGRES_PASSWORD" "$CURRENT_PG_PASS"
-                export POSTGRES_PASSWORD="$CURRENT_PG_PASS"
-                POSTGRES_PRESERVED=true
-            fi
-        else
-            log_info "PostgreSQL container exists but is not running. Skipping password preservation."
-        fi
-    else
-        log_info "PostgreSQL container does not exist. Will generate password if weak."
-    fi
-
     generate_secret() {
         generate_safe_password
     }
@@ -964,11 +927,6 @@ EOF
         fi
 
         for VAR in "${SECRET_VARS[@]}"; do
-            if [[ "$VAR" == "POSTGRES_PASSWORD" ]] && [[ "$POSTGRES_PRESERVED" == true ]]; then
-                log_info "POSTGRES_PASSWORD preserved from container – skipping regeneration."
-                continue
-            fi
-
             if grep -q "^${VAR}=" "$ENV_FILE"; then
                 CURRENT_VALUE=$(env_get "$VAR" "$ENV_FILE")
                 if [[ -z "$CURRENT_VALUE" || "$CURRENT_VALUE" == "changeit" ]]; then
@@ -1095,43 +1053,26 @@ EOF
         log_success "Prometheus web.yml generated with bcrypt hash"
     fi
 
-    REMOVE_VOLUME=false
-    if [[ "$RESET_DATA" == true ]]; then
-        if [[ "$AUTO" == true ]]; then
-            REMOVE_VOLUME=true
-            log_info "Auto mode: will remove dynamo_data volume without prompt."
-        else
-            echo ""
-            echo -e "${YELLOW}WARNING: You are about to DELETE ALL Dynamo data (models, configurations).${NC}"
-            echo "This action is irreversible."
-            read -rp "Are you sure you want to remove the dynamo_data volume? (y/N): " confirm
-            if [[ "$confirm" =~ ^[Yy]$ ]]; then
-                REMOVE_VOLUME=true
-            else
-                log_info "Skipping volume removal."
-            fi
-        fi
-    fi
-
+    # --force repeats this phase: the services stop and start again, and their
+    # data stays. Only --reset-data deletes it.
     if [[ "$FORCE" == true ]]; then
-        log_info "Force mode – recreating containers..."
+        # Until this phase ends, the installation is incomplete. Without the
+        # marker the next run goes on with it, also without --force.
+        rm -f "$PROJECT_ROOT/.phase-2-complete"
 
         nettrades_remove_retired_containers "$DEPLOY_DIR"
         if [[ "$RESET_DATA" == true ]]; then
-            docker compose down -v
-            log_info "Removed all containers and volumes (--reset-data)"
+            log_info "Deleting the containers and the data of the installation (--reset-data)..."
+            # What Phases 4 and 5 set up is in the volumes too.
+            rm -f "$PROJECT_ROOT/.phase-4-complete" "$PROJECT_ROOT/.phase-5-complete"
+            # The services of every profile: an optional one that runs would
+            # keep its volume.
+            docker compose --profile "*" down --volumes
+            log_info "Deleted: every container and every volume of the installation"
         else
+            log_info "Repeating the deployment (--force)..."
             docker compose down
-            log_info "Removed containers (data preserved)"
-        fi
-
-        if [[ "$REMOVE_VOLUME" == true ]] && [[ "$RESET_DATA" != true ]]; then
-            if grep -q "dynamo_data" < <(docker volume ls -q); then
-                docker volume rm dynamo_data 2>/dev/null || true
-                log_info "Removed dynamo_data volume"
-            else
-                log_info "dynamo_data volume not found"
-            fi
+            log_info "Stopped the services; their data stays"
         fi
     fi
 
@@ -1153,19 +1094,27 @@ EOF
         exit 1
     }
 
+    nettrades_set_database_password || {
+        log_error "The database account didn't get the password in deploy/docker/.env."
+        log_error "Its log says why: cd deploy/docker && docker compose logs postgres"
+        exit 1
+    }
+
+    # Odoo's database is set up once, when its base module isn't installed
+    # yet. That is also how an interrupted first installation goes on. An
+    # existing database is never dropped here. (An upgrade that was
+    # interrupted leaves "to upgrade".)
     DB_INITIALISED=false
-    if grep -q "ir_module_module" < <(docker compose exec -T postgres psql -U odoo -d odoo -c "\dt" 2>/dev/null); then
+    if grep -qx 1 < <(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
+            "SELECT 1 FROM ir_module_module WHERE name = 'base' AND state IN ('installed', 'to upgrade')" 2>/dev/null); then
         DB_INITIALISED=true
     fi
 
-    TABLE_COUNT=$(docker compose exec -T postgres psql -U odoo -d odoo -t -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" 2>/dev/null | tr -d ' ')
-
-    if [ "$DB_INITIALISED" = false ] || [ "$TABLE_COUNT" -lt 10 ] || [[ "$FORCE" == true ]]; then
-        log_info "Database not properly initialised or --force used. Running full initialisation..."
-
-        if [[ "$FORCE" == true ]]; then
-            log_info "Force mode: dropping and recreating database..."
-            docker compose exec -T postgres dropdb -U odoo odoo 2>/dev/null || true
+    if [[ "$DB_INITIALISED" == false ]]; then
+        log_info "The Odoo database is not set up yet. Running full initialisation..."
+        # The postgres image creates it; an administrator may have removed it.
+        if ! grep -qx 1 < <(docker compose exec -T postgres psql -U odoo -d postgres -tAc \
+                "SELECT 1 FROM pg_database WHERE datname = 'odoo'" 2>/dev/null); then
             docker compose exec -T postgres createdb -U odoo odoo
         fi
 
@@ -1193,7 +1142,7 @@ EOF
             -i base --stop-after-init --log-level=info
         log_success "Base modules installed"
     else
-        log_success "Database already initialised – skipping init."
+        log_success "Database already initialised – its data is kept."
     fi
 
     enable_pgcrypto || true
@@ -1653,7 +1602,7 @@ EOF
     log_info "Testing database connection..."
     if ! docker compose exec -T odoo odoo -d odoo --db_host=postgres --db_port=5432 --db_user=odoo --db_password="$POSTGRES_PASSWORD" --stop-after-init --log-level=error 2>/dev/null; then
         log_error "Odoo cannot connect to PostgreSQL. Please check the password."
-        log_error "Current .env password: $POSTGRES_PASSWORD"
+        log_error "The password in deploy/docker/.env (POSTGRES_PASSWORD) was refused."
         log_error "Try: docker compose exec odoo odoo -d odoo --db_host=postgres --db_user=odoo --db_password=... --stop-after-init"
         exit 1
     fi

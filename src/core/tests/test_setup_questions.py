@@ -100,7 +100,8 @@ def computer(tmp_path):
             p.write_text(
                 f'#!/bin/bash\necho "{p.name} DOMAIN=$DOMAIN ADMIN_EMAIL=$ADMIN_EMAIL'
                 f" ENVIRONMENT=$ENVIRONMENT HUB_HOST=${{HUB_HOST:-}}"
-                f' TOKEN_FILE=${{TOKEN_FILE:-}}" >> "{calls}"\n'
+                f" TOKEN_FILE=${{TOKEN_FILE:-}}"
+                f' FORCE=$FORCE RESET_DATA=$RESET_DATA" >> "{calls}"\n'
             )
     stubs = tmp_path / "bin"
     stubs.mkdir()
@@ -325,6 +326,70 @@ def test_the_domain_option_changes_an_existing_installation(computer):
     # Running again without the option keeps it, and doesn't ask.
     assert computer.setup("all")[2] == []
     assert computer.values()["DOMAIN"] == "ai.example.org"
+
+
+# -----------------------------------------------------------------------------
+# --reset-data: deleting the data
+# -----------------------------------------------------------------------------
+# Without Phase 1, which would install the Python packages.
+RESET = ("--phases=0,2,4", "--reset-data")
+
+
+def test_deleting_the_data_is_asked_once(computer):
+    code, out, asked = computer.setup(*RESET, answers=["DELETE", ""])
+    assert code == 0, out
+    assert _questions(asked) == ["Type DELETE to delete it all:", f"Address [{IP}]:"]
+    assert "Only a backup can bring them back" in out
+    # Every phase runs again, because its data is gone.
+    assert all(p.endswith("FORCE=true RESET_DATA=true") for p in computer.phases())
+
+
+@pytest.mark.parametrize("answer", ["", "n", "y", "delete"])
+def test_any_other_answer_keeps_the_data(computer, answer):
+    code, out, _ = computer.setup(*RESET, "--force", answers=[answer])
+    assert code == 1
+    assert "The data stays." in out
+    assert computer.changes() == []
+
+
+def test_without_a_terminal_the_data_stays(computer):
+    proc = subprocess.run(
+        ["bash", str(computer.root / "scripts/nettrades-setup.sh"), *RESET, "--force"],
+        cwd=computer.root,
+        env=computer.env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert computer.changes() == []
+
+
+def test_a_script_deletes_only_what_is_not_in_production(computer):
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='production'\n")
+    code, out, _ = computer.setup(*RESET, "--auto")
+    assert code == 1
+    assert "needs a person" in out
+    assert computer.changes() == []
+
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='development'\n")
+    code, out, asked = computer.setup(*RESET, "--auto")
+    assert code == 0, out
+    assert asked == []
+    assert "RESET_DATA=true" in computer.phases()[1]
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["node", "--hub-host=192.0.2.5", "--token-file=t"], ["--phases=4"], ["dev"]],
+    ids=" ".join,
+)
+def test_only_the_phase_with_the_data_can_delete_it(computer, args):
+    code, out, asked = computer.setup(*args, "--reset-data")
+    assert code == 1
+    assert "use it with coordinator, all or deploy" in out
+    assert (asked, computer.changes()) == ([], [])
 
 
 # -----------------------------------------------------------------------------

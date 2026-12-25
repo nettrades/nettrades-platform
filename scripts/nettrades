@@ -13,7 +13,7 @@
 #   nettrades backup [backup.sh options]   # Back up now (backup.sh)
 #   nettrades version                      # The installed version
 #   nettrades phases                       # Which install phases have completed
-#   nettrades reset [--force]              # Wipe and reinstall
+#   nettrades reset [--auto]               # Delete all the data and reinstall
 #   nettrades destroy [--force]            # Tear down everything
 # =============================================================================
 
@@ -65,12 +65,8 @@ case "${1:-}" in
         ;;
     reset)
         shift
-        echo "⚠️  WARNING: This will wipe all data and reinstall."
-        if [[ "$1" != "--force" ]]; then
-            read -rp "Type 'RESET' to continue: " confirm
-            [[ "$confirm" != "RESET" ]] && { echo "Aborted."; exit 0; }
-        fi
-        ./scripts/nettrades-setup.sh all --force --reset-data "$@"
+        # It says what is deleted and asks before it starts (--auto: no question).
+        ./scripts/nettrades-setup.sh all --reset-data "$@"
         ;;
     destroy)
         shift
