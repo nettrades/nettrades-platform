@@ -14,10 +14,10 @@ stateDiagram-v2
     state medical_screening {
         [*] --> CheckSufficiency
         CheckSufficiency --> AskFollowUp: insufficient context
-        AskFollowUp --> CheckSufficiency
         CheckSufficiency --> ScreeningDone: sufficient
     }
     
+    medical_screening --> [*]: the question back is the answer
     medical_screening --> route: screening_done
     route --> recruitment_agent: recruit
     route --> freelance_agent: freelance
