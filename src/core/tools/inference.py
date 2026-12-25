@@ -37,6 +37,8 @@ from typing import Any, Dict
 
 import httpx
 
+import cluster_engine
+
 _logger = logging.getLogger(__name__)
 
 # -----------------------------------------------------------------------------
@@ -179,11 +181,16 @@ def make_llm_for_track(track: str = None, temperature: float = 0.1, model: str =
         )
     if track == "rpc":
         return ChatOpenAI(
-            base_url="http://llama-rpc-master:8082/v1",
+            base_url=f"{cluster_engine.URL}/v1",
             api_key="dummy",
-            model=model or os.getenv("RPC_MASTER_MODEL", "rpc-master"),
+            # The cluster runs one model, the administrator's choice.
+            model=model or cluster_engine.ordered().model,
             temperature=temperature,
             output_version="v0",
+            # A cluster that has lost a computer needs some seconds to start
+            # again: the client's own repeats would end before that, and only
+            # delay the word to the caller.
+            max_retries=0,
         )
     if track == "local":
         return ChatOpenAI(

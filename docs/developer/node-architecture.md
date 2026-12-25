@@ -630,10 +630,12 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   account, `--rpc-account` (default `nettrades-rpc`), with the video and
   render groups. If that account is missing, `rpc-server` is not started.
   Under the per-user service it runs as that user.
-- `rpc-server` is not in the NODE bundle. Use the CUDA or ROCm build from
-  `scripts/builds/llama-rpc`, at the same llama.cpp version as the
-  Coordinator, and give its path with `--rpc-bin`. AMD cards that need
-  `HSA_OVERRIDE_GFX_VERSION` take it from the service's environment.
+- `rpc-server` is not in the NODE bundle. `scripts/install-spoke.sh` builds
+  it for the computer's graphics cards. By hand, take the same release of
+  llama.cpp as the Coordinator's engine
+  ([RPC fabric](rpc-fabric.md#the-same-release-everywhere)) and give its path
+  with `--rpc-bin`. AMD cards that need `HSA_OVERRIDE_GFX_VERSION` take it
+  from the service's environment.
 - `install` checks every flag before it stops the running service, so a
   mistake leaves the installed service as it was. On Windows, `install`
   accepts only `--grant-user`; the worker role is installed on Linux.

@@ -862,8 +862,8 @@ Silent fallback was rejected because:
 
 Failing loudly is the correct behaviour. The user sees a clear
 message, retries once the cluster has recovered (typically within
-tens of seconds, because the supervisor promotes a warm spare or
-the master restarts with a reduced topology), and the conversation
+tens of seconds, because the scheduler starts it again with the
+computers that are left), and the conversation
 continues from the last checkpoint.
 
 
@@ -1876,22 +1876,58 @@ Validation Error
 
 
 
-## POST /rpc/relaunch
+## POST /rpc-clusters/{cluster_id}/start
 
-Rpc Relaunch
-
-
+Start Rpc Cluster
 
 
 
-### Request Body
+### Parameters
 
-[_RelaunchRequest](#_relaunchrequest)
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
 
 
 
 
 
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /rpc-clusters/{cluster_id}/stop
+
+Stop Rpc Cluster
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| cluster_id | integer | True |  |
 
 
 ### Responses
@@ -1915,6 +1951,28 @@ Validation Error
 
 
 [HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /rpc-models
+
+List Rpc Models
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
 
 
 
@@ -2261,17 +2319,6 @@ exactly one of the two.
 | mode | string |  |
 | on_behalf_of |  |  |
 | previous_mode |  |  |
-
-
-## _RelaunchRequest
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| cluster_id | integer |  |
-| exclude_node_id |  |  |
-| exclude_port |  |  |
 
 
 ## _RevokeRequest

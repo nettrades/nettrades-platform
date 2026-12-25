@@ -1,6 +1,6 @@
-"""RPC clusters in nettrades_infra (issue #24): cluster_store.py, migration
-0012, the /rpc-clusters API, and the scheduler and supervisor reading them
-with no Odoo call.
+"""RPC clusters in nettrades_infra (issues #24 and #480): cluster_store.py,
+migrations 0012 and 0018, and the supervisor reading them with no Odoo call.
+The scheduler has its own tests (test_rpc_scheduler.py).
 
 Database tests use the pg_database fixture (conftest.py).
 """
@@ -14,7 +14,9 @@ from pathlib import Path
 import psycopg
 import pytest
 
+import cluster_models
 import cluster_store as cs
+import gguf_files as gguf
 import schema_migrate as sm
 from conftest import REPO
 
@@ -27,6 +29,15 @@ def infra(pg_database):
     dsn = pg_database()
     sm.migrate(dsn, INFRA, log=lambda *_: None)
     return dsn
+
+
+@pytest.fixture
+def models(tmp_path, monkeypatch):
+    """The Coordinator's models folder, with two models."""
+    monkeypatch.setattr(cluster_models, "FOLDER", tmp_path)
+    gguf.write(tmp_path / "big.gguf", size_mb=1000)
+    gguf.write(tmp_path / "small.gguf", size_mb=100)
+    return tmp_path
 
 
 def run(dsn, coro_fn):
@@ -92,26 +103,19 @@ def test_validate_refuses_unknown_fields_and_bad_values():
     ) == {"name": "Office", "wireguard_mesh_subnet": "10.100.0.0/24"}
 
 
-def test_scheduler_node_shape():
-    ts = datetime(2026, 12, 24, 10, 0, 5, tzinfo=timezone.utc)
-    n = cs.scheduler_node(
-        {
-            "node_key": "nd1",
-            "hostname": "gpu-a",
-            "wg_ip": None,
-            "endpoint": "http://10.0.0.9:9000",
-            "gpus": '[{"memory_mb": 4096}]',
-            "vram_total_mb": 4096,
-            "model_cached": True,
-            "state": "active",
-            "last_heartbeat": ts,
-        }
-    )
-    assert n["id"] == "nd1" and n["name"] == "gpu-a"
-    assert n["wireguard_ip"] == "10.0.0.9"
-    assert n["gpus"] == [{"memory_mb": 4096}]
-    assert n["compute_profile"] == {"model_cached": True, "vram_gb": 4.0}
-    assert n["last_seen"] == "2026-12-24 10:00:05"
+def test_validate_the_model():
+    for bad in ("two words", "a" * 201, "<b>", "x\n", 7, ["x"]):
+        with pytest.raises(cs.Invalid, match="model may hold"):
+            cs.validate({"model": bad}, partial=True)
+    with pytest.raises(cs.Invalid, match="model_file must be"):
+        cs.validate({"model_file": 7}, partial=True)
+    # Whether it runs, and what runs where, nobody writes directly.
+    for field in ("running", "layer_assignment"):
+        with pytest.raises(cs.Invalid, match="unknown field"):
+            cs.validate({field: True}, partial=True)
+    assert cs.validate(
+        {"model": "acme-assistant@v3", "model_file": None}, partial=True
+    ) == {"model": "acme-assistant@v3", "model_file": ""}
 
 
 # =============================================================================
@@ -238,7 +242,7 @@ def test_members_are_active_workers_in_one_cluster(infra):
     ]
 
 
-def test_scheduler_reads_and_spares(infra):
+def test_workers_and_the_assignment(infra):
     add_node(infra, "w1", vram=8192)
     add_node(infra, "w2", vram=4096)
     add_node(infra, "w3", vram=4096)
@@ -250,19 +254,169 @@ def test_scheduler_reads_and_spares(infra):
             conn.execute(
                 "UPDATE nettrades_rpc_node SET state='inactive' WHERE node_key='w3'"
             )
-        cluster, nodes = await cs.read_for_scheduler(pool, c["id"])
-        assert cluster["name"] == "a" and cluster["layer_assignment"] == {}
-        assert [n["id"] for n in nodes] == ["w1", "w2"]
-        spares = await cs.spare_candidates(pool, c["id"], ["w1"])
-        assert [n["id"] for n in spares] == ["w2"]
+            conn.execute(
+                "UPDATE nettrades_rpc_node SET hostname='' WHERE node_key='w2'"
+            )
+        # The active ones, with a name to show.
+        assert await cs.workers(pool, c["id"]) == [
+            {"node_key": "w1", "name": "host-w1", "vram_total_mb": 8192},
+            {"node_key": "w2", "name": "w2", "vram_total_mb": 4096},
+        ]
+        assert c["layer_assignment"] == {}
         await cs.save_assignment(pool, c["id"], {"w1:50052": {"share": 1.0}})
-        cluster, _ = await cs.read_for_scheduler(pool, c["id"])
-        assert cluster["layer_assignment"] == {"w1:50052": {"share": 1.0}}
+        assert (await cs.get(pool, c["id"]))["layer_assignment"] == {
+            "w1:50052": {"share": 1.0}
+        }
         assert await cs.active_vram_mb(pool, "rpc_worker") == 12288
         cid, policy = await cs.failover_policy(pool)
         assert cid == c["id"] and policy == cs.off_policy()
 
     run(infra, go)
+
+
+# -----------------------------------------------------------------------------
+# The cluster's model, and whether it runs (#480)
+# -----------------------------------------------------------------------------
+def test_a_cluster_gets_its_model_from_a_file(infra, models):
+    async def go(pool):
+        c = await cs.create(
+            pool, {"name": "a", "model_file": "big.gguf"}, changed_by="x"
+        )
+        assert (c["model_file"], c["model"], c["running"]) == (
+            "big.gguf",
+            "big",
+            False,
+        )
+
+        async def change(**spec):
+            now = await cs.update(pool, c["id"], spec, changed_by="x")
+            return now["model_file"], now["model"]
+
+        # The organisation's own name for it.
+        assert await change(model="acme-assistant@v3") == (
+            "big.gguf",
+            "acme-assistant@v3",
+        )
+        # The same file keeps the name; another one brings its own, so one
+        # name never stands for two models by accident.
+        assert await change(model_file="big.gguf") == ("big.gguf", "acme-assistant@v3")
+        assert await change(model_file="small.gguf") == ("small.gguf", "small")
+        assert await change(model_file="big.gguf", model="b") == ("big.gguf", "b")
+        # Other changes leave it alone; an empty name is the file's again.
+        assert await change(name="other") == ("big.gguf", "b")
+        assert await change(model="") == ("big.gguf", "big")
+        with pytest.raises(cs.Invalid, match="no file gone.gguf"):
+            await change(model_file="gone.gguf")
+        with pytest.raises(cs.Invalid, match="not valid"):
+            await change(model_file="../big.gguf")
+        assert await change(model_file="") == ("", "")
+        with pytest.raises(cs.Invalid, match="model_file"):
+            await change(model="only-a-name")
+        with pytest.raises(cs.Invalid, match="model_file"):
+            await cs.create(pool, {"name": "b", "model": "m"}, changed_by="x")
+
+    run(infra, go)
+    (detail,) = q(
+        infra,
+        "SELECT detail FROM nettrades_rpc_cluster_change WHERE action = 'create'",
+    )[0]
+    assert detail == {"name": "a", "model_file": "big.gguf", "model": "big"}
+
+
+def test_one_cluster_runs_and_only_with_a_model(infra, models):
+    async def go(pool):
+        a = await cs.create(pool, {"name": "a"}, changed_by="x")
+        b = await cs.create(
+            pool, {"name": "b", "model_file": "big.gguf"}, changed_by="x"
+        )
+        assert await cs.running_cluster(pool) is None
+        with pytest.raises(cs.Conflict, match="choose the cluster's model first"):
+            await cs.set_running(pool, a["id"], True, changed_by="prn_a")
+        with pytest.raises(cs.NotFound):
+            await cs.set_running(pool, 999, True, changed_by="prn_a")
+        on = await cs.set_running(pool, b["id"], True, changed_by="prn_a")
+        assert on["running"] is True and on["changed_by"] == "prn_a"
+        assert await cs.running_cluster(pool) == on
+        # The failover settings that count are those of the one that runs.
+        await cs.update(pool, b["id"], {"allow_dynamo_fallback": True}, changed_by="x")
+        cid, policy = await cs.failover_policy(pool)
+        assert (cid, policy["allow_dynamo_fallback"]) == (b["id"], True)
+
+        await cs.update(pool, a["id"], {"model_file": "small.gguf"}, changed_by="x")
+        with pytest.raises(cs.Conflict, match="the cluster b is running"):
+            await cs.set_running(pool, a["id"], True, changed_by="x")
+        # Its model can be changed while it runs, but not taken away.
+        with pytest.raises(cs.Conflict, match="stop the cluster"):
+            await cs.update(pool, b["id"], {"model_file": ""}, changed_by="x")
+        now = await cs.update(
+            pool, b["id"], {"model_file": "small.gguf"}, changed_by="x"
+        )
+        assert (now["running"], now["model"]) == (True, "small")
+
+        off = await cs.set_running(pool, b["id"], False, changed_by="prn_b")
+        assert off["running"] is False
+        assert (await cs.set_running(pool, a["id"], True, changed_by="x"))["running"]
+        await cs.delete(pool, a["id"], changed_by="x")
+        assert await cs.running_cluster(pool) is None
+        return b["id"]
+
+    cid = run(infra, go)
+    log = q(
+        infra,
+        "SELECT action, changed_by, detail FROM nettrades_rpc_cluster_change"
+        " WHERE cluster_id = %s AND action IN ('start', 'stop') ORDER BY id",
+        (cid,),
+    )
+    assert log == [
+        ("start", "prn_a", {"model": "big"}),
+        ("stop", "prn_b", {"model": "small"}),
+    ]
+
+
+def test_two_starts_at_the_same_moment(infra, models):
+    """The one that comes second is refused, not a crash."""
+
+    async def go(pool):
+        ids = [
+            (
+                await cs.create(
+                    pool, {"name": n, "model_file": "big.gguf"}, changed_by="x"
+                )
+            )["id"]
+            for n in ("a", "b")
+        ]
+        results = await asyncio.gather(
+            *(cs.set_running(pool, i, True, changed_by="x") for i in ids),
+            return_exceptions=True,
+        )
+        kinds = sorted(type(r).__name__ for r in results)
+        assert kinds == ["Conflict", "dict"], results
+        assert (await cs.running_cluster(pool)) is not None
+
+    for _ in range(5):
+        run(infra, go)
+        with psycopg.connect(infra, autocommit=True) as c:
+            c.execute("DELETE FROM nettrades_rpc_cluster")
+
+
+def test_the_database_itself_keeps_the_rules(infra):
+    with psycopg.connect(infra, autocommit=True) as c:
+        for columns, values in (
+            ("name, model", "'a', 'm'"),
+            ("name, model_file", "'a', 'm.gguf'"),
+            ("name, running", "'a', true"),
+        ):
+            with pytest.raises(psycopg.errors.CheckViolation):
+                c.execute(
+                    f"INSERT INTO nettrades_rpc_cluster ({columns}) VALUES ({values})"
+                )
+        run_it = (
+            "INSERT INTO nettrades_rpc_cluster (name, model, model_file, running)"
+            " VALUES (%s, 'm', 'm.gguf', true)"
+        )
+        c.execute(run_it, ("a",))
+        with pytest.raises(psycopg.errors.UniqueViolation):
+            c.execute(run_it, ("b",))
 
 
 def test_no_cluster_means_every_failover_off(infra):
@@ -296,52 +450,6 @@ def test_scheduler_and_supervisor_make_no_cluster_call_to_odoo():
             assert calls == [], (name, model, calls)
     sched = (CORE / "rpc_scheduler.py").read_text()
     assert "_odoo_rpc" not in sched and "odoo_service_user" not in sched
-
-
-def test_scheduler_uses_the_store(infra, monkeypatch):
-    import rpc_scheduler
-
-    add_node(infra, "w1", vram=16384)
-    add_node(infra, "w2", vram=16384)
-
-    async def go(pool):
-        cs.configure(pool)
-        try:
-            c = await cs.create(pool, {"name": "a"}, changed_by="x")
-            await cs.set_members(pool, c["id"], ["w1", "w2"], changed_by="x")
-            sched = rpc_scheduler.RPCScheduler()
-            cluster, nodes = await sched.read_cluster_and_nodes(c["id"])
-            assert [n["id"] for n in nodes] == ["w1", "w2"]
-            await sched.persist_assignment(c["id"], {"k": 1})
-            spare = await sched._find_warm_spare(
-                cluster, [nodes[0]], 16384, exclude_node_ids=["w9"]
-            )
-            assert spare is not None and spare["id"] == "w2"
-            # Nothing excluded and nothing surviving: refuse, never "any".
-            assert (
-                await sched._find_warm_spare(cluster, [], 16384, exclude_node_ids=[])
-                is None
-            )
-            with pytest.raises(rpc_scheduler.RPCSchedulerError, match="not found"):
-                await sched.read_cluster_and_nodes(c["id"] + 100)
-            return c["id"]
-        finally:
-            cs.configure(None)
-
-    cid = run(infra, go)
-    assert q(
-        infra, "SELECT layer_assignment FROM nettrades_rpc_cluster WHERE id=%s", (cid,)
-    ) == [({"k": 1},)]
-
-
-def test_scheduler_without_the_database_is_an_error_not_a_crash():
-    import rpc_scheduler
-
-    cs.configure(None)
-    sched = rpc_scheduler.RPCScheduler()
-    with pytest.raises(rpc_scheduler.RPCSchedulerError, match="nettrades_infra"):
-        asyncio.run(sched.read_cluster_and_nodes(1))
-    assert asyncio.run(sched.pre_generation_check(1)) is False
 
 
 def test_supervisor_reads_the_policy_from_the_store(infra, monkeypatch):

@@ -18,7 +18,7 @@
 //   - Backup and restore APIs
 //   - Universal Enterprise Proxy integration
 //   - Hub/Spoke detection
-//   - Cluster topology + relaunch (NEW 2026-10)
+//   - Cluster topology, start and stop (NEW 2026-10)
 //   - Live node health via LangGraph /nodes (NEW 2026-10)
 //   - Routing events + active track (NEW 2026-10)
 //   - Registration token CRUD (NEW 2026-10)
@@ -458,15 +458,15 @@ contextBridge.exposeInMainWorld('api', {
     installUpdateNow: () => ipcRenderer.invoke('install-update-now'),
 
     // ──────────────────────────────────────────────────────────────────────────
-    // Cluster topology & relaunch (NEW 2026-10)
+    // Cluster topology, start and stop (NEW 2026-10)
     // ──────────────────────────────────────────────────────────────────────────
     // Surfaces the RPC scheduler's state to the Cluster tab. The Launcher
     // does not run the scheduler directly; it calls the LangGraph service,
-    // which owns the scheduler and the docker socket.
+    // which owns the scheduler.
     // ──────────────────────────────────────────────────────────────────────────
 
-    getClusterState: (clusterId) => ipcRenderer.invoke('get-cluster-state', clusterId),
-    relaunchCluster: (opts) => ipcRenderer.invoke('relaunch-cluster', opts),
+    getClusterState: () => ipcRenderer.invoke('get-cluster-state'),
+    switchCluster: (cluster) => ipcRenderer.invoke('switch-cluster', cluster),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Live node health (NEW 2026-10)
@@ -489,7 +489,6 @@ contextBridge.exposeInMainWorld('api', {
 
     getRoutingEvents: (limit) => ipcRenderer.invoke('get-routing-events', limit),
     getActiveTrack: () => ipcRenderer.invoke('get-active-track'),
-    getInferenceConfig: () => ipcRenderer.invoke('get-inference-config'),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Enrolment tokens (Tokens tab, #337)

@@ -10,8 +10,8 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Request
 
-from routes._shared import get_graph
-from supervisor import invoke_supervisor_with_retry
+from routes._shared import cluster_recovering, get_graph
+from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["threads"])
@@ -143,6 +143,9 @@ async def run_thread(thread_id: str, request: Request):
             "status": "completed",
             "messages": [assistant_message],
         }
+    except ClusterRecovering as e:
+        logger.warning("Cluster recovering: %s", e)
+        raise cluster_recovering(e)
     except Exception as e:
         # str(e) is sometimes empty (StopIteration, CancelledError, custom
         # exceptions with no message). Log the type and repr along with the
@@ -209,6 +212,9 @@ async def create_run(request: Request):
             "status": "completed",
             "messages": [assistant_message],
         }
+    except ClusterRecovering as e:
+        logger.warning("Cluster recovering: %s", e)
+        raise cluster_recovering(e)
     except Exception as e:
         # str(e) is sometimes empty (StopIteration, CancelledError, custom
         # exceptions with no message). Log the type and repr along with the

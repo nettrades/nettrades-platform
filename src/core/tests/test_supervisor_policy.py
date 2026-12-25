@@ -4,6 +4,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 import supervisor
+from routes._shared import CLUSTER_RECOVERY_RETRY_AFTER_SECONDS
 
 
 def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
@@ -88,18 +89,16 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
         },
     )
     assert odoo_calls == []
-    return response, tracks, routing_events, policy_reads, invoke_route
+    return response, tracks, routing_events, policy_reads
 
 
 def test_failed_policy_read_returns_503_without_fallback(monkeypatch):
-    response, tracks, routing_events, policy_reads, invoke_route = (
-        _invoke_with_policy_read(monkeypatch, fail_policy_read=True)
+    response, tracks, routing_events, policy_reads = _invoke_with_policy_read(
+        monkeypatch, fail_policy_read=True
     )
 
     assert response.status_code == 503
-    assert response.headers["Retry-After"] == str(
-        invoke_route.CLUSTER_RECOVERY_RETRY_AFTER_SECONDS
-    )
+    assert response.headers["Retry-After"] == str(CLUSTER_RECOVERY_RETRY_AFTER_SECONDS)
     assert len(policy_reads) == 1
     assert tracks == []
     assert ("failover_tier6", "cluster_recovering") in routing_events
@@ -115,7 +114,7 @@ def test_failed_policy_read_returns_503_without_fallback(monkeypatch):
 
 
 def test_allowed_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
-    response, tracks, _, policy_reads, _ = _invoke_with_policy_read(
+    response, tracks, _, policy_reads = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False
     )
 
@@ -126,7 +125,7 @@ def test_allowed_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
 
 def test_sovereign_dynamo_fallback_returns_200_on_the_dynamo_track(monkeypatch):
     # Dynamo is the organisation's own computing, so 100% Sovereign AI keeps it.
-    response, tracks, _, policy_reads, _ = _invoke_with_policy_read(
+    response, tracks, _, policy_reads = _invoke_with_policy_read(
         monkeypatch, fail_policy_read=False, mode="sovereign"
     )
 

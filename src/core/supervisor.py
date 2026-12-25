@@ -73,6 +73,7 @@
 
 import asyncio
 import logging
+import os
 import time
 from typing import Any, Dict, List, Optional
 
@@ -95,9 +96,12 @@ from tenacity import (
 # Platform modules (RPC clusters, operational mode, placement), the sub-agent
 # creators and the node health monitor (src/core/node_health.py)
 # -----------------------------------------------------------------------------
+import cluster_engine
 import cluster_store
+import engine_errors
 import operational_mode
 import placement
+import rpc_scheduler
 from agents.action_agent import create_action_agent
 from agents.ask_someone_agent import create_ask_someone_agent
 from agents.freelance_agent import create_freelance_agent
@@ -117,7 +121,7 @@ from self_improving_integration import EpisodeData, SelfImprovingService
 # -----------------------------------------------------------------------------
 # Import inference backend detection (unified module)
 # -----------------------------------------------------------------------------
-from tools import get_inference_backend
+from tools import get_inference_backend, make_llm_for_track
 
 # -----------------------------------------------------------------------------
 # Import LLM Factory for dynamic provider selection
@@ -140,6 +144,10 @@ VRAM_HEADROOM_FACTOR = 0.85  # Reserve 15% VRAM
 # Timeout for the RPC pre-generation health check. Short so a hung
 # cluster cannot stall the routing decision.
 RPC_PREFLIGHT_TIMEOUT = 5.0
+
+# How long a conversation waits for its RPC cluster when that is started again
+# with the computers that are left (failover tier 3).
+RPC_REBUILD_TIMEOUT = 20.0
 
 
 # =============================================================================
@@ -187,6 +195,8 @@ import threading
 # Event types emitted:
 #   "selected"       - normal track selection
 #   "pinned"         - session affinity honoured
+#   "unpinned"       - the mode no longer allows the track, or the
+#                      administrator has turned the cluster off
 #   "failover_tier2" - RPC unreachable, routing to Dynamo
 #   "failover_tier3" - partial RPC fallback
 #   "failover_tier4" - marketplace fallback
@@ -261,6 +271,22 @@ def _decide(track: str, reason: str, hardware: Dict[str, Any]) -> str:
 # =============================================================================
 # RESILIENT INVOCATION WRAPPER
 # =============================================================================
+async def _stay_with_the_cluster(
+    supervisor, state: Dict[str, Any], config: Optional[Dict[str, Any]]
+) -> None:
+    """A conversation that has used the RPC cluster is tied to it: it is never
+    continued by another model without permission (ADR-007). The input of a
+    turn replaces what the last one saved, so the tie is taken over here."""
+    thread_id = ((config or {}).get("configurable") or {}).get("thread_id")
+    remembers = getattr(supervisor, "checkpointer", None) is not None
+    if not thread_id or not remembers or state.get("inference_track"):
+        return
+    before = (await supervisor.aget_state(config)).values
+    if isinstance(before, dict) and before.get("inference_track") == "rpc":
+        for key in ("inference_track", "rpc_cluster_id", "_pin_recorded"):
+            state[key] = before.get(key)
+
+
 @retry(
     stop=stop_after_attempt(3),
     wait=wait_exponential(multiplier=1, min=2, max=10),
@@ -298,6 +324,8 @@ async def invoke_supervisor_with_retry(
             is NOT retried by tenacity — it propagates immediately to the
             caller, which returns 503 + Retry-After to the client.
     """
+
+    await _stay_with_the_cluster(supervisor, state, config)
 
     async def _invoke():
         return await supervisor.ainvoke(state, config=config)
@@ -344,8 +372,8 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
         dynamo_vram_mb  : total VRAM on Dynamo clusters
         rpc_vram_mb     : total VRAM across RPC worker nodes
         rpc_nodes       : list of node ids the health monitor considers healthy
-        rpc_cluster_id  : the id of the first RPC cluster
-        local_profile   : SystemProfile for the container host, or None
+        rpc_cluster_id  : the id of the RPC cluster that runs; when none
+                          does, of the first one
         fallback_policy : that cluster's failover settings
 
     The cluster and its settings are the Coordinator's own records in
@@ -412,6 +440,22 @@ def _model_fits_in_vram(model_size_bytes: int, available_vram_mb: int) -> bool:
     return model_size_bytes <= available_bytes
 
 
+async def _rpc_answers(cluster_id: int) -> bool:
+    """Whether this RPC cluster can answer now, asked for a few seconds at
+    most."""
+    try:
+        return await asyncio.wait_for(
+            rpc_scheduler.get_scheduler().pre_generation_check(cluster_id),
+            timeout=RPC_PREFLIGHT_TIMEOUT,
+        )
+    except asyncio.TimeoutError:
+        _logger.warning(
+            f"pre_generation_check timed out after "
+            f"{RPC_PREFLIGHT_TIMEOUT}s for cluster {cluster_id}"
+        )
+        return False
+
+
 class ClusterRecovering(Exception):
     """
     Raised when a pinned RPC cluster is unreachable and no fallback
@@ -427,6 +471,48 @@ class ClusterRecovering(Exception):
     pass
 
 
+def _cluster_has(state: dict) -> bool:
+    """Whether the RPC cluster has the model that this request asks for. It
+    runs one model; a request that names none takes what there is."""
+    asked = state.get("model")
+    return not asked or asked == cluster_engine.ordered().model
+
+
+async def _ask_cluster(state: dict) -> dict:
+    """The answer to a general request of a conversation that runs on the RPC
+    cluster. When the cluster breaks meanwhile, ClusterRecovering tells the
+    caller to try again: another engine would answer with another model
+    (ADR-007)."""
+    model = cluster_engine.ordered().model
+    try:
+        llm = make_llm_for_track("rpc", temperature=0.7, model=model)
+        response = await llm.ainvoke(placement.conversation(state) or "")
+    except Exception as e:
+        failure = engine_errors.of_client(e)
+        if failure is None or not failure.rests or failure.why == "slow":
+            # The cluster is there: the request was refused (too long, for
+            # example), or its answer takes longer than anyone waits.
+            raise
+        _logger.warning("RPC cluster: no answer (%s)", failure.why)
+        raise ClusterRecovering(
+            "The distributed inference cluster lost a computer or starts "
+            "again at this moment, so there is no answer. Please retry in "
+            "about 30 seconds."
+        ) from e
+    state["inference_provider"] = cluster_engine.NAME
+    state["model_used"] = model
+    return {"analysis": response.content}
+
+
+def _llm(state: dict, intent: str):
+    """The chat model of the engine that the conversation runs on: the
+    cluster's, or the Coordinator's own engine's (None when the operational
+    mode doesn't allow it)."""
+    if state.get("inference_track") == "rpc":
+        return make_llm_for_track("rpc", temperature=0.7)
+    return get_llm(company_id=state.get("company_id", 1), intent=intent)
+
+
 async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
     """
     Decide which inference track should handle this request.
@@ -437,11 +523,12 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
          evaluate the cluster's failover policy (cluster_store), limited by
          the operational mode. A pin to the marketplace or an external API
          that the current operational mode no longer allows is dropped,
-         and the track is chosen again from the local tracks.
+         and so is one to a cluster that the administrator has turned off;
+         the track is then chosen again.
       2. If the model fits on a Dynamo node, use Dynamo.
-      3. If the model fits on the RPC cluster, use RPC.
-      4. If the model fits locally, use local inference.
-      5. Fall back to remote (NETTRADES.AI hub).
+      3. If the RPC cluster that the administrator started can answer, and
+         no other model is asked for by name, use it.
+      4. Otherwise use local inference.
     """
     # 1. Session affinity: never switch mid-conversation, except when the
     #    administrator has since tightened the operational mode so that the
@@ -455,6 +542,13 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
             "unpinned", pinned, "not allowed by the current operational mode"
         )
         state["inference_track"] = None
+        pinned = None
+    # Or when the administrator has turned the cluster off, or started another
+    # one: this one won't come back by itself.
+    cluster_id = state.get("rpc_cluster_id") if pinned == "rpc" else None
+    if cluster_id and await rpc_scheduler.get_scheduler().turned_off(cluster_id):
+        record_routing_event("unpinned", pinned, f"cluster {cluster_id} was turned off")
+        state["inference_track"] = state["rpc_cluster_id"] = None
         pinned = None
     if pinned:
         _logger.info(f"Using pinned inference track: {pinned}")
@@ -474,33 +568,8 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
             state["_pin_recorded"] = True
 
         if pinned == "rpc":
-            cluster_id = state.get("rpc_cluster_id")
             if cluster_id:
-                reachable = False
-                try:
-                    from rpc_scheduler import RPCScheduler
-
-                    scheduler = RPCScheduler()
-                    reachable = await asyncio.wait_for(
-                        scheduler.pre_generation_check(cluster_id),
-                        timeout=RPC_PREFLIGHT_TIMEOUT,
-                    )
-                except asyncio.TimeoutError:
-                    _logger.warning(
-                        f"pre_generation_check timed out after "
-                        f"{RPC_PREFLIGHT_TIMEOUT}s for cluster {cluster_id}"
-                    )
-                    reachable = False
-                except ImportError as e:
-                    # We cannot verify the RPC cluster because the scheduler
-                    # module is not importable. Treat this as unreachable so the
-                    # failover policy is evaluated. If no policy permits an
-                    # alternative, ClusterRecovering propagates to the client as a
-                    # clean HTTP 503 rather than a raw 500 from the master.
-                    _logger.error(
-                        f"rpc_scheduler not importable: {e} — treating cluster as unreachable"
-                    )
-                    reachable = False
+                reachable = await _rpc_answers(cluster_id)
 
                 # Record the preflight outcome either way.
                 record_routing_event(
@@ -535,14 +604,22 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
                         )
                         return "dynamo"
 
-                    if policy.get("allow_rpc_partial_fallback"):
-                        # Check if any RPC workers are still reachable
-                        if hardware.get("rpc_nodes"):
-                            _logger.info("Failover: using partial RPC cluster")
-                            record_routing_event(
-                                "failover_tier3", "rpc", "RPC partial rebuild"
-                            )
-                            return "rpc"
+                    # The scheduler starts the cluster again with the
+                    # computers that are left, if they can hold the model.
+                    # Wait for it, instead of sending the request to an
+                    # engine that is still loading.
+                    if (
+                        policy.get("allow_rpc_partial_fallback")
+                        and hardware.get("rpc_nodes")
+                        and await rpc_scheduler.get_scheduler().ready_within(
+                            cluster_id, RPC_REBUILD_TIMEOUT
+                        )
+                    ):
+                        _logger.info("Failover: using partial RPC cluster")
+                        record_routing_event(
+                            "failover_tier3", "rpc", "RPC partial rebuild"
+                        )
+                        return "rpc"
 
                     if policy.get(
                         "allow_marketplace_fallback"
@@ -600,8 +677,15 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
     if model_size and _model_fits_in_vram(model_size, hardware["dynamo_vram_mb"]):
         return _decide("dynamo", "model fits in dynamo VRAM", hardware)
 
-    if model_size and _model_fits_in_vram(model_size, hardware["rpc_vram_mb"]):
-        return _decide("rpc", "model fits in RPC VRAM", hardware)
+    # The cluster runs the model that the administrator chose for it. That
+    # GPU workers are online says nothing: without a running cluster nobody
+    # would answer on this track.
+    if (
+        hardware.get("rpc_cluster_id")
+        and _cluster_has(state)
+        and await _rpc_answers(hardware["rpc_cluster_id"])
+    ):
+        return _decide("rpc", "the RPC cluster runs", hardware)
 
     # Local llama.cpp is always part of the Docker Compose stack (the
     # llama-cpp service on port 8080). We cannot detect host GPU VRAM
@@ -654,30 +738,15 @@ async def _select_inference_track(state: dict, hardware: Dict[str, Any]) -> str:
 async def _on_rpc_node_failure(node: NodeHealth) -> None:
     """
     Callback fired by the health monitor when an RPC node becomes unhealthy.
-    Rebuilds the cluster topology without the failed node and relaunches
-    the master.
+    The scheduler starts the running cluster again without it, if the node
+    is one of its computers. It looks every few seconds anyway; this only
+    makes it look at once.
     """
-    _logger.warning(f"RPC node {node.node_id} ({node.hostname}) failed — draining")
-
-    # The cluster this worker belongs to (nettrades_infra, cluster_store).
+    _logger.warning(f"RPC node {node.node_id} ({node.hostname}) failed")
     try:
-        cluster_id = await cluster_store.cluster_of(cluster_store.pool(), node.node_id)
+        await rpc_scheduler.get_scheduler().keep()
     except Exception as e:
-        _logger.error("Cluster lookup failed: %s", type(e).__name__)
-        return
-    clusters = [] if cluster_id is None else [{"id": cluster_id}]
-
-    try:
-        from rpc_scheduler import RPCScheduler
-
-        scheduler = RPCScheduler()
-        for c in clusters:
-            try:
-                await scheduler.restart_without_node(c["id"], node.node_id)
-            except Exception as e:
-                _logger.error(f"Relaunch of cluster {c['id']} failed: {e}")
-    except ImportError:
-        _logger.error("rpc_scheduler module not available")
+        _logger.error("RPC cluster not looked after: %s", type(e).__name__)
 
 
 # Register the callback with the global health monitor.
@@ -688,7 +757,7 @@ except Exception as e:
 
 
 # =============================================================================
-# NODE 1: CLASSIFY INTENT
+# NODE 2: CLASSIFY INTENT
 # =============================================================================
 # What a message can be about, in the words of the prompt: route() sends each
 # topic to its agent. "general" comes first and takes everything else, because
@@ -742,12 +811,12 @@ def _topic(reply: str) -> str:
 
 async def classify(state: dict) -> dict:
     """
-    Classify the user's intent using the company's configured LLM.
+    Classify the user's intent.
 
     This node:
     1. Extracts the last user message from the state
     2. Checks if an image was uploaded (for vision agent)
-    3. Gets the company-specific LLM from the factory
+    3. Gets the chat model of the engine that the conversation runs on
     4. Constructs a prompt for intent classification
     5. Calls the LLM to classify the intent
     6. Stores the intent and initialises followup_count in the state
@@ -775,13 +844,6 @@ async def classify(state: dict) -> dict:
     # holds the whole conversation, as the caller sent it.
     talk = placement.conversation(state)
     user_msg = placement.text_of(talk[-1]["content"]) if talk else ""
-
-    import os
-
-    if "model_size_bytes" not in state:
-        state["model_size_bytes"] = int(
-            os.getenv("MODEL_SIZE_BYTES", str(4 * 1024 * 1024 * 1024))
-        )
 
     # Check if an image was uploaded (from the chat UI via base64 encoding)
     has_image = bool(state.get("image_base64", ""))
@@ -836,14 +898,12 @@ async def classify(state: dict) -> dict:
             )
             return state
 
-    # Retrieve the company-specific LLM using the LLMFactory.
-    # The LLM is selected based on the company's configuration in Odoo.
-    company_id = state.get("company_id", 1)
-    llm = get_llm(company_id=company_id, intent="classification")
+    # The engine that this conversation runs on.
+    llm = _llm(state, "classification")
 
     # If no LLM is available, fallback to general intent.
     if not llm:
-        _logger.error(f"No LLM available for company {company_id}")
+        _logger.error("No LLM available to classify the request")
         state["intent"] = "general"
         state["followup_count"] = 0
         state["screening_done"] = True
@@ -864,7 +924,7 @@ async def classify(state: dict) -> dict:
 
 
 # =============================================================================
-# NODE 2: MEDICAL SCREENING
+# NODE 3: MEDICAL SCREENING
 # =============================================================================
 # What an answer to such a question depends on, for the prompt.
 _MAY_BE_MISSING = {
@@ -923,12 +983,11 @@ async def medical_screening(state: dict) -> dict:
         _logger.info(f"Maximum follow-up rounds reached ({MAX_FOLLOWUP_ROUNDS})")
         return state
 
-    # Get the company-specific LLM for screening
-    company_id = state.get("company_id", 1)
-    llm = get_llm(company_id=company_id, intent="screening")
+    # The engine that this conversation runs on.
+    llm = _llm(state, "screening")
 
     if not llm:
-        _logger.error(f"No LLM available for company {company_id}")
+        _logger.error("No LLM available for the screening")
         state["screening_done"] = True
         return state
 
@@ -958,7 +1017,7 @@ async def medical_screening(state: dict) -> dict:
 
 
 # =============================================================================
-# NODE 3: BRIDGE ROUTE (hardware-aware)
+# NODE 1: BRIDGE ROUTE (hardware-aware)
 # =============================================================================
 async def bridge_route(state: dict) -> dict:
     """
@@ -967,6 +1026,10 @@ async def bridge_route(state: dict) -> dict:
     route it once called is gone (#259).
     """
     company_id = state.get("company_id")
+    if "model_size_bytes" not in state:
+        state["model_size_bytes"] = int(
+            os.getenv("MODEL_SIZE_BYTES", str(4 * 1024 * 1024 * 1024))
+        )
 
     # The administrator's operational mode, read once per request. Every
     # decision below that could send the request out of the organisation
@@ -1037,7 +1100,7 @@ async def route(state: dict) -> dict:
     The inference_track determines which API endpoint the LLMFactory
     should use:
       - 'dynamo' -> http://dynamo:8000/v1  (vLLM, tensor parallelism)
-      - 'rpc'    -> http://llama-rpc-master:8080/v1  (llama.cpp pipeline)
+      - 'rpc'    -> http://llama-rpc-master:8082/v1  (llama.cpp pipeline)
       - 'local'  -> http://llama-cpp:8080/v1  (local CPU fallback)
       - 'remote' -> https://api.nettrades.ai/v1  (hub brain)
 
@@ -1059,10 +1122,13 @@ async def route(state: dict) -> dict:
     Returns:
         dict: Updated state with the result from the sub-agent.
     """
+    intent = state.get("intent", "general")
+    track = state.get("inference_track", "local")
+
     # --- Fallback detection and notification ---
-    # Check the inference backend type
-    backend_info = get_inference_backend()
-    if backend_info.get("type") == "cpu":
+    # Check the inference backend type. It doesn't matter to a conversation
+    # that runs on the RPC cluster.
+    if track != "rpc" and get_inference_backend().get("type") == "cpu":
         # If we haven't notified the user yet about the fallback, do so now
         if not state.get("fallback_notified", False):
             fallback_msg = (
@@ -1080,8 +1146,6 @@ async def route(state: dict) -> dict:
             state["fallback_used"] = False
 
     # Continue with normal routing
-    intent = state.get("intent", "general")
-    track = state.get("inference_track", "local")
     _logger.info(f"Routing intent: {intent} on track: {track}")
 
     try:
@@ -1105,6 +1169,8 @@ async def route(state: dict) -> dict:
             result = await ask_someone_agent.ainvoke(state)
         elif "good" in intent and "answer" in intent:
             result = await good_answer_agent.ainvoke(state)
+        elif track == "rpc" and _cluster_has(state):
+            result = await _ask_cluster(state)
         else:
             # General requests are placed by placement.answer() (#250): on a
             # NODE first, on a registered data-centre engine when the NODEs
@@ -1147,8 +1213,7 @@ async def route(state: dict) -> dict:
                 state["analysis"] = recs
             else:
                 # No analysis and no recommendations. Fall back to general LLM.
-                company_id = state.get("company_id", 1)
-                _fallback_llm = get_llm(company_id=company_id, intent="general")
+                _fallback_llm = _llm(state, "general")
                 reply_text = "I processed your request."
                 if _fallback_llm:
                     try:
@@ -1167,6 +1232,8 @@ async def route(state: dict) -> dict:
                     state["messages"] = []
                 state["messages"].append({"role": "assistant", "content": reply_text})
 
+    except ClusterRecovering:
+        raise  # the routes answer it with 503 and the time to try again
     except Exception as e:
         _logger.error(f"Routing failed: {e}")
         state["error"] = str(e)
@@ -1353,17 +1420,17 @@ def should_continue_screening(state: dict) -> str:
     Determine whether the question can be answered now.
 
     This conditional edge is used by the LangGraph workflow to decide whether
-    to proceed to bridge_route (if screening is complete), or to end the turn
-    with the question that medical_screening asks the person.
+    to proceed to route (if screening is complete), or to end the turn with
+    the question that medical_screening asks the person.
 
     Args:
         state: The current state dictionary.
 
     Returns:
-        str: 'post_process' to end the turn, or 'bridge_route' to proceed.
+        str: 'post_process' to end the turn, or 'route' to proceed.
     """
     if state.get("screening_done", True):
-        return "bridge_route"
+        return "route"
     return "post_process"
 
 
@@ -1375,14 +1442,17 @@ def build_supervisor_workflow():
     Build the complete LangGraph workflow for the supervisor.
 
     The workflow flow:
-    1. classify -> classify the user's intent
-    2. medical_screening -> asks back before a medical/legal answer, if needed
-    3. bridge_route -> choose the inference track within the operational mode
+    1. bridge_route -> choose the inference track within the operational mode
+    2. classify -> classify the user's intent
+    3. medical_screening -> asks back before a medical/legal answer, if needed
     4. route -> route to appropriate sub-agent (with fallback notification)
     5. post_process -> record for self-improving loop
 
+    The track comes first: every later step asks the engine that answers in
+    the end, and a conversation whose RPC cluster is away is told at once.
+
     The graph uses a conditional edge from medical_screening to either end the
-    turn (a question back) or proceed to bridge_route.
+    turn (a question back) or proceed to route.
 
     Returns:
         StateGraph: The compiled LangGraph workflow.
@@ -1390,14 +1460,17 @@ def build_supervisor_workflow():
     workflow = StateGraph(dict)
 
     # Add nodes
+    workflow.add_node("bridge_route", bridge_route)
     workflow.add_node("classify", classify)
     workflow.add_node("medical_screening", medical_screening)
-    workflow.add_node("bridge_route", bridge_route)
     workflow.add_node("route", route)
     workflow.add_node("post_process", post_process)
 
     # Set entry point
-    workflow.add_edge(START, "classify")
+    workflow.add_edge(START, "bridge_route")
+
+    # bridge_route -> classify
+    workflow.add_edge("bridge_route", "classify")
 
     # classify -> medical_screening
     workflow.add_edge("classify", "medical_screening")
@@ -1408,12 +1481,9 @@ def build_supervisor_workflow():
         should_continue_screening,
         {
             "post_process": "post_process",
-            "bridge_route": "bridge_route",
+            "route": "route",
         },
     )
-
-    # bridge_route -> route
-    workflow.add_edge("bridge_route", "route")
 
     # route -> post_process
     workflow.add_edge("route", "post_process")

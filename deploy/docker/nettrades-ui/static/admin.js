@@ -64,9 +64,9 @@ function table(head, rows, mono = []) {
         rows.map((cells) => h('tr', {}, cells.map((cell, i) => h('td', { class: mono.includes(i) ? 'mono' : null }, cell)))));
 }
 
-/** Fills a list with what build() returns, or says why it can't. */
-async function fill(id, build) {
-    byId(id).replaceChildren(note('Loading…'));
+/** Fills a list with what build() returns, or says why it can't. Quietly: what was there stays until then. */
+async function fill(id, build, quiet = false) {
+    if (!quiet) byId(id).replaceChildren(note('Loading…'));
     try {
         const content = await build();
         byId(id).replaceChildren(...[content].flat());
@@ -114,31 +114,67 @@ const loadNodes = () => fill('nodes-list', async () => {
     ]), [5]);
 });
 
-const loadCluster = () => fill('cluster-list', async () => {
-    const { cluster } = await ask('/admin/api/cluster');
-    const c = cluster || {};
-    const layers = Object.values(c.layer_assignment || {});
-    return [
-        h('div', { class: 'card-head' },
-            h('h3', {}, `🕸️ ${c.name || 'Demo Cluster'}`),
-            h('button', { class: 'btn btn-primary', click: relaunchCluster }, '🚀 Relaunch Cluster')),
-        ...(layers.length ? [
-            h('h4', {}, 'Layer Assignment'),
-            table(['Hostname', 'RPC Address', 'Layers', 'Share'], layers.map((v) => [
-                v.hostname || '—', `${v.wg_ip}:${v.rpc_port}`, `${v.start_layer} → ${v.end_layer}`, `${(v.share * 100).toFixed(1)}%`,
-            ]), [1]),
-        ] : [note('No layer assignment recorded. Click "Relaunch Cluster" to populate.')]),
-    ];
-});
+// What has become of the cluster's engine (src/core/rpc_scheduler.py).
+const CLUSTER_STATES = {
+    off: 'Off',
+    waiting: 'Waiting for its computers',
+    starting: 'Loading the model',
+    ready: 'Ready',
+    failed: 'Not running, it is tried again by itself',
+};
+let shownCluster = null; // the cluster on the page, for the buttons
+let refused = ''; // why the last start or stop was refused
+let lookAgain; // the timer of this tab
 
-async function relaunchCluster() {
-    if (!confirm('Are you sure you want to relaunch the RPC cluster? In-flight requests will be interrupted.')) return;
+async function loadCluster(quiet = false) {
+    clearTimeout(lookAgain);
+    if (!quiet) refused = '';
     await fill('cluster-list', async () => {
-        const d = await ask('/admin/api/cluster/relaunch', {});
-        if (!d.success) throw new Error('Relaunch failed');
-        setTimeout(loadCluster, 2000);
-        return note('✅ Cluster relaunched successfully. Refreshing…', 'done');
-    });
+        shownCluster = (await ask('/admin/api/cluster')).cluster;
+        const running = Boolean(shownCluster && shownCluster.running);
+        byId('cluster-start').hidden = !shownCluster;
+        byId('cluster-start').textContent = running ? '🔄 Start again' : '▶️ Start';
+        byId('cluster-stop').hidden = !running;
+        return shownCluster ? [refused && note(refused, 'failed'), aboutCluster(shownCluster)].flat().filter(Boolean) : note('No cluster yet. One is created with the API of the Coordinator (/rpc-clusters).');
+    }, quiet);
+    // It changes by itself: it loads its model, and computers come and go.
+    if (shownCluster && shownCluster.running && byId('tab-cluster').classList.contains('active')) {
+        lookAgain = setTimeout(() => loadCluster(true), 3000);
+    }
+}
+
+function aboutCluster(c) {
+    const gb = (mb) => `${(mb / 1024).toFixed(1)} GB`;
+    const layers = Object.values(c.layer_assignment || {});
+    const doing = (pc) => (pc.in_use ? 'In use' : c.running ? 'Joins at the next start' : 'Online');
+    const { state, why, places, context_tokens: longest } = c.engine;
+    return [
+        h('h3', {}, c.name),
+        h('p', {},
+            pill(state === 'ready', CLUSTER_STATES[state] || state), ` ${c.model || 'No model chosen yet'}`,
+            places && h('span', { class: 'hint' }, ` · ${places} answers at once, conversations of up to ${longest.toLocaleString()} tokens`)),
+        why && note(why, 'failed'),
+        h('h4', {}, `Computers (${gb(c.memory_mb)} online)`),
+        c.computers.length ? table(['Computer', 'Status', 'Memory'], c.computers.map((pc) => [
+            pc.name, pill(pc.online, pc.online ? doing(pc) : 'Offline'), gb(pc.memory_mb),
+        ])) : note('None yet.'),
+        layers.length && h('h4', {}, 'Layers of the model at the last start'),
+        layers.length && table(['Computer', 'Address', 'Layers', 'Share'], layers.map((v) => [
+            v.hostname, `${v.wg_ip}:${v.rpc_port}`, v.end_layer < v.start_layer ? 'none' : `${v.start_layer} → ${v.end_layer}`, `${(v.share * 100).toFixed(1)}%`,
+        ]), [1]),
+    ];
+}
+
+async function switchCluster(action) {
+    const { id, running } = shownCluster;
+    const lost = 'Answers that are being written now are lost.';
+    const question = action === 'start' ? `Start the cluster again, with every computer that is online now? ${lost}` : `Stop the cluster? ${lost}`;
+    if (running && !confirm(question)) return;
+    refused = '';
+    try { await ask(`/admin/api/cluster/${id}/${action}`, {}); } catch (e) {
+        refused = `The cluster was not ${action === 'start' ? 'started' : 'stopped'}: ${e.message}`;
+    }
+    await loadCluster(true);
 }
 
 const loadRouting = () => fill('routing-list', async () => {
@@ -241,6 +277,8 @@ const LISTS = { mode: modePanel.refresh, containers: loadContainers, nodes: load
 
 const ACTIONS = {
     ...LISTS,
+    'cluster-start': () => switchCluster('start'),
+    'cluster-stop': () => switchCluster('stop'),
     backup: () => follow('/admin/api/backup/run'),
     'backup-remote': () => follow('/admin/api/backup/run?remote=true'),
     restore: () => restore(byId('restore-select').value),

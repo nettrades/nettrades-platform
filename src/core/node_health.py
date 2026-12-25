@@ -173,9 +173,7 @@ class NodeHealth:
     # Multi-GPU additions:
     vram_total_mb: int = 0
     gpu_count: int = 0
-    # NEW (2026-10): the spoke reports whether it has the current model
-    # file cached locally. Warm spares have model_cached=True and can be
-    # promoted instantly if a worker fails.
+    # Whether the node has a copy of the model file. The Nodes page shows it.
     model_cached: bool = False
     rpc_backends: List[str] = field(default_factory=list)
     per_gpu_vram_mb: List[int] = field(default_factory=list)
@@ -305,6 +303,7 @@ class NodeHealthMonitor:
         model_cached: bool = False,
         role: str = "rpc_worker",
         rpc_backends: Optional[List[str]] = None,
+        per_gpu_vram_mb: Optional[List[int]] = None,
         draining: bool = False,
     ) -> NodeHealth:
         """
@@ -381,6 +380,8 @@ class NodeHealthMonitor:
         node.model_cached = model_cached
         if rpc_backends is not None:
             node.rpc_backends = list(rpc_backends)
+        if per_gpu_vram_mb is not None:
+            node.per_gpu_vram_mb = list(per_gpu_vram_mb)
         if gpu_count:
             node.gpu_utilization[0] = gpu_utilization
             if vram_total_mb:
@@ -424,6 +425,10 @@ class NodeHealthMonitor:
     # Health query (used by the supervisor before routing)
     # -------------------------------------------------------------------------
 
+    def get(self, node_id: str) -> Optional[NodeHealth]:
+        """The node with this id, or None."""
+        return self._nodes.get(node_id)
+
     def is_node_healthy(self, node_id: str) -> bool:
         """Synchronous check used by the supervisor's routing logic."""
         node = self._nodes.get(node_id)
@@ -432,14 +437,6 @@ class NodeHealthMonitor:
     def get_healthy_nodes_by_role(self, role: str) -> List[NodeHealth]:
         """Return all healthy nodes with the given role."""
         return [n for n in self._nodes.values() if n.is_healthy and n.role == role]
-
-    def get_warm_spares(self) -> List[NodeHealth]:
-        """
-        Return all healthy nodes that have the current model cached
-        locally. These are the candidates for immediate promotion when a
-        running worker fails.
-        """
-        return [n for n in self._nodes.values() if n.is_healthy and n.model_cached]
 
     # -------------------------------------------------------------------------
     # Probe loop (pull model — still used for nodes that expose /health)

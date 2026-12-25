@@ -71,7 +71,7 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | File | Purpose |
 |---|---|
 | `app.py` | FastAPI application. Lifespan starts the health monitor. `/nodes`, `/nodes/{id}/health` endpoints. |
-| `supervisor.py` | LangGraph supervisor graph. `classify`, `medical_screening`, `routing` (legacy node name `bridge_route`), `route`, `post_process`. |
+| `supervisor.py` | LangGraph supervisor graph: `bridge_route` (chooses the inference track; the name is from a retired bridge), `classify`, `medical_screening`, `route`, `post_process`. |
 | `scripts/lib/detect.py` + `scripts/vendor/*` | Installer-time hardware detection. Writes the hub manifest. Two-phase PCI/software probe. |
 | `nettrades-netsvc/internal/gpu` + `internal/worker` | Runtime NODE detection in the Go NODE daemon (ADR-047): `gpu` finds the GPUs (nvidia-smi, rocm-smi, sysfs, system_profiler); `worker` gives each GPU its own `rpc-server` port and device pinning, and the HSA override. |
 | `node_health.py` | `NodeHealthMonitor` — asyncio, Prometheus metrics, hysteresis. |
@@ -141,14 +141,12 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `odoo-proxy` | `odoo-proxy` | 8090 | Enterprise Gateway |
 | `dynamo` | `dynamo` | 8001 | NVIDIA Dynamo frontend |
 | `llama-cpp` | `llama-cpp` | 8080 | Single-node llama.cpp |
+| `llama-rpc-master` | `llama-rpc-master` | internal 8082, 8083 | Engine of the RPC cluster; idle until one is started |
 | `self-improving` | `self-improving` | (profile) | Unsloth training |
 | `prometheus` | `prometheus` | 9090 | Metrics |
 | `grafana` | `grafana` | 3001 | Dashboards |
 | `node_exporter` | `node_exporter` | internal 9100 | System metrics |
 | `wireguard-internal` | `wireguard-internal` | 51820/udp | Internal VPN |
-
-**Not yet in docker-compose:** `llama-rpc-master`, `llama-rpc-worker-cuda`.
-Planned under `--profile rpc`.
 
 ---
 

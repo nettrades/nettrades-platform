@@ -17,13 +17,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 
-from routes._shared import get_graph, record_metrics
+from routes._shared import cluster_recovering, get_graph, record_metrics
 from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["invoke"])
-
-CLUSTER_RECOVERY_RETRY_AFTER_SECONDS = 30
 
 LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY")
 
@@ -71,8 +69,8 @@ async def invoke(
 
     Failing loudly is the correct behaviour. The user sees a clear
     message, retries once the cluster has recovered (typically within
-    tens of seconds, because the supervisor promotes a warm spare or
-    the master restarts with a reduced topology), and the conversation
+    tens of seconds, because the scheduler starts it again with the
+    computers that are left), and the conversation
     continues from the last checkpoint.
     """
     DISABLE_AUTH = os.getenv("DISABLE_AUTH", "false").lower() == "true"
@@ -150,10 +148,8 @@ async def invoke(
     if config.get("configurable", {}).get("thread_id"):
         state["thread_id"] = config["configurable"]["thread_id"]
 
-    # Demo support: allow callers to pin the inference track on the first
-    # turn of a session. Subsequent turns inherit the pin from the
-    # checkpointed state (session affinity), so this only takes effect
-    # for a fresh thread.
+    # Tests may ask for a track. A conversation that has used the RPC
+    # cluster is tied to it anyway (supervisor._stay_with_the_cluster).
     _force = state.pop("_force_track", None)
     if _force and not state.get("inference_track"):
         state["inference_track"] = _force
@@ -198,11 +194,7 @@ async def invoke(
         #      conversation transcript; the retry continues from the
         #      last completed turn.
         logger.warning(f"Cluster recovering: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(e),
-            headers={"Retry-After": str(CLUSTER_RECOVERY_RETRY_AFTER_SECONDS)},
-        )
+        raise cluster_recovering(e)
 
     except Exception as e:
         # str(e) is sometimes empty (StopIteration, CancelledError, custom
