@@ -2259,6 +2259,8 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | mode | string |  |
+| on_behalf_of |  |  |
+| previous_mode |  |  |
 
 
 ## _RelaunchRequest

@@ -8,6 +8,7 @@ Covered here:
   - GET /node-policy answers 200 to an invited operator; PUT /node-policy
     answers 403 to the operator and 200 to an admin, and the change record
     names the admin's principal ID;
+  - PUT /operational-mode names the admin who changed the mode;
   - a token is refused (401) on a route that does not declare
     require_principal, even when it is valid;
   - not invited -> 403; disabled -> 401; a bad signature -> 401;
@@ -162,6 +163,28 @@ def test_roles_decide_what_a_signed_in_principal_may_do(coordinator):
         "SELECT p.principal_id FROM nettrades_principal p WHERE p.display_name = 'adam'",
     )[0]
     assert r.json()["changed_by"] == adam
+
+
+def test_the_mode_names_the_person_who_changed_it(coordinator):
+    client, infra = coordinator
+    invite(infra, "olga", "operator")
+    invite(infra, "adam", "admin")
+    op, admin = bearer(token("olga")), bearer(token("adam"))
+
+    def switch(headers, **more):
+        return client.put(
+            "/operational-mode", headers=headers, json={"mode": "hybrid", **more}
+        )
+
+    assert switch(op).status_code == 403
+    # Only a service with the service key speaks for someone else.
+    assert switch(admin, on_behalf_of="olga").status_code == 403
+    r = switch(admin)
+    assert r.status_code == 200, r.text
+    assert r.json()["changed_by"].startswith("prn_")
+    assert r.json()["changed_by_name"] == "adam"
+    seen = client.get("/operational-mode", headers=op).json()
+    assert (seen["mode"], seen["changed_by_name"]) == ("hybrid", "adam")
 
 
 def test_a_token_is_refused_on_routes_that_do_not_accept_sign_in(coordinator):

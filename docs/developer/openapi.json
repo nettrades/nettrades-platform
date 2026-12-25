@@ -481,6 +481,36 @@
             ],
             "title": "Mode",
             "type": "string"
+          },
+          "on_behalf_of": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Behalf Of"
+          },
+          "previous_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sovereign",
+                  "hybrid",
+                  "cloud"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Mode"
           }
         },
         "required": [

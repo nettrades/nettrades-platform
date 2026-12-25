@@ -29,6 +29,15 @@ UI = REPO / "deploy" / "docker" / "nettrades-ui"
 PAGES = sorted((UI / "templates").glob("*.html"))
 SCRIPTS = sorted((UI / "static").glob("*.js"))
 STYLES = sorted((UI / "static").glob("*.css"))
+# Files the image takes from the Launcher, so both show the same thing.
+SHARED = [
+    REPO / m
+    for m in re.findall(
+        r"^COPY (launcher/\S+) \./static/$",
+        (UI / "Dockerfile").read_text(encoding="utf-8"),
+        re.M,
+    )
+]
 ADMIN = {"uid": 2, "username": "ada", "name": "Ada", "is_admin": True}
 
 _DRIVER = textwrap.dedent("""
@@ -201,18 +210,11 @@ def test_a_page_has_no_script_or_style_inside_it(path):
 @pytest.mark.parametrize("path", PAGES, ids=lambda p: p.name)
 def test_a_page_only_asks_for_files_the_image_has(path):
     page = _Page(path.read_text(encoding="utf-8"))
-    copied = re.findall(
-        r"^COPY \S+/([\w.-]+) \./static/$",
-        (UI / "Dockerfile").read_text(encoding="utf-8"),
-        re.M,
-    )
-    have = {f"/static/{n}" for n in copied} | {
-        f"/static/{p.name}" for p in (UI / "static").iterdir()
-    }
+    have = {f"/static/{p.name}" for p in [*SHARED, *(UI / "static").iterdir()]}
     assert page.files and set(page.files) <= have
 
 
-@pytest.mark.parametrize("path", SCRIPTS + STYLES, ids=lambda p: p.name)
+@pytest.mark.parametrize("path", SCRIPTS + STYLES + SHARED, ids=lambda p: p.name)
 def test_a_script_never_reads_text_as_html_and_names_no_other_site(path):
     text = path.read_text(encoding="utf-8")
     for bad in (
@@ -224,15 +226,29 @@ def test_a_script_never_reads_text_as_html_and_names_no_other_site(path):
         r"setHTMLUnsafe",
         r"createContextualFragment",
         r"@import",
-        r"(https?:)?//[\w-]+\.[a-z]{2,}",
+        # An address of another site, with or without its scheme.
+        r"https?://[\w-]+\.[a-z]{2,}",
+        r"""["'`(]\s*//[\w-]+\.[a-z]{2,}""",
     ):
         assert not re.search(bad, text), f"{path.name}: {bad}"
 
 
-def test_the_image_gets_the_formatter_the_launcher_uses():
+def test_the_image_shares_files_with_the_launcher():
+    # The formatter of the answers, and the buttons of the operational mode.
+    assert [p.name for p in SHARED] == [
+        "markdown.js",
+        "mode-switch.js",
+        "mode-switch.css",
+    ]
     dockerfile = (UI / "Dockerfile").read_text(encoding="utf-8")
-    assert "\nCOPY launcher/markdown.js ./static/\n" in dockerfile
     assert "\nCOPY deploy/docker/nettrades-ui/static/ ./static/\n" in dockerfile
-    assert '"/static/markdown.js"' in (UI / "templates" / "index.html").read_text()
-    # Its own copy here would be a second one to keep up to date.
-    assert not (UI / "static" / "markdown.js").exists()
+    for path in SHARED:
+        assert path.is_file()
+        used = [
+            p.name
+            for p in PAGES
+            if f'"/static/{path.name}"' in p.read_text(encoding="utf-8")
+        ]
+        assert used, path.name
+        # Its own copy here would be a second one to keep up to date.
+        assert not (UI / "static" / path.name).exists()

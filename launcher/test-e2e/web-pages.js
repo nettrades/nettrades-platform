@@ -10,7 +10,9 @@
 //     - an answer appears as it is written, with its formatting;
 //     - what comes from a model, a NODE or a person is shown as text;
 //     - opening a tab of the console only reads, and a button does what it
-//       says, or the page says why not.
+//       says, or the page says why not;
+//     - the operational mode is switched with one press when the new mode is
+//       stricter, and only after a "yes" when it is looser.
 //   The files here belong to the app, but the tools to open a page in a
 //   browser on CI are the Launcher's.
 //   Prints a JSON summary and exits 1 on any failure.
@@ -50,7 +52,14 @@ const bodies = {}; // the last body sent to an address
 let questionCame;  // called when a question arrives, with the function that writes the answer
 const question = new Promise((r) => { questionCame = r; });
 
+// The files the image takes from the Launcher (markdown.js and others).
+const SHARED = [...read(UI, 'Dockerfile').matchAll(/^COPY launcher\/(\S+) \.\/static\/$/gm)].map((m) => m[1]);
+
+const MODE_NAMES = { sovereign: '100% Sovereign AI', hybrid: 'Hybrid Mode', cloud: 'Cloud' };
+const mode = (value) => ({ mode: value, name: MODE_NAMES[value], changed_at: '2026-12-24T10:00:00Z', changed_by: 'service:x', changed_by_name: EVIL, connected: { marketplace: [], external: [EVIL] } });
+
 const LISTS = {
+    '/admin/api/operational-mode': mode('sovereign'),
     '/api/models': [{ id: 'qwen3.5-9b', name: `Qwen ${EVIL}` }],
     '/api/health': { status: 'ok' },
     '/admin/api/backups': [{ name: `nettrades-backup-1 ${EVIL}`, path: "/backups/it's.tar.gz", size: 5 * 1024 * 1024, created: 1766600000 }],
@@ -71,11 +80,19 @@ const server = http.createServer((req, res) => {
         res.end(body);
     };
     const json = (d, status) => send('application/json', JSON.stringify(d), status);
-    if (req.method === 'POST') {
+    if (req.method === 'POST' || req.method === 'PUT') {
         let body = '';
         req.on('data', (d) => { body += d; });
         req.on('end', () => {
             bodies[pathname] = body;
+            if (req.method === 'PUT') {
+                // Like the Coordinator: a change decided on another mode than the one in force is refused.
+                const now = LISTS[pathname];
+                const change = JSON.parse(body);
+                if (change.previous_mode !== now.mode) return json({ detail: `Someone changed the mode in the meantime. It is now ${now.name}.` }, 409);
+                LISTS[pathname] = mode(change.mode);
+                return json(LISTS[pathname]);
+            }
             const script = { '/admin/api/backup/run': 'backup.sh', '/admin/api/restore': 'restore.sh' }[pathname];
             if (pathname === '/api/chat') {
                 res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Content-Security-Policy': POLICY });
@@ -88,6 +105,7 @@ const server = http.createServer((req, res) => {
                 setTimeout(() => res.end(`uting: ${script}\n\ndata: ${EVIL}\n\ndata: [DONE] exit=0\n\n`), 50);
             } else if (pathname === '/admin/api/backup/config') json({ detail: 'The schedule is not a cron expression' }, 400);
             else json({ success: true, ok: true, message: 'Reachable' });
+            return undefined;
         });
         return;
     }
@@ -96,7 +114,7 @@ const server = http.createServer((req, res) => {
     if (pathname === '/admin') return send('text/html', page('admin.html', { user_name: `ada ${EVIL}`, asr_service_url: 'http://asr:9000' }));
     if (pathname === '/admin/login') return send('text/html', page('login.html', { error: EVIL }));
     const name = path.basename(pathname);
-    const file = name === 'markdown.js' ? path.join(ROOT, name) : path.join(UI, 'static', name);
+    const file = SHARED.includes(name) ? path.join(ROOT, name) : path.join(UI, 'static', name);
     if (!pathname.startsWith('/static/') || !fs.existsSync(file)) return send('text/plain', 'not found', 404);
     return send(name.endsWith('.css') ? 'text/css' : 'text/javascript', fs.readFileSync(file));
 });
@@ -149,9 +167,41 @@ app.whenReady().then(async () => {
     violations.push(...p.violations);
     p.win.destroy();
 
-    // The admin console: every tab, then the buttons.
+    // The admin console: it opens on the operational mode.
     asked.length = 0;
     p = await visit(`${base}/admin`);
+    const inForce = (value) => `document.querySelector('#tab-mode.active [data-mode=${value}][aria-pressed=true]') && document.querySelectorAll('#tab-mode [aria-pressed=true]').length === 1`;
+    const asksFirst = "document.querySelector('.mode-switch-question').hidden === false";
+    const said = "document.querySelector('.mode-switch-status').textContent";
+    const puts = () => asked.filter((a) => a.startsWith('PUT '));
+    const choose = (value) => p.js(`document.querySelector('[data-mode=${value}]').click(); 0;`);
+    await p.until('the mode in force', inForce('sovereign'));
+    checks.onlyTheOpenTabIsLoaded = asked.filter((a) => a.includes('/admin/api/')).join() === 'GET /admin/api/operational-mode';
+    checks.whoChoseTheMode = await p.js("document.querySelector('.mode-switch-detail').textContent.startsWith('Chosen by <img')");
+    await choose('sovereign');
+    checks.theModeInForceDoesNothing = await p.js(`!(${asksFirst}) && ${said} === ''`);
+    await choose('cloud');
+    checks.aLooserModeAsks = await p.js(`${asksFirst} && document.querySelector('.mode-switch-question').textContent.includes('Connected now: <img') && document.activeElement.textContent === 'Keep 100% Sovereign AI'`);
+    await p.js("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 0;");
+    checks.escapeKeepsTheMode = await p.js(`!(${asksFirst}) && !!(${inForce('sovereign')}) && document.activeElement.dataset.mode === 'cloud'`);
+    await choose('hybrid');
+    await p.js("document.querySelector('.mode-switch-answers .btn-secondary').click(); 0;");
+    checks.noKeepsTheMode = await p.js(`!(${asksFirst}) && !!(${inForce('sovereign')})`) && puts().length === 0;
+    await choose('hybrid');
+    await p.js("document.querySelector('.mode-switch-answers .btn-primary').click(); 0;");
+    await p.until('the new mode', `${inForce('hybrid')} && ${said}.startsWith('Switched to 🟡 Hybrid Mode.')`);
+    checks.aChangeNamesBothModes = puts().length === 1 && bodies['/admin/api/operational-mode'] === '{"mode":"hybrid","previous_mode":"sovereign"}';
+    LISTS['/admin/api/operational-mode'] = mode('cloud'); // someone else, while this page was open
+    await choose('sovereign');
+    await p.until('that someone else changed it', `${inForce('cloud')} && ${said} === 'Not switched: Someone changed the mode in the meantime. It is now Cloud.'`);
+    await choose('sovereign');
+    await p.until('the stricter mode, without a question', inForce('sovereign'));
+    checks.aStricterModeIsOnePress = puts().length === 3;
+    checks.modeIsText = await p.js(harmless);
+
+    // Every tab, then the buttons.
+    asked.length = 0;
+    await p.js("document.querySelector('[data-tab=backup]').click(); 0;");
     await p.until('the backups', "document.querySelector('.backup-item')");
     checks.themeIsKept = await p.js('document.documentElement.dataset.theme') === theme;
     checks.adminName = await p.js("document.querySelector('.header strong').textContent.startsWith('ada <img')");
@@ -163,6 +213,7 @@ app.whenReady().then(async () => {
         studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
         voice: "document.getElementById('asr-url').value === 'http://asr:9000'",
         settings: "document.getElementById('tab-settings').offsetHeight > 0",
+        mode: "document.querySelectorAll('.mode-switch-button').length === 3",
         backup: "document.getElementById('repo-url').value === '/mnt/backup'",
     };
     for (const [tab, there] of Object.entries(shows)) {

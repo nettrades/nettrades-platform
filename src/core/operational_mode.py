@@ -22,6 +22,9 @@
 #       with one of three destinations: LOCAL, MARKETPLACE, EXTERNAL.
 #       Per-cluster fallback settings are checked as well, so they can only
 #       narrow what the mode allows, never widen it.
+#     * A change can name the mode it was decided on (expected). When another
+#       administrator has changed the mode since, nothing is stored and
+#       ModeChanged says which mode is in force.
 #
 #   Reading the mode:
 #     refresh()      async; reads the database (through the pool given to
@@ -81,6 +84,15 @@ _ALLOWED = {
     HYBRID: frozenset({LOCAL, MARKETPLACE}),
     CLOUD: frozenset({LOCAL, MARKETPLACE, EXTERNAL}),
 }
+
+
+class ModeChanged(Exception):
+    """The mode in force is not the one the change was decided on."""
+
+    def __init__(self, in_force: str):
+        super().__init__(f"the mode in force is {DISPLAY[in_force]}")
+        self.in_force = in_force
+
 
 # How long cached_mode() trusts the last database read. After that it
 # answers "sovereign" until the next refresh() succeeds.
@@ -229,11 +241,14 @@ async def refresh() -> str:
     return _cached or DEFAULT
 
 
-async def set_mode(pool, mode: str, *, changed_by: str) -> dict:
+async def set_mode(
+    pool, mode: str, *, changed_by: str, expected: Optional[str] = None
+) -> dict:
     """Store a new mode and its change record in one transaction.
 
-    Raises ValueError for an unknown mode and psycopg.Error if it could not
-    be saved; in both cases the previous mode stays in force.
+    Raises ValueError for an unknown mode, ModeChanged if ``expected`` is
+    given and is not the mode in force, and psycopg.Error if the change could
+    not be saved; in each case the previous mode stays in force.
     """
     if mode not in _ALLOWED:
         raise ValueError(f"unknown operational mode {mode!r}")
@@ -244,6 +259,9 @@ async def set_mode(pool, mode: str, *, changed_by: str) -> dict:
                     "SELECT mode FROM nettrades_operational_mode WHERE id = 1 FOR UPDATE"
                 )
                 prev = await cur.fetchone()
+                before = prev["mode"] if prev else DEFAULT
+                if expected is not None and expected != before:
+                    raise ModeChanged(before)
                 await cur.execute(
                     "INSERT INTO nettrades_operational_mode (id, mode, changed_by, changed_at)"
                     " VALUES (1, %s, %s, now())"
@@ -256,7 +274,7 @@ async def set_mode(pool, mode: str, *, changed_by: str) -> dict:
                 await cur.execute(
                     "INSERT INTO nettrades_operational_mode_change"
                     " (previous_mode, mode, changed_by) VALUES (%s, %s, %s)",
-                    (prev["mode"] if prev else DEFAULT, mode, changed_by),
+                    (before, mode, changed_by),
                 )
                 if (prev["mode"] if prev else DEFAULT) != mode:
                     # Admins and operators learn of the change (#266), in

@@ -10,14 +10,17 @@
     <title>NETTRADES Admin Console</title>
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/admin.css">
+    <link rel="stylesheet" href="/static/mode-switch.css">
     <script defer src="/static/dom.js"></script>
+    <script defer src="/static/mode-switch.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
 <body>
 
     <aside class="sidebar">
         <div class="logo"><span>🧠</span> NETTRADES <span class="badge">ADMIN</span></div>
-        <button class="nav-item active" data-tab="backup">💾 Backup &amp; Restore</button>
+        <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
+        <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
         <button class="nav-item" data-tab="containers">🐳 Containers</button>
         <button class="nav-item" data-tab="nodes">🌐 Nodes</button>
         <button class="nav-item" data-tab="cluster">🕸️ Cluster</button>
@@ -29,7 +32,7 @@
 
     <main class="main">
         <div class="header">
-            <h2 id="page-title">💾 Backup &amp; Restore</h2>
+            <h2 id="page-title">🚦 Operational mode</h2>
             <div class="row">
                 <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
                 <a href="/" class="link">← Back to chat</a>
@@ -38,8 +41,11 @@
             </div>
         </div>
 
+        <!-- ── Operational mode: the three buttons (mode-switch.js) ── -->
+        <div class="tab-content active" id="tab-mode"></div>
+
         <!-- ── Backup ── -->
-        <div class="tab-content active" id="tab-backup">
+        <div class="tab-content" id="tab-backup">
             <div class="halves">
                 <div class="card">
                     <h3>📤 Backup</h3>

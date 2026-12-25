@@ -10,6 +10,8 @@
 //   with "Set by your organisation", and a mode looser than the
 //   organisation's can't be chosen. The daemon enforces the same rule and
 //   answers 409 to a looser value; this file only presents it.
+//   The mode itself is shown and changed with three buttons, which take what
+//   they need from here (mode-switch.js).
 //
 //   index.html loads it as a plain script (PolicyView), before page.js;
 //   main.js and the tests load it through module.exports.
@@ -78,6 +80,7 @@
             ok: !!d,
             error: d ? '' : (r && r.error) || 'the NODE did not answer',
             enrolled,
+            organisationMode: orgMode,
             mode: { value: mode, label: labelOf(mode), detail },
             modes,
             selectedMode,
@@ -102,35 +105,24 @@
         return true;
     }
 
-    // The PUT /v1/policy body for the person's choices, or null if they are
-    // not valid. "Follow the organisation" sends the mode as null, which
-    // removes the local limit. A format the organisation switched off is
-    // left out: the body is a merge patch, so the stored value is kept and
-    // the organisation's value decides it; sending it as on would loosen
-    // the organisation's policy and be refused.
-    function settingsBody(view, choice) {
-        if (!view || !isObj(choice) || !isObj(choice.formats)) return null;
-        const body = {};
-        if (choice.mode !== '') {
-            if (RANK[choice.mode] === undefined) return null;
-            body.operational_mode = choice.mode;
-        } else if (view.enrolled) {
-            body.operational_mode = null;
-        } else {
-            return null;
-        }
+    // The PUT /v1/policy body for the person's choice of formats, or null if
+    // it is not valid. A format the organisation switched off is left out:
+    // the body is a merge patch, so the stored value is kept and the
+    // organisation's value decides it; sending it as on would loosen the
+    // organisation's policy and be refused. The mode is changed on its own
+    // (mode-control.js).
+    function formatsBody(view, formats) {
+        if (!view || !isObj(formats)) return null;
         const f = {};
         for (const x of view.formats) {
             if (x.locked) continue;
-            const v = choice.formats[x.key];
-            if (typeof v !== 'boolean') return null;
-            f[x.key] = v;
+            if (typeof formats[x.key] !== 'boolean') return null;
+            f[x.key] = formats[x.key];
         }
-        body.api_formats = f;
-        return validBody(body) ? body : null;
+        return { api_formats: f };
     }
 
-    const api = { policyView, settingsBody, validBody, FORMATS };
+    const api = { policyView, formatsBody, validBody, FORMATS };
     root.PolicyView = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

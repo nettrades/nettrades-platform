@@ -122,7 +122,7 @@ A developer commits their key to a public repository.
 | 2 Self-service keys on the Coordinator | Yes: keys, workspaces and quotas (#179); Chat Completions and the model list (#26) | Yes: #26, #179 |
 | 3 Large model on pooled capacity | Only through `/invoke` | Yes: #26, #180 |
 | 4 Agent mode | Partly: the NODE streams and passes tools | Yes, with a compatibility test suite |
-| 5 Administrator decides: operational mode first, then cost, quality and speed | Partly: the three modes exist, in the Odoo proxy | Yes: ADR-045 decisions 8 and 9, #185, #184, #180 |
+| 5 Administrator decides: operational mode first, then cost, quality and speed | Partly: the three modes are set by the administrator and applied to every request (#185, #428); cost, quality and speed are not weighed yet | Yes: ADR-045 decisions 8 and 9, #185, #184, #180 |
 | 6 Leaked key | No | Yes: #178, #179 |
 
 The proposed decisions cover the whole use case. The work is in the issues

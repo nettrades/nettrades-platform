@@ -2,8 +2,9 @@
 # FILE: deploy/docker/nettrades-ui/app/admin.py
 # =============================================================================
 # PURPOSE:
-#   Admin console router. Serves the multi-tab admin UI (Backup, Containers,
-#   LangGraph Studio, Voice, Nodes, Cluster, Routing) and the JSON API behind it.
+#   Admin console router. Serves the multi-tab admin UI (Operational mode,
+#   Backup, Containers, LangGraph Studio, Voice, Nodes, Cluster, Routing) and
+#   the JSON API behind it.
 #
 # AUTH:
 #   Every route requires an authenticated session where user["is_admin"] is
@@ -20,7 +21,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 from urllib.parse import urlsplit
 
 import httpx
@@ -276,6 +277,70 @@ async def admin_index(request: Request, user=Depends(require_admin)):
             ),
         },
     )
+
+
+# -----------------------------------------------------------------------------
+# Operational mode (#428, ADR-045 decision 8)
+# -----------------------------------------------------------------------------
+# The three buttons on the page (static/mode-switch.js, the Launcher's panel).
+# The Coordinator stores and enforces the mode. This app calls it with the
+# service key and says who pressed the button, so the change record names the
+# administrator. Mode names here are the ones the Coordinator stores.
+class ModeChange(BaseModel):
+    mode: Literal["sovereign", "hybrid", "cloud"]
+    previous_mode: Literal["sovereign", "hybrid", "cloud"]
+
+
+async def _operational_mode(method: str, body: Optional[dict] = None) -> dict:
+    """The Coordinator's answer, or an error whose text the page can show."""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.request(
+                method,
+                f"{LANGGRAPH_URL}/operational-mode",
+                headers={"X-API-Key": LANGGRAPH_API_KEY},
+                json=body,
+            )
+        answer = r.json()
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=_log_failure("Asking the Coordinator for the operational mode"),
+        ) from None
+    if r.status_code == 200:
+        return answer
+    problem = answer.get("detail") if isinstance(answer, dict) else None
+    now = problem.get("name") if isinstance(problem, dict) else None
+    if r.status_code == 409 and now:
+        text = f"Someone changed the mode in the meantime. It is now {now}."
+    elif r.status_code == 503 and now:
+        text = f"The Coordinator could not save it. The mode is still {now}."
+    else:
+        logger.error("Operational mode: the Coordinator answered %s", r.status_code)
+        text = f"The Coordinator answered HTTP {r.status_code}."
+    # Any other status is between this app and the Coordinator. A 401 about the
+    # service key, for example, says nothing about the administrator's sign-in.
+    code = r.status_code if r.status_code in (409, 503) else 502
+    raise HTTPException(status_code=code, detail=text)
+
+
+@router.get("/api/operational-mode")
+async def get_operational_mode(user=Depends(require_admin)):
+    return await _operational_mode("GET")
+
+
+@router.put("/api/operational-mode")
+async def put_operational_mode(change: ModeChange, user=Depends(require_admin)):
+    name = "".join(c for c in user["username"] if c.isprintable()).strip()[:120]
+    body = {**change.model_dump(), "on_behalf_of": name or None}
+    answer = await _operational_mode("PUT", body)
+    logger.warning(
+        "Operational mode changed from %s to %s by %s",
+        change.previous_mode,
+        change.mode,
+        name,
+    )
+    return answer
 
 
 # -----------------------------------------------------------------------------
