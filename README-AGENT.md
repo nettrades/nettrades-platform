@@ -782,7 +782,7 @@ For other issues it is:
 
 * Edit source.
 
-* Run a full redeploy using ./scripts/nettrades-setup.sh all --force 
+* Repeat the installation with `./scripts/nettrades-setup.sh coordinator --force`. It brings the code that is here now and keeps the data, the passwords and `.env`. Only `--reset-data` deletes data; use it only when the owner asks for that.
 
 * Read the output. If any check fails. 
 

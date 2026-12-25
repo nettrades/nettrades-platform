@@ -149,7 +149,7 @@ Run `./scripts/install-modules.sh --force` from the project root. If the command
 
 ### How do I upgrade Odoo modules?
 
-After `git pull`, run `./scripts/prepare-odoo-addons.sh --force` and then `./scripts/install-modules.sh --upgrade`. The data stays.
+Run `./scripts/backup.sh`, `git pull` and `./scripts/nettrades-setup.sh --phases=2,4 --force`. Phase 2 builds the modules into Odoo's image and Phase 4 updates them. The data stays.
 
 ### Why do modules show "Activate" instead of "Upgrade"?
 

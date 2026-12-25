@@ -815,14 +815,14 @@ If the database and `.env` ever have different passwords, repeat Phase 2: it set
 
 ### 📦 Installing Future Modules
 
-The all profile automatically installs all NETTRADES modules. If you need to install or update them later, run:
+The all profile automatically installs all NETTRADES modules. If you need to install or update them later, run the two phases that build them into Odoo's image and install them. The data stays.
 
 ```bash
 
 cd ~/nettrades-platform
+./scripts/backup.sh
 git pull
-./scripts/prepare-odoo-addons.sh --force
-./scripts/install-modules.sh --force
+./scripts/nettrades-setup.sh --phases=2,4 --force
 
 ```
 
