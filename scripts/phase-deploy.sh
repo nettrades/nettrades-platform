@@ -377,7 +377,6 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     LOGS_DIR="$PROJECT_ROOT/logs"
     DYNAMO_DATA_DIR="$DEPLOY_DIR/dynamo-data"
     MODELS_DIR="$DYNAMO_DATA_DIR/models"
-    ODOO_DATA_DIR="$DEPLOY_DIR/odoo-data"
 
     if [[ ! -f "$ENV_FILE" ]]; then
         log_error ".env not found. Please run Phase 1 first."
@@ -654,7 +653,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     log_step "Creating required directories..."
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
-    mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR" "$ODOO_DATA_DIR"
+    mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
     mkdir -p "redirector/landing-page"
 
     # Host folders under the home directory that docker-compose.yaml
@@ -848,52 +847,15 @@ EOF
     fi
 
     # -----------------------------------------------------------------------------
-    # Build custom Docker images
+    # Download and build all images
     # -----------------------------------------------------------------------------
-    log_step "Building custom Docker images..."
-
-    ODOO_DOCKERFILE="$DEPLOY_DIR/Dockerfile.odoo"
-    if [[ -f "$ODOO_DOCKERFILE" ]]; then
-        if [[ "$FORCE" == true ]] || ! docker image inspect nettrades-odoo:latest &>/dev/null; then
-            log_info "Building Odoo image (force=$FORCE)..."
-            docker build -f "$ODOO_DOCKERFILE" -t nettrades-odoo:latest "$DEPLOY_DIR"
-            log_success "Odoo image built"
-        else
-            log_success "Odoo image already exists (use --force to rebuild)"
-        fi
-    else
-        log_warning "Dockerfile.odoo not found – skipping Odoo image build"
+    log_step "Downloading and building the images (the first time this takes several minutes)..."
+    if ! nettrades_fetch_images; then
+        log_error "Not all images could be downloaded and built. The messages above say why."
+        log_error "If the network was the reason, run the same command again: what is here already stays."
+        exit 1
     fi
-
-    LANGGRAPH_DOCKERFILE="$PROJECT_ROOT/src/core/Dockerfile"
-    if [[ -f "$LANGGRAPH_DOCKERFILE" ]]; then
-        if [[ "$FORCE" == true ]] || ! docker image inspect nettrades-langgraph:latest &>/dev/null; then
-            log_info "Building LangGraph image (force=$FORCE)..."
-            docker build -f "$LANGGRAPH_DOCKERFILE" -t nettrades-langgraph:latest "$PROJECT_ROOT/src/core"
-            log_success "LangGraph image built"
-        else
-            log_success "LangGraph image already exists (use --force to rebuild)"
-        fi
-    else
-        log_warning "Dockerfile for LangGraph not found – skipping build"
-    fi
-
-    # -----------------------------------------------------------------------------
-    # Query the Odoo user UID from the built image
-    # -----------------------------------------------------------------------------
-    ODOO_UID=""
-    if docker image inspect nettrades-odoo:latest &>/dev/null; then
-        ODOO_UID=$(docker run --rm nettrades-odoo:latest id -u odoo 2>/dev/null || echo "")
-    fi
-    if [[ -z "$ODOO_UID" ]]; then
-        log_warning "Could not determine Odoo UID from image. Falling back to UID 100."
-        ODOO_UID="100"
-    fi
-    log_info "Odoo user UID: $ODOO_UID"
-
-    mkdir -p "$ODOO_DATA_DIR"
-    chown -R "$ODOO_UID:$ODOO_UID" "$ODOO_DATA_DIR" 2>/dev/null || true
-    log_success "Odoo data directory permissions set to UID $ODOO_UID"
+    log_success "All images are here"
 
     # -----------------------------------------------------------------------------
     # Generate init-db.sql with all NETTRADES tables
@@ -1302,21 +1264,6 @@ EOF
         log_warning "init-databases.sh not found — skipping Phase 1a."
     fi
 
-    # -----------------------------------------------------------------------------
-    # Build and start the full Docker Compose stack (with retry)
-    # -----------------------------------------------------------------------------
-    log_step "Building and starting Docker Compose stack (with retries)..."
-
-    # nettrades_compose (lib/compose-gpu.sh) adds docker-compose.gpu.yaml on GPU hosts. A bare
-    # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
-    # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
-    RUNTIME_ODOO="${RUNTIME_ODOO:-}" \
-    RUNTIME_LANGGRAPH="${RUNTIME_LANGGRAPH:-}" \
-    RUNTIME_SELF_IMPROVING="${RUNTIME_SELF_IMPROVING:-}" \
-    RUNTIME_UI="${RUNTIME_UI:-}" \
-    RUNTIME_DYNAMO="${RUNTIME_DYNAMO:-}" \
-    RUNTIME_POSTGRES="${RUNTIME_POSTGRES:-}" \
-    RUNTIME_VALKEY="${RUNTIME_VALKEY:-}" \
     # NODE TLS certificate (#192): made or renewed before langgraph-server
     # starts, because it is read at startup. Without a NODE address in .env
     # this does nothing, and NODEs can only enrol from this computer.
@@ -1325,7 +1272,16 @@ EOF
             || log_warning "NODE TLS certificate could not be made: NODEs on other computers cannot enrol. Run scripts/init-node-tls.sh to see why."
     fi
 
-    nettrades_compose up -d --build
+    # -----------------------------------------------------------------------------
+    # Start the full Docker Compose stack
+    # -----------------------------------------------------------------------------
+    log_step "Starting the Docker Compose stack..."
+
+    # nettrades_compose (lib/compose-gpu.sh) adds docker-compose.gpu.yaml on GPU hosts. A bare
+    # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
+    # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
+    # The images are here already (nettrades_fetch_images above).
+    nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
     # Phase 1a — OpenBao bootstrap (ADR-020)
@@ -1379,7 +1335,7 @@ EOF
         fi
     fi
 
-    # The main "docker compose up -d --build" command it will not start self-improving because it now uses profile
+    # The start above leaves out self-improving, which has a profile of its own.
     # Self-improving can be started with "docker compose --profile finetune up -d self-improving"
 
     if [[ "${WITH_FINETUNE:-false}" == "true" ]]; then

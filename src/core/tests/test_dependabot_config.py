@@ -8,6 +8,7 @@ has an entry, and that major versions come one per pull request (AGENTS.md
 makes a major bump a separate decision).
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -16,12 +17,13 @@ import yaml
 REPO = Path(__file__).resolve().parents[3]
 CONFIG = REPO / ".github" / "dependabot.yml"
 
-# What Dependabot looks for in a directory, per ecosystem.
+# What Dependabot looks for in a directory, per ecosystem. For docker it reads
+# every file with "dockerfile" in its name, such as Dockerfile.langgraph.
 MANIFESTS = {
-    "pip": ("requirements.txt", "requirements-dev.txt", "pyproject.toml"),
-    "npm": ("package.json",),
-    "gomod": ("go.mod",),
-    "docker": ("Dockerfile",),
+    "pip": r"requirements(-dev)?\.txt|pyproject\.toml",
+    "npm": r"package\.json",
+    "gomod": r"go\.mod",
+    "docker": r"(?i).*dockerfile.*",
 }
 
 # The manifests of the code we build and ship. Each must have an entry.
@@ -31,7 +33,8 @@ SHIPPED = [
     ("npm", "/launcher"),
     ("gomod", "/nettrades-netsvc"),
     ("gomod", "/deploy/kubernetes/distributed-gpu/controller/wg-peer-manager"),
-    ("docker", "/src/core"),
+    ("docker", "/deploy/docker"),
+    ("docker", "/deploy/docker/nettrades-ui"),
     ("github-actions", "/"),
 ]
 
@@ -54,8 +57,27 @@ def test_every_entry_points_at_a_manifest(config):
         if eco == "github-actions":
             assert (REPO / ".github" / "workflows").is_dir()
             continue
-        names = MANIFESTS[eco]
-        assert any((folder / n).is_file() for n in names), f"{eco} {d}: none of {names}"
+        wanted = MANIFESTS[eco]
+        assert any(
+            f.is_file() and re.fullmatch(wanted, f.name) for f in folder.iterdir()
+        ), f"{eco} {d}: no file like {wanted}"
+
+
+def test_the_coordinators_own_images_are_covered(config):
+    """The folders of the Dockerfiles that Compose builds for the default
+    installation, except the Odoo proxy, which leaves the platform (ADR-043)."""
+    compose = REPO / "deploy" / "docker" / "docker-compose.yaml"
+    folders = {
+        "/" + str(Path(b["dockerfile"]).parent)
+        for s in yaml.safe_load(compose.read_text(encoding="utf-8"))[
+            "services"
+        ].values()
+        if isinstance(b := s.get("build"), dict) and "dockerfile" in b
+    }
+    have = {
+        u["directory"] for u in config["updates"] if u["package-ecosystem"] == "docker"
+    }
+    assert folders and folders <= have, folders - have
 
 
 def test_every_shipped_manifest_has_an_entry(config):
