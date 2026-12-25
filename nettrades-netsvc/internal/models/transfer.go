@@ -8,7 +8,8 @@
 //   rest of the file with an HTTP range. It gives up after maxTries attempts
 //   in a row that brought nothing new; what has arrived is kept, and the
 //   person can continue later. A connection that is open but silent for
-//   "stall" counts as lost.
+//   "stall" counts as lost. Only the time spent waiting for the site counts,
+//   not the time the drive needs to save what has arrived.
 //
 //   Not tried again, because it would end the same way: an answer such as
 //   404, an address that must not be reached, an untrusted certificate, a
@@ -39,7 +40,7 @@ import (
 
 // timing holds the waits, so that tests don't need minutes.
 type timing struct {
-	stall     time.Duration // an open connection without data for this long is lost
+	stall     time.Duration // waiting this long for the next data: the connection is lost
 	backoff   []time.Duration
 	maxTries  int           // attempts in a row without new data before giving up
 	maxWait   time.Duration // the longest Retry-After that is followed
@@ -89,7 +90,7 @@ func (d *Downloader) fetch(ctx context.Context, j *job) (kept bool, err error) {
 		return false, err
 	}
 	defer root.Close() // after the file in it, which is closed below
-	p, err := openPart(root, req)
+	p, err := openPart(root, req, d.sync)
 	if err != nil {
 		return false, err
 	}
@@ -223,9 +224,13 @@ func (d *Downloader) attempt(ctx context.Context, j *job, dr Request, p *partFil
 	defer stall.Stop()
 	buf := make([]byte, 1<<20)
 	for {
+		// The clock runs only while we wait for the site. Saving 256 MB can
+		// take a slow drive longer than a minute, and the site isn't silent
+		// then: we aren't listening.
+		stall.Reset(d.timing.stall)
 		k, rerr := resp.Body.Read(buf)
+		stall.Stop()
 		if k > 0 {
-			stall.Reset(d.timing.stall)
 			if p.size+int64(k) > d.MaxBytes {
 				return got, discard("download exceeded the %d byte limit", d.MaxBytes)
 			}

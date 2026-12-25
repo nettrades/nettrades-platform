@@ -13,24 +13,12 @@
 version: 1
 
 # max_active restored to 3 on 2026-12-12 after PR #72 (commit e10fc19)
-# landed the acquire_root retry. Three of the four test_openbao_init.py
-# entries were timing-sensitive failures (port collision, Raft leader
-# election race) that the retry loop now covers. The remaining entry
-# (test_put_stores_secrets_merges_and_leaves_no_root) is a genuine
-# assertion failure with a distinct root cause; it stays quarantined
-# with its existing expiry. See #60.
+# landed the acquire_root retry, which covers the timing-sensitive failures
+# (port collision, Raft leader election race) of test_openbao_init.py. The
+# last of the four entries, test_put_stores_secrets_merges_and_leaves_no_root
+# (#60), ended on 2026-12-25: the test passes with the OpenBao version of CI
+# and with the one that is deployed (#486).
 max_active: 3
 max_duration_days: 14
 
-quarantine:
-  - test: tests/test_openbao_init.py::test_put_stores_secrets_merges_and_leaves_no_root
-    owner: nettrades
-    issue: 60
-    since: 2026-12-11
-    expires: 2026-12-25
-    reason: >-
-      Passes locally in 38.20s with BAO_BIN=/usr/local/bin/bao. FAILS in CI
-      at 42% — assertion inside the test body, not a hang. This is NOT the
-      empty-ROOT_TOKEN flake fixed by PR #72; it needs its own investigation
-      before un-quarantine. The four port-collision and Raft-race entries
-      that PR #72 does fix were removed on 2026-12-12.
+quarantine: []
