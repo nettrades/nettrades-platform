@@ -450,7 +450,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
             log_success "pgcrypto extension enabled"
             return 0
         else
-            log_warning "Could not enable pgcrypto – emergency user creation may fail"
+            log_warning "Could not enable the pgcrypto extension"
             return 1
         fi
     }
@@ -1714,71 +1714,25 @@ EOF
     fi
 
     # -----------------------------------------------------------------------------
-    # Create emergency Odoo user and multiple fallback options
+    # The ways back in
     # -----------------------------------------------------------------------------
-    log_step "Creating emergency access options..."
+    # Left by earlier versions, and used by nothing.
+    docker compose exec -T postgres psql -qX -U odoo -d odoo \
+        -c "DROP TABLE IF EXISTS nettrades_emergency_users, nettrades_emergency_audit" 2>/dev/null || true
+    for old_dir in "/root/emergency_access" "$HOME/.nettrades/emergency"; do
+        rm -f "$old_dir/credentials.txt" "$old_dir/reset_admin_password.sh" 2>/dev/null || true
+    done
 
-    if [ "$EUID" -eq 0 ]; then
-        EMERGENCY_DIR="/root/emergency_access"
-    else
-        EMERGENCY_DIR="$HOME/.nettrades/emergency"
-    fi
-
-    mkdir -p "$EMERGENCY_DIR"
-    EMERGENCY_PASSWORD=$(openssl rand -base64 24 | tr -d '+/=' | cut -c1-24)
-    VALID_UNTIL=$(date -d "+${EMERGENCY_ACCESS_DURATION} hours" '+%Y-%m-%d %H:%M:%S')
-
-    docker compose exec -T postgres psql -U odoo -d odoo <<EOF
-CREATE TABLE IF NOT EXISTS nettrades_emergency_users (
-    id SERIAL PRIMARY KEY,
-    login VARCHAR(64) UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    valid_until TIMESTAMP NOT NULL,
-    last_used TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS nettrades_emergency_audit (
-    id SERIAL PRIMARY KEY,
-    login VARCHAR(64) NOT NULL,
-    action TEXT NOT NULL,
-    ip_address INET,
-    performed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-INSERT INTO nettrades_emergency_users (login, password_hash, valid_until)
-VALUES ('emergency', crypt('$EMERGENCY_PASSWORD', gen_salt('bf')), '$VALID_UNTIL')
-ON CONFLICT (login) DO NOTHING;
-EOF
-
-    echo "ODOO_EMERGENCY_PASSWORD=$EMERGENCY_PASSWORD" > "$EMERGENCY_DIR/credentials.txt"
-    chmod 600 "$EMERGENCY_DIR/credentials.txt"
-
-    log_success "Emergency credentials stored in: $EMERGENCY_DIR/credentials.txt"
-    log_info "Emergency user 'emergency' is valid for ${EMERGENCY_ACCESS_DURATION} hours (until: $VALID_UNTIL)"
-
-    cat > "$EMERGENCY_DIR/reset_admin_password.sh" << 'EOF'
-#!/bin/bash
-read -sp "Enter new admin password: " new_password
-docker compose exec -T postgres psql -U odoo -d odoo <<SQL
-UPDATE res_users SET password = crypt('$new_password', gen_salt('bf'))
-WHERE login = 'admin';
-SQL
-echo "Admin password updated successfully"
-EOF
-    chmod +x "$EMERGENCY_DIR/reset_admin_password.sh"
-    chmod 600 "$EMERGENCY_DIR/reset_admin_password.sh"
-
-    log_success "Emergency access configured:"
     echo ""
     echo "============================================================"
-    echo " EMERGENCY ACCESS OPTIONS"
+    echo " IF NOBODY CAN SIGN IN"
     echo "============================================================"
-    echo "1. Odoo Emergency User:      login='emergency'"
-    echo "   Password: $EMERGENCY_DIR/credentials.txt"
-    echo "   Valid until: $VALID_UNTIL"
-    echo "2. Rescue SSH:               connect the WireGuard admin VPN, then ssh <user>@10.10.10.1 (password allowed there)"
-    echo "3. Admin Password Reset:     $EMERGENCY_DIR/reset_admin_password.sh"
+    echo "1. Odoo's administrator:     ./scripts/reset-odoo-admin-password.sh"
+    echo "                             gives the login 'admin' a new password"
+    echo "2. Keycloak's administrator: ./scripts/init-openbao.sh admin-get KEYCLOAK_BREAK_GLASS_PASSWORD"
+    echo "                             shows the password of the login 'nettrades-break-glass'"
+    echo "3. This computer (SSH):      connect the WireGuard admin VPN, then ssh <user>@10.10.10.1"
+    echo "                             (it accepts a password there)"
     echo "============================================================"
 
     # -----------------------------------------------------------------------------
@@ -2100,8 +2054,7 @@ EOF
         echo "  Training Worker: http://localhost:8002  (fine-tuning API)"
     fi
     echo ""
-    echo "Emergency Odoo user: emergency (password in /root/emergency_password.txt)"
-    echo "Use this if you get locked out of admin."
+    echo "If nobody can sign in to Odoo: ./scripts/reset-odoo-admin-password.sh"
     if [[ "$ENVIRONMENT" == "production" ]]; then
         echo ""
         echo "Production mode: SSH on port 22 needs a key, except from the WireGuard admin VPN and the private LAN."
