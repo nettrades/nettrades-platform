@@ -47,6 +47,7 @@ from urllib.parse import urlsplit
 import httpx
 from psycopg.rows import dict_row
 
+import notifications
 import operational_mode
 
 _logger = logging.getLogger(__name__)
@@ -587,6 +588,19 @@ async def test(pool, store, name: str, *, changed_by: str, transport=None) -> di
                     ("ok" if result["ok"] else "failed", result["error"], name),
                 )
                 await _record(cur, name, "test", result, changed_by)
+                if not result["ok"]:
+                    # Admins and operators learn of it (#266). The error
+                    # text stays in the provider's record: it can hold what
+                    # the provider answered.
+                    await notifications.notify(
+                        cur,
+                        kind="provider_failed",
+                        severity="warning",
+                        title=f"Inference provider {name} failed its test",
+                        body=f"Tested by {changed_by}. See the provider for the reason.",
+                        link="/inference-providers",
+                        roles=notifications.OPERATORS,
+                    )
     if not result["ok"]:
         _logger.error(
             "inference provider %s failed its test: %s", name, result["error"]

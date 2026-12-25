@@ -55,6 +55,8 @@ from urllib.parse import urlsplit
 
 from psycopg.rows import dict_row
 
+import notifications
+
 _logger = logging.getLogger(__name__)
 
 SOVEREIGN, HYBRID, CLOUD = "sovereign", "hybrid", "cloud"
@@ -247,6 +249,18 @@ async def set_mode(pool, mode: str, *, changed_by: str) -> dict:
                     " (previous_mode, mode, changed_by) VALUES (%s, %s, %s)",
                     (prev["mode"] if prev else DEFAULT, mode, changed_by),
                 )
+                if (prev["mode"] if prev else DEFAULT) != mode:
+                    # Admins and operators learn of the change (#266), in
+                    # the same transaction as the change itself.
+                    await notifications.notify(
+                        cur,
+                        kind="mode_changed",
+                        severity="warning",
+                        title=f"Operational mode changed to {DISPLAY[mode]}",
+                        body=f"Changed by {changed_by}.",
+                        link="/operational-mode",
+                        roles=notifications.OPERATORS,
+                    )
     _remember(row["mode"])
     _logger.warning(
         "Operational mode changed to %s by %s", DISPLAY[row["mode"]], changed_by

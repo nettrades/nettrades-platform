@@ -11,17 +11,12 @@ AI orchestration service for autonomous enterprise platform
 
 # APIs
 
-## GET /api/wireguard/status
+## GET /api/wireguard/peers.conf
 
-Wireguard Status
+Wireguard Peers Conf
 
 
 
-### Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
 
 
 ### Responses
@@ -32,19 +27,29 @@ Wireguard Status
 Successful Response
 
 
+string
 
 
 
 
 
 
-#### 422
+
+## GET /api/wireguard/status
+
+Wireguard Status
 
 
-Validation Error
 
 
-[HTTPValidationError](#httpvalidationerror)
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
 
 
 
@@ -63,7 +68,6 @@ Wireguard List Users
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | include_revoked | boolean | False |  |
-| x-api-key |  | False |  |
 
 
 ### Responses
@@ -100,16 +104,11 @@ Wireguard Create User
 
 
 
-### Parameters
-
-| Name | Type | Required | Description |
-|------|------|----------|-------------|
-| x-api-key |  | False |  |
 
 
 ### Request Body
 
-object
+[PeerRequest](#peerrequest)
 
 
 
@@ -119,7 +118,7 @@ object
 
 ### Responses
 
-#### 200
+#### 201
 
 
 Successful Response
@@ -145,7 +144,7 @@ Validation Error
 
 
 
-## DELETE /api/wireguard/users/{user_id}
+## DELETE /api/wireguard/users/{peer_id}
 
 Wireguard Revoke User
 
@@ -155,8 +154,7 @@ Wireguard Revoke User
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
-| user_id | integer | True |  |
-| x-api-key |  | False |  |
+| peer_id | string | True |  |
 
 
 ### Responses
@@ -1286,6 +1284,111 @@ Validation Error
 
 
 
+## GET /notifications
+
+List Notifications
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| unread_only | boolean | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /notifications/read-all
+
+Read All Notifications
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /notifications/{notification_id}/read
+
+Read Notification
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| notification_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /operational-mode
 
 Get Operational Mode
@@ -1877,6 +1980,22 @@ Successful Response
 | Field | Type | Description |
 |-------|------|-------------|
 | detail | array |  |
+
+
+## PeerRequest
+
+
+A new peer: a person's device (principal_id) or a NODE (node_key),
+exactly one of the two.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| allowed_ips |  |  |
+| name | string |  |
+| node_key |  |  |
+| principal_id |  |  |
+| public_key | string |  |
 
 
 ## ValidationError
