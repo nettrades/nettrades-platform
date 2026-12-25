@@ -30,6 +30,7 @@ const { rulesCoordinator } = require('./rules-stand-in');
 // ─── What the app answers ────────────────────────────────────────────────────
 
 const bodies = {}; // the last body sent to an address
+let lastAudit = ''; // the question of the last request for changes
 
 const MODE_NAMES = { sovereign: '100% Sovereign AI', hybrid: 'Hybrid Mode', cloud: 'Cloud' };
 const mode = (value) => ({ mode: value, name: MODE_NAMES[value], changed_at: '2026-12-24T10:00:00Z', changed_by: 'service:x', changed_by_name: EVIL, connected: { marketplace: [], external: [EVIL] } });
@@ -52,6 +53,11 @@ const LISTS = {
         { name: 'jobs.prune', about: `Deletes ${EVIL}`, enabled: true, every_seconds: 600, default_every_seconds: 86400, next_run_at: '2026-12-25T10:00:00Z', last_state: 'failed', last_finished_at: '2026-12-24T10:00:00Z', last_error: EVIL },
         { name: 'files.scan', about: 'Checks files', enabled: true, every_seconds: null, default_every_seconds: null, next_run_at: null, last_state: null },
     ],
+    '/admin/api/coordinator/audit': { next: 'older-page', changes: [
+        { domain: 'operational_mode', action: 'change', target: 'organisation', detail: { previous: 'sovereign', now: 'hybrid' }, changed_by: 'prn_1', changed_by_name: `Ada ${EVIL}`, changed_at: '2026-12-25T10:00:00Z' },
+        { domain: 'router_policy', action: 'change', target: 'organisation', detail: { previous: { attempts: 2, failover: true }, now: { attempts: 3, failover: true } }, changed_by: 'service', changed_by_name: '', changed_at: '2026-12-24T10:00:00Z' },
+        { domain: 'node', action: 'enrol', target: `nd-1 ${EVIL}`, detail: { role: EVIL }, changed_by: 'x', changed_by_name: '', changed_at: '2026-12-23T10:00:00Z' },
+    ] },
     '/admin/api/backup/config': { repository: '/mnt/backup', schedule: '0 3 * * *' },
     '/admin/api/containers': { error: null, containers: [
         { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
@@ -69,6 +75,7 @@ const PAGES = {
 
 function answer({ method, url, pathname, body, json, stream }) {
     const passedOn = '/admin/api/coordinator';
+    if (pathname === `${passedOn}/audit`) lastAudit = url.slice(url.indexOf('?'));
     if (pathname.startsWith(`${passedOn}/`) && !(method === 'GET' && pathname in LISTS)) {
         if (pathname.startsWith(`${passedOn}/jobs/`)) {
             bodies[pathname] = body;
@@ -229,6 +236,17 @@ app.whenReady().then(async () => {
     await press("[...document.querySelectorAll('#jobs-list button')].find((b) => b.textContent === 'Switch off')");
     await p.until('why it was refused', "document.getElementById('jobs-list').textContent.includes('Not done: a run waits')");
     checks.switchingOffKeepsTheTime = bodies['/admin/api/coordinator/jobs/jobs.prune'] === '{"enabled":false,"every_seconds":600}';
+
+    await press("document.querySelector('[data-tab=changes]')");
+    const changed = "document.getElementById('changes-list').textContent";
+    await p.until('the changes', `${changed}.includes('sovereign → hybrid')`);
+    checks.changesAreText = await p.js(`${harmless} && ${changed}.includes('attempts: 2 → 3') && !${changed}.includes('failover')`);
+    await press("[...document.querySelectorAll('#changes-list button')].find((b) => b.textContent === 'Older')");
+    await p.until('the way back', `${changed}.includes('Newer')`);
+    checks.olderAsksForTheNextPage = lastAudit === '?limit=50&before=older-page';
+    await p.js("{ const s = document.getElementById('changes-part'); s.value = 'node'; s.dispatchEvent(new Event('change')); }");
+    await p.until('one part only', `!${changed}.includes('Newer') && ${changed}.includes('nd-1')`);
+    checks.onePartOnly = lastAudit === '?limit=50&domain=node';
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";

@@ -348,6 +348,54 @@ Successful Response
 
 
 
+## GET /audit
+
+List Changes
+
+What was changed, by whom and when, the newest first.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| domain |  | False |  |
+| target |  | False |  |
+| changed_by |  | False |  |
+| since |  | False |  |
+| until |  | False |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /cluster/{cluster_id}
 
 Cluster State

@@ -161,3 +161,39 @@ def test_ready_is_public_in_both_auth_layers():
 
     assert "/ready" in _public_paths()
     assert "/ready" in app_module.PUBLIC_PATHS
+
+
+def test_replicas_that_start_together_set_up_one_after_the_other(pg_database):
+    """alone(): two that begin at once, and one that waits too long."""
+    import asyncio
+
+    from psycopg_pool import AsyncConnectionPool
+
+    import db
+
+    locks, dsn, at_it, most = pg_database(), pg_database(), [], []
+
+    async def replica(pool):
+        async with db.alone(pool, "test"):
+            at_it.append(1)
+            most.append(len(at_it))
+            async with await psycopg.AsyncConnection.connect(
+                dsn, autocommit=True
+            ) as conn:
+                await conn.execute("CREATE TABLE IF NOT EXISTS t (n int)")
+                await conn.execute(
+                    "CREATE INDEX CONCURRENTLY IF NOT EXISTS t_n ON t (n)"
+                )
+            at_it.pop()
+
+    async def main():
+        async with AsyncConnectionPool(locks, min_size=1) as a:
+            async with AsyncConnectionPool(locks, min_size=1) as b:
+                await asyncio.gather(replica(a), replica(b))
+                async with db.alone(a, "test"):
+                    with pytest.raises(TimeoutError):
+                        async with db.alone(b, "test", within=0.3):
+                            raise AssertionError("two at once")
+
+    asyncio.run(asyncio.wait_for(main(), 30))
+    assert most == [1, 1]

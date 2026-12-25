@@ -279,6 +279,56 @@ const loadJobs = () => fill('jobs-list', async () => {
 });
 
 // -----------------------------------------------------------------------------
+// Changes: what was changed, by whom and when (#275)
+// -----------------------------------------------------------------------------
+const PARTS = {
+    application_key: 'API keys', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files',
+    model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
+    router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', wireguard: 'WireGuard',
+};
+
+/** What a change record holds, as text: "every_seconds: 600 → 3600". Of a value before and after, only what differs. */
+function whatChanged(detail) {
+    const text = (v) => (v === null || v === undefined ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    if (!('previous' in detail && 'now' in detail)) return Object.entries(detail).map(([k, v]) => `${k}: ${text(v)}`);
+    const { previous, now } = detail;
+    if (!isObject(previous) || !isObject(now)) return [`${text(previous)} → ${text(now)}`];
+    return [...new Set([...Object.keys(previous), ...Object.keys(now)])]
+        .filter((k) => text(previous[k]) !== text(now[k]))
+        .map((k) => `${k}: ${text(previous[k])} → ${text(now[k])}`);
+}
+
+let olderChanges = []; // the pages before the one on the screen, the newest first
+
+const loadChanges = () => { olderChanges = []; return showChanges(); };
+
+const showChanges = (before) => fill('changes-list', async () => {
+    const query = new URLSearchParams({ limit: 50 });
+    if (byId('changes-part').value) query.set('domain', byId('changes-part').value);
+    if (before) query.set('before', before);
+    const r = await askCoordinator('GET', `/audit?${query}`);
+    if (!r.ok) throw new Error(r.error || (r.data && typeof r.data.detail === 'string' ? r.data.detail : `HTTP ${r.status}`));
+    const { changes, next } = r.data;
+    const newer = () => { olderChanges.pop(); return showChanges(olderChanges.at(-1)); };
+    const older = () => { olderChanges.push(next); return showChanges(next); };
+    return [
+        changes.length ? table(['When', 'Part', 'What', 'By'], changes.map((c) => [
+            new Date(c.changed_at).toLocaleString(),
+            PARTS[c.domain] || c.domain,
+            [h('strong', {}, c.action.replaceAll('_', ' ')), ` ${c.target}`, whatChanged(c.detail).map((line) => h('div', { class: 'hint' }, line))],
+            c.changed_by_name || c.changed_by || '—',
+        ])) : note('Nothing was changed here yet.'),
+        h('div', { class: 'row' },
+            olderChanges.length > 0 && h('button', { class: 'btn btn-secondary', click: newer }, 'Newer'),
+            next && h('button', { class: 'btn btn-secondary', click: older }, 'Older')),
+    ];
+});
+byId('changes-part').append(h('option', { value: '' }, 'Everything'),
+    ...Object.entries(PARTS).sort((a, b) => a[1].localeCompare(b[1])).map(([value, name]) => h('option', { value }, name)));
+byId('changes-part').addEventListener('change', loadChanges);
+
+// -----------------------------------------------------------------------------
 // The log: what a backup, a restore or a test says while it runs
 // -----------------------------------------------------------------------------
 function appendLog(line) {
@@ -372,7 +422,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs };
+const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges };
 
 const ACTIONS = {
     ...LISTS,

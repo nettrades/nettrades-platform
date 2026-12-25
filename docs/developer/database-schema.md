@@ -116,6 +116,8 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_model_rule`, `nettrades_model_rule_change` | [Which model answers](model-rules.md): one rule for the organisation (no workspace) and one for each workspace that has its own; a record per change, with the rule before and after (#437) | Shipped (0019) |
 | `nettrades_key_file_event` | When a [recovery kit](backup-and-restore.md#5-recovery-kit-key-files) was made (its time and SHA-256) and when the key files last changed; never a key, a passphrase or a place (#240) | Shipped (0022) |
 | `nettrades_job`, `nettrades_job_change`, `nettrades_job_run` | [Background jobs](background-jobs.md): settings of each job, a record per change, and the queue with its history (#273) | Shipped (0023) |
+| `nettrades_node_change` | A record per change of who may join as a NODE: token made or revoked, NODE let in or revoked (#275) | Shipped (0024) |
+| `nettrades_audit` (view) | [Every change record](changes-and-audit.md) of the tables above, with the same columns (#275) | Shipped (0024) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

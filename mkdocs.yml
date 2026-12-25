@@ -149,6 +149,7 @@ nav:
       - Application Keys: developer/application-keys.md
       - Inference API: developer/inference-api.md
       - Background Jobs: developer/background-jobs.md
+      - Changes and Audit: developer/changes-and-audit.md
       - AI Router: developer/ai-router.md
       - Which model answers: developer/model-rules.md
       - Backup & Restore: developer/backup-and-restore.md

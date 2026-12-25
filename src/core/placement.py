@@ -999,15 +999,19 @@ def situation(workspace_id: Optional[str] = None) -> Situation:
     )
 
 
-async def refresh(pool) -> None:
-    """Read again what routing needs: the registered engines, the routing
-    policy, the rules for the models, the operational mode, and the engines'
-    keys. Never raises; each part says itself what happens while it can't be
-    read."""
+async def read_settings(pool) -> None:
+    """Read again what administrators set: the registered engines, the
+    routing policy, the rules for the models and the operational mode. Never
+    raises; each part says itself what happens while it can't be read."""
     await inference_providers.refresh(pool)
     await router_policy.refresh(pool)
     await model_rules.refresh(pool)
     await operational_mode.refresh()
+
+
+async def refresh(pool) -> None:
+    """read_settings(), and the engines' keys. Never raises."""
+    await read_settings(pool)
     registry = inference_providers.registry()
     _stats.keep([NODES, CLUSTER, *(p["name"] for p in registry.providers)])
     try:
