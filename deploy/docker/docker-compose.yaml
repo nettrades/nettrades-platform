@@ -584,8 +584,9 @@ services:
     environment:
       - DOMAIN=${DOMAIN}
       - ODOO_URL=${ODOO_URL}
-      - LLM_BASE_URL=${LLM_BASE_URL:-http://llama-cpp:8080/v1}
       - ODOO_PROXY_URL=${ODOO_PROXY_URL}
+      # The chat asks the Coordinator with its service key, never an engine
+      # itself, so the administrator's rule for the models counts here too.
       - LANGGRAPH_URL=${LANGGRAPH_URL}
       - LANGGRAPH_API_KEY=${LANGGRAPH_API_KEY}
       - ODOO_API_KEY=${ODOO_API_KEY}
@@ -604,9 +605,6 @@ services:
       - ODOO_OAUTH_USERINFO_URL=${ODOO_OAUTH_USERINFO_URL}
       - ODOO_OAUTH_REDIRECT_URI=${ODOO_OAUTH_REDIRECT_URI}
       - API_BASE_URL=https://${DOMAIN}
-      # REQUIRED: the UI authenticates inference requests with this key.
-      # Without it, every request to the real vLLM on :8001 returns 401.
-      - DYNAMO_API_KEY=${DYNAMO_API_KEY}
       - ASR_SERVICE_URL=${ASR_SERVICE_URL:-http://asr:9000}
       - ASR_MODEL=${ASR_MODEL:-sensevoice-q8}
       - LANGGRAPH_STUDIO_URL=${LANGGRAPH_STUDIO_URL:-}

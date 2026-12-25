@@ -728,6 +728,22 @@ def allowed_models(workspace_id: Optional[str] = None) -> set[str]:
     )
 
 
+def default_for(workspace_id: Optional[str] = None) -> Optional[str]:
+    """The model that answers a caller of this workspace who names none: a
+    name, "auto", or None while it isn't known which model the NODEs have
+    loaded. Raises NoPlacement while the administrator's rule isn't known."""
+    decision = model_rules.decide(
+        _rule(workspace_id),
+        None,
+        router_policy.current()["auto_models"],
+        default_model(),
+    )
+    names = local_models()
+    if decision.model or len(names) != 1:
+        return decision.model
+    return next(iter(names))
+
+
 def local_endpoint() -> tuple[str, Optional[str]]:
     """The NODEs' OpenAI base URL (ending in /v1) and its key, if any."""
     base = (

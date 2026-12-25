@@ -19,7 +19,7 @@ The NODE daemon serves the same routes, with the same contract, on one computer.
 | Route | Scope | |
 |---|---|---|
 | `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
-| `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape |
+| `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape. `default_model` is the one that answers a request without a model name, or `null` when it isn't known (#449) |
 
 Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator.
 

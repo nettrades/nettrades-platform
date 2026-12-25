@@ -6,7 +6,7 @@ Part of this is a rule for the browser (the Content Security Policy that
 app/headers.py sends) and part is how the pages are written. Both are checked
 here: the policy only helps while the pages work under it, so a page with a
 script or a style inside it must not come back. launcher/test-e2e/web-pages.js
-opens the same pages in a browser.
+and web-chat.js open the same pages in a browser.
 
 main.py runs in a subprocess because the UI's package is also called ``app``
 (so is src/core/app.py) and the two cannot share sys.modules.

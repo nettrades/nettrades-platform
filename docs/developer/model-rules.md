@@ -28,6 +28,10 @@ The panel **Which model answers in your organisation?** is in the admin console 
 - The panel asks before it saves a model that nothing serves now, for example a slip of the pen or a new version that doesn't run yet.
 - When somebody else changed a rule in the meantime, nothing is overwritten: the panel shows the rule in force and keeps what was filled in.
 
+## What people see
+
+In the web chat, the menu at the top has only the models that the rule allows. The one marked **(default)** answers when a person chooses none, and is the rule's `default_model`. The line under each answer names the model that wrote it. When a rule changes while a page is open, it applies from the next message, and the page reads the new list.
+
 ## What a rule says
 
 | Setting | Values | |
@@ -115,7 +119,7 @@ A request that the rule refuses gets 403 with the code `model_not_allowed`, in t
 | The [inference API](inference-api.md) | yes, by the key's workspace |
 | The supervisor graph: classifying a request, the medical screening question, general answers | yes, by the thread's workspace |
 | The older agents (`make_llm_for_track` in `src/core/tools/inference.py`) | not yet: they call their engine directly |
-| The web chat | not yet: it calls the NODEs' engine directly |
+| The web chat | yes, the organisation's rule: it asks through the inference API (#449). A workspace's own rule follows with the sign-in per workspace (#272) |
 | Chat on a NODE itself | not yet: the person at the computer chooses |
 
 ## Code

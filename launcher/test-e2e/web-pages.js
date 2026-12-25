@@ -1,14 +1,12 @@
 // =============================================================================
 // FILE: launcher/test-e2e/web-pages.js
 // PURPOSE:
-//   The Coordinator's web pages (deploy/docker/nettrades-ui): the chat, the
-//   admin console and the sign-in page, in a real browser window. A small
-//   server stands in for the app. It hands out the same files, with the
-//   policy the app sends (app/headers.py), and gives answers and names that
-//   contain HTML. The test checks that:
+//   The Coordinator's admin console and its sign-in page
+//   (deploy/docker/nettrades-ui), in a real browser window; the chat has its
+//   own test (web-chat.js). The stand-in for the app (web-app.js) gives
+//   answers and names that contain HTML. The test checks that:
 //     - the pages work under the policy, and ask nothing of another site;
-//     - an answer appears as it is written, with its formatting;
-//     - what comes from a model, a NODE or a person is shown as text;
+//     - what comes from a NODE or a person is shown as text;
 //     - opening a tab of the console only reads, and a button does what it
 //       says, or the page says why not;
 //     - the operational mode is switched with one press when the new mode is
@@ -25,38 +23,13 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
-const { app, visit, finish, ROOT } = require('./screen');
+const { app, visit, finish } = require('./screen');
+const { webApp, EVIL } = require('./web-app');
 const { rulesCoordinator } = require('./rules-stand-in');
-const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
 
-const UI = path.join(ROOT, '..', 'deploy', 'docker', 'nettrades-ui');
-const read = (...name) => fs.readFileSync(path.join(...name), 'utf8');
+// ─── What the app answers ────────────────────────────────────────────────────
 
-// Text that would do something if a page ever read it as HTML.
-const EVIL = `<img src=x onerror="document.title='owned'"><script>document.title='owned'</script>`;
-
-// ─── The stand-in for the app ────────────────────────────────────────────────
-
-const [, policyText] = /^PAGE_POLICY = \(\n([\s\S]*?)\n\)/m.exec(read(UI, 'app', 'headers.py'));
-const POLICY = [...policyText.matchAll(/"([^"]*)"/g)].map((m) => m[1]).join('');
-
-/** Fills in a page as the app does: {% if name %} and {{ name }}. */
-function page(name, values) {
-    const escaped = (v) => String(v || '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-    return read(UI, 'templates', name)
-        .replace(/\{% if (\w+) %\}([\s\S]*?)(?:\{% else %\}([\s\S]*?))?\{% endif %\}/g, (_, n, yes, no) => (values[n] ? yes : no || ''))
-        .replace(/\{\{ (?:next or )?'?([\w/]+)'? \}\}/g, (_, n) => escaped(values[n]));
-}
-
-const asked = [];  // every request the server got: "GET /admin/api/nodes"
 const bodies = {}; // the last body sent to an address
-let questionCame;  // called when a question arrives, with the function that writes the answer
-const question = new Promise((r) => { questionCame = r; });
-
-// The files the image takes from the Launcher (markdown.js and others).
-const SHARED = [...read(UI, 'Dockerfile').matchAll(/^COPY launcher\/(\S+) \.\/static\/$/gm)].map((m) => m[1]);
 
 const MODE_NAMES = { sovereign: '100% Sovereign AI', hybrid: 'Hybrid Mode', cloud: 'Cloud' };
 const mode = (value) => ({ mode: value, name: MODE_NAMES[value], changed_at: '2026-12-24T10:00:00Z', changed_by: 'service:x', changed_by_name: EVIL, connected: { marketplace: [], external: [EVIL] } });
@@ -66,8 +39,6 @@ const rules = rulesCoordinator({ person: EVIL });
 
 const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
-    '/api/models': [{ id: 'qwen3.5-9b', name: `Qwen ${EVIL}` }],
-    '/api/health': { status: 'ok' },
     '/admin/api/backups': [{ name: `nettrades-backup-1 ${EVIL}`, path: "/backups/it's.tar.gz", size: 5 * 1024 * 1024, created: 1766600000 }],
     '/admin/api/backup/config': { repository: '/mnt/backup', schedule: '0 3 * * *' },
     '/admin/api/containers': { error: null, containers: [
@@ -78,68 +49,43 @@ const LISTS = {
     '/admin/api/routing': { events: [{ ts: '2026-12-24T10:00:00Z', event: 'failover_tier2', track: 'dynamo', detail: EVIL }] },
 };
 
-const server = http.createServer((req, res) => {
-    const { pathname } = new URL(req.url, 'http://x');
-    asked.push(`${req.method} ${req.url}`);
-    const send = (type, body, status = 200) => {
-        res.writeHead(status, { 'Content-Type': type, 'Content-Security-Policy': POLICY, 'Cache-Control': 'no-store' });
-        res.end(body);
-    };
-    const json = (d, status) => send('application/json', JSON.stringify(d), status);
+const PAGES = {
+    '/': ['index.html', {}],
+    '/admin': ['admin.html', { user_name: `ada ${EVIL}`, asr_service_url: 'http://asr:9000' }],
+    '/admin/login': ['login.html', { error: EVIL }],
+};
+
+function answer({ method, url, pathname, body, json, stream }) {
     const passedOn = '/admin/api/coordinator';
     if (pathname.startsWith(`${passedOn}/`)) {
-        let body = '';
-        req.on('data', (d) => { body += d; });
-        req.on('end', () => {
-            const a = rules.answer(req.method, req.url.slice(passedOn.length), body && JSON.parse(body));
-            json(a.data, a.status);
-        });
-        return;
+        const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
+        return json(a.data, a.status);
     }
-    if (req.method === 'POST' || req.method === 'PUT') {
-        let body = '';
-        req.on('data', (d) => { body += d; });
-        req.on('end', () => {
-            bodies[pathname] = body;
-            if (req.method === 'PUT') {
-                // Like the Coordinator: a change decided on another mode than the one in force is refused.
-                const now = LISTS[pathname];
-                const change = JSON.parse(body);
-                if (change.previous_mode !== now.mode) return json({ detail: `Someone changed the mode in the meantime. It is now ${now.name}.` }, 409);
-                LISTS[pathname] = mode(change.mode);
-                return json(LISTS[pathname]);
-            }
-            const script = { '/admin/api/backup/run': 'backup.sh', '/admin/api/restore': 'restore.sh' }[pathname];
-            if (pathname === '/api/chat') {
-                res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Content-Security-Policy': POLICY });
-                questionCame((text) => (text === undefined ? res.end('data: [DONE]\n\n')
-                    : res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`)));
-            } else if (script) {
-                // One line arrives in two halves, as it can over a network.
-                res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Content-Security-Policy': POLICY });
-                res.write('data: [INFO] Exec');
-                setTimeout(() => res.end(`uting: ${script}\n\ndata: ${EVIL}\n\ndata: [DONE] exit=0\n\n`), 50);
-            } else if (pathname === '/admin/api/backup/config') json({ detail: 'The schedule is not a cron expression' }, 400);
-            else json({ success: true, ok: true, message: 'Reachable' });
-            return undefined;
-        });
-        return;
+    if (method === 'GET') return pathname in LISTS && json(LISTS[pathname]);
+    bodies[pathname] = body;
+    if (method === 'PUT') {
+        // Like the Coordinator: a change decided on another mode than the one in force is refused.
+        const now = LISTS[pathname];
+        const change = JSON.parse(body);
+        if (change.previous_mode !== now.mode) return json({ detail: `Someone changed the mode in the meantime. It is now ${now.name}.` }, 409);
+        LISTS[pathname] = mode(change.mode);
+        return json(LISTS[pathname]);
     }
-    if (pathname in LISTS) return json(LISTS[pathname]);
-    if (pathname === '/') return send('text/html', page('index.html', { version: '9.9', user_name: `Ada ${EVIL}`, is_admin: 'yes' }));
-    if (pathname === '/admin') return send('text/html', page('admin.html', { user_name: `ada ${EVIL}`, asr_service_url: 'http://asr:9000' }));
-    if (pathname === '/admin/login') return send('text/html', page('login.html', { error: EVIL }));
-    const name = path.basename(pathname);
-    const file = SHARED.includes(name) ? path.join(ROOT, name) : path.join(UI, 'static', name);
-    if (!pathname.startsWith('/static/') || !fs.existsSync(file)) return send('text/plain', 'not found', 404);
-    return send(name.endsWith('.css') ? 'text/css' : 'text/javascript', fs.readFileSync(file));
-});
+    const script = { '/admin/api/backup/run': 'backup.sh', '/admin/api/restore': 'restore.sh' }[pathname];
+    if (script) {
+        // One line arrives in two halves, as it can over a network.
+        const res = stream();
+        res.write('data: [INFO] Exec');
+        return setTimeout(() => res.end(`uting: ${script}\n\ndata: ${EVIL}\n\ndata: [DONE] exit=0\n\n`), 50);
+    }
+    if (pathname === '/admin/api/backup/config') return json({ detail: 'The schedule is not a cron expression' }, 400);
+    return json({ success: true, ok: true, message: 'Reachable' });
+}
 
 // ─── The checks ──────────────────────────────────────────────────────────────
 
 app.whenReady().then(async () => {
-    await new Promise((r) => server.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${server.address().port}`;
+    const { base, asked } = await webApp(PAGES, answer);
     const checks = {};
     const elsewhere = [];
     const violations = [];
@@ -148,39 +94,12 @@ app.whenReady().then(async () => {
         go({});
     });
     // Whether a page holds something that text was turned into.
-    const harmless = "document.title !== 'owned' && !document.querySelector('main img, main script, aside img, .login-container img')";
+    const harmless = "document.title !== 'owned' && !document.querySelector('main img, main script, .login-container img')";
 
-    // The chat.
+    // The theme that was chosen in the chat also counts in the console.
     let p = await visit(`${base}/`, { prepare });
-    const box = "document.getElementById('message-input')";
-    await p.until('the models', "document.getElementById('model-select').options.length === 2");
-    checks.whoIsSignedIn = await p.js("document.querySelector('.user-name').textContent.startsWith('Ada <img') && [...document.querySelectorAll('.user-menu-dropdown a')].map((a) => a.textContent).join() === 'Admin console,Log out'");
-    checks.version = await p.js("document.getElementById('version-text').textContent === 'v9.9'");
-    await p.js("document.querySelector('.chip').click(); 0;");
-    checks.suggestionFillsTheBox = await p.js(`${box}.value === 'Summarise the current GPU cluster status'`);
-    await p.js(`${box}.value = ${JSON.stringify(`What is ${EVIL}?`)}; ${box}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true })); 0;`);
-    await p.until('the dots while it waits', "document.querySelector('.message.assistant .typing')");
-    const writeAnswer = await question; // no text ends the answer
-    writeAnswer('The **first** words');
-    await p.until('the first words, before the answer has ended', "document.querySelector('.message.assistant strong')?.textContent === 'first'");
-    writeAnswer(` ${EVIL}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n[a link](javascript:document.title='owned') ![a picture](http://pictures.example/x.png)`);
-    writeAnswer();
-    await p.until('the end of the answer', "/ ms$/.test(document.querySelector('.message.assistant .message-meta')?.textContent)");
-    checks.answerIsText = await p.js(`${harmless} && document.querySelector('.message.assistant .content').textContent.includes(${JSON.stringify(EVIL)})`);
-    checks.answerIsFormatted = await p.js("document.querySelectorAll('.message.assistant td').length === 2");
-    checks.onlyWebLinks = await p.js("[...document.querySelectorAll('.message.assistant a')].map((a) => a.href).join() === 'http://pictures.example/x.png'");
-    checks.questionIsText = await p.js(`document.querySelector('.message.user .content').textContent === ${JSON.stringify(`What is ${EVIL}?`)}`);
-    checks.conversationIsListed = await p.js("document.querySelector('.conv-item.active').textContent.startsWith('What is <img')");
-    await p.js("document.getElementById('new-chat').click(); 0;");
-    checks.newChatIsEmpty = await p.js("!document.querySelector('.message') && !!document.querySelector('#chat-scroll .empty-state') && document.querySelectorAll('.conv-item').length === 2");
-    await p.js("document.querySelectorAll('.conv-item')[1].click(); 0;");
-    checks.earlierChatOpens = await p.js("document.querySelectorAll('.message').length === 2");
-    const saved = new Promise((r) => p.win.webContents.session.once('will-download', (event, item) => { r(item.getFilename()); event.preventDefault(); }));
-    await p.click("document.getElementById('export-chat')");
-    checks.chatCanBeSaved = /^nettrades-chat-\d+\.md$/.test(await saved);
     await p.js("document.getElementById('theme-toggle').click(); 0;");
     const theme = await p.js('document.documentElement.dataset.theme');
-    violations.push(...p.violations);
     p.win.destroy();
 
     // The admin console: it opens on the operational mode.

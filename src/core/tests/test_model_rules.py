@@ -507,6 +507,27 @@ def test_a_workspace_has_its_own_model(running):
     assert r.status_code == 404
 
 
+def test_the_model_list_says_which_model_answers_by_default(running, monkeypatch):
+    def default():
+        r = running.client.get("/v1/models", headers=AUTH)
+        return r.json()["default_model"]
+
+    # Without a rule: the installation's, or the only model the NODEs have.
+    assert default() == SMALL
+    assert running.text(running.ask(model=None)) == "from nodes"
+    monkeypatch.setenv("NETTRADES_LOCAL_MODELS", f"{SMALL}, {OWN}")
+    assert default() is None  # which of the two is loaded isn't known
+    monkeypatch.setenv("NETTRADES_DEFAULT_MODEL", BIG)
+    assert default() == running.ask(model=None).json()["model"] == BIG
+    # With one: the administrator's, also while nothing serves it.
+    make(running, "fixed", [OWN])
+    assert default() == OWN
+    make(running, "listed", [BIG, SMALL], SMALL)
+    assert default() == SMALL
+    make(running, default="auto")
+    assert default() == BIG  # the router has no list to choose from yet
+
+
 def test_every_change_can_be_seen_and_undone(running):
     first = make(running, "listed", [BIG, SMALL], "auto", temperature=0.2)
     assert first["organisation"]["changed_by"] and first["organisation"]["changed_at"]

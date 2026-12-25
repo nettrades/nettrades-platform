@@ -39,6 +39,7 @@
     "test:chat-box": "electron test-e2e/chat-box.js",
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:web-pages": "electron test-e2e/web-pages.js",
+    "test:web-chat": "electron test-e2e/web-chat.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {

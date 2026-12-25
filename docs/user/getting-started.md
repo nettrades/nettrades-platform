@@ -53,6 +53,16 @@ The change applies from your next message, also in conversations that are open.
 
 The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless somebody connected an engine outside your network; the Launcher names it before you switch.
 
+### Chatting in the browser
+
+An organisation that runs a Coordinator also has a chat in the browser. The menu at the top says who answers:
+
+- **The model marked (default)** answers unless you choose another one. The administrator decides which one it is, and which others you can choose from.
+- **⚡ Automatic** appears when the administrator lets the AI Router choose the best free model for each question.
+- **🤖 Agents** work on your request instead of a model.
+
+The line under an answer names the model that wrote it. Files you attach stay part of the conversation while the page is open, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+
 ---
 
 ## 1. Creating Your Account in the NETTRADES.AI Hub

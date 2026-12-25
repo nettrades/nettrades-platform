@@ -46,10 +46,9 @@
             <div class="header-left">
                 <button class="icon-btn mobile-menu" id="mobile-menu" title="Menu">☰</button>
                 <h1 id="chat-title">New chat</h1>
-                <span class="sub" id="active-model-label"></span>
             </div>
             <div class="header-right">
-                <select class="model-select" id="model-select" title="Model"></select>
+                <select class="model-select" id="model-select" title="Who answers" aria-label="Who answers"></select>
 
                 <!-- Settings Dropdown (System Prompt & Export) -->
                 <div class="settings-menu">
@@ -87,7 +86,8 @@
                 <input type="file" id="file-input" multiple class="hidden"
                        accept="image/*,.pdf,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.yaml,.yml,.xml">
                 <textarea id="message-input" rows="1"
-                          placeholder="Message NETTRADES AI…  (Enter to send, Shift+Enter for new line)"></textarea>
+                          placeholder="Write a message…"
+                          title="Enter sends, Shift+Enter starts a new line"></textarea>
                 <button class="voice-btn" id="voice-btn" title="Voice input">🎤</button>
                 <button class="send-btn" id="send-btn" title="Send">➤</button>
             </div>

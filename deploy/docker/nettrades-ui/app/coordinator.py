@@ -1,0 +1,97 @@
+# =============================================================================
+# FILE: deploy/docker/nettrades-ui/app/coordinator.py
+# PURPOSE:
+#   The chat's requests to the Coordinator's inference API. This app asks no
+#   engine itself: the Coordinator decides which model answers (the
+#   administrator's rule), checks the operational mode, picks an engine and
+#   keeps the record. Its answer goes to the browser as it arrives, with its
+#   status and in its own words, also when it refuses.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+import logging
+import os
+
+import anyio
+import httpx
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+logger = logging.getLogger(__name__)
+
+URL = os.getenv("LANGGRAPH_URL", "http://langgraph-server:8000")
+KEY = os.getenv("LANGGRAPH_API_KEY", "")
+
+# One client for all chats: its connections stay open for the next request, and
+# making a client takes 15 ms. The Coordinator closes an idle connection after
+# five seconds, so this side does it sooner. How many answers are written at
+# once is the Coordinator's decision, so there is no limit here.
+client = httpx.AsyncClient(
+    limits=httpx.Limits(
+        max_connections=None, max_keepalive_connections=50, keepalive_expiry=4.0
+    ),
+    # The Coordinator itself gives up on a model that writes nothing for two
+    # minutes, and says so.
+    timeout=httpx.Timeout(150, connect=5),
+)
+
+# What the browser gets of the headers. The policy for our pages comes from
+# headers.py.
+PASSED_ON = ("content-type", "retry-after", "server-timing", "x-request-id")
+
+
+def problem(text: str) -> JSONResponse:
+    """An error between this app and the Coordinator, in the form of the
+    Coordinator's own ones. The page writes "No answer: " before it."""
+    return JSONResponse({"error": {"message": text}}, status_code=502)
+
+
+async def relay(method: str, path: str, **request) -> Response:
+    """The Coordinator's answer to a request with this app's service key."""
+    asked = client.build_request(
+        method, URL + path, headers={"X-API-Key": KEY}, **request
+    )
+    try:
+        answer = await client.send(asked, stream=True)
+    except httpx.HTTPError as e:
+        logger.error("the Coordinator can't be reached: %s", type(e).__name__)
+        return problem("the Coordinator can't be reached")
+    if answer.status_code == 401:
+        # About the service key. To the browser it would say that the person
+        # has to log in.
+        await answer.aclose()
+        logger.error("the Coordinator refuses this app's LANGGRAPH_API_KEY")
+        return problem(
+            "the Coordinator doesn't accept this website's key. Your administrator"
+            " can correct it"
+        )
+    return _Answer(answer)
+
+
+class _Answer(StreamingResponse):
+    """The Coordinator's answer, passed on piece by piece. However it ends,
+    also when the browser goes away before the first word, the connection to
+    the Coordinator is closed, so the model stops writing."""
+
+    def __init__(self, answer: httpx.Response):
+        self._answer = answer
+        headers = {n: answer.headers[n] for n in PASSED_ON if n in answer.headers}
+        super().__init__(
+            self._pieces(),
+            status_code=answer.status_code,
+            headers={**headers, "X-Accel-Buffering": "no"},
+        )
+
+    async def _pieces(self):
+        try:
+            async for piece in self._answer.aiter_bytes():
+                yield piece
+        except httpx.HTTPError as e:
+            # The page notices that the end of the answer is missing.
+            logger.warning("the Coordinator's answer broke off: %s", type(e).__name__)
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await self._answer.aclose()

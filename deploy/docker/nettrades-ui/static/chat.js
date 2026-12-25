@@ -5,6 +5,18 @@
 //   keeps, the messages, files and speech, and the answers, which arrive as
 //   they are written.
 //
+//   The administrator decides which models a person can choose from and which
+//   one answers when they choose none. Each answer says which model wrote it.
+//
+//   A message is { role, content }, and can have:
+//     attachments  the files that go with it: { name, dataUrl } for a picture,
+//                  { name, text } for another one. This browser keeps their
+//                  names only
+//     reasoning    what a reasoning model thought before it answered
+//     model, tokens, seconds  who wrote an answer, its size and its time
+//     note         a line under it: stopped, cut off, failed
+//     login        true when the person has to log in to go on
+//
 //   What a model wrote is shown by Markdown.show (markdown.js, the same as in
 //   the Launcher), and all else is set as text (dom.js). Nothing is ever read
 //   as HTML.
@@ -17,12 +29,11 @@
 const state = {
     conversations: [],
     currentId: null,
-    messages: [],
-    attachments: [],      // {type:'image'|'text', name, dataUrl?, text?}
-    isStreaming: false,
-    abortController: null,
-    model: null,
+    messages: [],     // of the current conversation: its own list, not a copy
+    attachments: [],  // the files that go with the next message
 };
+const writing = new Map();    // ID of a conversation -> what stops the answer in it
+const drawn = new WeakMap();  // message -> its element on the page
 
 const el = {
     sidebar: document.getElementById('sidebar'),
@@ -32,7 +43,6 @@ const el = {
     emptyState: document.getElementById('empty-state'),
     chatTitle: document.getElementById('chat-title'),
     modelSelect: document.getElementById('model-select'),
-    activeModelLabel: document.getElementById('active-model-label'),
     messageInput: document.getElementById('message-input'),
     sendBtn: document.getElementById('send-btn'),
     attachBtn: document.getElementById('attach-btn'),
@@ -86,13 +96,23 @@ function loadConversations() {
     try {
         state.conversations = JSON.parse(localStorage.getItem('nettrades-conv') || '[]');
     } catch { state.conversations = []; }
+    for (const { messages } of state.conversations) {
+        const last = messages.at(-1);
+        if (last?.role === 'assistant' && !last.content && !last.note) last.note = 'No answer: this page was closed.';
+    }
     if (!state.conversations.length) newChat(false);
     else switchChat(state.conversations[0].id);
     renderConversations();
 }
 
+/** Without what is in the files: a few pictures would fill the room a site gets. */
 function saveConversations() {
-    localStorage.setItem('nettrades-conv', JSON.stringify(state.conversations));
+    const withoutFiles = (key, value) => (key === 'dataUrl' || key === 'text' ? undefined : value);
+    try {
+        localStorage.setItem('nettrades-conv', JSON.stringify(state.conversations, withoutFiles));
+    } catch {
+        el.inputHint.textContent = 'This browser has no more room, so it does not keep this conversation. Export it if you need it.';
+    }
 }
 
 function renderConversations() {
@@ -108,12 +128,11 @@ function newChat(switchTo = true) {
         id: 'c' + Date.now(),
         title: 'New chat',
         messages: [],
-        threadId: crypto.randomUUID(),
         createdAt: Date.now(),
     };
     state.conversations.unshift(conv);
     state.currentId = conv.id;
-    state.messages = [];
+    state.messages = conv.messages;
     state.attachments = [];
     saveConversations();
     renderConversations();
@@ -129,25 +148,12 @@ function switchChat(id) {
     const conv = state.conversations.find(c => c.id === id);
     if (!conv) return;
     state.currentId = id;
-    state.messages = conv.messages || [];
+    state.messages = conv.messages;
     state.attachments = [];
     el.chatTitle.textContent = conv.title || 'New chat';
     renderConversations();
     renderMessages();
     renderAttachments();
-}
-
-function persistCurrent() {
-    const conv = state.conversations.find(c => c.id === state.currentId);
-    if (!conv) return;
-    conv.messages = state.messages;
-    if (conv.title === 'New chat' && state.messages.length) {
-        const first = state.messages.find(m => m.role === 'user');
-        if (first) conv.title = first.content.slice(0, 40);
-        el.chatTitle.textContent = conv.title;
-    }
-    saveConversations();
-    renderConversations();
 }
 
 // -----------------------------------------------------------------------------
@@ -194,6 +200,10 @@ function exportChat() {
 // Messages
 // -----------------------------------------------------------------------------
 function renderMessages() {
+    const busy = writing.has(state.currentId);
+    el.sendBtn.classList.toggle('stop', busy);
+    el.sendBtn.textContent = busy ? '■' : '➤';
+    el.sendBtn.title = busy ? 'Stop' : 'Send';
     if (!state.messages.length) {
         el.chatScroll.replaceChildren(el.emptyState);
         return;
@@ -210,23 +220,41 @@ function showContent(content, m) {
     else content.textContent = m.content;
 }
 
+/** Brings an answer up to date while it is written. Who has scrolled up to read stays there. */
+function showProgress(m) {
+    const element = drawn.get(m);
+    if (!element.isConnected) return; // another conversation is open
+    const { scrollHeight, scrollTop, clientHeight } = el.chatScroll;
+    const content = element.querySelector('.content');
+    if (m.content) showContent(content, m);
+    else if (m.reasoning) content.querySelector('.thinking').textContent = 'Thinking…';
+    if (scrollHeight - scrollTop - clientHeight < 80) el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+}
+
 function buildMessage(m, index) {
     const action = (title, sign, click) => h('button', { class: 'msg-action', title, click }, sign);
+    const isLast = index === state.messages.length - 1;
     const content = h('div', { class: m.role === 'assistant' ? 'content md' : 'content' });
-    showContent(content, m);
-    const meta = m.meta || {};
-    return h('div', { class: 'message ' + m.role },
+    if (isLast && writing.has(state.currentId) && !m.content) {
+        content.append(h('span', { class: 'typing' }, h('span', {}), h('span', {}), h('span', {})), h('span', { class: 'thinking' }));
+    } else showContent(content, m);
+    const about = [m.model, m.tokens && `${m.tokens} tokens`, m.seconds && `${m.seconds.toFixed(1)} s`];
+    const element = h('div', { class: 'message ' + m.role },
         h('div', { class: 'role' }, m.role === 'user' ? 'You' : 'Assistant'),
         m.reasoning && h('details', { class: 'reasoning' }, h('summary', {}, 'Reasoning'), m.reasoning),
         content,
-        m.attachments && m.attachments.length > 0 && h('div', { class: 'message-meta' },
+        m.attachments?.length > 0 && h('div', { class: 'message-meta' },
             m.attachments.map((a) => h('span', {}, '📎 ' + a.name))),
-        m.meta && h('div', { class: 'message-meta' },
-            (meta.tokens ? `${meta.tokens} tokens · ` : '') + (meta.latency ? `${meta.latency} ms` : '')),
+        m.note && h('div', { class: 'note' }, m.note, ' ',
+            m.login && h('a', { href: LOGIN }, 'Log in'),
+            isLast && !m.login && !m.content && h('button', { click: () => regenerate(index) }, 'Try again')),
+        m.model && h('div', { class: 'message-meta' }, about.filter(Boolean).join(' · ')),
         h('div', { class: 'message-actions' },
             action('Copy', '📋', () => copyText(m.content)),
             m.role === 'assistant' && action('Regenerate', '↻', () => regenerate(index)),
             m.role === 'user' && action('Edit', '✎', () => editMessage(index))));
+    drawn.set(m, element);
+    return element;
 }
 
 // -----------------------------------------------------------------------------
@@ -239,27 +267,28 @@ async function handleFiles(e) {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     for (const file of files) {
-        if (file.type.startsWith('image/')) {
-            const dataUrl = await readAsDataURL(file);
-            state.attachments.push({ type: 'image', name: file.name, dataUrl });
-        } else if (file.name.toLowerCase().endsWith('.pdf') ||
-                   /\.(txt|md|csv|json|py|js|ts|html|css|yaml|yml|xml)$/i.test(file.name)) {
-            const fd = new FormData();
-            fd.append('file', file);
-            el.inputHint.textContent = `Extracting ${file.name}…`;
-            try {
-                const r = await fetch('/api/attachments/extract', { method: 'POST', body: fd });
-                const d = await r.json();
-                if (d.text) state.attachments.push({ type: 'text', name: file.name, text: d.text });
-                else el.inputHint.textContent = d.error || 'Extraction failed';
-            } catch (err) {
-                el.inputHint.textContent = 'Extraction failed: ' + err.message;
-            } finally {
-                el.inputHint.textContent = '';
-            }
+        el.inputHint.textContent = `Reading ${file.name}…`;
+        try {
+            state.attachments.push(await readFile(file));
+            el.inputHint.textContent = '';
+        } catch (err) {
+            el.inputHint.textContent = `${file.name} can't be used: ${err.message}`;
         }
     }
     renderAttachments();
+}
+
+/** A file, as a message has it. Throws when there is nothing a model could read. */
+async function readFile(file) {
+    const { name } = file;
+    if (file.type.startsWith('image/')) return { name, dataUrl: await readAsDataURL(file) };
+    if (!/\.(pdf|txt|md|csv|json|py|js|ts|html|css|yaml|yml|xml)$/i.test(name)) throw new Error('only pictures, PDF and text files');
+    const body = new FormData();
+    body.append('file', file);
+    const r = await fetch('/api/attachments/extract', { method: 'POST', body });
+    const { text, error, detail } = await r.json();
+    if (!text) throw new Error(error || detail || 'there is no text in it');
+    return { name, text };
 }
 
 function readAsDataURL(file) {
@@ -273,7 +302,7 @@ function readAsDataURL(file) {
 
 function renderAttachments() {
     el.attachmentsPreview.replaceChildren(...state.attachments.map((a, i) => h('div', { class: 'attachment-chip' },
-        (a.type === 'image' ? '🖼 ' : '📄 ') + a.name,
+        (a.dataUrl ? '🖼 ' : '📄 ') + a.name,
         h('button', { title: 'Remove', click: () => { state.attachments.splice(i, 1); renderAttachments(); } }, '✕'))));
 }
 
@@ -332,18 +361,64 @@ async function transcribe(blob) {
 }
 
 // -----------------------------------------------------------------------------
+// Who answers
+// -----------------------------------------------------------------------------
+const LOGIN = '/admin/login?next=/';
+
+/**
+ * The menu: the model that answers when a person chooses none, the others
+ * that the administrator lets them choose from, and the agents.
+ */
+async function loadModels() {
+    let list = {};
+    try {
+        const r = await fetch('/api/models');
+        if (r.status === 401) { askToLogIn(); return; }
+        if (r.ok) list = await r.json();
+    } catch { /* the answer to a question will say what is wrong */ }
+    const standard = list.default_model;
+    const others = (list.data || []).map((m) => m.id).filter((id) => id !== standard);
+    const label = (id) => (id === 'auto' ? '⚡ Automatic' : id);
+    el.modelSelect.replaceChildren(
+        h('optgroup', { label: 'Models' },
+            h('option', { value: '' }, standard ? `${label(standard)} (default)` : 'Default model'),
+            others.map((id) => h('option', { value: `model:${id}` }, label(id)))),
+        h('optgroup', { label: 'Agents' }, h('option', { value: 'agents' }, '🤖 Agents')));
+    // The last choice, unless the administrator doesn't offer it any more.
+    el.modelSelect.value = localStorage.getItem('nettrades-model') || '';
+    if (el.modelSelect.selectedIndex < 0) el.modelSelect.value = '';
+}
+
+el.modelSelect.addEventListener('change', () => localStorage.setItem('nettrades-model', el.modelSelect.value));
+
+/** What the menu says, as part of a question. */
+function chosen() {
+    const { value } = el.modelSelect;
+    if (value === 'agents') return { agents: true };
+    return value ? { model: value.slice('model:'.length) } : {};
+}
+
+/** The chat is only for people who are logged in, and nobody is. */
+function askToLogIn() {
+    el.modelSelect.hidden = true;
+    for (const part of [el.messageInput, el.attachBtn, el.voiceBtn, el.sendBtn]) part.disabled = true;
+    el.messageInput.placeholder = 'Log in to chat';
+    el.emptyState.querySelector('.chips').replaceChildren(h('a', { href: LOGIN, class: 'login-link' }, 'Log in to chat'));
+}
+
+// -----------------------------------------------------------------------------
 // Send / stop / regenerate / edit
 // -----------------------------------------------------------------------------
 el.sendBtn.addEventListener('click', () => {
-    if (state.isStreaming) {
-        state.abortController?.abort();
-        return;
-    }
-    sendMessage();
+    const answerBeingWritten = writing.get(state.currentId);
+    if (answerBeingWritten) answerBeingWritten.abort();
+    else sendMessage();
 });
 
 el.messageInput.addEventListener('keydown', e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    // While Chinese, Japanese or Korean text is being composed, Enter chooses
+    // a word (229 is what some systems report for it).
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         sendMessage();
     }
@@ -353,156 +428,154 @@ el.messageInput.addEventListener('input', () => {
     el.messageInput.style.height = Math.min(el.messageInput.scrollHeight, 160) + 'px';
 });
 
-async function sendMessage() {
+/** What a message says and the files with it, as parts of a question. */
+function partsOf(m) {
+    const files = (m.attachments || []).map((a) => (a.dataUrl
+        ? { type: 'image_url', image_url: { url: a.dataUrl } }
+        : a.text && { type: 'text', text: `File: ${a.name}\n${a.text}` }));
+    return [m.content && { type: 'text', text: m.content }, ...files].filter(Boolean);
+}
+
+/**
+ * The conversation as a model takes it, without answers that failed. A
+ * question that got no answer is joined with the next one, because many
+ * models refuse two messages in a row from the same side.
+ */
+function toSend(messages) {
+    const out = [];
+    for (const m of messages) {
+        const parts = partsOf(m);
+        const last = out.at(-1);
+        if (last?.role === m.role) last.parts.push(...parts);
+        else if (parts.length) out.push({ role: m.role, parts });
+    }
+    return out.map(({ role, parts }) => ({
+        role,
+        content: parts.every((p) => p.type === 'text') ? parts.map((p) => p.text).join('\n\n') : parts,
+    }));
+}
+
+function sendMessage() {
     const text = el.messageInput.value.trim();
-    if (!text && !state.attachments.length) return;
-    if (state.isStreaming) return;
-
-    // Note: When sending, we append to the current message array.
-    // This is the "live" branch.
-
-    const userMsg = {
-        role: 'user',
-        content: text,
-        attachments: state.attachments.map(a => ({ name: a.name, type: a.type })),
-    };
-    state.messages.push(userMsg);
-
-    // Build the OpenAI content for the API
-    const apiContent = [];
-    if (text) apiContent.push({ type: 'text', text });
-    state.attachments.forEach(a => {
-        if (a.type === 'text') apiContent.push({ type: 'text', text: `File: ${a.name}\n${a.text}` });
-        else if (a.type === 'image') apiContent.push({ type: 'image_url', image_url: { url: a.dataUrl } });
-    });
-
-    el.messageInput.value = '';
-    el.messageInput.style.height = 'auto';
+    const { attachments, messages } = state;
+    if ((!text && !attachments.length) || writing.has(state.currentId)) return;
+    messages.push({ role: 'user', content: text, attachments });
+    const conv = state.conversations.find((c) => c.id === state.currentId);
+    if (conv.title === 'New chat') el.chatTitle.textContent = conv.title = (text || attachments[0].name).slice(0, 40);
     state.attachments = [];
     renderAttachments();
+    el.messageInput.value = '';
+    el.messageInput.style.height = 'auto';
+    el.messageInput.focus();
+    answer();
+}
+
+/**
+ * Asks for an answer to the conversation on the screen, and shows it as it is
+ * written. It goes on when the person opens another conversation meanwhile.
+ */
+async function answer() {
+    const { currentId, messages } = state;
+    const question = { messages: toSend(messages), system_prompt: systemPromptInput.value.trim() || undefined, ...chosen() };
+    const m = { role: 'assistant', content: '', model: question.agents ? 'Agents' : undefined };
+    const stop = new AbortController();
+    messages.push(m);
+    writing.set(currentId, stop);
+    saveConversations();
+    renderConversations();
     renderMessages();
-
-    state.isStreaming = true;
-    el.sendBtn.classList.add('stop');
-    el.sendBtn.textContent = '■';
-
-    const assistantMsg = { role: 'assistant', content: '' };
-    state.messages.push(assistantMsg);
-    const assistantEl = buildMessage(assistantMsg, state.messages.length - 1);
-    el.chatScroll.appendChild(assistantEl);
-    const contentEl = assistantEl.querySelector('.content');
-    contentEl.append(h('span', { class: 'typing' }, h('span', {}), h('span', {}), h('span', {})));
-
-    state.abortController = new AbortController();
     const start = performance.now();
-
-    const payload = {
-        messages: state.messages.slice(0, -1).map((m, i) => ({
-            role: m.role,
-            content: i === state.messages.length - 2 && Array.isArray(apiContent) && apiContent.length
-                ? apiContent
-                : m.content,
-        })),
-        model: state.model,
-        thread_id: state.conversations.find(c => c.id === state.currentId)?.threadId,
-        stream: true,
-        temperature: 0.7,
-        max_tokens: 2048,
-        system_prompt: systemPromptInput.value.trim() || undefined
-    };
-
     try {
-        const resp = await fetch('/api/chat', {
+        const r = await fetch('/api/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            signal: state.abortController.signal,
+            body: JSON.stringify(question),
+            signal: stop.signal,
         });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let full = '';
-        let reasoning = '';
-        let buffer = '';
-        let usage = null;
-
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop();
-            for (const line of lines) {
-                if (!line.startsWith('data: ')) continue;
-                const data = line.slice(6).trim();
-                if (data === '[DONE]') continue;
-                try {
-                    const j = JSON.parse(data);
-
-                    // Catch usage stats from the final chunk
-                    if (j.usage) {
-                        usage = j.usage;
-                    }
-
-                    const delta = j.choices?.[0]?.delta || {};
-                    if (delta.reasoning_content) reasoning += delta.reasoning_content;
-                    if (delta.content) full += delta.content;
-                } catch {}
-            }
-            assistantMsg.content = full;
-            assistantMsg.reasoning = reasoning || undefined;
-            showContent(contentEl, assistantMsg);
-            el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
-        }
-
-        assistantMsg.content = full;
-        assistantMsg.reasoning = reasoning || undefined;
-
-        // Build meta object with latency and tokens
-        assistantMsg.meta = { latency: Math.round(performance.now() - start) };
-        if (usage) {
-            assistantMsg.meta.tokens = usage.total_tokens;
-            assistantMsg.meta.prompt_tokens = usage.prompt_tokens;
-            assistantMsg.meta.completion_tokens = usage.completion_tokens;
-        }
-
-        assistantEl.replaceWith(buildMessage(assistantMsg, state.messages.length - 1));
-        persistCurrent();
+        if (!r.ok) throw new Error(await whyNot(r, m));
+        await read(r.body.getReader(), m);
+        m.seconds = (performance.now() - start) / 1000;
+        if (!m.content) m.note ||= 'The model gave no answer.';
+        // The rule has changed since the menu was made.
+        if (question.model && question.model !== 'auto' && m.model && m.model !== question.model) loadModels();
     } catch (e) {
-        if (e.name === 'AbortError') {
-            assistantMsg.content = full + '\n\n_[stopped]_';
-        } else {
-            assistantMsg.content = '⚠️ Error: ' + e.message;
-        }
-        assistantEl.replaceWith(buildMessage(assistantMsg, state.messages.length - 1));
-    } finally {
-        state.isStreaming = false;
-        state.abortController = null;
-        el.sendBtn.classList.remove('stop');
-        el.sendBtn.textContent = '➤';
-        persistCurrent();
-        el.messageInput.focus();
+        const why = e instanceof TypeError ? 'the connection was lost' : e.message;
+        if (e.name === 'AbortError') m.note = 'Stopped';
+        else m.note = `${m.content ? 'The answer stopped' : 'No answer'}: ${why.replace(/\.?$/, '.')}`;
     }
+    writing.delete(currentId);
+    saveConversations();
+    if (state.currentId === currentId) renderMessages();
 }
 
-// Branching logic
+/** Why there is no answer, to go on "No answer: ". */
+async function whyNot(r, m) {
+    if (r.status === 401) {
+        m.login = true;
+        return 'you are not logged in any more';
+    }
+    const { error, detail } = await r.json().catch(() => ({}));
+    if (error?.code === 'model_not_allowed') {
+        loadModels();
+        return "this model isn't offered any more. The menu at the top has the ones you can choose from";
+    }
+    if (error?.type === 'no_placement') return `nothing can answer right now (${error.message}). If it stays like this, your administrator can help`;
+    return error?.message || (typeof detail === 'string' && detail) || `HTTP ${r.status}`;
+}
+
+/** Reads an answer and shows it as it arrives. Throws when its end is missing. */
+async function read(reader, m) {
+    const decoder = new TextDecoder();
+    let rest = '';
+    let ended = false;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const lines = (rest + decoder.decode(value, { stream: true })).split('\n');
+        rest = lines.pop();
+        for (const line of lines) {
+            const data = line.startsWith('data:') && line.slice(5).trim();
+            if (data === '[DONE]') ended = true;
+            else if (data) ended = add(JSON.parse(data), m) || ended;
+        }
+        showProgress(m);
+    }
+    if (!ended) throw new Error('the connection was lost');
+}
+
+/** Adds one piece to an answer. True when nothing more will be written. */
+function add(piece, m) {
+    if (piece.error) throw new Error(piece.error.message);
+    const choice = piece.choices?.[0];
+    const delta = choice?.delta || {};
+    if (delta.content) m.content += delta.content;
+    const thought = delta.reasoning_content || delta.reasoning;
+    if (thought) m.reasoning = (m.reasoning || '') + thought;
+    if (piece.model) m.model = piece.model;
+    if (piece.usage) m.tokens = piece.usage.completion_tokens;
+    if (choice?.finish_reason === 'length') {
+        m.note = 'The answer is cut off here: this conversation is as long as the model can follow. Start a new chat to go on.';
+    }
+    return Boolean(choice?.finish_reason);
+}
+
+/** Goes back to before an answer and asks for another one. */
 function regenerate(index) {
-    if (state.isStreaming) return;
-    // Truncate the array to discard the current assistant response and everything after it
-    state.messages = state.messages.slice(0, index);
-    renderMessages();
-    // Re-send the last user message to generate a new branch
-    sendMessage();
+    if (writing.has(state.currentId)) return;
+    state.messages.length = index;
+    answer();
 }
 
+/** Takes a message back to change it. What followed it goes too. */
 function editMessage(index) {
+    if (writing.has(state.currentId)) return;
     const m = state.messages[index];
-    if (!m) return;
     el.messageInput.value = m.content;
-    // Truncate the array to discard the edited message and everything after it
-    state.messages = state.messages.slice(0, index);
+    state.attachments = (m.attachments || []).filter((a) => a.dataUrl || a.text);
+    state.messages.length = index;
+    saveConversations();
     renderMessages();
+    renderAttachments();
     el.messageInput.focus();
 }
 
@@ -514,24 +587,6 @@ function usePrompt(text) {
 // -----------------------------------------------------------------------------
 // Init
 // -----------------------------------------------------------------------------
-async function loadModels() {
-    try {
-        const r = await fetch('/api/models');
-        const models = await r.json();
-        el.modelSelect.replaceChildren(
-            h('optgroup', { label: 'Agents' }, h('option', { value: 'agent-default' }, '🤖 Agent (LangGraph)')),
-            h('optgroup', { label: 'Models' }, models.map((m) => h('option', { value: m.id }, m.name))));
-        state.model = state.model || models[0]?.id || 'agent-default';
-        el.modelSelect.value = state.model;
-        el.activeModelLabel.textContent = state.model;
-    } catch (e) { console.error(e); }
-}
-
-el.modelSelect.addEventListener('change', () => {
-    state.model = el.modelSelect.value;
-    el.activeModelLabel.textContent = state.model;
-});
-
 async function checkHealth() {
     try {
         const r = await fetch('/api/health');

@@ -123,15 +123,14 @@ body {
 
 .header {
     height: var(--header-h);
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 0 20px;
     background: var(--bg-elevated);
     border-bottom: 1px solid var(--border);
     flex-shrink: 0;
 }
 .header-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.header-left h1 { font-size: 1rem; font-weight: 600; }
-.header-left .sub { font-size: 0.72rem; color: var(--text-muted); }
+.header-left h1 { font-size: 1rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .header-right { display: flex; align-items: center; gap: 10px; }
 
 .icon-btn {
@@ -146,7 +145,7 @@ body {
 .model-select {
     background: var(--bg-input); border: 1px solid var(--border);
     color: var(--text); padding: 7px 12px; border-radius: var(--radius-sm);
-    font-size: 13px; outline: none; max-width: 200px;
+    font-size: 13px; outline: none; max-width: 300px; text-overflow: ellipsis;
 }
 
 /* ── Auth slot ────────────────────────────────────────────────────── */
@@ -277,9 +276,16 @@ details.reasoning summary {
 details.reasoning[open] summary { margin-bottom: 6px; }
 
 .message-meta {
-    font-size: 0.7rem; color: var(--text-dim);
+    font-size: 0.75rem; color: var(--text-muted);
     margin-top: 8px; display: flex; gap: 12px; flex-wrap: wrap;
 }
+.message.user .message-meta { color: rgba(255,255,255,0.85); }
+
+/* A line under a message: stopped, cut off, failed. */
+.note { margin-top: 8px; font-size: 0.82rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.note a, .note button { color: var(--accent); }
+.note button { padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer; }
+.thinking { margin-inline-start: 8px; font-size: 0.82rem; color: var(--text-muted); }
 
 /* ── Input ────────────────────────────────────────────────────────── */
 .input-area {
@@ -387,12 +393,12 @@ details.reasoning[open] summary { margin-bottom: 6px; }
         background: rgba(0,0,0,0.55); z-index: 15;
     }
     .sidebar-overlay.open { display: block; }
-    .mobile-menu { display: inline-flex; }
+    .mobile-menu { display: inline-flex; flex-shrink: 0; }
+    .user-name { display: none; }
     .message { max-width: 95%; }
     .chat-scroll { padding: 16px 12px 8px; }
     .input-area { padding: 10px 12px 12px; }
     .model-select { max-width: 130px; }
-    .header-left .sub { display: none; }
 }
 @media (max-width: 480px) {
     .header { padding: 0 10px; }

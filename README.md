@@ -342,7 +342,7 @@ Once the installation is complete find the passwords in the nettrades-platform/d
 | NVIDIA Dynamo API | http://YourDomainOrIP:8001/v1 or http://localhost:8001/v1 | (API Key) | DYNAMO_API_KEY in the .env file |
 | Grafana | http://YourDomainOrIP:3001 or http://localhost:3001 | admin | GRAFANA_PASSWORD in the .env file |
 | Prometheus | http://YourDomainOrIP:9090 or http://localhost:9090 | admin | PROMETHEUS_PASSWORD in the .env file  |
-| NETTRADES-UI Chat | http://YourDomainOrIP:3002 or http://localhost:3002 | No login required yet | N/A  |
+| NETTRADES-UI Chat | http://localhost:3002, on the server itself | your Odoo user, for example admin | ODOO_ADMIN_PASSWORD in deploy/docker/.env |
 | llama.cpp UI | http://YourDomainOrIP:8080 or http://localhost:8080 | No login required | PROMETHEUS_PASSWORD in the .env file  |
 | Forgejo | http://YourDomainOrIP:3000 or http://localhost:3000 | Set in after installation | Set in after installation  |
 
@@ -462,7 +462,7 @@ An administrator decides it, in the Coordinator's admin console under **AI model
 | ⚡ **The AI Router chooses** | Every request goes to the best model of the router's list that can begin soon. |
 | 👥 **People choose freely** | Any model that runs. A new installation starts like this. |
 
-A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications and agents follow the rule; the web chat and the chat on a single computer don't yet. [More about it](docs/developer/model-rules.md).
+A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications, agents and the web chat follow the rule; the chat on a single computer doesn't yet. In the web chat, people see only the models they may choose, and each answer says which model wrote it. [More about it](docs/developer/model-rules.md).
 
 ## 🚀 Key Features
 
