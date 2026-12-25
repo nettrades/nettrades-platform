@@ -92,7 +92,7 @@ prometheus-client>=0.27.0,<1.0.0
 # Security & Utilities
 # -----------------------------------------------------------------------------
 python-multipart>=0.0.32,<1.0.0
-numpy>=2.4.6
+numpy>=2.5.5
 opencv-python-headless
 psycopg_pool
 psycopg
