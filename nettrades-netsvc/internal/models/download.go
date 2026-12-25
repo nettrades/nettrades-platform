@@ -143,7 +143,8 @@ type Downloader struct {
 	// error means "not known", and the download goes ahead.
 	FreeBytes func(dir string) (int64, error)
 
-	timing timing // transfer.go
+	timing timing               // transfer.go
+	sync   func(*os.File) error // puts a file on the disk; a test can make it slow
 
 	mu   sync.Mutex
 	jobs map[string]*job
@@ -153,7 +154,8 @@ type Downloader struct {
 
 func NewDownloader(dir string) *Downloader {
 	return &Downloader{Dir: dir, MaxBytes: DefaultMaxBytes, Reserve: DefaultReserve,
-		Client: NewClient(), FreeBytes: freeBytes, timing: defaultTiming, jobs: map[string]*job{}}
+		Client: NewClient(), FreeBytes: freeBytes, timing: defaultTiming, sync: (*os.File).Sync,
+		jobs: map[string]*job{}}
 }
 
 // Extra blocked ranges that the net.IP predicates do not cover.

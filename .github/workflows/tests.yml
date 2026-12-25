@@ -14,9 +14,16 @@ permissions:
   contents: read
 
 jobs:
-  python:
+  # The Python tests, in parts that run at the same time. Every test file is in
+  # exactly one part (scripts/run-python-tests.py). For more parts, make the
+  # list longer: nothing else has to change.
+  python-tests:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -47,27 +54,26 @@ jobs:
           for f in scripts/*.sh scripts/lib/*.sh; do bash -n "$f"; done
           shellcheck -S error -e SC1090,SC1091 scripts/lib/compose-gpu.sh scripts/init-databases.sh scripts/init-openbao.sh scripts/verify-deployment.sh
       - name: pytest
-        working-directory: src/core
         timeout-minutes: 12
-        env:
-          PYTHONFAULTHANDLER: "1"
         run: |
           pip install pytest-timeout
-          set +e
-          python -m pytest tests -v \
-            --timeout=60 \
-            --timeout-method=signal \
-            -o faulthandler_timeout=90 \
-            --cache-clear > /tmp/pytest.log 2>&1
-          EXIT_CODE=$?
-          # Print the log on failure only. On success, print the last 20 lines
-          # so the summary is visible without replaying 300KB through stdout.
-          if [ "$EXIT_CODE" -ne 0 ]; then
-            timeout 10 sed -n '/= FAILURES =/,/short test summary/p' /tmp/pytest.log || \
-              timeout 10 tail -100 /tmp/pytest.log || true
-          fi
-          timeout 5 tail -3 /tmp/pytest.log || true
-          exit "$EXIT_CODE"
+          python scripts/run-python-tests.py ${{ strategy.job-index }} ${{ strategy.job-total }}
+
+  # The required check: every part has passed. "always()", because GitHub would
+  # skip this job when a part has failed, and a skipped job counts as passed.
+  python:
+    needs: [python-tests]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part of the Python tests has passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: ${RESULTS:-none}"
+          [ -n "$RESULTS" ]
+          for result in $RESULTS; do [ "$result" = success ]; done
 
   launcher:
     runs-on: ubuntu-24.04
