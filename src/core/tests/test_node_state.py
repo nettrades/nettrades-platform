@@ -1,8 +1,8 @@
 """Issue #24: the Coordinator's own record of its nodes, in nettrades_infra.
 
-With Odoo stopped, or after a restart, the control plane must still know its
-nodes and save their heartbeats. Odoo's gpu.node is copied in read-only while
-Odoo answers (NODEs still register there until enrolment moves, M2).
+NODEs and GPU workers enrol with the Coordinator and send it signed heartbeats
+(ADR-047). After a restart the control plane still knows its nodes, and it
+never asks Odoo for them.
 """
 
 from __future__ import annotations
@@ -74,53 +74,43 @@ def run(coro_fn, dsn):
     return asyncio.run(main())
 
 
-def test_inventory_copy_heartbeat_and_load(infra):
+def test_heartbeat_and_load(infra):
     async def go(pool):
-        await node_store.upsert_inventory(
-            pool,
-            [
-                {
-                    "node_key": "1",
-                    "hostname": "a",
-                    "role": "rpc_worker",
-                    "gpus": [{"memory_mb": 16000}],
-                    "vram_total_mb": 16000,
-                    "gpu_count": 1,
-                    "rpc_backends": ["10.0.0.1:50052"],
-                },
-                {
-                    "node_key": "2",
-                    "hostname": "b",
-                    "role": "dynamo_worker",
-                    "endpoint": "http://b:8001",
-                },
-            ],
-        )
         # A node first seen through a heartbeat is registered.
         await node_store.record_heartbeat(
             pool, "spoke-x", vram_total_mb=8000, gpu_count=1, draining=False
         )
-        # Odoo no longer lists node 2: inactive, not deleted; heartbeat nodes untouched.
-        await node_store.upsert_inventory(pool, [{"node_key": "1", "hostname": "a"}])
         # A heartbeat with zero VRAM keeps the known VRAM.
         await node_store.record_heartbeat(
             pool, "spoke-x", vram_total_mb=0, model_cached=True, draining=True
         )
         return await node_store.load_active(pool)
 
-    rows = run(go, infra)
-    assert [r["node_key"] for r in rows] == ["1", "spoke-x"]
-    x = next(r for r in rows if r["node_key"] == "spoke-x")
-    assert (x["vram_total_mb"], x["model_cached"], x["draining"], x["source"]) == (
-        8000,
-        True,
-        True,
-        "heartbeat",
-    )
+    (x,) = run(go, infra)
+    assert (x["node_key"], x["vram_total_mb"], x["gpu_count"]) == ("spoke-x", 8000, 1)
+    assert (x["model_cached"], x["draining"], x["source"]) == (True, True, "heartbeat")
     assert x["last_heartbeat"] is not None
-    assert q(infra, "SELECT state FROM nettrades_rpc_node WHERE node_key = '2'") == [
-        ("inactive",)
-    ]
+
+
+def test_0021_keeps_copied_rows_and_makes_them_inactive(pg_database, tmp_path):
+    dsn = pg_database()
+    earlier = tmp_path / "m"
+    earlier.mkdir()
+    for f in sorted(INFRA.glob("*.sql")):
+        if f.name < "0021":
+            (earlier / f.name).write_text(f.read_text())
+    sm.migrate(dsn, earlier, log=lambda *_: None)
+    q(
+        dsn,
+        "INSERT INTO nettrades_rpc_node (node_key, hostname, source) VALUES "
+        "('7', 'copied', 'odoo'), ('n1', 'enrolled', 'heartbeat') RETURNING id",
+    )
+    last = "0021_nodes_enrol_here.sql"
+    (earlier / last).write_text((INFRA / last).read_text())
+    assert sm.migrate(dsn, earlier, log=lambda *_: None) == 1
+    assert q(
+        dsn, "SELECT node_key, state FROM nettrades_rpc_node ORDER BY node_key"
+    ) == [("7", "inactive"), ("n1", "active")]
 
 
 def test_heartbeat_throttle_saves_first_changes_and_once_a_minute():
@@ -186,109 +176,33 @@ def _start(monkeypatch, infra, ckpt, proxy_url):
 
 
 KEY = {"X-API-Key": "test-service-key-0123456789"}
-# The shared secret a node copied from Odoo used to send; refused since
-# ADR-047 (#322): only enrolled NODEs' signed heartbeats are accepted.
+# A shared secret isn't enough: only enrolled NODEs' signed heartbeats are
+# accepted (ADR-047, #322).
 HB = {"Authorization": "Bearer test-heartbeat-secret"}
 
 
-def test_nodes_survive_odoo_stopping_and_a_restart(
+def test_nodes_survive_a_restart_and_odoo_is_never_asked(
     monkeypatch, infra, pg_database, odoo_proxy
 ):
-    _FakeOdooProxy.nodes = [
-        {
-            "id": 11,
-            "hostname": "gpu-a",
-            "endpoint": "",
-            "wireguard_ip": "10.8.0.11",
-            "gpus": [{"memory_mb": 24000}],
-            "compute_profile": {},
-            "inference_capability": "rpc_worker",
-        }
-    ]
-    ckpt = pg_database()
-    url = f"http://127.0.0.1:{odoo_proxy.server_port}"
-    # 1. Odoo answers: its node is copied into nettrades_infra.
-    with _start(monkeypatch, infra, ckpt, url) as c:
-        assert _FakeOdooProxy.hits >= 1
-        assert [n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]] == [
-            "11"
-        ]
-        r = c.post(
-            "/nodes/heartbeat",
-            headers=HB,
-            json={"node_id": 11, "vram_total_mb": 24000, "gpu_count": 1},
-        )
-        assert r.status_code == 401
-    assert q(infra, "SELECT node_key, source FROM nettrades_rpc_node") == [
-        ("11", "odoo")
-    ]
-    assert q(
-        infra,
-        "SELECT last_heartbeat IS NULL FROM nettrades_rpc_node WHERE node_key='11'",
-    ) == [(True,)]
-
-    # 2. Odoo stopped, Coordinator restarted: the node is still known;
-    #    shared-secret heartbeats stay refused, and nothing is saved.
-    with _start(monkeypatch, infra, ckpt, "http://127.0.0.1:9") as c:
-        assert [n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]] == [
-            "11"
-        ]
-        for node_id in (11, 12):
-            r = c.post(
-                "/nodes/heartbeat",
-                headers=HB,
-                json={"node_id": node_id, "vram_total_mb": 24000, "gpu_count": 1},
-            )
-            assert r.status_code == 401
-        assert sorted(
-            n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]
-        ) == ["11"]
-    assert sorted(q(infra, "SELECT node_key, source FROM nettrades_rpc_node")) == [
-        ("11", "odoo"),
-    ]
-
-
-def test_nothing_is_written_to_odoo(monkeypatch, infra, pg_database, odoo_proxy):
-    seen = []
-    orig = _FakeOdooProxy.do_POST
-
-    def spy(self):
-        n = int(self.headers.get("Content-Length", 0))
-        seen.append(json.loads(self.rfile.read(n)))
-        body = json.dumps({"jsonrpc": "2.0", "id": 1, "result": []}).encode()
-        self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    monkeypatch.setattr(_FakeOdooProxy, "do_POST", spy)
-    with _start(
-        monkeypatch, infra, pg_database(), f"http://127.0.0.1:{odoo_proxy.server_port}"
-    ):
-        pass
-    methods = {(m["params"]["args"][3], m["params"]["args"][4]) for m in seen}
-    assert methods == {("gpu.node", "search_read")}
-
-
-@pytest.mark.parametrize(
-    "env", [{"NETTRADES_ODOO_NODE_IMPORT": "off"}, {"USE_ODOO_PROXY": "false"}]
-)
-def test_odoo_copy_can_be_switched_off(
-    monkeypatch, infra, pg_database, odoo_proxy, env
-):
-    # Odoo is being removed from the Coordinator: with the copy off, Odoo is
-    # never contacted, and the saved nodes are still loaded.
-    for k, v in env.items():
-        monkeypatch.setenv(k, v)
-
     async def seed(pool):
         await node_store.record_heartbeat(pool, "n1", vram_total_mb=8000, gpu_count=1)
 
     run(seed, infra)
-    with _start(
-        monkeypatch, infra, pg_database(), f"http://127.0.0.1:{odoo_proxy.server_port}"
-    ) as c:
-        assert [n["node_id"] for n in c.get("/nodes", headers=KEY).json()["nodes"]] == [
-            "n1"
-        ]
+    ckpt = pg_database()
+    url = f"http://127.0.0.1:{odoo_proxy.server_port}"
+    for _ in range(2):  # the second one is the restart
+        with _start(monkeypatch, infra, ckpt, url) as c:
+            nodes = c.get("/nodes", headers=KEY).json()["nodes"]
+            assert [n["node_id"] for n in nodes] == ["n1"]
+            # Only an enrolled NODE's signed heartbeat is accepted.
+            for node_id in ("n1", 12):
+                r = c.post(
+                    "/nodes/heartbeat",
+                    headers=HB,
+                    json={"node_id": node_id, "vram_total_mb": 24000, "gpu_count": 1},
+                )
+                assert r.status_code in (401, 422)
     assert _FakeOdooProxy.hits == 0
+    assert q(infra, "SELECT node_key, vram_total_mb FROM nettrades_rpc_node") == [
+        ("n1", 8000)
+    ]

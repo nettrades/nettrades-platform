@@ -74,7 +74,7 @@ control plane.
 
 | Where | What depends on Odoo | Replacement |
 |---|---|---|
-| `src/core/app.py` | the optional node inventory copy (`gpu.node`, `NETTRADES_ODOO_NODE_IMPORT`) | `nettrades_infra` (#158 part 1); clusters and `/cluster/{id}` read `nettrades_infra` since #24 |
+| `src/core/app.py` | none since #24: NODEs and GPU workers enrol with the Coordinator, and nodes and clusters are in `nettrades_infra` | done (#24) |
 | `src/core/supervisor.py`, `rpc_scheduler.py` | none since #24: clusters, layer assignment, failover policy and warm spares are in `nettrades_rpc_cluster` and `nettrades_rpc_node` (`cluster_store.py`) | done (#24 part 2) |
 | `src/core/tools/llm_factory.py` | none since #25: the local engine's settings come from `.env` (`LLM_BASE_URL`, `MODEL_NAME`); other providers are registered (`inference_providers.py`, keys in OpenBao) and chosen by `placement.py` | done (#25) |
 | `src/core/routes/wireguard.py` | none since #265: peers are in `nettrades_wireguard_peer` (`wireguard_peers.py`); the unused `tools/wireguard_manager.py` is deleted | done (#265) |
