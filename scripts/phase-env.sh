@@ -3,32 +3,23 @@
 # FILE: scripts/phase-env.sh
 # =============================================================================
 # PURPOSE:
-#   Phase 1: Environment & Secrets Generation.
-#   This phase generates all required secrets and creates the .env file.
-#   VIRTUAL ENVIRONMENT IS NOW MANDATORY – this script creates it if missing.
+#   Phase 1: writes deploy/docker/.env, the settings and secrets of the
+#   Coordinator, from .env.example. Makes the Python environment (.venv) if it
+#   isn't there yet.
 #
-#   SAFETY FEATURES:
-#   - If .env already exists, the script will NOT modify it unless --force is used.
-#   - With --force and --regenerate-secrets, it will regenerate (with backup).
-#   - With --auto and --force, it regenerates silently (for CI/CD).
-#   - In production, additional confirmation is required.
-#   - NEW: Automatically detects the server IP and prompts for domain/email.
-#   - FIXED: DATABASE_URL is no longer modified – uses the template's placeholder.
-#   - FIXED: POSTGRES_PASSWORD is validated to be alphanumeric only.
+#   Every password and key is generated. The only thing a person is asked is the
+#   web address, and nettrades-setup.sh has asked that before it starts this
+#   script (lib/web-address.sh).
 #
-#   SECRETS GENERATED:
-#   - POSTGRES_PASSWORD (prompted)
-#   - DB_MANAGER_UI_PASSWORD, ODOO_ADMIN_PASSWORD, JWT_SECRET, PROXY_API_KEY
-#   - GRAFANA_PASSWORD, PROMETHEUS_PASSWORD
-#   - DYNAMO_API_KEY (NEW – replaces GPUStack)
-#   - LANGGRAPH_API_KEY
-#   - WireGuard keys
-#
-#   DOMAIN CONFIG:
-#   - Detects IP and prompts for domain (warns if IP used for Let's Encrypt)
+#   An existing .env stays as it is. With --force --regenerate-secrets it is
+#   written again: the web address is kept, everything else is new, and the old
+#   file is copied to .env.backup.<date> first. Services that already run, and
+#   the database, still have the old passwords then.
 #
 # USAGE:
 #   ./phase-env.sh [--auto] [--force] [--regenerate-secrets]
+#   Settings from the environment: DOMAIN, ADMIN_EMAIL, ENVIRONMENT,
+#   NETTRADES_MODEL, AUTO, FORCE, REGENERATE_SECRETS, WITH_CUVS.
 # =============================================================================
 
 set -euo pipefail
@@ -52,6 +43,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/web-address.sh
+source "$SCRIPT_DIR/lib/web-address.sh"
 
 read_feature_flags
 
@@ -195,17 +188,9 @@ if [[ -f "$ENV_FILE" ]]; then
     else
         # Interactive confirmation
         echo ""
-        echo -e "${RED}WARNING: You are about to OVERWRITE all existing secrets in .env.${NC}"
-        echo -e "${RED}This will break all running services (Odoo, LangGraph, Nvidia Dynamo, etc.).${NC}"
-        echo -e "${YELLOW}Do you have a backup of your current .env file? (y/N)${NC}"
-        read -r -p "> " backup_confirm
-        if [[ ! "$backup_confirm" =~ ^[Yy]$ ]]; then
-            log_error "Aborting. Please back up your current .env and try again."
-            exit 1
-        fi
-
-        echo ""
-        echo -e "${YELLOW}Proceed with regeneration? This action CANNOT be undone. (type 'YES' to confirm)${NC}"
+        echo -e "${RED}WARNING: All secrets in .env are about to be generated again.${NC}"
+        echo -e "${RED}Services that run now, and the database, keep the old ones and stop working together.${NC}"
+        echo -e "${YELLOW}Go on? (type 'YES' to confirm)${NC}"
         read -r -p "> " final_confirm
         # Case-insensitive check
         if [[ "${final_confirm^^}" != "YES" ]]; then
@@ -214,10 +199,15 @@ if [[ -f "$ENV_FILE" ]]; then
         fi
     fi
 
-    log_info "User confirmed – proceeding with regeneration."
+    BACKUP_ENV="${ENV_FILE}.backup.$(date +%Y%m%d_%H%M%S)"
+    install -m 600 "$ENV_FILE" "$BACKUP_ENV"
+    log_info "The current .env is kept as $BACKUP_ENV"
 else
     log_info ".env not found – will create a new one."
 fi
+
+# The web address: given, or in the .env that is about to be replaced, or asked.
+nettrades_web_address "$ENV_FILE" || exit 1
 
 # -----------------------------------------------------------------------------
 # Generate .env
@@ -235,7 +225,8 @@ fi
 
 # Create from template if it exists
 if [[ -f "$ENV_EXAMPLE" ]]; then
-    cp "$ENV_EXAMPLE" "$ENV_FILE"
+    # Readable by its owner only, before any secret goes in.
+    install -m 600 "$ENV_EXAMPLE" "$ENV_FILE"
     log_success "Copied .env from template"
 else
     log_error ".env.example not found at $ENV_EXAMPLE"
@@ -243,7 +234,7 @@ else
 fi
 
 # -----------------------------------------------------------------------------
-# Generate secure secrets (with user prompt for PostgreSQL password)
+# Generate secure secrets
 # -----------------------------------------------------------------------------
 log_step "Generating secure secrets..."
 
@@ -258,91 +249,10 @@ generate_safe_api_key() {
     openssl rand -base64 48 | tr -d '+/=' | tr -d '\n' | cut -c1-48
 }
 
-# =============================================================================
-# Password retry function – gives up to 5 attempts on mismatch or empty
-# DEFINED BEFORE IT IS CALLED
-# =============================================================================
-read_password_with_retry() {
-    local prompt="$1"
-    local password1=""
-    local password2=""
-    local attempts=0
-    local max_attempts=5
+# PostgreSQL's administrator account. Only services use it, so nobody has to
+# choose or remember it.
+POSTGRES_PASSWORD=$(generate_safe_password)
 
-    while [ $attempts -lt $max_attempts ]; do
-        read -r -s -p "$prompt" password1
-        echo
-        read -r -s -p "Confirm password: " password2
-        echo
-
-        # Trim any whitespace/newlines
-        password1=$(echo -n "$password1" | tr -d '\n\r')
-        password2=$(echo -n "$password2" | tr -d '\n\r')
-
-        if [ "$password1" = "$password2" ] && [ -n "$password1" ]; then
-            # Validate alphanumeric only
-            if [[ "$password1" =~ ^[a-zA-Z0-9]+$ ]]; then
-                echo "$password1"
-                return 0
-            else
-                echo -e "${RED}❌ Password must contain only letters and numbers. Please try again.${NC}"
-                attempts=$((attempts + 1))
-                continue
-            fi
-        else
-            attempts=$((attempts + 1))
-            if [ $attempts -lt $max_attempts ]; then
-                echo -e "${RED}❌ Passwords do not match or are empty. Please try again. (Attempt $attempts/$max_attempts)${NC}"
-            else
-                echo -e "${RED}❌ Too many failed attempts. Exiting.${NC}"
-                return 1
-            fi
-        fi
-    done
-}
-
-# =============================================================================
-# Handle PostgreSQL password safely
-# =============================================================================
-
-# Determine if we should ask for a password or generate one
-if [[ -f "$ENV_FILE" ]] && [[ "$FORCE" == true ]] && [[ "$AUTO" != true ]]; then
-    # We are regenerating an existing .env after user confirmation – ask for a new password
-    echo ""
-    echo -e "${YELLOW}Enter a NEW PostgreSQL password for the 'odoo' user:${NC}"
-    echo -e "${YELLOW}(This password will be used for PostgreSQL, Odoo, and all services)${NC}"
-    echo -e "${YELLOW}Password must contain only letters and numbers (no special characters).${NC}"
-    # Use the retry function for the regeneration case
-    if ! POSTGRES_PASSWORD=$(read_password_with_retry "Password: "); then
-        log_error "Password entry failed. Exiting."
-        exit 1
-    fi
-elif [[ "$AUTO" == true ]]; then
-    # Auto mode: generate a random password (only for fresh installs)
-    POSTGRES_PASSWORD=$(generate_safe_password)
-    log_info "Auto mode: generated random PostgreSQL password"
-else
-    # Interactive mode (fresh install or no --force): prompt for password
-    echo ""
-    echo -e "${YELLOW}Enter a PostgreSQL password for the 'odoo' user:${NC}"
-    echo -e "${YELLOW}(This password will be used for PostgreSQL, Odoo, and all services)${NC}"
-    echo -e "${YELLOW}Password must contain only letters and numbers (no special characters).${NC}"
-    # Use the retry function for the interactive case
-    if ! POSTGRES_PASSWORD=$(read_password_with_retry "Password: "); then
-        log_error "Password entry failed. Exiting."
-        exit 1
-    fi
-fi
-
-# =============================================================================
-# CRITICAL FIX: Sanitise password before writing to .env
-# Forces alphanumeric only, removing any accidental escape sequences
-# =============================================================================
-POSTGRES_PASSWORD=$(echo -n "$POSTGRES_PASSWORD" | tr -cd 'a-zA-Z0-9')
-
-# -----------------------------------------------------------------------------
-# Generate other secrets (only after we have a valid password)
-# -----------------------------------------------------------------------------
 # Two distinct Odoo passwords. See .env comments for the distinction.
 # Password for the Odoo Database Manager page (/web/database/manager).
 # Authorizes create/drop/duplicate/backup/restore of databases on this host.
@@ -429,156 +339,14 @@ safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_API_KEY" ""
 # The following line is REMOVED to prevent corruption:
 # safe_sed_replace "$ENV_FILE" "DATABASE_URL" "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo"
 
-# -----------------------------------------------------------------------------
-# NEW: Configure DOMAIN and ADMIN_EMAIL (auto-detect + interactive prompt)
-# -----------------------------------------------------------------------------
-configure_domain_email() {
-    # Detect primary IP address
-    detect_ip() {
-        # Use hostname -I as primary (more reliable on WSL)
-        local ip
-        ip=$(hostname -I 2>/dev/null | awk '{print $1}') || true
-        # If that fails, try ip route
-        if [[ -z "$ip" || "$ip" =~ ^[0-9]+$ ]]; then
-            ip=$(ip -4 route get 1 2>/dev/null | awk '{print $NF;exit}')
-        fi
-        # Fallback to localhost
-        [[ -z "$ip" ]] && ip="localhost"
-        echo "$ip"
-    }
-
-    # Read current values from .env
-    CURRENT_DOMAIN=$(grep "^DOMAIN=" "$ENV_FILE" | cut -d'=' -f2- | tr -d "'")
-    CURRENT_EMAIL=$(grep "^ADMIN_EMAIL=" "$ENV_FILE" | cut -d'=' -f2- | tr -d "'")
-    # If DOMAIN is invalid (empty, placeholder, or not a valid domain/IP), we set it.
-    if [[ -z "$CURRENT_DOMAIN" || "$CURRENT_DOMAIN" == "changeit" || "$CURRENT_DOMAIN" == "nettrades.ai" ]]; then
-        DETECTED_IP=$(detect_ip)
-
-        if [[ "$AUTO" == true ]]; then
-            DOMAIN="$DETECTED_IP"
-            log_info "Auto mode: using detected IP $DOMAIN as DOMAIN"
-        else
-            echo ""
-            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            echo " Domain Configuration"
-            echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-            echo "Enter the domain name or IP address where this platform will be accessible."
-            echo "If you have a domain (e.g., ai.mycompany.com), enter it here."
-            echo "Otherwise, press Enter to use the detected IP: $DETECTED_IP"
-            echo ""
-            read -rp "Domain/IP (default: $DETECTED_IP): " USER_DOMAIN
-            if [[ -n "$USER_DOMAIN" ]]; then
-                DOMAIN="$USER_DOMAIN"
-            else
-                DOMAIN="$DETECTED_IP"
-            fi
-            log_info "Using domain: $DOMAIN"
-        fi
-
-        safe_sed_replace "$ENV_FILE" "DOMAIN" "$DOMAIN"
-        export DOMAIN
-        echo "DOMAIN_SET_BY_USER=true" >> "$ENV_FILE"
-    else
-        log_info "DOMAIN already set to: $CURRENT_DOMAIN (skipping prompt)"
-        DOMAIN="$CURRENT_DOMAIN"
-    fi
-
-    # Warn if DOMAIN is an IP address (Let's Encrypt doesn't work with IP)
-    if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-        log_warning "DOMAIN is set to an IP address ($DOMAIN). Let's Encrypt requires a valid domain name with DNS resolution."
-        log_warning "HTTPS certificates will not be obtained automatically. You can either set a domain or accept the self-signed certificate."
-        if [[ "$AUTO" != true ]]; then
-            read -rp "Continue with IP? (y/N): " continue_ip
-            if [[ ! "$continue_ip" =~ ^[Yy]$ ]]; then
-                log_error "Exiting. Please set a domain name in .env and re-run."
-                exit 1
-            fi
-        fi
-    fi
-
-    # Admin email
-    if [[ "$CURRENT_EMAIL" == "changeit" || "$CURRENT_EMAIL" == "admin@nettrades.ai" || -z "$CURRENT_EMAIL" ]]; then
-        if [[ "$AUTO" == true ]]; then
-            ADMIN_EMAIL="admin@localhost"
-            log_info "Auto mode: using default admin email $ADMIN_EMAIL"
-        else
-            echo ""
-            read -rp "Admin email (for Let's Encrypt, default: admin@localhost): " USER_EMAIL
-            if [[ -n "$USER_EMAIL" ]]; then
-                ADMIN_EMAIL="$USER_EMAIL"
-            else
-                ADMIN_EMAIL="admin@localhost"
-            fi
-        fi
-        safe_sed_replace "$ENV_FILE" "ADMIN_EMAIL" "$ADMIN_EMAIL"
-    else
-        log_info "ADMIN_EMAIL already set to: $CURRENT_EMAIL (skipping prompt)"
-    fi
-}
-
-# Run the domain/email configuration after secrets are written
-configure_domain_email
-
-# -----------------------------------------------------------------------------
-# Default Landing Page
-# -----------------------------------------------------------------------------
-echo ""
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo " Default Landing Page"
-echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "Choose which page users see when they visit https://${DOMAIN}"
-echo "  1) Odoo homepage (recommended)  - /odoo"
-echo "  2) AI Chat UI                   - http://localhost:3002"
-echo "  3) Custom landing page          - a simple HTML page (you can edit later)"
-echo ""
-if [[ "$AUTO" == true ]]; then
-    landing_choice=1
-    log_info "Auto mode: using the default landing page (1)."
-else
-    read -rp "Enter 1, 2, or 3 (default: 1): " landing_choice
-fi
-
-case "$landing_choice" in
-    2) DEFAULT_LANDING_PAGE="ui" ;;
-    3) DEFAULT_LANDING_PAGE="custom" ;;
-    *) DEFAULT_LANDING_PAGE="odoo" ;;
-esac
-log_info "Default landing page: $DEFAULT_LANDING_PAGE"
-
-safe_sed_replace "$ENV_FILE" "DEFAULT_LANDING_PAGE" "$DEFAULT_LANDING_PAGE"
+safe_sed_replace "$ENV_FILE" "DOMAIN" "$DOMAIN"
+safe_sed_replace "$ENV_FILE" "ADMIN_EMAIL" "$ADMIN_EMAIL"
 
 # -----------------------------------------------------------------------------
 # Set secure permissions
 # -----------------------------------------------------------------------------
 chmod 600 "$ENV_FILE"
 log_success ".env generated with secure secrets"
-
-# -----------------------------------------------------------------------------
-# After generating secrets, sync to Odoo DB
-# -----------------------------------------------------------------------------
-sync_secrets_to_odoo() {
-    if curl -s --connect-timeout 2 http://localhost:8069 >/dev/null 2>&1; then  
-        local secrets
-        secrets=$(cat "$ENV_FILE" | grep -v '^#' | grep '=' | sed 's/^ *//;s/ *$//') || true
-        local odoo_url="http://localhost:8069"
-
-        # Use Odoo's XML-RPC to sync secrets
-        echo "$secrets" | while IFS= read -r line; do
-            key=$(echo "$line" | cut -d'=' -f1)
-            value=$(echo "$line" | cut -d'=' -f2- | tr -d "'")
-
-            # Sync to Odoo DB
-            curl -X POST "${odoo_url}/api/secrets" \
-                -H "Content-Type: application/json" \
-                -d "{\"key\":\"$key\",\"value\":\"$value\",\"description\":\"Synced from .env\"}"
-        done
-    else
-          log_info "Odoo not running yet – skipping secret sync."
-    fi
-}
-
-# Call after generating all secrets
-sync_secrets_to_odoo
 
 # -----------------------------------------------------------------------------
 # Install RAPIDS cuVS if requested
@@ -614,10 +382,6 @@ fi
 # Display important information (only in interactive mode, not auto)
 # -----------------------------------------------------------------------------
 if [[ "$AUTO" != true ]]; then
-    # Reload the updated values from .env for display
-    DOMAIN_DISPLAY=$(grep "^DOMAIN=" "$ENV_FILE" | cut -d'=' -f2- | tr -d "'")
-    ADMIN_EMAIL_DISPLAY=$(grep "^ADMIN_EMAIL=" "$ENV_FILE" | cut -d'=' -f2- | tr -d "'")
-
     echo ""
     # The generated passwords and keys are never shown: a terminal's
     # scroll-back, a shared screen or a captured session log would keep
@@ -629,9 +393,14 @@ if [[ "$AUTO" != true ]]; then
     echo "  WIREGUARD_PRIVATE_KEY. Read one with: grep '^NAME=' $ENV_FILE"
     echo "  Keep a backup of the file somewhere private."
     echo ""
-    echo -e "${YELLOW}Domain & Admin Email:${NC}"
-    echo "  DOMAIN: $DOMAIN_DISPLAY"
-    echo "  ADMIN_EMAIL: $ADMIN_EMAIL_DISPLAY"
+    echo -e "${YELLOW}Web address:${NC} https://$DOMAIN"
+    if nettrades_public_name "$DOMAIN"; then
+        echo "  Let's Encrypt gives its certificate, registered with $ADMIN_EMAIL."
+    else
+        echo "  Browsers warn about its certificate, because this computer made it itself."
+        echo "  With a domain name there is no warning. You can change to one at any time:"
+        echo "  ./scripts/nettrades-setup.sh coordinator --domain=ai.example.org"
+    fi
     echo ""
     echo -e "${YELLOW}WireGuard public key:${NC} $WIREGUARD_PUBLIC_KEY"
 fi

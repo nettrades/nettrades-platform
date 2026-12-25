@@ -1,8 +1,14 @@
 # AI Router
 
-The AI Router decides, for every request, which engine answers it. An **engine** is either this Coordinator's NODEs or one [registered data-centre engine](inference-providers.md) (NVIDIA Dynamo, vLLM, SGLang or any OpenAI-compatible server). The router picks by measured speed and load, asks the next engine when one fails, and can choose the model itself.
+The AI Router decides, for every request, which engine answers it. An **engine** is one of these:
 
-It serves the [inference API](inference-api.md) and the general questions of the supervisor graph (#250, #435, ADR-045). It never uses the GPU marketplace or an external API, in any mode.
+- this Coordinator's NODEs;
+- the [RPC cluster](rpc-clusters.md) that the administrator has started: one model, split across several computers;
+- a [registered data-centre engine](inference-providers.md) (NVIDIA Dynamo, vLLM, SGLang or any OpenAI-compatible server).
+
+The router picks by measured speed and load, asks the next engine when one fails, and can choose the model itself. [Who chooses the model](model-rules.md#who-chooses-the-model) explains what the administrator decides, and what each kind of engine can do.
+
+It serves the [inference API](inference-api.md), the supervisor graph and every agent in it (#250, #435, #437, ADR-045). It never uses the GPU marketplace or an external API, in any mode.
 
 ## How an engine is chosen
 
@@ -20,11 +26,13 @@ The Coordinator asks the NODEs' engine every five seconds which models it has. I
 |---|---|---|
 | 1 | The one that answered the previous turn | It still holds the conversation's cache. It keeps its place while it is expected to begin within the wait target, and has at most twice as many requests in flight as another engine (fewer than four never count) |
 | 2 | The NODEs, when free and quick enough | They are the organisation's own computers and cost nothing extra. *Free*: fewer than `NETTRADES_LOCAL_QUEUE_TARGET` requests in flight. *Quick enough*: expected to begin within the wait target |
-| 3 | The registered engines, and NODEs that are free but slower than the target | The shortest expected time first |
-| 4 | The NODEs when busy | The request waits there |
+| 3 | The registered engines and the RPC cluster, and NODEs that are free but slower than the target | The shortest expected time first |
+| 4 | The NODEs and the RPC cluster when busy | The request waits there. The cluster is busy when all its places are taken (4 by default) |
 | 5 | Engines that have just failed | The one whose rest ends soonest first. They are tried when nothing else is left |
 
 If nothing may serve the request, the answer is 503 and says why.
+
+**A cluster that is away is said.** While its computers load the model, or some are missing, the cluster can't answer. If no other engine has the model, the request gets 503 with `Retry-After`, and the message says what the caller is waiting for. A smaller model never answers in its place (ADR-007), unless the request asks for it by name or the administrator has left the choice to [`auto`](#the-model-auto).
 
 ## What is measured
 
@@ -58,17 +66,20 @@ The next engine of the order is asked, as long as the first one has not sent any
 
 - **Resting:** 5 seconds after the first failure, then twice as long each time, up to a minute. An engine that sends `Retry-After` rests that long, up to five minutes. Its next good answer ends the rest.
 - **An answer that has begun is never started again** on another engine (ADR-007). The caller gets the part that arrived and an error.
+- **When the RPC cluster breaks and no other engine has its model,** the caller gets 503 with `Retry-After: 30` instead of 502: the cluster starts again by itself. OpenAI's clients then try again on their own.
 - **Every attempt is checked again** just before it is sent. An engine that was disabled a moment ago is not asked, and a stricter operational mode applies at once.
 
 ## The model "auto"
 
 A caller can ask for the model `auto`. It stands for a list the administrator makes, the best model first. The router takes the first model that can begin within the wait target. If none can, it takes the fastest.
 
+It chooses among the models that are loaded. No engine loads another model for a request, so a model that nothing serves now is passed over, and one whose RPC cluster is away too. That makes `auto` the setting for an organisation whose work has to go on while a cluster is away: put the cluster's model first and a model of another engine after it.
+
 An administrator's [rule](model-rules.md) can narrow the list, for everyone or for one workspace. `auto` then stands only for the models the rule allows.
 
-Models that can't take the request are left out: when it has pictures or tools the model can't handle, or is longer than the model's context. If no model fits, the answer is 422 and says why.
+Models that can't take the request are left out: when it has pictures or tools the model can't handle, or is longer than the model's context. For the RPC cluster the router knows both from the running engine, because the longest conversation depends on the computers that are in it now. If no model fits, the answer is 422 and says why.
 
-`GET /v1/models` lists `auto` once a model of the list is served. Without a list, `auto` is the default model. The model that answered is in the engine's answer and in the request's record (`served_model`).
+`GET /v1/models` lists `auto` once a model of the list is served. Without a list, `auto` is the [default model](model-rules.md#when-a-request-names-no-model). The model that answered is in the engine's answer and in the request's record (`served_model`).
 
 ## Settings
 
@@ -92,7 +103,7 @@ These routes need the service key or a signed-in person with the role. Applicati
 |---|---|---|
 | `GET /router-policy` | admin, operator, auditor | The settings, who changed them last, and the models of the list that nothing serves now |
 | `PUT /router-policy` | admin | Change them; every setting is needed |
-| `GET /inference/engines` | admin, operator, auditor | Each engine's state, load and measurements |
+| `GET /inference/engines` | admin, operator, auditor | Each engine's state, load and measurements. `kinds` says what each kind of engine can do with models |
 | `POST /inference/route-preview` | admin, operator, auditor | What would happen to a sample request. Nothing is sent to an engine |
 
 ```bash
@@ -146,7 +157,9 @@ curl -sS -X POST https://coordinator.example/api/inference/route-preview \
 
 ## Speed
 
-A decision reads only memory. The registered engines, their keys, the settings, the rules for the models and the operational mode are read every five seconds in the background, and the connections to the engines stay open.
+The numbers are the router's own time: how long it takes to decide and to send the request on. The time until the first word of an answer is the engine's; `wait_target_ms` is the target for that.
+
+A decision reads only memory. The registered engines, their keys, the settings, the rules for the models and the operational mode are read every five seconds in the background, the RPC cluster's state every second, and the connections to the engines stay open.
 
 | Measured (24-thread desktop, December 2026) | Median | 99 of 100 |
 |---|---|---|
@@ -189,7 +202,9 @@ Prometheus reads them from `/metrics` inside the stack; the gateway doesn't pass
 | `engine_stats.py` | The measurements and the rest after a failure |
 | `engine_errors.py` | What counts as a failure, and what the caller sees |
 | `router_policy.py` | The settings (migration 0017) |
-| `model_rules.py` | Which model may answer ([rules](model-rules.md), migration 0018) |
+| `model_rules.py` | Which model may answer ([rules](model-rules.md), migration 0019) |
 | `router_metrics.py` | The metrics |
+| `rpc_scheduler.py` | Whether the RPC cluster can answer now (`running()`) |
+| `engine_kinds.py` | What each kind of engine can do with models |
 | `inference_api.py`, `routes/inference.py` | Sending a request and passing the answer on |
 | `routes/routing.py` | The administrator's routes |

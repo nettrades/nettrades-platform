@@ -240,6 +240,11 @@ func TestDaemonRefusesNonLoopbackAddr(t *testing.T) {
 func TestDaemonAPISmoke(t *testing.T) {
 	dir := t.TempDir()
 	tokFile := filepath.Join(dir, "tok")
+	// A download that didn't finish before the daemon ended the last time.
+	os.MkdirAll(filepath.Join(dir, "models"), 0o755)
+	os.WriteFile(filepath.Join(dir, "models", "half.gguf.part"), []byte("12345"), 0o644)
+	os.WriteFile(filepath.Join(dir, "models", "half.gguf.part.json"), []byte(`{"version":1,"sha256":"`+strings.Repeat("a", 64)+
+		`","url":"https://huggingface.co/o/r/resolve/c/half.gguf","total_bytes":10,"safe_bytes":5}`), 0o600)
 	out := &lockedBuf{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -323,8 +328,29 @@ func TestDaemonAPISmoke(t *testing.T) {
 	if c, b := get("/v1/models", "GET", "", true); c != 200 || !strings.Contains(b, `"data":[]`) {
 		t.Errorf("empty models: %d %s", c, b)
 	}
+	// The unfinished download is there to be continued or removed.
+	var dls struct {
+		Downloads []struct {
+			ID, State, Filename string
+			Downloaded          int64 `json:"downloaded_bytes"`
+		}
+		Free int64 `json:"free_bytes"`
+	}
+	if c, b := get("/v1/models/download", "GET", "", true); c != 200 || json.Unmarshal([]byte(b), &dls) != nil || dls.Free <= 0 ||
+		len(dls.Downloads) != 1 || dls.Downloads[0].State != "paused" || dls.Downloads[0].Filename != "half.gguf" || dls.Downloads[0].Downloaded != 5 {
+		t.Errorf("downloads after a restart: %d %s", c, b)
+	} else if c, b := get("/v1/models/download/"+dls.Downloads[0].ID, "DELETE", "", true); c != 204 {
+		t.Errorf("remove an unfinished download: %d %s", c, b)
+	}
+	if ents, _ := os.ReadDir(filepath.Join(dir, "models")); len(ents) != 0 {
+		t.Errorf("a removed download leaves %v", ents)
+	}
 	os.WriteFile(filepath.Join(dir, "models", "tiny.gguf"), []byte("x"), 0o644)
-	if c, b := get("/v1/models", "GET", "", true); c != 200 || !strings.Contains(b, "tiny.gguf") {
+	os.WriteFile(filepath.Join(dir, "models", "old.gguf"), []byte("xyz"), 0o644)
+	if c, b := get("/v1/models/old.gguf", "DELETE", "", true); c != 200 || !strings.Contains(b, `"freed_bytes":3`) {
+		t.Errorf("delete a model: %d %s", c, b)
+	}
+	if c, b := get("/v1/models", "GET", "", true); c != 200 || !strings.Contains(b, "tiny.gguf") || strings.Contains(b, "old.gguf") {
 		t.Errorf("models: %d %s", c, b)
 	}
 	if c, b := get("/v1/chat/completions", "POST", `{"model":"tiny.gguf","messages":[]}`, true); c != 200 || !strings.Contains(b, `"model_file":"tiny.gguf"`) {

@@ -23,11 +23,20 @@ npm install
 npm run build:all   
 ## Simple and Advanced views
 
-The Launcher opens in the **Simple** view: AI Chat, Models, Settings and About, starting on AI Chat. **Show advanced screens** at the foot of the sidebar, or **Settings → Screens**, shows every screen (Coordinator, network, operations and tools). Simple only hides screens and turns nothing off. The choice is saved as `viewLevel` in the Launcher's `config.json` and applies at once (#300).
+The Launcher opens in the **Simple** view: AI Chat, Models, Connect apps, Settings and About, starting on AI Chat. **Show advanced screens** at the foot of the sidebar, or **Settings → Screens**, shows every screen (Coordinator, network, operations and tools). Simple only hides screens and turns nothing off. The choice is saved as `viewLevel` in the Launcher's `config.json` and applies at once (#300).
 
 ## The chat
 
 `chat-view.js` is the AI Chat screen: the model list, the messages and the message box (#420). Its functions that decide what is sent (`toSend`) and what is said about an answer (`finish`) don't touch the page, so they are tested without one. A message is drawn once and then brought up to date, so a selection in it survives while the next answer is written.
+
+## The models
+
+- `models-store.js` is what the page knows about models: those on this computer, our catalogue and the downloads. It asks the NODE every second while something downloads, and goes on from the other site after a failure. It doesn't touch the page, so it is tested without one.
+- `models-view.js` and `models-view.css` show it: the Models screen, the bar at the bottom of the window, and the progress in the welcome. Rows are changed in place, so the focus and what a person opened stay while a download goes on.
+- `model-fit.js` says how well a model runs on this computer, and which of its versions to offer first. The welcome, the catalogue and the search use the same answer.
+- `model-catalog.js` holds the models we have tested, each with its SHA-256, and `download-sites.js` the sites they come from.
+
+The page never sends an address: it names a model of the catalogue or a file of a repository, and the main process has the rest.
 
 ## How an answer is shown
 

@@ -308,7 +308,7 @@ chmod +x scripts/*.sh
 
 # This command with the option "all" could take up to half an hour to run, so if you are using a laptop make sure it is plugged in.
 # You could run this with other options too, see the full instructions below
-# Pick the prefered selections as it prompts you.
+# It asks for the web address and your password at the start, then it runs on its own.
 # Then after half an hour when it has finished installing everything, you could run the Launcher
 
 cd launcher
@@ -551,9 +551,7 @@ You have two main ways to run the installer:
 * For multiple server using Kubernetes.
 
 
-#### 🔹 Interactive Wizard (recommended for first-time users)
-
-##### Run the interactive setup wizard
+#### 🔹 Run it and answer (recommended for first-time users)
 
 Simply run the script without any arguments:
 
@@ -562,16 +560,25 @@ Simply run the script without any arguments:
 ./scripts/nettrades-setup.sh
 
 ```
-The script launches an interactive wizard that lets you choose the profile and the options.
 
-##### Fully automated deployment (recommended for first-time development users):
+It asks what it can't know. Enter takes the suggestion in brackets:
+
+1. **What to install:** a Coordinator (the server of an organisation), a GPU worker for a Coordinator, or the environment for working on NETTRADES itself.
+2. **The web address:** at which people open NETTRADES. Without a domain name it is this computer's own address; on Windows (WSL) it is `localhost`. For a domain name such as `ai.example.org` it also asks for the e-mail address that Let's Encrypt registers for the certificate.
+3. **Your password for this computer,** once, because it installs programs and sets up the firewall.
+
+All questions come before the first change to the computer. After that you don't have to stay at the terminal. On a server without an SSH key, Phase 0 asks for your public key a few minutes later; Enter goes on without one.
+
+All other passwords and keys are generated. They are in `deploy/docker/.env`, which only you can read. A Coordinator installed this way runs in production mode: scripts that overwrite or delete data refuse to run or ask first. Add `--development` for a computer to try things out on.
+
+##### With a profile
 
 ```bash
 
 ./scripts/nettrades-setup.sh all --force
 
 ```
-This will run all phases (system preparation, environment setup, deployment and module installation) with default settings.
+This will run all phases (system preparation, environment setup, deployment and module installation) in development mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
 
 ⚠️ Warning: Do not use --force on existing systems or production systems - it will wipe all the data
 
@@ -579,7 +586,7 @@ This will run all phases (system preparation, environment setup, deployment and 
 
 ```bash
     ./nettrades-setup.sh <PROFILE> [options]   (CLI mode)
-    ./nettrades-setup.sh                       (Interactive wizard)
+    ./nettrades-setup.sh                       (asks what to install)
     ./nettrades-setup.sh --help                Shows  help.
 ```
 
@@ -660,6 +667,7 @@ There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
 | `--force` | Re-run phases even if they were already completed ⚠️ WARNING: OVER WRITES EVERYTHING |
 | `--upgrade` | Upgrade Odoo modules instead of fresh install |
 | `--skip-installed` | Skip already installed Odoo modules. |
+| `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation. |
 | `--auto` | Run in non-interactive mode (use defaults, no prompts). For CI/CD testing (⚠️ WARNING: use with caution)|
 | `--production` | Set environment to production (applies hardening) |
 | `--development` | Set environment to development (no hardening) [default] |
@@ -694,7 +702,7 @@ You can specify a profile and options directly:
 
 | Command | Effect |
 |---------|-------------|
-| ./scripts/nettrades-setup.sh                        |  Interactive wizard |
+| ./scripts/nettrades-setup.sh                        |  Asks what to install |
 | ./scripts/nettrades-setup.sh deploy --auto          |  Automated single computer deployment (development/internal) |
 | ./scripts/nettrades-setup.sh deploy --production    |  Deploy single computer with production hardening |
 | ./scripts/nettrades-setup.sh all --force            |  Full re-deployment |
@@ -1810,13 +1818,13 @@ For Agentic AI, NETTRADES uses LangGraph. For regulated fields like Medical or L
 ```mermaid
 
 graph TD
-    START([Start]) --> CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification"]
+    START([Start]) --> BRIDGE["bridge_route\n━━━━━━━━━━━━━━━━\nChoice of the Engine"]
+    BRIDGE -->|"inference track chosen"| CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification"]
     CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nClinical/Legal Screening"]
-    MEDICAL -->|"screening_done = True"| CONNECTOR["connector-gateway\n━━━━━━━━━━━━━━━━\nOdoo / external systems"]
-    BRIDGE -->|"inference track chosen"| ROUTE
-    ROUTE["route\n━━━━━━━━━━━━━━━━\nIntent Router"] --> POST["post_process\n━━━━━━━━━━━━━━━━\nSelf-Improving Loop"]
+    MEDICAL -->|"screening_done = True"| ROUTE["route\n━━━━━━━━━━━━━━━━\nIntent Router"]
+    MEDICAL -->|"screening_done = False:\na question back to the person"| POST
+    ROUTE --> POST["post_process\n━━━━━━━━━━━━━━━━\nSelf-Improving Loop"]
     POST --> END([End])
-    MEDICAL -->|"screening_done = False"| MEDICAL
 
 ```
 

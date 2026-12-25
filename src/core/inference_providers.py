@@ -126,11 +126,13 @@ class NotFound(ProviderError):
 
 
 class NoProvider(ProviderError):
-    """No registered provider may serve this request (fail loud, ADR-007).
-    ``excluded`` says why for each provider that has the model."""
+    """No registered provider may serve this request (fail loud, ADR-007);
+    ``message`` says why, for the caller, and ``excluded`` says it for each
+    provider that has the model."""
 
     def __init__(self, message: str, excluded: Optional[dict[str, str]] = None):
         super().__init__(message)
+        self.message = message
         self.excluded = excluded or {}
 
 

@@ -16,8 +16,9 @@
 #     models         the models of a listed or a fixed rule, by name.
 #     default_model  the model when a request names none: a model name, or
 #                    "auto" for the router's choice. null, only with "any":
-#                    the installation's default (NETTRADES_DEFAULT_MODEL, or
-#                    else the model the NODEs have loaded).
+#                    the installation's default (NETTRADES_DEFAULT_MODEL,
+#                    else the model of the RPC cluster that is started, else
+#                    the one the NODEs have loaded).
 #     other_models   what happens to a request that names another model:
 #                    refuse       it is refused, with a message that says
 #                                 which models to ask for;
@@ -41,10 +42,10 @@
 #       administrator has put it into a rule (ADR-039).
 #
 #   placement.plan() applies the rule, so every request it plans follows it:
-#   the inference API, the general route of the supervisor graph and the
-#   administrator's preview.
+#   the inference API, every question of the supervisor graph and its agents
+#   to a model (placement.ask), and the administrator's preview.
 #
-#   Stored in nettrades_infra (migration 0018), with a change record written in
+#   Stored in nettrades_infra (migration 0019), with a change record written in
 #   the same transaction as each change. Kept in memory and read again every
 #   few seconds (placement.refresh), so a request never waits for the database.
 #   While the rules can't be read, the last ones stay in force. Before they
@@ -92,12 +93,21 @@ _NAMED = 10
 
 
 class Unknown(Exception):
-    """The rules were never read since the service started."""
+    """The rules were never read since the service started; ``message`` says
+    so, for the caller."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
 class NotAllowed(Exception):
-    """The rule doesn't allow the model that was asked for. The message is
+    """The rule doesn't allow the model that was asked for; ``message`` is
     for the caller and says what to ask for."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
 class NotFound(Exception):

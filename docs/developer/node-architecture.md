@@ -74,6 +74,8 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/models` — list downloaded models, with each model's context length and tool support.
 - `GET /v1/models/fit?model=NAME` — the memory check for a model, without loading it (#102; see "Memory check before a model loads").
 - `POST /v1/models/download` — download a model. Refused (403) when the organisation's model source is `cache` (#310).
+- `GET /v1/models/download` — every download with its progress and speed, and the space left on the models drive. `POST /v1/models/download/{id}/pause` and `/resume` stop and continue one; `DELETE /v1/models/download/{id}` stops it and deletes what has arrived (see "Downloads" below).
+- `DELETE /v1/models/{name}` — delete a downloaded model. The loaded model is stopped first.
 - `GET /v1/gpus` — GPU/VRAM telemetry.
 - `GET /v1/keys`, `POST /v1/keys`, `DELETE /v1/keys/{id}` — application keys (#178): the Launcher creates, lists and revokes them.
 - `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
@@ -100,8 +102,11 @@ chats belong to their signed-in account, not to the computer.
 Installer registers the service. Uninstaller removes it.
 
 ## Model selection
-Standalone NODE: the user selects a model from the in-app catalog.
-Joined NODE (enrolled with a Coordinator): the Coordinator's policy selects the model for governed requests. The NODE can still serve local requests on its own model. The Launcher displays the mode clearly: "Local mode — you choose the model" vs. "Governed mode — your Coordinator chooses the model."
+- **A NODE on its own:** the person at the computer chooses, from the in-app catalogue.
+- **A NODE with a Coordinator:** the person still chooses the model of the chat on this computer. For everything that goes through the Coordinator, the administrator's [rule](model-rules.md) counts.
+- **A computer in an RPC cluster:** its graphics card works for the cluster's one model, which the administrator chooses for everyone ([RPC clusters](rpc-clusters.md)).
+
+The reasons, and what vLLM, SGLang and NVIDIA Dynamo allow, are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 
 ## Security
 - Daemon binds only to `127.0.0.1` (never `0.0.0.0`).
@@ -163,7 +168,8 @@ is correct for the current code.
 ### API
 
 `GET /health` (no token), `GET /v1/gpus`, `GET /v1/models`,
-`POST /v1/models/download`, `GET /v1/models/download/{id}`,
+`GET|POST /v1/models/download`, `GET|DELETE /v1/models/download/{id}`,
+`POST /v1/models/download/{id}/{pause,resume}`, `DELETE /v1/models/{name}`,
 `GET /v1/models/fit`,
 `POST /v1/chat/completions` (OpenAI Chat Completions, streamed through),
 `POST /v1/responses` (OpenAI Responses), `POST /v1/messages` and
@@ -210,9 +216,11 @@ static, cgo-free binary: `nvidia-smi`, `rocm-smi --json`, sysfs for Intel,
 capped at 8 s. A value of `-1` means unknown (for example free VRAM on Apple
 unified memory). The Launcher shows these readings before a load
 (`launcher/vram-admission.js`, #28): it compares the model's size with the free
-GPU memory (green fits, amber fits with a smaller context, red does not fit), and
-the catalogue and model search show the same badge before a download. The
-daemon makes the final decision: it refuses a model that will not fit, see
+GPU memory, and says whether the model fits, fits with a smaller context, or
+does not fit. Before a download it says how well a model runs on this computer
+(`launcher/model-fit.js`), from what the computer has, not from what is free at
+that moment. The daemon makes the final decision: it refuses a model that will
+not fit, see
 [Memory check before a model loads](#memory-check-before-a-model-loads-102).
 
 ### Engine
@@ -225,6 +233,37 @@ A missing model is an error and is never substituted. With a GPU the engine
 can use, layers are placed by `--fit` with the host-safety reserve as
 `--fit-target`; with none, `-ngl 0` keeps every layer on the CPU
 (`internal/hostsafety`). `--llama-arg` replaces these defaults.
+
+### Downloads
+
+A model is several gigabytes, so a download can stop and go on
+(`internal/models`). `<name>.part` holds what has arrived, and
+`<name>.part.json` what it belongs to: the SHA-256 of the whole file, its
+address, its size, and how many bytes are certainly on the disk.
+
+- **States.** `running` (with a `phase`: `connecting`, `checking`,
+  `downloading` or `waiting`), `paused`, `done`, `failed`. `resumable` says
+  whether `/resume` continues it.
+- **A lost connection** isn't the end: the daemon waits (1 to 30 seconds) and
+  asks for the rest with an HTTP range. After 8 attempts in a row that bring
+  nothing new it stops, `failed` but `resumable`. An open connection on which
+  nothing arrives for 60 seconds counts as lost.
+- **When the daemon stops**, running downloads are saved, and listed as
+  `paused` when it starts again. After a crash or a power cut at most the last
+  256 MiB are fetched again.
+- **The other site.** A new `POST /v1/models/download` with the same SHA-256
+  goes on with what is here, also from another address.
+- **The checksum** is always taken over the whole file: what is here is read
+  again when a download continues. A wrong checksum deletes everything that
+  arrived.
+- **An unverified download** (`allow_unverified`) can't be paused, and nothing
+  of it is kept when it ends early.
+- **Space.** A download that would leave less than 1 GiB free on the drive is
+  refused before it writes anything; `free_bytes` in the list is the space
+  that is left (`-1`: not known).
+- **An address with a query** isn't written to the disk, because the query can
+  hold a token. After a restart, such a download goes on when it is started
+  again.
 
 ### Memory check before a model loads (#102)
 
@@ -263,8 +302,8 @@ needed    = model file size + KV cache at 4096 tokens (--fit-ctx)
   The Coordinator's NODE policy may set it too, and the stricter of the two
   is in force. A looser local choice is refused with 409.
 
-The Launcher shows the daemon's answer on the Models tab, on catalogue
-entries already downloaded, and before **Start** (`launcher/vram-admission.js`,
+The Launcher shows the daemon's answer in a model's **Details** on the Models
+screen ("Right now"), and before it starts one (`launcher/vram-admission.js`,
 source `daemon`). Its own size estimate is used only for catalogue entries
 not downloaded yet, and when the daemon can't answer. **Allow models that may
 not fit** in Settings sets `memory_check` to `off`, and clearing it sets it
@@ -594,10 +633,12 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   account, `--rpc-account` (default `nettrades-rpc`), with the video and
   render groups. If that account is missing, `rpc-server` is not started.
   Under the per-user service it runs as that user.
-- `rpc-server` is not in the NODE bundle. Use the CUDA or ROCm build from
-  `scripts/builds/llama-rpc`, at the same llama.cpp version as the
-  Coordinator, and give its path with `--rpc-bin`. AMD cards that need
-  `HSA_OVERRIDE_GFX_VERSION` take it from the service's environment.
+- `rpc-server` is not in the NODE bundle. `scripts/install-spoke.sh` builds
+  it for the computer's graphics cards. By hand, take the same release of
+  llama.cpp as the Coordinator's engine
+  ([RPC fabric](rpc-fabric.md#the-same-release-everywhere)) and give its path
+  with `--rpc-bin`. AMD cards that need `HSA_OVERRIDE_GFX_VERSION` take it
+  from the service's environment.
 - `install` checks every flag before it stops the running service, so a
   mistake leaves the installed service as it was. On Windows, `install`
   accepts only `--grant-user`; the worker role is installed on Linux.

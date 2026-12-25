@@ -2,13 +2,18 @@
 # FILE: src/core/placement.py
 # PURPOSE:
 #   The AI Router (#250, #435, ADR-045): which model answers a request, which
-#   engines it may use, and in which order they are tried. An engine is this
-#   Coordinator's NODEs (the local endpoint) or a data-centre engine
-#   registered with inference_providers (#180).
+#   engines it may use, and in which order they are tried. An engine is
+#     - this Coordinator's NODEs (the local endpoint),
+#     - the RPC cluster that the administrator has started: one model, split
+#       across several computers (rpc_scheduler.py, #480), or
+#     - a data-centre engine registered with inference_providers (#180).
 #
 #   0. The model is the one that was asked for, as far as the administrator's
 #      rule allows it (model_rules.py, #437): a rule can answer everything
-#      with one model, or limit the choice.
+#      with one model, or limit the choice. When neither names one, it is the
+#      installation's default (installation_default()): the model of the RPC
+#      cluster while one is started, because the administrator has chosen it
+#      for the organisation.
 #
 #   1. What is allowed comes first, and no preference can widen it. An engine
 #      may serve a request only if it is known to have the model
@@ -25,17 +30,23 @@
 #        b. the NODEs, when they are free (NETTRADES_LOCAL_QUEUE_TARGET,
 #           default 4 requests in flight in this process) and expected to
 #           begin within the wait target;
-#        c. the registered engines, and NODEs that are free but slower than
-#           the target, by the expected time of an answer (engine_stats.py:
-#           measured first token, speed, and requests in flight);
-#        d. the NODEs when they are busy: the request waits there;
+#        c. the registered engines and the RPC cluster, and NODEs that are
+#           free but slower than the target, by the expected time of an
+#           answer (engine_stats.py: measured first token, speed, and
+#           requests in flight);
+#        d. the NODEs and the RPC cluster when they are busy (all places of
+#           the cluster are taken): the request waits there;
 #        e. engines that have just failed and rest, the soonest one first.
-#      With nothing left, NoPlacement says why.
+#      With nothing left, NoPlacement says why. ClusterRecovering says that
+#      only the RPC cluster has the model and will be back: another model
+#      never answers in its place (ADR-007).
 #
 #   3. The model "auto" stands for the administrator's list, the best model
 #      first (router_policy.py). Entries that can't take the request (it has
 #      pictures or tools, or is too long) are left out. The first model that
 #      can answer within the wait target serves; when none can, the fastest.
+#      No engine loads another model for a request: a choice is made among
+#      what is loaded.
 #
 #   Every place in the order and every engine left out has its reason in
 #   words. The administrator's preview (routes/routing.py) shows them for a
@@ -78,17 +89,19 @@ import math
 import os
 import time
 from collections import OrderedDict
-from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from dataclasses import dataclass, field, replace
+from typing import Any, Callable, Iterable, Optional
 
 import httpx
 
+import cluster_engine
 import engine_errors
 import engine_stats
 import inference_providers
 import model_rules
 import operational_mode
 import router_policy
+import rpc_scheduler
 
 _logger = logging.getLogger(__name__)
 
@@ -97,9 +110,11 @@ DEFAULT_LOCAL_BASE = "http://llama-cpp:8080/v1"
 NETWORK = inference_providers.DATA_CLASSES[0]
 AUTO = router_policy.AUTO
 
-# The NODEs' name in the measurements, the metrics and the preview. Provider
-# names are lower case, so no provider can have it.
+# The names of the NODEs and of the RPC cluster in the measurements, the
+# metrics and the preview. Provider names are lower case, so no provider can
+# have one of them.
 NODES = "NODEs"
+CLUSTER = cluster_engine.NAME
 
 # A request to an engine: 5 s to connect, and at most ten minutes for the
 # next byte. A long answer that is not streamed arrives in one piece.
@@ -125,17 +140,25 @@ NODES_WITHIN_SECONDS = 3.0
 
 
 class NoPlacement(Exception):
-    """No NODE and no registered engine may serve the request; the message
-    says why, and ``excluded`` lists each engine left out with its reason."""
+    """No NODE and no registered engine may serve the request; ``message``
+    says why, for the caller, and ``excluded`` lists each engine left out
+    with its reason."""
 
     def __init__(self, message: str, excluded: "tuple[Excluded, ...]" = ()):
         super().__init__(message)
+        self.message = message
         self.excluded = tuple(excluded)
 
 
 class Unsuitable(NoPlacement):
-    """No model of the "auto" list can take this request; the message says
-    why and is for the caller."""
+    """No model of the "auto" list can take this request."""
+
+
+class ClusterRecovering(NoPlacement):
+    """Only the RPC cluster has the model of the request, and it can't answer
+    at the moment: it loads the model, or computers are missing. The caller
+    is told to try again; another model never answers in its place (ADR-007).
+    It is a condition that passes, not a fault of this service."""
 
 
 def estimate_tokens(text: str) -> int:
@@ -198,7 +221,8 @@ class LocalQueue:
 # Conversations
 # -----------------------------------------------------------------------------
 class Conversations:
-    """Which registered engine served each conversation last.
+    """Which registered engine served each conversation last, or whether the
+    RPC cluster did.
 
     The next turn of a conversation is faster on the same engine, which still
     holds its cache. Callers of the inference API send the whole conversation
@@ -275,16 +299,16 @@ class Needs:
 class Placement:
     """One engine for one request."""
 
-    kind: str  # "local" or "provider"
+    kind: str  # "local", "cluster" or "provider"
     model: Optional[str]
     reason: str
-    provider: Optional[str] = None
+    provider: Optional[str] = None  # its name; None for the NODEs
     endpoint: Optional[str] = None
     first_token_ms: Optional[int] = None  # expected; None = never measured
     answer_ms: Optional[int] = None  # expected, for an answer of usual length
     # ready    expected to begin within the wait target
     # slow     free, but expected to take longer than that
-    # busy     the NODEs have no free place; the request waits for one
+    # busy     it has no free place; the request waits for one
     # resting  it has just failed
     state: str = "ready"
 
@@ -330,7 +354,7 @@ class Plan:
 
 
 # The order of the groups in the file header.
-_PREVIOUS, _FREE_NODES, _BY_TIME, _BUSY_NODES, _RESTING = range(5)
+_PREVIOUS, _FREE_NODES, _BY_TIME, _BUSY, _RESTING = range(5)
 
 
 @dataclass(frozen=True)
@@ -349,6 +373,8 @@ class Situation:
     # Why the NODEs may not be used at all, or None.
     local_refusal: Optional[str] = None
     jurisdictions: Optional[set] = None
+    # The RPC cluster that is started, or None.
+    cluster: Optional[rpc_scheduler.Running] = None
 
 
 def _ms(value: Optional[float]) -> Optional[int]:
@@ -384,7 +410,7 @@ def _nodes(
         reason = f"the NODEs have just failed; they rest for {math.ceil(rest)} s"
         overtaken = "the NODEs have just failed"
     elif now.queue.busy():
-        group, by, state = _BUSY_NODES, expected.answer_ms, "busy"
+        group, by, state = _BUSY, expected.answer_ms, "busy"
         busy = f"NODEs busy and {no_engine}" if no_engine else "NODEs busy"
         reason = f"{busy}; waiting for a NODE"
         overtaken = (
@@ -414,7 +440,7 @@ def _nodes(
     return (group, by, in_flight, NODES), placement, overtaken
 
 
-def _stays(previous: str, model: str, engines: list[dict], now: Situation) -> bool:
+def _stays(previous: str, model: str, engines: list[str], now: Situation) -> bool:
     """Whether a conversation stays at its engine: not when that has more
     than twice as many requests in flight as another one that works. Without
     such a bound, everything that moved to one engine while another was down
@@ -423,47 +449,113 @@ def _stays(previous: str, model: str, engines: list[dict], now: Situation) -> bo
     if here < FEW_IN_FLIGHT:
         return True
     others = [
-        now.stats.in_flight(p["name"], model)
-        for p in engines
-        if p["name"] != previous and not now.stats.resting(p["name"], model)
+        now.stats.in_flight(name, model)
+        for name in engines
+        if name != previous and not now.stats.resting(name, model)
     ]
     return not others or here <= 2 * min(others)
 
 
 def _engine(
-    p: dict,
+    kind: str,
+    name: str,
     model: str,
     size: int,
     previous: Optional[str],
-    before_nodes: str,
+    reason: str,
     now: Situation,
+    *,
+    endpoint: Optional[str] = None,
+    places: Optional[int] = None,
 ) -> tuple[_Order, Placement]:
-    """A registered engine's place in the order. ``before_nodes`` says why
-    the NODEs don't go first, if that is so."""
-    name = p["name"]
+    """The place in the order of a registered engine, or of the RPC cluster.
+    ``reason`` says why it is asked, when nothing special is known about it;
+    ``places`` is how many requests it answers at once, if that is known."""
     expected = now.stats.expect(name, model, size)
     rest = now.stats.resting(name, model)
+    in_flight = now.stats.in_flight(name, model)
     state = _state(expected, now.policy["wait_target_ms"])
+    group, by = _BY_TIME, expected.answer_ms
     if rest > 0:
         group, by, state = _RESTING, rest, "resting"
         reason = f"it has just failed; it rests for {math.ceil(rest)} s"
+    elif places is not None and in_flight >= places:
+        group, state = _BUSY, "busy"
+        reason = f"all its {places} places are taken; waiting for one"
     elif name == previous and state == "ready":
         group, by = _PREVIOUS, 0.0
         reason = "the previous turn's engine"
-    else:
-        group, by = _BY_TIME, expected.answer_ms
-        reason = before_nodes or "a registered engine, after the free NODEs"
     placement = Placement(
-        kind="provider",
+        kind=kind,
         model=model,
         reason=reason,
         provider=name,
-        endpoint=p["endpoint"],
+        endpoint=endpoint,
         first_token_ms=_ms(expected.first_ms),
         answer_ms=_ms(expected.answer_ms),
         state=state,
     )
-    return (group, by, now.stats.in_flight(name, model), name), placement
+    return (group, by, in_flight, name), placement
+
+
+# Why the RPC cluster doesn't answer: for the administrator, and for the
+# caller.
+_CLUSTER_STATES = {
+    rpc_scheduler.WAITING: "it waits for its computers",
+    cluster_engine.STARTING: "it is loading the model",
+    cluster_engine.FAILED: "it has failed and will be started again",
+}
+_AWAY = {
+    rpc_scheduler.WAITING: "too few of the computers that run it together are there",
+    cluster_engine.STARTING: "the computers that run it together are loading it",
+    cluster_engine.FAILED: "the computers that run it together have failed and"
+    " will be started again",
+}
+
+
+def cluster_away(cluster: rpc_scheduler.Running) -> str:
+    """Why the RPC cluster doesn't answer now, for the administrator; "" when
+    it does."""
+    if cluster.state == cluster_engine.READY:
+        return ""
+    says = _CLUSTER_STATES.get(cluster.state, "it doesn't answer")
+    return f"{says}: {cluster.why}" if cluster.why else says
+
+
+def _cluster_misfit(
+    cluster: rpc_scheduler.Running, model: Optional[str], needs: Optional[Needs]
+) -> Optional[str]:
+    """Why the RPC cluster can't serve this model now, or None. ``needs`` is
+    what the request asks of a model that the router chooses; one that is
+    asked for by name is tried, because the sizes are estimates."""
+    if model != cluster.model:
+        return f"it runs the model {cluster.model!r}"
+    away = cluster_away(cluster)
+    if away or needs is None:
+        return away or None
+    longest = cluster.context_tokens
+    if longest is not None and needs.prompt_tokens + needs.answer_tokens > longest:
+        return f"the conversation is longer than its {longest} tokens"
+    if needs.images and not cluster.images:
+        return "it can't read pictures"
+    return None
+
+
+def _nothing(
+    models: Iterable[Optional[str]],
+    why: str,
+    excluded: list[Excluded],
+    now: Situation,
+) -> NoPlacement:
+    """What to raise when no engine may serve one of these models."""
+    cluster = now.cluster
+    if cluster is None or cluster.model not in models or cluster.state not in _AWAY:
+        return NoPlacement(why, excluded)
+    return ClusterRecovering(
+        f"The model {cluster.model!r} can't answer now: {_AWAY[cluster.state]}."
+        " Please try again in about 30 seconds.",
+        excluded,
+    )
 
 
 def _for_model(
@@ -472,9 +564,11 @@ def _for_model(
     size: int,
     previous: Optional[str],
     now: Situation,
+    needs: Optional[Needs] = None,
 ) -> tuple[list[Placement], list[Excluded], str]:
     """The engines for one model in the order they are tried, those that may
-    not serve it, and why none may when the first list is empty."""
+    not serve it, and why none may when the first list is empty. ``needs`` is
+    given when the router chooses the model (_cluster_misfit())."""
     # The registered engines that may serve it. Without a model name only the
     # NODEs' own default model can serve: engines are chosen by model.
     engines: list[dict] = []
@@ -490,8 +584,17 @@ def _for_model(
                 jurisdictions=now.jurisdictions,
             )
         except inference_providers.NoProvider as e:
-            no_engine, left_out = str(e), e.excluded
+            no_engine, left_out = e.message, e.excluded
     excluded = [Excluded(name, model, why) for name, why in left_out.items()]
+
+    cluster = now.cluster
+    if cluster is not None:
+        why = _cluster_misfit(cluster, model, needs)
+        if why:
+            excluded.append(Excluded(CLUSTER, model, why))
+            cluster = None
+        else:
+            no_engine = ""
 
     # The NODEs, unless they don't have the model or the mode forbids their
     # address. Without a model name their engine's own default answers.
@@ -507,9 +610,37 @@ def _for_model(
         order, placement, before_nodes = _nodes(model, size, no_engine, now)
         ranked.append((order, placement))
 
-    if previous is not None and not _stays(previous, model, engines, now):
+    names = [p["name"] for p in engines] + ([CLUSTER] if cluster else [])
+    if previous is not None and not _stays(previous, model, names, now):
         previous = None
-    ranked += [_engine(p, model, size, previous, before_nodes, now) for p in engines]
+    for p in engines:
+        reason = before_nodes or "a registered engine, after the free NODEs"
+        ranked.append(
+            _engine(
+                "provider",
+                p["name"],
+                model,
+                size,
+                previous,
+                reason,
+                now,
+                endpoint=p["endpoint"],
+            )
+        )
+    if cluster is not None:
+        reason = "the RPC cluster runs this model"
+        ranked.append(
+            _engine(
+                "cluster",
+                CLUSTER,
+                model,
+                size,
+                previous,
+                reason,
+                now,
+                places=cluster.places,
+            )
+        )
     ranked.sort(key=lambda r: r[0])
     placements = [placement for _order, placement in ranked]
     return placements, excluded, "" if placements else no_engine
@@ -557,11 +688,16 @@ def _auto(
         if why is not None:
             excluded.append(Excluded(None, entry["model"], why))
             continue
-        fits = True
         placements, left_out, why = _for_model(
-            entry["model"], data_class, size, previous, now
+            entry["model"], data_class, size, previous, now, needs
         )
         excluded += left_out
+        # An RPC cluster that is there and has the model is left out only
+        # when the request is too much for it.
+        cluster = now.cluster
+        too_much = cluster is not None and cluster.model == entry["model"]
+        too_much = too_much and not placements and not cluster_away(cluster)
+        fits = fits or not too_much
         if placements:
             groups.append(placements)
             enough += len(placements) if placements[0].state == "ready" else 0
@@ -575,7 +711,7 @@ def _auto(
             excluded,
         )
     if not groups:
-        raise NoPlacement(why_none, excluded)
+        raise _nothing([e["model"] for e in entries], why_none, excluded, now)
     # The administrator's order for the models that can begin in time; then
     # the others, the fastest first; then those whose engines all rest.
     # sort() keeps the order of equals.
@@ -592,13 +728,14 @@ def plan(
     previous: Optional[str] = None,
 ) -> Plan:
     """Which engines may serve a request, in the order they are tried; see
-    the file header. ``previous`` is the provider that served the previous
-    turn, or None. Raises NoPlacement, Unsuitable, or model_rules.NotAllowed
-    when the rule refuses the model."""
+    the file header. ``previous`` is the engine that served the previous turn
+    (Placement.provider), or None. Raises NoPlacement, Unsuitable,
+    ClusterRecovering, or model_rules.NotAllowed when the rule refuses the
+    model."""
     data_class = normalise_data_class(data_class)
     size = engine_stats.size_class(needs.prompt_tokens)
     decision = model_rules.decide(
-        now.rule, model, now.policy["auto_models"], default_model()
+        now.rule, model, now.policy["auto_models"], installation_default(now.cluster)
     )
     if decision.model == AUTO:
         placements, excluded = _auto(
@@ -609,7 +746,7 @@ def plan(
             decision.model, data_class, size, previous, now
         )
         if not placements:
-            raise NoPlacement(why_none, excluded)
+            raise _nothing([decision.model], why_none, excluded, now)
     return Plan(
         tuple(placements),
         tuple(excluded),
@@ -663,6 +800,25 @@ def default_model() -> Optional[str]:
     return os.environ.get("NETTRADES_DEFAULT_MODEL", "").strip() or None
 
 
+def installation_default(cluster: Optional[rpc_scheduler.Running]) -> Optional[str]:
+    """The model of a request that names none, when the administrator's rule
+    doesn't say: NETTRADES_DEFAULT_MODEL, or else the model of this RPC
+    cluster, the one that is started. None: the model the NODEs have."""
+    return default_model() or (cluster.model if cluster is not None else None)
+
+
+def default_now() -> tuple[Optional[str], str]:
+    """installation_default() as it is now, and where it comes from:
+    "setting", "cluster" or "nodes"; for the administrator."""
+    if default_model():
+        return default_model(), "setting"
+    with contextlib.suppress(rpc_scheduler.Unknown):
+        started = rpc_scheduler.running()
+        if started is not None:
+            return started.model, "cluster"
+    return None, "nodes"
+
+
 def local_models() -> frozenset[str]:
     """The models the NODEs are known to serve: those NETTRADES_LOCAL_MODELS
     lists, comma-separated; else what their engine answered when it was asked
@@ -709,10 +865,24 @@ async def ask_nodes() -> None:
         _nodes_models = names
 
 
+def cluster() -> Optional[rpc_scheduler.Running]:
+    """The RPC cluster that is started, as it was a moment ago, or None.
+    Raises NoPlacement as long as that isn't known."""
+    try:
+        return rpc_scheduler.running()
+    except rpc_scheduler.Unknown as e:
+        raise NoPlacement(e.message) from None
+
+
 def served_models() -> set[str]:
     """The models that something can serve now, as far as is known: the
-    NODEs' and those of registered engines that are enabled and tested."""
+    NODEs', the RPC cluster's while it is started (it may be loading), and
+    those of registered engines that are enabled and tested."""
     names = set(local_models())
+    with contextlib.suppress(rpc_scheduler.Unknown):
+        started = rpc_scheduler.running()
+        if started is not None:
+            names.add(started.model)
     registry = inference_providers.registry()
     mode = operational_mode.cached_mode()
     if registry.known() and operational_mode.allows(mode, operational_mode.LOCAL):
@@ -760,7 +930,14 @@ async def address(p: Placement) -> tuple[str, Optional[str]]:
     """The base URL (ending in /v1) and the key for a request to this engine,
     to be used at once. Raises EngineFailure when the engine may no longer be
     used, or its key can't be read."""
-    if p.kind == "provider":
+    if p.kind == "cluster":
+        started = cluster()
+        if started is None or started.model != p.model:
+            raise engine_errors.not_allowed(
+                f"the RPC cluster doesn't run the model {p.model!r} any more", "gone"
+            )
+        base, key = cluster_engine.URL + "/v1", None
+    elif p.kind == "provider":
         try:
             key = await inference_providers.api_key(p.provider, p.endpoint)
         except inference_providers.CredentialStoreError as e:
@@ -782,13 +959,13 @@ def _rule(workspace_id: Optional[str]) -> dict:
     try:
         return model_rules.rule_for(workspace_id)
     except model_rules.Unknown as e:
-        raise NoPlacement(str(e)) from None
+        raise NoPlacement(e.message) from None
 
 
 def situation(workspace_id: Optional[str] = None) -> Situation:
     """What a decision depends on right now, for a request from this
     workspace. Only memory is read. Raises NoPlacement while the
-    administrator's rule isn't known."""
+    administrator's rule, or whether an RPC cluster runs, isn't known."""
     mode = operational_mode.cached_mode()
     return Situation(
         mode=mode,
@@ -799,6 +976,7 @@ def situation(workspace_id: Optional[str] = None) -> Situation:
         stats=_stats,
         local_models=local_models(),
         local_refusal=nodes_refusal(mode),
+        cluster=cluster(),
     )
 
 
@@ -812,7 +990,7 @@ async def refresh(pool) -> None:
     await model_rules.refresh(pool)
     await operational_mode.refresh()
     registry = inference_providers.registry()
-    _stats.keep([NODES, *(p["name"] for p in registry.providers)])
+    _stats.keep([NODES, CLUSTER, *(p["name"] for p in registry.providers)])
     try:
         async with asyncio.timeout(KEYS_WITHIN_SECONDS):
             await inference_providers.warm_keys()
@@ -865,21 +1043,63 @@ async def close() -> None:
 # -----------------------------------------------------------------------------
 # The supervisor graph
 # -----------------------------------------------------------------------------
+def nodes_model():
+    """The chat client for the NODEs (tools/llm_factory.py), or None when the
+    operational mode doesn't allow their address."""
+    from tools.llm_factory import get_llm
+
+    return get_llm(company_id=1)
+
+
 async def chat_model(p: Placement):
-    """A chat client for a placement on an engine. The key goes only into
-    this client, which sends it only to the engine's endpoint."""
-    if p.kind != "provider":
-        raise ValueError("chat_model() is for a placement on a registered engine")
+    """A chat client for a placement. The key of a registered engine goes
+    only into this client, which sends it only to the engine's endpoint."""
+    if p.kind == "local":
+        llm = nodes_model()
+        if not llm:
+            raise engine_errors.not_allowed("no local model is available", "none")
+        return llm
     from langchain_openai import ChatOpenAI
 
     base, key = await address(p)
     return ChatOpenAI(
         model=p.model,
         base_url=base,
-        api_key=key,
+        api_key=key or "none",
         http_async_client=engine_client(),
         max_retries=0,
     )
+
+
+_ROLES = {
+    "system": "system",
+    "user": "user",
+    "human": "user",  # LangChain's names
+    "assistant": "assistant",
+    "ai": "assistant",
+}
+
+
+def conversation(state: dict) -> list[dict]:
+    """What was said up to the question that is to be answered, for a chat
+    model: without what the graph has added behind the question, and without
+    messages of other kinds (a tool's, or an empty one)."""
+    said = []
+    for m in state.get("messages") or []:
+        role = _ROLES.get(m.get("role") or m.get("type") or "user")
+        if role and m.get("content"):
+            said.append({"role": role, "content": m["content"]})
+    while said and said[-1]["role"] != "user":
+        said.pop()
+    return said
+
+
+def text_of(content) -> str:
+    """The text of a message; its content may be a list of parts."""
+    if isinstance(content, str):
+        return content
+    parts = [p for p in content or [] if isinstance(p, dict)]
+    return "\n".join(p["text"] for p in parts if isinstance(p.get("text"), str))
 
 
 def _with(llm, model: Optional[str], settings: dict):
@@ -890,63 +1110,98 @@ def _with(llm, model: Optional[str], settings: dict):
     return llm.bind(**settings) if settings else llm
 
 
-async def ask(state: dict, prompt: Any, local_llm: Callable[[], object]) -> str:
-    """The answer to one prompt of the supervisor graph, by the first engine
-    of its plan that can give one. The model is the one the state names, as
-    far as the rule of the state's workspace allows.
+def _tokens(prompt: Any) -> int:
+    """About how many tokens a prompt has: a text, or a conversation."""
+    if isinstance(prompt, str):
+        return estimate_tokens(prompt)
+    return sum(estimate_tokens(text_of(m["content"])) for m in prompt)
 
-    Records in the state only the ADR-037 data class and the provider's name
-    (None for a NODE). Raises NoPlacement when nothing may serve,
-    model_rules.NotAllowed, and the last engine's error when every engine
-    tried has failed.
-    """
-    data_class = normalise_data_class(state.get("data_class"))
-    state["data_class"] = data_class
-    size = estimate_tokens(prompt) if isinstance(prompt, str) else 0
+
+def look(state: dict, prompt: Any = None) -> tuple[Plan, Situation]:
+    """Where a prompt of the supervisor graph would be answered now; without
+    one, the conversation of this state. The model is the one the state
+    names, as far as the rule of the state's workspace allows. Raises what
+    plan() raises."""
     now = situation(state.get("workspace_id"))
+    if state.get("without_cluster"):  # the supervisor's failover, tier 2
+        now = replace(now, cluster=None)
+    prompt = conversation(state) if prompt is None else prompt
     decided = plan(
         model=state.get("model"),
-        data_class=data_class,
+        data_class=state.get("data_class"),
         now=now,
-        needs=Needs(prompt_tokens=size),
+        needs=Needs(prompt_tokens=_tokens(prompt)),
         previous=state.get("inference_provider"),
     )
+    return decided, now
+
+
+async def ask(state: dict, prompt: Any, settings: Optional[dict] = None) -> str:
+    """The answer to one prompt of the supervisor graph (a text, or a
+    conversation), by the first engine of its plan that can give one (look()).
+    Every question of the graph and of its agents to a model goes through
+    here, so the administrator's rule holds for all of them. ``settings`` go
+    with the request; those of the rule come first.
+
+    Records in the state the ADR-037 data class, the engine's name (None for
+    a NODE) and the model that has answered, never a key. Raises what plan()
+    raises, ClusterRecovering when the RPC cluster breaks and no other engine
+    has its model, and otherwise the last engine's error when every engine
+    tried has failed.
+    """
+    state["data_class"] = normalise_data_class(state.get("data_class"))
+    decided, now = look(state, prompt)
     tries = decided.tries(now.policy)
+    settings = {**(settings or {}), **decided.settings}
+    back_soon = ""
     for n, p in enumerate(tries, 1):
         _logger.info("placement: %s (%s)", p.public(), p.reason)
         state["inference_provider"] = p.provider
         attempt = _stats.start(p.engine, p.model, decided.size)
+        place = queue().slot() if p.kind == "local" else contextlib.nullcontext()
         try:
-            if p.kind == "provider":
-                llm = _with(await chat_model(p), None, decided.settings)
+            llm = _with(await chat_model(p), p.model, settings)
+            async with place:
                 response = await llm.ainvoke(prompt)
-            else:
-                llm = local_llm()
-                if not llm:
-                    raise engine_errors.not_allowed(
-                        "no local model is available", "none"
-                    )
-                async with queue().slot():
-                    llm = _with(llm, p.model, decided.settings)
-                    response = await llm.ainvoke(prompt)
         except Exception as e:
             failure = engine_errors.of_client(e)
             if failure is None:
                 raise
             failure.tell(attempt)
             _logger.warning("placement: %s failed (%s)", p.engine, failure.why)
-            if n == len(tries) or not failure.elsewhere:
+            back_soon = back_soon or lost(p, failure)
+            if not failure.elsewhere:
                 raise
-            continue
+            if n < len(tries):
+                continue
+            if back_soon:
+                raise ClusterRecovering(back_soon) from e
+            raise
         finally:
             attempt.end()
         usage = getattr(response, "usage_metadata", None) or {}
         attempt.answered(usage.get("output_tokens"))
+        # Without a model name the engine says which one it has.
+        said = getattr(response, "response_metadata", None) or {}
+        state["model_used"] = p.model or said.get("model_name")
         return response.content
     raise NoPlacement("no engine was tried")  # not reached: a plan is never empty
 
 
-async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
-    """Answer the last message of a general request (ask())."""
-    user_msg = (state.get("messages") or [{}])[-1].get("content", "")
-    return {"analysis": await ask(state, user_msg, local_llm)}
+def lost(p: Placement, failure: engine_errors.EngineFailure) -> str:
+    """What to tell the caller when this failure means that the RPC cluster
+    is away for a moment, because it has lost a computer or starts again; else
+    "". It isn't away when it has refused the request (too long, for
+    example), or needs longer for the answer than anyone waits."""
+    if p.kind != "cluster" or not failure.rests or failure.why == "slow":
+        return ""
+    return (
+        f"The computers that run the model {p.model!r} together have lost one of"
+        " them, or start again at this moment. Please ask again in about 30"
+        " seconds."
+    )
+
+
+async def answer(state: dict) -> dict:
+    """Answer a general request, with the conversation before it (ask())."""
+    return {"analysis": await ask(state, conversation(state) or "")}

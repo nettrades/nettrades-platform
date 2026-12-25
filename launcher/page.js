@@ -356,6 +356,11 @@
                     refreshDemoStatus();
                 }
             }, 10000);
+            // A cluster changes by itself: it loads its model, and computers
+            // come and go.
+            setInterval(() => {
+                if (state.currentView === 'cluster' && shownCluster && shownCluster.running) refreshCluster();
+            }, 3000);
 
             // Start container auto-refresh
             startContainerAutoRefresh();
@@ -618,7 +623,7 @@
             const stats = [
 			    { label: 'Active Track', value: state.activeTrack || '—', icon: '🎯', colored: true },
 			    { label: 'GPUs Available', value: state.gpuNodes.filter(n => n.status === 'available').length, icon: '🎮' },
-			    { label: 'Models Installed', value: state.models.length + (state.nodeModelCount || 0), icon: '🧠', id: 'dashboard-model-count' },
+			    { label: 'Models Installed', value: state.models.length + (modelStore.state.models || []).length, icon: '🧠', id: 'dashboard-model-count' },
 			    { label: 'Network Nodes', value: state.nodes.length, icon: '🖥️', id: 'dashboard-node-count' },
 			    { label: 'Active Jobs', value: state.jobs.filter(j => j.status === 'running').length, icon: '⚡' },
             ];
@@ -818,237 +823,14 @@
         // views.chat is in chat-view.js.
 
         // ─── Models ───
-        views.models = function() {
-		    const container = document.createElement('div');
+        // What there is (models-store.js), and what a person sees of it
+        // (models-view.js). The store goes on while another screen is open;
+        // the bar at the bottom of the window shows its downloads there.
 
-		    const header = document.createElement('div');
-		    header.className = 'header-actions';
-		    header.innerHTML = `
-		        <h2>📦 Model Library</h2>
-		        <div class="actions">
-		            <button class="btn btn-primary" id="btn-upload-model">📤 Upload Model</button>
-		            <button class="btn btn-secondary" data-action="refreshModels">🔄 Refresh</button>
-		        </div>
-		    `;
-		    container.appendChild(header);
-
-		    // Models on this computer's Node, with a VRAM badge each (issue #28).
-		    container.appendChild(renderNodeModelsSection());
-
-		    // Application keys for this computer's local API (#178).
-		    container.appendChild(renderNodeKeysSection());
-
-		    // The API formats this NODE serves (#184). The mode is in Settings.
-		    container.appendChild(renderNodePolicySection());
-
-		    // Models in the Coordinator's Docker stack folder (dynamo-data/models).
-		    // Shown only when that folder has models: on a standalone Node the
-		    // models are the ones "On this computer" above (A3).
-		    const list = document.createElement('div');
-		    list.className = 'model-list';
-		    list.id = 'model-list';
-		    if (state.models.length > 0) {
-		        const dockerTitle = document.createElement('h3');
-		        dockerTitle.style.margin = '20px 0 12px';
-		        dockerTitle.textContent = '🐳 In the Docker stack (dynamo-data/models)';
-		        dockerTitle.style.gridColumn = '1 / -1';
-		        list.appendChild(dockerTitle);
-		        list.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
-		    }
-		    if (state.models.length === 0) {
-		        // nothing: see "On this computer" above
-		    } else {
-		        state.models.forEach(model => {
-		            // Files in the Docker folder are downloaded: listModels() sets
-		            // no status, so the label and the button share this default.
-		            const status = model.status || 'downloaded';
-		            const item = document.createElement('div');
-		            item.className = 'card model-item';
-		            item.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;justify-content:space-between;';
-		            item.innerHTML = `
-		                <div class="model-info">
-		                    <h4>${escapeHtml(model.name)}</h4>
-		                    <div class="meta">
-		                        <span class="tag">${escapeHtml(model.type || 'gguf')}</span>
-		                        <span>${model.size ? (model.size / 1024 / 1024 / 1024).toFixed(2) + ' GB' : 'Unknown'}</span>
-		                        <span>${escapeHtml(status)}</span>
-		                    </div>
-		                </div>
-		                <div>
-		                    ${status === 'downloaded'
-		                        ? '<button class="btn btn-secondary btn-block" disabled>✅ Downloaded</button>'
-		                        : status === 'downloading'
-		                            ? '<button class="btn btn-secondary" disabled>⏳ Downloading...</button>'
-		                            : `<button class="btn btn-primary" data-action="downloadModel" data-arg="${escapeHtml(model.name)}, ${jsArg(model.type || 'gguf')}">⬇️ Download</button>`
-		                    }
-		                </div>
-		            `;
-		            list.appendChild(item);
-		        });
-		    }
-		    container.appendChild(list);
-
-		    // Search Hugging Face (#308).
-		    container.appendChild(renderModelSearch());
-
-		    // Available models: the catalogue in model-catalog.js. "Download to this
-		    // computer" goes through the Node daemon (verified download, issue #28
-		    // badges); "Docker stack" runs scripts/download-model.sh as before.
-		    const available = document.createElement('div');
-		    const availTitle = document.createElement('h3');
-		    availTitle.style.margin = '20px 0 12px';
-		    availTitle.textContent = '📥 Available for download';
-		    const availBody = document.createElement('div');
-		    availBody.id = 'node-catalog-body';
-		    availBody.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
-		    availBody.textContent = 'Loading catalogue…';
-		    // Where the organisation lets this NODE get models (#310), filled
-		    // in by refreshCatalog; hidden when downloads are allowed.
-		    const sourceNote = document.createElement('p');
-		    sourceNote.id = 'node-catalog-source-note';
-		    sourceNote.setAttribute('role', 'status');
-		    sourceNote.style.cssText = 'display:none;font-size:13px;color:#e0b050;margin:0 0 12px;';
-		    available.append(availTitle, sourceNote, availBody);
-		    container.appendChild(available);
-		    setTimeout(() => refreshCatalog(), 0);
-
-		    // Whether this computer can be sold, and why not (#218). Last in
-		    // the view: it is greyed out unless the NODE daemon says yes.
-		    container.appendChild(renderNodeSellingSection());
-
-		    // Bind Upload button AFTER appending (so the button exists in the DOM)
-		    setTimeout(() => {
-		        document.getElementById('btn-upload-model')?.addEventListener('click', async () => {
-		            const btn = document.getElementById('btn-upload-model');
-		            if (btn) { btn.disabled = true; btn.textContent = '⏳ Uploading…'; }
-		            try {
-		                const result = await window.api.uploadModel();
-		                if (result.canceled) {
-		                    showToast('Upload cancelled', 'info');
-		                } else if (result.success) {
-		                    showToast(`✅ Uploaded to ${result.path}`, 'success', 6000);
-		                    await refreshModels();
-		                } else {
-		                    showToast(`❌ Upload failed: ${result.error}`, 'error', 8000);
-		                }
-		            } catch (e) {
-		                showToast(`❌ Upload failed: ${e.message}`, 'error');
-		            } finally {
-		                if (btn) { btn.disabled = false; btn.textContent = '📤 Upload Model'; }
-		            }
-		        });
-		    }, 0);
-
-		    return container;
-        };
-
-        // ─── Node models + VRAM admission (issue #28) ───
-        // Lists GET /v1/models from this computer's Node daemon with a
-        // green / amber / red badge from the main process's admission check
-        // (vram-admission.js). "Start" loads the model through the same check,
-        // so a red model is refused unless Settings › "Allow models that may
-        // not fit" is on. Model names are inserted with textContent only.
-        const NODE_BADGES = {
-            green:   { text: 'Fits',            bg: 'rgba(34,197,94,0.18)',  fg: '#22c55e' },
-            amber:   { text: 'Reduced context', bg: 'rgba(245,158,11,0.18)', fg: '#f59e0b' },
-            red:     { text: 'Too large',       bg: 'rgba(239,68,68,0.18)',  fg: '#ef4444' },
-            unknown: { text: 'Not checked',     bg: 'rgba(148,163,184,0.18)', fg: '#94a3b8' },
-        };
-
-        function renderNodeModelsSection() {
-            const section = document.createElement('div');
-            section.id = 'node-models-section';
-            section.style.marginBottom = '20px';
-            const h = document.createElement('h3');
-            h.style.margin = '0 0 12px';
-            h.textContent = '🖥️ On this computer';
-            section.appendChild(h);
-            const body = document.createElement('div');
-            body.id = 'node-models-body';
-            body.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;';
-            body.textContent = 'Checking models and GPU memory…';
-            section.appendChild(body);
-            setTimeout(() => refreshNodeModels(), 0);
-            return section;
-        }
-
-        async function refreshNodeModels() {
-            const body = document.getElementById('node-models-body');
-            if (!body || !window.api.nodeModelAdmission) return;
-            let r;
-            try { r = await window.api.nodeModelAdmission(); } catch (e) { r = { success: false, error: e.message, models: [] }; }
-            body.textContent = '';
-            if (!r.success) {
-                body.textContent = `Node models unavailable: ${r.error || 'unknown error'}`;
-                return;
-            }
-            if (r.gpuError) {
-                const warn = document.createElement('p');
-                warn.style.cssText = 'font-size:12px;color:#f59e0b;margin:0;grid-column:1 / -1;';
-                warn.textContent = `GPU memory could not be read (${r.gpuError}). Models can still be started; they are not checked.`;
-                body.appendChild(warn);
-            }
-            if (!r.models.length) {
-                body.textContent = 'No models downloaded to this computer yet.';
-                return;
-            }
-            for (const m of r.models) {
-                const badge = NODE_BADGES[m.badge] || NODE_BADGES.unknown;
-                const item = document.createElement('div');
-                item.className = 'card model-item';
-                item.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;justify-content:space-between;';
-                const info = document.createElement('div');
-                info.className = 'model-info';
-                const name = document.createElement('h4');
-                name.style.cssText = 'font-size:14px;margin:0 0 6px;word-break:break-all;';
-                name.textContent = m.id;
-                const meta = document.createElement('div');
-                meta.className = 'meta';
-                meta.style.cssText = 'display:flex;gap:8px;align-items:center;font-size:12px;color:#8a9bb5;';
-                const size = document.createElement('span');
-                size.textContent = m.size_bytes > 0 ? (m.size_bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB' : 'size unknown';
-                const pill = document.createElement('span');
-                pill.className = 'tag node-vram-badge';
-                pill.dataset.badge = m.badge;
-                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
-                pill.textContent = badge.text;
-                meta.append(size, pill);
-                if (r.loaded === m.id) {
-                    const loaded = document.createElement('span');
-                    loaded.textContent = 'loaded';
-                    meta.appendChild(loaded);
-                }
-                const msg = document.createElement('div');
-                msg.style.cssText = 'font-size:12px;color:#b0b0c0;margin-top:8px;line-height:1.4;';
-                msg.textContent = m.message;
-                info.append(name, meta, msg);
-                const btn = document.createElement('button');
-                if (r.loaded === m.id) {
-                    // The loaded model: stop it to free its memory (A4).
-                    btn.className = 'btn btn-secondary btn-block';
-                    btn.textContent = '⏹ Stop';
-                    btn.title = 'Unload this model and free its memory. The next chat loads a model again.';
-                    btn.addEventListener('click', () => stopNodeModel(m.id, btn));
-                } else {
-                    const blocked = m.decision === 'refuse';
-                    btn.className = blocked ? 'btn btn-secondary btn-block' : 'btn btn-primary btn-block';
-                    btn.textContent = blocked ? '⛔ Too large' : '▶️ Start';
-                    btn.title = blocked ? 'Enable Settings › "Allow models that may not fit" to start it anyway' : '';
-                    btn.addEventListener('click', () => startNodeModel(m.id, btn));
-                }
-                item.append(info, btn);
-                body.appendChild(item);
-            }
-        }
-
-        // ─── Model catalogue (download to this computer / Docker stack) ───
-        // Running Node downloads survive re-rendering the tab: id -> job id.
-        const nodeDownloads = {};
-
-        // ─── Download sites (#313, download-sites.js) ───
-        // The person's preferred site and automatic retry, read once from
-        // main.js and refreshed when Settings change them. Until read, the
-        // defaults: Hugging Face first, no automatic retry.
+        // The person's preferred site and automatic retry (#313,
+        // download-sites.js), read once from main.js and again when Settings
+        // change them. Until read, the defaults: Hugging Face first, no
+        // automatic retry.
         let downloadPrefsCache = null;
         async function downloadPrefs() {
             if (downloadPrefsCache) return downloadPrefsCache;
@@ -1058,397 +840,151 @@
             return downloadPrefsCache;
         }
         const siteLabel = (id) => DownloadSites.siteLabel(id);
-        // Catalogue downloads, by entry id. nodeDownloadTried: the sites tried
-        // by the running attempt, so a failure knows what is left.
-        // catalogueFailures: the last failed attempt, shown on the card until
-        // the next download of that model starts.
-        const nodeDownloadTried = {};
-        const catalogueFailures = {};
 
-        // A catalogue download failed (it didn't start, or ended in "failed").
-        // DownloadSites.afterFailure decides: start the next site now (only
-        // with the automatic retry on, once), or remember the failure so the
-        // card offers the next site, or nothing is left to try.
-        async function catalogueFailed(e, tried, error) {
-            const plan = DownloadSites.afterFailure({ sources: e.sources, tried, prefs: await downloadPrefs() });
-            if (plan.action === 'auto') {
-                showToast(`Trying ${siteLabel(plan.source.id)}: the same file, with the same SHA-256`, 'info', 8000);
-                const next = [...tried, plan.source.id];
-                let r;
-                try { r = await window.api.nodeCatalogDownload(e.id, plan.source.id); } catch (err) { r = { success: false, error: err.message }; }
-                if (r && r.success) {
-                    nodeDownloads[e.id] = r.data.id;
-                    nodeDownloadTried[e.id] = next;
-                    return;
-                }
-                return catalogueFailed(e, next, (r && r.error) || 'unknown error');
-            }
-            delete nodeDownloadTried[e.id];
-            catalogueFailures[e.id] = { tried, site: tried[tried.length - 1], error, next: plan.source };
+        const modelStore = ModelsStore.createStore({
+            api: window.api, prefs: downloadPrefs, say: (text, type) => showToast(text, type, type === 'error' ? 10000 : 8000),
+        });
+        // The number beside "Models": how far the downloads are, else how many
+        // models there are.
+        modelStore.watch(({ downloads }) => {
+            const running = downloads.filter((j) => j.state === 'running' && j.total_bytes > 0);
+            const sum = (what) => running.reduce((n, j) => n + j[what], 0);
+            state.downloadPercent = running.length ? Math.floor((100 * sum('downloaded_bytes')) / sum('total_bytes')) : null;
+            showModelCounts();
+        });
+
+        function showModelCounts() {
+            const count = state.models.length + (modelStore.state.models ? modelStore.state.models.length : 0);
+            safeSetText('model-count', typeof state.downloadPercent === 'number' ? `${state.downloadPercent}%` : count);
+            safeSetText('dashboard-model-count', count);
         }
 
-        function gbText(bytes) { return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB'; }
+        /** Opens the chat with a model of this computer, and starts it meanwhile. */
+        async function chatWith(file) {
+            modelStore.seen(file);
+            state.chatModelList = null;
+            state.selectedModel = `node:${file}`;
+            const starting = modelStore.state.loaded === file ? null : modelStore.start(file);
+            switchTab('chat');
+            const r = await starting;
+            if (!r) return;
+            if (!r.success) showToast(`❌ The model did not start: ${ModelsView.sentence(r.error)}`, 'error', 12000);
+            ChatView.refresh();
+        }
 
-        // ─── Model search on Hugging Face (#308, part of #296) ───
-        // The page sends search words, a repository name and a file name;
-        // the main process makes the requests, and downloads only a file it
-        // listed itself, with its SHA-256 pinned. Everything from Hugging
-        // Face is inserted with textContent.
-        function renderModelSearch() {
-            const section = document.createElement('div');
-            section.className = 'card';
-            section.id = 'model-search-section';
-            section.style.cssText = 'margin:20px 0;padding:16px;';
-            const h = document.createElement('h3');
-            h.style.margin = '0 0 6px';
-            h.textContent = '🔎 Search Hugging Face';
-            const note = document.createElement('div');
-            note.className = 'helper-text';
-            note.textContent = 'Find GGUF models. Your search words are sent to Hugging Face; nothing else is. Every download is checked against the checksum Hugging Face publishes.';
-            const row = document.createElement('div');
-            row.style.cssText = 'display:flex;gap:8px;margin:10px 0;';
-            const input = document.createElement('input');
-            input.type = 'search';
-            input.maxLength = 100;
-            input.placeholder = 'For example: qwen3, llama, mistral';
-            input.setAttribute('aria-label', 'Search Hugging Face for models');
-            input.style.cssText = 'flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;';
-            const go = document.createElement('button');
-            go.className = 'btn btn-primary';
-            go.type = 'button';
-            go.textContent = 'Search';
-            const results = document.createElement('div');
-            results.id = 'model-search-results';
-            results.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
-            const run = () => runModelSearch(input.value, results, go);
-            go.addEventListener('click', run);
-            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
-            row.append(input, go);
-            section.append(h, note, row, results);
+        // Below every screen; hidden while there is nothing to show.
+        document.getElementById('app').append(ModelsView.bar(modelStore, { chat: chatWith }));
+
+        views.models = () => ModelsView.page(modelStore, { chat: chatWith }, state.viewLevel === 'advanced' ? [dockerModels()] : []);
+
+        // The models of the Coordinator's Docker stack on this computer
+        // (dynamo-data/models), which are apart from the NODE's: for the
+        // Advanced view, where the stack or its models are here.
+        function dockerModels() {
+            const section = document.createElement('section');
+            section.className = 'models-section';
+            section.setAttribute('aria-label', 'Models of the Docker stack');
+            const draw = () => {
+                const { docker, entries } = modelStore.state;
+                section.hidden = !docker.available && state.models.length === 0;
+                if (section.hidden || section.dataset.models === String(state.models.length)) return;
+                section.dataset.models = String(state.models.length);
+                section.replaceChildren(...dockerParts([...(entries || []), ...docker.only].filter((e) => e.docker), docker.available));
+            };
+            const off = modelStore.watch(() => { if (section.isConnected) draw(); else if (section.dataset.shown) off(); });
+            setTimeout(() => { section.dataset.shown = 'yes'; draw(); }, 0);
             return section;
         }
 
-        async function runModelSearch(words, results, go) {
-            if (!words || !words.trim()) return;
-            go.disabled = true;
-            results.textContent = 'Searching…';
-            let r;
-            try { r = await window.api.hfSearch(words); } catch (e) { r = { success: false, error: e.message }; }
-            go.disabled = false;
-            results.textContent = '';
-            if (!r || !r.success) { results.textContent = (r && r.error) || 'Search failed.'; return; }
-            if (!r.results.length) { results.textContent = 'No GGUF models found.'; return; }
-            for (const m of r.results) results.appendChild(modelSearchCard(m));
-        }
-
-        function modelSearchCard(m) {
-            const card = document.createElement('div');
-            card.className = 'card model-search-item';
-            card.style.cssText = 'padding:12px 14px;';
-            const title = document.createElement('div');
-            title.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;';
-            const name = document.createElement('strong');
-            name.textContent = m.id;
-            const stats = document.createElement('span');
-            stats.style.cssText = 'font-size:12px;color:#8a9bb5;';
-            stats.textContent = `⬇ ${Number(m.downloads).toLocaleString()} · ♥ ${Number(m.likes).toLocaleString()} · ${m.licence ? `licence ${m.licence}` : 'licence not stated: check before use'}`;
-            const show = document.createElement('button');
-            show.className = 'btn btn-secondary';
-            show.type = 'button';
-            show.textContent = 'Show files';
-            const files = document.createElement('div');
-            files.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:8px;';
-            show.addEventListener('click', () => showModelFiles(m.id, files, show));
-            title.append(name, stats, show);
-            card.append(title, files);
-            return card;
-        }
-
-        async function showModelFiles(repo, box, btn) {
-            btn.disabled = true;
-            box.textContent = 'Reading the file list…';
-            let r;
-            try { r = await window.api.hfFiles(repo); } catch (e) { r = { success: false, error: e.message }; }
-            btn.disabled = false;
-            box.textContent = '';
-            if (!r || !r.success) { box.textContent = (r && r.error) || 'Could not read the file list.'; return; }
-            if (!r.files.length) { box.textContent = 'No single-file GGUF models here (split and vision-projector files are not offered yet).'; return; }
-            for (const f of r.files) {
-                const line = document.createElement('div');
-                line.style.cssText = 'display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;';
-                const fname = document.createElement('span');
-                fname.textContent = f.filename;
-                const size = document.createElement('span');
-                size.style.color = '#8a9bb5';
-                size.textContent = `${f.quant || ''} ${gbText(f.size_bytes)}`.trim();
-                const badge = NODE_BADGES[f.badge] || NODE_BADGES.unknown;
-                const pill = document.createElement('span');
-                pill.className = 'tag node-vram-badge';
-                pill.dataset.badge = f.badge || 'unknown';
-                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
-                pill.textContent = badge.text;
-                if (f.message) pill.title = f.message;
-                const pinned = document.createElement('span');
-                pinned.textContent = '🔒 checksum pinned';
-                const dl = document.createElement('button');
-                dl.className = 'btn btn-primary';
-                dl.type = 'button';
-                dl.textContent = f.downloaded ? '✅ On this computer' : 'Download';
-                dl.disabled = !!f.downloaded;
-                // The other site, offered after a failure (#313); ModelScope is
-                // asked only when the person downloads from it.
-                const retry = document.createElement('button');
-                retry.className = 'btn btn-secondary model-search-retry';
-                retry.type = 'button';
-                retry.hidden = true;
-                let retryNext = null;
-                retry.addEventListener('click', () => { if (retryNext) retryNext(); });
-                const searchSites = () => Object.values(DownloadSites.SITES);
-                const startFrom = async (siteId, tried) => {
-                    retry.hidden = true;
-                    dl.disabled = true;
-                    dl.textContent = '⏳ Starting…';
-                    const triedNow = [...tried, siteId];
-                    let d;
-                    try { d = await window.api.hfDownload(repo, f.filename, siteId); } catch (e) { d = { success: false, error: e.message }; }
-                    let end = 'failed';
-                    if (d && d.success) {
-                        nodeDownloads[f.filename] = d.data.id;
-                        end = await pollNodeDownload({ id: f.filename, name: f.filename }, dl, d.data.id);
-                    } else {
-                        showToast(`❌ Download from ${siteLabel(siteId)} failed: ${(d && d.error) || 'unknown error'}`, 'error', 10000);
-                    }
-                    dl.textContent = end === 'done' ? '✅ On this computer' : 'Download';
-                    dl.disabled = end === 'done';
-                    if (end !== 'failed' || (d && d.off)) return;
-                    const plan = DownloadSites.afterFailure({ sources: searchSites(), tried: triedNow, prefs: await downloadPrefs() });
-                    if (plan.action === 'auto') {
-                        showToast(`Trying ${siteLabel(plan.source.id)}: the same file, with the same SHA-256`, 'info', 8000);
-                        await startFrom(plan.source.id, triedNow);
-                    } else if (plan.action === 'offer') {
-                        retry.textContent = `Try ${siteLabel(plan.source.id)}`;
-                        retry.title = 'The same file, with the same SHA-256';
-                        retryNext = () => startFrom(plan.source.id, triedNow);
-                        retry.hidden = false;
-                    }
-                };
-                dl.addEventListener('click', async () => {
-                    const prefs = await downloadPrefs();
-                    await startFrom(prefs.preferred, []);
+        function dockerParts(choices, available) {
+            const title = document.createElement('h3');
+            title.textContent = 'Models of the Docker stack';
+            const about = document.createElement('p');
+            about.className = 'models-hint';
+            about.textContent = 'A Coordinator that runs in Docker on this computer has its own folder with models (dynamo-data/models).';
+            const list = document.createElement('div');
+            list.className = 'model-list';
+            list.id = 'model-list';
+            list.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:12px;';
+            state.models.forEach(model => {
+                // Files in the Docker folder are downloaded: listModels() sets
+                // no status, so the label and the button share this default.
+                const status = model.status || 'downloaded';
+                const item = document.createElement('div');
+                item.className = 'card model-item';
+                item.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:12px;justify-content:space-between;';
+                item.innerHTML = `
+                    <div class="model-info">
+                        <h4>${escapeHtml(model.name)}</h4>
+                        <div class="meta">
+                            <span class="tag">${escapeHtml(model.type || 'gguf')}</span>
+                            <span>${model.size ? (model.size / 1024 / 1024 / 1024).toFixed(2) + ' GB' : 'Unknown'}</span>
+                            <span>${escapeHtml(status)}</span>
+                        </div>
+                    </div>
+                    <div>
+                        ${status === 'downloaded'
+                            ? '<button class="btn btn-secondary btn-block" disabled>✅ Downloaded</button>'
+                            : status === 'downloading'
+                                ? '<button class="btn btn-secondary" disabled>⏳ Downloading...</button>'
+                                : `<button class="btn btn-primary" data-action="downloadModel" data-arg="${escapeHtml(model.name)}, ${jsArg(model.type || 'gguf')}">⬇️ Download</button>`
+                        }
+                    </div>
+                `;
+                list.appendChild(item);
+            });
+            // A model of our catalogue for the stack (scripts/download-model.sh),
+            // and a file or folder from this computer.
+            const bar = document.createElement('div');
+            bar.className = 'model-actions';
+            if (available && choices.length) {
+                const select = document.createElement('select');
+                select.setAttribute('aria-label', 'Model for the Docker stack');
+                choices.forEach((e, i) => select.append(new Option(`${e.name} (${ModelsView.sizeText(e.approx_size_bytes)})`, String(i))));
+                const get = document.createElement('button');
+                get.className = 'btn btn-secondary catalog-docker';
+                get.type = 'button';
+                get.textContent = 'Download for the Docker stack';
+                get.addEventListener('click', async () => {
+                    const { docker } = choices[Number(select.value)];
+                    get.disabled = true;
+                    get.textContent = '⏳ Downloading…';
+                    try { await window.downloadModel(docker.model, docker.format); } finally { get.disabled = false; get.textContent = 'Download for the Docker stack'; }
                 });
-                downloadPrefs().then((p) => { dl.title = `From ${siteLabel(p.preferred)}`; });
-                line.append(fname, size, pill, pinned, dl, retry);
-                box.appendChild(line);
+                bar.append(select, get);
             }
-        }
-
-        async function refreshCatalog() {
-            const body = document.getElementById('node-catalog-body');
-            if (!body || !window.api.nodeCatalog) return;
-            await downloadPrefs();
-            let r;
-            try { r = await window.api.nodeCatalog(); } catch (e) { r = { success: false, error: e.message }; }
-            body.textContent = '';
-            if (!r.success) { body.textContent = `Catalogue unavailable: ${r.error || 'unknown error'}`; return; }
-            // #310: the organisation's model source. Without a daemon answer
-            // (modelSource undefined) the buttons stay: the download itself
-            // is checked again in main.js and by the daemon.
-            const nodeAllowed = r.modelSource === undefined || ModelSource.allows(r.modelSource, 'catalogue');
-            const note = document.getElementById('node-catalog-source-note');
-            if (note) {
-                note.textContent = nodeAllowed ? '' : (r.modelSourceText || ModelSource.describe(r.modelSource));
-                note.style.display = nodeAllowed ? 'none' : '';
-            }
-            for (const e of r.entries) body.appendChild(catalogCard({ ...e, nodeAllowed }, r.dockerAvailable));
-            for (const e of r.dockerOnly || []) body.appendChild(catalogCard({ ...e, dockerOnly: true }, r.dockerAvailable));
-        }
-
-        // Who made a model and under which licence: "Google (United States), licence Apache-2.0".
-        const modelBy = (e) => [e.maker, e.licence && `licence ${e.licence}`].filter(Boolean).join(', ');
-
-        function catalogCard(e, dockerAvailable) {
-            const card = document.createElement('div');
-            card.className = 'card catalog-item';
-            card.dataset.id = e.id;
-            card.style.cssText = 'padding:16px;display:flex;flex-direction:column;gap:10px;justify-content:space-between;';
-            const title = document.createElement('h4');
-            title.style.cssText = 'font-size:14px;margin:0;';
-            title.textContent = e.quant ? `${e.name} · ${e.quant}` : e.name;
-            const meta = document.createElement('div');
-            meta.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:#8a9bb5;';
-            const size = document.createElement('span');
-            size.textContent = (e.approximate !== false ? '~' : '') + gbText(e.size_bytes || e.approx_size_bytes);
-            meta.appendChild(size);
-            if (!e.dockerOnly) {
-                const badge = NODE_BADGES[e.badge] || NODE_BADGES.unknown;
-                const pill = document.createElement('span');
-                pill.className = 'tag node-vram-badge';
-                pill.dataset.badge = e.badge || 'unknown';
-                pill.style.cssText = `background:${badge.bg};color:${badge.fg};padding:2px 8px;border-radius:10px;font-weight:600;`;
-                pill.textContent = badge.text;
-                const ver = document.createElement('span');
-                ver.className = 'catalog-verified';
-                ver.textContent = e.verified ? '🔒 checksum pinned' : '⚠️ checksum not pinned';
-                meta.append(pill, ver);
-            } else {
-                const fmt = document.createElement('span');
-                fmt.textContent = 'Docker stack only (vLLM format)';
-                meta.appendChild(fmt);
-            }
-            const msg = document.createElement('div');
-            msg.className = 'catalog-message';
-            msg.style.cssText = 'font-size:12px;color:#b0b0c0;line-height:1.4;';
-            if (!e.dockerOnly) {
-                const about = document.createElement('div');
-                about.className = 'catalog-about';
-                about.style.cssText = 'color:#e0e0e0;';
-                about.textContent = e.about || '';
-                const by = document.createElement('div');
-                by.className = 'catalog-by';
-                by.style.cssText = 'color:#8a9bb5;margin:2px 0 6px;';
-                by.textContent = modelBy(e);
-                const fit = document.createElement('div');
-                fit.textContent = e.message || '';
-                msg.append(about, by, fit);
-            }
-            const failure = !e.dockerOnly && !e.downloaded && !nodeDownloads[e.id] ? catalogueFailures[e.id] : null;
-            if (failure) {
-                const note = document.createElement('div');
-                note.className = 'catalog-failure';
-                note.style.cssText = 'color:#ff8a8a;margin-top:4px;';
-                note.textContent = failure.next
-                    ? `❌ The download from ${siteLabel(failure.site)} failed: ${failure.error}. The same file, with the same SHA-256, is on ${siteLabel(failure.next.id)}.`
-                    : `❌ The download failed on every site. Last error: ${failure.error}`;
-                msg.appendChild(note);
-            }
-            const actions = document.createElement('div');
-            actions.style.cssText = 'display:flex;gap:8px;';
-            if (!e.dockerOnly) {
-                if (e.downloaded) {
-                    const done = document.createElement('button');
-                    done.className = 'btn btn-primary catalog-download';
-                    done.style.flex = '1';
-                    done.textContent = '✅ On this computer';
-                    done.disabled = true;
-                    actions.appendChild(done);
-                } else if (e.nodeAllowed === false) {
-                    // Set by the organisation (#310): no download button.
-                    const off = document.createElement('span');
-                    off.className = 'catalog-source-off';
-                    off.style.cssText = 'font-size:12px;color:#8a9bb5;';
-                    off.textContent = 'Set by your organisation';
-                    actions.appendChild(off);
-                } else if (nodeDownloads[e.id]) {
-                    // A download started before this re-render: keep showing its progress.
-                    const prog = document.createElement('button');
-                    prog.className = 'btn btn-primary catalog-download';
-                    prog.style.flex = '1';
-                    actions.appendChild(prog);
-                    pollNodeDownload(e, prog, nodeDownloads[e.id]);
-                } else {
-                    // One button per source; the user chooses where to download
-                    // from. The preferred site comes first; after a failure, the
-                    // site still to try comes first and says so (#313).
-                    const group = [];
-                    const prefs = downloadPrefsCache || DownloadSites.DEFAULTS;
-                    const first = failure && failure.next ? failure.next.id : prefs.preferred;
-                    for (const src of DownloadSites.orderSources(e.sources, first)) {
-                        const btn = document.createElement('button');
-                        btn.className = 'btn btn-primary catalog-download';
-                        btn.dataset.source = src.id;
-                        btn.style.flex = '1';
-                        btn.textContent = failure && failure.next && failure.next.id === src.id ? `⬇️ Try ${siteLabel(src.id)}` : `⬇️ ${src.label}`;
-                        btn.title = `Download to this computer from ${siteLabel(src.id)}`;
-                        btn.addEventListener('click', () => downloadToNode(e, src, btn, group));
-                        group.push(btn);
-                        actions.appendChild(btn);
-                    }
+            const add = document.createElement('button');
+            add.id = 'btn-upload-model';
+            add.className = 'btn btn-secondary';
+            add.type = 'button';
+            add.textContent = 'Add a file or folder…';
+            add.addEventListener('click', async () => {
+                add.disabled = true;
+                add.textContent = '⏳ Copying…';
+                try {
+                    const result = await window.api.uploadModel();
+                    if (result.success) {
+                        showToast(`✅ Copied to ${result.path}`, 'success', 6000);
+                        await refreshModels();
+                    } else if (!result.canceled) showToast(`❌ Not copied: ${result.error}`, 'error', 8000);
+                } catch (e) {
+                    showToast(`❌ Not copied: ${e.message}`, 'error');
+                } finally {
+                    add.disabled = false;
+                    add.textContent = 'Add a file or folder…';
                 }
-            }
-            if (e.docker && dockerAvailable) {
-                const d = document.createElement('button');
-                d.className = 'btn btn-secondary catalog-docker';
-                d.textContent = '🐳 Docker stack';
-                d.title = 'Download into the Docker stack models folder (scripts/download-model.sh)';
-                d.addEventListener('click', async () => {
-                    d.disabled = true; d.textContent = '⏳ Downloading…';
-                    try { await window.downloadModel(e.docker.model, e.docker.format); }
-                    finally { d.disabled = false; d.textContent = '🐳 Docker stack'; }
-                });
-                actions.appendChild(d);
-            }
-            card.append(title, meta, msg, actions);
-            return card;
-        }
-
-        async function downloadToNode(e, src, btn, group) {
-            const label = btn.textContent;
-            group.forEach((b) => { b.disabled = true; });
-            btn.textContent = '⏳ Starting…';
-            // Continue the attempt after a failure, or start a new one.
-            const prior = catalogueFailures[e.id];
-            const tried = prior && !prior.tried.includes(src.id) ? [...prior.tried, src.id] : [src.id];
-            delete catalogueFailures[e.id];
-            let r;
-            try { r = await window.api.nodeCatalogDownload(e.id, src.id); } catch (err) { r = { success: false, error: err.message }; }
-            if (!r.success) {
-                group.forEach((b) => { b.disabled = false; });
-                btn.textContent = label;
-                if (r.cancelled) return;
-                showToast(`❌ Download from ${siteLabel(src.id)} failed: ${r.error}`, 'error', 10000);
-                await catalogueFailed(e, tried, r.error || 'unknown error');
-                refreshCatalog();
-                return;
-            }
-            nodeDownloads[e.id] = r.data.id;
-            nodeDownloadTried[e.id] = tried;
-            group.filter((b) => b !== btn).forEach((b) => b.remove());
-            pollNodeDownload(e, btn, r.data.id);
-        }
-
-        // Returns how the download ended: 'done', 'failed' or 'lost'.
-        async function pollNodeDownload(e, btn, jobId) {
-            btn.disabled = true;
-            let end = 'lost';
-            for (;;) {
-                let r;
-                try { r = await window.api.nodeModelDownloadStatus(jobId); } catch (err) { r = { success: false, error: err.message }; }
-                const j = r && r.data;
-                if (!r.success || !j) {
-                    delete nodeDownloads[e.id];
-                    showToast(`❌ Lost track of the ${e.name} download: ${r.error || (j && j.error && j.error.message) || 'unknown'}`, 'error', 10000);
-                    break;
-                }
-                if (j.state === 'done') {
-                    delete nodeDownloads[e.id];
-                    delete nodeDownloadTried[e.id];
-                    showToast(`✅ ${e.name} downloaded to this computer`, 'success', 6000);
-                    end = 'done';
-                    break;
-                }
-                if (j.state === 'failed') {
-                    delete nodeDownloads[e.id];
-                    showToast(`❌ ${e.name} download failed: ${j.error || 'unknown error'}`, 'error', 12000);
-                    end = 'failed';
-                    // A catalogue model: offer, or start, the next site (#313).
-                    if (e.sources && nodeDownloadTried[e.id]) await catalogueFailed(e, nodeDownloadTried[e.id], j.error || 'unknown error');
-                    break;
-                }
-                const pct = j.total_bytes > 0 ? ` ${Math.floor(100 * j.downloaded_bytes / j.total_bytes)}%` : ` ${gbText(j.downloaded_bytes)}`;
-                if (document.body.contains(btn)) btn.textContent = `⏳ Downloading…${pct}`;
-                await new Promise((res) => setTimeout(res, 1000));
-            }
-            // Re-render both lists from the daemon's view.
-            if (document.getElementById('node-catalog-body')) { refreshCatalog(); refreshNodeModels(); }
-            return end;
+            });
+            bar.append(add);
+            return [title, about, list, bar];
         }
 
         // ─── First-run welcome (#302, part of #296) ───
         // Three steps: this computer, the recommended model (first-run.js in
         // the main process), then download → start → AI Chat. The download
-        // uses the catalogue path (an id and a source id; the main process
-        // holds the URL and the SHA-256, the daemon checks it). Everything
-        // from the main process is inserted with textContent.
+        // is one of modelStore's (models-store.js): a catalogue id and a site
+        // go to the main process, which holds the URL and the SHA-256, and it
+        // goes on when the person hides this window. Everything from the main
+        // process is inserted with textContent.
         function welcomeEl(tag, text, className) {
             const n = document.createElement(tag);
             if (text !== undefined && text !== null) n.textContent = text;
@@ -1505,7 +1041,7 @@
             const hw = (r && r.hardware) || {};
             const step1 = welcomeEl('div', null, 'welcome-step');
             step1.appendChild(welcomeEl('h3', '1. This computer'));
-            step1.appendChild(welcomeEl('p', `GPU: ${hw.gpu || 'unknown'}`));
+            step1.appendChild(welcomeEl('p', `Graphics card: ${hw.gpu || 'unknown'}`));
             step1.appendChild(welcomeEl('p', `Memory: ${hw.ram || 'unknown'}`));
             if (r && r.privacy) step1.appendChild(welcomeEl('p', r.privacy));
             card.appendChild(step1);
@@ -1524,9 +1060,10 @@
                 card.append(step2, actions);
                 return;
             }
-            step2.appendChild(welcomeEl('p', `${entry.name}, ${gbText(entry.approx_size_bytes)} download`, 'welcome-model'));
+            const file = entry.filename;
+            step2.appendChild(welcomeEl('p', `${entry.name}, ${ModelsView.sizeText(entry.approx_size_bytes)} download`, 'welcome-model'));
             step2.appendChild(welcomeEl('p', entry.about || ''));
-            step2.appendChild(welcomeEl('p', `Made by ${modelBy(entry)}.`, 'welcome-muted'));
+            step2.appendChild(welcomeEl('p', `Made by ${ModelsView.modelBy(entry)}.`, 'welcome-muted'));
             step2.appendChild(welcomeEl('p', rec.reason, 'welcome-muted'));
             if (!rec.fits) step2.appendChild(welcomeEl('p', '⚠️ This computer may not have enough memory for it.', 'welcome-warning'));
             else if (rec.now) step2.appendChild(welcomeEl('p', `⚠️ ${rec.now}`, 'welcome-warning'));
@@ -1540,69 +1077,131 @@
                 o.textContent = `Download from ${siteLabel(src.id)}`;
                 source.appendChild(o);
             }
-            step2.appendChild(source);
-            const start = welcomeButton('Download and start', 'btn-primary', () => welcomeDownload(entry, source.value, card, status, [start, other, skip, source]));
+            const line = ModelsView.track(modelStore, file, entry.name);
+            step2.append(source, line);
+
+            const talk = async () => { await finishWelcome(); chatWith(file); };
+            let asked = false; // the person wants to talk to it as soon as it is here
+            const start = welcomeButton('Download and start', 'btn-primary', () => {
+                asked = true;
+                if (isHere()) talk();
+                else modelStore.download(ModelsStore.itemOf(entry), source.value);
+            });
             const other = welcomeButton('Choose another model', 'btn-secondary', async () => { await finishWelcome(); switchTab('models'); });
             const skip = welcomeButton('Skip', 'btn-secondary', finishWelcome);
             actions.append(start, other, skip);
             card.append(step2, actions, status);
+
+            const isHere = () => (modelStore.state.models || []).some((m) => m.id === file);
+            function draw() {
+                const p = modelStore.progressOf(file);
+                const here = isHere();
+                const busy = !here && p.is !== 'none' && p.is !== 'done';
+                if (here && asked) { asked = false; off(); talk(); return; }
+                if (busy) asked = true;
+                line.hidden = !busy;
+                line.draw(p);
+                source.hidden = busy || here;
+                start.hidden = busy;
+                other.hidden = busy;
+                start.textContent = here ? 'Start chatting' : 'Download and start';
+                skip.textContent = busy ? 'Hide' : 'Skip';
+                status.textContent = busy ? 'It starts by itself once it is here. When you hide this window, the download goes on, and you see it at the bottom.'
+                    : here ? 'It is already on this computer.' : '';
+            }
+            const off = modelStore.watch(() => { if (card.isConnected) draw(); else off(); });
+            draw();
         }
 
-        // tried: the sites already tried in this attempt (#313). After a
-        // failure from a site, DownloadSites.afterFailure decides: try the
-        // next site now (automatic retry on, once), or offer it with a
-        // button that names it, or nothing is left to try.
-        async function welcomeDownload(entry, sourceId, card, status, controls, tried = []) {
-            controls.forEach((c) => { c.disabled = true; });
-            const triedNow = [...tried, sourceId];
-            const fail = (msg) => {
-                status.textContent = `❌ ${msg}`;
-                controls.forEach((c) => { c.disabled = false; });
+        // ─── Connect apps ───
+        // Other programs can use the models of this computer: where to reach
+        // them, a key for each program, and the formats that are served.
+        views.connect = function() {
+            const container = document.createElement('div');
+            container.className = 'connect';
+            const title = document.createElement('h2');
+            title.textContent = 'Connect apps';
+            const intro = document.createElement('p');
+            intro.className = 'models-hint';
+            intro.textContent = 'A program that works with ChatGPT or Claude can use the models on this computer instead: '
+                + 'a code editor, a notes program or your own script. Nothing is sent to OpenAI or Anthropic. '
+                + 'It asks for three things:';
+            container.append(title, intro, renderNodeAddressSection(), renderNodeKeysSection(), renderNodeNamesSection(), renderNodePolicySection());
+            return container;
+        };
+
+        /** A card of this screen: a title, and a sentence about it. */
+        function connectCard(id, title, about) {
+            const section = document.createElement('div');
+            section.id = id;
+            section.className = 'card connect-card';
+            const h = document.createElement('h3');
+            h.textContent = title;
+            const p = document.createElement('p');
+            p.className = 'models-hint';
+            p.textContent = about;
+            section.append(h, p);
+            return section;
+        }
+
+        /** Something a program asks for, with a button that copies it. set('') while there is nothing to copy. */
+        function copyLine(what) {
+            const label = document.createElement('span');
+            label.className = 'connect-what';
+            label.textContent = what;
+            const value = document.createElement('code');
+            value.className = 'connect-value';
+            const copy = document.createElement('button');
+            copy.className = 'btn btn-secondary';
+            copy.type = 'button';
+            copy.textContent = 'Copy';
+            copy.setAttribute('aria-label', `Copy: ${what}`);
+            copy.addEventListener('click', async () => {
+                try { await navigator.clipboard.writeText(value.textContent); showToast('Copied', 'success'); } catch (e) { showToast(`❌ Not copied: ${e.message}`, 'error'); }
+            });
+            const line = document.createElement('div');
+            line.className = 'connect-line';
+            line.append(label, value, copy);
+            line.set = (text, instead = '…') => { value.textContent = text || instead; copy.disabled = !text; };
+            line.set('');
+            return line;
+        }
+
+        function renderNodeAddressSection() {
+            const section = connectCard('node-address-section', '1. Address',
+                'Often called "base URL". Only programs on this computer can reach it.');
+            const lines = [['For the OpenAI format', '/v1'], ['For the Anthropic format', '']].map(([what, path]) => ({ line: copyLine(what), path }));
+            section.append(...lines.map(({ line }) => line));
+            const show = (address) => { for (const { line, path } of lines) line.set(address && `http://${address}${path}`, 'The NODE is not running.'); };
+            window.api.nodeStatus().then((s) => show(s && s.address)).catch(() => show(''));
+            return section;
+        }
+
+        /** The names a program calls the models by. */
+        function renderNodeNamesSection() {
+            const section = connectCard('node-names-section', '3. Model',
+                'The name a program asks for. A model starts by itself when a program uses it.');
+            const list = document.createElement('div');
+            const get = document.createElement('button');
+            get.className = 'btn btn-secondary';
+            get.type = 'button';
+            get.textContent = 'Get a model';
+            get.addEventListener('click', () => switchTab('models'));
+            section.append(list, get);
+            let shown = null;
+            const draw = () => {
+                const models = modelStore.state.models || [];
+                const now = JSON.stringify(models.map((m) => [m.id, m.name]));
+                if (now === shown) return;
+                shown = now;
+                get.hidden = models.length > 0;
+                list.replaceChildren(...models.map((m) => { const line = copyLine(m.name); line.set(m.id); return line; }));
+                if (!models.length) list.textContent = 'There is no model on this computer yet.';
             };
-            const siteFailed = async (msg) => {
-                const plan = DownloadSites.afterFailure({ sources: entry.sources, tried: triedNow, prefs: await downloadPrefs() });
-                if (plan.action === 'auto') {
-                    status.textContent = `❌ ${msg} Trying ${siteLabel(plan.source.id)}…`;
-                    return welcomeDownload(entry, plan.source.id, card, status, controls, triedNow);
-                }
-                fail(msg);
-                if (plan.action === 'offer') {
-                    const again = welcomeButton(`Try ${siteLabel(plan.source.id)}`, 'btn-primary welcome-other-site',
-                        () => welcomeDownload(entry, plan.source.id, card, status, controls, triedNow));
-                    status.append(' The same file, with the same SHA-256, is on another site. ', again);
-                }
-            };
-            status.textContent = '3. Starting the download…';
-            let r;
-            try { r = await window.api.nodeCatalogDownload(entry.id, sourceId); } catch (e) { r = { success: false, error: e.message }; }
-            if (!r || !r.success) {
-                if (r && r.cancelled) { controls.forEach((c) => { c.disabled = false; }); status.textContent = ''; return; }
-                await siteFailed(`The download from ${siteLabel(sourceId)} did not start: ${(r && r.error) || 'unknown error'}.`);
-                return;
-            }
-            const jobId = r.data && r.data.id;
-            nodeDownloads[entry.id] = jobId;
-            for (;;) {
-                let j;
-                try { j = await window.api.nodeModelDownloadStatus(jobId); } catch (e) { j = { success: false, error: e.message }; }
-                const d = j && j.data;
-                if (!j || !j.success || !d) { delete nodeDownloads[entry.id]; fail(`Lost track of the download: ${(j && j.error) || 'unknown'}`); return; }
-                if (d.state === 'failed') { delete nodeDownloads[entry.id]; await siteFailed(`The download from ${siteLabel(sourceId)} failed: ${d.error || 'unknown error'}.`); return; }
-                if (d.state === 'done') break;
-                const pct = d.total_bytes > 0 ? `${Math.floor(100 * d.downloaded_bytes / d.total_bytes)}%` : gbText(d.downloaded_bytes);
-                status.textContent = `3. Downloading ${entry.name}… ${pct}`;
-                await new Promise((res) => setTimeout(res, 1000));
-            }
-            delete nodeDownloads[entry.id];
-            status.textContent = `3. Starting ${entry.name}…`;
-            let l;
-            try { l = await window.api.nodeLoadModel(entry.filename); } catch (e) { l = { success: false, error: e.message }; }
-            if (!l || !l.success) { fail(`${entry.name} was downloaded but did not start: ${(l && l.error) || 'unknown error'}. You can start it from Models.`); return; }
-            await finishWelcome();
-            state.chatModelList = null;
-            state.selectedModel = `node:${entry.filename}`;
-            switchTab('chat');
-            showToast(`✅ ${entry.name} is ready. Ask it anything.`, 'success', 6000);
+            const off = modelStore.watch(() => { if (section.isConnected) draw(); else if (section.dataset.shown) off(); });
+            setTimeout(() => { section.dataset.shown = 'yes'; modelStore.refreshModels(); }, 0);
+            draw();
+            return section;
         }
 
         // ─── Application keys for the NODE's local API (issue #178) ───
@@ -1612,17 +1211,8 @@
         // A new key is shown once, here, and never stored by the page.
         // Everything from the daemon is inserted with textContent.
         function renderNodeKeysSection() {
-            const section = document.createElement('div');
-            section.id = 'node-keys-section';
-            section.className = 'card';
-            section.style.cssText = 'margin-bottom:20px;padding:16px;';
-            const h = document.createElement('h3');
-            h.style.margin = '0 0 6px';
-            h.textContent = '🔑 Application keys';
-            const intro = document.createElement('p');
-            intro.style.cssText = 'font-size:12px;color:#8a9bb5;margin:0 0 12px;line-height:1.5;';
-            intro.textContent = 'Give each application on this computer its own key for the local API. '
-                + 'A key can chat and list models, nothing else, and you can revoke it at any time.';
+            const section = connectCard('node-keys-section', '2. Key',
+                'Often called "API key". Give each program its own: it can chat and list the models, nothing else, and you can revoke it at any time.');
 
             // The create form.
             const form = document.createElement('div');
@@ -1657,7 +1247,7 @@
             expiry.value = '90';
             const create = document.createElement('button');
             create.className = 'btn btn-primary';
-            create.textContent = '➕ Create key';
+            create.textContent = 'Create key';
             form.append(name, scopeLabel('inference', 'Chat'), scopeLabel('models:read', 'List models'), expiry, create);
 
             // Where a new key is shown, once.
@@ -1688,7 +1278,7 @@
                 }
             });
 
-            section.append(h, intro, form, shown, list);
+            section.append(form, shown, list);
             setTimeout(() => refreshNodeKeys(), 0);
             return section;
         }
@@ -1707,7 +1297,7 @@
             field.style.cssText = 'width:100%;font-family:monospace;margin-bottom:8px;';
             const copy = document.createElement('button');
             copy.className = 'btn btn-secondary';
-            copy.textContent = '📋 Copy';
+            copy.textContent = 'Copy';
             copy.addEventListener('click', async () => {
                 try { await navigator.clipboard.writeText(field.value); showToast('Key copied', 'success'); }
                 catch { field.select(); }
@@ -1735,7 +1325,7 @@
                 list.textContent = 'No application keys yet.';
                 return;
             }
-            const fmt = (t) => (t ? new Date(t).toLocaleString() : '—');
+            const fmt = (t) => new Date(t).toLocaleString();
             for (const k of r.data.keys) {
                 const row = document.createElement('div');
                 row.style.cssText = 'display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:8px 0;border-top:1px solid rgba(148,163,184,0.2);font-size:12px;';
@@ -1747,7 +1337,7 @@
                 scopes.textContent = (Array.isArray(k.scopes) ? k.scopes : []).map((s) => (s === 'inference' ? 'Chat' : s === 'models:read' ? 'List models' : String(s))).join(', ');
                 const used = document.createElement('span');
                 used.style.color = '#8a9bb5';
-                used.textContent = `Last used: ${fmt(k.last_used)} · Expires: ${k.expires_at ? fmt(k.expires_at) : 'never'}`;
+                used.textContent = `Last used: ${k.last_used ? fmt(k.last_used) : 'never'} · Expires: ${k.expires_at ? fmt(k.expires_at) : 'never'}`;
                 const revoke = document.createElement('button');
                 revoke.className = 'btn btn-secondary';
                 revoke.style.marginLeft = 'auto';
@@ -1787,21 +1377,11 @@
         // your organisation". The daemon enforces the same rule (409).
         // Everything is inserted with textContent.
         function renderNodePolicySection() {
-            const section = document.createElement('div');
-            section.id = 'node-policy-section';
-            section.className = 'card';
-            section.style.cssText = 'margin-bottom:20px;padding:16px;';
-            const h = document.createElement('h3');
-            h.style.margin = '0 0 6px';
-            h.textContent = '🧭 API formats';
-            const intro = document.createElement('p');
-            intro.style.cssText = 'font-size:12px;color:#8a9bb5;margin:0 0 12px;line-height:1.5;';
-            intro.textContent = 'Applications built for the OpenAI or Anthropic APIs can use this computer\'s own models '
-                + 'by changing only the base URL and the key. Nothing is sent to OpenAI or Anthropic.';
+            const section = connectCard('node-policy-section', 'Formats', 'Which formats this computer answers in. Most people leave them all on.');
             const body = document.createElement('div');
             body.id = 'node-policy-body';
             body.textContent = 'Loading…';
-            section.append(h, intro, body);
+            section.append(body);
             setTimeout(() => refreshNodePolicy(), 0);
             return section;
         }
@@ -1817,13 +1397,6 @@
                 body.textContent = `Settings unavailable: ${v.error}`;
                 return;
             }
-            // Where models may come from (#310): set by the organisation on
-            // an enrolled NODE, shown here with the mode.
-            const models = document.createElement('p');
-            models.id = 'node-policy-model-source';
-            models.style.cssText = 'margin:0 0 12px;font-size:12px;color:#8a9bb5;';
-            models.textContent = ModelSource.describe(ModelSource.inForce(r));
-
             const boxes = {};
             const list = document.createElement('div');
             for (const f of v.formats) {
@@ -1865,40 +1438,9 @@
                 }
                 refreshNodePolicy();
             });
-            body.append(models, list, save);
+            body.append(list, save);
         }
         // ─── end of the NODE policy ───
-
-        async function stopNodeModel(id, btn) {
-            btn.disabled = true;
-            btn.textContent = '⏳ Stopping…';
-            try {
-                const r = await window.api.nodeUnloadModel();
-                if (r.success) showToast(`⏹ ${id} stopped; its memory is free`, 'success');
-                else showToast(`❌ ${r.error || 'Could not stop the model'}`, 'error', 10000);
-            } catch (e) {
-                showToast(`❌ ${e.message}`, 'error', 10000);
-            } finally {
-                refreshNodeModels();
-            }
-        }
-
-        async function startNodeModel(id, btn) {
-            const label = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = '⏳ Starting…';
-            try {
-                const r = await window.api.nodeLoadModel(id);
-                if (r.success) showToast(`✅ ${id} is loaded`, 'success');
-                else showToast(`❌ ${r.error || 'Could not start the model'}`, 'error', 10000);
-            } catch (e) {
-                showToast(`❌ ${e.message}`, 'error', 10000);
-            } finally {
-                btn.disabled = false;
-                btn.textContent = label;
-                refreshNodeModels();
-            }
-        }
 
         // ─── "Can this computer be sold?" (issue #218) ───
         // Shows the NODE daemon's answer (#214) through SellingView
@@ -2357,66 +1899,27 @@
         };
 
         // ─── Cluster ───
-
-
-
-
-
         views.cluster = function() {
-		    const container = document.createElement('div');
-
-		    // Header
-		    const header = document.createElement('div');
-		    header.className = 'header-actions';
-		    header.innerHTML = `
-		        <div>
-		            <h2>🕸️ RPC Cluster Topology</h2>
-		            <p style="font-size:13px;color:#8a9bb5;margin-top:4px;">
-		                Layer assignment and pipeline parallelism across spoke GPUs.
-		            </p>
-		        </div>
-		        <div class="actions">
-		            <button class="btn btn-secondary" data-action="refreshCluster">🔄 Refresh</button>
-		            <button class="btn btn-primary" data-action="relaunchCluster">🚀 Relaunch Cluster</button>
-		        </div>
-		    `;
-		    container.appendChild(header);
-
-		    // Inference config banner
-		    const configBanner = document.createElement('div');
-		    configBanner.className = 'card';
-		    configBanner.id = 'cluster-inference-config';
-		    configBanner.innerHTML = `<p style="color:#6a7f9a;">Loading inference config...</p>`;
-		    container.appendChild(configBanner);
-
-		    // Cluster status banner
-		    const statusBanner = document.createElement('div');
-		    statusBanner.className = 'card';
-		    statusBanner.id = 'cluster-status';
-		    statusBanner.style.marginTop = '16px';
-		    statusBanner.innerHTML = `<p style="color:#6a7f9a;">Loading cluster state...</p>`;
-		    container.appendChild(statusBanner);
-
-		    // Layer assignment table
-		    const tableCard = document.createElement('div');
-		    tableCard.className = 'card';
-		    tableCard.style.marginTop = '16px';
-		    tableCard.id = 'layer-assignment-card';
-		    tableCard.innerHTML = `<p style="color:#6a7f9a;">Loading layer assignment...</p>`;
-		    container.appendChild(tableCard);
-
-		    // Live nodes preview
-		    const nodesCard = document.createElement('div');
-		    nodesCard.className = 'card';
-		    nodesCard.style.marginTop = '16px';
-		    nodesCard.id = 'cluster-live-nodes';
-		    nodesCard.innerHTML = `<p style="color:#6a7f9a;">Loading live nodes...</p>`;
-		    container.appendChild(nodesCard);
-
-		    // Trigger initial load
-		    setTimeout(refreshCluster, 50);
-
-		    return container;
+            const container = document.createElement('div');
+            container.innerHTML = `
+                <div class="header-actions">
+                    <div>
+                        <h2>🕸️ RPC Cluster</h2>
+                        <p style="font-size:13px;color:#8a9bb5;margin-top:4px;">
+                            One model, split across the graphics cards of several computers.
+                        </p>
+                    </div>
+                    <div class="actions">
+                        <button class="btn btn-secondary" data-action="refreshCluster">🔄 Refresh</button>
+                        <button class="btn btn-secondary" id="cluster-stop" data-action="stopCluster" hidden>⏹ Stop</button>
+                        <button class="btn btn-primary" id="cluster-start" data-action="startCluster" hidden>▶ Start</button>
+                    </div>
+                </div>
+                <div class="card" id="cluster-status"><p style="color:#6a7f9a;">Asking the Coordinator...</p></div>
+                <div class="card" id="cluster-computers" style="margin-top:16px;" hidden></div>
+                <div class="card" id="layer-assignment-card" style="margin-top:16px;" hidden></div>
+            `;
+            return container; // switchTab() fills it (refreshCluster)
         };
 
 
@@ -2567,165 +2070,133 @@
         }
 
         // ─── Refresh Cluster ───
+        // What has become of the cluster's engine (src/core/rpc_scheduler.py).
+        const CLUSTER_STATES = {
+            off: 'Off',
+            waiting: 'Waiting for its computers',
+            starting: 'Loading the model',
+            ready: 'Ready',
+            failed: 'Not running, it is tried again by itself',
+        };
+        let shownCluster = null; // the cluster on the screen, for the buttons
+        let clusterLook = 0; // an answer that comes after a newer question is dropped
+
         async function refreshCluster() {
-		    // Inference config
-		    try {
-		        const cfg = await window.api.getInferenceConfig();
-		        const el = document.getElementById('cluster-inference-config');
-		        if (el && cfg.success) {
-		            const d = cfg.data;
-		            el.innerHTML = `
-		                <h4 style="margin-bottom:12px;">🎯 Inference Configuration</h4>
-		                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
-		                    <div><span style="color:#6a7f9a;">LLM_BASE_URL:</span>
-		                         <code style="color:#4a8aff;">${escapeHtml(d.llm_base_url)}</code></div>
-		                    <div><span style="color:#6a7f9a;">MODEL_NAME:</span> ${escapeHtml(d.model_name)}</div>
-		                    <div><span style="color:#6a7f9a;">MODEL_SIZE_BYTES:</span>
-		                         ${escapeHtml(d.model_size_bytes.toLocaleString())} B
-		                         (${(d.model_size_bytes / 1024 / 1024 / 1024).toFixed(2)} GB)</div>
-		                    <div><span style="color:#6a7f9a;">MODEL_LAYERS:</span> ${escapeHtml(d.model_layers)}</div>
-		                    <div style="grid-column:1/-1;">
-		                        <span style="color:#6a7f9a;">RPC_MASTER_MODEL:</span>
-		                        <code style="font-size:12px;">${escapeHtml(d.rpc_master_model)}</code>
-		                    </div>
-		                </div>
-		            `;
-		        }
-		    } catch (e) {
-		        console.error('getInferenceConfig failed:', e);
-		    }
+            const look = ++clusterLook;
+            const res = await window.api.getClusterState();
+            const statusCard = document.getElementById('cluster-status');
+            if (look !== clusterLook || !statusCard) return;
 
-		    // Cluster state
-		    let clusterState = null;
-		    try {
-		        const res = await window.api.getClusterState(1);
-		        if (res.success) {
-		            clusterState = res.data;
-		        } else {
-		            const el = document.getElementById('cluster-status');
-		            if (el) el.innerHTML = `<p style="color:#ffbd2e;">⚠️ ${escapeHtml(res.error || 'Cluster state unavailable')}</p>`;
-		        }
-		    } catch (e) {
-		        console.error('getClusterState failed:', e);
-		    }
+            shownCluster = res.success ? res.data : null;
+            const startButton = document.getElementById('cluster-start');
+            const stopButton = document.getElementById('cluster-stop');
+            startButton.hidden = !shownCluster;
+            startButton.textContent = shownCluster && shownCluster.running ? '🔄 Start again' : '▶ Start';
+            stopButton.hidden = !(shownCluster && shownCluster.running);
+            const computersCard = document.getElementById('cluster-computers');
+            const layersCard = document.getElementById('layer-assignment-card');
+            computersCard.hidden = layersCard.hidden = !shownCluster;
+            if (!shownCluster) {
+                statusCard.innerHTML = res.success
+                    ? '<p style="color:#6a7f9a;">No cluster yet. An administrator creates one on the Coordinator.</p>'
+                    : `<p style="color:#ffbd2e;">⚠️ ${escapeHtml(res.error || 'The Coordinator said nothing about its cluster.')}</p>`;
+                return;
+            }
+            const engine = shownCluster.engine;
+            const fallbacks = [
+                shownCluster.allow_dynamo_fallback ? 'Dynamo' : null,
+                shownCluster.allow_rpc_partial_fallback ? 'Partial RPC' : null,
+                shownCluster.allow_marketplace_fallback ? 'Marketplace' : null,
+                shownCluster.allow_external_api_fallback ? 'External API' : null,
+            ].filter(Boolean);
+            const facts = [
+                ['Status', CLUSTER_STATES[engine.state] || 'Unknown'],
+                ['Model', shownCluster.model || 'None chosen yet'],
+                ['Enabled fallbacks', fallbacks.join(', ') || 'None (fail-loud only)'],
+            ];
+            if (engine.places) facts.push(['Answers at once', engine.places]);
+            if (engine.context_tokens) facts.push(['Longest conversation', `${engine.context_tokens.toLocaleString()} tokens`]);
+            statusCard.innerHTML = `
+                <h4 style="margin-bottom:12px;">🏢 ${escapeHtml(shownCluster.name)}</h4>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
+                    ${facts.map(([name, value]) => `<div><span style="color:#6a7f9a;">${escapeHtml(name)}:</span> ${escapeHtml(value)}</div>`).join('')}
+                </div>
+                ${engine.why ? `<p style="color:#ffbd2e;margin-top:12px;font-size:13px;">${escapeHtml(engine.why)}</p>` : ''}
+            `;
+            showClusterComputers(computersCard, shownCluster);
+            showClusterLayers(layersCard, Object.values(shownCluster.layer_assignment || {}));
+        }
 
-		    if (clusterState) {
-		        const c = clusterState.cluster;
-		        const statusEl = document.getElementById('cluster-status');
-		        if (statusEl) {
-		            const fallbacks = [
-		                c.allow_dynamo_fallback ? 'Dynamo' : null,
-		                c.allow_rpc_partial_fallback ? 'Partial RPC' : null,
-		                c.allow_marketplace_fallback ? 'Marketplace' : null,
-		                c.allow_external_api_fallback ? 'External API' : null,
-		            ].filter(Boolean);
-		            statusEl.innerHTML = `
-		                <h4 style="margin-bottom:12px;">🏢 Cluster: ${escapeHtml(c.name)}</h4>
-		                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
-		                    <div><span style="color:#6a7f9a;">ID:</span> ${escapeHtml(c.id)}</div>
-		                    <div><span style="color:#6a7f9a;">GPU workers:</span>
-		                         <span style="color:#4a8aff;">${escapeHtml((c.members || []).length)}</span></div>
-		                    <div><span style="color:#6a7f9a;">Status:</span> ${escapeHtml(c.health_status)}</div>
-		                    <div><span style="color:#6a7f9a;">Enabled Fallbacks:</span>
-		                         ${escapeHtml(fallbacks.length ? fallbacks.join(', ') : 'None (fail-loud only)')}</div>
-		                </div>
-		            `;
-		        }
+        function showClusterComputers(card, cluster) {
+            const doing = (c) => (!c.online ? 'Offline' : c.in_use ? 'In use' : cluster.running ? 'Joins at the next start' : 'Online');
+            const colour = (c) => (!c.online ? '#6a6a7a' : c.in_use || !cluster.running ? '#28c840' : '#ffbd2e');
+            card.innerHTML = `
+                <h4 style="margin-bottom:12px;">🖥️ Computers
+                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
+                        (${escapeHtml(cluster.computers.filter((c) => c.online).length)} of ${cluster.computers.length} online, ${(cluster.memory_mb / 1024).toFixed(1)} GB)
+                    </span>
+                </h4>
+                ${cluster.computers.length === 0 ? '<p style="color:#6a7f9a;">None yet. A GPU worker is added on the Coordinator.</p>' : `
+                    <div style="display:flex;flex-direction:column;gap:6px;">
+                        ${cluster.computers.map((c) => `
+                            <div style="display:flex;align-items:center;gap:12px;padding:6px 12px;background:rgba(255,255,255,0.03);border-radius:6px;">
+                                <span style="width:8px;height:8px;border-radius:50%;background:${escapeHtml(colour(c))};"></span>
+                                <span style="flex:1;font-size:14px;font-weight:500;">${escapeHtml(c.name)}</span>
+                                <span style="font-size:12px;color:#8a9bb5;">${escapeHtml(doing(c))}</span>
+                                <span style="font-size:12px;color:#4a8aff;">${(c.memory_mb / 1024).toFixed(1)} GB</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `}
+            `;
+        }
 
-		        // Layer assignment table
-		        const la = c.layer_assignment || {};
-		        const entries = Object.entries(la);
-		        const tableEl = document.getElementById('layer-assignment-card');
-		        if (tableEl) {
-		            if (entries.length === 0) {
-		                tableEl.innerHTML = `
-		                    <h4 style="margin-bottom:12px;">🧩 Layer Assignment</h4>
-		                    <p style="color:#6a7f9a;">No layer assignment recorded. Launch the RPC cluster to populate this table.</p>
-		                `;
-		            } else {
-		                tableEl.innerHTML = `
-		                    <h4 style="margin-bottom:12px;">🧩 Layer Assignment
-		                        <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
-		                            (${entries.length} worker${entries.length === 1 ? '' : 's'})
-		                        </span>
-		                    </h4>
-		                    <div style="overflow-x:auto;">
-		                        <table style="width:100%;border-collapse:collapse;font-size:13px;">
-		                            <thead>
-		                                <tr style="border-bottom:1px solid rgba(255,255,255,0.1);text-align:left;">
-		                                    <th style="padding:8px 12px;">Key</th>
-		                                    <th style="padding:8px 12px;">Hostname</th>
-		                                    <th style="padding:8px 12px;">RPC Address</th>
-		                                    <th style="padding:8px 12px;">Layers</th>
-		                                    <th style="padding:8px 12px;">Share</th>
-		                                </tr>
-		                            </thead>
-		                            <tbody>
-		                                ${entries.map(([k, v]) => `
-		                                    <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-		                                        <td style="padding:8px 12px;font-family:monospace;color:#6a7f9a;">${escapeHtml(k)}</td>
-		                                        <td style="padding:8px 12px;">${escapeHtml(v.hostname || '—')}</td>
-		                                        <td style="padding:8px 12px;font-family:monospace;color:#4a8aff;">
-		                                            ${escapeHtml(v.wg_ip || '')}:${escapeHtml(v.rpc_port || '')}
-		                                        </td>
-		                                        <td style="padding:8px 12px;">${escapeHtml(v.start_layer ?? '?')} → ${escapeHtml(v.end_layer ?? '?')}</td>
-		                                        <td style="padding:8px 12px;">${v.share != null ? (v.share * 100).toFixed(1) + '%' : '—'}</td>
-		                                    </tr>
-		                                `).join('')}
-		                            </tbody>
-		                        </table>
-		                    </div>
-		                `;
-		            }
-		        }
+        function showClusterLayers(card, parts) {
+            card.innerHTML = `
+                <h4 style="margin-bottom:12px;">🧩 Layers of the model
+                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">(at the last start)</span>
+                </h4>
+                ${parts.length === 0 ? '<p style="color:#6a7f9a;">Shown once the cluster has been ready.</p>' : `
+                    <div style="overflow-x:auto;">
+                        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                            <thead>
+                                <tr style="border-bottom:1px solid rgba(255,255,255,0.1);text-align:left;">
+                                    <th style="padding:8px 12px;">Computer</th>
+                                    <th style="padding:8px 12px;">Address</th>
+                                    <th style="padding:8px 12px;">Layers</th>
+                                    <th style="padding:8px 12px;">Share</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${parts.map((v) => `
+                                    <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+                                        <td style="padding:8px 12px;">${escapeHtml(v.hostname)}</td>
+                                        <td style="padding:8px 12px;font-family:monospace;color:#4a8aff;">${escapeHtml(v.wg_ip)}:${escapeHtml(v.rpc_port)}</td>
+                                        <td style="padding:8px 12px;">${v.end_layer < v.start_layer ? 'none' : `${escapeHtml(v.start_layer)} → ${escapeHtml(v.end_layer)}`}</td>
+                                        <td style="padding:8px 12px;">${(v.share * 100).toFixed(1)}%</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+            `;
+        }
 
-		        // Live nodes
-		        const nodesEl = document.getElementById('cluster-live-nodes');
-		        if (nodesEl) {
-		            const nodes = clusterState.live_nodes || [];
-		            nodesEl.innerHTML = `
-		                <h4 style="margin-bottom:12px;">📡 Live Nodes
-		                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
-		                        (${escapeHtml(nodes.filter(n => n.is_healthy).length)} healthy / ${nodes.length} total)
-		                    </span>
-		                </h4>
-		                ${nodes.length === 0 ? '<p style="color:#6a7f9a;">No nodes registered with the health monitor.</p>' : `
-		                    <div style="display:flex;flex-direction:column;gap:6px;">
-		                        ${nodes.map(n => `
-		                            <div style="display:flex;align-items:center;gap:12px;padding:6px 12px;background:rgba(255,255,255,0.03);border-radius:6px;">
-		                                <span style="width:8px;height:8px;border-radius:50%;background:${n.is_healthy ? '#28c840' : '#6a6a7a'};"></span>
-		                                <span style="flex:1;font-weight:500;">${escapeHtml(n.hostname)}</span>
-		                                <span style="font-size:12px;color:#6a7f9a;">${escapeHtml(n.role)}</span>
-		                                <span style="font-size:12px;color:#4a8aff;">${n.vram_total_mb ? (n.vram_total_mb / 1024).toFixed(0) + ' GB' : '—'}</span>
-		                                <span style="font-size:12px;color:${n.model_cached ? '#28c840' : '#6a7f9a'};">
-		                                    ${n.model_cached ? '✓ cached' : '✗ not cached'}
-		                                </span>
-		                            </div>
-		                        `).join('')}
-		                    </div>
-		                `}
-		            `;
-		        }
-		    }
-		}
-
-		async function relaunchCluster() {
-		    if (!confirm('Relaunch the RPC cluster?\n\nThe master container will be recreated with the current layer assignment. In-flight requests will be interrupted.')) return;
-		    showToast('Relaunching RPC cluster...', 'info');
-		    try {
-		        const res = await window.api.relaunchCluster({ cluster_id: 1 });
-		        if (res.success) {
-		            showToast('Cluster relaunched successfully.', 'success');
-		            await refreshCluster();
-		        } else {
-		            showToast(`Relaunch failed: ${res.data?.error || res.error || res.status}`, 'error');
-		        }
-		    } catch (e) {
-		        showToast(`Relaunch failed: ${e.message}`, 'error');
-		    }
-		}
-		window.refreshCluster = refreshCluster;
-        window.relaunchCluster = relaunchCluster;
+        async function switchCluster(on) {
+            if (!shownCluster) return;
+            const lost = 'Answers that are being written now are lost.';
+            const question = on ? `Start the cluster again, with every computer that is online now? ${lost}` : `Stop the cluster? ${lost}`;
+            if (shownCluster.running && !confirm(question)) return;
+            const res = await window.api.switchCluster({ id: shownCluster.id, on });
+            if (!res.success) showToast(`Not ${on ? 'started' : 'stopped'}: ${res.error}`, 'error');
+            else if (on) showToast('The cluster is starting. Loading the model takes a while.', 'info');
+            else showToast('The cluster is off.', 'success');
+            await refreshCluster();
+        }
+        window.refreshCluster = refreshCluster;
+        window.startCluster = () => switchCluster(true);
+        window.stopCluster = () => switchCluster(false);
 
 
 
@@ -2827,12 +2298,12 @@
 
 		    // Failover policy from cluster state
 		    try {
-		        const cluster = await window.api.getClusterState(1);
+		        const cluster = await window.api.getClusterState();
 		        const el = document.getElementById('routing-policy');
 		        if (el && !cluster.success) {
 		            el.innerHTML = `<p style="color:#6a7f9a;">The failover policy needs a Coordinator (${escapeHtml(cluster.error || 'not reachable')}).</p>`;
 		        } else if (el) {
-		            const c = cluster.data.cluster;
+		            const c = cluster.data || {}; // no cluster: every fallback is off
 		            const policy = [
 		                { tier: 1, name: 'Warm Spare',           enabled: true,  note: 'Automatic when a spare is available' },
 		                { tier: 2, name: 'Dynamo Fallback',      enabled: c.allow_dynamo_fallback,        note: 'Route to the data-centre tier (vLLM on V100 / Blackwell)' },
@@ -3485,6 +2956,10 @@
                     ${state.gpuNodes.filter(n => n.status === 'available').length === 0 ? '<div class="empty-state" style="grid-column:1/-1;"><p>No GPU nodes available for booking.</p></div>' : ''}
                 </div>
             `;
+            // Whether this computer can be sold, and why not (#218).
+            const selling = renderNodeSellingSection();
+            selling.style.marginTop = '20px';
+            container.appendChild(selling);
             return container;
         };
 
@@ -4292,29 +3767,14 @@
         }
 
         async function refreshModels() {
+            // Not awaited: the NODE may still be starting, and the start of
+            // the Launcher must not wait for it.
+            if (state.currentView === 'models') modelStore.refresh();
+            else Promise.all([modelStore.refreshModels(), modelStore.refreshDownloads()]);
             try {
-                const models = await window.api.listModels();
+                const models = await window.api.listModels(); // the Docker stack's
                 state.models = Array.isArray(models) ? models : [];
-                // Count this computer's Node models too (A3); the Docker
-                // folder alone said 0 next to a loaded Node model. Not
-                // awaited: the Node may still be starting, and start-up must
-                // not wait for it.
-                const showCounts = () => {
-                    safeSetText('model-count', state.models.length + (state.nodeModelCount || 0));
-                    safeSetText('dashboard-model-count', state.models.length + (state.nodeModelCount || 0));
-                };
-                showCounts();
-                window.api.nodeModels().then((n) => {
-                    state.nodeModelCount = (n && n.success && n.data && Array.isArray(n.data.data)) ? n.data.data.length : 0;
-                    showCounts();
-                }).catch(() => { /* the Node is not running: its count stays as it was */ });
-                if (state.currentView === 'models') {
-                    const container = document.getElementById('tab-models');
-                    if (container) {
-                        container.innerHTML = '';
-                        container.appendChild(views.models());
-                    }
-                }
+                showModelCounts();
             } catch (e) { console.error('Failed to refresh models:', e); }
         }
 
@@ -5536,7 +4996,6 @@
         window.openApp = openApp;
         window.refreshAll = function() { refreshDashboard(); refreshGPUs(); refreshModels(); discoverNodes(); refreshVPN(); refreshQueue(); refreshMonitor(); refreshBackups(); refreshMarketplace(); refreshContainers(); };
         window.detectGPUs = refreshGPUs;
-        window.refreshModels = refreshModels;
         window.refreshVPN = refreshVPN;
         window.refreshQueue = refreshQueue;
         window.refreshMonitor = refreshMonitor;

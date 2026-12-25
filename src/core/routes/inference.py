@@ -107,7 +107,7 @@ async def chat_completions(
         body = inference_api.check_body(body)
     except inference_api.BadRequest as e:
         return JSONResponse(
-            engine_errors.error_body(str(e), "invalid_request_error"),
+            engine_errors.error_body(e.message, "invalid_request_error"),
             status_code=422,
             headers=headers,
         )
@@ -138,14 +138,16 @@ async def chat_completions(
             body, record, caller.key_id or caller.principal_id
         )
     except (inference_api.BadRequest, placement.Unsuitable) as e:
-        return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
+        return refusal(
+            engine_errors.error_body(e.message, "invalid_request_error"), 422
+        )
     except model_rules.NotAllowed as e:
         # OpenAI's answer for a model that a project may not use.
         record.status, record.http_status = "no_placement", 403
         await inference_api.write(pool, record)
         return refusal(
             engine_errors.error_body(
-                str(e), "invalid_request_error", "model_not_allowed"
+                e.message, "invalid_request_error", "model_not_allowed"
             ),
             403,
         )
@@ -154,7 +156,7 @@ async def chat_completions(
         record.status, record.http_status = "no_placement", 503
         await inference_api.write(pool, record)
         return refusal(
-            engine_errors.error_body(str(e), "no_placement"),
+            engine_errors.error_body(e.message, "no_placement"),
             503,
             **{"Retry-After": str(inference_api.NO_PLACEMENT_RETRY_AFTER)},
         )
@@ -207,7 +209,7 @@ async def models(caller: identity_access.Caller = Depends(_models_read)):
         return inference_api.model_list(caller.workspace_id)
     except placement.NoPlacement as e:
         return JSONResponse(
-            engine_errors.error_body(str(e), "no_placement"),
+            engine_errors.error_body(e.message, "no_placement"),
             status_code=503,
             headers={"Retry-After": str(inference_api.NO_PLACEMENT_RETRY_AFTER)},
         )

@@ -8,8 +8,10 @@ settings in router_policy.py.
                                   models of the automatic choice that nothing
                                   serves now (readers)
   PUT  /router-policy             change it; every setting is needed (admin)
-  GET  /inference/engines         the NODEs and the registered engines with
-                                  their state and what was measured (readers)
+  GET  /inference/engines         the NODEs, the RPC cluster that is started
+                                  and the registered engines, with their state
+                                  and what was measured; and what each kind
+                                  of engine can do with models (readers)
   POST /inference/route-preview   what would happen to a sample request: the
                                   model that would answer, the engines in the
                                   order they would be tried, those left out,
@@ -30,6 +32,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
+import engine_kinds
 import inference_providers
 import model_rules
 import operational_mode
@@ -130,7 +133,7 @@ async def put_router_policy(
 # -----------------------------------------------------------------------------
 @router.get("/inference/engines", dependencies=[Depends(_reader)])
 async def get_engines():
-    """The NODEs and the registered engines: state, load and measurements."""
+    """The engines: state, load and measurements."""
     stats, queue = placement.stats(), placement.queue()
     registry = inference_providers.registry()
     refusal = placement.nodes_refusal(operational_mode.cached_mode())
@@ -146,6 +149,27 @@ async def get_engines():
             **_measured(stats.describe(placement.NODES)),
         }
     ]
+    cluster, unknown = None, ""
+    try:
+        cluster = placement.cluster()
+    except placement.NoPlacement as e:
+        unknown = e.message
+    if cluster is not None:
+        why = placement.cluster_away(cluster)
+        engines.append(
+            {
+                "engine": placement.CLUSTER,
+                "kind": "cluster",
+                "name": cluster.name,
+                "models": [cluster.model],
+                "usable": not why,
+                "why_not": why or None,
+                "places": cluster.places,
+                "context_tokens": cluster.context_tokens,
+                "images": cluster.images,
+                **_measured(stats.describe(placement.CLUSTER)),
+            }
+        )
     for p in registry.providers:
         why = None
         if not registry.known():
@@ -166,7 +190,12 @@ async def get_engines():
                 **_measured(stats.describe(p["name"])),
             }
         )
-    return {"engines": engines}
+    return {
+        "engines": engines,
+        # Said while the Coordinator has just started; else "".
+        "unknown": unknown,
+        "kinds": engine_kinds.public(),
+    }
 
 
 def _measured(described: dict) -> dict:
@@ -259,9 +288,9 @@ async def preview_route(sample: _Sample):
             detail={"error": f"rule: {e}"},
         ) from None
     except model_rules.NotAllowed as e:
-        return {**out, "refusal": str(e)}
+        return {**out, "refusal": e.message}
     except placement.NoPlacement as e:
-        return {**out, "refusal": str(e), "excluded": _excluded(e.excluded)}
+        return {**out, "refusal": e.message, "excluded": _excluded(e.excluded)}
     tried = len(decided.tries(now.policy))
     out["replaced"], out["settings"] = decided.replaced, decided.settings
     out["order"] = [

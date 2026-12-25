@@ -17,7 +17,7 @@
 #     - /runs     - create a new run and return assistant response
 #     - /nodes    - list GPU nodes tracked by the health monitor
 #     - /nodes/heartbeat - signed heartbeat from an enrolled NODE
-#     - /rpc/relaunch -  relaunch the RPC cluster for a given cluster
+#     - /rpc-clusters  - RPC clusters: their model, computers, start, stop
 #
 # KEY FEATURES:
 #   - Auto-detects inference backend (Dynamo / vLLM / llama.cpp)
@@ -91,6 +91,7 @@ from pydantic import (
 )
 
 import application_keys
+import cluster_models
 import cluster_store
 import db
 import inference_providers
@@ -103,6 +104,7 @@ import notifications
 import operational_mode
 import placement
 import router_policy
+import rpc_scheduler
 import tenancy
 from identity import access as identity_access
 from identity import principals as identity_principals
@@ -191,6 +193,9 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+# httpx writes a line for every request it makes, and the engines are asked
+# every few seconds, the RPC cluster's every second.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
@@ -611,6 +616,12 @@ async def lifespan(app: FastAPI):
         app.state.routing_task = asyncio.create_task(
             placement.refresh_loop(pools.infra)
         )
+        # The RPC cluster that the administrator has started (#480): the
+        # scheduler keeps it running. It looks once before the first request
+        # comes, because the AI Router has to know whether there is one.
+        scheduler = rpc_scheduler.begin()
+        await scheduler.look()
+        app.state.cluster_task = asyncio.create_task(scheduler.keep_running())
 
         # Start the periodic inventory refresh (every 60 seconds).
         inventory_task = asyncio.create_task(_node_inventory_loop())
@@ -659,14 +670,16 @@ async def lifespan(app: FastAPI):
             except Exception as e:
                 logger.warning(f"Error stopping NODE TLS listener: {e}")
 
-        # Stop reading the routing data.
-        task = getattr(app.state, "routing_task", None)
-        if task is not None:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        # Stop reading the routing data and looking after the RPC cluster. Its
+        # engine keeps running.
+        for name in ("routing_task", "cluster_task"):
+            task = getattr(app.state, name, None)
+            if task is not None:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
 
         # Stop deleting old notifications.
         task = getattr(app.state, "notification_prune_task", None)
@@ -702,6 +715,7 @@ async def lifespan(app: FastAPI):
         inference_providers.configure(None)
         router_policy.reset()
         model_rules.reset()
+        rpc_scheduler.end()
         placement.configure()
         await placement.close()
         notifications.configure(None)
@@ -725,7 +739,7 @@ app = FastAPI(
 #   PromptInjection (also enforces the 413 body cap) -> ServiceKeyAuth -> metrics -> CORS
 # ServiceKeyAuthMiddleware protects EVERY route, including the ones declared
 # directly on `app` below (/nodes, /cluster/{id}, /routing/events,
-# /rpc/relaunch), which a per-router Depends() cannot cover.  The per-router
+# /rpc-clusters), which a per-router Depends() cannot cover.  The per-router
 # dependencies further down stay as defence in depth.
 app.add_middleware(PromptInjectionMiddleware)
 app.add_middleware(ServiceKeyAuthMiddleware)
@@ -951,6 +965,7 @@ async def node_heartbeat(
         temperature=req.temperature,
         model_cached=req.model_cached,
         rpc_backends=rpc_backends,
+        per_gpu_vram_mb=req.per_gpu_vram_mb,
         draining=req.draining,  # NEW: Pass the draining flag
     )
 
@@ -1894,32 +1909,41 @@ async def routing_events(limit: int = 100):
 
 
 # =============================================================================
-# RPC CLUSTERS (#24, ADR-024, ADR-043)
+# RPC CLUSTERS (#24, #480, ADR-024, ADR-043)
 # =============================================================================
 # The Coordinator's own records in nettrades_infra (cluster_store.py,
-# migration 0012). Reading needs a READ_ROLES principal; creating, changing,
-# naming the workers of and removing a cluster needs admin. Each change is
-# kept in nettrades_rpc_cluster_change with the caller.
+# migrations 0012 and 0018). Reading needs a READ_ROLES principal; every
+# change, and starting and stopping, needs admin. Each change is kept in
+# nettrades_rpc_cluster_change with the caller.
 #
-#   GET    /rpc-clusters                 every cluster, with its workers
-#   POST   /rpc-clusters                 {"name", settings...} -> 201
+#   GET    /rpc-models                   the model files a cluster can run
+#   GET    /rpc-clusters                 every cluster, with its computers
+#                                        and its engine as they are now
+#   POST   /rpc-clusters                 {"name", "model_file", settings...}
+#                                        -> 201
 #   GET    /rpc-clusters/{id}
-#   PATCH  /rpc-clusters/{id}            {settings...}
+#   PATCH  /rpc-clusters/{id}            {"model_file", "model", settings...}
 #   PUT    /rpc-clusters/{id}/members    {"node_keys": [...]}
+#   POST   /rpc-clusters/{id}/start      run it, or start it again -> 202
+#   POST   /rpc-clusters/{id}/stop
 #   DELETE /rpc-clusters/{id}            its workers stay, in no cluster
 #   GET    /cluster/{id}                 a cluster and the live node state
 #                                        (the Launcher's Cluster tab; the
 #                                        service key only, as before)
 #
-# The settings are cluster_store.SETTINGS: the failover choices, which the
-# operational mode still limits (operational_mode.py), the external API's
-# provider and model, and the WireGuard mesh subnet.
+# A cluster runs one model, a file of the Coordinator's models folder
+# (cluster_models.py). The scheduler (rpc_scheduler.py) starts it, keeps it
+# running and follows each change made here. The settings are
+# cluster_store.SETTINGS: the failover choices, which the operational mode
+# still limits (operational_mode.py), the external API's provider and model,
+# and the WireGuard mesh subnet.
 # =============================================================================
 def _cluster_error(e: Exception) -> HTTPException:
     code = {
         cluster_store.Invalid: status.HTTP_422_UNPROCESSABLE_ENTITY,
         cluster_store.NotFound: status.HTTP_404_NOT_FOUND,
         cluster_store.Conflict: status.HTTP_409_CONFLICT,
+        rpc_scheduler.RPCSchedulerError: status.HTTP_409_CONFLICT,
         cluster_store.Unavailable: status.HTTP_503_SERVICE_UNAVAILABLE,
     }.get(type(e))
     if code is None:
@@ -1947,11 +1971,34 @@ async def _json_object(request: Request) -> dict:
     return body
 
 
+async def _rpc_clusters_changed() -> None:
+    """The engine follows a change at once. If that fails, the scheduler
+    tries again by itself within seconds: the change is saved."""
+    try:
+        await rpc_scheduler.get_scheduler().keep()
+    except Exception as e:
+        _logger.error("RPC cluster not looked after: %s", type(e).__name__)
+
+
+async def _rpc_cluster_now(cluster: dict, *, changed: bool = False) -> dict:
+    """A cluster with its computers and its engine as they are now."""
+    if changed:
+        await _rpc_clusters_changed()
+    return await rpc_scheduler.get_scheduler().view(cluster)
+
+
+@app.get("/rpc-models", dependencies=[Depends(_reader)])
+async def list_rpc_models():
+    models, unusable = await asyncio.to_thread(cluster_models.files)
+    return {"models": [m.public() for m in models], "unusable": unusable}
+
+
 @app.get("/rpc-clusters", dependencies=[Depends(_reader)])
 async def list_rpc_clusters():
     pool = _require_infra_pool()
     try:
-        return {"clusters": await cluster_store.list_clusters(pool)}
+        clusters = await cluster_store.list_clusters(pool)
+        return {"clusters": [await _rpc_cluster_now(c) for c in clusters]}
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -1963,7 +2010,8 @@ async def create_rpc_cluster(
     body = await _json_object(request)
     pool = _require_infra_pool()
     try:
-        return await cluster_store.create(pool, body, changed_by=caller.changed_by)
+        cluster = await cluster_store.create(pool, body, changed_by=caller.changed_by)
+        return await _rpc_cluster_now(cluster)
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -1972,7 +2020,7 @@ async def create_rpc_cluster(
 async def get_rpc_cluster(cluster_id: int):
     pool = _require_infra_pool()
     try:
-        return await cluster_store.get(pool, cluster_id)
+        return await _rpc_cluster_now(await cluster_store.get(pool, cluster_id))
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -1986,9 +2034,11 @@ async def update_rpc_cluster(
     body = await _json_object(request)
     pool = _require_infra_pool()
     try:
-        return await cluster_store.update(
+        await rpc_scheduler.get_scheduler().check_change(cluster_id, body)
+        cluster = await cluster_store.update(
             pool, cluster_id, body, changed_by=caller.changed_by
         )
+        return await _rpc_cluster_now(cluster, changed=True)
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -2007,9 +2057,38 @@ async def set_rpc_cluster_members(
         )
     pool = _require_infra_pool()
     try:
-        return await cluster_store.set_members(
+        cluster = await cluster_store.set_members(
             pool, cluster_id, body["node_keys"], changed_by=caller.changed_by
         )
+        return await _rpc_cluster_now(cluster, changed=True)
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.post("/rpc-clusters/{cluster_id}/start", status_code=status.HTTP_202_ACCEPTED)
+async def start_rpc_cluster(
+    cluster_id: int, caller: identity_access.Caller = Depends(_admin)
+):
+    _require_infra_pool()
+    try:
+        cluster = await rpc_scheduler.get_scheduler().start(
+            cluster_id, changed_by=caller.changed_by
+        )
+        return await _rpc_cluster_now(cluster)
+    except Exception as e:
+        raise _cluster_error(e) from None
+
+
+@app.post("/rpc-clusters/{cluster_id}/stop")
+async def stop_rpc_cluster(
+    cluster_id: int, caller: identity_access.Caller = Depends(_admin)
+):
+    _require_infra_pool()
+    try:
+        cluster = await rpc_scheduler.get_scheduler().stop(
+            cluster_id, changed_by=caller.changed_by
+        )
+        return await _rpc_cluster_now(cluster)
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -2020,9 +2099,11 @@ async def delete_rpc_cluster(
 ):
     pool = _require_infra_pool()
     try:
-        return await cluster_store.delete(
+        cluster = await cluster_store.delete(
             pool, cluster_id, changed_by=caller.changed_by
         )
+        await _rpc_clusters_changed()
+        return cluster
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -2033,7 +2114,7 @@ async def cluster_state(cluster_id: int):
     health monitor's live node state."""
     pool = _require_infra_pool()
     try:
-        cluster = await cluster_store.get(pool, cluster_id)
+        cluster = await _rpc_cluster_now(await cluster_store.get(pool, cluster_id))
     except Exception as e:
         raise _cluster_error(e) from None
 
@@ -2063,33 +2144,3 @@ async def cluster_state(cluster_id: int):
         "cluster": cluster,
         "live_nodes": live_nodes,
     }
-
-
-# =============================================================================
-# RPC CLUSTER RELAUNCH
-# =============================================================================
-class _RelaunchRequest(BaseModel):
-    cluster_id: int
-    # The failed worker's node_key (nettrades_rpc_node, #24).
-    exclude_node_id: Optional[str] = None
-    exclude_port: Optional[int] = None
-
-
-@app.post("/rpc/relaunch")
-async def rpc_relaunch(req: _RelaunchRequest):
-    from rpc_scheduler import RPCScheduler, RPCSchedulerError
-
-    scheduler = RPCScheduler()
-    try:
-        if req.exclude_node_id is not None:
-            return await scheduler.restart_without_node(
-                req.cluster_id,
-                req.exclude_node_id,
-                failed_port=req.exclude_port,
-            )
-        return await scheduler.launch_cluster(req.cluster_id)
-    except RPCSchedulerError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    except Exception as e:
-        logger.exception("rpc/relaunch failed")
-        raise HTTPException(status_code=500, detail=f"RPC relaunch failed: {e}")

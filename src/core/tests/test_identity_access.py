@@ -195,7 +195,7 @@ def test_a_token_is_refused_on_routes_that_do_not_accept_sign_in(coordinator):
     for method, path in [
         ("GET", "/nodes"),
         ("GET", "/assistants"),
-        ("POST", "/rpc/relaunch"),
+        ("GET", "/cluster/1"),
     ]:
         r = client.request(method, path, headers=t, json={})
         assert r.status_code == 401, (method, path, r.status_code)
@@ -294,6 +294,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/rpc-clusters/{cluster_id}"),
             ("PATCH", "/rpc-clusters/{cluster_id}"),
             ("PUT", "/rpc-clusters/{cluster_id}/members"),
+            ("POST", "/rpc-clusters/{cluster_id}/start"),
+            ("POST", "/rpc-clusters/{cluster_id}/stop"),
+            ("GET", "/rpc-models"),
             ("DELETE", "/rpc-clusters/{cluster_id}"),
             ("GET", "/application-keys"),
             ("POST", "/application-keys"),

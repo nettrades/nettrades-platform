@@ -7,9 +7,17 @@
 //     GET  /v1/gpus                GPU / VRAM telemetry
 //     GET  /v1/models              downloaded models (OpenAI list shape)
 //     POST /v1/models/download     start a model download (202 + job id)
-//     GET  /v1/models/download/{id}  download progress
-//                                  (POST is 403 when the organisation's
-//                                  model source is cache only, #310)
+//     GET  /v1/models/download     every download, with the space left on
+//                                  the models drive
+//     GET  /v1/models/download/{id}  one download's progress
+//     POST /v1/models/download/{id}/pause    stop it, keep what arrived
+//     POST /v1/models/download/{id}/resume   continue it
+//     DELETE /v1/models/download/{id}        stop it, delete what arrived
+//                                  (starting and continuing are 403 when the
+//                                  organisation's model source is cache
+//                                  only, #310)
+//     DELETE /v1/models/{name}     delete a downloaded model; it is stopped
+//                                  first when it is the loaded one
 //     GET  /v1/models/fit?model=   the memory check for a model, without
 //                                  loading it (#102); a load it refuses
 //                                  answers 409 with the same figures
@@ -102,6 +110,7 @@ type Engine interface {
 	Current() string
 	Ensure(ctx context.Context, model string) (string, error)
 	Unload(ctx context.Context) (string, error) // stop the loaded model; "" if none
+	Delete(ctx context.Context, model string) (int64, error)
 	Status() supervisor.Status
 	UpstreamKey() string // bearer token llama-server requires
 }
@@ -110,6 +119,11 @@ type Engine interface {
 type Downloads interface {
 	Start(ctx context.Context, req models.Request) (models.Job, error)
 	Get(id string) (models.Job, bool)
+	List() []models.Job
+	Pause(ctx context.Context, id string) (models.Job, error)
+	Resume(ctx context.Context, id string) (models.Job, error)
+	Remove(ctx context.Context, id string) error
+	Free() int64 // bytes left on the models drive; -1 when not known
 }
 
 // WireGuard is the tunnel backend. nil means "not available on this OS".
@@ -178,7 +192,12 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/gpus", s.gpus)
 	mux.HandleFunc("GET /v1/models", s.models)
 	mux.HandleFunc("POST /v1/models/download", s.download)
+	mux.HandleFunc("GET /v1/models/download", s.downloads)
 	mux.HandleFunc("GET /v1/models/download/{id}", s.downloadStatus)
+	mux.HandleFunc("POST /v1/models/download/{id}/pause", s.pauseDownload)
+	mux.HandleFunc("POST /v1/models/download/{id}/resume", s.resumeDownload)
+	mux.HandleFunc("DELETE /v1/models/download/{id}", s.removeDownload)
+	mux.HandleFunc("DELETE /v1/models/{name}", s.deleteModel)
 	mux.HandleFunc("POST /v1/models/unload", s.unload)
 	mux.HandleFunc("GET /v1/models/fit", s.fit)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
@@ -481,14 +500,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
-	// #310: the organisation's model source. With cache only, nothing is
-	// downloaded from the internet, whoever asks: the Launcher checks too,
-	// but this check holds for any caller with the daemon token. Downloads
-	// from the Coordinator's model cache (ADR-048 decision 5) will be the
-	// one exception once the cache exists. Catalogue versus internet is
-	// checked in the Launcher, which holds the catalogue.
-	if src := s.effective().ModelSource; src == policy.SourceCache {
-		writeErr(w, http.StatusForbidden, "your organisation gets models only from its Coordinator's model cache: downloads from the internet are switched off on this computer")
+	if s.downloadsOff(w) {
 		return
 	}
 	// Background ctx: the download must outlive this HTTP request.
@@ -498,6 +510,83 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, job)
+}
+
+// downloadsOff answers 403, and true, when the organisation gets models only
+// from its Coordinator's cache.
+//
+// #310: with cache only, nothing is downloaded from the internet, whoever
+// asks: the Launcher checks too, but this check holds for any caller with the
+// daemon token. Downloads from the Coordinator's model cache (ADR-048
+// decision 5) will be the one exception once the cache exists. Catalogue
+// versus internet is checked in the Launcher, which holds the catalogue.
+func (s *Server) downloadsOff(w http.ResponseWriter) bool {
+	if s.effective().ModelSource != policy.SourceCache {
+		return false
+	}
+	writeErr(w, http.StatusForbidden, "your organisation gets models only from its Coordinator's model cache: downloads from the internet are switched off on this computer")
+	return true
+}
+
+func (s *Server) downloads(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"downloads": s.d.Downloads.List(), "free_bytes": s.d.Downloads.Free(),
+	})
+}
+
+func (s *Server) pauseDownload(w http.ResponseWriter, r *http.Request) {
+	j, err := s.d.Downloads.Pause(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeDownloadErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, j)
+}
+
+func (s *Server) resumeDownload(w http.ResponseWriter, r *http.Request) {
+	if s.downloadsOff(w) {
+		return
+	}
+	j, err := s.d.Downloads.Resume(s.d.BaseCtx, r.PathValue("id"))
+	if err != nil {
+		writeDownloadErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, j)
+}
+
+func (s *Server) removeDownload(w http.ResponseWriter, r *http.Request) {
+	if err := s.d.Downloads.Remove(r.Context(), r.PathValue("id")); err != nil {
+		writeDownloadErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeDownloadErr(w http.ResponseWriter, err error) {
+	code := http.StatusConflict
+	if errors.Is(err, models.ErrNoSuchDownload) {
+		code = http.StatusNotFound
+	}
+	writeErr(w, code, err.Error())
+}
+
+// deleteModel removes a downloaded model: 200 with what that freed.
+func (s *Server) deleteModel(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	freed, err := s.d.Engine.Delete(r.Context(), name)
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"deleted": name, "freed_bytes": freed})
+	case errors.Is(err, engine.ErrBadModelName), errors.Is(err, engine.ErrNoSuchModel):
+		writeErr(w, http.StatusNotFound, "no such model")
+	case errors.Is(err, engine.ErrModelInUse):
+		writeErr(w, http.StatusConflict, "another program is using this model file: close it, then try again")
+	case errors.Is(err, engine.ErrClosed):
+		writeErr(w, http.StatusServiceUnavailable, "daemon is shutting down")
+	default:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	}
 }
 
 func (s *Server) downloadStatus(w http.ResponseWriter, r *http.Request) {

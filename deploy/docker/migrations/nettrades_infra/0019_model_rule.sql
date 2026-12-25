@@ -1,5 +1,5 @@
 -- =============================================================================
--- 0018_model_rule.sql: the administrator decides which model answers (#437,
+-- 0019_model_rule.sql: the administrator decides which model answers (#437,
 -- ADR-045 decision 9)
 -- =============================================================================
 --   nettrades_model_rule (one row for the organisation, with an empty

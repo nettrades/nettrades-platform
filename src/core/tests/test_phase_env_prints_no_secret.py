@@ -5,8 +5,8 @@ phase-env.sh generates every password and key into deploy/docker/.env
 value: a terminal's scroll-back, a screen share or a captured session log
 would otherwise hold them all.
 
-The script is run here as a person would run it, in a copy of the scripts,
-answering its prompts on standard input.
+The script is run here in a copy of the scripts, without --auto, so that it
+prints its closing summary. test_setup_questions.py answers its question.
 """
 
 import os
@@ -34,12 +34,9 @@ def test_an_interactive_install_prints_no_generated_secret(tmp_path):
     shutil.copytree(REPO / "scripts", tmp_path / "scripts")
     (tmp_path / "deploy" / "docker").mkdir(parents=True)
     shutil.copy(REPO / "deploy/docker/.env.example", tmp_path / "deploy/docker")
-    # Password twice, the detected address, "continue with an IP", then the
-    # defaults for the e-mail address and the landing page.
-    answers = "Abcdef123456\nAbcdef123456\n\ny\n\n\n\n\n"
     r = subprocess.run(
         ["bash", str(tmp_path / "scripts" / "phase-env.sh")],
-        input=answers,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         timeout=300,

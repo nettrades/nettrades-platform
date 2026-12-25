@@ -22,8 +22,9 @@ function handlers() {
 }
 
 test('every handler that starts a NODE download records it for the update', () => {
-    const starters = handlers().filter((h) => /\.download\(/.test(h.body));
-    assert.ok(starters.some((h) => h.name === 'node-catalog-download'), 'the catalogue handler starts a download');
+    // Continuing a paused one starts it again.
+    const starters = handlers().filter((h) => /\.download(Resume)?\(/.test(h.body));
+    for (const name of ['node-catalog-download', 'node-download-resume']) assert.ok(starters.some((h) => h.name === name), `${name} starts a download`);
     for (const h of starters) {
         assert.match(h.body, /trackNodeDownload\(r\)/, `${h.name} records its download id`);
     }

@@ -1,0 +1,44 @@
+# =============================================================================
+# FILE: deploy/docker/Dockerfile.cluster-engine
+# PURPOSE:
+#   The engine of the Coordinator's RPC cluster (the llama-rpc-master service):
+#   llama.cpp's server, which splits one model across the GPU workers, and the
+#   small program that starts and stops it (cluster-engine/run.py). It needs
+#   no GPU: the workers do the computing.
+#
+#   The engine is the published build of the release that the GPU workers
+#   (scripts/install-spoke.sh) and the NODEs (launcher/node-runtime.lock.json)
+#   have. A master and its workers understand each other only when they are the
+#   same release, so all three change together (test_cluster_engine_run.py).
+#   The checksums are the ones on the release's GitHub page.
+# =============================================================================
+FROM scratch AS engine-amd64
+ADD --checksum=sha256:c3e65751adc155dbc05d868b5a9281007aaa5e45b69066d1a3dc0e0fed83469d \
+    https://github.com/ggml-org/llama.cpp/releases/download/b13047/llama-b13047-bin-ubuntu-x64.tar.gz \
+    /engine.tar.gz
+
+FROM scratch AS engine-arm64
+ADD --checksum=sha256:ce741e5642c4208b35a83de83a63601f9a406efa9203ed35469850d02dfb85df \
+    https://github.com/ggml-org/llama.cpp/releases/download/b13047/llama-b13047-bin-ubuntu-arm64.tar.gz \
+    /engine.tar.gz
+
+FROM engine-${TARGETARCH} AS engine
+
+FROM python:3.12.13-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgomp1 libstdc++6 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN --mount=type=bind,from=engine,source=/engine.tar.gz,target=/engine.tar.gz \
+    mkdir /opt/llama \
+    && tar -xzf /engine.tar.gz -C /opt/llama --strip-components=1 --wildcards \
+        '*/llama-server' '*/lib*.so*' '*/LICENSE'
+
+# An account of its own, which can write nothing here.
+RUN useradd --system --uid 10001 --no-create-home engine
+
+ENV LD_LIBRARY_PATH=/opt/llama PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+COPY deploy/docker/cluster-engine/run.py /opt/nettrades/run.py
+USER engine
+CMD ["python3", "/opt/nettrades/run.py"]

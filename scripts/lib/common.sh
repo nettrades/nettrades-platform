@@ -196,6 +196,21 @@ check_docker() {
     return 0
 }
 
+# Removes the containers of this installation whose service this version no
+# longer has: Compose leaves them running, and they keep their ports. Their
+# volumes stay. $1 is the folder of the Compose files; a service counts as known
+# if any of them names it, so optional parts (docker-compose.*.yaml) stay.
+nettrades_remove_retired_containers() {
+    local dir="$1" id service
+    while IFS=$'\t' read -r id service; do
+        if [[ -n "$service" ]] && ! grep -qE "^  ${service}:" "$dir"/docker-compose*.yaml; then
+            log_info "Removing the container of '$service': this version doesn't have it any more."
+            docker rm -f "$id" > /dev/null < /dev/null || log_warning "Container $id could not be removed."
+        fi
+    done < <(docker ps -a --filter "label=com.docker.compose.project.working_dir=$dir" \
+        --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}' 2>/dev/null)
+}
+
 check_kubectl() {
     if ! command -v kubectl &>/dev/null; then
         log_error "kubectl not found. Please install kubectl."
@@ -273,6 +288,20 @@ docker_compose() {
     else
         docker compose "$@"
     fi
+}
+
+# nettrades_gpu_in_docker: whether a container can use the NVIDIA GPU, asked
+# by running nvidia-smi in one. When it can't, Docker's own last lines are
+# printed, because the reason decides what helps: a missing right, a GPU
+# that Docker doesn't see, or an image that couldn't be downloaded.
+NETTRADES_GPU_TEST_IMAGE="nvidia/cuda:12.4.1-base-ubuntu22.04"
+nettrades_gpu_in_docker() {
+    local answer
+    if answer="$(docker_cmd run --rm --gpus all "$NETTRADES_GPU_TEST_IMAGE" nvidia-smi 2>&1)"; then
+        return 0
+    fi
+    tail -n 5 <<< "$answer"
+    return 1
 }
 export -f init_docker_cmd
 export -f docker_cmd
@@ -471,6 +500,21 @@ pull_with_retry() {
     echo "All $max_attempts attempts failed. Please check the daemon-level mirror configuration." >&2
     echo "ERROR: Failed to pull $image after all retries." >&2
     return 1
+}
+
+# nettrades_retry WHAT COMMAND [ARGUMENT...]
+# Runs a command that needs the network. When it fails, it is tried again
+# after 10, 30 and 60 seconds; the last failure is the result. WHAT names it in
+# the message, for example "Downloading the images".
+nettrades_retry() {
+    local what="$1" pause
+    shift
+    for pause in 10 30 60; do
+        if "$@"; then return 0; fi
+        log_warning "$what failed (see above). Trying again in $pause seconds..."
+        sleep "$pause"
+    done
+    "$@"
 }
 
 # -----------------------------------------------------------------------------

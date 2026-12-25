@@ -72,6 +72,7 @@ def _shown(rule: dict) -> dict:
 
 
 def _body(rows: list[dict]) -> dict:
+    default, default_from = placement.default_now()
     organisation = _shown(model_rules.DEFAULTS)
     workspaces = []
     for row in rows:
@@ -92,7 +93,10 @@ def _body(rows: list[dict]) -> dict:
         "automatic_models": [
             e["model"] for e in router_policy.current()["auto_models"]
         ],
-        "installation_default": placement.default_model(),
+        # What answers a request that names no model, when the rule doesn't
+        # say, and where that comes from. null: the model the NODEs have.
+        "installation_default": default,
+        "installation_default_from": default_from,
     }
 
 
