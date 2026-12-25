@@ -213,7 +213,8 @@ variables in §2.6.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `DEFAULT_LANDING_PAGE` | `odoo` / `ui` / `custom` | `odoo` | redirector |
+| `DEFAULT_LANDING_PAGE` | `page`, `odoo` or an `https://` address: what people see at `https://DOMAIN/` | `page` | redirector |
+| `LANDING_PAGE_DIR` | A folder with your own `index.html` | `./redirector/landing-page` | redirector |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
 ---
