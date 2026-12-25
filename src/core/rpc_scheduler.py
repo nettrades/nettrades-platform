@@ -26,8 +26,8 @@
 #       turned off, and the reason is kept for the administrator. It is
 #       started again as soon as enough of them are online.
 #     - The engine fails: a computer it couldn't reach is left out for a
-#       minute. The same order is given again after 0, 10, 20, 40 ... 300
-#       seconds.
+#       minute, or until it has been offline and is back. The same order is
+#       given again after 0, 10, 20, 40 ... 300 seconds.
 #     - A computer that comes online later, or comes back, waits until the
 #       engine has had nothing to do for two minutes. Then the cluster is
 #       started again with it. An administrator can do that at once (start).
@@ -74,7 +74,8 @@ WATCH_EVERY_SECONDS = 1.0
 AGAIN_AFTER_SECONDS = (0, 10, 20, 40, 80, 160, 300)
 # An engine that has been ready for this long counts as one that works.
 WORKS_AFTER_SECONDS = 60.0
-# How long a computer that couldn't be reached is left out.
+# How long a computer that couldn't be reached is left out, while it goes on
+# sending heartbeats.
 LEFT_OUT_SECONDS = 60.0
 # How long the engine must have had nothing to do before it is started again
 # with the computers that wait.
@@ -240,7 +241,11 @@ class RPCScheduler:
         if runs and now - self._started < REPORT_WITHIN_SECONDS:
             return  # the Coordinator has just started; nobody has reported yet
         online = self._online(cluster)
-        if runs and set(order.workers) <= {w.address for w in online}:
+        here = {w.address for w in online}
+        # One that went offline couldn't be reached because it was gone. When
+        # it is back, it is worth a try at once.
+        self._left_out = {a: t for a, t in self._left_out.items() if a in here}
+        if runs and set(order.workers) <= here:
             self._leaving = None
             if engine.state == READY:
                 await self._works_now(cluster, order, engine, online, now)

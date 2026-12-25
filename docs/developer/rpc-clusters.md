@@ -129,7 +129,7 @@ two workers with 4,000 MB each, and 4,096 tokens on two with 1,700 MB each.
 | A computer fails or loses its power | The cluster starts again without it, if the others can hold the model. Otherwise it waits, and says for whom |
 | A computer comes back, or a new one is added | It joins when the cluster has had nothing to do for two minutes. **Start again** does it at once |
 | The memory of a computer is used by something else | The model is split by what is free just before the start, and at most by what the worker offers |
-| The engine can't reach a computer that sends heartbeats | It is left out for a minute, then tried again |
+| The engine can't reach a computer that sends heartbeats | It is left out for a minute, then tried again. One that was offline and is back is tried at once |
 | The Coordinator restarts | The engine goes on. Nothing is changed for 45 seconds, until the computers have reported again |
 
 A conversation that was using the cluster is never continued by another model

@@ -447,6 +447,25 @@ def test_a_computer_that_can_not_be_reached_is_left_out_for_a_minute(world):
     world.run(story)
 
 
+def test_a_computer_that_was_away_is_tried_again_at_once(world):
+    """It couldn't be reached because it was gone. When it is back, nobody
+    waits for the rest of the minute."""
+
+    async def story(w):
+        three(w)
+        await w.cluster("w1", "w2", "w3")
+        w.failed("a computer can't be reached", ("10.0.0.2:50052", "10.0.0.3:50052"))
+        assert await w.look() and w.workers == []  # one alone can't hold the model
+        w.engine = ce.State(ce.OFF)
+        w.offline("w2", "w3")
+        assert not await w.look()
+        w.online("w2", "w3")
+        assert await w.look(1.0)
+        assert w.workers == ["1:50052", "2:50052", "3:50052"]
+
+    world.run(story)
+
+
 def test_the_same_order_is_repeated_with_growing_pauses(world):
     async def story(w):
         three(w)
