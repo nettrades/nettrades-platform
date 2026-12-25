@@ -23,6 +23,7 @@
 #     ordinary text; they are tightened to instruction-override phrasing.
 #   * Public API (detect_injection / sanitise_input / PromptInjectionMiddleware)
 #     is unchanged.
+#   * Routes that read their own body (OWN_BODY) are left alone.
 # =============================================================================
 
 import logging
@@ -37,8 +38,14 @@ from starlette.responses import JSONResponse
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(256 * 1024)))  # 256 KiB
-MAX_SCAN_CHARS = 32_000   # scan this many chars from the head and from the tail
-MAX_DEPTH = 20            # recursion guard for deeply nested JSON
+MAX_SCAN_CHARS = 32_000  # scan this many chars from the head and from the tail
+MAX_DEPTH = 20  # recursion guard for deeply nested JSON
+
+# The inference API (routes/inference.py) reads its body itself, after it has
+# checked the caller's key, and with its own limit. It hands the text to a model
+# and nothing else: no agent and no tool of the Coordinator acts on it, and the
+# caller must get an answer to what they wrote, not to a changed text.
+OWN_BODY = frozenset({"/v1/chat/completions"})
 
 # Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
 _GAP = r"[^\n]{0,40}?"
@@ -77,7 +84,9 @@ def sanitise_input(input_data: Any, _depth: int = 0) -> Any:
         for key, value in input_data.items():
             if isinstance(value, str):
                 if detect_injection(value):
-                    logger.warning("Prompt injection detected in field '%s'. Redacting.", key)
+                    logger.warning(
+                        "Prompt injection detected in field '%s'. Redacting.", key
+                    )
                     new_data[key] = "[REDACTED - Potential injection]"
                 else:
                     new_data[key] = value
@@ -88,8 +97,11 @@ def sanitise_input(input_data: Any, _depth: int = 0) -> Any:
         return new_data
     if isinstance(input_data, list):
         return [
-            ("[REDACTED - Potential injection]" if isinstance(i, str) and detect_injection(i)
-             else sanitise_input(i, _depth + 1))
+            (
+                "[REDACTED - Potential injection]"
+                if isinstance(i, str) and detect_injection(i)
+                else sanitise_input(i, _depth + 1)
+            )
             for i in input_data
         ]
     return input_data
@@ -103,17 +115,28 @@ class PromptInjectionMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
-        if request.method == "POST" and request.headers.get("content-type", "").startswith("application/json"):
+        if request.scope["path"] in OWN_BODY:
+            return await call_next(request)
+        if request.method == "POST" and request.headers.get(
+            "content-type", ""
+        ).startswith("application/json"):
             declared = request.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-                return JSONResponse({"detail": "Request body too large"}, status_code=413)
+                return JSONResponse(
+                    {"detail": "Request body too large"}, status_code=413
+                )
             try:
                 raw = await request.body()
                 if len(raw) > MAX_BODY_BYTES:
-                    return JSONResponse({"detail": "Request body too large"}, status_code=413)
+                    return JSONResponse(
+                        {"detail": "Request body too large"}, status_code=413
+                    )
                 import json as _json
+
                 request.state._sanitised_body = sanitise_input(_json.loads(raw))
-            except Exception as e:  # malformed JSON etc.: let the handler produce its own error
+            except (
+                Exception
+            ) as e:  # malformed JSON etc.: let the handler produce its own error
                 logger.debug("Failed to sanitise request: %s", e)
 
         return await call_next(request)
