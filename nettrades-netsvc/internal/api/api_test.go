@@ -28,6 +28,8 @@ type fakeEngine struct {
 	asked     string
 	unloadErr error
 	unloads   int
+	deleted   string
+	deleteErr error
 }
 
 func (f *fakeEngine) Models() ([]engine.Model, error) {
@@ -51,11 +53,35 @@ func (f *fakeEngine) Unload(context.Context) (string, error) {
 	return name, f.unloadErr
 }
 
+func (f *fakeEngine) Delete(_ context.Context, m string) (int64, error) {
+	f.deleted = m
+	return 10, f.deleteErr
+}
+
 func (f *fakeEngine) Status() supervisor.Status {
 	return supervisor.Status{State: supervisor.StateRunning}
 }
 
-type fakeDL struct{ last models.Job }
+type fakeDL struct {
+	last  models.Job
+	calls []string // "pause j1", "resume j1", "remove j1"
+	err   error    // what those three answer
+}
+
+func (f *fakeDL) List() []models.Job { return []models.Job{f.last} }
+func (f *fakeDL) Free() int64        { return 5 << 30 }
+func (f *fakeDL) Pause(_ context.Context, id string) (models.Job, error) {
+	f.calls = append(f.calls, "pause "+id)
+	return models.Job{ID: id, State: models.StatePaused, Resumable: true}, f.err
+}
+func (f *fakeDL) Resume(_ context.Context, id string) (models.Job, error) {
+	f.calls = append(f.calls, "resume "+id)
+	return models.Job{ID: id, State: models.StateRunning}, f.err
+}
+func (f *fakeDL) Remove(_ context.Context, id string) error {
+	f.calls = append(f.calls, "remove "+id)
+	return f.err
+}
 
 func (f *fakeDL) Start(_ context.Context, r models.Request) (models.Job, error) {
 	if !strings.HasPrefix(r.URL, "https://") {
@@ -130,6 +156,9 @@ func TestEveryV1RouteIsDefaultDeny(t *testing.T) {
 	ts, _ := setup(t, &fakeEngine{}, nil)
 	routes := [][2]string{
 		{"GET", "/v1/gpus"}, {"GET", "/v1/models"}, {"POST", "/v1/models/download"},
+		{"GET", "/v1/models/download"}, {"POST", "/v1/models/download/j1/pause"},
+		{"POST", "/v1/models/download/j1/resume"}, {"DELETE", "/v1/models/download/j1"},
+		{"DELETE", "/v1/models/a.gguf"},
 		{"GET", "/v1/models/download/j1"}, {"POST", "/v1/chat/completions"}, {"POST", "/v1/shutdown"},
 		{"POST", "/v1/models/unload"}, {"GET", "/v1/keys"}, {"POST", "/v1/keys"}, {"DELETE", "/v1/keys/x"},
 		{"GET", "/v1/selling/eligibility"},
