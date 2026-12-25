@@ -5,9 +5,9 @@
 The NETTRADES platform uses LangGraph to orchestrate a **multi-agent state machine** that handles all user interactions, intent classification, medical/legal screening, and routing to specialised sub-agents. The supervisor agent is the central orchestrator.
 
 The architecture includes:
+- **Choice of the engine** that answers, within the operational mode
 - **Intent classification** using LLM
 - **Medical/Legal screening** with multi-turn follow-up
-- **Coordinator routing** — the legacy bridge step is retired
 - **Self-improving loop** integration for continuous learning
 - **Sub-agent routing** for specialised tasks
 
@@ -17,22 +17,21 @@ The architecture includes:
 
 ```mermaid
 graph TD
-    START([Start]) --> CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification\n• Extract user message\n• Check for image\n• LLM classification\n• Set intent"]
+    START([Start]) --> BRIDGE["bridge_route\n━━━━━━━━━━━━━━━━\nChoice of the Engine\n• Read the operational mode\n• Stay with the RPC cluster\n  that the conversation used\n• Set inference_track"]
 
-    CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nMedical/Legal Screening\n• Check if medical/legal\n• Multi-turn follow-up\n• Max 3 rounds\n• Set screening_done"]
+    BRIDGE -->|"inference track chosen"| CLASSIFY["classify\n━━━━━━━━━━━━━━━━\nIntent Classification\n• Extract user message\n• Check for image\n• LLM classification\n• Set intent"]
 
-    MEDICAL --> BRIDGE["bridge_route (retired)\n━━━━━━━━━━━━━━━━\nRouting\n• Get company_id\n• Coordinator chooses local or remote\n• No nettrades_bridge call"]
+    BRIDGE -->|"the conversation's cluster is away,<br>no fallback allowed"| RETRY(["503 with Retry-After"])
 
-    BRIDGE --> ROUTE["route\n━━━━━━━━━━━━━━━━\nRoute to Sub-Agent\n• Check screening_done\n• Check bridge response\n• Route by intent:\n  - recruitment\n  - freelance\n  - lead_gen\n  - gpu_management\n  - vision\n  - action\n  - general"]
+    CLASSIFY --> MEDICAL["medical_screening\n━━━━━━━━━━━━━━━━\nMedical/Legal Screening\n• Check if medical/legal\n• Asks the person back, once\n  for all that is missing\n• Set screening_done"]
+
+    MEDICAL -->|"screening_done = True"| ROUTE["route\n━━━━━━━━━━━━━━━━\nRoute to Sub-Agent\n• Route by intent:\n  - recruitment\n  - freelance\n  - lead_gen\n  - gpu_management\n  - vision\n  - action\n  - general"]
 
     ROUTE --> POST["post_process\n━━━━━━━━━━━━━━━━\nSelf-Improving Loop\n• Record episode\n• Calculate quality_score\n• Check triggers\n• Store for training"]
 
     POST --> END([End])
 
-    MEDICAL -->|"screening_done = False"| MEDICAL
-    MEDICAL -->|"screening_done = True"| BRIDGE
-
-    BRIDGE -->|"inference track chosen"| ROUTE
+    MEDICAL -->|"screening_done = False:<br>the question back is the answer"| POST
 
     ROUTE -->|"Error"| ERROR["error_handler\n━━━━━━━━━━━━━━━━\nError Handling\n• Increment retry\n• Check max retries\n• Fallback to general"]
 
@@ -46,42 +45,42 @@ graph TD
 
 ## 3. Node-by-Node Explanation
 
-### 3.1 classify – Intent Classification
+### 3.1 bridge_route – Choice of the Engine
 
-
+The name is from a bridge that no longer exists (#259).
 
 | Field | Description |
 |-----------|----------|
-| `Input` | messages (last user message), image_base64 (optional) |
-| `Logic` | Calls an LLM to classify the intent into one of: recruitment, freelance, lead_gen, gpu_management, medical, legal, action, vision, or general. If an image is present, it forces vision. |
+| `Input` | company_id, model (optional), and the engine that gave the conversation's last answer |
+| `Logic` | Asks the [AI Router](ai-router.md) which model answers, within the operational mode and the administrator's [rule](model-rules.md), and which engine has it now. When only the [RPC cluster](rpc-clusters.md) has it and is away, the [failover settings](FAILOVER-HIERARCHY.md) decide. Remote placement is ADR-045's (#250). |
+| `Output` | inference_track, the name of that decision; route_source is always `local` and bridge_response always empty, kept so stored episodes keep their shape |
+| `File` | src/core/supervisor.py |
+
+### 3.2 classify – Intent Classification
+
+| Field | Description |
+|-----------|----------|
+| `Input` | messages (last user message), image_base64 (optional), inference_track |
+| `Logic` | Asks the model for the topic of the last thing the person has said. The topics and what belongs to each are in `TOPICS`; whatever fits none is `general`. The model isn't to think first and may use 512 tokens at most, and of a long text it sees the first and the last 500 characters. If an image is present, it forces vision. |
 | `Output` | intent, followup_count = 0 |
 | `File` | src/core/supervisor.py |
 
-### 3.2 medical_screening – Clinical/Legal Screening
+### 3.3 medical_screening – Clinical/Legal Screening
 
 
 | Field | Description |
 |-----------|----------|
 | `Trigger` | Only when intent is medical or legal |
-| `Logic` | Engages in a multi-turn dialogue (up to 3 rounds) to ask clarifying questions about comorbidities or medication interactions. If the LLM responds with SUFFICIENT, screening is marked done. |
+| `Logic` | Asks the model whether the conversation lacks something that the answer depends on: other illnesses, medicines, the country. If so, its question to the person is the answer of this turn, and the person's reply comes with the next one. If the model says SUFFICIENT, or the conversation already has 3 answers, the question is answered. |
 | `Output` | screening_done (boolean), updated messages |
 | `File` | src/core/supervisor.py |
-
-### 3.3 bridge_route — retired routing step
-
-| Field | Description |
-|-----------|----------|
-| `Input` | intent, company_id, current state |
-| `Logic` | Chooses the inference track (Dynamo, RPC cluster, local) within the operational mode. It makes no bridge call (#259); remote placement is ADR-045's (#250). |
-| `Output` | inference_track; route_source is always `local` and bridge_response always empty, kept so stored episodes keep their shape |
-| `File` | src/core/supervisor.py (`bridge_route`) |
 
 ### 3.4 route – Intent Router
 
 | Field | Description |
 |-----------|----------|
-| `Input` | intent, screening_done |
-| `Logic` | Dispatches to the appropriate sub-agent based on intent. If no matching agent is found, it falls back to a general LLM. |
+| `Input` | intent, inference_track |
+| `Logic` | Dispatches to the appropriate sub-agent based on intent. If no matching agent is found, it asks the model itself: the RPC cluster's when the conversation runs there, otherwise the one that `placement.answer()` finds. |
 | `Output` | Result from the sub-agent (e.g., analysis, action_plan) |
 | `File` | src/core/supervisor.py |
 
@@ -266,8 +265,8 @@ All sub-agents are registered in src/core/agents/__init__.py.
 
 ## 7. Inference Track Selection (Sequence Diagram)
 
-The retired bridge route is gone (#259); `bridge_route` keeps its name in the
-graph and only chooses the inference track.
+The track comes first. Every later step asks the engine that answers in the
+end, and a conversation whose RPC cluster is away is told at once.
 
 ```mermaid
 sequenceDiagram
@@ -276,8 +275,8 @@ sequenceDiagram
     participant LocalAgent
 
     User->>Supervisor: Request
-    Supervisor->>Supervisor: classify(intent)
     Supervisor->>Supervisor: bridge_route (choose the inference track)
+    Supervisor->>Supervisor: classify(intent)
     Supervisor->>LocalAgent: Process Request
     LocalAgent-->>Supervisor: Result
     Supervisor->>Supervisor: post_process()
@@ -313,10 +312,10 @@ text
 
 1. User sends a message (optionally with an image) to /invoke
 2. FastAPI receives the request, tracks metrics, and passes it to the Supervisor graph
-3. classify node determines the intent (or forces vision if an image is present)
-4. If medical or legal → medical_screening node engages in multi-turn dialogue (up to 3 rounds)
-5. routing node decides inference track (legacy node name bridge_route; no bridge call)
-6. route node dispatches to the appropriate sub-agent
+3. bridge_route node decides the inference track
+4. classify node determines the intent (or forces vision if an image is present)
+5. If medical or legal → medical_screening node may ask the person for what is missing; the turn then ends with that question
+6. route node dispatches to the appropriate sub-agent, or asks the model, with the whole conversation that the caller has sent
 7. Sub-agent processes the request and returns a result
 8. post_process node records the episode for the self-improving loop
 9. The final response is sent back to the user
@@ -329,7 +328,7 @@ text
 | `FastAPI Application (src/core/app.py)` | Exposes /invoke, /health, /metrics endpoints. |
 | `PostgresSaver` | Provides durable checkpointing for every node state. |
 | `Prometheus Metrics` | Tracks langgraph_requests_total (by intent) and langgraph_request_duration_seconds. |
-| `Inference Backend Auto-Detection` | get_inference_backend() in src/core/tools/inference_tools.py auto-selects NVIDIA Dynamo, vLLM, or llama.cpp. |
+| `AI Router` | placement.ask() in src/core/placement.py answers every question of the graph and its agents to a model: the administrator's rule, then the engines that have the model, with failover ([AI Router](ai-router.md)). |
 
 ## 11. File Locations
 
@@ -344,7 +343,7 @@ text
 | `Vision Agent` | src/core/agents/vision_agent.py |
 | `Action Agent` | src/core/agents/action_agent.py |
 | `FastAPI App` | src/core/app.py |
-| `Inference Tools` | src/core/tools/inference_tools.py |
+| `AI Router` | src/core/placement.py |
 
 ## 12.  Error Handling Flow
 

@@ -9,8 +9,9 @@
 //       policy can't be read, and the words shown;
 //     - main.js: every handler that starts a NODE download asks the gate
 //       first, with the right kind of source;
-//     - page.js: the catalogue hides its download buttons when the source
-//       doesn't allow them, and says the organisation set it.
+//     - the Models screen: no download buttons when the source doesn't allow
+//       them, and the organisation's rule in words (model-source-screen.js
+//       looks at it; models-store.test.js has every source).
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -83,20 +84,35 @@ test('every NODE download handler asks the gate first', () => {
         const net = body.search(/hfSearch\.(search|files|pick)\(/);
         assert.ok(gate >= 0 && net > gate, `${name} must ask the gate before it calls Hugging Face`);
     }
-    // No other handler starts a NODE download without the gate.
+    // Continuing a download asks the site for more: the same gate, for our
+    // catalogue or for anything else.
+    const resume = handlerBody('node-download-resume');
+    const gate = resume.indexOf("modelSourceGate(ours ? 'catalogue' : 'internet')");
+    assert.ok(gate >= 0 && resume.indexOf('if (refused) return refused;') > gate, 'a refusal ends it');
+    assert.ok(resume.indexOf('.downloadResume(') > resume.indexOf('if (refused) return refused;'), 'the gate is asked first');
+    // No other handler starts or continues a NODE download without the gate.
     const re = /registerSafe\('([\w-]+)'/g;
+    const found = [];
     let m;
     while ((m = re.exec(main))) {
         const body = handlerBody(m[1]);
-        if (/\bc\.download\(/.test(body)) assert.match(body, /modelSourceGate\(/, `${m[1]} downloads without the gate`);
+        if (!/\bc\.(download|downloadResume)\(/.test(body)) continue;
+        found.push(m[1]);
+        assert.match(body, /modelSourceGate\(/, `${m[1]} downloads without the gate`);
     }
+    assert.ok(found.length >= 4, found.join());
     assert.match(handlerBody('node-catalog'), /modelSource/);
 });
 
-test('the catalogue hides its download buttons when the source does not allow them', () => {
-    const page = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
-    const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-    assert.match(html, /<script src="model-source.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
-    assert.match(page, /ModelSource\.allows\(r\.modelSource, 'catalogue'\)/);
-    assert.match(page, /node-catalog-source-note/);
+test('the Models screen has no download buttons when the source does not allow them', () => {
+    const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+    const html = read('index.html');
+    assert.match(html, /<script src="model-source.js"><\/script>[\s\S]*<script src="models-store.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
+    const store = read('models-store.js');
+    assert.match(store, /ModelSource\.allows\(r\.modelSource, want\)/);
+    assert.match(store, /state\.mayDownload = allows\('catalogue'\);/);
+    assert.match(store, /state\.maySearch = allows\('internet'\);/);
+    const view = read('models-view.js');
+    assert.match(view, /if \(!may\) return \[el\('span', 'model-off catalog-source-off', 'Set by your organisation'\)/);
+    assert.match(view, /rule\.id = 'node-catalog-source-note';/);
 });

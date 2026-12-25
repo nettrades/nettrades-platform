@@ -83,6 +83,7 @@ def _shown(rule: dict, names: dict) -> dict:
 
 async def _body(pool, now: dict) -> dict:
     """The answer, from model_rules.overview()."""
+    default, default_from = placement.default_now()
     names = await tenancy.names_of(pool, [r["changed_by"] for r in now["rules"]])
     organisation = _shown(model_rules.DEFAULTS, names)
     workspaces = []
@@ -106,7 +107,10 @@ async def _body(pool, now: dict) -> dict:
         "automatic_models": [
             e["model"] for e in router_policy.current()["auto_models"]
         ],
-        "installation_default": placement.default_model(),
+        # What answers a request that names no model, when the rule doesn't
+        # say, and where that comes from. null: the model the NODEs have.
+        "installation_default": default,
+        "installation_default_from": default_from,
     }
 
 

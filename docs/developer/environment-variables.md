@@ -67,8 +67,8 @@ read from the process environment (set by the Launcher) or from a local
 | :--- | :--- | :--- |
 | `POSTGRES_PASSWORD` | PostgreSQL superuser password (read by the `postgres` container before OpenBao is up) | ✅ |
 | `OPENBAO_UNSEAL_KEY` | OpenBao unseal key (read by the `openbao` container's bootstrap script) | ✅ |
-| `DOMAIN` | Public domain for Traefik TLS | ✅ |
-| `ADMIN_EMAIL` | Let's Encrypt registration | ✅ |
+| `DOMAIN` | The web address: a public domain name, this computer's IP address or `localhost`. The installation asks for it; `--domain=ADDRESS` changes it | ✅ |
+| `ADMIN_EMAIL` | Let's Encrypt registration, used only for a public domain name | ✅ |
 
 Everything else the Coordinator needs lives in **OpenBao** and is injected
 into containers at runtime via AppRole (Phase 3) or a scoped token (current).
@@ -112,7 +112,7 @@ is generated on first Coordinator start. They are **not** the same value.
 | `LLAMA_ASR_HOST_PORT` | Host port of the speech-to-text server, bound to 127.0.0.1 only, for debugging; the `asr` service reaches it inside the network on 8081 | `8083` | `docker-compose.yaml` |
 | `NETTRADES_LOCAL_QUEUE_TARGET` | Requests in flight on the NODEs (per service replica) from which they count as busy, so the [AI Router](ai-router.md) sends further requests to a registered data-centre engine first (#250); a positive whole number, or the service does not start | `4` | `src/core/placement.py` |
 | `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the service asks the NODEs' engine every five seconds (`GET /v1/models`); until it answers, `MODEL_NAME` counts. Set it only if the engine can't list its models | empty | `src/core/placement.py` |
-| `NETTRADES_DEFAULT_MODEL` | The model a request uses when it names none, so an engine that has it can serve it too (#250). `auto` lets the router choose. Unset: such requests stay on the NODEs. The administrator's [rule](model-rules.md) comes first | empty | `src/core/placement.py` |
+| `NETTRADES_DEFAULT_MODEL` | The model a request uses when it names none, so any engine that has it can answer (#250). `auto` lets the router choose. Unset: the model of the [RPC cluster](rpc-clusters.md) that is started, or else the one the NODEs have loaded. The administrator's [rule](model-rules.md) comes first | empty | `src/core/placement.py` |
 | `NETTRADES_MAX_CHAT_BODY_MB` | The largest request that the [inference API](inference-api.md) takes, in MB. Pictures are base64 text in the request, a third larger than the file (#447) | `32` | `src/core/inference_api.py` |
 | `MAX_REQUEST_BODY_BYTES` | The largest request of the other routes, in bytes | `262144` | `src/core/security/prompt_injection.py` |
 
@@ -215,8 +215,7 @@ variables in §2.6.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `PUBLIC_IP` | Public IP for Let's Encrypt | auto-detect | installer |
-| `DEFAULT_LANDING_PAGE` | `coordinator` / `ui` / `custom` | `ui` | redirector |
+| `DEFAULT_LANDING_PAGE` | `odoo` / `ui` / `custom` | `odoo` | redirector |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
 ---

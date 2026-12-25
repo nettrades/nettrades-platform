@@ -24,7 +24,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown */
+/* global state, views, showToast, switchTab, Markdown, modelStore */
 (function (root) {
     'use strict';
 
@@ -192,6 +192,21 @@
 
     // ─── The models ──────────────────────────────────────────────────────────
 
+    // The greeting depends on the models: one is being started for this chat
+    // (chatWith in page.js), one is on its way, or one has arrived.
+    const coming = () => (modelStore.open().find((x) => ['starting', 'running'].includes(modelStore.progressOf(x.filename).is)) || {}).name || '';
+    let before = { now: '', files: '' };
+    modelStore.watch((s) => {
+        const next = { now: `${s.starting}|${coming()}`, files: (s.models || []).map((m) => m.id).join('|') };
+        const last = before;
+        before = next;
+        if (!ui || !ui.list.isConnected) return;
+        if (next.files !== last.files) listModels();
+        else if (next.now !== last.now) draw();
+    });
+    /** Reads the list of models again, if the chat is open. */
+    api.refresh = () => { if (ui && ui.list.isConnected) listModels(); };
+
     /** Draws the last known list at once, then asks the NODE for a new one. */
     async function listModels() {
         if (state.chatModelList) drawModels(state.chatModelList);
@@ -249,7 +264,14 @@
 
     function greeting() {
         const el = make('div', 'welcome-message');
-        if (state.chatModelList && !state.selectedModel) {
+        const { starting, models } = modelStore.state;
+        if (starting && state.selectedModel === `node:${starting}`) {
+            el.append(make('h3', '', `Starting ${nameOf((models || []).find((m) => m.id === starting) || { id: starting })}…`),
+                make('p', '', 'This can take a minute. You can write your question already.'));
+        } else if (state.chatModelList && !state.selectedModel && coming()) {
+            el.append(make('h3', '', `${coming()} is on its way`),
+                make('p', '', 'You can chat as soon as it is here. The bar at the bottom shows how far it is.'));
+        } else if (state.chatModelList && !state.selectedModel) {
             el.append(make('h3', '', 'There is no model on this computer yet'),
                 make('p', '', 'A model is the program that answers you. Download one once, and it works without the internet.'),
                 button('Choose a model', 'btn btn-primary', '', () => switchTab('models')));

@@ -1320,7 +1320,7 @@ def test_the_router_is_measured_for_prometheus(running):
 def test_the_graph_path_fails_over_as_well(running):
     async def general():
         state = {"model": BIG, "messages": [{"role": "user", "content": QUESTION}]}
-        result = await placement.answer(state, lambda: None)
+        result = await placement.answer(state)
         return state, result
 
     running.engines.how["alpha"] = 503
@@ -1344,10 +1344,11 @@ def test_the_graph_path_fails_over_as_well(running):
 
 def test_the_graph_path_goes_on_without_a_local_model(running, monkeypatch):
     monkeypatch.setenv("NETTRADES_LOCAL_MODELS", BIG)
+    monkeypatch.setattr(placement, "nodes_model", lambda: None)
 
     async def general():
         state = {"model": BIG, "messages": [{"role": "user", "content": QUESTION}]}
-        return await placement.answer(state, lambda: None)
+        return await placement.answer(state)
 
     assert running.client.portal.call(general) == {"analysis": "from alpha"}
     assert placement.stats().resting(placement.NODES, BIG) == 0

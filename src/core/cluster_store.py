@@ -2,30 +2,36 @@
 # FILE: src/core/cluster_store.py
 # PURPOSE:
 #   The Coordinator's RPC clusters, in nettrades_infra (nettrades_rpc_cluster,
-#   migrations 0001 and 0012; issue #24, ADR-024, ADR-043).
+#   migrations 0001, 0012 and 0018; issues #24 and #480, ADR-024, ADR-043).
 #
 #   An RPC cluster splits one model across GPU workers. An administrator
-#   creates it, chooses its failover settings and names its workers through
-#   the Coordinator API (/rpc-clusters in app.py). The scheduler
-#   (rpc_scheduler.py) and the supervisor (supervisor.py) read it here, so a
-#   cluster starts, fails over and restarts with Odoo stopped or removed.
+#   creates it, chooses its model and its failover settings, names its
+#   workers, and starts and stops it, all through the Coordinator API
+#   (/rpc-clusters in app.py). The scheduler (rpc_scheduler.py) and the
+#   supervisor (supervisor.py) read it here, so a cluster starts, fails over
+#   and restarts with Odoo stopped or removed.
+#
+#   The model is a file below the Coordinator's models folder
+#   (cluster_models.py) and the name it answers to. The name is the file's
+#   unless the administrator gives another one, such as "acme-assistant@v3"
+#   for a model trained on the organisation's own data. A new file brings its
+#   own name, so that one name never stands for two models by accident.
 #
 #   Writes:
 #     create(), update(), set_members(), delete()  administrator changes
+#     set_running()                                 start and stop; at most
+#                                                   one cluster runs
 #     save_assignment()                             the scheduler's last
 #                                                   layer assignment
 #   Each write and its nettrades_rpc_cluster_change row are one transaction.
 #
 #   Reads:
 #     list_clusters(), get()              the API's view
-#     read_for_scheduler()                a cluster and its active workers,
-#                                         in the shape the scheduler uses
-#     spare_candidates()                  active workers of the cluster that
-#                                         are not excluded, for a warm spare
-#     failover_policy()                   the first cluster's id and its
+#     running_cluster()                   the cluster that should run
+#     workers()                           a cluster's workers
+#     failover_policy()                   the running cluster's id and its
 #                                         failover settings, for the
-#                                         supervisor
-#     cluster_of()                        the cluster a worker belongs to
+#                                         supervisor; else the first one's
 #     active_vram_mb()                    total VRAM of active nodes in a role
 #
 #   The failover settings are choices, not permissions: the operational mode
@@ -34,7 +40,9 @@
 #
 #   A worker is a row in nettrades_rpc_node (node_store.py) with role
 #   rpc_worker. It belongs to at most one cluster (its cluster_id). Removing
-#   a cluster clears that column; the worker's row stays.
+#   a cluster clears that column; the worker's row stays. Whether it is online,
+#   and what memory it offers now, the health monitor knows (node_health.py):
+#   heartbeats reach the database only about once a minute.
 #
 #   The module keeps the pool the app's lifespan gives it (configure()), so
 #   the scheduler and the supervisor, which have no request, can read.
@@ -43,14 +51,18 @@
 # =============================================================================
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import json
 import re
 from datetime import timezone
 from typing import Any, Iterable, Optional
-from urllib.parse import urlsplit
 
+from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
+
+import cluster_models
+from router_policy import MODEL_NAME
 
 # The failover settings, in the order the supervisor tries them (ADR-007).
 FALLBACK_FLAGS = (
@@ -68,7 +80,9 @@ CLUSTER_COLUMNS = (
     (
         "id",
         "name",
-        "health_status",
+        "model",
+        "model_file",
+        "running",
         "layer_assignment",
     )
     + SETTINGS
@@ -93,7 +107,8 @@ class NotFound(LookupError):
 
 
 class Conflict(Exception):
-    """The name is taken, or a node is in another cluster (409)."""
+    """The name is taken, a node is in another cluster, or the cluster's
+    state doesn't allow the change (409)."""
 
 
 class Unavailable(RuntimeError):
@@ -151,18 +166,35 @@ def _label(field: str, value) -> str:
     return value
 
 
+def _model_name(value) -> str:
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or not MODEL_NAME.fullmatch(value):
+        raise Invalid(
+            "model may hold letters, digits and . _ : / @ + - only, and at most"
+            " 200 of them"
+        )
+    return value
+
+
 def validate(spec: dict, *, partial: bool) -> dict:
     """The cleaned fields of a create (partial=False) or a change
     (partial=True). Unknown fields are refused, so a misspelt setting is an
     error rather than silently ignored."""
     if not isinstance(spec, dict):
         raise Invalid("the body must be a JSON object")
-    unknown = set(spec) - {"name", *SETTINGS}
+    unknown = set(spec) - {"name", "model", "model_file", *SETTINGS}
     if unknown:
         raise Invalid(f"unknown field(s): {', '.join(sorted(unknown))}")
     out: dict[str, Any] = {}
     if "name" in spec or not partial:
         out["name"] = _name(spec.get("name"))
+    if "model" in spec:
+        out["model"] = _model_name(spec["model"])
+    if "model_file" in spec:
+        if spec["model_file"] is not None and not isinstance(spec["model_file"], str):
+            raise Invalid("model_file must be the name of a file")
+        out["model_file"] = spec["model_file"] or ""
     for flag in FALLBACK_FLAGS:
         if flag in spec:
             if not isinstance(spec[flag], bool):
@@ -188,6 +220,29 @@ def _check_external(row: dict) -> None:
         )
 
 
+async def _with_model(fields: dict, current: dict) -> dict:
+    """``fields`` with both model fields, when one of them is there. The file
+    is read, so a cluster never gets a model it can't run."""
+    if "model" not in fields and "model_file" not in fields:
+        return fields
+    file = fields.get("model_file", current["model_file"])
+    if not file:
+        if fields.get("model"):
+            raise Invalid("choose the model's file (model_file) with its name")
+        if current["running"]:
+            raise Conflict("stop the cluster before you take its model away")
+        return {**fields, "model_file": "", "model": ""}
+    try:
+        found = await asyncio.to_thread(cluster_models.read, file)
+    except cluster_models.BadFile as e:
+        raise Invalid(f"model_file {file}: {e.message}") from None
+    if "model" not in fields and file == current["model_file"]:
+        name = current["model"]
+    else:
+        name = fields.get("model") or found.name
+    return {**fields, "model_file": file, "model": name}
+
+
 # -----------------------------------------------------------------------------
 # Shapes
 # -----------------------------------------------------------------------------
@@ -206,61 +261,6 @@ def _public(row: dict, members: list[str]) -> dict:
     out["layer_assignment"] = row.get("layer_assignment") or {}
     out["members"] = members
     return out
-
-
-def _address(wg_ip, endpoint) -> str:
-    """The address the master reaches a worker on: its WireGuard address,
-    else the host of its endpoint, else ""."""
-    if wg_ip:
-        return str(wg_ip).strip()
-    endpoint = str(endpoint or "").strip()
-    if "://" in endpoint:
-        return urlsplit(endpoint).hostname or ""
-    if endpoint.count(":") == 1:
-        return endpoint.split(":", 1)[0]
-    return endpoint
-
-
-def _gpus(value) -> list:
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except ValueError:
-            return []
-    return value if isinstance(value, list) else []
-
-
-def scheduler_node(row: dict) -> dict:
-    """A nettrades_rpc_node row in the shape rpc_scheduler uses: id is the
-    node_key, last_seen is UTC as "%Y-%m-%d %H:%M:%S" (or None before the
-    first heartbeat), and compute_profile carries model_cached and the VRAM
-    the node reported."""
-    last = row.get("last_heartbeat")
-    if last is not None and last.tzinfo is None:
-        last = last.replace(tzinfo=timezone.utc)
-    return {
-        "id": row["node_key"],
-        "name": row.get("hostname") or row["node_key"],
-        "hostname": row.get("hostname") or "",
-        "wireguard_ip": _address(row.get("wg_ip"), row.get("endpoint")),
-        "gpus": _gpus(row.get("gpus")),
-        "compute_profile": {
-            "model_cached": bool(row.get("model_cached")),
-            "vram_gb": int(row.get("vram_total_mb") or 0) / 1024.0,
-        },
-        "state": row.get("state") or "",
-        "last_seen": (
-            last.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-            if last is not None
-            else None
-        ),
-    }
-
-
-_NODE_COLUMNS = (
-    "node_key, hostname, wg_ip, endpoint, gpus, vram_total_mb, model_cached, "
-    "state, last_heartbeat"
-)
 
 
 # -----------------------------------------------------------------------------
@@ -314,49 +314,45 @@ async def _get_row(cur, cluster_id, *, lock: bool = False) -> dict:
     return row
 
 
-async def read_for_scheduler(pool, cluster_id: int) -> tuple[dict, list[dict]]:
-    """The cluster (its id, name, layer assignment and settings) and its
-    active GPU workers, in the shape rpc_scheduler uses."""
+async def running_cluster(pool) -> Optional[dict]:
+    """The cluster that the administrator has started, or None."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
-        row = await _get_row(cur, cluster_id)
         await cur.execute(
-            f"SELECT {_NODE_COLUMNS} FROM nettrades_rpc_node "
-            "WHERE cluster_id = %s AND role = %s AND state = 'active' "
-            "ORDER BY node_key",
+            f"SELECT {', '.join(CLUSTER_COLUMNS)} FROM nettrades_rpc_cluster "
+            "WHERE running"
+        )
+        row = await cur.fetchone()
+        if row is None:
+            return None
+        members = await _members(cur, [row["id"]])
+    return _public(row, members[row["id"]])
+
+
+async def workers(pool, cluster_id: int) -> list[dict]:
+    """The cluster's active workers: node_key, name, and vram_total_mb, the
+    memory it has offered last."""
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT node_key, COALESCE(NULLIF(hostname, ''), node_key) AS name,"
+            " vram_total_mb FROM nettrades_rpc_node"
+            " WHERE cluster_id = %s AND role = %s AND state = 'active'"
+            " ORDER BY node_key",
             (cluster_id, WORKER_ROLE),
         )
-        nodes = [scheduler_node(r) for r in await cur.fetchall()]
-    cluster = {k: row[k] for k in ("id", "name") + SETTINGS}
-    cluster["layer_assignment"] = row.get("layer_assignment") or {}
-    return cluster, nodes
-
-
-async def spare_candidates(
-    pool, cluster_id: int, exclude_node_keys: Iterable[Any]
-) -> list[dict]:
-    """Active workers of the cluster whose node_key is not excluded. An
-    empty exclusion is refused by the caller, never treated as "none"."""
-    excluded = sorted({str(k) for k in exclude_node_keys})
-    async with pool.connection() as conn:
-        cur = conn.cursor(row_factory=dict_row)
-        await cur.execute(
-            f"SELECT {_NODE_COLUMNS} FROM nettrades_rpc_node "
-            "WHERE cluster_id = %s AND role = %s AND state = 'active' "
-            "AND NOT (node_key = ANY(%s)) ORDER BY node_key",
-            (cluster_id, WORKER_ROLE, excluded),
-        )
-        return [scheduler_node(r) for r in await cur.fetchall()]
+        return await cur.fetchall()
 
 
 async def failover_policy(pool) -> tuple[Optional[int], dict]:
-    """The first cluster's id and its failover settings, for the supervisor.
-    With no cluster: (None, every setting off)."""
+    """The running cluster's id and its failover settings, for the
+    supervisor; the first cluster's when none runs. With no cluster: (None,
+    every setting off)."""
     async with pool.connection() as conn:
         cur = conn.cursor(row_factory=dict_row)
         await cur.execute(
             f"SELECT id, {', '.join(SETTINGS)} FROM nettrades_rpc_cluster "
-            "ORDER BY id LIMIT 1"
+            "ORDER BY running DESC, id LIMIT 1"
         )
         row = await cur.fetchone()
     if row is None:
@@ -371,17 +367,6 @@ def off_policy() -> dict:
         "external_api_provider": "",
         "external_api_model": "",
     }
-
-
-async def cluster_of(pool, node_key) -> Optional[int]:
-    """The id of the cluster ``node_key`` is a worker of, or None."""
-    async with pool.connection() as conn:
-        cur = await conn.execute(
-            "SELECT cluster_id FROM nettrades_rpc_node WHERE node_key = %s",
-            (str(node_key),),
-        )
-        row = await cur.fetchone()
-    return row[0] if row else None
 
 
 async def active_vram_mb(pool, role: str) -> int:
@@ -417,15 +402,18 @@ async def _name_free(cur, name: str, except_id: Optional[int] = None) -> None:
         raise Conflict("a cluster with this name exists")
 
 
+_NO_MODEL = {"model": "", "model_file": "", "running": False}
+
+
 async def create(pool, spec: dict, *, changed_by: str) -> dict:
-    fields = validate(spec, partial=False)
-    row = {**off_policy(), "wireguard_mesh_subnet": "", **fields}
+    fields = await _with_model(validate(spec, partial=False), _NO_MODEL)
+    row = {**off_policy(), "wireguard_mesh_subnet": "", **_NO_MODEL, **fields}
     _check_external(row)
     async with pool.connection() as conn:
         async with conn.transaction():
             cur = conn.cursor(row_factory=dict_row)
             await _name_free(cur, row["name"])
-            cols = ("name",) + SETTINGS
+            cols = ("name", "model", "model_file") + SETTINGS
             await cur.execute(
                 f"INSERT INTO nettrades_rpc_cluster ({', '.join(cols)}, created_by, changed_by) "
                 f"VALUES ({', '.join(['%s'] * len(cols))}, %s, %s) RETURNING id",
@@ -444,6 +432,7 @@ async def update(pool, cluster_id: int, spec: dict, *, changed_by: str) -> dict:
         async with conn.transaction():
             cur = conn.cursor(row_factory=dict_row)
             current = await _get_row(cur, cluster_id, lock=True)
+            fields = await _with_model(fields, current)
             _check_external({**current, **fields})
             if "name" in fields:
                 await _name_free(cur, fields["name"], except_id=cluster_id)
@@ -454,6 +443,44 @@ async def update(pool, cluster_id: int, spec: dict, *, changed_by: str) -> dict:
                 tuple(fields.values()) + (changed_by, cluster_id),
             )
             await _log(cur, cluster_id, "update", fields, changed_by)
+    return await get(pool, cluster_id)
+
+
+async def set_running(pool, cluster_id: int, running: bool, *, changed_by: str) -> dict:
+    """Whether the cluster should run. One that starts needs a model, and no
+    other one may run: there is one engine."""
+    try:
+        async with pool.connection() as conn:
+            async with conn.transaction():
+                cur = conn.cursor(row_factory=dict_row)
+                row = await _get_row(cur, cluster_id, lock=True)
+                if running and not row["model_file"]:
+                    raise Conflict("choose the cluster's model first")
+                if running:
+                    await cur.execute(
+                        "SELECT name FROM nettrades_rpc_cluster "
+                        "WHERE running AND id <> %s",
+                        (cluster_id,),
+                    )
+                    other = await cur.fetchone()
+                    if other is not None:
+                        raise Conflict(
+                            f"the cluster {other['name']} is running: stop it first"
+                        )
+                await cur.execute(
+                    "UPDATE nettrades_rpc_cluster SET running = %s, changed_by = %s, "
+                    "updated_at = now() WHERE id = %s",
+                    (running, changed_by, cluster_id),
+                )
+                await _log(
+                    cur,
+                    cluster_id,
+                    "start" if running else "stop",
+                    {"model": row["model"]},
+                    changed_by,
+                )
+    except UniqueViolation:  # two were started at the same moment
+        raise Conflict("another cluster was started at this moment") from None
     return await get(pool, cluster_id)
 
 

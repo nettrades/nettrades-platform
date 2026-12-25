@@ -552,7 +552,8 @@ def test_administration_answers_403_to_any_application_key(coordinator):
                 ("POST", "/application-keys"),
                 ("GET", "/identity/me"),
                 ("GET", "/nodes"),
-                ("POST", "/rpc/relaunch"),
+                ("POST", "/rpc-clusters/1/start"),
+                ("GET", "/rpc-models"),
                 ("GET", "/routing/events"),
                 ("GET", "/status"),
             ]:

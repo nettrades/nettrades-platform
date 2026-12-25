@@ -61,6 +61,13 @@ const SHARED = [...read(UI, 'Dockerfile').matchAll(/^COPY launcher\/(\S+) \.\/st
 const MODE_NAMES = { sovereign: '100% Sovereign AI', hybrid: 'Hybrid Mode', cloud: 'Cloud' };
 const mode = (value) => ({ mode: value, name: MODE_NAMES[value], changed_at: '2026-12-24T10:00:00Z', changed_by: 'service:x', changed_by_name: EVIL, connected: { marketplace: [], external: [EVIL] } });
 
+const ENGINE = { state: 'off', why: '', places: null, context_tokens: null };
+const cluster = (more) => ({ cluster: {
+    id: 8, name: EVIL, model: `acme ${EVIL}`, running: false, engine: ENGINE, allow_dynamo_fallback: true, memory_mb: 23552,
+    computers: [{ name: EVIL, online: true, in_use: false, memory_mb: 23552 }, { name: 'desk-2', online: false, in_use: false, memory_mb: 23552 }],
+    layer_assignment: { 1: { hostname: EVIL, wg_ip: '10.0.0.2', rpc_port: 50052, start_layer: 0, end_layer: 20, share: 0.5 } },
+    ...more,
+} });
 // The Coordinator behind /admin/api/coordinator/, which the app passes requests on to.
 const rules = rulesCoordinator({ person: EVIL });
 
@@ -74,7 +81,7 @@ const LISTS = {
         { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
         { name: 'asr', service: 'asr', state: 'exited', status: 'Exited (1)', health: '' }] },
     '/admin/api/nodes': { nodes: [{ hostname: EVIL, role: 'worker', is_healthy: true, vram_total_mb: 16384, gpu_count: 0, last_heartbeat: '2026-12-24T10:00:00Z' }] },
-    '/admin/api/cluster': { cluster: { name: EVIL, allow_dynamo_fallback: true, layer_assignment: { 1: { hostname: EVIL, wg_ip: '10.0.0.2', rpc_port: 50052, start_layer: 0, end_layer: 20, share: 0.5 } } } },
+    '/admin/api/cluster': cluster({}),
     '/admin/api/routing': { events: [{ ts: '2026-12-24T10:00:00Z', event: 'failover_tier2', track: 'dynamo', detail: EVIL }] },
 };
 
@@ -120,6 +127,7 @@ const server = http.createServer((req, res) => {
                 res.write('data: [INFO] Exec');
                 setTimeout(() => res.end(`uting: ${script}\n\ndata: ${EVIL}\n\ndata: [DONE] exit=0\n\n`), 50);
             } else if (pathname === '/admin/api/backup/config') json({ detail: 'The schedule is not a cron expression' }, 400);
+            else if (pathname in LISTS) json(LISTS[pathname]);
             else json({ success: true, ok: true, message: 'Reachable' });
             return undefined;
         });
@@ -237,7 +245,7 @@ app.whenReady().then(async () => {
     const shows = {
         containers: "document.querySelectorAll('.container-row').length === 2 && document.querySelector('.container-row strong').textContent.startsWith('postgres <img')",
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
-        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && document.querySelectorAll('#cluster-list td')[3].textContent === '50.0%'",
+        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%'",
         routing: "document.querySelector('.track-dynamo') && document.querySelectorAll('#routing-list tr').length === 9",
         studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
         voice: "document.getElementById('asr-url').value === 'http://asr:9000'",
@@ -264,6 +272,29 @@ app.whenReady().then(async () => {
     await press("document.querySelector('.container-row .btn')");
     await p.until('the containers again', shows.containers);
     checks.stopsTheRightOne = posts().join() === 'POST /admin/api/containers/stop/postgres';
+
+    // The RPC cluster: started by its own id, and watched while it loads.
+    const list = "document.getElementById('cluster-list').textContent";
+    const seen = (id) => `document.getElementById('${id}').getClientRects().length > 0`;
+    asked.length = 0;
+    await press("document.querySelector('[data-tab=cluster]')");
+    await p.until('the cluster', `${list}.includes('Offline') && ${seen('cluster-start')}`);
+    checks.oneThatIsOffCanOnlyStart = !(await p.js(seen('cluster-stop')));
+    LISTS['/admin/api/cluster'] = cluster({ running: true, engine: { ...ENGINE, state: 'starting' } });
+    await press("document.getElementById('cluster-start')");
+    await p.until('that it loads', `${list}.includes('Loading the model') && ${seen('cluster-stop')}`);
+    checks.startsTheRightCluster = posts().join() === 'POST /admin/api/cluster/8/start';
+    LISTS['/admin/api/cluster'] = cluster({ running: true, engine: { ...ENGINE, state: 'ready', places: 4, context_tokens: 4096 } });
+    await p.until('that it is ready, by itself', `${list}.includes('Ready') && ${list}.includes('4 answers at once')`);
+    await p.js('window.confirm = () => false; 0;');
+    await press("document.getElementById('cluster-stop')");
+    checks.asksBeforeAnswersAreLost = posts().length === 1;
+    await p.js('window.confirm = () => true; 0;');
+    LISTS['/admin/api/cluster/8/start'] = { error: `Too little memory ${EVIL}` };
+    await press("document.getElementById('cluster-start')");
+    await p.until('why it was not started', `${list}.startsWith('The cluster was not started: Too little memory <img')`);
+    checks.clusterIsText = await p.js(harmless);
+
     await press("document.querySelector('[data-tab=backup]')");
     await press("document.querySelector('[data-do=backup]')");
     await p.until('the end of the backup', `${log}.includes('[DONE] exit=0')`);

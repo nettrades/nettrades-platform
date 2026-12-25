@@ -505,41 +505,6 @@
         "title": "_OperationalModeRequest",
         "type": "object"
       },
-      "_RelaunchRequest": {
-        "properties": {
-          "cluster_id": {
-            "title": "Cluster Id",
-            "type": "integer"
-          },
-          "exclude_node_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exclude Node Id"
-          },
-          "exclude_port": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Exclude Port"
-          }
-        },
-        "required": [
-          "cluster_id"
-        ],
-        "title": "_RelaunchRequest",
-        "type": "object"
-      },
       "_RevokeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -1426,7 +1391,7 @@
     },
     "/inference/engines": {
       "get": {
-        "description": "The NODEs and the registered engines: state, load and measurements.",
+        "description": "The engines: state, load and measurements.",
         "operationId": "get_engines_inference_engines_get",
         "responses": {
           "200": {
@@ -1486,7 +1451,7 @@
     },
     "/invoke": {
       "post": {
-        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: the pinned inference track is temporarily unreachable\n       (see ClusterRecovering below). The response carries a\n       Retry-After header so the client can back off and retry.\n\nCLUSTER RECOVERY POLICY (2026-10):\nWhen a session is pinned to the RPC track (state[\"inference_track\"]\n== \"rpc\") and the RPC cluster is temporarily unreachable, the\nsupervisor raises ClusterRecovering rather than silently falling\nback to local inference.\n\nSilent fallback was rejected because:\n  - The RPC cluster serves a larger model than the local fallback.\n  - Mid-conversation downgrade produces visibly worse answers and\n    can introduce factual inconsistencies between turns.\n  - Users cannot tell that the backend changed, so they interpret\n    the quality drop as a bug.\n\nFailing loudly is the correct behaviour. The user sees a clear\nmessage, retries once the cluster has recovered (typically within\ntens of seconds, because the supervisor promotes a warm spare or\nthe master restarts with a reduced topology), and the conversation\ncontinues from the last checkpoint.",
+        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: only the RPC cluster has the model of this request, and it is\n       away for a moment. The Retry-After header says when to ask again.\n\nWhile the RPC cluster is away, no other model answers in its place\nunless the administrator allows it: people couldn't tell, and would take\na different answer for a fault. The cluster is usually back within a\nminute, because it starts again with the computers that are left. The\nconversation is kept: the same thread_id goes on after its last complete\nanswer.",
         "operationId": "invoke_invoke_post",
         "parameters": [
           {
@@ -2554,19 +2519,57 @@
         "summary": "Set Rpc Cluster Members"
       }
     },
-    "/rpc/relaunch": {
+    "/rpc-clusters/{cluster_id}/start": {
       "post": {
-        "operationId": "rpc_relaunch_rpc_relaunch_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/_RelaunchRequest"
-              }
+        "operationId": "start_rpc_cluster_rpc_clusters__cluster_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "title": "Cluster Id",
+              "type": "integer"
             }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
           },
-          "required": true
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
         },
+        "summary": "Start Rpc Cluster"
+      }
+    },
+    "/rpc-clusters/{cluster_id}/stop": {
+      "post": {
+        "operationId": "stop_rpc_cluster_rpc_clusters__cluster_id__stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "cluster_id",
+            "required": true,
+            "schema": {
+              "title": "Cluster Id",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2587,7 +2590,23 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Rpc Relaunch"
+        "summary": "Stop Rpc Cluster"
+      }
+    },
+    "/rpc-models": {
+      "get": {
+        "operationId": "list_rpc_models_rpc_models_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Rpc Models"
       }
     },
     "/runs": {

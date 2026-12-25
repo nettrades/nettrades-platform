@@ -34,6 +34,7 @@ def test_the_panels_requests_reach_the_coordinator_with_the_administrators_name(
         ("DELETE", f"/model-rules/{WORKSPACE}?version=5", None),
         ("GET", "/router-policy", None),
         ("PUT", "/router-policy", {"auto_models": []}),
+        ("GET", "/inference/engines", None),
         ("POST", "/inference/route-preview", {"model": None}),
     ]
     answer = {"version": 6}

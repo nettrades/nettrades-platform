@@ -33,6 +33,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/fileuse"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/supervisor"
 )
@@ -63,7 +64,9 @@ func ValidModelName(name string) bool {
 var (
 	ErrBadModelName = errors.New("engine: invalid model name")
 	ErrNoSuchModel  = errors.New("engine: model not found")
-	ErrClosed       = errors.New("engine: shutting down")
+	// ErrModelInUse means another program has the file open (Windows).
+	ErrModelInUse = errors.New("engine: the model file is in use by another program")
+	ErrClosed     = errors.New("engine: shutting down")
 	// ErrEngineUnusable means llama-server cannot run on this machine at
 	// all (missing shared library, too-old C library, wrong architecture).
 	ErrEngineUnusable = errors.New("engine: llama-server cannot run on this machine")
@@ -494,7 +497,43 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 func (m *Manager) Unload(ctx context.Context) (string, error) {
 	m.opMu.Lock()
 	defer m.opMu.Unlock()
+	return m.unload(ctx)
+}
 
+// Delete removes a model file from the models directory and returns how many
+// bytes that freed. When it is the loaded model, llama-server is stopped
+// first: Windows keeps an open file, and elsewhere the space would stay taken
+// until the engine ended. It is serialised with Ensure, so a chat can't load
+// the model while it is being deleted.
+func (m *Manager) Delete(ctx context.Context, name string) (int64, error) {
+	m.opMu.Lock()
+	defer m.opMu.Unlock()
+	path, err := m.ModelPath(name)
+	if err != nil {
+		return 0, err
+	}
+	// Any spelling: Windows and macOS open the same file for each of them.
+	if strings.EqualFold(m.Current(), name) {
+		if _, err := m.unload(ctx); err != nil {
+			return 0, err
+		}
+	}
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return 0, ErrNoSuchModel
+	}
+	if err := fileuse.Retry(func() error { return os.Remove(path) }); err != nil {
+		if fileuse.InUse(err) {
+			return 0, ErrModelInUse
+		}
+		return 0, err
+	}
+	m.cfg.Logf("deleted %s", name)
+	return fi.Size(), nil
+}
+
+// unload is Unload for a caller that holds opMu.
+func (m *Manager) unload(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()

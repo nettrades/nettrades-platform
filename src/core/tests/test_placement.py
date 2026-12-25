@@ -284,10 +284,7 @@ def _general(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
     use(monkeypatch, providers)
     monkeypatch.setattr(placement, "local_models", lambda: set(local))
     monkeypatch.setattr(supervisor.operational_mode, "cached_mode", lambda: "sovereign")
-    monkeypatch.setattr(supervisor, "get_llm", lambda **kw: node)
-    monkeypatch.setattr(
-        supervisor, "get_inference_backend", lambda: {"type": "gpu"}, raising=False
-    )
+    monkeypatch.setattr(placement, "nodes_model", lambda: node)
     s = {
         "intent": "general",
         "company_id": 1,
@@ -318,7 +315,7 @@ def test_route_on_a_free_node_never_sees_a_key(monkeypatch):
     assert state["analysis"] == "from the NODE"
     assert state["inference_provider"] is None
     assert engine.calls == []
-    assert node.calls == ["hello"]
+    assert node.calls == [[{"role": "user", "content": "hello"}]]
     assert node.bound == {"model": MODEL}  # the model of the plan, by name
     assert KEY not in json.dumps(state, default=str)
 

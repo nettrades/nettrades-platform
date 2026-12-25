@@ -71,15 +71,21 @@ Full template: [Building Odoo Modules](building-odoo-modules.md).
 
 ### How do I integrate with NVIDIA Dynamo?
 
-The inference integration is already handled by the `inference_tools.py` module. To use Dynamo directly:
+Register it as a [data-centre engine](inference-providers.md): its address, its
+key and the models it serves. The [AI Router](ai-router.md) then sends it the
+requests for these models. Code that needs an answer from a model asks the
+router, whatever engine there is:
 
 ```python
-from src.core.tools.inference_tools import get_inference_backend
+import placement
 
-backend = get_inference_backend()  # Returns 'dynamo', 'vllm', or 'llama_cpp'
-response = await backend.invoke(messages)
+reply = await placement.ask(state, "Summarise this text: ...")
+```
 
+### Who chooses the model?
 
+The administrator, a person or the AI Router. It depends on how the models run:
+[Which model answers](model-rules.md#who-chooses-the-model).
 
 API & Integration
 What authentication is required for the /invoke endpoint?
@@ -97,15 +103,11 @@ curl -X POST http://localhost:8000/invoke \
   -H "X-API-Key: your-key" \
   -d '{"input": {"messages": [{"role":"user","content":"Hello"}]}}'
 
-How do I add a new inference backend?
+How do I add a new inference engine?
 
-    Add the backend configuration to src/core/tools/inference_tools.py
-
-    Add health checking logic
-
-    Update the provider router to include the new backend
-
-    Update the LLM_BASE_URL and OPENAI_API_KEY environment variables
+Every engine with OpenAI's API can be registered as it is, with the kind
+`openai-compatible` ([Inference providers](inference-providers.md)). No code
+changes are needed.
 
 Troubleshooting
 The virtual environment is not found

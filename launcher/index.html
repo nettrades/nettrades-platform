@@ -8,6 +8,7 @@
          are still allowed until they move to CSS classes. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
     <title>NETTRADES Launcher</title>
+    <link rel="stylesheet" href="models-view.css">
     <link rel="stylesheet" href="mode-switch.css">
     <link rel="stylesheet" href="model-rule.css">
     <style>
@@ -202,7 +203,7 @@
         .btn-outline:hover { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.3); }
         .btn-lg { padding: 14px 32px; font-size: 16px; border-radius: 12px; }
         .btn-block { width: 100%; justify-content: center; }
-        .catalog-download { justify-content: center; } /* flex:1 buttons in the model catalogue */
+        .btn[hidden] { display: none; }
 
         .card {
             background: rgba(255, 255, 255, 0.04);
@@ -1729,6 +1730,26 @@
         .welcome-source { margin-top: 10px; width: 100%; padding: 8px 10px; background: #1a2636; border: 1px solid #1e2a3a; border-radius: 6px; color: #e0e6ed; }
         .welcome-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
         .welcome-status { margin-top: 12px; min-height: 1.2em; }
+        .welcome-overlay [hidden] { display: none; }
+        .welcome-overlay .track { margin-top: 14px; }
+        /* Where other programs reach the models of this computer. */
+        .connect { max-width: 980px; }
+        .connect h2 { font-size: 22px; font-weight: 600; }
+        .connect-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 8px; font-size: 13px; }
+        .connect-what { flex: 0 0 180px; color: #8a9bb5; }
+        .connect-value { flex: 1; min-width: 200px; padding: 8px 12px; background: rgba(255, 255, 255, 0.06); border-radius: 6px; user-select: text; overflow-wrap: anywhere; }
+        .connect-card { margin-bottom: 16px; padding: 18px 20px; font-size: 13px; }
+        .connect-card h3 { font-size: 16px; font-weight: 600; }
+        .connect-card .models-hint { margin: 4px 0 14px; color: #9aa7b8; }
+        .connect-card input[type="text"], .connect-card select {
+            padding: 8px 12px; font: inherit; color: #e8e8e8; color-scheme: dark;
+            background: #1b1b27; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px;
+        }
+        .connect-card input::placeholder { color: #9aa7b8; }
+        .connect-card input:focus-visible, .connect-card select:focus-visible, .connect-card .btn:focus-visible { outline: 2px solid #4a8aff; outline-offset: 1px; }
+        .connect-card .btn { padding: 8px 16px; }
+        .connect-card .btn:disabled { opacity: 0.5; cursor: default; }
+        .connect-card [hidden] { display: none; }
     </style>
 </head>
 <body>
@@ -1783,6 +1804,7 @@
                 </div>
                 <div class="nav-section">
                     <div class="section-title">Settings</div>
+                    <div class="nav-item" data-tab="connect"><span class="icon">🔌</span><span>Connect apps</span></div>
                     <div class="nav-item" data-tab="settings"><span class="icon">⚙️</span><span>Settings</span></div>
                     <div class="nav-item" data-tab="emergency"><span class="icon">🔐</span><span>Emergency Access</span></div>
                     <div class="nav-item" data-tab="logs"><span class="icon">📄</span><span>Logs</span></div>
@@ -1804,6 +1826,7 @@
                 <div id="tab-dashboard" class="tab-content active">Loading...</div>
                 <div id="tab-chat" class="tab-content">Loading...</div>
                 <div id="tab-models" class="tab-content">Loading...</div>
+                <div id="tab-connect" class="tab-content">Loading...</div>
                 <div id="tab-gpus" class="tab-content">Loading...</div>
                 <div id="tab-nodes" class="tab-content">Loading...</div>
                 <div id="tab-vpn" class="tab-content">Loading...</div>
@@ -1849,6 +1872,8 @@
     <script src="model-source.js"></script>
     <script src="view-level.js"></script>
     <script src="download-sites.js"></script>
+    <script src="models-store.js"></script>
+    <script src="models-view.js"></script>
     <script src="markdown.js"></script>
     <script src="page.js"></script>
     <script src="chat-view.js"></script>

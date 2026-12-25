@@ -54,7 +54,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | Works fully offline, on hardware you own | No data leaves; no outage or price change from a vendor | have (NODE) |
 | Data classes that decide where work may run (ADR-037) | One rule for people, agents and the marketplace | partly: NODEs and data-centre engines (#250) |
 | An AI router over all of the organisation's engines | The quickest engine that may serve a request, and the next one when it fails ([AI Router](ai-router.md)) | have (C, #435) |
-| Pooling hardware: NODEs, RPC clusters, data-centre engines | A big model across several ordinary computers | partly |
+| Pooling hardware: NODEs, RPC clusters, data-centre engines | A big model across several ordinary computers ([RPC clusters](rpc-clusters.md)) | partly: the AI Router uses RPC clusters and data-centre engines; single NODEs as its engines are next |
 | **GPU marketplace**: buy capacity, sell spare capacity safely | Lower cost; idle GPUs earn money; strict isolation (gVisor, data residency) | planned (#201–#212) |
 | **Ask Someone**: an expert in the organisation, or a paid outside expert | Human judgement where AI isn't enough | planned (#238; HUB) |
 | **The expert loop**: reviews become training data, evaluated fine-tunes | The organisation's own models improve on its own work | planned (#238, #239) |

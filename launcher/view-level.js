@@ -3,7 +3,8 @@
 // PURPOSE:
 //   The Launcher's two views (#300, part of #296):
 //     simple    the default. Only what a person needs on their own computer:
-//               AI Chat, Models, Settings and About. Opens on AI Chat.
+//               AI Chat, Models, Connect apps, Settings and About. Opens on
+//               AI Chat.
 //     advanced  every screen the Launcher has (Coordinator, HUB, network,
 //               operations and tools). Opens on the Dashboard.
 //   Simple hides navigation only: nothing is turned off, and a link to an
@@ -25,7 +26,7 @@
     'use strict';
 
     const LEVELS = Object.freeze(['simple', 'advanced']);
-    const SIMPLE_TABS = Object.freeze(['chat', 'models', 'settings', 'about']);
+    const SIMPLE_TABS = Object.freeze(['chat', 'models', 'connect', 'settings', 'about']);
 
     const validLevel = (v) => typeof v === 'string' && LEVELS.includes(v);
     const normaliseLevel = (v) => (validLevel(v) ? v : 'simple');
