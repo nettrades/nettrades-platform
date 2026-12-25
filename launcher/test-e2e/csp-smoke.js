@@ -22,7 +22,7 @@ const { PAGE_ACTIONS } = require(path.join(ROOT, 'page-actions.js'));
 
 // Actions not clicked: window controls, links, and anything that changes the
 // system (install, restore, revoke, rotate, stop/restart all, ...).
-const SKIP = /^(api\.|stopAll|restartAll|regenerate|revoke|rotate|restore|createEmergency|runQuickSetup|install|confirmInstall)/;
+const SKIP = /^(api\.|stopAll|restartAll|regenerate|revoke|rotate|restore|runQuickSetup|install|confirmInstall)/;
 
 app.whenReady().then(async () => {
     const { js, until, violations } = await open('csp-stub-preload.js');
