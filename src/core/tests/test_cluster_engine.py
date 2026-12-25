@@ -327,6 +327,25 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def refuses_connections(url: str, seconds: float = 10.0) -> bool:
+    """True once nothing listens at the address any more.
+
+    A program that is stopping can cut off a request it had already accepted
+    (a read or protocol error). That isn't the end yet: only a refused
+    connection is.
+    """
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            httpx.get(url)
+        except httpx.ConnectError:
+            return True
+        except httpx.TransportError:
+            pass
+        time.sleep(0.05)
+    return False
+
+
 def test_the_container_follows_the_coordinator(order_file, tmp_path, monkeypatch):
     # Two GPU workers: something takes connections at their addresses.
     workers = [socket.create_server(("127.0.0.1", 0)) for _ in range(2)]
@@ -375,10 +394,7 @@ def test_the_container_follows_the_coordinator(order_file, tmp_path, monkeypatch
         assert now.free == {a: 20000}
         ce.order_off()
         until(ce.OFF)
-        with pytest.raises(httpx.ConnectError):
-            for _ in range(100):  # it ends within a second or two
-                httpx.get(f"{ce.URL}/v1/models")
-                time.sleep(0.1)
+        assert refuses_connections(f"{ce.URL}/v1/models")
     finally:
         program.terminate()
         workers[0].close()
