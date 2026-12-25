@@ -27,6 +27,7 @@ RULE = {"choice": "fixed", "models": ["acme-assistant@v3"]}
 
 def test_the_panels_requests_reach_the_coordinator_with_the_administrators_name():
     sent = [
+        ("GET", "/recovery-kit", None),
         ("GET", "/model-rules", None),
         ("GET", "/model-rules/changes?limit=20", None),
         ("PUT", "/model-rules/organisation?version=3", RULE),

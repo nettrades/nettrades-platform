@@ -222,9 +222,10 @@ def _script_layout(tmp_path: Path) -> Path:
     import sys
 
     proj = tmp_path / "proj"
-    (proj / "scripts").mkdir(parents=True)
+    (proj / "scripts" / "lib").mkdir(parents=True)
     (proj / "src" / "core").mkdir(parents=True)
     shutil.copy(REPO / "scripts" / "recovery-kit.sh", proj / "scripts")
+    shutil.copy(REPO / "scripts/lib/key-files.sh", proj / "scripts" / "lib")
     shutil.copy(REPO / "src" / "core" / "recovery_kit.py", proj / "src" / "core")
     _layout(proj / "deploy" / "docker")
     # python3 on PATH is this interpreter, which has cryptography.

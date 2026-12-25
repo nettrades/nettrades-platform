@@ -69,6 +69,7 @@ async function call(deps, method, path, body) {
 // list (PASSED_ON in deploy/docker/nettrades-ui/app/admin.py).
 const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
 const PASSED_ON = Object.freeze([
+    ['GET', 'recovery-kit'],
     ['GET', 'model-rules'],
     ['GET', 'model-rules/changes'],
     ['PUT', `model-rules/${SCOPE}`],

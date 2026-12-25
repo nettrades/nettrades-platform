@@ -47,6 +47,7 @@ const rules = rulesCoordinator({ person: EVIL });
 const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
     '/admin/api/backups': [{ name: `nettrades-backup-1 ${EVIL}`, path: "/backups/it's.tar.gz", size: 5 * 1024 * 1024, created: 1766600000 }],
+    '/admin/api/coordinator/recovery-kit': { state: 'outdated', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64), keys_changed_at: '2026-12-24T10:00:00Z' },
     '/admin/api/backup/config': { repository: '/mnt/backup', schedule: '0 3 * * *' },
     '/admin/api/containers': { error: null, containers: [
         { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
@@ -64,7 +65,7 @@ const PAGES = {
 
 function answer({ method, url, pathname, body, json, stream }) {
     const passedOn = '/admin/api/coordinator';
-    if (pathname.startsWith(`${passedOn}/`)) {
+    if (pathname.startsWith(`${passedOn}/`) && !(pathname in LISTS)) {
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
     }
@@ -215,6 +216,9 @@ app.whenReady().then(async () => {
     checks.clusterIsText = await p.js(harmless);
 
     await press("document.querySelector('[data-tab=backup]')");
+    const kit = "document.getElementById('recovery-kit').textContent";
+    await p.until('the recovery kit', `${kit}.includes('out of date')`);
+    checks.saysHowToMakeAKit = await p.js(`${kit}.includes('./scripts/recovery-kit.sh create') && ${kit}.includes('backup-and-restore.md')`);
     await press("document.querySelector('[data-do=backup]')");
     await p.until('the end of the backup', `${log}.includes('[DONE] exit=0')`);
     checks.logIsWholeAndText = await p.js(`${harmless} && ${log} === ${JSON.stringify(`[INFO] Executing: backup.sh\n${EVIL}\n[DONE] exit=0\n`)}`);

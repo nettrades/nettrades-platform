@@ -2248,6 +2248,26 @@
         ]
       }
     },
+    "/recovery-kit": {
+      "get": {
+        "description": "When the last recovery kit was made, and whether it is out of date.",
+        "operationId": "get_recovery_kit_recovery_kit_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Recovery Kit",
+        "tags": [
+          "key-files"
+        ]
+      }
+    },
     "/router-policy": {
       "get": {
         "description": "How requests are routed.",

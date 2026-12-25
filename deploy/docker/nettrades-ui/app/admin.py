@@ -369,6 +369,7 @@ async def put_operational_mode(change: ModeChange, user=Depends(require_admin)):
 # launcher/coordinator-api.js has the same list.
 _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
 PASSED_ON = [
+    ("GET", r"recovery-kit"),
     ("GET", r"model-rules"),
     ("GET", r"model-rules/changes"),
     ("PUT", rf"model-rules/{_SCOPE}"),

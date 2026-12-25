@@ -1706,6 +1706,29 @@ Successful Response
 
 
 
+## GET /recovery-kit
+
+Get Recovery Kit
+
+When the last recovery kit was made, and whether it is out of date.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /router-policy
 
 Get Router Policy

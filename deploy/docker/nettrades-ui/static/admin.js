@@ -265,6 +265,34 @@ async function loadBackups() {
         : [h('option', { value: '' }, 'No backups')]));
 }
 
+// -----------------------------------------------------------------------------
+// The recovery kit (#240)
+// -----------------------------------------------------------------------------
+const KIT_COMMAND = './scripts/recovery-kit.sh create';
+const KIT_GUIDE = 'docs/developer/backup-and-restore.md'; // in the NETTRADES folder: it is there without the internet too
+
+/** When the last kit was made, and what to do when there is none or it is out of date. */
+async function loadRecoveryKit() {
+    const r = await askCoordinator('GET', '/recovery-kit');
+    const box = byId('recovery-kit');
+    if (!r.ok) {
+        box.replaceChildren(note("The Coordinator can't say when the last recovery kit was made."));
+        return;
+    }
+    const time = (t) => new Date(t).toLocaleString();
+    const { state, last_kit_at: made, keys_changed_at: changed } = r.data;
+    const text = {
+        none: 'No recovery kit yet.',
+        outdated: `Last recovery kit: ${made && time(made)}. The key files changed after it, on ${changed && time(changed)}, so it is out of date.`,
+        current: `Last recovery kit: ${made && time(made)}.`,
+    }[state];
+    box.replaceChildren(h('p', { class: state === 'current' ? '' : 'kit-warning' }, state === 'current' ? '✅ ' : '⚠️ ', text));
+    if (state !== 'current') {
+        box.append(h('p', {}, 'Make a new one on the Coordinator, in the NETTRADES folder: ', h('code', {}, KIT_COMMAND)));
+    }
+    box.append(h('p', { class: 'hint' }, 'The guide, in the same folder: ', h('code', {}, KIT_GUIDE)));
+}
+
 async function restore(path) {
     if (path && confirm('WARNING: This will overwrite all existing data.')) await follow('/admin/api/restore', { backup_path: path });
 }
@@ -278,6 +306,7 @@ async function loadRepository() {
 let repositoryIsShown = false;
 function openBackups() {
     say(loadBackups);
+    say(loadRecoveryKit);
     // Only once: what somebody is typing there stays.
     if (!repositoryIsShown) say(async () => { await loadRepository(); repositoryIsShown = true; });
 }

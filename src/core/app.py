@@ -123,6 +123,7 @@ from routes import (
     health_router,
     inference_router,
     invoke_router,
+    key_files_router,
     metrics_router,
     model_rules_router,
     notifications_router,
@@ -572,6 +573,9 @@ app.include_router(notifications_router)
 # require_principal, so application keys never reach them.
 app.include_router(routing_router)
 app.include_router(model_rules_router)
+# When the last recovery kit was made (#240): the route declares
+# require_principal.
+app.include_router(key_files_router)
 
 
 # =============================================================================

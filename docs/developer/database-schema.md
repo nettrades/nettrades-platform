@@ -114,6 +114,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran (NODEs, RPC cluster or registered engine), engines tried, data class, status, tokens and timings; never the prompt, the answer or a key (#26, #435, #437) | Shipped (0014, 0017, 0020) |
 | `nettrades_router_policy`, `nettrades_router_policy_change` | The [AI Router](ai-router.md)'s settings, one row: failover, attempts, wait target, time to begin, the list for `auto`; a record per change (#435) | Shipped (0017) |
 | `nettrades_model_rule`, `nettrades_model_rule_change` | [Which model answers](model-rules.md): one rule for the organisation (no workspace) and one for each workspace that has its own; a record per change, with the rule before and after (#437) | Shipped (0019) |
+| `nettrades_key_file_event` | When a [recovery kit](backup-and-restore.md#5-recovery-kit-key-files) was made (its time and SHA-256) and when the key files last changed; never a key, a passphrase or a place (#240) | Shipped (0022) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

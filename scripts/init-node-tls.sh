@@ -35,6 +35,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DOCKER_DIR="$PROJECT_ROOT/deploy/docker"
+# shellcheck source=scripts/lib/key-files.sh
+source "$SCRIPT_DIR/lib/key-files.sh"
 TLS_DIR="$DOCKER_DIR/secrets/node-tls"
 CA_DIR="$DOCKER_DIR/secrets/node-tls-ca"
 ENV_FILE="$DOCKER_DIR/.env"
@@ -84,3 +86,7 @@ pin="$(docker compose run --rm --no-deps -T \
 
 echo "NODE TLS certificate ready for: ${names[*]}"
 echo "Pin (NODEs check it; enrolment tokens carry it): $pin"
+
+# For the reminder on the administrator screen (#240). When the database isn't
+# running yet, the next backup records it.
+nettrades_record_key_files "$DOCKER_DIR" || true

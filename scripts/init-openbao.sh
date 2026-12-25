@@ -96,6 +96,9 @@ TOKEN_PERIOD="${OPENBAO_TOKEN_PERIOD:-720h}"
 # -----------------------------------------------------------------------------
 # Logging (self-contained; this script may run outside nettrades-setup.sh)
 # -----------------------------------------------------------------------------
+# shellcheck source=scripts/lib/key-files.sh
+source "$SCRIPT_DIR/lib/key-files.sh"
+
 log()  { printf '[openbao-init] %s\n' "$*"; }
 warn() { printf '[openbao-init] WARN: %s\n' "$*" >&2; }
 die()  { printf '[openbao-init] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -490,4 +493,14 @@ case "${1:-ensure}" in
     admin-get)      shift; admin_get "$@" ;;
     admin-delete)   shift; admin_delete "$@" ;;
     *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]]" ;;
+esac
+
+# These may have changed the key files, which the administrator screen
+# reminds about (#240). When the database isn't running yet, the next backup
+# records it.
+case "${1:-ensure}" in
+    ensure|prepare|rotate-*)
+        # Not in local mode (BAO_LOCAL): then no container belongs to this run.
+        [[ -n "${BAO_LOCAL:-}" ]] || nettrades_record_key_files "$DEPLOY_DIR" || true
+        ;;
 esac

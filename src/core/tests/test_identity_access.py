@@ -275,6 +275,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/identity/invitations"),
             ("POST", "/identity/invitations"),
             ("DELETE", "/identity/invitations/{invitation_id}"),
+            ("GET", "/recovery-kit"),
             ("GET", "/operational-mode"),
             ("PUT", "/operational-mode"),
             ("GET", "/node-policy"),

@@ -96,6 +96,11 @@ can't unseal OpenBao, and every NODE must enrol again.
   `init-openbao.sh`, or after renewing or replacing the NODE authority.
   `backup.sh` reminds you when no kit in the backup folder is newer than the
   key files.
+- The administrator screen (**Backup & Restore**) shows when the last kit was
+  made, and warns when a key file has changed since. The scripts record the
+  two times and the SHA-256 of the kit in the Coordinator's database, never
+  the passphrase, a key or where the kit is. If the database was away, the
+  next backup makes up for it.
 - Keep the kit apart from the backups (offline, for example), and the
   passphrase apart from both. The passphrase is stored nowhere: without it
   the kit can't be opened.
