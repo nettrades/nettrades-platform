@@ -26,6 +26,16 @@ Click **Sign Up** on the homepage, choose your role (Company, Freelancer, Job Se
 
 **Copy** under an answer copies all of it. Pasted into a document or an e-mail, it keeps its headings, lists and tables. Each piece of code in an answer has its own **Copy**, and you can also select any part of the text.
 
+### Can I change a question, or get another answer?
+
+Yes. **Edit** under one of your messages puts it back in the message box; what came after it is replaced when you send. **Try again** under the last answer asks for another one. To compare two models, choose the other one first.
+
+**Enter** sends your message, and **Shift+Enter** starts a new line. You can already write the next message while an answer is being written.
+
+### Where do my messages go?
+
+The line under the message box says it. With a model on this computer (💻 in the list), your messages stay on this computer. The Coordinator's agent (🤖) is in the list when your computer belongs to an organisation's Coordinator; messages to it go there.
+
 ### Can I trust the links in an answer?
 
 A model can invent an address or get one wrong. A link shows the site it goes to, and opens in your browser. Look at the site before you open it. Pictures in an answer are never loaded by themselves: you see their description and address.

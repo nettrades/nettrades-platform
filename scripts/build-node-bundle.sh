@@ -19,6 +19,11 @@
 #     target: linux-x64 | linux-arm64 | mac-arm64 | win-x64 | all
 #   LLAMA_CACHE=<dir> reuses downloaded archives (still hash-checked).
 #
+#   win-x64 is built in WSL or in Git Bash. It also ships the Visual C++
+#   runtime, which comes with Visual Studio or its free Build Tools:
+#   scripts/build-node-bundle.sh vc-runtime
+#     prints the folder it is taken from; VCRT_DIR=<dir> sets another.
+#
 # No shell string is ever built from the lock file: values are validated
 # against strict patterns before use.
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -51,8 +56,59 @@ sha256_of() {
     if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d" " -f1; else shasum -a 256 "$1" | cut -d" " -f1; fi
 }
 
+# The Microsoft Visual C++ runtime. The engine's DLLs import these three, which
+# a clean Windows 10/11 does not have (found by check-node-bundle.py).
+# Microsoft permits shipping the copies in Visual Studio's VC\Redist folder.
+VC_DLLS=(msvcp140.dll vcruntime140.dll vcruntime140_1.dll)
+
+has_vc_dlls() { # <folder>
+    local d
+    for d in "${VC_DLLS[@]}"; do [[ -f "$1/$d" ]] || return 1; done
+}
+
+# A Windows path as this shell has it: C:\x is /mnt/c/x in WSL, /c/x in Git Bash.
+unix_path() {
+    if command -v wslpath >/dev/null; then wslpath -u "$1"
+    elif command -v cygpath >/dev/null; then cygpath -u "$1"
+    else return 1; fi
+}
+
+# The folders of every Visual Studio on this Windows, one per line: those in
+# its usual places, <year or version>/<edition>, and those that vswhere knows.
+# Microsoft keeps vswhere in the same folder for every version, but it is not
+# on the PATH. WSL can be set up so that it can't start it.
+visual_studios() {
+    local base folder
+    for base in 'C:\Program Files' 'C:\Program Files (x86)'; do
+        base="$(unix_path "$base")/Microsoft Visual Studio" || return 0
+        for folder in "$base"/*/*; do echo "$folder"; done
+        if [[ -x "$base/Installer/vswhere.exe" ]]; then
+            { "$base/Installer/vswhere.exe" -products '*' -property installationPath 2>/dev/null || true; } \
+                | tr -d '\r' | while IFS= read -r folder; do unix_path "$folder"; done
+        fi
+    done
+}
+
+# Prints the folder with the runtime: $VCRT_DIR, or the newest there is.
+vc_runtime() {
+    local studio folder version newest
+    if [[ -n "${VCRT_DIR:-}" ]]; then
+        has_vc_dlls "$VCRT_DIR" || die "VCRT_DIR ($VCRT_DIR) must have ${VC_DLLS[*]}"
+        echo "$VCRT_DIR"
+        return
+    fi
+    newest="$(visual_studios | while IFS= read -r studio; do
+        for folder in "$studio"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT; do
+            version="${folder%/x64/*}"
+            if has_vc_dlls "$folder"; then printf '%s\t%s\n' "${version##*/}" "$folder"; fi
+        done
+    done | sort -V | tail -1)"
+    [[ -n "$newest" ]] || die "Visual C++ runtime not found (${VC_DLLS[*]}). On Windows, install Visual Studio or its free Build Tools with \"Desktop development with C++\", or set VCRT_DIR to a folder that has them."
+    echo "${newest#*$'\t'}"
+}
+
 build_one() {
-    local target="$1" goos goarch exe=""
+    local target="$1" goos goarch exe="" vcrt=""
     case "$target" in
         linux-x64) goos=linux; goarch=amd64 ;;
         linux-arm64) goos=linux; goarch=arm64 ;;
@@ -89,6 +145,12 @@ build_one() {
     [[ "$base" =~ ^https://github\.com/ggml-org/llama\.cpp/releases/download/b[0-9]+/$ ]] || die "unexpected base_url"
 
     echo "== $target"
+    # First, because the steps below take minutes. A release bundle without
+    # the runtime is refused.
+    if [[ "$goos" == windows ]] && ! vcrt="$(vc_runtime)"; then
+        [[ "${NODE_BUNDLE_DEV:-}" == 1 ]] || die "$target needs it (see above). NODE_BUNDLE_DEV=1 builds without it, to test on a computer that has it."
+        echo "WARN: Visual C++ runtime not bundled (NODE_BUNDLE_DEV=1): llama-server.exe will not start on a clean Windows"
+    fi
     rm -rf "$out" && mkdir -p "$out" "$CACHE"
 
     # 1. Daemon
@@ -117,29 +179,10 @@ build_one() {
         -o -name '*.dll' -o -name 'LICENSE*' \) -print0 | xargs -0 -I{} cp -P {} "$out/")
     rm -rf "$tmp"
 
-    # 3. Windows: the Microsoft Visual C++ runtime, app-local. The upstream
-    #    llama.cpp DLLs import msvcp140/vcruntime140/vcruntime140_1, which a
-    #    clean Windows 10/11 does not have (found by check-node-bundle.py).
-    #    Microsoft permits app-local deployment of these redistributable DLLs.
-    #    Source: $VCRT_DIR, or the Visual Studio redist folder on a Windows
-    #    build machine. A release bundle without them is refused.
-    if [[ "$goos" == windows ]]; then
-        local vcrt="${VCRT_DIR:-}"
-        if [[ -z "$vcrt" ]] && command -v vswhere.exe >/dev/null 2>&1; then
-            local vs; vs="$(vswhere.exe -latest -products '*' -property installationPath | tr -d '\r')"
-            vcrt="$(find "$vs/VC/Redist/MSVC" -maxdepth 3 -type d -path '*/x64/Microsoft.VC*.CRT' 2>/dev/null | sort | tail -1)"
-        fi
-        local missing=0
-        for d in msvcp140.dll vcruntime140.dll vcruntime140_1.dll; do
-            if [[ -n "$vcrt" && -f "$vcrt/$d" ]]; then cp "$vcrt/$d" "$out/"; else missing=1; fi
-        done
-        if (( missing )); then
-            if [[ "${NODE_BUNDLE_DEV:-}" == 1 ]]; then
-                echo "WARN: Visual C++ runtime not bundled (NODE_BUNDLE_DEV=1): llama-server.exe will not start on a clean Windows"
-            else
-                die "Visual C++ runtime DLLs not found: set VCRT_DIR to a folder with msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll (VS ...\\VC\\Redist\\MSVC\\<ver>\\x64\\Microsoft.VC143.CRT), or NODE_BUNDLE_DEV=1 for a dev build"
-            fi
-        fi
+    # 3. Windows: the Visual C++ runtime, next to the engine.
+    if [[ -n "$vcrt" ]]; then
+        echo "   Visual C++ runtime from $vcrt"
+        cp "${VC_DLLS[@]/#/$vcrt/}" "$out/"
     fi
 
     # 4. WireGuard (Windows only; optional)
@@ -158,8 +201,10 @@ build_one() {
     fi
 }
 
-[[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all> [version]"
-if [[ "$TARGET" == all ]]; then
+[[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all|vc-runtime> [version]"
+if [[ "$TARGET" == vc-runtime ]]; then
+    vc_runtime
+elif [[ "$TARGET" == all ]]; then
     for t in linux-x64 linux-arm64 mac-arm64 win-x64; do build_one "$t"; done
 else
     build_one "$TARGET"

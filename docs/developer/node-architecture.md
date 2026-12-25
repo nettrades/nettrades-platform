@@ -615,7 +615,7 @@ state and process ID).
 | `linux-x64` | upstream llama.cpp Vulkan build | glibc 2.34+ with OpenSSL 3: Ubuntu 22.04+, Debian 12, RHEL 9, Fedora | Loaded and chatted with Ubuntu 22.04's and 24.04's own C/C++ libraries; refuses with a clear message on Ubuntu 20.04 (glibc 2.31) |
 | `linux-arm64` | **built from source** (`scripts/build-llama-arm64.sh`: GCC 12 against an Ubuntu 22.04 sysroot of pinned packages; needs at most glibc 2.34 / GLIBCXX_3.4.30; no OpenSSL, no web UI), CPU only, CPU variants armv8.0–armv8.6 | glibc 2.35+: Ubuntu 22.04+ including Jetson JetPack 6 (Raspberry Pi OS 64-bit bookworm has glibc 2.36, so it should work; not tested) | Real daemon + engine chatted under QEMU with Ubuntu 22.04's and with 24.04's own libraries. The upstream arm64 binary needs glibc 2.38 and does not load on 22.04 |
 | `mac-arm64` | upstream Metal build | macOS 13.3+ on Apple Silicon | Static check of load commands only; never executed |
-| `win-x64` | upstream Vulkan build + app-local Visual C++ runtime | Windows 10/11 x64 | Static check of import tables only; never executed (Wine cannot run in the test sandbox) |
+| `win-x64` | upstream Vulkan build + app-local Visual C++ runtime | Windows 10/11 x64 | CI (`node-bundles.yml`) installs the service and chats with a test model on Windows Server. On Windows 10 22H2 the engine starts and finds an NVIDIA card through Vulkan |
 
 The daemon itself is a static Go binary and has no C library dependency.
 `llama-server` only listens on 127.0.0.1, requires a random per-run API key

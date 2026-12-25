@@ -19,8 +19,8 @@
 //     - the chat fills the window and the message box stays in view;
 //     - a reasoning model's thinking is open while it thinks, and folded
 //       with its text kept once the answer starts;
-//     - the page sends only the model, the temperature and the messages,
-//       and there is no Content Security Policy violation.
+//     - the page sends only the model and the messages, and there is no
+//       Content Security Policy violation.
 //   Prints a JSON summary and exits 1 on any failure.
 //
 //   Run: npm run test:chat-stream   (needs a display). test/screens.test.js runs
@@ -65,19 +65,21 @@ app.whenReady().then(async () => {
     const checks = {};
     const last = "[...document.querySelectorAll('.message-assistant')].pop()";
     const text = `(${last}?.querySelector('.message-text').textContent ?? '')`;
-    const writing = "document.getElementById('chat-stop')";
-    const ready = "document.querySelector('[data-action=\"sendMessage\"]:not([disabled])')";
+    const shown = (id) => `document.getElementById('${id}').style.display !== 'none'`;
+    const writing = shown('chat-stop');
+    const ready = `${shown('chat-send')} && !document.getElementById('chat-send').disabled`;
 
     await until('the model on this computer', "document.getElementById('chat-model').value === 'node:small.gguf'");
 
     /** Asks, and waits until the answer has begun. */
     const ask = async (question) => {
-        await js(`document.getElementById('chat-input').value = ${JSON.stringify(question)}; document.querySelector('[data-action="sendMessage"]').click(); 0;`);
+        await js(`(() => { const box = document.getElementById('chat-input'); box.value = ${JSON.stringify(question)};
+            box.dispatchEvent(new Event('input')); document.getElementById('chat-send').click(); })()`);
         await until('Stop', writing);
     };
-    const send = async (count, shown) => {
+    const send = async (count, words) => {
         await js(`window.__chatSend(${count}); 0;`);
-        await until(`the text so far: ${shown}`, `${text}.includes(${JSON.stringify(shown)})`);
+        await until(`the text so far: ${words}`, `${text}.includes(${JSON.stringify(words)})`);
     };
     const end = async () => {
         await js('window.__chatEnd(); 0;');
@@ -87,17 +89,17 @@ app.whenReady().then(async () => {
     await ask('first question');
     await send(3, 'not bold');
     checks.textAppearsBeforeTheEnd = await js(`${text} === ${JSON.stringify(PIECES.slice(0, 3).join(''))}`);
-    checks.stopShownWhileWriting = await js(`!!${writing} && !document.querySelector('[data-action="sendMessage"]')`);
+    checks.stopShownWhileWriting = await js(`${writing} && !(${shown('chat-send')})`);
     await send(3, 'more text.');
     await end();
     checks.wholeAnswerShown = await js(`${text} === ${JSON.stringify(PIECES.join(''))}`);
     checks.htmlShownAsText = await js("!document.querySelector('.message-assistant .message-text b')");
-    checks.sendBackAfterTheEnd = await js(`!${writing}`);
+    checks.sendBackAfterTheEnd = await js(`!(${writing})`);
 
     await ask('second question');
     await send(3, 'not bold');
-    await js(`${writing}.click(); 0;`);
-    await until('that it stopped', `${last}.querySelector('.message-note')`);
+    await js("document.getElementById('chat-stop').click(); 0;");
+    await until('that it stopped', `${last}.querySelector('.message-note').textContent`);
     checks.stoppedAnswerKeepsItsText = await js(`${text} === ${JSON.stringify(PIECES.slice(0, 3).join(''))} && ${last}.querySelector('.message-note').textContent === 'Stopped'`);
 
     await ask('third question');
@@ -150,7 +152,7 @@ app.whenReady().then(async () => {
     checks.chatFillsTheWindow = await js(`(() => {
         const list = document.getElementById('chat-messages').getBoundingClientRect();
         const box = document.getElementById('chat-input').getBoundingClientRect();
-        return box.bottom <= innerHeight && box.top >= list.bottom - 1 && innerHeight - box.bottom < 60;
+        return box.bottom <= innerHeight && box.top >= list.bottom - 1 && innerHeight - box.bottom < 80;
     })()`);
 
     const calls = await js('window.__chatCalls()');
@@ -159,7 +161,7 @@ app.whenReady().then(async () => {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     checks.streamsWithUuids = streams.length === 4 && streams.every((c) => uuid.test(c.args[0]))
         && new Set(streams.map((c) => c.args[0])).size === 4;
-    checks.pageSendsOnlyTheChat = streams.every((c) => JSON.stringify(Object.keys(c.args[1]).sort()) === '["messages","model","temperature"]'
+    checks.pageSendsOnlyTheChat = streams.every((c) => JSON.stringify(Object.keys(c.args[1]).sort()) === '["messages","model"]'
         && c.args[1].model === 'small.gguf');
     checks.historyGoesWithTheSecond = JSON.stringify(streams[1].args[1].messages.map((m) => m.role)) === '["user","assistant","user"]'
         && streams[1].args[1].messages[1].content === PIECES.join('');

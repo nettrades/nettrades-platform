@@ -1495,7 +1495,10 @@ registerSafe('node-model-admission', async () => {
         const r = await vramAdmission.evaluateAll(h.client, {
             override, totalRamBytes: os.totalmem(), log: (l) => logInfo(`[node] ${l}`),
         });
-        return { success: r.ok, error: r.error, models: r.models, budget: r.budget, gpuError: r.gpuError, loaded: r.loaded, override };
+        // The name a person knows a model by, for a file of our catalogue.
+        const names = new Map(modelCatalog.CATALOG.map((e) => [e.filename, e.name]));
+        const models = (r.models || []).map((m) => ({ ...m, name: names.get(m.id) }));
+        return { success: r.ok, error: r.error, models, budget: r.budget, gpuError: r.gpuError, loaded: r.loaded, override };
     } catch (e) {
         return { success: false, error: e.message, models: [] };
     }

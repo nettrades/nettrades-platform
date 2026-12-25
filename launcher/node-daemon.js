@@ -265,6 +265,7 @@ function chatStream(addr, token, body, { onText = () => {}, onReasoning = () => 
         let reasoning = '';
         let kept = 0; // bytes of content + reasoning
         let finishReason = null;
+        let speed; // how fast the answer was written, from the last piece
         let settled = false;
         let timer = null;
         let req = null;
@@ -288,7 +289,7 @@ function chatStream(addr, token, body, { onText = () => {}, onReasoning = () => 
 
         // One SSE event's data line. Returns false when the stream is over.
         const onData = (data) => {
-            if (data === '[DONE]') { finish({ success: true, finishReason }); return false; }
+            if (data === '[DONE]') { finish({ success: true, finishReason, speed }); return false; }
             let j;
             try { j = JSON.parse(data); } catch (_) { return true; }
             if (j && j.error) {
@@ -296,6 +297,8 @@ function chatStream(addr, token, body, { onText = () => {}, onReasoning = () => 
                 finish({ success: false, error: typeof m === 'string' && m ? m : 'the model stopped with an error' });
                 return false;
             }
+            const t = j && j.timings;
+            if (t && t.predicted_n > 1 && Number.isFinite(t.predicted_per_second)) speed = { tokens: t.predicted_n, perSecond: t.predicted_per_second };
             const choice = j && Array.isArray(j.choices) ? j.choices[0] : null;
             if (!choice) return true;
             if (choice.finish_reason) finishReason = choice.finish_reason;
@@ -354,7 +357,7 @@ function chatStream(addr, token, body, { onText = () => {}, onReasoning = () => 
             res.on('end', () => {
                 if (!settled && buf.startsWith('data:')) onData(buf.slice(5).trim());
                 // No [DONE]: the text that arrived is the answer.
-                finish({ success: true, finishReason });
+                finish({ success: true, finishReason, speed });
             });
             res.on('error', (e) => finish({ success: false, error: e.message }));
         });

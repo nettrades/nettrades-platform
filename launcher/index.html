@@ -384,7 +384,7 @@
         }
         .chat-messages > * { flex: none; }
 
-        /* views.chat (page.js) renders messages as .message.message-user and
+        /* chat-view.js makes messages .message.message-user and
            .message.message-assistant; .chat-message is the older name. */
         .chat-message, .message {
             max-width: 80%;
@@ -451,13 +451,20 @@
         }
         .md .md-code pre { padding: 10px 12px; overflow-x: auto; line-height: 1.5; }
         .md .md-code pre code { padding: 0; background: none; white-space: pre; }
-        .md .md-copy, .message .message-copy {
+        .md .md-copy, .message .message-action {
             padding: 2px 8px; border: 0; border-radius: 4px; background: transparent; color: #8a9bb5; font-size: 11px; cursor: pointer;
         }
-        .md .md-copy:hover, .message .message-copy:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
-        .message .message-copy { margin-inline-start: 8px; }
-        .message .time { margin-top: 4px; font-size: 11px; color: #8a9bb5; }
-        .message.message-user .time { color: rgba(255, 255, 255, 0.8); }
+        .md .md-copy:hover, .message .message-action:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+        /* Under a message: the time, who wrote it, and what can be done with it. */
+        .message .message-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 6px; font-size: 11px; color: #8a9bb5; }
+        .message.message-user .message-foot, .message.message-user .message-action { color: rgba(255, 255, 255, 0.8); }
+        .message .message-note:empty { display: none; }
+        .message.message-error { border-color: #ff5f57; }
+        .message.message-waiting .message-text, .message.message-waiting .message-foot { display: none; }
+        .message.message-waiting .message-note { margin-top: 0; font-size: 14px; animation: pulse 1.5s infinite; }
+        .welcome-message { margin: auto; padding: 24px; max-width: 480px; text-align: center; color: #b0b0c0; font-size: 14px; line-height: 1.6; }
+        .welcome-message h3 { margin-bottom: 8px; color: #fff; font-size: 18px; }
+        .welcome-message button { margin-top: 16px; }
         .md .md-table { overflow-x: auto; }
         .md table { border-collapse: collapse; font-size: 13px; }
         .md th, .md td { padding: 5px 10px; border: 1px solid rgba(255, 255, 255, 0.15); text-align: start; vertical-align: top; }
@@ -476,12 +483,19 @@
 
         .chat-input-container {
             display: flex;
+            align-items: flex-end;
             gap: 12px;
             padding: 12px;
             background: rgba(255, 255, 255, 0.02);
             border-top: 1px solid rgba(255, 255, 255, 0.05);
             border-radius: 0 0 12px 12px;
         }
+        .chat-where { padding: 6px 12px 0; font-size: 11px; color: #8a9bb5; text-align: center; }
+        .chat-editing { display: flex; gap: 12px; align-items: center; padding: 6px 12px; font-size: 12px; color: #ffbd2e; }
+        .chat-editing button { border: 0; background: transparent; color: #7fb0ff; cursor: pointer; text-decoration: underline; }
+        .chat-temperature { display: inline-flex; align-items: center; gap: 8px; }
+        .chat-controls label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #b0b0c0; }
+        .chat-controls > button { margin-inline-start: auto; }
 
         .chat-input-container input,
         .chat-input-container textarea {
@@ -493,18 +507,22 @@
             color: #e8e8e8;
             font-size: 14px;
             font-family: inherit;
+            line-height: 1.5;
             resize: none;
             outline: none;
             min-height: 44px;
-            max-height: 120px;
+            /* The box grows with what is typed, up to a third of the window. */
+            field-sizing: content;
+            max-height: 33vh;
             transition: border-color 0.3s;
         }
 
         .chat-input-container input:focus,
         .chat-input-container textarea:focus { border-color: #4a8aff; }
         .chat-input-container input::placeholder,
-        .chat-input-container textarea::placeholder { color: #4a4a5a; }
+        .chat-input-container textarea::placeholder { color: #7a8699; }
         .chat-input-container button {
+            min-height: 44px;
             padding: 10px 24px;
             border: none;
             border-radius: 8px;
@@ -1830,5 +1848,6 @@
     <script src="download-sites.js"></script>
     <script src="markdown.js"></script>
     <script src="page.js"></script>
+    <script src="chat-view.js"></script>
 </body>
 </html>

@@ -10,25 +10,30 @@ PURPOSE:
   glibc 2.38, which Ubuntu 22.04 (Jetson) does not have.
 
   Checks:
-    Windows  PE import and delay-import tables (pefile)
-    macOS    LC_LOAD_DYLIB (weak links allowed), minimum macOS (macholib)
+    Windows  PE import and delay-import tables
+    macOS    LC_LOAD_DYLIB (weak links allowed), minimum macOS
     Linux    DT_NEEDED and the highest GLIBC_ symbol version (readelf/objdump)
 
+  The Windows and macOS tables are read here, so a bundle for any system can
+  be checked on any other without installing a Python package first.
+
 USAGE: check-node-bundle.py <bundle-dir> [<bundle-dir> ...]
-       pip install pefile macholib   (only needed for win/mac bundles)
 """
 
 import glob
 import os
 import re
+import struct
 import subprocess
 import sys
 
-# Libraries guaranteed on every supported OS version.
+# Libraries guaranteed on every supported OS version. msvcrt.dll is the C
+# library of Windows itself (tunnel.dll uses it), not the one that comes with
+# Visual Studio; nci.dll names network adapters (wireguard.dll uses it).
 WIN_SYSTEM = re.compile(
     r"^(kernel32|user32|advapi32|ws2_32|shell32|ole32|oleaut32|bcrypt|crypt32|ntdll|secur32|"
     r"winmm|shlwapi|gdi32|iphlpapi|dbghelp|powrprof|version|userenv|psapi|setupapi|cfgmgr32|"
-    r"winhttp|wininet|rpcrt4|normaliz|dnsapi|mswsock|api-ms-win-.*|ucrtbase)\.dll$",
+    r"winhttp|wininet|rpcrt4|normaliz|dnsapi|mswsock|api-ms-win-.*|ucrtbase|msvcrt|nci)\.dll$",
     re.I,
 )
 # Optional: GPU driver components loaded only by optional backend plugins.
@@ -57,67 +62,121 @@ def ver(s):
     return tuple(int(x) for x in s.split("."))
 
 
-def check_windows(d, files):
-    import pefile
+def read(path):
+    with open(path, "rb") as f:
+        return f.read()
 
+
+def windows_dlls(data):
+    """The DLLs a Windows program or library needs: those it loads at once and
+    those it loads when it first uses them (delay imports)."""
+
+    def number(at, kind="I"):
+        return struct.unpack_from("<" + kind, data, at)[0]
+
+    head = number(0x3C)
+    if data[:2] != b"MZ" or data[head : head + 4] != b"PE\0\0":
+        raise ValueError("not a Windows program")
+    options = head + 24
+    tables = options + {0x10B: 96, 0x20B: 112}[number(options, "H")]  # 32, 64 bit
+    # Where each section is in memory, and where in the file.
+    first = options + number(head + 20, "H")
+    sections = [
+        struct.unpack_from("<4I", data, first + 40 * i + 8)
+        for i in range(number(head + 6, "H"))
+    ]
+
+    def in_file(address):
+        for size, start, size_in_file, at in sections:
+            if start <= address < start + max(size, size_in_file):
+                return at + address - start
+        raise ValueError(f"nothing at {address:#x}")
+
+    dlls = []
+    # The number of a table, the length of its lines, and where on a line the
+    # address of the name is. A line without a name ends the table.
+    for table, length, name in ((1, 20, 12), (13, 32, 4)):
+        address = number(tables + 8 * table) if table < number(tables - 4) else 0
+        line = in_file(address) if address else None
+        while line is not None and number(line + name):
+            at = in_file(number(line + name))
+            dlls.append(data[at : data.index(b"\0", at)].decode("ascii").lower())
+            line += length
+    return dlls
+
+
+def check_windows(d, files):
     bundled = {os.path.basename(f).lower() for f in files}
     errs, notes = [], []
     for f in files:
         if not f.lower().endswith((".exe", ".dll")):
             continue
-        pe = pefile.PE(f, fast_load=True)
-        pe.parse_data_directories(
-            directories=[
-                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
-                pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"],
-            ]
-        )
-        for attr in ("DIRECTORY_ENTRY_IMPORT", "DIRECTORY_ENTRY_DELAY_IMPORT"):
-            for e in getattr(pe, attr, []):
-                dll = e.dll.decode().lower()
-                if dll in bundled or WIN_SYSTEM.match(dll):
-                    continue
-                if dll in WIN_OPTIONAL:
-                    notes.append(f"{os.path.basename(f)} -> {dll}: {WIN_OPTIONAL[dll]}")
-                    continue
-                errs.append(
-                    f"{os.path.basename(f)} needs {dll}, which is not bundled and not part of Windows"
-                )
+        try:
+            dlls = windows_dlls(read(f))
+        except (ValueError, KeyError, struct.error) as e:
+            errs.append(f"{os.path.basename(f)} can't be read: {e}")
+            continue
+        for dll in dlls:
+            if dll in bundled or WIN_SYSTEM.match(dll):
+                continue
+            if dll in WIN_OPTIONAL:
+                notes.append(f"{os.path.basename(f)} -> {dll}: {WIN_OPTIONAL[dll]}")
+                continue
+            errs.append(
+                f"{os.path.basename(f)} needs {dll}, which is not bundled and not part of Windows"
+            )
     return errs, notes
 
 
-def check_mac(d, files):
-    from macholib import mach_o
-    from macholib.MachO import MachO
+def mac_needs(data):
+    """The libraries a macOS program or library needs, without those that may
+    be missing (weak links), and the oldest macOS it runs on. A file may hold
+    several programs, one for each processor. [] when it holds none."""
+    if data[:4] == b"\xca\xfe\xba\xbe":
+        found = []
+        for i in range(struct.unpack_from(">I", data, 4)[0]):
+            at, size = struct.unpack_from(">2I", data, 8 + 20 * i + 8)
+            found += mac_needs(data[at : at + size])
+        return found
+    if data[:4] != b"\xcf\xfa\xed\xfe":  # 64 bit, as every current Mac is
+        return []
+    libraries, oldest, at = [], None, 32
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        command, size, value = struct.unpack_from("<3I", data, at)
+        if command == 0xC:  # LC_LOAD_DYLIB
+            libraries.append(data[at + value : at + size].rstrip(b"\0").decode())
+        elif command == 0x32:  # LC_BUILD_VERSION
+            version = struct.unpack_from("<I", data, at + 12)[0]
+            oldest = (version >> 16, version >> 8 & 0xFF)
+        at += size
+    return [(libraries, oldest)]
 
+
+def check_mac(d, files):
     bundled = {os.path.basename(f) for f in files}
     errs, notes = [], []
     for f in files:
         if os.path.islink(f):
             continue
         try:
-            m = MachO(f)
-        except Exception:
+            programs = mac_needs(read(f))
+        except (ValueError, struct.error) as e:
+            errs.append(f"{os.path.basename(f)} can't be read: {e}")
             continue
-        for h in m.headers:
-            for lc, cmd, data in h.commands:
-                if lc.cmd == mach_o.LC_LOAD_DYLIB:
-                    n = data.rstrip(b"\0").decode()
-                    if n.startswith(("/usr/lib/", "/System/")):
-                        continue
-                    if (
-                        n.startswith(("@rpath/", "@loader_path/"))
-                        and os.path.basename(n) in bundled
-                    ):
-                        continue
-                    errs.append(f"{os.path.basename(f)} needs {n}")
-                elif lc.cmd == mach_o.LC_BUILD_VERSION:
-                    v = cmd.minos
-                    mv = (v >> 16, (v >> 8) & 0xFF)
-                    if mv > MAC_MIN_OS:
-                        errs.append(
-                            f"{os.path.basename(f)} needs macOS {mv[0]}.{mv[1]} > {MAC_MIN_OS}"
-                        )
+        for libraries, oldest in programs:
+            for n in libraries:
+                if n.startswith(("/usr/lib/", "/System/")):
+                    continue
+                if (
+                    n.startswith(("@rpath/", "@loader_path/"))
+                    and os.path.basename(n) in bundled
+                ):
+                    continue
+                errs.append(f"{os.path.basename(f)} needs {n}")
+            if oldest and oldest > MAC_MIN_OS:
+                errs.append(
+                    f"{os.path.basename(f)} needs macOS {oldest[0]}.{oldest[1]} > {MAC_MIN_OS}"
+                )
     notes.append(f"minimum macOS {MAC_MIN_OS[0]}.{MAC_MIN_OS[1]}")
     return errs, notes
 
