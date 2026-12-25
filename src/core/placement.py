@@ -112,17 +112,18 @@ KEYS_WITHIN_SECONDS = 15.0
 
 
 class NoPlacement(Exception):
-    """No NODE and no registered engine may serve the request; the message
-    says why, and ``excluded`` lists each engine left out with its reason."""
+    """No NODE and no registered engine may serve the request; ``message``
+    says why, for the caller, and ``excluded`` lists each engine left out
+    with its reason."""
 
     def __init__(self, message: str, excluded: "tuple[Excluded, ...]" = ()):
         super().__init__(message)
+        self.message = message
         self.excluded = tuple(excluded)
 
 
 class Unsuitable(NoPlacement):
-    """No model of the "auto" list can take this request; the message says
-    why and is for the caller."""
+    """No model of the "auto" list can take this request."""
 
 
 def estimate_tokens(text: str) -> int:
@@ -473,7 +474,7 @@ def _for_model(
                 jurisdictions=now.jurisdictions,
             )
         except inference_providers.NoProvider as e:
-            no_engine, left_out = str(e), e.excluded
+            no_engine, left_out = e.message, e.excluded
     excluded = [Excluded(name, model, why) for name, why in left_out.items()]
 
     # The NODEs, unless they don't have the model or the mode forbids their

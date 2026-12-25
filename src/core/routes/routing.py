@@ -237,7 +237,7 @@ async def preview_route(sample: _Sample):
             ),
         )
     except placement.NoPlacement as e:
-        return {**out, "refusal": str(e), "excluded": _excluded(e.excluded)}
+        return {**out, "refusal": e.message, "excluded": _excluded(e.excluded)}
     tried = len(decided.tries(now.policy))
     out["order"] = [
         {

@@ -115,7 +115,11 @@ MAX_LINE = 1 << 20
 
 
 class BadRequest(Exception):
-    """The body is not a valid request; the message is safe to show."""
+    """The body is not a valid request; ``message`` says why, for the caller."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
 
 
 # -----------------------------------------------------------------------------
