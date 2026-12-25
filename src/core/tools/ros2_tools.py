@@ -25,14 +25,18 @@ class ROS2Tools:
         edge cases and performance metrics (latency, accuracy).
         """
         success = data.get("success", 0.0)
-        return self._sink({
-            "source": "ros2",
-            "input_text": json.dumps(data),
-            "output_text": f"Action on {topic}",
-            "quality_score": float(success) if isinstance(success, (int, float)) else 0.0,
-            "is_qualified": bool(success),
-            "context_data": {
-                "topic": topic,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
-            },
-        })
+        return self._sink(
+            {
+                "source": "ros2",
+                "input_text": json.dumps(data),
+                "output_text": f"Action on {topic}",
+                "quality_score": (
+                    float(success) if isinstance(success, (int, float)) else 0.0
+                ),
+                "is_qualified": bool(success),
+                "context_data": {
+                    "topic": topic,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                },
+            }
+        )

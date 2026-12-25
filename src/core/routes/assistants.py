@@ -14,4 +14,6 @@ async def list_assistants():
 
     Returns a single assistant (supervisor) with its ID and name.
     """
-    return [{"assistant_id": "supervisor", "name": "Supervisor", "graph_id": "supervisor"}]
+    return [
+        {"assistant_id": "supervisor", "name": "Supervisor", "graph_id": "supervisor"}
+    ]
