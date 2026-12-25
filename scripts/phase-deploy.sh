@@ -117,6 +117,8 @@ source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
+# shellcheck source=lib/web-address.sh
+source "$SCRIPT_DIR/lib/web-address.sh"
 
 # -----------------------------------------------------------------------------
 # Detect WSL2 (needed later)
@@ -475,59 +477,19 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     }
 
     # -----------------------------------------------------------------------------
-    # DOMAIN CONFIGURATION & LET'S ENCRYPT SETUP
+    # THE WEB ADDRESS AND ITS CERTIFICATE
     # -----------------------------------------------------------------------------
+    # Phase 1 has written both values into .env. An older .env without them gets
+    # them here, in the same way (lib/web-address.sh).
     configure_domain() {
-        local domain="${DOMAIN:-}"
-        local acme_file="$DEPLOY_DIR/traefik-data/acme.json"
-
-        # If DOMAIN is already set and valid, use it — do NOT auto-detect.
-        if [[ -n "$domain" && "$domain" != "changeit" && "$domain" != "localhost" && "$domain" != "nettrades.ai" ]]; then
-            if is_valid_domain_or_ip "$domain"; then
-                log_info "Using existing DOMAIN from .env: $domain"
-                if [[ "$domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$domain" == "localhost" ]]; then
-                    log_warning "DOMAIN is an IP or localhost. Let's Encrypt cannot issue certificates."
-                    USE_LETSENCRYPT=false
-                else
-                    USE_LETSENCRYPT=true
-                fi
-                export DOMAIN USE_LETSENCRYPT
-                return
-            fi
+        nettrades_web_address "$ENV_FILE" || exit 1
+        if [[ "$DOMAIN" != "$(env_get DOMAIN "$ENV_FILE")" ]]; then
+            safe_sed_replace "$ENV_FILE" DOMAIN "$DOMAIN"
+            safe_sed_replace "$ENV_FILE" ADMIN_EMAIL "$ADMIN_EMAIL"
         fi
-
-        # Only auto-detect if DOMAIN is empty or still a placeholder
-        log_info "DOMAIN not configured or using default. Auto-detecting..."
-        local public_ip
-        public_ip=$(curl -s ifconfig.me 2>/dev/null || echo "")
-        if [[ -n "$public_ip" ]]; then
-            DOMAIN="$public_ip"
-            log_info "Using detected public IP: $DOMAIN"
-        else
-            DOMAIN="localhost"
-            log_info "Could not detect public IP. Using localhost."
-        fi
-        safe_sed_replace "$ENV_FILE" "DOMAIN" "$DOMAIN"
-        log_success "DOMAIN set to: $DOMAIN"
-        
-        if [[ "$DOMAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$DOMAIN" == "localhost" ]]; then
-            log_warning "DOMAIN is an IP or localhost. Let's Encrypt cannot issue certificates."
-            log_info "Using self-signed certificate. Your browser will show a warning."
-            USE_LETSENCRYPT=false
-        else
-            if command -v dig &>/dev/null; then
-                if grep -q . < <(dig +short "$DOMAIN"); then
-                    log_success "Domain $DOMAIN resolves to an IP address."
-                    USE_LETSENCRYPT=true
-                else
-                    log_warning "Domain $DOMAIN does not resolve. Using self-signed certificate."
-                    USE_LETSENCRYPT=false
-                fi
-            else
-                # No DNS tools – assume domain is valid
-                USE_LETSENCRYPT=true
-            fi
-        fi
+        USE_LETSENCRYPT=false
+        if nettrades_public_name "$DOMAIN"; then USE_LETSENCRYPT=true; fi
+        log_info "Web address: https://$DOMAIN"
         export DOMAIN USE_LETSENCRYPT
     }
 
@@ -1192,27 +1154,12 @@ EOF
     if [[ "$FORCE" == true ]]; then
         log_info "Force mode – recreating containers..."
 
-        REMOVE_ORPHANS=""
-        if [[ "$AUTO" == true ]]; then
-            REMOVE_ORPHANS="--remove-orphans"
-            log_info "Auto mode: removing orphans without prompt."
-        else
-            echo ""
-            echo -e "${YELLOW}Do you want to remove orphan containers (containers that were part of this NETTRADES stack but are no longer defined in the compose file)?${NC}"
-            echo "This will NOT affect other containers running on this server from different projects."
-            read -rp "Remove orphans? (y/N): " confirm_orphans
-            if [[ "$confirm_orphans" =~ ^[Yy]$ ]]; then
-                REMOVE_ORPHANS="--remove-orphans"
-            else
-                REMOVE_ORPHANS=""
-            fi
-        fi
-
+        nettrades_remove_retired_containers "$DEPLOY_DIR"
         if [[ "$RESET_DATA" == true ]]; then
-            docker compose down $REMOVE_ORPHANS -v
+            docker compose down -v
             log_info "Removed all containers and volumes (--reset-data)"
         else
-            docker compose down $REMOVE_ORPHANS
+            docker compose down
             log_info "Removed containers (data preserved)"
         fi
 
@@ -1952,17 +1899,11 @@ EOF
         local max_attempts=6
         local attempt=1
 
-        log_step "Ensuring Let's Encrypt certificate for domain: $domain"
-
-        if [[ "$domain" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || [[ "$domain" == "localhost" ]]; then
-            log_warning "DOMAIN is an IP or localhost – Let's Encrypt cannot issue certificates."
-            log_info "Using self-signed certificate. Your browser will show a warning."
-            log_info "To use Let's Encrypt, set DOMAIN to a valid domain name with DNS resolution."
-            return 0
-        fi
+        log_step "Certificate for https://$domain"
 
         if [[ "${USE_LETSENCRYPT:-true}" == "false" ]]; then
-            log_info "Let's Encrypt disabled. Using self-signed certificate."
+            log_info "Let's Encrypt gives certificates only for public domain names. https works with a"
+            log_info "certificate made on this computer; browsers show a warning before the first visit."
             return 0
         fi
 
