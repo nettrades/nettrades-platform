@@ -34,6 +34,7 @@
 import logging
 import os
 from typing import Any, Dict, Optional
+from urllib.parse import urlsplit
 
 from langchain_core.language_models import BaseChatModel
 
@@ -116,6 +117,20 @@ class LLMFactory:
     def _destination(config: Dict[str, Any]) -> str:
         """Where the engine's base URL sends requests (operational_mode)."""
         return operational_mode.destination_of_url(config.get("api_base_url"))
+
+    def outside_host(self) -> Optional[str]:
+        """The engine's host when it is outside the organisation, else None.
+
+        For the screen that asks an administrator to allow it. Only the host:
+        an address can hold a password or a key.
+        """
+        url = self._get_config(company_id=0)["api_base_url"]
+        if operational_mode.destination_of_url(url) == operational_mode.LOCAL:
+            return None
+        try:
+            return urlsplit(url).hostname
+        except ValueError:
+            return None
 
     @staticmethod
     def _log_refused(company_id: int, dest: str, mode: str) -> None:

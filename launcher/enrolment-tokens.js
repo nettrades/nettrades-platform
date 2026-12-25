@@ -37,6 +37,8 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 
+const { call } = require('./coordinator-api');
+
 // The roles the Coordinator accepts (src/core/node_enrolment.py ROLES), with
 // the names the tab shows.
 const ROLES = Object.freeze({
@@ -120,40 +122,6 @@ class TokenVault {
             if (item.until <= now) this._items.delete(id);
         }
     }
-}
-
-// call makes one request to the Coordinator's API. deps: { fetch, baseUrl,
-// apiKey }. Returns { ok, status, data } or { ok: false, error }. The error
-// never holds the key: it is the Coordinator's own message, or the kind of
-// network failure.
-async function call(deps, method, path, body) {
-    if (!deps.apiKey) {
-        return { ok: false, error: 'The Coordinator\'s service key is not set (LANGGRAPH_API_KEY in the .env file).' };
-    }
-    const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
-    const init = { method, headers };
-    if (body !== undefined) {
-        headers['Content-Type'] = 'application/json';
-        init.body = JSON.stringify(body);
-    }
-    let resp;
-    try {
-        resp = await deps.fetch(`${deps.baseUrl}${path}`, init);
-    } catch (e) {
-        const why = (e && (e.cause && e.cause.code)) || (e && e.name) || 'network error';
-        return { ok: false, error: `The Coordinator can't be reached (${String(why).slice(0, 60)}).` };
-    }
-    let data = null;
-    try {
-        data = await resp.json();
-    } catch (_) {
-        data = null;
-    }
-    if (!resp.ok) {
-        const detail = data && typeof data.detail === 'string' ? data.detail.slice(0, 300) : '';
-        return { ok: false, status: resp.status, error: detail || `The Coordinator answered HTTP ${resp.status}.` };
-    }
-    return { ok: true, status: resp.status, data };
 }
 
 // listTokens: the open tokens, or with includeClosed every one.

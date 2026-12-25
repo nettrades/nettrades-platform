@@ -76,12 +76,19 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    StringConstraints,
+    ValidationError,
+)
 
 import db
 import inference_providers
@@ -121,6 +128,7 @@ from security.prompt_injection import PromptInjectionMiddleware
 # Core imports (preserved from original)
 # -----------------------------------------------------------------------------
 from supervisor import build_supervisor
+from tools.llm_factory import LLMFactory
 
 _logger = logging.getLogger(__name__)
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
@@ -1160,23 +1168,66 @@ async def enrol_node(req: _EnrolRequest, request: Request):
 # OPERATIONAL MODE (issue #185, ADR-045 decision 8)
 # =============================================================================
 #   GET /operational-mode   the mode in force: {mode, name, allows,
-#                           changed_by, changed_at}
+#                           changed_by, changed_by_name, changed_at,
+#                           connected}
 #   PUT /operational-mode   {"mode": "sovereign" | "hybrid" | "cloud"}
 #                           Stores the mode and a change record in one
 #                           transaction. 503 if it could not be saved; the
 #                           response then names the mode still in force.
-# Both need the service key. Sign-in with roles and step-up (ADR-034) will
-# replace the shared key for the change later.
+#
+# For the screens with the three buttons (the Launcher and the admin
+# console, #428):
+#   - connected lists what is set up outside the organisation, so a screen can
+#     say what a looser mode would use before an administrator allows it:
+#     {"marketplace": [names], "external": [names]}.
+#   - "previous_mode" (optional) is the mode the change was decided on: 409,
+#     with the mode in force, when another administrator has changed it since.
+#   - "on_behalf_of" (optional, only with the service key) is the name of the
+#     person who pressed the button on a screen that uses the service key. The
+#     change record then says "service:<name>".
+#
+# Both need the service key or a signed-in administrator. Step-up sign-in
+# (ADR-034) will be added for the change.
 # =============================================================================
 class _OperationalModeRequest(BaseModel):
     mode: Literal["sovereign", "hybrid", "cloud"]
+    previous_mode: Optional[Literal["sovereign", "hybrid", "cloud"]] = None
+    on_behalf_of: Optional[
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True,
+                min_length=1,
+                max_length=120,
+                pattern=r"^[^\x00-\x1f\x7f]+$",
+            ),
+        ]
+    ] = None
 
 
-def _mode_body(row: dict) -> dict:
+async def _changed_by_name(pool, changed_by: str) -> str:
+    """The person's name for a screen, or "" when there is none to show."""
+    kind, _, name = changed_by.partition(":")
+    if kind == "service":
+        return name
+    if not changed_by.startswith("prn_"):
+        return ""
+    try:
+        person = await tenancy.resolve_principal(pool, changed_by)
+    except Exception as e:
+        _logger.warning("No name for %s: %s", changed_by, type(e).__name__)
+        return ""
+    return person["display_name"] if person else ""
+
+
+async def _mode_body(pool, row: dict) -> dict:
     body = operational_mode.describe(row["mode"])
     body["changed_by"] = row.get("changed_by", "")
+    body["changed_by_name"] = await _changed_by_name(pool, body["changed_by"])
     at = row.get("changed_at")
     body["changed_at"] = at.isoformat() if at else None
+    engine = LLMFactory().outside_host()
+    body["connected"] = {"marketplace": [], "external": [engine] if engine else []}
     return body
 
 
@@ -1189,7 +1240,7 @@ async def get_operational_mode():
     except Exception as e:
         _logger.error("Operational mode unreadable: %s", e)
         row = {"mode": operational_mode.DEFAULT, "changed_by": "", "changed_at": None}
-    return _mode_body(row)
+    return await _mode_body(pool, row)
 
 
 @app.put("/operational-mode")
@@ -1198,22 +1249,41 @@ async def put_operational_mode(
 ):
     """Change the operational mode; the response is the mode now in force."""
     pool = _require_infra_pool()
-    try:
-        row = await operational_mode.set_mode(
-            pool, req.mode, changed_by=caller.changed_by
-        )
-    except Exception as e:
-        _logger.error("Operational mode change to %s not saved: %s", req.mode, e)
-        in_force = await operational_mode.refresh()
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+    changed_by = caller.changed_by
+    if req.on_behalf_of is not None:
+        if caller.principal_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="on_behalf_of is for services with the service key",
+            )
+        changed_by = f"service:{req.on_behalf_of}"
+
+    def problem(code: int, error: str, in_force: str) -> HTTPException:
+        return HTTPException(
+            status_code=code,
             detail={
-                "error": "the operational mode change was not saved",
+                "error": error,
                 "mode_in_force": in_force,
                 "name": operational_mode.DISPLAY[in_force],
             },
+        )
+
+    try:
+        row = await operational_mode.set_mode(
+            pool, req.mode, changed_by=changed_by, expected=req.previous_mode
+        )
+    except operational_mode.ModeChanged as e:
+        raise problem(
+            status.HTTP_409_CONFLICT, "the mode was changed in the meantime", e.in_force
         ) from None
-    return _mode_body(row)
+    except Exception as e:
+        _logger.error("Operational mode change to %s not saved: %s", req.mode, e)
+        raise problem(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "the operational mode change was not saved",
+            await operational_mode.refresh(),
+        ) from None
+    return await _mode_body(pool, row)
 
 
 # =============================================================================

@@ -72,6 +72,7 @@ const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
+const modeControl = require('./mode-control');
 const modeView = require('./mode-view');
 const modelSource = require('./model-source');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
@@ -1889,12 +1890,37 @@ registerSafe('node-key-create', async (_, req) => {
     return nodeCall((c) => c.keyCreate(r.body));
 });
 // The NODE's operational mode and API formats (#184). The body is checked
-// here too, so the renderer can't send anything but the settings shape.
+// here too, so the renderer can't send anything but the API formats: the
+// mode is changed below, where a looser one is asked about first.
 registerSafe('node-policy-get', async () => nodeCall((c) => c.policyGet()));
 registerSafe('node-policy-set', async (_, body) => {
-    if (!policyView.validBody(body)) return { success: false, error: 'invalid settings' };
+    if (!policyView.validBody(body) || 'operational_mode' in body) return { success: false, error: 'invalid settings' };
     return nodeCall((c) => c.policySet(body));
 });
+
+// The operational mode, for the three buttons of the page (#428,
+// mode-control.js): the organisation's when this Launcher administers a
+// Coordinator, otherwise this computer's. The question before a looser mode
+// is a dialog of this process, so nothing in the page can answer it.
+function modeDeps() {
+    let person = '';
+    try { person = os.userInfo().username; } catch (_) { /* an account without a name */ }
+    return {
+        coordinator: { fetch, baseUrl: getLangGraphUrl(), apiKey: getLangGraphApiKey() },
+        node: { policyGet: () => nodeCall((c) => c.policyGet()), policySet: (body) => nodeCall((c) => c.policySet(body)) },
+        ask: async (q) => {
+            const { response } = await dialog.showMessageBox(mainWindow || undefined, {
+                type: 'question', title: 'NETTRADES Launcher', message: q.title, detail: q.lines.join('\n\n'),
+                buttons: [q.no, q.yes], defaultId: 0, cancelId: 0, noLink: true,
+            });
+            return response === 1;
+        },
+        person,
+        log: logInfo,
+    };
+}
+registerSafe('operational-mode-get', async () => modeControl.readMode(modeDeps()));
+registerSafe('operational-mode-set', async (_, req) => modeControl.changeMode(modeDeps(), req));
 registerSafe('node-key-revoke', async (_, id) => {
     if (!appKeys.validId(id)) return { success: false, error: 'invalid key id' };
     return nodeCall((c) => c.keyRevoke(id));

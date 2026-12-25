@@ -1576,6 +1576,8 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | mode | string |  |
+| on_behalf_of |  |  |
+| previous_mode |  |  |
 
 
 ## _RelaunchRequest

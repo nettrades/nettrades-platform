@@ -36,33 +36,28 @@ These are the models the welcome suggests. All of them may be used for business 
 
 Even the best model can be wrong. Check facts, sums and names that matter.
 
-### Launcher Login
+### Switching the operational mode
 
-This guide walks you through creating your account, setting up your profile, and taking your first actions on NETTRADES.AI.
+The Launcher needs no account and no sign-in. Three buttons under **Settings** decide where your requests may go:
 
+- **🔴 100% Sovereign AI** – everything stays on your own computers. A new installation starts in this mode.
+- **🟡 Hybrid Mode** – your own computers first. When they are busy, requests can go to the GPU marketplace.
+- **🟢 Cloud** – your own computers first, then the GPU marketplace, then the outside AI services that are allowed.
 
-To access the full Launcher functionality, log in with your Odoo credentials:
+1. Press the mode you want. A stricter one applies at once.
+2. Before a looser one, the Launcher says what may leave and where to. Press **Switch to …**, or keep the mode you have.
 
-1. Open the NETTRADES Launcher
-2. Click **Login** in the top-right corner
-3. Enter your Odoo username and password
-4. Your session is stored securely for subsequent API calls
+The change applies from your next message, also in conversations that are open.
 
-### Switching Operational Modes
+**In an organisation,** the administrator sets the mode for everyone, on the Launcher's **Dashboard** or in the Coordinator's admin console under **Operational mode**. You can make your own computer stricter, never looser: a button that is locked says "Set by your organisation".
 
-After logging in, you can switch operational modes from the Launcher dashboard:
-
-1. Click the **Operational Mode** section in the Launcher
-2. Select one of the three modes:
-   - **🔴 100% Sovereign AI** – All inference stays on local GPUs
-   - **🟡 Hybrid Mode** – Local first, fallback to marketplace
-   - **🟢 Cloud First** – Local → Marketplace → External APIs
-
-The mode change takes effect immediately.
+The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless somebody connected an engine outside your network; the Launcher names it before you switch.
 
 ---
 
-## 1. Creating Your Account in the NETTTRADES.AI Hub 
+## 1. Creating Your Account in the NETTRADES.AI Hub
+
+This part walks you through creating your account on NETTRADES.AI, setting up your profile, and taking your first actions there.
 
 1. Go to [NETTRADES.AI](https://nettrades.ai) and click **Sign Up**.
 2. Choose your account type:
