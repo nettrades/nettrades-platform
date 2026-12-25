@@ -791,8 +791,40 @@ async def chat_model(p: Placement):
     )
 
 
+_ROLES = {
+    "system": "system",
+    "user": "user",
+    "human": "user",  # LangChain's names
+    "assistant": "assistant",
+    "ai": "assistant",
+}
+
+
+def conversation(state: dict) -> list[dict]:
+    """What was said up to the question that is to be answered, for a chat
+    model: without what the graph has added behind the question, and without
+    messages of other kinds (a tool's, or an empty one)."""
+    said = []
+    for m in state.get("messages") or []:
+        role = _ROLES.get(m.get("role") or m.get("type") or "user")
+        if role and m.get("content"):
+            said.append({"role": role, "content": m["content"]})
+    while said and said[-1]["role"] != "user":
+        said.pop()
+    return said
+
+
+def text_of(content) -> str:
+    """The text of a message; its content may be a list of parts."""
+    if isinstance(content, str):
+        return content
+    parts = [p for p in content or [] if isinstance(p, dict)]
+    return "\n".join(p["text"] for p in parts if isinstance(p.get("text"), str))
+
+
 async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
-    """Answer a general request on the first engine of its plan that can.
+    """Answer a general request on the first engine of its plan that can,
+    with the conversation before it.
 
     Records in the state only the ADR-037 data class and the provider's name
     (None for a NODE). Raises NoPlacement when nothing may serve, and the
@@ -800,8 +832,8 @@ async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
     """
     data_class = normalise_data_class(state.get("data_class"))
     state["data_class"] = data_class
-    user_msg = (state.get("messages") or [{}])[-1].get("content", "")
-    size = estimate_tokens(user_msg) if isinstance(user_msg, str) else 0
+    talk = conversation(state)
+    size = sum(estimate_tokens(text_of(m["content"])) for m in talk)
     decided = plan(
         model=state.get("model"),
         data_class=data_class,
@@ -816,7 +848,7 @@ async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
         attempt = _stats.start(p.engine, p.model, decided.size)
         try:
             if p.kind == "provider":
-                response = await (await chat_model(p)).ainvoke(user_msg)
+                response = await (await chat_model(p)).ainvoke(talk or "")
             else:
                 llm = local_llm()
                 if not llm:
@@ -824,7 +856,7 @@ async def answer(state: dict, local_llm: Callable[[], object]) -> dict:
                         "no local model is available", "none"
                     )
                 async with queue().slot():
-                    response = await llm.ainvoke(user_msg)
+                    response = await llm.ainvoke(talk or "")
         except Exception as e:
             failure = engine_errors.of_client(e)
             if failure is None:
