@@ -487,41 +487,87 @@ esac
 # -----------------------------------------------------------------------------
 # 6. Firewall configuration (UFW) 
 # -----------------------------------------------------------------------------
+# ufw_is_active: ufw answers only root, and in English with LC_ALL=C. The whole
+# line is compared: the answer of a firewall that is off is "Status: inactive".
+ufw_is_active() {
+    grep -qx 'Status: active' < <(sudo env LC_ALL=C ufw status 2>/dev/null)
+}
+
+# ufw_ensure PORT PROTOCOL COMMENT [PROFILE]: a rule for the port, if there is
+# none yet. One that exists stays as the administrator set it: narrowed down to
+# some addresses, or limited. PROFILE is ufw's own name for the service.
+# `ufw show added` lists the rules also while the firewall is off. Its rules for
+# other traffic (out, route) and the comments don't count.
+ufw_ensure() {
+    local port="$1" protocol="$2" comment="$3" rule
+    rule=" ($port|$port/$protocol|port $port( proto $protocol)?${4:+|$4})( |\$)"
+    if grep -qE "$rule" < <(sudo env LC_ALL=C ufw show added 2>/dev/null |
+            sed -e "s/ comment '.*//" -e '/^ufw route /d' -e '/^ufw [a-z]* out /d'); then
+        return 0
+    fi
+    sudo ufw allow "$port/$protocol" comment "$comment" >/dev/null
+}
+
+# ssh_ports_in_use: the ports the SSH server is set to, and the one this
+# session came in on. An administrator may have chosen another one than 22.
+ssh_ports_in_use() {
+    {
+        sudo sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }' || true
+        awk '{ print $4 }' <<< "${SSH_CONNECTION:-}"
+    } | grep -E '^[0-9]+$' | sort -un || true
+}
+
 log_step "Configuring firewall..."
+if ! command -v ufw &>/dev/null && [[ "$PLATFORM" == linux ]] && command -v apt-get &>/dev/null; then
+    # Minimal images of Debian and Ubuntu come without it.
+    log_info "Installing the UFW firewall..."
+    sudo apt-get update -qq || true
+    sudo apt-get install -y ufw || true
+    hash -r
+fi
 if command -v ufw &>/dev/null; then
-    # Enable UFW if not active
-    if ! grep -q "active" < <(ufw status); then
-        log_info "Enabling UFW firewall..."
-        sudo ufw --force enable
+    # The rules come first, so that turning the firewall on doesn't cut off the
+    # SSH session in use.
+    ufw_ssh_ok=true ufw_rules_ok=true
+    ufw_ensure 22 tcp 'SSH (main)' OpenSSH || ufw_ssh_ok=false
+    while read -r ssh_port; do
+        ufw_ensure "$ssh_port" tcp 'SSH (in use)' OpenSSH || ufw_ssh_ok=false
+    done < <(ssh_ports_in_use)
+    ufw_ensure 80 tcp 'HTTP' || ufw_rules_ok=false
+    ufw_ensure 443 tcp 'HTTPS' || ufw_rules_ok=false
+    ufw_ensure 51820 udp 'WireGuard (internal)' || ufw_rules_ok=false
+    ufw_ensure 51821 udp 'WireGuard (admin VPN)' || ufw_rules_ok=false
+    if [[ "$ufw_ssh_ok" == true && "$ufw_rules_ok" == true ]]; then
+        log_success "UFW rules ensured"
     else
-        log_success "UFW firewall already active"
+        log_warning "Not every UFW rule could be added. See: sudo ufw show added"
     fi
 
-    # Ensure all required rules exist (idempotent)
-    sudo ufw allow 22/tcp comment 'SSH (main)' 2>/dev/null || true
-    sudo ufw allow 80/tcp comment 'HTTP' 2>/dev/null || true
-    sudo ufw allow 443/tcp comment 'HTTPS' 2>/dev/null || true
-    sudo ufw allow 51820/udp comment 'WireGuard (internal)' 2>/dev/null || true
-    sudo ufw allow 51821/udp comment 'WireGuard (admin VPN)' 2>/dev/null || true
-    log_success "UFW rules ensured"
+    if ufw_is_active; then
+        log_success "The UFW firewall is on"
+    elif [[ "$ufw_ssh_ok" != true ]]; then
+        log_warning "The UFW firewall is NOT on: without its rule for SSH nobody could sign in from another computer."
+        log_warning "Add the rule (sudo ufw allow 22/tcp), then turn it on: sudo ufw enable"
+    else
+        log_info "Turning the UFW firewall on..."
+        sudo ufw --force enable >/dev/null || true
+        if ufw_is_active; then
+            log_success "The UFW firewall is on"
+        else
+            log_warning "The UFW firewall is NOT on. Its message says why: sudo ufw enable"
+        fi
+    fi
 else
-    log_warning "UFW not found – skipping firewall configuration"
+    log_warning "The UFW firewall is not installed, so this computer has none from this installation."
+    log_warning "Install it (sudo apt-get install ufw), then repeat this phase: ./scripts/nettrades-setup.sh --phases=0 --force"
 fi
 
 # -----------------------------------------------------------------------------
 # Ensure port 80 is open for Let's Encrypt challenge
 # -----------------------------------------------------------------------------
+# UFW has its rule above. Without UFW, other iptables rules may close the port.
 log_step "Ensuring port 80 is open for Let's Encrypt challenge..."
-if command -v ufw &>/dev/null; then
-    if ! grep -q "80/tcp" < <(ufw status); then
-        log_warning "Port 80 not allowed in UFW. Adding..."
-        sudo ufw allow 80/tcp
-    else
-        log_success "Port 80 allowed in UFW"
-    fi
-fi
-# Also check if something else is blocking (like iptables)
-if command -v iptables &>/dev/null; then
+if ! ufw_is_active && command -v iptables &>/dev/null; then
     if ! grep -q "dpt:80" < <(sudo iptables -L INPUT -n 2>/dev/null); then
         sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
         log_success "Added iptables rule for port 80"
