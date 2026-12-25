@@ -1,8 +1,6 @@
-## `docs/developer/FUTURE-STATE.md`
-
 # Future State — The Roadmap Beyond the Demo
 
-**Purpose:** This document describes what will be build in the future.
+> **Status.** An earlier plan, with Odoo in the middle, kept for the reasoning behind it. The current plan is the [strategic roadmap](STRATEGIC-ROADMAP.md); where the two differ, follow the roadmap. The data separation (D1) is done.
 
 
 ---
@@ -23,7 +21,7 @@ Each of the five is a substantial project. Doing them in this order means the ea
 
 ---
 
-## D1 — Data separation (Phase 2 in TRANSITIONS.md)
+## D1 — Data separation (done)
 
 **Goal:** three databases, each with a single responsibility.
 
@@ -35,7 +33,7 @@ Each of the five is a substantial project. Doing them in this order means the ea
 
 **Why it matters:** the current architecture has one database. If a customer wants to swap Odoo for Salesforce, the swap is a migration of every row in `odoo`, including LangGraph execution state that has nothing to do with Odoo. The split makes it a connection-string change.
 
-**Verification:** a `test-swap-erp.sh` script that runs the demo against an Odoo backend, swaps the ERP connection string to a mock, and re-runs the demo. If both runs pass with identical output, the separation is real.
+**Verification (planned):** a script, `test-swap-erp.sh`, that runs the demo against an Odoo backend, swaps the ERP connection string to a mock, and re-runs the demo. If both runs pass with identical output, the separation is real.
 
 ---
 

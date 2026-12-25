@@ -99,4 +99,4 @@ The 2026-12-17 review found the direction right; that still holds. These refinem
 
 R19 (routes out of `app.py`), R22 (PgBouncer), R23 (HUB tenancy), R24 (one setup entry point) and R25 (generated clients) are follow-ups for the issues they touch. R24 starts in #261: `phase-deploy.sh` runs `init-keycloak.sh` after `init-openbao.sh`.
 
-The two rows that needed a decision are proposed as ADR-043 decisions 10 and 11. An earlier version of this page and of `odoo-exit-plan.md` said ADR-018 marked projects, experience and reviews for deletion. That was wrong: ADR-018 is about hardware detection, and the agents that use these records are kept.
+The two rows that needed a decision are decided in ADR-043, decisions 10 and 11. An earlier version of this page and of `odoo-exit-plan.md` said ADR-018 marked projects, experience and reviews for deletion. That was wrong: ADR-018 is about hardware detection, and the agents that use these records are kept.

@@ -1,160 +1,118 @@
-# Verification — How to Know the Platform Works
+# Verification: how to know that the platform works
 
-## Level 0 — Automated check (start here)
+Start with the automated checks. The steps after them show by hand what a script can't: that a person gets an answer, that other computers can join, and that everything comes back after a restart.
 
-    cd ~/nettrades-platform
-    ./scripts/verify-deployment.sh
+Run the commands on the Coordinator, in the folder of the repository (`cd ~/nettrades-platform`).
 
-Expect `WARN: 0  FAIL: 0` on the last line. The `PASS` count grows as
-checks are added, so it is not part of the target.
+**The address of the API.** It listens on `localhost`, unless `HUB_BIND_IP` in `deploy/docker/.env` names another address of this computer. Then use that address instead of `localhost` for port 8000. The automated checks still ask `localhost`, and report the API and Odoo as unreachable in that case.
 
-This runs the checks across 9 milestones (containers, three-DB split, modules,
-Odoo 20 readiness, access rules, runtime artifacts, launcher, health endpoints,
-OpenBao). If any check fails, the output tells you which milestone and what
-to fix. The manual levels below are for understanding *what* is being checked
-and *why*, not for replacing the script.
+## 1. The automated checks
 
----
+```bash
+./scripts/status.sh
+./scripts/verify-deployment.sh
+```
 
-Run these in order. Each one tests one level of the stack. Do not
-proceed to the next level until the current one passes.
-...
+- `status.sh` prints one line for each part: containers, API, PostgreSQL, OpenBao, disk and backup. On a new installation only `backup` may fail, until the first one (`./scripts/backup.sh`).
+- `verify-deployment.sh` runs every check. Its last lines must show `WARN: 0` and `FAIL: 0`. The number after `PASS` grows as checks are added, so it isn't part of the target.
+- `./scripts/doctor.sh` runs the same checks and prints a fix under each failure.
 
-## Level 1 — All containers running
+## 2. The services run
 
-    cd ~/nettrades-platform/deploy/docker
-    docker compose ps
+```bash
+cd deploy/docker
+docker compose ps -a
+cd ../..
+```
 
-Expect: 15 containers, all `Up`, most `(healthy)`.
+Every service is `Up`, and `(healthy)` if it has a health check. One is different on purpose: `infra-migrate` updates the databases at every start and ends with `Exited (0)`.
 
-Failures:
-- `odoo` not Up → check `docker compose logs odoo`
-- `langgraph-server` not healthy → check `docker compose logs langgraph-server`
-- `postgres` not healthy → check `docker compose logs postgres`
+If one isn't running, its log says why: `docker compose logs --tail=50 <service>`.
 
-## Level 2 — Odoo responds
+## 3. The API is ready
 
-    curl http://localhost:8069/web/health
+```bash
+curl -s http://localhost:8000/health
+curl -s http://localhost:8000/ready
+```
 
-Expect: HTTP 200.
+| Address | Expected answer | It means |
+|---|---|---|
+| `/health` | `{"status":"ok","service":"langgraph"}` | The program runs |
+| `/ready` | `"status":"ok"`, and `"ok"` for each database | It can serve requests |
 
-## Level 3 — LangGraph responds
+## 4. A person can sign in and ask
 
-    curl http://localhost:8000/health
+1. Open <http://localhost:3002/admin/login> in a browser on the Coordinator. Sign in as `admin` with `ODOO_ADMIN_PASSWORD` from `deploy/docker/.env`. The admin console opens.
+2. Open <http://localhost:3002> and ask a question. The answer appears word by word. The first one after a start can take a minute, while the model loads.
 
-Expect: `{"status":"ok","service":"langgraph"}`.
+The pages answer only on the Coordinator itself. From another computer, use an SSH tunnel: `ssh -L 3002:localhost:3002 you@your-server`.
 
-## Level 4 — The default modules installed
+If no answer comes, look at the logs of `langgraph-server` and of the engine (`llama-cpp`).
 
-    cd ~/nettrades-platform/deploy/docker
-    docker compose exec -T postgres psql -U odoo -d odoo -c \
-      "SELECT name, state FROM ir_module_module
-       WHERE name LIKE 'nettrades_%' ORDER BY name;"
+## 5. An application gets an answer
 
-Expect: the default modules (`scripts/lib/odoo-modules.sh`) show
-`state = installed`: `nettrades_core`, `nettrades_queue`,
-`nettrades_notifications`, `nettrades_llm_config`, `nettrades_gpu_admin`,
-`nettrades_wireguard` and `nettrades_onboarding`, plus `llm_openai`.
+On the Coordinator itself, the service key is enough to try it. These commands read the key from the file, so it appears neither on the screen nor in the list of running programs:
 
-The parked Odoo prototypes (ADR-039 §6: `nettrades_good_answer`,
-`nettrades_ask_someone`, `nettrades_fairness`, `nettrades_data_collection`,
-`nettrades_self_improving`) are installed only with
-`./scripts/install-modules.sh --with-parked`, so on a default install they
-show `uninstalled`. `nettrades_bridge` is retired and is never installed.
+```bash
+api() {
+    local key
+    key="$(sed -n 's/^LANGGRAPH_API_KEY=//p' deploy/docker/.env | tr -d "\"'")"
+    printf 'header = "X-API-Key: %s"\n' "$key" |
+        curl -s --config - -H "Content-Type: application/json" "$@"
+}
 
-Alternate: open the Launcher → **Modules** tab. Every default module should
-be green (Installed).
+api http://localhost:8000/v1/models
 
-## Level 5 — Admin UI is reachable
+api http://localhost:8000/v1/chat/completions \
+    -d '{"messages": [{"role": "user", "content": "What is 17 times 3?"}]}'
+```
 
-Open http://localhost:8069 in a browser. Log in as `admin`. You should
-see the **NETTRADES** app in the app switcher. Clicking it should show
-the sub-menus: Users, Companies, Projects, Fields, Reviews, Experience,
-Fairness, Ask Someone, Good Answer, etc.
+The first command lists the models, the second answers with `"choices"`. Applications use a key of their own ([Application keys](docs/developer/application-keys.md)) and the address `https://<your domain>/api/v1` ([Inference API](docs/developer/inference-api.md)).
 
-## Level 6 — Chat works end-to-end
+## 6. Another computer joins
 
-Open http://localhost:3002 in a browser. Send `hello`. You should get
-a response within 30 seconds.
+Install a [GPU worker](docs/developer/gpu-worker.md) or let a [NODE](docs/developer/node-architecture.md#joining-a-coordinator-and-the-gpu-worker-role-181) join, then:
 
-If the response is slow or fails:
-- Check the LangGraph log: `docker compose logs --tail=50 langgraph-server`
-- Check the inference backend: `docker compose logs --tail=20 dynamo` (or `llama-cpp`)
+```bash
+api http://localhost:8000/nodes
+```
 
-## Level 7 — Tool calls reach Odoo
+The computer is in the list with `"is_healthy": true` after about 10 seconds. Switch it off: within 40 seconds it says `false`, and the Coordinator sends it no more work.
 
-In the chat, send:
+## 7. Everything comes back after a restart
 
-    create a project called "Verification Test" with a budget of 1000
+Restart the computer. Within a few minutes, step 1 passes again and the web chat answers. Nobody has to start anything by hand.
 
-Expect: LangGraph calls `create_project` via the gateway. Odoo creates
-a `nettrades.project` record.
+## 8. A backup can be restored
 
-Verify:
+```bash
+./scripts/backup.sh
+```
 
-    docker compose exec -T postgres psql -U odoo -d odoo -c \
-      "SELECT id, title, budget FROM nettrades_project ORDER BY id DESC LIMIT 5;"
+[Backup and restore](docs/developer/backup-and-restore.md) explains how to restore it, also on another computer. Try that once before you need it.
 
-Expect: the newly created project appears.
+## 9. The Launcher starts
 
-## Level 8 — Tenant isolation
+```bash
+cd launcher
+npm install
+npm start
+```
 
-(This requires two test users in different companies. Create them if
-they don't exist.)
+The window opens and shows this computer. `npm test` runs its tests.
 
-Log in as User A (Company A). Create a project. Log in as User B
-(Company B). Search for projects. User B should NOT see User A's
-project.
+## 10. From nothing
 
-## Level 9 — NODE failure recovery
+The hardest test is a new computer with Ubuntu 24.04. Install a Coordinator there as described in [Getting started, Path B](docs/developer/getting-started.md#path-b-the-coordinator-enterprise-server). The installation must end without an error, and steps 1 to 5 must pass.
 
-(Requires a working RPC cluster with at least 2 NODEs.)
+CI does the same for pull requests that change the installation: the check **Fresh install on a new runner**.
 
-1. Start a conversation in the AI Chat UI. Send several messages so
-   the thread has history.
-2. In another terminal, stop one NODE's `rpc-server`.
-3. Send the next message.
+## Checked by tests, not by hand
 
-Expect:
-- An error message in the chat: *"Cluster interrupted. Retry."*
-- The conversation history is intact.
-- The next message after retry succeeds (with the recomputed cluster).
-
-## Level 10 — Persistence across restart
-
-1. Complete a conversation.
-2. `docker compose stop odoo langgraph-server`
-3. `docker compose up -d odoo langgraph-server`
-4. Reload the chat. Send a follow-up message to the same thread.
-
-Expect: the reply reflects the earlier conversation. This proves the
-checkpointer works.
-
-## Level 11 — Launcher build
-
-    cd ~/nettrades-platform/installer
-    npm install
-    npm run build:linux
-    npm start
-
-Expect: the Electron window opens with the NETTRADES dashboard.
-
-## Level 12 — Full deployment from scratch
-
-(Do this on a fresh VM. It's the ultimate test.)
-
-    git clone https://github.com/nettrades/nettrades-platform.git
-    cd nettrades-platform
-    chmod +x scripts/*.sh scripts/lib/*.sh
-    ./scripts/nettrades-setup.sh all
-
-Expect: the installer completes with `ALL MODULES INSTALLED SUCCESSFULLY`.
-
-This is the acceptance test. If it passes on a fresh VM, the platform
-is deployable.
-
-The script 
-
-scripts/check-health.sh script
-
-Runs every check in VERIFICATION.md Level 1–4 and prints pass/fail. You run this once after every change
+| What | Tests in `src/core/tests/` |
+|---|---|
+| Nobody sees another workspace's data | `test_tenancy.py`, `test_identity_access.py` |
+| Nothing leaves in 100% Sovereign AI | `test_operational_mode.py`, `test_ai_router.py` |
+| A revoked or expired key stops working | `test_application_keys.py` |
+| A backup restores completely | `test_backup_restore.py` |

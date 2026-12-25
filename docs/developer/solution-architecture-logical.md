@@ -92,7 +92,7 @@ flowchart TB
     subgraph Data["💾 Data & Persistence Layer"]
         direction TB
         
-        PostgreSQL["PostgreSQL 18 + pgvector<br>━━━━━━━━━━━━━━━━<br>• Odoo Transactional Data<br>• Vector Embeddings (RAG)<br>• LangGraph Checkpoints<br>• Full-Text Search<br>• ACID Transactions"]
+        PostgreSQL["PostgreSQL 16 + pgvector<br>━━━━━━━━━━━━━━━━<br>• Odoo Transactional Data<br>• Vector Embeddings (RAG)<br>• LangGraph Checkpoints<br>• Full-Text Search<br>• ACID Transactions"]
         
         Valkey["Valkey 8 (Redis-compatible)<br>━━━━━━━━━━━━━━━━<br>• Session Storage<br>• ORM Cache<br>• Bus Notifications (Pub/Sub)<br>• Rate Limiting<br>• Job Locks"]
         
@@ -363,7 +363,7 @@ MCP-Odoo Bridge: Enables AI agents to call Odoo functions and execute CRUD opera
 
 # 4. Data & Persistence Layer
 
-### Component: PostgreSQL 18 + pgvector	
+### Component: PostgreSQL 16 + pgvector	
 Purpose: Odoo transactional data, vector embeddings for RAG, LangGraph checkpoints, full-text search	
 Technology: SQL, pgvector extension
 

@@ -1,5 +1,11 @@
 # USER PERSPECTIVE — Use Case Diagram
 
+> **Status (ADR-043).** This diagram shows an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
+
 Purpose: Shows how different types of users interact with the platform and what business capabilities are available to each role.
 
 ---

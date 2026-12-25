@@ -8,23 +8,24 @@ This page answers common questions from developers contributing to or extending 
 
 ### What technologies does the platform use?
 
-- **Backend**: Python (Odoo 19 CE, LangGraph, FastAPI)
-- **Database**: PostgreSQL 17 with pgvector
+- **Coordinator**: Python (FastAPI, LangGraph)
+- **NODE**: Go (the daemon), Electron (the Launcher)
+- **Inference**: llama.cpp; vLLM, SGLang and NVIDIA Dynamo can be connected
+- **Database**: PostgreSQL 16 with pgvector
 - **Caching**: Valkey (Redis-compatible)
 - **Containerisation**: Docker and Kubernetes (Talos)
-- **GPU orchestration**: NVIDIA Dynamo (with vLLM and llama.cpp)
-- **Networking**: WireGuard, mDNS/Avahi
-- **Security**: gVisor container isolation
-- **Frontend**: Odoo's Owl framework (JavaScript), Electron (Launcher)
+- **Networking**: TLS between NODEs and the Coordinator, WireGuard between networks
+- **Security**: OpenBao for secrets, Keycloak for sign-in, gVisor to isolate containers
+- **Business systems**: Odoo 19 CE as an optional connector
 
 ### How do I set up a development environment?
 
-Follow the [Developer Getting Started Guide](getting-started.md). It covers everything from installing dependencies to running Odoo locally.
+Follow the [Developer Getting Started Guide](getting-started.md). It has the steps for the NODE, the Coordinator and the code.
 
 ### What is the code structure?
 
-- `src/core/` – LangGraph supervisor and sub-agents
-- `src/agent/` – Distributed GPU node agent
+- `src/core/` – The Coordinator: API, AI Router, supervisor and sub-agents
+- `nettrades-netsvc/` – The NODE daemon (Go)
 - `odoo-modules/` – Custom Odoo modules (LGPL-3.0)
 - `third-party/` – Vendored dependencies (do not modify)
 - `deploy/` – Deployment scripts and configurations
@@ -71,130 +72,127 @@ Full template: [Building Odoo Modules](building-odoo-modules.md).
 
 ### How do I integrate with NVIDIA Dynamo?
 
-The inference integration is already handled by the `inference_tools.py` module. To use Dynamo directly:
+Register it as a [data-centre engine](inference-providers.md): its address, its key and the models it serves. The [AI Router](ai-router.md) then sends it the requests for these models. vLLM and SGLang servers work the same way.
 
-```python
-from src.core.tools.inference_tools import get_inference_backend
+### How do I add another inference engine?
 
-backend = get_inference_backend()  # Returns 'dynamo', 'vllm', or 'llama_cpp'
-response = await backend.invoke(messages)
+An engine with OpenAI's API can be registered as it is, with the kind `openai-compatible` ([Inference providers](inference-providers.md)). That needs no change to the code.
 
+---
 
+## API & Integration
 
-API & Integration
-What authentication is required for the /invoke endpoint?
+### How does an application use the models?
 
-You need to set the X-API-Key header to the value of LANGGRAPH_API_KEY from your environment.
-How do I test the API locally?
+Through the Coordinator's [inference API](inference-api.md), which has the format of OpenAI's API. The application needs an [application key](application-keys.md):
 
-Run Odoo and LangGraph locally, then use curl to send requests to http://localhost:8000/invoke (or the FastAPI port).
-
-Example:
-bash
-
-curl -X POST http://localhost:8000/invoke \
+```bash
+curl https://your-domain/api/v1/chat/completions \
+  -H "Authorization: Bearer $NETTRADES_KEY" \
   -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"input": {"messages": [{"role":"user","content":"Hello"}]}}'
+  -d '{"model": "auto", "messages": [{"role": "user", "content": "Hello"}]}'
+```
 
-How do I add a new inference backend?
+On the server itself, the address is `http://localhost:8000/v1`. With the model `auto`, the router chooses one from the administrator's list.
 
-    Add the backend configuration to src/core/tools/inference_tools.py
+### How does a program use the agents?
 
-    Add health checking logic
+`POST /invoke`, with an application key that has the scope `agents`. [API examples](api-examples.md) shows requests, and the [API reference](api-reference.md) lists every route.
 
-    Update the provider router to include the new backend
+---
 
-    Update the LLM_BASE_URL and OPENAI_API_KEY environment variables
+## Installation & Odoo modules
 
-Troubleshooting
-The virtual environment is not found
+### The virtual environment is not found
 
-Run Phase 1 first:
-bash
+Phase 1 makes it. Run it again:
 
+```bash
 ./scripts/nettrades-setup.sh dev --force
+```
 
-NVIDIA Dynamo is not starting
+### The inference engine doesn't start
 
-Check the logs:
-bash
+```bash
+cd ~/nettrades-platform/deploy/docker
+docker compose logs --tail=50 llama-cpp
+ls -lh dynamo-data/models/
+```
 
-docker compose logs dynamo
+If the model file that `.env` names (`MODEL_FILE`) is missing, download it again from the project's folder. `./scripts/download-model.sh --help` lists the models:
 
-Ensure the model exists in deploy/docker/dynamo-data/models/.
-llama.cpp is not starting
+```bash
+./scripts/download-model.sh --model qwen3.5-4b
+```
 
-Check that a GGUF model exists:
-bash
-
-ls -la deploy/docker/dynamo-data/models/*.gguf
-
-If missing, download one:
-bash
-
-./scripts/download-model.sh --model deepseek-1.5b --format gguf
-  
 ### How do I migrate from a single VM to Kubernetes?
 
-Run `./scripts/nettrades-setup.sh k8s --auto` to deploy the platform on a Talos Kubernetes cluster. This will preserve your data.
+[Kubernetes deployment](kubernetes-deployment.md) describes the target. The setup doesn't move your data: make a [backup](backup-and-restore.md) first and restore it there.
 
 ### How do I install the Odoo modules after deployment?
 
-Run `./scripts/install-modules.sh --force` from the project root. If the command-line tool fails, you can install the modules via the Odoo UI:
+Phase 4 installs them. To repeat it, run `./scripts/install-modules.sh --force` in the project's folder. If that fails, install them in Odoo:
 
-1. Log in to Odoo (`http://localhost:8069`) as `admin` / `admin`
-2. Go to **Apps** → Click **Update Apps List**
-3. Search for each `nettrades_*` module and click **Install**
+1. Sign in to Odoo (`http://localhost:8069`) as `admin`. The password is `ODOO_ADMIN_PASSWORD` in `deploy/docker/.env`.
+2. Go to **Apps** and click **Update Apps List**.
+3. Search for each `nettrades_*` module and click **Install**.
 
-### How do I upgrade Odoo modules?
+`--with-parked` also installs the parked prototypes (ADR-039 §6).
 
-Run `./scripts/backup.sh`, `git pull` and `./scripts/nettrades-setup.sh --phases=2,4 --force`. Phase 2 builds the modules into Odoo's image and Phase 4 updates them. The data stays.
+### How do I upgrade the Odoo modules?
+
+```bash
+./scripts/backup.sh
+git pull
+./scripts/nettrades-setup.sh --phases=2,4 --force
+```
+
+Phase 2 builds the modules into Odoo's image and Phase 4 updates them. The data stays.
 
 ### Why do modules show "Activate" instead of "Upgrade"?
 
-This means the modules are **not installed yet** – they are available but not active. Click **Install** (which becomes "Activate") to install them. If you have run `install-modules.sh` and they still show "Activate", the installation may have failed due to a database connection issue. Check the logs and ensure `db_password` in `odoo.conf` matches `POSTGRES_PASSWORD` in `.env`.
+They are available but not installed. Click **Activate** to install one. If `install-modules.sh` ran and they still show "Activate", its output says why; often Odoo could not sign in to the database (see [Password authentication failed](#password-authentication-failed-for-user-odoo)).
+
+---
 
 ## Networking & Security
 
 ### How do I secure my deployment?
 
-- Run `phase-system.sh` (Phase 0) to configure UFW, fail2ban, and disable root SSH.
-- Use Let's Encrypt TLS via Traefik (automatic).
-- Change default passwords (Grafana, NVIDIA Dynamo).
-- Restrict SSH access to trusted IPs.
+- Phase 0 sets up the firewall (UFW), fail2ban and SSH: no sign-in as root, and passwords only from your own network.
+- The installer makes random passwords and keys. They are in `deploy/docker/.env`: keep that file, and the [recovery kit](backup-and-restore.md), to yourself.
+- With a public domain, Traefik gets certificates from Let's Encrypt.
+- Give each application a key of its own, with only the rights it needs.
 
-### Why is WireGuard required?
+### Do my computers need WireGuard?
 
-WireGuard provides kernel-level network isolation for GPU nodes. It ensures that only authorised peers can communicate, preventing unauthorised access to the GPU network.
+Not in the same private network: NODEs and GPU workers talk to the Coordinator over TLS, and check its own certificate. Between networks, traffic goes through WireGuard (ADR-009). [Installing a GPU worker](gpu-worker.md) shows both.
 
-### Can I use another VPN instead of WireGuard?
+### How do I reach the services from outside?
 
-No. The platform is tightly integrated with WireGuard for AllowedIPs enforcement and performance. Replacing it would require significant changes to the GPU agent and peer manager.
-
-### How do I expose services externally?
-
-Traefik acts as the ingress controller. It automatically obtains SSL certificates and routes traffic based on hostnames. Configure your DNS with wildcard records (e.g., `*.yourdomain.com`) to enable subdomain routing.
+Traefik takes the requests on ports 80 and 443 and sends them on by host name and path. Your domain needs a DNS record that points to the server, and so does each subdomain that you use. The admin console and the web chat answer only on the server itself ([how to open them](getting-started.md#open-it)).
 
 ### How do I check if the platform is healthy?
 
-Run `./scripts/health-check.sh` (if created) or manually check:
-- Odoo: `curl http://localhost:8069`
-- LangGraph: `curl http://localhost:8000/health`
-- PostgreSQL: `docker exec docker-postgres-1 pg_isready -U odoo`
+```bash
+./scripts/status.sh              # one line per part
+./scripts/verify-deployment.sh   # every check
+./scripts/doctor.sh              # the same, with a fix under each failure
+```
+
+---
 
 ## Monitoring & Alerts
 
 ### What monitoring tools are included?
 
-- **Prometheus** for metrics collection.
-- **Grafana** for dashboards.
-- **Alertmanager** for alerting.
-- Built-in GPU health watchdog and utilisation alerts.
+- **Prometheus** collects the metrics.
+- **Alertmanager** sends the alerts.
+- **Grafana** shows dashboards. None comes with the installation yet.
 
 ### How do I view logs?
 
-For Docker Compose: `docker compose logs --tail=100 <service>`. For Kubernetes: `kubectl logs -n <namespace> <pod>`.
+For Docker Compose: `docker compose logs --tail=100 <service>` in `deploy/docker`. For Kubernetes: `kubectl logs -n <namespace> <pod>`.
 
 ### How do I set up alerts?
 
@@ -202,148 +200,87 @@ Add rules to `deploy/docker/prometheus/rules/` (any `*.yml` file there is loaded
 
 ### Can I integrate with external monitoring (e.g., Datadog, New Relic)?
 
-Yes. You can export Prometheus metrics to external systems using the Prometheus remote write feature or use the Prometheus exporter endpoints.
+Yes. Use Prometheus' remote write, or let the other system read the exporters.
+
+---
 
 ## Scalability
 
-### How do I add more GPU nodes?
+### How do I add more GPUs?
 
-Deploy the GPU agent on new machines using the installer script. They will automatically register with the central Odoo instance and join the pool.
+Install a [GPU worker](gpu-worker.md) on each computer, or [register an engine](inference-providers.md) that runs on them.
 
-### How do I scale the platform horizontally?
+### How do I handle a high load?
 
-Move to Kubernetes (Talos) and use Horizontal Pod Autoscalers. You can also add more worker nodes and adjust replica counts.
+- Add engines with the same model. The [AI Router](ai-router.md) shares the requests between them and prefers the one that is quickest at the moment.
+- In a data centre, use vLLM, SGLang or NVIDIA Dynamo: they answer many requests at once.
+- Splitting one model across several computers makes a larger model possible, not faster answers ([RPC clusters](rpc-clusters.md)).
 
-### What is the maximum number of users the platform can support?
+[Performance tuning](performance-tuning.md) has the settings.
 
-The platform is designed to scale. With proper hardware and Kubernetes, it can support millions of users. The single-VM deployment is limited to a few hundred concurrent users.
-
-### How do I handle high inference load?
-
-Add more GPU nodes, enable vLLM with tensor parallelism, and use NVIDIA Dynamo's scheduling policies. For very high load, consider distributed inference across multiple clusters.
+---
 
 ## Maintenance & Upgrades
 
 ### How do I update the platform?
 
-For Docker Compose: run `./scripts/backup.sh`, `git pull` and `./scripts/nettrades-setup.sh coordinator --force`. It keeps the data, the passwords and `.env`. For Kubernetes: update the manifests and let Argo CD sync.
+For Docker Compose:
+
+```bash
+cd ~/nettrades-platform
+./scripts/backup.sh
+git pull
+./scripts/nettrades-setup.sh coordinator --force
+```
+
+`--force` repeats the finished phases with the new code. It keeps the data, the passwords and `.env`; in production mode it asks once before the services stop and start again. Only `--reset-data` deletes the data.
+
+For Kubernetes: update the manifests and let Argo CD sync.
 
 ### How do I change the database password?
 
-1. Update `POSTGRES_PASSWORD` in `.env`
-2. Update `db_password` in `deploy/docker/config/odoo.conf`
-3. Run `docker exec -it docker-postgres-1 psql -U odoo -c "ALTER USER odoo WITH PASSWORD 'new_password';"`
-4. Restart Odoo: `docker compose restart odoo`
+1. Change `POSTGRES_PASSWORD` in `deploy/docker/.env`.
+2. Give PostgreSQL the same password: run `docker exec -it docker-postgres-1 psql -U odoo` and type `\password odoo`. It asks for the new password without showing it.
+3. Start the services that use it again: `cd deploy/docker && docker compose up -d`
 
 ### What is the recommended way to run Odoo for development?
 
-Use Docker Compose: `cd deploy/docker && docker compose up -d`. This ensures all services (PostgreSQL, Odoo, LangGraph, etc.) are properly networked. Avoid running `odoo-bin` directly from Windows or WSL, as it will fail to resolve the `postgres` hostname.
+Docker Compose: `cd deploy/docker && docker compose up -d`. PostgreSQL, Odoo and the Coordinator then share a network. `odoo-bin` on the computer itself doesn't find the host name `postgres`.
 
-### Where are the Odoo logs stored?
-
-Inside the container at `/var/log/odoo/odoo.log`. If you have mounted `./odoo-logs:/var/log/odoo` in `docker-compose.yaml`, logs will appear in `deploy/docker/odoo-logs/odoo.log` on the host.
-
-### How do I view Odoo logs?
+### How do I view the Odoo logs?
 
 ```bash
-# From the deploy/docker directory
+cd ~/nettrades-platform/deploy/docker
 docker compose logs -f odoo
-
-# Or, if you mounted logs to the host
-tail -f odoo-logs/odoo.log
-
-
+tail -f odoo-logs/odoo.log     # the file on the computer
+```
 
 ### How do I check if all modules are installed?
 
-Log in to Odoo, go to Apps → search for nettrades. All installed modules will show the Upgrade button; uninstalled modules show Install.
+In Odoo, go to **Apps** and search for nettrades. Installed modules show **Upgrade**, the others **Activate**.
 
-### Troubleshooting Common Issues
+---
 
-#### Password authentication failed for user "odoo"
+## Troubleshooting
 
-##### Symptom: Odoo logs show FATAL: password authentication failed for user "odoo".
+[Troubleshooting](troubleshooting.md) has more, with a checklist.
 
-##### Solution:
+### Password authentication failed for user "odoo"
 
-* Check the password in `odoo.conf`: `grep db_password deploy/docker/config/odoo.conf`
+The password in `deploy/docker/.env` (`POSTGRES_PASSWORD`) and the one in PostgreSQL differ. That happens when `.env` was made anew while the database was kept. Steps 2 and 3 of [How do I change the database password?](#how-do-i-change-the-database-password) give PostgreSQL the one from `.env`.
 
-* Check the password in PostgreSQL: `docker exec docker-postgres-1 printenv POSTGRES_PASSWORD`
+### Could not translate host name "postgres"
 
-* If they don't match, repeat Phase 2. It sets the database's password to the one in `.env`, and the data stays:
+Odoo runs outside Docker, where nobody knows this name. Use Docker Compose: `cd deploy/docker && docker compose up -d`.
 
-```bash
+### Odoo returns 502 or "Connection refused"
 
-    ./scripts/nettrades-setup.sh --phases=2 --force
-```
+1. Wait half a minute: PostgreSQL may still be starting.
+2. See whether Odoo runs, and what it says: `docker compose ps odoo` and `docker compose logs --tail=50 odoo`
+3. Restart it: `docker compose restart odoo`
 
-#### Odoo modules show "Activate" not "Upgrade"
+---
 
-##### Symptom: After running install-modules.sh --force, modules still show the Activate button.
+## Support
 
-Root cause: The modules are not installed. This can happen if the installation script failed due to database connection issues (password mismatch) or if modules have unmet dependencies.
-
-##### Solution:
-
-Ensure the database password is correct (see above).
-
-    Run the installation script again with verbose output:
-    ```bash
-
-    ./scripts/install-modules.sh --force
-    ```
-
-If it still fails, install manually via Odoo UI:
-
-* Log in to Odoo
-
-* Go to Apps → Update Apps List
-
-* Search for `nettrades_core` → Install
-
-* Repeat for all `nettrades_*` modules
-
-
-#### Could not translate host name "postgres"
-
-##### Symptom: When running `odoo-bin` directly, you see `could not translate host name "postgres" to address`.
-
-Root cause: You are running Odoo outside Docker, so the hostname `postgres` is not resolvable on your Windows/WSL host.
-
-##### Solution:
-
-* Use Docker Compose: `cd deploy/docker && docker compose up -d`
-
-* Or if you must run Odoo directly, change `db_host = localhost` in `odoo.conf` and ensure PostgreSQL is running on `localhost`.
-
-#### Odoo returns 502 / Connection refused
-
-##### Symptom: `http://localhost:8069` returns `502 Bad Gateway` or `Connection refused`.
-
-##### Solution:
-
-* Check if Odoo is running: `docker ps | grep odoo`
-
-* Check logs: `docker compose logs odoo --tail 50`
-
-* Wait 30 seconds for PostgreSQL to become healthy.
-
-* Restart Odoo: `docker compose restart odoo`
-
-#### Next Steps
-
-After deploying, consider:
-
-* Configuring fairness settings: Settings → Technical → Fairness → Global Configuration
-
-* Letting a GPU worker or another NODE join: create an enrolment token in the Launcher's **Tokens** tab (or `POST /nodes/enrolment-tokens`), then run the installer on that computer with `--token-file`
-
-* Enabling bridge routing: Settings → Technical → Bridge → Global Configuration
-
-* Configuring self-service onboarding: Settings → General Settings → Sign Up → Allow external users to sign up
-
-* Installing the default NETTRADES modules: `./scripts/install-modules.sh --force` (add `--with-parked` for the parked Odoo prototypes, ADR-039 §6)
-
-#### Support
-
-For further assistance, open a GitHub issue or reach out on our community channels.
+For further help, open a [GitHub issue](https://github.com/nettrades/nettrades-platform/issues).

@@ -1,5 +1,11 @@
 # LangGraph Agent State Machine Diagram
 
+> **Status (ADR-043).** Some diagrams on this page show an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
+
 ## 1. Overview
 
 The NETTRADES platform uses LangGraph to orchestrate a **multi-agent state machine** that handles all user interactions, intent classification, medical/legal screening, and routing to specialised sub-agents. The supervisor agent is the central orchestrator.
@@ -404,7 +410,7 @@ Once the deployment finishes, you can verify cuVS is installed:
 
 ```bash
 
-cd /root/nettrades-platform
+cd ~/nettrades-platform
 source .venv/bin/activate
 python3 -c "from cuvs.neighbors import cagra; print('cuVS installed successfully!')"
 

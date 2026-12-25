@@ -46,7 +46,7 @@ It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRAD
 **Manual backup:**
 
 ```bash
-cd /root/nettrades-platform/deploy/docker
+cd ~/nettrades-platform/deploy/docker
 docker exec postgres pg_dump -U odoo odoo > backups/nettrades_$(date +%Y%m%d).sql
 ```
 
@@ -54,7 +54,7 @@ docker exec postgres pg_dump -U odoo odoo > backups/nettrades_$(date +%Y%m%d).sq
 
 ```bash
 
-cd /root/nettrades-platform/deploy/docker
+cd ~/nettrades-platform/deploy/docker
 tar -czf backups/filestore_$(date +%Y%m%d).tar.gz ./odoo-data/
 ```
 
@@ -62,7 +62,7 @@ tar -czf backups/filestore_$(date +%Y%m%d).tar.gz ./odoo-data/
 
 ```bash
 
-cd /root/nettrades-platform/deploy/docker
+cd ~/nettrades-platform/deploy/docker
 tar -czf backups/models_$(date +%Y%m%d).tar.gz ./dynamo-data/models/
 ```
 
@@ -70,7 +70,7 @@ tar -czf backups/models_$(date +%Y%m%d).tar.gz ./dynamo-data/models/
 
 ```bash
 
-cd /root/nettrades-platform
+cd ~/nettrades-platform
 ./scripts/backup.sh
 ```
 
@@ -125,7 +125,7 @@ kubectl apply -f restore-cnpg.yaml
 
 ```bash
 
-cd /root/nettrades-platform
+cd ~/nettrades-platform
 ./scripts/restore.sh ~/.nettrades/backups/nettrades-backup-YYYYMMDD_HHMMSS.tar.gz
 ```
 
@@ -152,7 +152,7 @@ the kit's `.env` holds the backup repository's settings.
 
 ```bash
 
-cd /root/nettrades-platform/deploy/docker
+cd ~/nettrades-platform/deploy/docker
 docker compose down
 ```
 
