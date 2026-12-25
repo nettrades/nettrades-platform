@@ -143,7 +143,7 @@ def _route_declares(scope, kind: str) -> bool:
             if kind == "signin"
             else access.accepts_application_key
         )
-        routes = [r for r in router.routes if test(r)]
+        routes = [r for r in access.every_route(router.routes) if test(r)]
         cache = (router.routes, len(router.routes), routes)
         setattr(app.state, attr, cache)
     for route in cache[2]:

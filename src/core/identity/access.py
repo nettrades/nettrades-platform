@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import unquote_to_bytes
 
+import fastapi.routing
 from fastapi import HTTPException, Request
 
 import application_keys
@@ -339,6 +340,14 @@ def require_access(scope: str):
     dependency.accepts_application_key = True
     dependency.scope = scope
     return dependency
+
+
+def every_route(routes) -> list:
+    """All routes of an app with their full paths, also those of routers that
+    were added with include_router. Newer FastAPI versions keep such a router
+    as one entry of `app.routes`; iter_route_contexts opens it."""
+    opened = getattr(fastapi.routing, "iter_route_contexts", None)
+    return list(opened(routes)) if opened else list(routes)
 
 
 def _declares(route, attribute: str) -> bool:
