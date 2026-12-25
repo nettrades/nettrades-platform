@@ -672,7 +672,7 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
 
     got = sorted(
         (sorted(r.methods)[0], r.path)
-        for r in app_module.app.routes
+        for r in access.every_route(app_module.app.routes)
         if access.accepts_application_key(r)
     )
     assert got == sorted(
@@ -690,6 +690,6 @@ def test_the_routes_that_accept_application_keys_are_exactly_these():
     # No route accepts both a sign-in and an application key.
     assert not [
         r
-        for r in app_module.app.routes
+        for r in access.every_route(app_module.app.routes)
         if access.accepts_application_key(r) and access.accepts_signin(r)
     ]
