@@ -196,6 +196,21 @@ check_docker() {
     return 0
 }
 
+# Removes the containers of this installation whose service this version no
+# longer has: Compose leaves them running, and they keep their ports. Their
+# volumes stay. $1 is the folder of the Compose files; a service counts as known
+# if any of them names it, so optional parts (docker-compose.*.yaml) stay.
+nettrades_remove_retired_containers() {
+    local dir="$1" id service
+    while IFS=$'\t' read -r id service; do
+        if [[ -n "$service" ]] && ! grep -qE "^  ${service}:" "$dir"/docker-compose*.yaml; then
+            log_info "Removing the container of '$service': this version doesn't have it any more."
+            docker rm -f "$id" > /dev/null < /dev/null || log_warning "Container $id could not be removed."
+        fi
+    done < <(docker ps -a --filter "label=com.docker.compose.project.working_dir=$dir" \
+        --format '{{.ID}}\t{{.Label "com.docker.compose.service"}}' 2>/dev/null)
+}
+
 check_kubectl() {
     if ! command -v kubectl &>/dev/null; then
         log_error "kubectl not found. Please install kubectl."

@@ -327,10 +327,12 @@ def test_help_matches_what_the_profiles_do(tmp_path):
 
 def test_profiles_and_phases_agree():
     setup = (SCRIPTS / "nettrades-setup.sh").read_text()
-    # Both profile tables (wizard and command line) know the tier names.
-    assert setup.count("coordinator|sub-hub) PHASES=(0 1 2 4 5 6)") == 2
-    assert setup.count("node|spoke) PHASES=(2)") == 2
-    assert setup.count("all)       PHASES=(0 1 2 4 5 6)") == 2
+    # One table, for a profile on the command line and for the answer to "What
+    # do you want to install?". It knows the tier names.
+    assert setup.count("coordinator|sub-hub) PHASES=(0 1 2 4 5 6)") == 1
+    assert setup.count("node|spoke) PHASES=(2)") == 1
+    assert setup.count("all)       PHASES=(0 1 2 4 5 6)") == 1
+    assert len(re.findall(r"PHASES=\(0", setup)) == 5  # no second table
     # A Coordinator deploys the full stack, which phase-deploy.sh runs only
     # in "hub" mode.
     deploy = (SCRIPTS / "phase-deploy.sh").read_text()
