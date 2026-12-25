@@ -4,8 +4,9 @@
 decision 9). What a rule says is described in model_rules.py.
 
   GET    /model-rules           the organisation's rule and the workspaces'
-                                own, who changed them last, and which models
-                                are served now (readers)
+                                own, who changed them last, the workspaces
+                                without one, and which models are served now
+                                (readers)
   PUT    /model-rules/{scope}   set the rule of "organisation" or of a
                                 workspace (its ID); every setting is needed
                                 (admin)
@@ -19,10 +20,16 @@ decision 9). What a rule says is described in model_rules.py.
 Readers are the admin, operator and auditor roles. The service key also
 works; an application key never does.
 
-A rule whose default model nothing serves would leave every request without
-an answer, and a slip of the pen is enough for that. So such a rule is
-refused with 409, unless the request says even_if_not_served=true: an
-administrator can prepare a rule before its engine runs.
+A change is refused with 409, and a code in the answer, when it would
+probably be a mistake:
+
+  not_served          nothing serves the rule's model now, so every request
+                      would be left without an answer. An administrator who
+                      prepares a rule before its engine runs says
+                      even_if_not_served=true.
+  changed_meanwhile   the request has the version of the rules it was decided
+                      on (from GET /model-rules), and somebody has changed a
+                      rule since.
 """
 
 import logging
@@ -34,6 +41,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import model_rules
 import placement
 import router_policy
+import tenancy
 from identity import access as identity_access
 from routes._shared import infra_pool
 
@@ -61,33 +69,39 @@ def _not_served(rule: dict) -> list[str]:
     return [m for m in named if m not in served]
 
 
-def _shown(rule: dict) -> dict:
+def _shown(rule: dict, names: dict) -> dict:
     at = rule.get("changed_at")
+    by = rule.get("changed_by", "")
     return {
         **{k: rule[k] for k in model_rules.DEFAULTS},
         "not_served_now": _not_served(rule),
-        "changed_by": rule.get("changed_by", ""),
+        "changed_by": by,
+        "changed_by_name": names.get(by, ""),
         "changed_at": at.isoformat() if at else None,
     }
 
 
-def _body(rows: list[dict]) -> dict:
-    organisation = _shown(model_rules.DEFAULTS)
+async def _body(pool, now: dict) -> dict:
+    """The answer, from model_rules.overview()."""
+    names = await tenancy.names_of(pool, [r["changed_by"] for r in now["rules"]])
+    organisation = _shown(model_rules.DEFAULTS, names)
     workspaces = []
-    for row in rows:
+    for row in now["rules"]:
         if row["scope"] == model_rules.ORGANISATION:
-            organisation = _shown(row)
+            organisation = _shown(row, names)
         else:
             workspaces.append(
                 {
                     "workspace_id": row["scope"],
                     "name": row["workspace_name"],
-                    **_shown(row),
+                    **_shown(row, names),
                 }
             )
     return {
+        "version": now["version"],
         "organisation": organisation,
         "workspaces": workspaces,
+        "workspaces_without_a_rule": now["others"],
         "served_models": sorted(placement.served_models()),
         "automatic_models": [
             e["model"] for e in router_policy.current()["auto_models"]
@@ -108,9 +122,10 @@ async def get_model_rules(request: Request):
     """Which model answers: the rules, and what they can choose from."""
     pool = infra_pool(request)
     try:
-        return _body(await model_rules.read(pool))
+        now = await model_rules.overview(pool)
     except Exception as e:
         raise _unavailable("the rules for the models can't be read", e) from None
+    return await _body(pool, now)
 
 
 @router.get("/model-rules/changes", dependencies=[Depends(_reader)])
@@ -123,7 +138,24 @@ async def get_model_rule_changes(
         rows = await model_rules.changes(pool, limit)
     except Exception as e:
         raise _unavailable("the changes can't be read", e) from None
-    return {"changes": [r | {"changed_at": r["changed_at"].isoformat()} for r in rows]}
+    names = await tenancy.names_of(pool, [r["changed_by"] for r in rows])
+    return {
+        "changes": [
+            r
+            | {
+                "changed_by_name": names[r["changed_by"]],
+                "changed_at": r["changed_at"].isoformat(),
+            }
+            for r in rows
+        ]
+    }
+
+
+def _changed_meanwhile(e: Exception) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"code": "changed_meanwhile", "error": str(e)},
+    )
 
 
 def _refuse_if_nothing_would_answer(rule: dict) -> None:
@@ -139,6 +171,7 @@ def _refuse_if_nothing_would_answer(rule: dict) -> None:
     raise HTTPException(
         status_code=status.HTTP_409_CONFLICT,
         detail={
+            "code": "not_served",
             "error": f"nothing serves {', '.join(missing)} now, so requests would"
             " get no answer; check the name, or save the rule anyway with"
             " even_if_not_served=true",
@@ -153,6 +186,7 @@ async def put_model_rule(
     req: _Rule,
     request: Request,
     even_if_not_served: bool = False,
+    version: Optional[int] = None,
     caller: identity_access.Caller = Depends(_admin),
 ):
     """Decide which model answers. It applies at once here, and within
@@ -162,8 +196,8 @@ async def put_model_rule(
         rule = model_rules.validate(req.model_dump())
         if not even_if_not_served:
             _refuse_if_nothing_would_answer(rule)
-        return _body(
-            await model_rules.set_rule(pool, scope, rule, changed_by=caller.changed_by)
+        now = await model_rules.set_rule(
+            pool, scope, rule, changed_by=caller.changed_by, version=version
         )
     except ValueError as e:
         raise HTTPException(
@@ -171,26 +205,32 @@ async def put_model_rule(
         ) from None
     except model_rules.NotFound as e:
         raise HTTPException(status_code=404, detail={"error": str(e)}) from None
+    except model_rules.ChangedMeanwhile as e:
+        raise _changed_meanwhile(e) from None
     except HTTPException:
         raise
     except Exception as e:
         raise _unavailable("the rule was not saved", e) from None
+    return await _body(pool, now)
 
 
 @router.delete("/model-rules/{scope}")
 async def delete_model_rule(
     scope: str,
     request: Request,
+    version: Optional[int] = None,
     caller: identity_access.Caller = Depends(_admin),
 ):
     """Take a rule away."""
     pool = infra_pool(request)
     try:
-        was, rows = await model_rules.remove_rule(
-            pool, scope, changed_by=caller.changed_by
+        was, now = await model_rules.remove_rule(
+            pool, scope, changed_by=caller.changed_by, version=version
         )
+    except model_rules.ChangedMeanwhile as e:
+        raise _changed_meanwhile(e) from None
     except Exception as e:
         raise _unavailable("the rule was not removed", e) from None
     if not was:
         raise HTTPException(status_code=404, detail={"error": "there is no such rule"})
-    return _body(rows)
+    return await _body(pool, now)

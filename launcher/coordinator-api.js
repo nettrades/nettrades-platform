@@ -3,7 +3,12 @@
 // PURPOSE:
 //   One request from the main process to the Coordinator's API, with the
 //   service key from the .env file, for the screens of an administrator:
-//   enrolment-tokens.js and mode-control.js.
+//   enrolment-tokens.js and mode-control.js. The Coordinator's change records
+//   say who used the Launcher (deps.person).
+//
+//   passOn() is for a panel that the admin console of the Coordinator has too
+//   (model-rule.js): the panel asks for one of the requests on a short list,
+//   and gets the Coordinator's answer as it is.
 //
 //   The page never receives the key. An error is a short message that never
 //   repeats a request header: the Coordinator's own words, or the kind of
@@ -16,15 +21,17 @@
 const NO_ANSWER_AFTER_MS = 10_000;
 
 /**
- * deps: { fetch, baseUrl, apiKey }. A promise of { ok: true, status, data },
- * or { ok: false, error, status, data } where status and data are missing
- * when the Coordinator didn't answer.
+ * deps: { fetch, baseUrl, apiKey, person }. A promise of
+ * { ok: true, status, data }, or { ok: false, error, status, data } where
+ * status and data are missing when the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
     if (!deps.apiKey) {
         return { ok: false, error: 'The Coordinator\'s service key is not set (LANGGRAPH_API_KEY in the .env file).' };
     }
     const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
+    // A header holds only ASCII; a name can have any letters.
+    if (deps.person) headers['X-NETTRADES-On-Behalf-Of'] = encodeURIComponent(deps.person);
     const init = { method, headers, signal: AbortSignal.timeout(NO_ANSWER_AFTER_MS) };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
@@ -50,4 +57,28 @@ async function call(deps, method, path, body) {
     return { ok: true, status: resp.status, data };
 }
 
-module.exports = { call };
+// What passOn() passes on, and nothing else. The admin console has the same
+// list (PASSED_ON in deploy/docker/nettrades-ui/app/admin.py).
+const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
+const PASSED_ON = Object.freeze([
+    ['GET', 'model-rules'],
+    ['GET', 'model-rules/changes'],
+    ['PUT', `model-rules/${SCOPE}`],
+    ['DELETE', `model-rules/${SCOPE}`],
+    ['GET', 'router-policy'],
+    ['PUT', 'router-policy'],
+    ['POST', 'inference/route-preview'],
+]);
+
+/** A request of the page, { method, path, body }: the Coordinator's answer, as call() gives it. */
+async function passOn(deps, { method, path, body } = {}) {
+    // The address as the Coordinator will read it: "/a/../b" is "/b" here too,
+    // and "//elsewhere/b" is on another computer.
+    const url = URL.parse(String(path), 'http://coordinator');
+    const known = url && url.origin === 'http://coordinator'
+        && PASSED_ON.some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
+    if (!known) return { ok: false, error: 'The Launcher does not pass this request on.' };
+    return call(deps, method, url.pathname + url.search, body);
+}
+
+module.exports = { call, passOn };

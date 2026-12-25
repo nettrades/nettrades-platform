@@ -1,10 +1,32 @@
 # Which model answers
 
-The administrator decides which model answers in the organisation. Until then, people and applications choose any model that is served.
+The administrator decides which model answers in the organisation, in the Coordinator's admin console or in the Launcher. Until then, people and applications choose any model that is served.
 
 An organisation that needs consistent answers can answer everything with one model, for example the one trained on its own data. It can also offer a short list, or leave the choice to the [AI Router](ai-router.md).
 
 There is one rule for the organisation. A workspace can have its own, which then counts in place of the organisation's. Application keys belong to a workspace, so they follow its rule.
+
+## Deciding it on the screen
+
+The panel **Which model answers in your organisation?** is in the admin console under **AI models**, and in the Launcher under **Settings** on a computer that administers a Coordinator. It is the same panel in both.
+
+| Card | The rule's `choice` |
+|---|---|
+| 🎯 Always the same model | `fixed` |
+| 📋 People choose from your list | `listed` |
+| ⚡ The AI Router chooses | `auto` |
+| 👥 People choose freely | `any` |
+
+1. Pick a card. Below it are only the settings that belong to it. **What this means** says in sentences what the rule would do.
+2. **Try it** shows what would happen to a sample request, for example one that names another model.
+3. Press **Save**. Nothing changes before that. The rule applies from the next message.
+
+- **For** chooses between everyone and one workspace. It appears once there is a second workspace.
+- **The AI Router's list** (the models of `auto`, best first) is edited in the same place.
+- **Less variation in the answers** sets the temperature and the seed for every request.
+- **Earlier rules** lists who set which rule and when. **Use again** fills an earlier one in; Save puts it back in force.
+- The panel asks before it saves a model that nothing serves now, for example a slip of the pen or a new version that doesn't run yet.
+- When somebody else changed a rule in the meantime, nothing is overwritten: the panel shows the rule in force and keeps what was filled in.
 
 ## What a rule says
 
@@ -27,7 +49,7 @@ Choose `use_default` for existing applications that have another model's name bu
 | The organisation wants | Rule |
 |---|---|
 | Only its own model | `fixed`, `models: ["acme-assistant@v3"]` |
-| The same, as even as possible | also `temperature: 0` and a `seed` |
+| The same, with as little variation as possible | also `temperature: 0` and a `seed` |
 | A choice between two approved models | `listed`, both names, one of them as `default_model` |
 | The router's speed, but only with approved models | `listed`, their names, `default_model: "auto"` |
 | Another model for one department | a rule for that workspace |
@@ -49,7 +71,8 @@ Two engines that offer a model under one name must run the same build of it, wit
 ## Changing a rule
 
 - **It applies at once,** and at other replicas of the service within about five seconds.
-- **A slip of the pen is caught.** When nothing serves the rule's model, the change is refused with 409, because every request would be left without an answer. To prepare a rule before its engine runs, add `even_if_not_served=true`.
+- **A slip of the pen is caught.** When nothing serves the rule's model, the change is refused with 409 (`not_served`), because every request would be left without an answer. To prepare a rule before its engine runs, add `even_if_not_served=true`.
+- **Two administrators don't overwrite each other.** Send the `version` that `GET /model-rules` gave (`?version=7`). If a rule was changed since, the answer is 409 (`changed_meanwhile`) and nothing changes.
 - **Try it first.** The [preview](ai-router.md#api) shows what a rule that is not saved yet would do with a sample request.
 - **Every change is recorded** with who made it and the rule before and after. To undo one, set the earlier rule again.
 
@@ -61,9 +84,9 @@ These routes need the service key or a signed-in person with the role. Applicati
 
 | Route | Role | |
 |---|---|---|
-| `GET /model-rules` | admin, operator, auditor | All rules, who changed them last, and the models that are served now |
-| `PUT /model-rules/{scope}` | admin | Set the rule of `organisation` or of a workspace (its ID). Every setting is needed |
-| `DELETE /model-rules/{scope}` | admin | Take a rule away: the workspace follows the organisation's again |
+| `GET /model-rules` | admin, operator, auditor | All rules with their `version`, who changed them last, the workspaces without a rule of their own, and the models that are served now |
+| `PUT /model-rules/{scope}` | admin | Set the rule of `organisation` or of a workspace (its ID). Every setting is needed. Answers like `GET /model-rules` |
+| `DELETE /model-rules/{scope}` | admin | Take a rule away: the workspace follows the organisation's again. Answers like `GET /model-rules` |
 | `GET /model-rules/changes` | admin, operator, auditor | The last changes |
 
 ```bash
@@ -81,7 +104,9 @@ curl -sS -X PUT https://coordinator.example/api/model-rules/organisation \
 EOF
 ```
 
-A refused request gets 403 with the code `model_not_allowed`, in the OpenAI shape. `GET /v1/models` lists only what the caller's workspace may use.
+A service that works for a person, such as the admin console, [names them](identity.md#roles-on-the-administration-routes) in `X-NETTRADES-On-Behalf-Of`, so the list of changes shows who decided.
+
+A request that the rule refuses gets 403 with the code `model_not_allowed`, in the OpenAI shape. `GET /v1/models` lists only what the caller's workspace may use.
 
 ## What follows the rules
 
@@ -100,3 +125,5 @@ A refused request gets 403 with the code `model_not_allowed`, in the OpenAI shap
 | `model_rules.py` | The rules and the decision (migration 0018) |
 | `placement.py` | Applies them to every request it places, and asks the NODEs which models they have |
 | `routes/model_rules.py` | The administrator's routes |
+
+The panel is `launcher/model-rule.js`. The image of the web pages holds a copy. Both sides pass on only the requests on a short list, with the service key: the Launcher's main process (`launcher/coordinator-api.js`) and the admin console's app (`app/admin.py` in `deploy/docker/nettrades-ui`).

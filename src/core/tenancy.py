@@ -30,7 +30,7 @@ import logging
 import re
 import secrets
 import time
-from typing import Any, Optional
+from typing import Any, Iterable, Optional
 
 import psycopg
 from psycopg.rows import dict_row
@@ -326,6 +326,30 @@ async def resolve_principal(pool, principal_id: str) -> Optional[dict]:
             return await _load_principal(
                 cur, "WHERE p.principal_id = %s", (principal_id,)
             )
+
+
+async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:
+    """The names a screen shows for who made a change, by what the change
+    records hold (access.Caller.changed_by): a person's display name, or the
+    name that a service gave ("service:Ada"). "" when there is none to show.
+    Reading names never fails: a screen without them is still useful."""
+    names = {}
+    for value in changed_by:
+        kind, _, name = value.partition(":")
+        names[value] = name if kind in ("service", "development") else ""
+    people = [value for value in names if value.startswith("prn_")]
+    if people:
+        try:
+            async with pool.connection() as conn:
+                cur = await conn.execute(
+                    "SELECT principal_id, display_name FROM nettrades_principal"
+                    " WHERE principal_id = ANY(%s)",
+                    (people,),
+                )
+                names.update(await cur.fetchall())
+        except Exception as e:
+            _logger.warning("The names of people can't be read: %s", type(e).__name__)
+    return names
 
 
 async def disable_principal(

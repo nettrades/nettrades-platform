@@ -3,8 +3,8 @@
 # =============================================================================
 # PURPOSE:
 #   Admin console router. Serves the multi-tab admin UI (Operational mode,
-#   Backup, Containers, LangGraph Studio, Voice, Nodes, Cluster, Routing) and
-#   the JSON API behind it.
+#   AI models, Backup, Containers, LangGraph Studio, Voice, Nodes, Cluster,
+#   Routing) and the JSON API behind it.
 #
 # AUTH:
 #   Every route requires an authenticated session where user["is_admin"] is
@@ -20,13 +20,19 @@ import asyncio
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from typing import List, Literal, Optional
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
@@ -291,14 +297,26 @@ class ModeChange(BaseModel):
     previous_mode: Literal["sovereign", "hybrid", "cloud"]
 
 
-async def _operational_mode(method: str, body: Optional[dict] = None) -> dict:
+def _on_behalf_of(user: dict) -> dict:
+    """The headers of a request to the Coordinator: this app's service key, and
+    who asked for it, which the Coordinator's change records keep."""
+    name = "".join(c for c in user["username"] if c.isprintable()).strip()[:120]
+    headers = {"X-API-Key": LANGGRAPH_API_KEY}
+    if name:
+        headers["X-NETTRADES-On-Behalf-Of"] = quote(name)
+    return headers
+
+
+async def _operational_mode(
+    method: str, user: dict, body: Optional[dict] = None
+) -> dict:
     """The Coordinator's answer, or an error whose text the page can show."""
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             r = await client.request(
                 method,
                 f"{LANGGRAPH_URL}/operational-mode",
-                headers={"X-API-Key": LANGGRAPH_API_KEY},
+                headers=_on_behalf_of(user),
                 json=body,
             )
         answer = r.json()
@@ -326,21 +344,73 @@ async def _operational_mode(method: str, body: Optional[dict] = None) -> dict:
 
 @router.get("/api/operational-mode")
 async def get_operational_mode(user=Depends(require_admin)):
-    return await _operational_mode("GET")
+    return await _operational_mode("GET", user)
 
 
 @router.put("/api/operational-mode")
 async def put_operational_mode(change: ModeChange, user=Depends(require_admin)):
-    name = "".join(c for c in user["username"] if c.isprintable()).strip()[:120]
-    body = {**change.model_dump(), "on_behalf_of": name or None}
-    answer = await _operational_mode("PUT", body)
+    answer = await _operational_mode("PUT", user, change.model_dump())
     logger.warning(
-        "Operational mode changed from %s to %s by %s",
+        "Operational mode changed from %s to %s by %r",
         change.previous_mode,
         change.mode,
-        name,
+        user["username"],
     )
     return answer
+
+
+# -----------------------------------------------------------------------------
+# Other settings of the Coordinator (#445)
+# -----------------------------------------------------------------------------
+# A panel that the Launcher has too (static/model-rule.js) asks the Coordinator
+# itself. This app passes on the requests of this list, and nothing else, with
+# its service key and the administrator's name. The answer goes back as it is,
+# also when the Coordinator refuses: its messages are for administrators.
+# launcher/coordinator-api.js has the same list.
+_SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
+PASSED_ON = [
+    ("GET", r"model-rules"),
+    ("GET", r"model-rules/changes"),
+    ("PUT", rf"model-rules/{_SCOPE}"),
+    ("DELETE", rf"model-rules/{_SCOPE}"),
+    ("GET", r"router-policy"),
+    ("PUT", r"router-policy"),
+    ("POST", r"inference/route-preview"),
+]
+
+
+@router.api_route(
+    "/api/coordinator/{path:path}", methods=sorted({m for m, _ in PASSED_ON})
+)
+async def ask_the_coordinator(path: str, request: Request, user=Depends(require_admin)):
+    if not any(m == request.method and re.fullmatch(p, path) for m, p in PASSED_ON):
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            r = await client.request(
+                request.method,
+                f"{LANGGRAPH_URL}/{path}",
+                params=request.query_params,
+                headers={**_on_behalf_of(user), "Content-Type": "application/json"},
+                content=await request.body(),
+            )
+        answer = r.json()
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=_log_failure("Asking the Coordinator"),
+        ) from None
+    if r.status_code in (401, 403):
+        # Between this app and the Coordinator: it says nothing about the
+        # administrator's sign-in.
+        logger.error("The Coordinator refused the service key: %s", r.status_code)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"The Coordinator answered HTTP {r.status_code}.",
+        )
+    if request.method != "GET" and r.is_success and not path.startswith("inference/"):
+        logger.warning("%s %s by %r", request.method, path, user["username"])
+    return JSONResponse(answer, status_code=r.status_code)
 
 
 # -----------------------------------------------------------------------------

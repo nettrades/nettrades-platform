@@ -1007,6 +1007,7 @@ Take a rule away.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | scope | string | True |  |
+| version |  | False |  |
 
 
 ### Responses
@@ -1051,6 +1052,7 @@ seconds at the other replicas.
 |------|------|----------|-------------|
 | scope | string | True |  |
 | even_if_not_served | boolean | False |  |
+| version |  | False |  |
 
 
 ### Request Body
@@ -2421,7 +2423,6 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | mode | string |  |
-| on_behalf_of |  |  |
 | previous_mode |  |  |
 
 

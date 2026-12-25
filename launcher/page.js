@@ -1780,6 +1780,17 @@
             return ModeSwitch.panel({ read, change, asks: true });
         }
 
+        // ─── Which model answers in the organisation (#445) ───
+        // Only in a Launcher that administers a Coordinator: the panel
+        // (model-rule.js) comes after the given element when it does.
+        async function modelRulePanel(after) {
+            const r = await window.api.operationalModeGet();
+            if (!r || r.scope !== 'organisation') return;
+            const panel = ModelRule.panel({ call: (method, path, body) => window.api.coordinatorRequest({ method, path, body }) });
+            after.after(panel);
+            panel.refresh();
+        }
+
         // ─── The API formats of the NODE (#184) ───
         // PolicyView (policy-view.js) turns the daemon's GET /v1/policy into
         // what is shown here. For an enrolled NODE the organisation's values
@@ -3342,7 +3353,9 @@
             }, 0);
             // The operational mode of this computer, first: it says where
             // questions and files go (mode-switch.js).
-            container.querySelector('h2').after(operationalModePanel('settings'));
+            const mode = operationalModePanel('settings');
+            container.querySelector('h2').after(mode);
+            modelRulePanel(mode);
             return container;
         };
 

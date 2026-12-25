@@ -56,6 +56,7 @@ input, select { width: 100%; background: var(--bg); border: 1px solid var(--bord
 .btn { padding: 10px 16px; border-radius: 6px; border: none; font-weight: 600;
        cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 6px;
        text-decoration: none; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .btn-primary { background: var(--primary); color: #fff; }
 .btn-primary:hover { background: var(--blue); }
 .btn-secondary { background: var(--border); color: var(--text); }

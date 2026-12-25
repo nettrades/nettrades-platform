@@ -173,12 +173,12 @@ def test_the_mode_names_the_person_who_changed_it(coordinator):
 
     def switch(headers, **more):
         return client.put(
-            "/operational-mode", headers=headers, json={"mode": "hybrid", **more}
+            "/operational-mode", headers={**headers, **more}, json={"mode": "hybrid"}
         )
 
     assert switch(op).status_code == 403
     # Only a service with the service key speaks for someone else.
-    assert switch(admin, on_behalf_of="olga").status_code == 403
+    assert switch(admin, **{"X-NETTRADES-On-Behalf-Of": "olga"}).status_code == 403
     r = switch(admin)
     assert r.status_code == 200, r.text
     assert r.json()["changed_by"].startswith("prn_")

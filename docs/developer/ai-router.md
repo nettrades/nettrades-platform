@@ -64,7 +64,7 @@ The next engine of the order is asked, as long as the first one has not sent any
 
 A caller can ask for the model `auto`. It stands for a list the administrator makes, the best model first. The router takes the first model that can begin within the wait target. If none can, it takes the fastest.
 
-An administrator's [rule](model-rules.md) can narrow the list, for everyone or for one workspace. `auto` then stands only for the models the rule allows.
+The list is edited in the panel [Which model answers in your organisation?](model-rules.md#deciding-it-on-the-screen), or on the API (`PUT /router-policy`). An administrator's [rule](model-rules.md) can narrow it, for everyone or for one workspace. `auto` then stands only for the models the rule allows.
 
 Models that can't take the request are left out: when it has pictures or tools the model can't handle, or is longer than the model's context. If no model fits, the answer is 422 and says why.
 

@@ -535,10 +535,58 @@ def test_every_change_can_be_seen_and_undone(running):
     assert len(changes()) == 5
 
 
+def test_a_screen_sees_every_workspace_and_who_changed_what(running):
+    people = setup_people(running.dsn)
+    assert running.client.get("/model-rules", headers=AUTH).json()["version"] == 0
+    ada = {**AUTH, "X-NETTRADES-On-Behalf-Of": "Ada%20L."}
+    path = f"/model-rules/{people['other']}"
+    r = running.client.put(path, headers=ada, json=rule("fixed", [BIG]))
+    seen = running.client.get("/model-rules", headers=AUTH).json()
+    assert r.json() == seen
+    (own,) = seen["workspaces"]
+    assert (own["name"], own["changed_by_name"]) == ("Research", "Ada L.")
+    assert seen["workspaces_without_a_rule"] == [
+        {"workspace_id": people["default"], "name": "Default"}
+    ]
+    (change,) = running.client.get("/model-rules/changes", headers=AUTH).json()[
+        "changes"
+    ]
+    assert (change["workspace_name"], change["changed_by_name"]) == (
+        "Research",
+        "Ada L.",
+    )
+
+
+def test_two_administrators_do_not_overwrite_each_other(running):
+    """Both opened the screen before the first one saved. The second one is
+    told, and looks again: any change of any rule counts, also one that was
+    taken away."""
+
+    def version():
+        return running.client.get("/model-rules", headers=AUTH).json()["version"]
+
+    opened = version()
+    assert put(running, rule("fixed", [BIG]), version=opened).status_code == 200
+    late = put(running, rule("fixed", [SMALL]), version=opened)
+    assert late.status_code == 409
+    assert late.json()["detail"]["code"] == "changed_meanwhile"
+    r = running.client.delete(
+        "/model-rules/organisation", headers=AUTH, params={"version": opened}
+    )
+    assert r.status_code == 409
+    now = running.client.get("/model-rules", headers=AUTH).json()
+    assert now["organisation"]["models"] == [BIG]
+    assert len(running.rows("SELECT 1 FROM nettrades_model_rule_change")) == 1
+    # With today's version it works, and so does a program without one.
+    assert put(running, rule("fixed", [SMALL]), version=version()).status_code == 200
+    assert put(running, rule("fixed", [BIG])).status_code == 200
+
+
 def test_a_slip_of_the_pen_does_not_stop_everyones_work(running):
     typo = rule("fixed", ["big-modle"])
     r = put(running, typo)
     assert r.status_code == 409
+    assert r.json()["detail"]["code"] == "not_served"
     assert r.json()["detail"]["not_served_now"] == ["big-modle"]
     assert running.ask().status_code == 200
     # A rule may be made before its engine runs, when that is meant.
@@ -716,12 +764,13 @@ def test_the_services_own_database_role_may_do_it(pg_database, tmp_path):
         await model_rules.set_rule(
             pool, ORGANISATION, rule("fixed", [OWN]), changed_by="test"
         )
-        was, rows = await model_rules.remove_rule(pool, ORGANISATION, changed_by="test")
-        return was, rows, len(await model_rules.changes(pool))
+        was, now = await model_rules.remove_rule(pool, ORGANISATION, changed_by="test")
+        return was, now, len(await model_rules.changes(pool))
 
     try:
         as_the_service = make_conninfo(dsn, user=db_roles.APP_ROLE)
-        assert with_pool(as_the_service, go) == (True, [], 2)
+        nothing = {"version": 2, "rules": [], "others": []}
+        assert with_pool(as_the_service, go) == (True, nothing, 2)
     finally:
         model_rules.reset()
 

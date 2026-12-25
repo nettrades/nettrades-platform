@@ -451,8 +451,8 @@ holds a copy of it:
 - `previous_mode` names the mode the change was decided on. When somebody else
   changed it in the meantime, the Coordinator answers 409 with the mode in
   force and changes nothing.
-- `on_behalf_of` names the person who pressed the button. Only the service key
-  may send it, and the audit log keeps it.
+- The header `X-NETTRADES-On-Behalf-Of` names the person who pressed the
+  button. Only the service key may send it, and the audit log keeps it.
 - What can't be read is shown as an error, never as a mode.
 
 The Launcher's Node panel also shows the mode in force, with "Set by your
