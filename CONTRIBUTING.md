@@ -44,6 +44,8 @@ Follow the [Style Guide](docs/developer/style-guide.md).
 ### 5. Write Tests
 Include unit or integration tests for your changes.
 
+Run the Python tests as CI does: `python3 scripts/run-python-tests.py`. The top of that file says what it needs, and how to run one part of several.
+
 ### 6. Update Documentation
 If your change affects user-facing functionality, update the relevant documentation.
 
