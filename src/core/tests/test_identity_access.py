@@ -277,6 +277,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("DELETE", "/identity/invitations/{invitation_id}"),
             ("GET", "/recovery-kit"),
             ("GET", "/audit"),
+            ("GET", "/settings"),
+            ("PUT", "/settings/{key}"),
             ("GET", "/jobs"),
             ("GET", "/jobs/{name}/runs"),
             ("PUT", "/jobs/{name}"),

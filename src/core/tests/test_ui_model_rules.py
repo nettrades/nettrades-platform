@@ -29,6 +29,8 @@ def test_the_panels_requests_reach_the_coordinator_with_the_administrators_name(
     sent = [
         ("GET", "/recovery-kit", None),
         ("GET", "/audit?limit=50&domain=job", None),
+        ("GET", "/settings", None),
+        ("PUT", "/settings/retention.requests_days", {"value": 90}),
         ("GET", "/jobs", None),
         ("PUT", "/jobs/jobs.prune", {"enabled": True, "every_seconds": None}),
         ("POST", "/jobs/jobs.prune/run", None),

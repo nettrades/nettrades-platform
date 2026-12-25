@@ -371,6 +371,8 @@ _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
     ("GET", r"audit"),
+    ("GET", r"settings"),
+    ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
     ("GET", r"jobs"),
     ("PUT", r"jobs/[a-z][a-z0-9_.]{2,63}"),
     ("POST", r"jobs/[a-z][a-z0-9_.]{2,63}/run"),

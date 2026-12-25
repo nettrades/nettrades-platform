@@ -269,6 +269,19 @@
         "title": "_AutoModel",
         "type": "object"
       },
+      "_Change": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "_Change",
+        "type": "object"
+      },
       "_EnrolRequest": {
         "properties": {
           "hostname": {
@@ -1106,6 +1119,7 @@
                     "operational_mode",
                     "router_policy",
                     "rpc_cluster",
+                    "setting",
                     "tenancy",
                     "wireguard"
                   ],
@@ -3017,6 +3031,77 @@
         "summary": "Create Run",
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/settings": {
+      "get": {
+        "description": "Every setting, with its value, default and limits.",
+        "operationId": "list_settings_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/settings/{key}": {
+      "put": {
+        "description": "Change a setting; null is its default. Returns all of them.",
+        "operationId": "change_setting_settings__key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Setting",
+        "tags": [
+          "settings"
         ]
       }
     },

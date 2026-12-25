@@ -1,0 +1,63 @@
+# Settings and retention
+
+How the platform behaves is set on a screen, not in a file (#277). **Settings** in the administrator screen, and in a Launcher that administers the Coordinator, shows each setting with what it does, its limits and its default. The code is `src/core/settings.py` and `src/core/retention.py`, on migration 0025.
+
+## Where a setting belongs
+
+| Place | What | Why |
+|---|---|---|
+| `deploy/docker/.env` | Addresses, ports, sizes of this installation | Needed before the database is there |
+| OpenBao | Passwords, keys and tokens | Secrets are never on a screen or in a database |
+| `nettrades_infra` | How the platform behaves | An administrator can see and change it, and each change is recorded |
+
+Some settings have rules of their own, so they have their own tables and screens: the operational mode, the [NODE policy](inference-api.md), [which model answers](model-rules.md), the [routing](ai-router.md) and the [background jobs](background-jobs.md).
+
+## The API
+
+```
+GET /settings                                    admin, operator, auditor
+PUT /settings/retention.requests_days            admin
+    {"value": 180}      null: the default again
+```
+
+A value outside the limits is refused with 422 and changes nothing. Only what was changed is stored, so a new version can bring a better default. Every change is shown under [Changes](changes-and-audit.md).
+
+## How long records are kept
+
+| Setting | Records | Default | Limits |
+|---|---|---|---|
+| `retention.requests_days` | Requests to the models: who asked which model, when, how long it took. Never the question or the answer | 365 | 30–3650 |
+| `retention.signins_days` | Sign-ins and refused sign-ins, with the address | 365 | 30–3650 |
+| `retention.egress_days` | Connections to systems outside the organisation | 365 | 30–3650 |
+| `retention.notifications_days` | Notifications | 90 | 1–3650 |
+| `retention.job_runs_days` | Runs of the background jobs | 30 | 7–365 |
+
+A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.
+
+A background job looks once a day. When a setting can't be read, it deletes nothing. A shorter time deletes the older records for good, so the screen asks first.
+
+## Records by the month
+
+The first three grow with every person and request, so their tables are partitioned by month (UTC). The job makes the next three months and drops the old ones as a whole:
+
+- Dropping a month takes about 0.1 seconds with 2 million records in it. It leaves nothing to clean up.
+- A month goes when all of it is older than the setting. So a record can stay up to a month longer.
+- A record is always stored, also when its month isn't there yet: it waits in a default partition until the job makes the month.
+- `nettrades_keep_months()` does the work in the database. The Coordinator's own account can neither create nor drop a table. The function does it for these three tables only, and never for what is younger than 30 days.
+
+## Adding a setting
+
+Add it to the list in `settings.py` and read it with `await settings.value(pool, key)`. It is then in the API and on both screens. Add a setting together with the code that uses it.
+
+## What happened to Odoo's settings
+
+The modules kept settings in Odoo's `ir.config_parameter`. Each one has its place:
+
+| Odoo | Here |
+|---|---|
+| `ask_someone.reputation_weight`, `distance_weight`, `max_distance_km`, `online_bonus`, `available_bonus`, `reputation_threshold`, `default_field_id` | Settings, added with the expert loop that uses them (#238) |
+| `ask_someone.geocoding_provider`, `geocoding_api_key` | Decided with the expert loop (#238). A key for such a service would be in OpenBao |
+| `ask_someone.platform_fee_percent` | Retired here: payments belong to the HUB |
+| `nettrades.enable_multimodal`, `multimodal_vlm_model`, `multimodal_vlm_endpoint` | Retired: a model that reads pictures is a registered engine, and the [AI Router](ai-router.md)'s list says so |
+| `nettrades.enable_robotics`, `robotics_vla_model`, `enable_iot`, `iot_mqtt_broker`, `iot_mqtt_port`, `enable_edge_deployment`, `edge_default_quantization` | Retired: the Coordinator's code doesn't read them |
+| `nettrades.version` | Retired: the release has its version |

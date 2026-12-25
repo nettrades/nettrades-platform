@@ -53,6 +53,10 @@ const LISTS = {
         { name: 'jobs.prune', about: `Deletes ${EVIL}`, enabled: true, every_seconds: 600, default_every_seconds: 86400, next_run_at: '2026-12-25T10:00:00Z', last_state: 'failed', last_finished_at: '2026-12-24T10:00:00Z', last_error: EVIL },
         { name: 'files.scan', about: 'Checks files', enabled: true, every_seconds: null, default_every_seconds: null, next_run_at: null, last_state: null },
     ],
+    '/admin/api/coordinator/settings': { settings: [
+        { key: 'retention.requests_days', group: 'How long records are kept', about: `Requests ${EVIL}`, hint: 'By the month.', unit: 'days', type: 'integer', minimum: 30, maximum: 3650, default: 365, value: 365, changed_by: null, changed_at: null, changed_by_name: '' },
+        { key: 'retention.job_runs_days', group: 'How long records are kept', about: 'Runs', hint: '', unit: 'days', type: 'integer', minimum: 7, maximum: 365, default: 30, value: 60, changed_by: 'x', changed_at: '2026-12-24T10:00:00Z', changed_by_name: EVIL },
+    ] },
     '/admin/api/coordinator/audit': { next: 'older-page', changes: [
         { domain: 'operational_mode', action: 'change', target: 'organisation', detail: { previous: 'sovereign', now: 'hybrid' }, changed_by: 'prn_1', changed_by_name: `Ada ${EVIL}`, changed_at: '2026-12-25T10:00:00Z' },
         { domain: 'router_policy', action: 'change', target: 'organisation', detail: { previous: { attempts: 2, failover: true }, now: { attempts: 3, failover: true } }, changed_by: 'service', changed_by_name: '', changed_at: '2026-12-24T10:00:00Z' },
@@ -80,6 +84,12 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/jobs/`)) {
             bodies[pathname] = body;
             return json({ detail: 'a run waits or goes on already' }, 409);
+        }
+        if (pathname.startsWith(`${passedOn}/settings/`)) {
+            bodies[pathname] = body;
+            const all = structuredClone(LISTS[`${passedOn}/settings`]);
+            all.settings[0].value = JSON.parse(body).value ?? 365;
+            return json(all);
         }
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
@@ -247,6 +257,26 @@ app.whenReady().then(async () => {
     await p.js("{ const s = document.getElementById('changes-part'); s.value = 'node'; s.dispatchEvent(new Event('change')); }");
     await p.until('one part only', `!${changed}.includes('Newer') && ${changed}.includes('nd-1')`);
     checks.onePartOnly = lastAudit === '?limit=50&domain=node';
+
+    const settingsList = "document.querySelector('.settings-list')";
+    await p.js(`${settingsList}.replaceChildren()`); // what an earlier look at the tab left there
+    await press("document.querySelector('[data-tab=settings]')");
+    const inRow = (what) => `document.getElementById('setting-retention.requests_days').closest('li').querySelector('${what}')`;
+    const type = (text) => p.js(`{ const i = ${inRow('input')}; i.value = '${text}'; i.dispatchEvent(new Event('input')); }`);
+    const lastSetting = () => bodies['/admin/api/coordinator/settings/retention.requests_days'];
+    await p.until('the settings', `${settingsList} && ${settingsList}.querySelectorAll('li').length === 2`);
+    checks.settingsAreText = await p.js(`${harmless} && ${settingsList}.textContent.includes('This is the default.') && ${inRow('button')}.disabled`);
+    await type('29');
+    checks.outOfLimitsIsNotSent = await p.js(`${inRow('button')}.disabled && ${inRow('[role=status]')}.textContent.includes('from 30 to 3650')`);
+    await type('90');
+    await press(inRow('button'));
+    checks.deletingAsksFirst = lastSetting() === undefined && await p.js(`${inRow('[role=status]')}.textContent.includes("can't be brought back") && document.activeElement.textContent === 'Go back'`);
+    await press(inRow('.btn-danger'));
+    await p.until('that it is saved', `${inRow('[role=status]')}.textContent === 'Saved.'`);
+    checks.savesTheDays = lastSetting() === '{"value":90}' && await p.js(`${inRow('input')}.value === '90'`);
+    await press(`[...document.getElementById('setting-retention.requests_days').closest('li').querySelectorAll('button')].find((b) => b.textContent === 'Default')`);
+    await p.until('the default', `${inRow('input')}.value === '365'`);
+    checks.theDefaultNeedsNoQuestion = lastSetting() === '{"value":null}';
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";

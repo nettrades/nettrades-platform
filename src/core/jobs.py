@@ -68,7 +68,6 @@ POLL_SECONDS = 1.0
 LEASE_SECONDS = 60.0
 STOP_SECONDS = 5.0  # Docker waits 10 before it kills
 RETRY_MAX_SECONDS = 3600
-HISTORY_DAYS = 30
 MIN_EVERY, MAX_EVERY = 10, 365 * 24 * 3600
 PAYLOAD_MAX = 60_000
 MAX_LIST = 200
@@ -635,19 +634,3 @@ async def delete_in_portions(pool, sql: str, args: tuple, *, portion=5000) -> in
         total += deleted
         if deleted < portion:
             return total
-
-
-@job("jobs.prune", f"Deletes job runs older than {HISTORY_DAYS} days", every=24 * 3600)
-async def _prune_runs(work: Work) -> None:
-    await delete_in_portions(
-        work.pool,
-        "DELETE FROM nettrades_job_run WHERE run_id IN (SELECT run_id"
-        " FROM nettrades_job_run WHERE finished_at < now() - make_interval(days => %s)"
-        " LIMIT %s)",
-        (HISTORY_DAYS,),
-    )
-
-
-@job("notifications.prune", "Deletes old notifications", every=24 * 3600)
-async def _prune_notifications(work: Work) -> None:
-    await notifications.prune(work.pool)

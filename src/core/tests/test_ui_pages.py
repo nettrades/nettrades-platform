@@ -235,7 +235,7 @@ def test_a_script_never_reads_text_as_html_and_names_no_other_site(path):
 
 def test_the_image_shares_files_with_the_launcher():
     # How a page is built, the formatter of the answers, the buttons of the
-    # operational mode, and which model answers.
+    # operational mode, which model answers, and the other settings.
     assert [p.name for p in SHARED] == [
         "dom.js",
         "markdown.js",
@@ -243,6 +243,8 @@ def test_the_image_shares_files_with_the_launcher():
         "mode-switch.css",
         "model-rule.js",
         "model-rule.css",
+        "settings-list.js",
+        "settings-list.css",
     ]
     dockerfile = (UI / "Dockerfile").read_text(encoding="utf-8")
     assert "\nCOPY deploy/docker/nettrades-ui/static/ ./static/\n" in dockerfile

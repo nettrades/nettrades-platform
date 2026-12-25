@@ -26,13 +26,16 @@ COPY deploy/docker/nettrades-ui/app/ ./app/
 COPY deploy/docker/nettrades-ui/templates/ ./templates/
 COPY deploy/docker/nettrades-ui/static/ ./static/
 # Shared with the Launcher: how a page is built, answers with their formatting,
-# the three buttons of the operational mode, and which model answers
+# the three buttons of the operational mode, which model answers, and the
+# other settings
 COPY launcher/dom.js ./static/
 COPY launcher/markdown.js ./static/
 COPY launcher/mode-switch.js ./static/
 COPY launcher/mode-switch.css ./static/
 COPY launcher/model-rule.js ./static/
 COPY launcher/model-rule.css ./static/
+COPY launcher/settings-list.js ./static/
+COPY launcher/settings-list.css ./static/
 
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

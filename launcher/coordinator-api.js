@@ -71,6 +71,8 @@ const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
     ['GET', 'audit'],
+    ['GET', 'settings'],
+    ['PUT', 'settings/[a-z][a-z0-9_.]{2,99}'],
     ['GET', 'jobs'],
     ['PUT', 'jobs/[a-z][a-z0-9_.]{2,63}'],
     ['POST', 'jobs/[a-z][a-z0-9_.]{2,63}/run'],

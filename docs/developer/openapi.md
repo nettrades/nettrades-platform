@@ -2389,6 +2389,81 @@ Successful Response
 
 
 
+## GET /settings
+
+List Settings
+
+Every setting, with its value, default and limits.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /settings/{key}
+
+Change Setting
+
+Change a setting; null is its default. Returns all of them.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| key | string | True |  |
+
+
+### Request Body
+
+[_Change](#_change)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /threads
 
 Create Thread
@@ -2629,6 +2704,15 @@ exactly one of the two.
 | images | boolean |  |
 | model | string |  |
 | tools | boolean |  |
+
+
+## _Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| value |  |  |
 
 
 ## _EnrolRequest
