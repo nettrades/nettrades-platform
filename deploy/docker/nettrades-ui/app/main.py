@@ -24,6 +24,7 @@ import logging
 import os
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
 import httpx
@@ -51,6 +52,7 @@ from app.guards import (
     require_chat_access,
     resolve_session_secret,
 )
+from app.headers import BrowserRules
 
 # -----------------------------------------------------------------------------
 # Configuration (must be defined BEFORE app / middleware / routers)
@@ -87,20 +89,22 @@ logger = logging.getLogger(__name__)
 # -----------------------------------------------------------------------------
 # FastAPI app
 # -----------------------------------------------------------------------------
+# No pages about this app's own API: they would load their scripts from
+# another site, and only the pages here use it.
 app = FastAPI(
     title=APP_NAME,
     version=VERSION,
     description="NETTRADES Sovereign AI Chat Interface",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
-# Mount static files only if the directory exists. The container no longer
-# ships a static/ directory (Tailwind and JS are loaded from CDN in the
-# templates), so an unconditional mount would crash the service at startup
-# with "RuntimeError: Directory 'static' does not exist".
-if os.path.isdir("static"):
-    app.mount("/static", StaticFiles(directory="static"), name="static")
-
-templates = Jinja2Templates(directory="templates")
+# The pages (templates/) and their scripts and styles (static/). The image
+# also has launcher/markdown.js in static/ (see the Dockerfile).
+HERE = Path(__file__).resolve().parent.parent
+app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+templates = Jinja2Templates(directory=HERE / "templates")
 
 
 # -----------------------------------------------------------------------------
@@ -151,6 +155,10 @@ async def reject_oversized_uploads(request: Request, call_next):
             status_code=413,
         )
     return await call_next(request)
+
+
+# Added last, so it is the outermost: every answer gets the headers.
+app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""))
 
 
 # -----------------------------------------------------------------------------
@@ -281,22 +289,14 @@ def _content_to_openai(content: Union[str, List[ChatContentPart]]) -> Any:
 # -----------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    """Serve the chat interface with auth + admin context."""
+    """Serve the chat, with who is signed in."""
     try:
-        user = _get_user(request)
-        is_authenticated = bool(user)
-        is_admin = bool(user and user.get("is_admin"))
+        user = _get_user(request) or {}
         template = templates.get_template("index.html")
         content = template.render(
-            request=request,
-            app_name=APP_NAME,
             version=VERSION,
-            domain=DOMAIN,
-            auth_enabled=AUTH_ENABLED,
-            user=user,
-            is_authenticated=is_authenticated,
-            is_admin=is_admin,
-            asr_enabled=bool(ASR_SERVICE_URL),
+            user_name=user.get("name") or user.get("username") or "",
+            is_admin="yes" if user.get("is_admin") else "",
         )
         return HTMLResponse(content=content)
     except Exception:
