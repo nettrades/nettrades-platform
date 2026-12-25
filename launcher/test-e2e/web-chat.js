@@ -114,7 +114,7 @@ app.whenReady().then(async () => {
     checks.conversationIsListed = await p.js("document.querySelector('.conv-item.active').textContent.startsWith('What is <img')");
 
     // A model that the administrator doesn't offer any more.
-    await p.js(`${menu}.value = 'model:big ${EVIL.replace(/'/g, "\\'")}'; ${menu}.dispatchEvent(new Event('change')); 0;`);
+    await p.js(`${menu}.value = ${JSON.stringify(`model:big ${EVIL}`)}; ${menu}.dispatchEvent(new Event('change')); 0;`);
     q = await ask('Hello');
     checks.theChosenModelIsAsked = q.asked.model === `big ${EVIL}` && q.asked.messages.map((m) => m.role).join() === 'user,assistant,user';
     models = [{ default_model: OWN, data: [{ id: OWN }] }];
