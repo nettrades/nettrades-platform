@@ -526,121 +526,7 @@ if command -v iptables &>/dev/null; then
 fi
 
 # -----------------------------------------------------------------------------
-# 7. SSH Key Setup – Guide the user to create a key before hardening
-# -----------------------------------------------------------------------------
-log_step "Setting up SSH keys for secure access..."
-
-# Use sudo for all operations on /root/.ssh
-sudo mkdir -p /root/.ssh
-sudo chmod 700 /root/.ssh
-
-# =============================================================================
-# FIX: Check if SSH key already exists and skip interactive prompt in --auto mode
-# =============================================================================
-SSH_KEY_EXISTS=false
-if [[ -f /root/.ssh/id_ed25519.pub ]] || [[ -f /root/.ssh/id_rsa.pub ]]; then
-    SSH_KEY_EXISTS=true
-fi
-
-add_public_key() {
-    local key="$1"
-    echo "$key" | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-    sudo chmod 600 /root/.ssh/authorized_keys
-    log_success "Public key added to authorized_keys"
-}
-
-# If keys already exist and we're in --auto mode, just use them
-if [[ "$SSH_KEY_EXISTS" == true ]] && [[ "$AUTO" == true ]]; then
-    log_info "SSH key already exists. Skipping key generation (auto mode)."
-    # Add existing key to authorized_keys if not already present
-    if [[ -f /root/.ssh/id_ed25519.pub ]]; then
-        if ! sudo grep -q -f /root/.ssh/id_ed25519.pub /root/.ssh/authorized_keys 2>/dev/null; then
-            sudo cat /root/.ssh/id_ed25519.pub | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-            sudo chmod 600 /root/.ssh/authorized_keys
-            log_success "Existing SSH key added to authorized_keys"
-        fi
-    elif [[ -f /root/.ssh/id_rsa.pub ]]; then
-        if ! sudo grep -q -f /root/.ssh/id_rsa.pub /root/.ssh/authorized_keys 2>/dev/null; then
-            sudo cat /root/.ssh/id_rsa.pub | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-            sudo chmod 600 /root/.ssh/authorized_keys
-            log_success "Existing SSH key added to authorized_keys"
-        fi
-    fi
-    # Skip the interactive prompt
-    PUB_KEY_FILE=""
-else
-    # Check for existing public key
-    PUB_KEY_FILE=""
-    if [[ -f /root/.ssh/id_ed25519.pub ]]; then
-        PUB_KEY_FILE="/root/.ssh/id_ed25519.pub"
-    elif [[ -f /root/.ssh/id_rsa.pub ]]; then
-        PUB_KEY_FILE="/root/.ssh/id_rsa.pub"
-    fi
-
-    if [[ -n "$PUB_KEY_FILE" ]]; then
-        log_info "Found existing public key: $PUB_KEY_FILE"
-        if ! sudo grep -q -f "$PUB_KEY_FILE" /root/.ssh/authorized_keys 2>/dev/null; then
-            sudo cat "$PUB_KEY_FILE" | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-            sudo chmod 600 /root/.ssh/authorized_keys
-            log_success "Existing public key added to authorized_keys"
-        else
-            log_success "Public key already in authorized_keys"
-        fi
-    else
-        log_warning "No SSH public key found in /root/.ssh/"
-
-        if [[ "$AUTO" == true ]]; then
-            # No key is created in auto mode: a key made here, without a
-            # passphrase, would sit on this server, and nobody asked for it.
-            # Section 12 keeps password sign-in on port 22 until someone has
-            # a key (ssh_login_key_present).
-            log_warning "Auto mode: no SSH key was created. Add your public key to ~/.ssh/authorized_keys of your sign-in user,"
-            log_warning "then re-run Phase 0 with --force to make port 22 key-only."
-        else
-            echo ""
-            echo "To avoid being locked out after SSH hardening, you need an SSH key."
-            echo "Options:"
-            echo "  1) Generate a new SSH key pair now (recommended)"
-            echo "  2) Paste an existing public key from your local machine"
-            echo "  3) Skip (not recommended – you may lose SSH access)"
-            read -rp "Choose 1, 2, or 3: " key_choice
-
-            case "$key_choice" in
-                1)
-                    log_info "Generating a new Ed25519 SSH key pair..."
-                    log_info "You will be asked for a passphrase – you can leave it empty for convenience."
-                    sudo ssh-keygen -t ed25519 -C "root@$(hostname)" -f /root/.ssh/id_ed25519
-                    sudo cat /root/.ssh/id_ed25519.pub | sudo tee -a /root/.ssh/authorized_keys > /dev/null
-                    sudo chmod 600 /root/.ssh/authorized_keys
-                    log_success "New key generated and added to authorized_keys"
-                    echo ""
-                    echo "Your new public key is:"
-                    sudo cat /root/.ssh/id_ed25519.pub
-                    echo ""
-                    echo "Save this key on your local machine if you need it elsewhere."
-                    ;;
-                2)
-                    echo "Paste your public SSH key (e.g., from ~/.ssh/id_ed25519.pub on your local machine):"
-                    read -r user_key
-                    if [[ -n "$user_key" ]]; then
-                        add_public_key "$user_key"
-                    else
-                        log_error "No key provided. Skipping key setup."
-                    fi
-                    ;;
-                3)
-                    log_warning "Skipping SSH key setup. You may lose SSH access after hardening."
-                    ;;
-                *)
-                    log_error "Invalid choice. Skipping SSH key setup."
-                    ;;
-            esac
-        fi
-    fi
-fi
-
-# -----------------------------------------------------------------------------
-# 8. OpenSSH server, and removal of the earlier rescue listener
+# 7. OpenSSH server, and removal of the earlier rescue listener
 # -----------------------------------------------------------------------------
 # Phase 0 runs one SSH service: port 22 (section 12). Earlier versions also
 # ran a second sshd on port 2222 ("ssh-rescue"); on a machine that has it,
@@ -676,6 +562,29 @@ fi
 if command -v ufw &>/dev/null && grep -q '^2222/tcp' < <(sudo ufw status 2>/dev/null); then
     sudo ufw delete allow 2222/tcp >/dev/null 2>&1 || true
     log_success "UFW rule for the rescue SSH port removed"
+fi
+
+# -----------------------------------------------------------------------------
+# 8. SSH key: signing in from another computer
+# -----------------------------------------------------------------------------
+# Section 12 allows password sign-in only from the local network and the admin
+# VPN. To sign in from anywhere else, a person needs their own public key here.
+# It is asked for once, and Enter goes on without one. Nobody is asked:
+#   - when a user of this computer already has a key;
+#   - on WSL, where the person sits at the computer;
+#   - in an unattended installation (--auto), or without a terminal;
+#   - as root, who can't sign in over SSH after section 12.
+# No key pair is made here: a private key belongs on the person's own computer.
+log_step "Checking SSH keys for signing in from other computers..."
+# shellcheck source=lib/ssh-hardening.sh
+source "$SCRIPT_DIR/lib/ssh-hardening.sh"
+SSH_LOGIN_USER="${SUDO_USER:-$(id -un)}"
+if ssh_login_key_present; then
+    log_success "A user of this computer has an SSH key"
+elif [[ "$AUTO" == true || "$PLATFORM" == wsl || "$SSH_LOGIN_USER" == root || ! -t 0 ]]; then
+    log_info "No SSH key yet. To sign in from outside the local network later, add your public key to ~/.ssh/authorized_keys."
+else
+    nettrades_ask_ssh_key "$SSH_LOGIN_USER" "$(getent passwd "$SSH_LOGIN_USER" | cut -d: -f6)"
 fi
 
 # -----------------------------------------------------------------------------
@@ -991,21 +900,6 @@ fi
 # the settings sshd actually uses (sshd -T) and restores the earlier ones
 # if they differ.
 log_step "Hardening SSH configuration (port 22)..."
-# shellcheck source=lib/ssh-hardening.sh
-source "$SCRIPT_DIR/lib/ssh-hardening.sh"
-
-# ssh_login_key_present: true when a user other than root (root can't sign in
-# over SSH) has at least one key in ~/.ssh/authorized_keys.
-ssh_login_key_present() {
-    local home f
-    for home in /home/*; do
-        f="$home/.ssh/authorized_keys"
-        if sudo test -s "$f" && sudo grep -qE '^(ssh-|ecdsa-|sk-)' "$f"; then
-            return 0
-        fi
-    done
-    return 1
-}
 SSH_USER_KEY=false
 if ssh_login_key_present; then
     SSH_USER_KEY=true
@@ -1098,22 +992,14 @@ sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/nul
 # -----------------------------------------------------------------------------
 log_step "Verifying SSH access (to prevent lockout)..."
 
-# The main port must be listening after the restart.
-if grep -q ':22 ' < <(ss -ltn); then
-    log_success "SSH (port 22) is listening"
+# The SSH server must answer after the restart. It says its name before any
+# sign-in, so nothing is tried here that could ask a question.
+if ssh_answers 127.0.0.1 22 10; then
+    log_success "The SSH server answers on port 22"
 else
-    log_error "SSH is not listening on port 22 after the restart — restoring the earlier settings"
+    log_error "The SSH server doesn't answer on port 22 after the restart. Restoring the earlier settings."
     ssh_restore
     exit 1
-fi
-
-# Test SSH using key from localhost (main port)
-if grep -q OK < <(ssh -o ConnectTimeout=5 -o PasswordAuthentication=no -p 22 localhost "echo OK" 2>/dev/null); then
-# if ss -ltn | grep -q ':22 '; then
-    log_success "Main SSH port (22) is accessible with key auth"
-else
-    log_warning "Main SSH port key auth test from this machine failed. Check your SSH key setup."
-    log_info "From the admin VPN (WireGuard, port 51821) and this machine's LAN, password sign-in on port 22 still works."
 fi
 
 log_success "SSH hardening complete"
