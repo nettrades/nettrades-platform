@@ -444,6 +444,15 @@ class NodeHealthMonitor:
     # -------------------------------------------------------------------------
     # Probe loop (pull model — still used for nodes that expose /health)
     # -------------------------------------------------------------------------
+    @staticmethod
+    def _is_server(node: NodeHealth) -> bool:
+        """
+        Whether the node is a server that can be asked for /health: its
+        endpoint is a URL. A NODE that joined with a token has the address
+        of its worker there ("10.0.0.5"); its heartbeats say how it is.
+        """
+        return node.endpoint.startswith(("http://", "https://"))
+
     async def _probe_node(self, node: NodeHealth) -> bool:
         """
         Probe a single node.
@@ -475,7 +484,7 @@ class NodeHealthMonitor:
         pass
 
         # --- Signal 2: HTTP probe of the single endpoint ---
-        if node.endpoint:
+        if self._is_server(node):
             try:
                 import aiohttp
 
@@ -515,12 +524,12 @@ class NodeHealthMonitor:
             return
 
         now = datetime.now(timezone.utc)
-        # Snapshot which nodes have an HTTP endpoint. Only those are pull-
+        # Snapshot which nodes have a server to ask. Only those are pull-
         # probed. RPC workers rely on heartbeat staleness; see the push-only
         # branch below. Do NOT add `or n.rpc_backends` back — that dispatches
         # bare TCP connects to the ggml rpc-server, which fills the 1-deep
         # accept queue with phantoms. 2026-10-28 regression.
-        probe_targets = [n for n in self._nodes.values() if n.endpoint]
+        probe_targets = [n for n in self._nodes.values() if self._is_server(n)]
         tasks = [self._probe_node(n) for n in probe_targets]
         results = await asyncio.gather(*tasks, return_exceptions=True)
         probe_results = dict(zip((n.node_id for n in probe_targets), results))
@@ -557,7 +566,7 @@ class NodeHealthMonitor:
                 # rpc_workers. The staleness branch below handles the
                 # liveness check; worker-level health is out of scope
                 # for this fix.
-                has_pull_target = bool(node.endpoint)
+                has_pull_target = self._is_server(node)
 
                 if has_pull_target:
                     ok = probe_results.get(node.node_id) is True
