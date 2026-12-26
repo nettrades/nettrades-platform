@@ -68,7 +68,7 @@ read from the process environment (set by the Launcher) or from a local
 | `POSTGRES_PASSWORD` | PostgreSQL superuser password (read by the `postgres` container before OpenBao is up) | ✅ |
 | `OPENBAO_UNSEAL_KEY` | OpenBao unseal key (read by the `openbao` container's bootstrap script) | ✅ |
 | `DOMAIN` | The web address: a public domain name, this computer's IP address or `localhost`. The installation asks for it; `--domain=ADDRESS` changes it | ✅ |
-| `ADMIN_EMAIL` | Let's Encrypt registration, used only for a public domain name | ✅ |
+| `ADMIN_EMAIL` | Let's Encrypt registration for a public domain name, and the first administrator's account | ✅ |
 
 Everything else the Coordinator needs lives in **OpenBao** and is injected
 into containers at runtime via AppRole (Phase 3) or a scoped token (current).
@@ -95,7 +95,8 @@ is generated on first Coordinator start. They are **not** the same value.
 | `ENVIRONMENT` | `development` / `production` | `development` | All |
 | `LOG_LEVEL` | Log level | `info` (prod: `warn`) | All |
 | `DOMAIN` | Public domain | — | Traefik, UI |
-| `ADMIN_EMAIL` | Let's Encrypt email | — | Traefik |
+| `ADMIN_EMAIL` | Let's Encrypt e-mail, and the first administrator's account | — | Traefik, `init-keycloak.sh` |
+| `NETTRADES_ID_HOST` | Host of the sign-in pages; set with `DOMAIN` ([details](identity.md#the-address-of-the-sign-in-pages)) | `id.DOMAIN` | Traefik, Keycloak, UI, `src/core/` |
 | `ALLOW_EXTERNAL_API_FALLBACK` | Allow fallback to external LLM APIs | **`false`** (Invariant #2) | `src/core/` |
 | `MAX_CONCURRENT_AGENTS` | Agent concurrency cap | `32` | FastAPI |
 | `HEARTBEAT_TIMEOUT_SECONDS` | Mark node unhealthy after N s | `30` | `node_health` |

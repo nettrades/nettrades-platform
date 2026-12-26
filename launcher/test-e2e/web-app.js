@@ -7,7 +7,7 @@
 //   What the pages then ask for is answered by the test:
 //
 //     const site = await webApp({ '/': ['index.html', { user_name: 'Ada' }] },
-//         (r) => (r.pathname === '/api/health' ? r.json({ status: 'ok' }) : false));
+//         (r) => (r.pathname === '/ui/health' ? r.json({ status: 'ok' }) : false));
 //     const p = await visit(`${site.base}/`);
 //     site.asked;   // ['GET /', 'GET /static/chat.js', ...]
 //

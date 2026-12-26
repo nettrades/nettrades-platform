@@ -17,7 +17,7 @@ http {
             return 302 https://$domain/odoo;
         }
         if ($landing_page = "ui") {
-            return 302 http://$domain:3002;
+            return 302 https://$domain/chat;
         }
 
         location / {

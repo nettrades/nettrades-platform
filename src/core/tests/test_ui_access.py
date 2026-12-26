@@ -3,7 +3,6 @@
 main.py is exercised in a subprocess because the UI's package is also called
 ``app`` (so is src/core/app.py) and the two cannot share sys.modules.
 """
-import base64
 import importlib.util
 import json
 import logging
@@ -18,7 +17,9 @@ import pytest
 from conftest import REPO
 
 UI = REPO / "deploy" / "docker" / "nettrades-ui"
+TESTS = REPO / "src" / "core" / "tests"
 STRONG = "s" * 40
+ADA = {"id": "prn_ada", "name": "Ada", "roles": ["member"], "is_admin": False}
 
 
 def _load_guards():
@@ -32,19 +33,20 @@ def _load_guards():
 g = _load_guards()
 
 _DRIVER = textwrap.dedent('''
-    import base64, json, os, sys
+    import json, sys
     sys.path.insert(0, {ui!r})
+    sys.path.append({tests!r})
     from fastapi.testclient import TestClient
-    from itsdangerous import TimestampSigner
     import app.main as m
+    import ui_session
 
     spec = json.loads(sys.argv[1])
     c = TestClient(m.app, client=(spec["client"], 5000), raise_server_exceptions=False)
     headers = {{}}
-    if spec.get("session"):
-        raw = base64.b64encode(json.dumps(spec["session"]).encode())
-        cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(raw).decode()
-        headers["cookie"] = "nettrades_admin_session=" + cookie
+    if spec.get("user"):
+        headers["cookie"] = ui_session.cookie(m, spec["user"])
+    if spec.get("cookie"):
+        headers["cookie"] = m.COOKIE + "=" + spec["cookie"]
     out = {{}}
     for name, (path, kind, size) in spec["requests"].items():
         if kind == "json":
@@ -56,11 +58,11 @@ _DRIVER = textwrap.dedent('''
 ''')
 
 
-def run_ui(env, client, requests, session=None):
-    spec = {"client": client, "requests": requests, "session": session}
+def run_ui(env, client, requests, user=None, cookie=None):
+    spec = {"client": client, "requests": requests, "user": user, "cookie": cookie}
     full_env = {"PATH": "/usr/bin:/bin", "HOME": tempfile.gettempdir(), "SESSION_SECRET": STRONG,
                 "ASR_SERVICE_URL": "", **env}
-    r = subprocess.run([sys.executable, "-c", _DRIVER.format(ui=str(UI)), json.dumps(spec)],
+    r = subprocess.run([sys.executable, "-c", _DRIVER.format(ui=str(UI), tests=str(TESTS)), json.dumps(spec)],
                        env=full_env, capture_output=True, text=True, timeout=60, cwd=str(UI))
     line = [l for l in r.stdout.splitlines() if l.startswith("RESULT")]
     assert line, r.stdout + r.stderr
@@ -68,9 +70,9 @@ def run_ui(env, client, requests, session=None):
 
 
 REQS = {
-    "chat": ("/api/chat", "json", 0),
-    "extract": ("/api/attachments/extract", "notes.txt", 100),
-    "voice": ("/api/voice/transcribe", "a.webm", 100),
+    "chat": ("/ui/chat", "json", 0),
+    "extract": ("/ui/attachments/extract", "notes.txt", 100),
+    "voice": ("/ui/voice/transcribe", "a.webm", 100),
 }
 
 
@@ -96,32 +98,41 @@ def test_auth_enabled_rejects_anonymous_even_from_localhost():
     assert out == {"chat": 401, "extract": 401, "voice": 401}
 
 
+def test_the_cookie_is_only_for_https_when_people_come_by_https():
+    code = ('import sys; sys.path.insert(0, sys.argv[1]);'
+            'import app.main as m; print("COOKIE", m.COOKIE)')
+    for address, name in (("https://192.0.2.5", "__Host-nettrades"), ("", "nettrades_session")):
+        r = subprocess.run([sys.executable, "-c", code, str(UI)], capture_output=True, text=True,
+                           env={"PATH": "/usr/bin:/bin", "SESSION_SECRET": STRONG,
+                                "DOMAIN": "192.0.2.5", "NETTRADES_WEB_URL": address},
+                           cwd=str(UI))
+        assert f"COOKIE {name}\n" in r.stdout, r.stderr
+
+
 def test_logged_in_user_is_allowed_remotely():
-    out = run_ui({"AUTH_ENABLED": "true"}, "203.0.113.9", REQS, session={"user": {"uid": 7}})
+    out = run_ui({"AUTH_ENABLED": "true"}, "203.0.113.9", REQS, user=ADA)
     assert out["extract"] == 200 and 401 not in out.values()
 
 
-def test_forged_cookie_signed_with_the_old_default_secret_is_rejected():
-    """SESSION_SECRET defaulted to 'changeit'; a cookie signed with it must not work."""
-    forged = {"chat": ("/api/chat", "json", 0)}
-    out = run_ui({"AUTH_ENABLED": "true", "SESSION_SECRET": "changeit"}, "203.0.113.9", forged,
-                 session={"user": {"uid": 2}})
-    # weak secret is replaced by a random one, so the forged cookie is invalid
-    assert out["chat"] == 401
+@pytest.mark.parametrize("made_up", ["x" * 43, "short", "a" * 5000, '"; x=y'])
+def test_a_made_up_cookie_signs_nobody_in(made_up):
+    out = run_ui({"AUTH_ENABLED": "true"}, "203.0.113.9", {"chat": REQS["chat"]},
+                 cookie=made_up)
+    assert out == {"chat": 401}
 
 
 # ---- size limits -----------------------------------------------------------
 def test_oversized_upload_is_rejected_with_413():
-    big = {"extract": ("/api/attachments/extract", "big.txt", 400_000),
-           "voice": ("/api/voice/transcribe", "big.webm", 400_000),
-           "small": ("/api/attachments/extract", "ok.txt", 100)}
+    big = {"extract": ("/ui/attachments/extract", "big.txt", 400_000),
+           "voice": ("/ui/voice/transcribe", "big.webm", 400_000),
+           "small": ("/ui/attachments/extract", "ok.txt", 100)}
     out = run_ui({"MAX_UPLOAD_BYTES": "100000"}, "127.0.0.1", big)
     assert out == {"extract": 413, "voice": 413, "small": 200}
 
 
 def test_invalid_pdf_returns_an_error_and_leaves_no_temp_file():
     before = set(Path(tempfile.gettempdir()).iterdir())
-    out = run_ui({}, "127.0.0.1", {"pdf": ("/api/attachments/extract", "x.pdf", 500)})
+    out = run_ui({}, "127.0.0.1", {"pdf": ("/ui/attachments/extract", "x.pdf", 500)})
     assert out["pdf"] == 200          # handler reports the failure in the body, as before
     leaked = [p for p in set(Path(tempfile.gettempdir()).iterdir()) - before if p.suffix == ".pdf"]
     assert leaked == []
@@ -144,6 +155,7 @@ class _Up:
 
 def test_read_limited_enforces_the_limit():
     import asyncio
+
     from fastapi import HTTPException
     assert asyncio.run(g.read_limited(_Up(b"x" * 10), 10)) == b"x" * 10
     with pytest.raises(HTTPException) as e:

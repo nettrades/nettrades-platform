@@ -342,7 +342,8 @@ Once the installation is complete find the passwords in the nettrades-platform/d
 | NVIDIA Dynamo API | http://YourDomainOrIP:8001/v1 or http://localhost:8001/v1 | (API Key) | DYNAMO_API_KEY in the .env file |
 | Grafana | http://YourDomainOrIP:3001 or http://localhost:3001 | admin | GRAFANA_PASSWORD in the .env file |
 | Prometheus | http://YourDomainOrIP:9090 or http://localhost:9090 | admin | PROMETHEUS_PASSWORD in the .env file  |
-| NETTRADES-UI Chat | http://localhost:3002, on the server itself | your Odoo user, for example admin | ODOO_ADMIN_PASSWORD in deploy/docker/.env |
+| Chat | https://YourDomainOrIP/chat or https://localhost/chat | your e-mail address | the first time: ./scripts/nettrades first-sign-in |
+| Administration | https://YourDomainOrIP/admin or https://localhost/admin | the same | the same |
 | llama.cpp UI | http://YourDomainOrIP:8080 or http://localhost:8080 | No login required | PROMETHEUS_PASSWORD in the .env file  |
 | Forgejo | http://YourDomainOrIP:3000 or http://localhost:3000 | Set in after installation | Set in after installation  |
 

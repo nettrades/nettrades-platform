@@ -1,15 +1,10 @@
 """Access and input guards for the UI's public endpoints (pure helpers).
 
-Why this exists
----------------
-/api/chat, /api/attachments/extract and /api/voice/transcribe had no
-authentication at all, while the UI forwards agent requests to LangGraph using
-its own LANGGRAPH_API_KEY.  With AUTH_ENABLED=false (the default) anyone who
-could reach the UI therefore had the agents and free GPU time.  Uploads were
-read without a size limit, PDF parsing blocked the event loop and leaked a temp
-file on error, SESSION_SECRET defaulted to the public string "changeit", and
-the session cookie's Secure flag was keyed on DOMAIN starting with "https",
-which a bare hostname never does.
+The chat, uploads and voice need a signed-in person, unless the request comes
+from this machine or the operator allows everybody (ALLOW_ANONYMOUS_UI).
+Uploads have a size limit, and a PDF is read in memory, away from the event
+loop. SESSION_SECRET has to be a strong one, and the cookie's Secure flag
+follows the address.
 """
 
 import io

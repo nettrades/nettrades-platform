@@ -16,7 +16,8 @@
 #   - Client-side PDF text extraction + server-side fallback
 #   - Voice-to-text via a local ASR microservice (FunASR SenseVoice)
 #   - Light / dark theme (client-side, persisted)
-#   - Admin console mounted at /admin (login-gated)
+#   - Signing in through the Coordinator's Keycloak (signin.py)
+#   - Admin console at /admin, for administrators, operators and auditors
 # =============================================================================
 
 import json
@@ -25,9 +26,11 @@ import os
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
+from urllib.parse import urlencode
 
 import httpx
 import uvicorn
+import valkey.asyncio
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
@@ -40,9 +43,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.middleware.sessions import SessionMiddleware
 
-from app import coordinator
+from app import coordinator, signin
 from app.guards import (
     cookie_secure,
     declared_length_too_large,
@@ -53,6 +55,7 @@ from app.guards import (
     resolve_session_secret,
 )
 from app.headers import BrowserRules
+from app.sessions import MemoryValkey, SessionMiddleware, cookie_name
 
 # -----------------------------------------------------------------------------
 # Configuration (must be defined BEFORE app / middleware / routers)
@@ -65,9 +68,6 @@ APP_NAME = "NETTRADES-UI"
 VERSION = "1.1.0"
 
 DOMAIN = os.getenv("DOMAIN", "localhost")
-ODOO_URL = os.getenv("ODOO_URL", "http://odoo:8069")
-ODOO_PROXY_URL = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-ODOO_API_KEY = os.getenv("ODOO_API_KEY", "")
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
 SESSION_SECRET = resolve_session_secret(
     os.getenv("SESSION_SECRET"), logging.getLogger("nettrades-ui")
@@ -108,7 +108,7 @@ templates = Jinja2Templates(directory=HERE / "templates")
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     """
     A browser navigating to a page that raises 401 should be redirected to
-    the login form. A fetch() or curl call should still get JSON.
+    the sign-in. A fetch() or curl call should still get JSON.
     """
     accept = request.headers.get("accept", "")
     wants_html = "text/html" in accept
@@ -116,7 +116,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         next_url = request.url.path
         if request.url.query:
             next_url += "?" + request.url.query
-        return RedirectResponse(url=f"/admin/login?next={next_url}", status_code=303)
+        return RedirectResponse(
+            url=f"/auth/login?{urlencode({'next': next_url})}", status_code=303
+        )
     from fastapi.exception_handlers import http_exception_handler as default_handler
 
     return await default_handler(request, exc)
@@ -125,13 +127,38 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 # -----------------------------------------------------------------------------
 # Middleware (AFTER app is created)
 # -----------------------------------------------------------------------------
+# People sign in at NETTRADES_WEB_URL, whatever kind of address that is.
+SECURE = cookie_secure(
+    DOMAIN,
+    os.getenv("COOKIE_SECURE")
+    or ("true" if os.getenv("NETTRADES_WEB_URL", "").startswith("https://") else ""),
+)
+COOKIE = cookie_name(SECURE)
+
+
+def _valkey():
+    """Where the sessions are: any replica of this app finds them there."""
+    address = os.getenv("NETTRADES_SESSIONS_URL", "")
+    if not address:
+        logger.warning(
+            "NETTRADES_SESSIONS_URL is not set: sessions end with this process"
+        )
+        return MemoryValkey()
+    # Requests wait for a free connection rather than opening ever more.
+    pool = valkey.asyncio.BlockingConnectionPool.from_url(
+        address,
+        max_connections=50,
+        timeout=5,
+        socket_timeout=5,
+        socket_connect_timeout=5,
+        health_check_interval=30,
+    )
+    return valkey.asyncio.Valkey(connection_pool=pool)
+
+
+signin.configure(os.environ, SESSION_SECRET, _valkey(), COOKIE, SECURE)
 app.add_middleware(
-    SessionMiddleware,
-    secret_key=SESSION_SECRET,
-    session_cookie="nettrades_admin_session",
-    max_age=60 * 60 * 8,
-    same_site="strict",
-    https_only=cookie_secure(DOMAIN, os.getenv("COOKIE_SECURE")),
+    SessionMiddleware, sessions=lambda: signin.setup.sessions, cookie=COOKIE
 )
 
 
@@ -139,7 +166,7 @@ app.add_middleware(
 async def reject_oversized_uploads(request: Request, call_next):
     if (
         request.method == "POST"
-        and request.url.path in ("/api/attachments/extract", "/api/voice/transcribe")
+        and request.url.path in ("/ui/attachments/extract", "/ui/voice/transcribe")
         and declared_length_too_large(request)
     ):
         return JSONResponse(
@@ -161,6 +188,7 @@ app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""
 from app.admin import router as admin_router
 
 app.include_router(admin_router)
+app.include_router(signin.router)
 
 
 # -----------------------------------------------------------------------------
@@ -180,7 +208,7 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: List[ChatMessage]
-    # A name from /api/models. None leaves it to the administrator's rule.
+    # A name from /ui/models. None leaves it to the administrator's rule.
     model: Optional[str] = None
     # The agents answer, not a model.
     agents: bool = False
@@ -240,6 +268,7 @@ def _event(data: dict) -> str:
 # Page routes
 # -----------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
+@app.get("/chat", response_class=HTMLResponse)
 async def index(request: Request):
     """Serve the chat, with who is signed in."""
     try:
@@ -247,7 +276,7 @@ async def index(request: Request):
         template = templates.get_template("index.html")
         content = template.render(
             version=VERSION,
-            user_name=user.get("name") or user.get("username") or "",
+            user_name=user.get("name") or "",
             is_admin="yes" if user.get("is_admin") else "",
         )
         return HTMLResponse(content=content)
@@ -266,7 +295,7 @@ async def index(request: Request):
 # -----------------------------------------------------------------------------
 # Auth identity
 # -----------------------------------------------------------------------------
-@app.get("/api/auth/me")
+@app.get("/ui/auth/me")
 async def whoami(request: Request):
     user = _get_user(request)
     if not user:
@@ -274,10 +303,10 @@ async def whoami(request: Request):
     return {
         "authenticated": True,
         "user": {
-            "uid": user.get("uid"),
-            "username": user.get("username"),
-            "name": user.get("name"),
-            "is_admin": bool(user.get("is_admin")),
+            "id": user["id"],
+            "name": user["name"],
+            "roles": user["roles"],
+            "is_admin": user["is_admin"],
         },
     }
 
@@ -285,12 +314,12 @@ async def whoami(request: Request):
 # -----------------------------------------------------------------------------
 # Health & models
 # -----------------------------------------------------------------------------
-@app.get("/api/health")
+@app.get("/ui/health")
 async def health():
     return {"status": "ok", "service": APP_NAME, "version": VERSION}
 
 
-@app.get("/api/models", dependencies=[Depends(require_chat_access)])
+@app.get("/ui/models", dependencies=[Depends(require_chat_access)])
 async def list_models():
     """The models a person may choose here, and the one that answers when they
     choose none: the Coordinator's list, which follows the administrator's
@@ -301,7 +330,7 @@ async def list_models():
 # -----------------------------------------------------------------------------
 # Chat
 # -----------------------------------------------------------------------------
-@app.post("/api/chat", dependencies=[Depends(require_chat_access)])
+@app.post("/ui/chat", dependencies=[Depends(require_chat_access)])
 async def chat(request: ChatRequest):
     if request.agents:
         return await chat_with_agents(request)
@@ -359,7 +388,7 @@ async def chat_with_agents(request: ChatRequest):
 # -----------------------------------------------------------------------------
 # Attachments
 # -----------------------------------------------------------------------------
-@app.post("/api/attachments/extract", dependencies=[Depends(require_chat_access)])
+@app.post("/ui/attachments/extract", dependencies=[Depends(require_chat_access)])
 async def extract_attachment(file: UploadFile = File(...)):
     """
     Extract plain text from a PDF or text file.
@@ -418,7 +447,7 @@ async def extract_attachment(file: UploadFile = File(...)):
 # -----------------------------------------------------------------------------
 # Voice transcription
 # -----------------------------------------------------------------------------
-@app.post("/api/voice/transcribe", dependencies=[Depends(require_chat_access)])
+@app.post("/ui/voice/transcribe", dependencies=[Depends(require_chat_access)])
 async def transcribe_audio(file: UploadFile = File(...)):
     """
     Proxy an audio blob to the local ASR microservice.
@@ -452,53 +481,6 @@ async def transcribe_audio(file: UploadFile = File(...)):
         raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ASR request failed: {e}")
-
-
-# -----------------------------------------------------------------------------
-# GPU / discovery (unchanged behaviour)
-# -----------------------------------------------------------------------------
-@app.get("/api/gpu/status")
-async def get_gpu_status():
-    """
-    Get GPU status from the GPU admin module.
-    This queries Odoo for GPU node status.
-    """
-    try:
-        async with httpx.AsyncClient() as client:
-            # Query Odoo via the proxy
-            response = await client.get(
-                f"{ODOO_PROXY_URL}/api/gpu/nodes",
-                headers={"X-API-Key": ODOO_API_KEY},
-                timeout=10.0,
-            )
-            if response.status_code == 200:
-                return response.json()
-            return {"error": "Failed to fetch GPU status"}
-    except Exception:
-        # Public endpoint: the exception text (proxy host, port, library
-        # error) stays in the log.
-        logger.exception("Error fetching GPU status")
-        return {"error": "Failed to fetch GPU status"}
-
-
-@app.get("/api/discovery/peers")
-async def get_discovered_peers():
-    """
-    Get discovered peers from the bridge discovery service.
-    """
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{ODOO_PROXY_URL}/api/bridge/discovery/peers",
-                headers={"X-API-Key": ODOO_API_KEY},
-                timeout=10.0,
-            )
-            if response.status_code == 200:
-                return response.json()
-            return {"peers": []}
-    except Exception as e:
-        logger.error(f"Error fetching peers: {e}")
-        return {"peers": []}
 
 
 # =============================================================================

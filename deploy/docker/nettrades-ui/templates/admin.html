@@ -25,15 +25,19 @@
         <div class="logo"><span>🧠</span> NETTRADES <span class="badge">ADMIN</span></div>
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
         <button class="nav-item" data-tab="models">🧠 AI models</button>
+        {% if is_admin %}
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
         <button class="nav-item" data-tab="containers">🐳 Containers</button>
+        {% endif %}
         <button class="nav-item" data-tab="nodes">🌐 Nodes</button>
         <button class="nav-item" data-tab="cluster">🕸️ Cluster</button>
         <button class="nav-item" data-tab="routing">🧭 Routing</button>
         <button class="nav-item" data-tab="jobs">⏱️ Background jobs</button>
         <button class="nav-item" data-tab="changes">📜 Changes</button>
+        {% if is_admin %}
         <button class="nav-item" data-tab="studio">🛠️ LangGraph Studio</button>
         <button class="nav-item" data-tab="voice">🎤 Voice &amp; Speech</button>
+        {% endif %}
         <button class="nav-item" data-tab="settings">⚙️ Settings</button>
     </aside>
 
@@ -42,9 +46,9 @@
             <h2 id="page-title">🚦 Operational mode</h2>
             <div class="row">
                 <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
-                <a href="/" class="link">← Back to chat</a>
-                <span class="hint">Logged in as <strong>{{ user_name }}</strong></span>
-                <a href="/admin/logout" class="btn btn-secondary">Log out</a>
+                <a href="/chat" class="link">← Back to chat</a>
+                <span class="hint">Signed in as <strong>{{ user_name }}</strong></span>
+                <a href="/auth/logout" class="btn btn-secondary">Sign out</a>
             </div>
         </div>
 
