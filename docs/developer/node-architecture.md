@@ -425,6 +425,8 @@ dialled. The operating system's trusted authorities play no part, so a
 certificate from any public authority, or a proxy that intercepts TLS, is
 refused before the token is sent.
 
+- The certificate always names `127.0.0.1` and `localhost`, so a NODE on the
+  Coordinator's own computer enrols the same way, at `https://127.0.0.1:8443`.
 - The authority is saved in `coordinator.json` and used for every
   heartbeat. `enrol` prints its fingerprint (`ca_pin`); it must match the
   `ca_pin` the Coordinator showed with the token.
