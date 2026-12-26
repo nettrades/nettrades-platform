@@ -184,12 +184,12 @@
 
             document.getElementById('btn-deploy-start')?.addEventListener('click', () => {
                 // SPOKE MODE: delegate to the Launcher's IPC handler for
-                // install-spoke.sh. This bypasses the generic run-install
+                // install-node.sh. This bypasses the generic run-install
                 // path entirely, because the spoke installer is a different
                 // script with a different contract.
                 if (state.mode === 'spoke') {
                     // A GPU worker (#322): the Coordinator's address and the
-                    // join token from configure-hub-for-spokes.sh. The token
+                    // join token from create-join-token.sh. The token
                     // goes to the installer's standard input (main.js).
                     const coordinator = document.getElementById('spoke-hub-host')?.value?.trim();
                     const token = document.getElementById('spoke-token')?.value?.trim();
@@ -204,7 +204,7 @@
                     document.getElementById('install-status-badge').textContent = '⏳ Installing spoke...';
                     document.getElementById('install-status-badge').className = 'status-badge status-unknown';
 
-                    window.api.runSpokeInstall({ coordinator, token, nodeName })
+                    window.api.runWorkerInstall({ coordinator, token, nodeName })
                         .then((result) => {
                             if (result.success) {
                                 showToast('✅ Spoke installed successfully', 'success');
@@ -1707,7 +1707,7 @@
 		                <h3>No nodes registered</h3>
 		                <p>Install a GPU worker and it appears here with its first heartbeat.</p>
 		                <p style="font-size:12px;color:#6a6a7a;margin-top:8px;">
-		                    Run <code>./scripts/configure-hub-for-spokes.sh</code> on the Coordinator to create its enrolment token.
+		                    Run <code>./scripts/create-join-token.sh</code> on the Coordinator to create its enrolment token.
 		                </p>
 		            </div>
 		        `;
@@ -2396,7 +2396,7 @@
 		                An enrolment token lets <strong>one</strong> NODE join this Coordinator, once, before it expires.
 		                It is shown <strong>once</strong>, when you create it: the Coordinator keeps only a hash, so it
 		                can't be shown again. On a GPU worker, save it in a file only you can read and run
-		                <code>sudo bash scripts/install-spoke.sh --coordinator=ADDRESS --token-file=FILE</code>.
+		                <code>sudo bash scripts/install-node.sh --coordinator=ADDRESS --token-file=FILE</code>.
 		                Revoke a token you no longer need, or one that was sent to the wrong place.
 		            </p>
 		            ${tokens.length === 0 ? `
@@ -3090,7 +3090,7 @@
                         </div>
                     </div>
                     <p class="helper-text" style="margin-top:8px;">
-                        On the Coordinator, run <code>./scripts/configure-hub-for-spokes.sh</code>: it writes a single-use token to a private file.
+                        On the Coordinator, run <code>./scripts/create-join-token.sh</code>: it writes a single-use token to a private file.
                         The token is passed to the installer on its standard input, never as an argument.
                     </p>
                 </div>

@@ -342,7 +342,7 @@ def test_the_cluster_and_its_workers_run_the_same_release():
     """A master and a worker of different releases don't understand each
     other: the engine then says that the worker can't be reached."""
     image = set(re.findall(r"/download/(b\d+)/llama-(b\d+)-", DOCKERFILE.read_text()))
-    worker = (REPO / "scripts" / "install-spoke.sh").read_text()
+    worker = (REPO / "scripts" / "install-node.sh").read_text()
     [tag] = re.findall(r'^LLAMA_CPP_TAG="(b\d+)"$', worker, re.MULTILINE)
     lock = json.loads((REPO / "launcher" / "node-runtime.lock.json").read_text())
     assert image == {(tag, tag)}

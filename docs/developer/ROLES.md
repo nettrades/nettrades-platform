@@ -5,7 +5,7 @@ Which computer does what, and how it is installed. The names are ADR-031's.
 | Role | What it does | Runs on | Install it with |
 |---|---|---|---|
 | **NODE** | Runs AI models for the person at that computer. Works without any other computer | Windows 10 and 11, Linux, macOS on Apple silicon ([tested platforms](node-architecture.md#supported-platforms-measured-december-2026)) | The Launcher's installer ([Path A](getting-started.md#path-a-the-desktop-node-mass-market)) |
-| **GPU worker** | A NODE without a screen that lends its graphics cards to a Coordinator | Ubuntu 22.04 and 24.04, Debian 12 | `scripts/install-spoke.sh` ([Installing a GPU worker](gpu-worker.md)) |
+| **GPU worker** | A NODE without a screen that lends its graphics cards to a Coordinator | Ubuntu 22.04 and 24.04, Debian 12 | `scripts/install-node.sh` ([Installing a GPU worker](gpu-worker.md)) |
 | **Coordinator** | An organisation's control centre: sign-in, application keys, the operational mode, the AI Router, clusters, the web chat, the admin console | Ubuntu 24.04, on a server or in WSL 2 | `scripts/nettrades-setup.sh` ([Path B](getting-started.md#path-b-the-coordinator-enterprise-server)) |
 | **Data-centre engine** | NVIDIA Dynamo, vLLM or SGLang, run by the organisation itself. NETTRADES sends it requests, but doesn't install it | Your GPU servers | An administrator registers it ([Data-centre inference providers](inference-providers.md)) |
 | **HUB** | Where organisations meet: the marketplaces, and federation between Coordinators | nettrades.ai or a data centre | Nothing to install yet ([roadmap, M6](STRATEGIC-ROADMAP.md)) |
@@ -25,7 +25,9 @@ Some files and options still have the names from before ADR-031:
 |---|---|
 | `sub-hub` | Coordinator |
 | `hub` as a profile of `nettrades-setup.sh`, `--hub-host`, `HUB_BIND_IP` | Coordinator, not the HUB |
-| `spoke`, `install-spoke.sh`, `configure-hub-for-spokes.sh` | GPU worker |
+| `spoke` | GPU worker |
+| `install-spoke.sh` | `install-node.sh` |
+| `configure-hub-for-spokes.sh` | `create-join-token.sh` |
 
 ## Tesla V100 (Volta) cards
 

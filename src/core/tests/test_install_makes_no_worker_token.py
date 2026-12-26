@@ -1,6 +1,6 @@
 """A Coordinator install creates no GPU-worker enrolment token.
 
-configure-hub-for-spokes.sh makes a one-time enrolment token for one GPU
+create-join-token.sh makes a one-time enrolment token for one GPU
 worker and writes it to a file. That is a step the operator takes when
 adding a worker; an install never takes it on their behalf, so no token
 exists, or lies in a file, until someone asks for one.
@@ -26,12 +26,12 @@ def test_no_install_script_runs_configure_hub_for_spokes():
         runs = [
             ln
             for ln in _commands(REPO / "scripts" / name)
-            if "configure-hub-for-spokes.sh" in ln
+            if "create-join-token.sh" in ln
         ]
         assert runs == [], f"{name} runs it: {runs}"
 
 
 def test_the_install_says_how_to_add_a_gpu_worker():
     text = (REPO / "scripts" / "nettrades-setup.sh").read_text()
-    assert "./scripts/configure-hub-for-spokes.sh" in text
-    assert "install-spoke.sh" in text
+    assert "./scripts/create-join-token.sh" in text
+    assert "install-node.sh" in text

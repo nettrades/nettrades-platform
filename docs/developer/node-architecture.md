@@ -14,7 +14,7 @@ The Launcher spawns the daemon. The daemon spawns `llama-server`. Python is not 
 A NODE can also be a **GPU worker**: it lends its GPUs to a model split
 across computers by running `rpc-server` (ADR-024). The Go daemon runs that
 role too (ADR-047, #181), so one daemon runs every NODE role: the engine
-and the GPU worker. `scripts/install-spoke.sh` installs a GPU worker with
+and the GPU worker. `scripts/install-node.sh` installs a GPU worker with
 it (#322; [Installing a GPU worker](gpu-worker.md)).
 
 ## Where a NODE connects
@@ -585,7 +585,7 @@ a vision projector.
 **Worker role.** On a computer set aside for a Coordinator, the daemon
 also runs llama.cpp's `rpc-server`, which the Coordinator uses to spread one
 model over several computers (ADR-047). This replaces the Python agent.
-On a dedicated Linux computer, `scripts/install-spoke.sh` builds the daemon
+On a dedicated Linux computer, `scripts/install-node.sh` builds the daemon
 and `rpc-server`, enrols the computer and runs the daemon as the system
 service `nettrades-node` ([Installing a GPU worker](gpu-worker.md)). By
 hand, for a computer someone signs in to, `install` writes a per-user
@@ -651,7 +651,7 @@ nettrades-node install --role worker --rpc-host 10.8.0.2 \
   account, `--rpc-account` (default `nettrades-rpc`), with the video and
   render groups. If that account is missing, `rpc-server` is not started.
   Under the per-user service it runs as that user.
-- `rpc-server` is not in the NODE bundle. `scripts/install-spoke.sh` builds
+- `rpc-server` is not in the NODE bundle. `scripts/install-node.sh` builds
   it for the computer's graphics cards. By hand, take the same release of
   llama.cpp as the Coordinator's engine
   ([RPC fabric](rpc-fabric.md#the-same-release-everywhere)) and give its path

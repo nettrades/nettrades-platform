@@ -10,7 +10,7 @@ There are three ways to put more graphics cards to work. Which one fits depends 
 
 ## How a computer joins
 
-1. An administrator makes a one-time token on the Coordinator, in the Launcher's **Tokens** tab or with `scripts/configure-hub-for-spokes.sh`.
+1. An administrator makes a one-time token on the Coordinator, in the Launcher's **Tokens** tab or with `scripts/create-join-token.sh`.
 2. The new computer uses the token once. It makes a key pair of its own and pins the Coordinator's certificate.
 3. From then on it reports every 10 seconds, signed with its own key. The Coordinator sends it no work while it is silent.
 

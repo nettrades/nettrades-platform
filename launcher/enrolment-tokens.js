@@ -15,7 +15,7 @@
 //     - The Coordinator returns it once, when it is made; only its hash is
 //       stored there. With the NODE TLS address set up it also returns the
 //       join token (the token and the Coordinator's NODE authority in one
-//       string, which `nettrades-node enrol` and install-spoke.sh take) and
+//       string, which `nettrades-node enrol` and install-node.sh take) and
 //       the authority's fingerprint (ca_pin), for the administrator to
 //       compare with the one the NODE prints.
 //     - It is shown once on the page, so the administrator can copy it,
@@ -25,7 +25,7 @@
 //       argument, so nothing the page sends can carry it.
 //     - It is never logged. Log lines name the token by its id and role.
 //     - The file is new (an existing file is never overwritten, as
-//       scripts/configure-hub-for-spokes.sh does), readable only by its
+//       scripts/create-join-token.sh does), readable only by its
 //       owner (0600), and holds the token and a newline.
 //
 //   Revoking: an open token (not used, expired or revoked) can be revoked,
@@ -159,7 +159,7 @@ async function createToken(deps, opts) {
         id,
         role: v.role,
         expires_at: typeof d.expires_at === 'string' ? d.expires_at : null,
-        // join: for a NODE on another computer (install-spoke.sh
+        // join: for a NODE on another computer (install-node.sh
         // --token-file, `nettrades-node enrol`). plain: the Coordinator has
         // no NODE TLS address, so only a NODE on this computer can use it.
         kind: join ? 'join' : 'plain',

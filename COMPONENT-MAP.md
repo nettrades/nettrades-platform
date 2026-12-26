@@ -101,7 +101,7 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | `scripts/backup.sh` | Backup |
 | `scripts/restore.sh` | Restore |
 | `scripts/wireguard-manager.sh` | WireGuard peer management on the host |
-| `scripts/install-spoke.sh` | Installs a GPU worker ([gpu-worker.md](docs/developer/gpu-worker.md)) |
+| `scripts/install-node.sh` | Installs a GPU worker ([gpu-worker.md](docs/developer/gpu-worker.md)) |
 | `scripts/status.sh`, `scripts/verify-deployment.sh`, `scripts/doctor.sh` | Is the installation healthy? One line per part, every check, every check with a fix |
 
 ---

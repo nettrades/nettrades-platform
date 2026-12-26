@@ -125,7 +125,7 @@ contextBridge.exposeInMainWorld('api', {
     // Run Spoke Install / Run Blackwell Install
     // ──────────────────────────────────────────────────────────────────────────
 
-    runSpokeInstall: (options) => ipcRenderer.invoke('run-spoke-install', options),
+    runWorkerInstall: (options) => ipcRenderer.invoke('run-worker-install', options),
     runBlackwellInstall: (options) => ipcRenderer.invoke('run-blackwell-install', options),
 
     // ──────────────────────────────────────────────────────────────────────────

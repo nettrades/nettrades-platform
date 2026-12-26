@@ -186,7 +186,7 @@ A sleeping NODE can't serve. The rule:
 
 ## 9. GPU workers (`rpc-server`)
 
-- The same safety limits apply (systemd limits and priority in `install-spoke.sh`).
+- The same safety limits apply (systemd limits and priority in `install-node.sh`).
 - The worker reports a **budget**: free VRAM minus the reserve, per GPU. The Coordinator never places more layers than the budget.
 - A running cluster can't give layers back instantly. On a mode change the worker reports its new budget, and the Coordinator uses it for the next placement. On first input, the worker also lowers its priority and its power cap at once.
 - Machines used only as GPU workers should be "dedicated" (no desktop). The installer offers to boot them without a desktop (`systemctl set-default multi-user.target`), which is what was done by hand in November.

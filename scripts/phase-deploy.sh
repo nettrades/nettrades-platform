@@ -4,7 +4,7 @@
 # =============================================================================
 # PURPOSE:
 #   Phase 2: installs what the chosen profile says, and guesses nothing:
-#     - a GPU worker (profile "node", formerly "spoke"): install-spoke.sh.
+#     - a GPU worker (profile "node", formerly "spoke"): install-node.sh.
 #       It needs no Docker.
 #     - everything else: the Coordinator's services on this computer.
 #
@@ -144,18 +144,18 @@ export DEPLOYMENT_MODE
 if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     log_header "SPOKE Deployment - Lightweight Node"
 
-    # A GPU worker (ADR-047): install-spoke.sh builds rpc-server and the NODE
+    # A GPU worker (ADR-047): install-node.sh builds rpc-server and the NODE
     # daemon, enrols with the Coordinator named by --hub-host, and runs the
     # daemon in the worker role. The enrolment token comes from
-    # configure-hub-for-spokes.sh on the Coordinator.
+    # create-join-token.sh on the Coordinator.
     if [[ -z "${HUB_HOST:-}" ]] || [[ -z "${TOKEN_FILE:-}" ]]; then
         log_error "A GPU worker needs --hub-host (the Coordinator's address) and --token-file (its enrolment token)."
         log_info "Usage: ./scripts/nettrades-setup.sh spoke --hub-host=<COORDINATOR> --token-file=<FILE>"
         exit 1
     fi
 
-    log_info "Delegating to install-spoke.sh..."
-    exec bash "$SCRIPT_DIR/install-spoke.sh" \
+    log_info "Delegating to install-node.sh..."
+    exec bash "$SCRIPT_DIR/install-node.sh" \
         --coordinator="$HUB_HOST" \
         --token-file="$TOKEN_FILE"
 fi
@@ -464,7 +464,7 @@ RPC_ENV_EOF
     # written here, before the first compose up: a file missing when the
     # container starts is created by Docker as a directory, and the service
     # then reads a directory. The detection code (scripts/lib/detect.py) is
-    # the one install-spoke.sh uses, so the hub and its NODEs describe
+    # the one install-node.sh uses, so the hub and its NODEs describe
     # hardware in the same shape. When detection fails, "{}" is written.
     log_step "Detecting hub hardware (scripts/lib/detect.py)..."
     HUB_MANIFEST_FILE="$DEPLOY_DIR/hub-manifest.json"

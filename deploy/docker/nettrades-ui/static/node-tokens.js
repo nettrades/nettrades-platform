@@ -51,7 +51,7 @@ function nodeTokens(call) {
             }), button('Save as a file', save), button('Hide', () => made.replaceChildren()), copied),
             h('p', { class: 'hint' }, join
                 ? 'On the other computer, open the NETTRADES Launcher, install it as a GPU worker, and paste the token there. Treat it like a password: who has it can join one computer.'
-                : 'This Coordinator has no address for other computers yet, so only this computer can use the token. Set the address up with scripts/configure-hub-for-spokes.sh first.'),
+                : 'This Coordinator has no address for other computers yet, so only this computer can use the token. Set the address up with scripts/create-join-token.sh first.'),
             ...(pin ? [h('p', { class: 'hint' }, 'The computer shows this fingerprint when it joins. It must be the same: ', h('code', {}, pin))] : []));
     }
 

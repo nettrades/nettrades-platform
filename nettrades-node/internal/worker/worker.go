@@ -20,7 +20,7 @@
 //	  (internal/hostsafety), and the Coordinator splits layers by what is
 //	  reported.
 //	- On Linux, when the daemon runs as root, rpc-server runs under its own
-//	  account (AccountFor, as install-spoke.sh sets up since #163). If that
+//	  account (AccountFor, as install-node.sh sets up since #163). If that
 //	  account doesn't exist, rpc-server isn't started at all.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -39,7 +39,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
 )
 
-// DefaultBasePort is the first rpc-server port, as in install-spoke.sh.
+// DefaultBasePort is the first rpc-server port, as in install-node.sh.
 const DefaultBasePort = 50052
 
 // DefaultAccount is the account rpc-server runs under on Linux.

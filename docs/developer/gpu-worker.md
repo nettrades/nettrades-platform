@@ -11,7 +11,7 @@ A **GPU worker** is a Linux computer that lends its GPUs to a Coordinator. The C
 ## 1. On the Coordinator: create an enrolment token
 
 ```bash
-./scripts/configure-hub-for-spokes.sh --out=worker-token.txt
+./scripts/create-join-token.sh --out=worker-token.txt
 ```
 
 - The script writes one **join token** to `worker-token.txt`, mode 600. It holds the single-use enrolment token and the certificate of the Coordinator's NODE authority.
@@ -23,7 +23,7 @@ Copy the file to the worker, for example with `scp`, and keep it private.
 ## 2. On the worker: install
 
 ```bash
-sudo ./scripts/install-spoke.sh --coordinator=<COORDINATOR> --token-file=worker-token.txt
+sudo ./scripts/install-node.sh --coordinator=<COORDINATOR> --token-file=worker-token.txt
 ```
 
 `<COORDINATOR>` is a host name or IP address, or `https://HOST:PORT`. Port 8443 is used when none is given. The installer goes through these steps:

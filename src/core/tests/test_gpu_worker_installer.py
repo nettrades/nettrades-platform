@@ -1,6 +1,6 @@
 """#322 (ADR-047): GPU workers are installed with the Go NODE daemon.
 
-scripts/install-spoke.sh builds rpc-server (pinned llama.cpp) and the
+scripts/install-node.sh builds rpc-server (pinned llama.cpp) and the
 daemon (nettrades-node), enrols the computer with its Coordinator
 (`nettrades-node enrol`, the token on standard input, the Coordinator's
 certificate pinned at enrolment), and runs the daemon as a system service
@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[3]
-SCRIPT = REPO / "scripts" / "install-spoke.sh"
+SCRIPT = REPO / "scripts" / "install-node.sh"
 INSTALLER = SCRIPT.read_text()
 TOKEN = "abcdefghijklmnop0123456789ABCDEFGHIJKLMNOPQ"
 
@@ -244,9 +244,9 @@ def test_a_private_wireguard_config_is_accepted_and_names_the_rpc_address(tmp_pa
 
 # ---- what the installer does, from its text ---------------------------------
 def _sh_var(name):
-    """Value of a top-level NAME="value" assignment in install-spoke.sh."""
+    """Value of a top-level NAME="value" assignment in install-node.sh."""
     m = re.search(rf'^{name}="([^"]+)"$', INSTALLER, re.MULTILINE)
-    assert m, f"{name} not set in install-spoke.sh"
+    assert m, f"{name} not set in install-node.sh"
     return m.group(1)
 
 
@@ -388,7 +388,7 @@ def test_the_installer_waits_for_a_signed_heartbeat():
 # ---- the callers ------------------------------------------------------------
 def test_phase_deploy_passes_the_coordinator_and_the_token_file():
     phase = (REPO / "scripts" / "phase-deploy.sh").read_text()
-    block = phase[phase.index('exec bash "$SCRIPT_DIR/install-spoke.sh"') :]
+    block = phase[phase.index('exec bash "$SCRIPT_DIR/install-node.sh"') :]
     block = block[: block.index("\nfi\n")]
     assert '--coordinator="$HUB_HOST"' in block
     assert '--token-file="$TOKEN_FILE"' in block
@@ -415,10 +415,10 @@ def test_nettrades_setup_refuses_a_token_on_the_command_line(flag):
     assert r.returncode != 0
     assert "process list" in out and "--token-file" in out, out
     assert TOKEN not in out
-    assert "Delegating to install-spoke.sh" not in out and "Step 1/2" not in out
+    assert "Delegating to install-node.sh" not in out and "Step 1/2" not in out
 
 
 def test_the_hub_helper_prints_the_new_command():
-    hub = (REPO / "scripts" / "configure-hub-for-spokes.sh").read_text()
+    hub = (REPO / "scripts" / "create-join-token.sh").read_text()
     assert "--token=$TOKEN" not in hub
-    assert "install-spoke.sh --coordinator=" in hub
+    assert "install-node.sh --coordinator=" in hub

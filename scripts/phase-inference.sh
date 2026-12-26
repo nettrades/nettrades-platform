@@ -62,7 +62,7 @@ case "$BACKEND" in
 
         # Wait for vLLM to actually serve /v1/models before we point the
         # consumers at it. The model load takes 2-5 minutes for a 7B on
-        # four V100s; without this wait, configure-hub-for-spokes.sh
+        # four V100s; without this wait, create-join-token.sh
         # probes an endpoint that is still loading and marks the
         # dynamo_worker unreachable, which disables Tier 2.
         log_step "Waiting for vLLM to become healthy on port 8001..."
@@ -106,7 +106,7 @@ esac
 
 # Trigger the hub configuration to register the dynamo_worker with the correct IP
 # GPU workers are added by the operator, one enrolment token each
-# (scripts/configure-hub-for-spokes.sh, then install-spoke.sh on the
+# (scripts/create-join-token.sh, then install-node.sh on the
 # worker). The install makes no token: none exists until one is asked for.
 
 log_success "Phase 6 (Inference) completed. Backend: $BACKEND"

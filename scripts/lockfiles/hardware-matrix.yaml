@@ -7,7 +7,7 @@
 #   installer fails with a clear message listing the supported matrix.
 #
 # WHY THIS FILE EXISTS:
-#   The for ROCM_VER in latest 6.3 6.2 loop in install-spoke.sh was the
+#   The for ROCM_VER in latest 6.3 6.2 loop in install-node.sh was the
 #   single largest source of non-determinism in the codebase. It silently
 #   upgraded to ROCm 7 on machines where 6.3 was required. Deleting it
 #   and replacing it with a matrix lookup removes the entire class of

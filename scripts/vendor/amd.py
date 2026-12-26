@@ -223,14 +223,14 @@ class AmdHandler(VendorHandler):
                 break
         return names
 
-    # ─── Installation (moved from install-spoke.sh) ─────────────────────────
+    # ─── Installation (moved from install-node.sh) ─────────────────────────
 
     def install_driver(self, profile):
         """
         Install ROCm at the pinned version. This subsumes the
         for ROCM_VER in latest 6.3 6.2 loop, the apt purge rocminfo
         step, the hipcc symlink step, and the HIP_DEVICE_LIB_PATH
-        export from install-spoke.sh Step 3.
+        export from install-node.sh Step 3.
         """
         rocm_version = profile.get("rocm_version", "6.3.0")
         # Ubuntu's rocminfo conflicts with ROCm's own package.

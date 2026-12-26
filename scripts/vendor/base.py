@@ -12,7 +12,7 @@
 #   Nothing else in the codebase changes.
 #
 #   Do NOT put vendor-specific assumptions anywhere outside a vendor
-#   handler. No `if vendor == 'amd'` in install-spoke.sh. No
+#   handler. No `if vendor == 'amd'` in install-node.sh. No
 #   `if gfx in ('gfx1031',)` in the scheduler. The handler owns all
 #   vendor knowledge; the rest of the system only knows about the
 #   CapabilityManifest contract.
@@ -53,7 +53,7 @@ class VendorHandler(ABC):
     Lifecycle:
       1. detect_from_pci()   — Phase 1, no drivers required.
       2. probe_software()    — Phase 2, drivers must be present.
-      3. install_driver()    — Idempotent. Called by install-spoke.sh.
+      3. install_driver()    — Idempotent. Called by install-node.sh.
       4. build_flags()       — CMake flags for llama.cpp.
       5. runtime_env()       — Per-process pinning for one rpc-server.
       6. systemd_environment — Values for the systemd unit drop-in.
