@@ -76,7 +76,7 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
-from typing import Annotated, List, Literal, Optional
+from typing import List, Literal, Optional
 
 from dotenv import load_dotenv
 from langgraph.checkpoint.postgres import PostgresSaver
@@ -86,7 +86,6 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
-    StringConstraints,
     ValidationError,
 )
 
@@ -1288,9 +1287,8 @@ async def enrol_node(req: _EnrolRequest, request: Request):
 #     {"marketplace": [names], "external": [names]}.
 #   - "previous_mode" (optional) is the mode the change was decided on: 409,
 #     with the mode in force, when another administrator has changed it since.
-#   - "on_behalf_of" (optional, only with the service key) is the name of the
-#     person who pressed the button on a screen that uses the service key. The
-#     change record then says "service:<name>".
+#   - A screen that uses the service key names the person who pressed the
+#     button in X-NETTRADES-On-Behalf-Of (identity/access.py).
 #
 # Both need the service key or a signed-in administrator. Step-up sign-in
 # (ADR-034) will be added for the change.
@@ -1298,38 +1296,13 @@ async def enrol_node(req: _EnrolRequest, request: Request):
 class _OperationalModeRequest(BaseModel):
     mode: Literal["sovereign", "hybrid", "cloud"]
     previous_mode: Optional[Literal["sovereign", "hybrid", "cloud"]] = None
-    on_behalf_of: Optional[
-        Annotated[
-            str,
-            StringConstraints(
-                strip_whitespace=True,
-                min_length=1,
-                max_length=120,
-                pattern=r"^[^\x00-\x1f\x7f]+$",
-            ),
-        ]
-    ] = None
-
-
-async def _changed_by_name(pool, changed_by: str) -> str:
-    """The person's name for a screen, or "" when there is none to show."""
-    kind, _, name = changed_by.partition(":")
-    if kind == "service":
-        return name
-    if not changed_by.startswith("prn_"):
-        return ""
-    try:
-        person = await tenancy.resolve_principal(pool, changed_by)
-    except Exception as e:
-        _logger.warning("No name for %s: %s", changed_by, type(e).__name__)
-        return ""
-    return person["display_name"] if person else ""
 
 
 async def _mode_body(pool, row: dict) -> dict:
     body = operational_mode.describe(row["mode"])
-    body["changed_by"] = row.get("changed_by", "")
-    body["changed_by_name"] = await _changed_by_name(pool, body["changed_by"])
+    changed_by = row.get("changed_by", "")
+    body["changed_by"] = changed_by
+    body["changed_by_name"] = (await tenancy.names_of(pool, [changed_by]))[changed_by]
     at = row.get("changed_at")
     body["changed_at"] = at.isoformat() if at else None
     engine = LLMFactory().outside_host()
@@ -1355,14 +1328,6 @@ async def put_operational_mode(
 ):
     """Change the operational mode; the response is the mode now in force."""
     pool = _require_infra_pool()
-    changed_by = caller.changed_by
-    if req.on_behalf_of is not None:
-        if caller.principal_id is not None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="on_behalf_of is for services with the service key",
-            )
-        changed_by = f"service:{req.on_behalf_of}"
 
     def problem(code: int, error: str, in_force: str) -> HTTPException:
         return HTTPException(
@@ -1376,7 +1341,7 @@ async def put_operational_mode(
 
     try:
         row = await operational_mode.set_mode(
-            pool, req.mode, changed_by=changed_by, expected=req.previous_mode
+            pool, req.mode, changed_by=caller.changed_by, expected=req.previous_mode
         )
     except operational_mode.ModeChanged as e:
         raise problem(

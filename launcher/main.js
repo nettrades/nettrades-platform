@@ -82,6 +82,7 @@ const { resolvePrivilegedHelper } = require('./privileged-helper');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
 const enrolmentTokens = require('./enrolment-tokens');
+const coordinatorApi = require('./coordinator-api');
 const ipcValidate = require('./ipc-validate');
 const { makeChangeLogger } = require('./log-throttle');
 
@@ -1988,10 +1989,8 @@ registerSafe('node-policy-set', async (_, body) => {
 // Coordinator, otherwise this computer's. The question before a looser mode
 // is a dialog of this process, so nothing in the page can answer it.
 function modeDeps() {
-    let person = '';
-    try { person = os.userInfo().username; } catch (_) { /* an account without a name */ }
     return {
-        coordinator: { fetch, baseUrl: getLangGraphUrl(), apiKey: getLangGraphApiKey() },
+        coordinator: coordinatorDeps(),
         node: { policyGet: () => nodeCall((c) => c.policyGet()), policySet: (body) => nodeCall((c) => c.policySet(body)) },
         ask: async (q) => {
             const { response } = await dialog.showMessageBox(mainWindow || undefined, {
@@ -2000,12 +1999,19 @@ function modeDeps() {
             });
             return response === 1;
         },
-        person,
         log: logInfo,
     };
 }
+// The Coordinator that this Launcher administers, and who uses the Launcher.
+function coordinatorDeps() {
+    let person = '';
+    try { person = os.userInfo().username; } catch (_) { /* an account without a name */ }
+    return { fetch, baseUrl: getLangGraphUrl(), apiKey: getLangGraphApiKey(), person };
+}
 registerSafe('operational-mode-get', async () => modeControl.readMode(modeDeps()));
 registerSafe('operational-mode-set', async (_, req) => modeControl.changeMode(modeDeps(), req));
+// Which model answers in the organisation (#445, model-rule.js).
+registerSafe('coordinator-request', async (_, req) => coordinatorApi.passOn(coordinatorDeps(), req));
 registerSafe('node-key-revoke', async (_, id) => {
     if (!appKeys.validId(id)) return { success: false, error: 'invalid key id' };
     return nodeCall((c) => c.keyRevoke(id));
@@ -3902,9 +3908,8 @@ registerSafe('get-active-track', async () => fetchActiveTrack());
 // -----------------------------------------------------------------------------
 // The RPC cluster (#480, cluster-control.js)
 // -----------------------------------------------------------------------------
-const clusterDeps = () => ({ fetch, baseUrl: getLangGraphUrl(), apiKey: getLangGraphApiKey() });
-registerSafe('get-cluster-state', async () => clusterControl.readCluster(clusterDeps()));
-registerSafe('switch-cluster', async (_evt, cluster) => clusterControl.switchCluster(clusterDeps(), cluster));
+registerSafe('get-cluster-state', async () => clusterControl.readCluster(coordinatorDeps()));
+registerSafe('switch-cluster', async (_evt, cluster) => clusterControl.switchCluster(coordinatorDeps(), cluster));
 
 // -----------------------------------------------------------------------------
 // get-node-health

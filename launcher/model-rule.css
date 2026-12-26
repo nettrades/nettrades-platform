@@ -1,0 +1,83 @@
+/* =============================================================================
+   FILE: launcher/model-rule.css
+   PURPOSE:
+     How "Which model answers?" looks (model-rule.js), in the Launcher and in
+     the admin console of the Coordinator, light and dark. The colours of the
+     page are used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.model-rule { display: flex; flex-direction: column; gap: 18px; margin-bottom: 20px; container-type: inline-size; font-size: 14px; line-height: 1.5; }
+.model-rule h3, .model-rule p, .model-rule ul, .model-rule ol { margin: 0; }
+.model-rule .model-rule-intro { margin-top: -14px; }
+.model-rule small, .model-rule em, .model-rule-intro, .model-rule-card span { font-size: 12px; font-style: normal; color: var(--muted, #8a9bb5); }
+.model-rule .failed { color: var(--danger, #ff7b72); }
+.model-rule-missing, .model-rule-unsaved, .model-rule-now strong { color: var(--warning, #d29922); font-weight: 600; }
+
+/* Text fields and lists, also where the page has no style for them. */
+.model-rule input[type="text"], .model-rule input[type="number"], .model-rule select {
+    width: auto; min-width: 0; max-width: 100%; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.model-rule input[type="number"] { width: 13em; }
+.model-rule input[type="radio"], .model-rule input[type="checkbox"] { width: auto; margin: 0; flex: none; accent-color: var(--blue, #4a8aff); }
+.model-rule :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.model-rule fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.model-rule legend { padding: 0 0 8px; font-weight: 600; }
+.model-rule summary { cursor: pointer; font-weight: 600; }
+.model-rule details > * + * { margin-top: 10px; }
+
+/* What runs here: the model first, then its engine, and whether it answers now. */
+.model-rule-engines { display: flex; flex-direction: column; gap: 8px; }
+.model-rule-engines ul { padding: 0; list-style: none; }
+.model-rule-engines > ul > li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; padding: 8px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.model-rule-engine { flex: 1 1 14em; overflow-wrap: anywhere; }
+.model-rule-engine small { display: block; }
+.model-rule-engines p { font-size: 13px; }
+.model-rule-ready { color: var(--success, #3fb950); }
+.model-rule-away { max-width: 34em; font-size: 13px; color: var(--warning, #d29922); }
+.model-rule-engines dl { margin: 0; font-size: 13px; }
+.model-rule-engines dt { margin-top: 10px; font-weight: 600; }
+.model-rule-engines dd { margin: 2px 0 0; }
+.model-rule-engines dd ul { padding-inline-start: 18px; list-style: disc; }
+
+/* Four cards in one row, in two, or below each other: never three and one. */
+.model-rule-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.model-rule-cards legend { grid-column: 1 / -1; }
+@container (max-width: 1000px) { .model-rule-cards { grid-template-columns: repeat(2, 1fr); } }
+@container (max-width: 480px) { .model-rule-cards { grid-template-columns: 1fr; } }
+.model-rule-card {
+    position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; cursor: pointer;
+    border: 2px solid var(--border, rgba(255, 255, 255, 0.12)); border-radius: 10px;
+}
+.model-rule-card:hover { background: rgba(127, 127, 127, 0.1); }
+.model-rule-card input { position: absolute; opacity: 0; }
+.model-rule-card:has(:checked) { border-color: var(--blue, #4a8aff); background: color-mix(in srgb, var(--blue, #4a8aff) 10%, transparent); }
+.model-rule-card:has(:focus-visible) { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.model-rule-card small { margin-top: auto; font-weight: 600; color: inherit; }
+
+.model-rule-settings { display: flex; flex-direction: column; gap: 16px; }
+.model-rule-field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.model-rule-field > span { font-weight: 600; }
+.model-rule-tick { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; cursor: pointer; }
+.model-rule-tick input[type] { margin-top: 0.3em; }
+.model-rule-tick small { display: block; }
+.model-rule-help { display: block; margin-top: 8px; }
+.model-rule-row, .model-rule-buttons { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.model-rule-buttons { align-items: center; }
+.model-rule-row .model-rule-tick { padding-bottom: 8px; }
+
+.model-rule-router { display: flex; flex-direction: column; gap: 6px; padding: 0 0 10px; list-style-position: inside; }
+.model-rule-router li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 10px; border: 1px solid var(--border, rgba(255, 255, 255, 0.12)); border-radius: 6px; }
+.model-rule-model { flex: 1 1 14em; overflow-wrap: anywhere; }
+.model-rule-small { padding: 2px 9px; font: inherit; color: inherit; background: transparent; cursor: pointer; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px; }
+.model-rule-small:disabled { opacity: 0.35; cursor: default; }
+
+.model-rule-meaning { padding: 12px 16px; border-inline-start: 3px solid var(--blue, #4a8aff); background: rgba(127, 127, 127, 0.08); border-radius: 6px; }
+.model-rule-result { padding-inline-start: 18px; }
+.model-rule-question:not(:empty) { padding: 14px 16px; border: 1px solid var(--warning, #d29922); border-radius: 10px; }
+.model-rule-question p { margin: 6px 0 12px; }
+.model-rule-status:empty, .model-rule-question:empty { display: none; }
+.model-rule-changes { padding: 0; list-style: none; }
+.model-rule-changes li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.model-rule-changes small { display: block; }

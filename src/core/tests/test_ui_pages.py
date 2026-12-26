@@ -197,7 +197,7 @@ class _Page(HTMLParser):
 
 def test_there_are_pages_and_scripts_to_check():
     assert [p.name for p in PAGES] == ["admin.html", "index.html", "login.html"]
-    assert {"admin.js", "chat.js", "dom.js", "theme.js"} <= {p.name for p in SCRIPTS}
+    assert {"admin.js", "chat.js", "theme.js"} <= {p.name for p in SCRIPTS}
 
 
 @pytest.mark.parametrize("path", PAGES, ids=lambda p: p.name)
@@ -234,11 +234,15 @@ def test_a_script_never_reads_text_as_html_and_names_no_other_site(path):
 
 
 def test_the_image_shares_files_with_the_launcher():
-    # The formatter of the answers, and the buttons of the operational mode.
+    # How a page is built, the formatter of the answers, the buttons of the
+    # operational mode, and which model answers.
     assert [p.name for p in SHARED] == [
+        "dom.js",
         "markdown.js",
         "mode-switch.js",
         "mode-switch.css",
+        "model-rule.js",
+        "model-rule.css",
     ]
     dockerfile = (UI / "Dockerfile").read_text(encoding="utf-8")
     assert "\nCOPY deploy/docker/nettrades-ui/static/ ./static/\n" in dockerfile

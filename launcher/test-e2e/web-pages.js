@@ -12,7 +12,9 @@
 //     - opening a tab of the console only reads, and a button does what it
 //       says, or the page says why not;
 //     - the operational mode is switched with one press when the new mode is
-//       stricter, and only after a "yes" when it is looser.
+//       stricter, and only after a "yes" when it is looser;
+//     - an administrator decides which model answers (the panel itself is
+//       tested in model-rule.js).
 //   The files here belong to the app, but the tools to open a page in a
 //   browser on CI are the Launcher's.
 //   Prints a JSON summary and exits 1 on any failure.
@@ -24,6 +26,7 @@
 // =============================================================================
 'use strict';
 const { app, visit, finish, ROOT } = require('./screen');
+const { rulesCoordinator } = require('./rules-stand-in');
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -65,6 +68,8 @@ const cluster = (more) => ({ cluster: {
     layer_assignment: { 1: { hostname: EVIL, wg_ip: '10.0.0.2', rpc_port: 50052, start_layer: 0, end_layer: 20, share: 0.5 } },
     ...more,
 } });
+// The Coordinator behind /admin/api/coordinator/, which the app passes requests on to.
+const rules = rulesCoordinator({ person: EVIL });
 
 const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
@@ -88,6 +93,16 @@ const server = http.createServer((req, res) => {
         res.end(body);
     };
     const json = (d, status) => send('application/json', JSON.stringify(d), status);
+    const passedOn = '/admin/api/coordinator';
+    if (pathname.startsWith(`${passedOn}/`)) {
+        let body = '';
+        req.on('data', (d) => { body += d; });
+        req.on('end', () => {
+            const a = rules.answer(req.method, req.url.slice(passedOn.length), body && JSON.parse(body));
+            json(a.data, a.status);
+        });
+        return;
+    }
     if (req.method === 'POST' || req.method === 'PUT') {
         let body = '';
         req.on('data', (d) => { body += d; });
@@ -208,6 +223,19 @@ app.whenReady().then(async () => {
     checks.aStricterModeIsOnePress = puts().length === 3;
     checks.modeIsText = await p.js(harmless);
 
+    // Which model answers.
+    const models = "document.querySelector('#tab-models.active .model-rule')";
+    await p.js("document.querySelector('[data-tab=models]').click(); 0;");
+    await p.until('the rule in force', `${models}?.querySelector('.model-rule-now')?.textContent.startsWith('Now: people choose freely.')`);
+    checks.openingTheModelsOnlyReads = rules.changesAsked().length === 0;
+    checks.nothingToSaveLooksLikeIt = await p.js(`getComputedStyle(${models}.querySelector('[data-key=save]')).opacity === '0.5'`);
+    await p.js(`${models}.querySelector('[data-choice=fixed] input').click(); 0;`);
+    await p.js(`(() => { const s = ${models}.querySelector('[data-key=model]'); s.value = 'acme-assistant@v3'; s.dispatchEvent(new Event('change')); })(); 0;`);
+    await p.js(`${models}.querySelector('[data-key=save]').click(); 0;`);
+    await p.until('the new rule', `${models}.querySelector('.model-rule-now').textContent.startsWith('Now: always acme-assistant@v3. Set by <img')`);
+    checks.oneModelForEverything = rules.changesAsked().join() === 'PUT /model-rules/organisation?version=0';
+    checks.ruleIsText = await p.js(harmless);
+
     // Every tab, then the buttons.
     asked.length = 0;
     await p.js("document.querySelector('[data-tab=backup]').click(); 0;");
@@ -223,6 +251,7 @@ app.whenReady().then(async () => {
         voice: "document.getElementById('asr-url').value === 'http://asr:9000'",
         settings: "document.getElementById('tab-settings').offsetHeight > 0",
         mode: "document.querySelectorAll('.mode-switch-button').length === 3",
+        models: "document.querySelectorAll('.model-rule-card').length === 4",
         backup: "document.getElementById('repo-url').value === '/mnt/backup'",
     };
     for (const [tab, there] of Object.entries(shows)) {

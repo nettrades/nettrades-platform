@@ -42,8 +42,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 | Route | Service key | Signed in: role needed |
 |---|---|---|
-| `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers`, `GET /router-policy`, `GET /inference/engines`, `POST /inference/route-preview` | yes | admin, operator or auditor |
-| `PUT /operational-mode`, `PUT /node-policy`, `PUT /router-policy`, provider register/enable/disable/delete | yes | admin |
+| `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers`, `GET /router-policy`, `GET /model-rules`, `GET /model-rules/changes`, `GET /inference/engines`, `POST /inference/route-preview` | yes | admin, operator or auditor |
+| `PUT /operational-mode`, `PUT /node-policy`, `PUT /router-policy`, `PUT`/`DELETE /model-rules/{scope}`, provider register/enable/disable/delete | yes | admin |
 | `POST /inference-providers/{name}/test`, `GET`/`POST /nodes/enrolment-tokens`, `POST /nodes/enrolment-tokens/{id}/revoke`, `POST /nodes/{node_key}/revoke` | yes | admin or operator |
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
@@ -53,7 +53,7 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 `owner` holds every role. The service key keeps working for service-to-service calls until ADR-044's service identities replace it. A token sent to any other route is refused (401): the middleware lets a JWT through only to routes that declare `require_principal`.
 
-Change records name the principal ID (`changed_by`), or `service` for the service key.
+Change records name the principal ID (`changed_by`), or `service` for the service key. A screen that uses the service key, such as the admin console, says for whom it works: the header `X-NETTRADES-On-Behalf-Of` holds the person's name (UTF-8, percent-encoded, at most 120 characters), and the record says `service:<name>`. Only the service key may send it; with an access token the answer is 403, because the token already says who it is.
 
 Every administration route answers **403** to an application key (`ntk_c_...`), whether the key is valid or not. Application keys work only on the public routes (see [Application keys](application-keys.md)).
 

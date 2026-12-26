@@ -102,7 +102,9 @@ def failing_admin(admin_mod, monkeypatch, tmp_path):
     monkeypatch.setenv("BACKUP_DIR", str(backups))
     api = FastAPI()
     api.include_router(admin_mod.router)
-    api.dependency_overrides[admin_mod.require_admin] = lambda: {"uid": 2}
+    # As the sign-in makes it: requests to the Coordinator carry the name.
+    admin = {"uid": 2, "username": "ada", "is_admin": True}
+    api.dependency_overrides[admin_mod.require_admin] = lambda: admin
     return TestClient(api, raise_server_exceptions=False)
 
 

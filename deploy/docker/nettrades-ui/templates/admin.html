@@ -11,8 +11,10 @@
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/admin.css">
     <link rel="stylesheet" href="/static/mode-switch.css">
+    <link rel="stylesheet" href="/static/model-rule.css">
     <script defer src="/static/dom.js"></script>
     <script defer src="/static/mode-switch.js"></script>
+    <script defer src="/static/model-rule.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
 <body>
@@ -20,6 +22,7 @@
     <aside class="sidebar">
         <div class="logo"><span>🧠</span> NETTRADES <span class="badge">ADMIN</span></div>
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
+        <button class="nav-item" data-tab="models">🧠 AI models</button>
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
         <button class="nav-item" data-tab="containers">🐳 Containers</button>
         <button class="nav-item" data-tab="nodes">🌐 Nodes</button>
@@ -43,6 +46,9 @@
 
         <!-- ── Operational mode: the three buttons (mode-switch.js) ── -->
         <div class="tab-content active" id="tab-mode"></div>
+
+        <!-- ── Which model answers (model-rule.js) ── -->
+        <div class="tab-content" id="tab-models"></div>
 
         <!-- ── Backup ── -->
         <div class="tab-content" id="tab-backup">

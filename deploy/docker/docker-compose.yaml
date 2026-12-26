@@ -337,6 +337,8 @@ services:
       - MODEL_NAME=${MODEL_NAME:-fanar-9b}
       - NETTRADES_DEFAULT_MODEL=${NETTRADES_DEFAULT_MODEL:-}
       - NETTRADES_LOCAL_MODELS=${NETTRADES_LOCAL_MODELS:-}
+      # The largest request of the inference API, in MB (32 without a value).
+      - NETTRADES_MAX_CHAT_BODY_MB=${NETTRADES_MAX_CHAT_BODY_MB:-}
       - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}

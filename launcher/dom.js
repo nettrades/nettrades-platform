@@ -1,15 +1,17 @@
 // =============================================================================
-// FILE: deploy/docker/nettrades-ui/static/dom.js
+// FILE: launcher/dom.js
 // PURPOSE:
-//   Builds the parts of a page, for chat.js and admin.js:
+//   Builds the parts of a page, for the panels that the Launcher and the
+//   Coordinator's web pages share (model-rule.js) and for the web pages' own
+//   scripts (chat.js, admin.js). The image of the web pages holds a copy:
 //
 //     h('div', { class: 'card' },
 //         h('h3', {}, node.hostname),
 //         h('button', { class: 'btn', click: () => stop(node) }, 'Stop'))
 //
 //   A string is always set as text, never read as HTML, so a name or a
-//   message can contain anything. The browser enforces it as well: the
-//   policy in app/headers.py refuses to turn a string into HTML.
+//   message can contain anything. On the web pages the browser enforces it as
+//   well: the policy in app/headers.py refuses to turn a string into HTML.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================

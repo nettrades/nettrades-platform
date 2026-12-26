@@ -37,8 +37,8 @@ async function readOrganisation(deps) {
 /**
  * The mode for the Dashboard: the organisation's when this Launcher has the
  * Coordinator's service key, otherwise this computer's.
- * deps: { coordinator: { fetch, baseUrl, apiKey }, node: { policyGet, policySet },
- *         ask(question), person, log }
+ * deps: { coordinator: { fetch, baseUrl, apiKey, person }, node: { policyGet, policySet },
+ *         ask(question), log }
  */
 async function readMode(deps) {
     return deps.coordinator.apiKey ? readOrganisation(deps) : { ...(await deps.node.policyGet()), scope: 'computer' };
@@ -59,7 +59,7 @@ async function changeMode(deps, req) {
     if (q && !(await deps.ask(q))) return { success: false, cancelled: true };
     if (scope === 'computer') return deps.node.policySet({ operational_mode: to.send });
 
-    const r = await call(deps.coordinator, 'PUT', PATH, { mode, previous_mode: v.mode, on_behalf_of: deps.person || undefined });
+    const r = await call(deps.coordinator, 'PUT', PATH, { mode, previous_mode: v.mode });
     if (r.ok) {
         deps.log(`Operational mode of the organisation: ${v.mode} -> ${mode}`);
         return { success: true, data: shown(r.data) };

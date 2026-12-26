@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from urllib.parse import quote
 
 import psycopg
 import pytest
@@ -559,27 +560,28 @@ def test_a_screen_with_the_service_key_says_who_pressed_the_button(
     with _client(monkeypatch, infra, pg_database) as c:
 
         def switch(name):
+            who = {"X-NETTRADES-On-Behalf-Of": name}
             return c.put(
-                "/operational-mode",
-                headers=KEY,
-                json={"mode": "hybrid", "on_behalf_of": name},
+                "/operational-mode", headers={**KEY, **who}, json={"mode": "hybrid"}
             )
 
         assert c.get("/operational-mode", headers=KEY).json()["changed_by_name"] == ""
-        r = switch(" Ada L. ")
+        r = switch(" Ada%20L. ")
         assert r.status_code == 200, r.text
         assert (r.json()["changed_by"], r.json()["changed_by_name"]) == (
             "service:Ada L.",
             "Ada L.",
         )
-        assert (
-            c.get("/operational-mode", headers=KEY).json()["changed_by_name"]
-            == "Ada L."
-        )
-        for bad in ("", "  ", "a\nb", "x" * 121, 7):
-            assert switch(bad).status_code == 422, bad
+        seen = c.get("/operational-mode", headers=KEY).json()
+        assert seen["changed_by_name"] == "Ada L."
+        # A header holds only ASCII; a name can have any letters.
+        r = switch(quote("آدا"))
+        assert r.json()["changed_by_name"] == "آدا"
+        for bad in ("", "%20", "a%0Ab", "x" * 121, "%FF"):
+            assert switch(bad).status_code == 400, bad
     assert q(infra, "SELECT changed_by FROM nettrades_operational_mode_change") == [
-        ("service:Ada L.",)
+        ("service:Ada L.",),
+        ("service:آدا",),
     ]
 
 

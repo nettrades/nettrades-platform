@@ -1,8 +1,9 @@
 """nettrades-ui: the RPC cluster in the admin console (#480).
 
 The console shows one cluster, the one that is started, and starts and stops
-it by its id. It asks the Coordinator with the service key and passes its
-reason on when it refuses: it is written for administrators.
+it by its id. It asks the Coordinator with the service key and the name of the
+administrator, for the record of changes, and passes the Coordinator's reason
+on when it refuses: it is written for administrators.
 """
 
 import importlib
@@ -36,6 +37,7 @@ def console(admin_mod, monkeypatch):
 
     def coordinator(request):
         assert request.headers["X-API-Key"] == "the-service-key"
+        assert request.headers["X-NETTRADES-On-Behalf-Of"] == "ada"
         asked.append(f"{request.method} {request.url.path}")
         return httpx.Response(answer["status"], json=answer["json"])
 
