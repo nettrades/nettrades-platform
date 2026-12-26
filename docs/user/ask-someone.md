@@ -30,6 +30,12 @@ When you ask something in the chat, **📚 An expert answered a similar question
 
 When the person who asked deletes the question or stops sharing it, or the expert objects, nobody finds it any more.
 
+## Did it help?
+
+Press **👍** or **👎** under an answer of the AI or of an expert. After 👎 you can say why, for example "It's wrong" or "Out of date". Press the same button again to take it back.
+
+Only the rating is sent, not your question or the answer. Nobody sees who gave it. Ratings of the AI show your administrator which model helps people. Ratings of experts help to choose who is asked. Nothing is trained with them.
+
 ## Answering
 
 If you answer for a subject, **🙋 Questions to experts** shows how many questions wait for you.
@@ -37,7 +43,7 @@ If you answer for a subject, **🙋 Questions to experts** shows how many questi
 - **It is right** confirms the AI's answer. **Correct it** opens it for you to change. A question without an answer of the AI gets yours.
 - **Pass on** gives it to the next expert at once.
 - **Free to take** has the questions that nobody has.
-- Under **You answer for …**, set how many questions you take at a time and until when you are away.
+- Under **You answer for …**, set how many questions you take at a time and until when you are away. How many people your answers helped is there too, once 5 have said so or not.
 
 Under **My answers** you can say that an answer must not be used for anything else. Then colleagues don't find it, and no AI is trained with it. Only you can take that back.
 
@@ -45,4 +51,6 @@ Under **My answers** you can say that an answer must not be used for anything el
 
 Open **Experts** in the admin console, or **Settings** in a Launcher that administers the Coordinator. Add a subject, then press **Experts** next to it and choose who answers, by name or e-mail address. The person must have signed in once.
 
-How long an expert has for a question is in the settings, under **Asking an expert**. Programs can use the [API](../developer/expert-review.md).
+**AI models** in the admin console shows how often the answers of each model helped in the last 30 days.
+
+How long an expert has for a question is in the settings, under **Asking an expert**. There you also decide whether ratings help to choose the expert (yes at first), and whether administrators see how each expert is rated (no at first). The second is information about how people work: check your own rules and employment law before you turn it on. Programs can use the [API](../developer/expert-review.md).

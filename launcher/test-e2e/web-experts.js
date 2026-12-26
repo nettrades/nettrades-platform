@@ -11,6 +11,7 @@
 //       the page was opened again;
 //     - what an expert answered to a similar question before is shown under a
 //       question, closed, and this browser doesn't keep it;
+//     - a person says whether an answer helped, and why not;
 //     - an expert confirms, corrects, answers, takes and passes on;
 //     - the administrator adds a subject and finds an expert by name;
 //     - everything is shown as text, under the app's policy.
@@ -29,10 +30,12 @@ const { app, visit, finish } = require('./screen');
 const { webApp, EVIL } = require('./web-app');
 
 const FIELD = `fld_${'0'.repeat(26)}`;
+const REQUEST = `req_${'a'.repeat(32)}`;
 const RITA = `prn_${'1'.repeat(26)}`;
 const items = [];
 let fields = [{ field_id: FIELD, name: `Contracts ${EVIL}`, about: 'Not taxes', reviewers: 0, waiting: 0 }];
 let experts = [];
+let refuseRatings = false;
 let expert = false;     // whether the person at the browser is Rita
 let workspaces = { wsp_a: 'Default' };
 let known = [];         // what experts answered before
@@ -42,7 +45,7 @@ const sent = [];        // [method, path, body]
 
 const review = (more) => ({
     item_id: `rev_${String(items.length).padStart(26, '0')}`, field_id: FIELD, field: `Contracts ${EVIL}`, state: 'waiting',
-    question: `Is it valid? ${EVIL}`, ai_answer: '', model: '', note: '', special_category: false, training_consent: null, objected_at: null, expert_objected_at: null, share: false,
+    question: `Is it valid? ${EVIL}`, ai_answer: '', model: '', note: '', special_category: false, training_consent: null, objected_at: null, expert_objected_at: null, share: false, my_rating: null,
     asked_by_name: `Mia ${EVIL}`, assigned_to_name: '', answered_by_name: '', due_at: null, verdict: null, answer: '', created_at: '2026-12-26T10:00:00Z', ...more,
 });
 const taken = { state: 'asked', assigned_to_name: `Rita ${EVIL}`, due_at: '2026-12-26T14:00:00Z' };
@@ -53,7 +56,7 @@ function ofPeople(method, where, query, body, json) {
     if (where === 'knowledge/search') return json({ found: known });
     if (where === 'reviews/me') {
         if (!expert) return json({ detail: "you don't answer for any subject" }, 404);
-        return json({ capacity: 5, away_until: null, fields });
+        return json({ capacity: 5, away_until: null, fields: fields.map((f) => ({ ...f, ratings: 12, helpful_percent: 75 })) });
     }
     if (where === 'reviews' && method === 'POST') {
         items.push(review({ ...body, ...taken }));
@@ -66,6 +69,7 @@ function ofPeople(method, where, query, body, json) {
         const page = found.slice(start, start + 20);
         return json({ reviews: page, next: found.length > start + 20 ? page.at(-1).item_id : null });
     }
+    if (where.startsWith('ratings/')) return refuseRatings ? json({ detail: 'no such answer' }, 404) : json({});
     const [, id, what] = where.split('/');
     const at = items.findIndex((i) => i.item_id === id);
     if (at < 0) return json({ detail: 'no such question' }, 404);
@@ -81,6 +85,8 @@ function ofPeople(method, where, query, body, json) {
 }
 
 function admin(method, where, query, body, json) {
+    if (where === 'ratings/models') return json({ models: [{ model: EVIL, rated: 8, helpful: 6, reasons: { outdated: 2 } }] });
+    if (where === 'model-rules') return json({ detail: 'not in this test' }, 503);
     if (where === 'identity/people') return json({ people: 'rita'.startsWith(query.get('q')) ? [{ principal_id: RITA, name: `Rita ${EVIL}`, email: 'rita@example.org' }] : [] });
     if (where === 'review-fields/overview') return json({ fields: fields.map((f) => ({ ...f, reviewers: f.field_id === FIELD ? experts.length : 0 })) });
     if (where === 'review-fields') {
@@ -90,7 +96,7 @@ function admin(method, where, query, body, json) {
     }
     if (/reviewers$/.test(where)) return json({ reviewers: experts });
     if (/reviewers\/prn_/.test(where)) {
-        experts = method === 'PUT' ? [{ principal_id: RITA, name: `Rita ${EVIL}`, capacity: 5, open: 1, away_until: null, active: true }] : [];
+        experts = method === 'PUT' ? [{ principal_id: RITA, name: `Rita ${EVIL}`, capacity: 5, open: 1, away_until: null, active: true, ratings: 3, helpful_percent: null }] : [];
         return json({});
     }
     fields = fields.filter((f) => !where.endsWith(f.field_id));
@@ -112,6 +118,7 @@ function answer({ method, url, pathname, body, json, stream, res, req }) {
     if (pathname === '/ui/models') return json({ default_model: 'acme', data: [{ id: 'acme' }] });
     if (pathname === '/admin/api/operational-mode') return json({ mode: 'sovereign', name: 'x', connected: { marketplace: [], external: [] } });
     if (pathname === '/ui/chat') {
+        res.setHeader('X-Request-Id', REQUEST);
         stream().write(`data: ${JSON.stringify({ model: 'acme', choices: [{ delta: { content: '**Yes**, it is.' } }] })}\n\n`);
         return res.end('data: [DONE]\n\n');
     }
@@ -156,6 +163,29 @@ app.whenReady().then(async () => {
     await p.js(`document.getElementById('message-input').value = ${JSON.stringify(`Is it valid? ${EVIL}`)}; document.getElementById('send-btn').click(); 0;`);
     await p.until('the answer', "document.querySelector('.message.assistant strong')");
     await p.until('its end', "document.getElementById('send-btn').title === 'Send'");
+    // Did it help?
+    const thumb = (title) => p.js(`document.querySelector(${JSON.stringify(`.message.assistant [title="${title}"]`)}).click(); 0;`);
+    const pressed = (text) => `[...document.querySelectorAll('.rating [aria-pressed=true]')].map((b) => b.textContent).join() === ${JSON.stringify(text)} && !document.querySelector('.thumb').disabled`;
+    refuseRatings = true;
+    await thumb("It didn't help");
+    await p.until('why it is not saved', says('.rating .expert-failed', 'Not saved: no such answer.'));
+    checks.aRatingThatFailedIsNotShown = await p.js(pressed(''));
+    refuseRatings = false;
+    sent.length = 0;
+    await thumb("It didn't help");
+    await p.until('the rating', pressed('👎'));
+    await shot(p, 'rating');
+    await press(p, 'Out of date');
+    await p.until('the reason', pressed('👎,Out of date'));
+    await p.win.loadURL(`${site.base}/chat`);
+    await p.until('the rating again', pressed('👎,Out of date'));
+    await thumb('It helped');
+    await p.until('the other one', pressed('👍'));
+    await thumb('It helped');
+    await p.until('none', pressed(''));
+    checks.onlyTheRatingIsSent = JSON.stringify(sent.map((s) => s[2])) === JSON.stringify([{ helpful: false }, { helpful: false, reason: 'outdated' }, { helpful: true }, { helpful: null }])
+        && sent.every((s) => s[0] === 'PUT' && s[1] === `ratings/answers/${REQUEST}`);
+    sent.length = 0;
     const askAbout = (who) => p.js(`document.querySelector('.message.${who} [title="Ask an expert"]').click(); 0;`);
     await askAbout('assistant');
     await p.until('the form', "document.querySelector('dialog[open]')");
@@ -193,7 +223,7 @@ app.whenReady().then(async () => {
     // Now this person is in two workspaces, so the chat has a menu for them.
     const menu = "document.getElementById('workspace-select')";
     checks.theDefaultWorkspaceIsFirst = await p.js(`!${menu}.hidden && ${menu}.value === 'wsp_a' && [...${menu}.options].map((o) => o.text).join() === 'Default,Research'`);
-    known = [{ source: 'review', question: `May we? ${EVIL}`, answer: `Only *here*. ${EVIL}`, author_name: `Rita ${EVIL}`, made_at: '2026-12-01T10:00:00Z', score: 0.9 }];
+    known = [{ source: 'review', source_id: `rev_${'9'.repeat(26)}`, mine: false, my_rating: true, question: `May we? ${EVIL}`, answer: `Only *here*. ${EVIL}`, author_name: `Rita ${EVIL}`, made_at: '2026-12-01T10:00:00Z', score: 0.9 }];
     await p.js(`${menu}.value = 'wsp_b'; ${menu}.dispatchEvent(new Event('change')); document.getElementById('message-input').value = 'And here?'; document.getElementById('send-btn').click(); 0;`);
     await p.until('the second answer', "document.querySelectorAll('.message.assistant strong').length === 2 && document.getElementById('send-btn').title === 'Send'");
     await p.until('what was answered before', says('.message.user:nth-last-child(2) .expert-outcome', 'An expert answered a similar question before'));
@@ -202,6 +232,7 @@ app.whenReady().then(async () => {
     checks.theBrowserDoesNotKeepIt = await p.js("!JSON.stringify(localStorage).includes('May we?')");
     await p.js("document.querySelector('.expert-outcome details').open = true; 0;");
     await shot(p, 'before');
+    checks.anExpertsAnswerIsRated = await p.js("document.querySelector('.expert-outcome details .thumb[title=\"It helped\"]').getAttribute('aria-pressed') === 'true'");
     checks.theChosenWorkspaceIsAsked = inWorkspace.slice(-2).sort().join() === '/ui/chat wsp_b,/ui/models wsp_b';
     await p.win.loadURL(`${site.base}/chat`);
     await p.until('the choice again', `${menu}.value === 'wsp_b'`);
@@ -235,6 +266,7 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 22; i++) items.push(review({ state: 'answered', verdict: 'answer', answer: 'Yes', answered_by_name: 'Rita' }));
     p = await visit(`${site.base}/experts`, { prepare });
     await p.until('two questions', "document.querySelectorAll('article').length === 2");
+    checks.theExpertSeesTheirRatings = await p.js(says('details.expert-card', '75% of 12 ratings say that your answers helped'));
     checks.theExpertsLists = await p.js("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent).join() === 'To answer,Free to take,My questions,My answers'");
     checks.sensitiveIsSaid = await p.js(says('article', 'It has sensitive personal data'));
     checks.theirTextsAreText = await p.js(harmless);
@@ -283,6 +315,7 @@ app.whenReady().then(async () => {
     await p.until('the person', says('.experts-found button', 'rita@example.org'));
     await p.js("document.querySelector('.experts-found button').click(); 0;");
     await p.until('the expert', says('.experts-people li', '1 of 5 at a time'));
+    checks.fewRatingsHaveNoShare = await p.js(says('.experts-people li', 'fewer than 5 ratings'));
     checks.theExpertIsAdded = sent.at(-1).slice(0, 2).join(' ') === `PUT review-fields/${FIELD}/reviewers/${RITA}`;
     checks.thePanelIsText = await p.js(harmless);
     await shot(p, 'admin');
@@ -297,6 +330,10 @@ app.whenReady().then(async () => {
     await press(p, 'Remove it');
     await p.until('that it is gone', says('.experts-status', 'Taxes is removed.'));
     checks.removed = fields.length === 1;
+    await p.js("document.querySelector('[data-tab=models]').click(); 0;");
+    await p.until('the ratings of the models', says('#tab-models td:nth-child(3)', '75%'));
+    checks.theReasonsAreShown = await p.js(says('#tab-models td:nth-child(4)', 'out of date: 2')) && await p.js(harmless);
+    await shot(p, 'admin-ratings');
     violations.push(...p.violations);
 
     checks.pagesFollowThePolicy = violations.length === 0;

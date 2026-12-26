@@ -222,6 +222,7 @@ PASSED_ON = [
     ("GET", r"settings"),
     ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
     ("GET", r"identity/people"),
+    ("GET", r"ratings/models"),
     ("GET", r"review-fields/overview"),
     ("POST", r"review-fields"),
     ("PUT", rf"review-fields/{_FIELD}"),

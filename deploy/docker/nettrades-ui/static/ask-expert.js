@@ -7,6 +7,7 @@
 //     const item = await Experts.ask({ question, aiAnswer, model });  // a form
 //     Experts.outcome(item)    // what has become of it, as an element
 //     Experts.before(found)    // what experts answered before, as an element
+//     Experts.thumbs(rating, send)   // 👍 and 👎; send(true, false or null)
 //     await Experts.call('GET', '/reviews?list=asked')
 //
 //   The form says who will see the question before it is sent.
@@ -125,11 +126,42 @@
         }[item.state] || '';
     }
 
+    /**
+     * Did it help? Two buttons that show what the person said; pressing the
+     * same one again takes it back. send() tells the Coordinator, and returns
+     * a promise.
+     */
+    function thumbs(rating, send) {
+        const failed = h('span', { class: 'expert-failed', role: 'alert' });
+        const buttons = [[true, '👍', 'It helped'], [false, '👎', "It didn't help"]].map(([value, sign, title]) => {
+            const b = h('button', { type: 'button', class: 'thumb', title, 'aria-label': title, 'aria-pressed': String(rating === value) }, sign);
+            b.addEventListener('click', async () => {
+                const said = b.getAttribute('aria-pressed') === 'true' ? null : value;
+                for (const x of buttons) x.disabled = true;
+                failed.textContent = '';
+                try {
+                    await send(said);
+                    buttons.forEach((x, i) => x.setAttribute('aria-pressed', String(said === (i === 0))));
+                } catch (e) { failed.textContent = `Not saved: ${e.message}.`; }
+                for (const x of buttons) x.disabled = false;
+            });
+            return b;
+        });
+        return h('span', { class: 'thumbs' }, buttons, failed);
+    }
+
+    /** The same for an answer of an expert; one's own answer has none. */
+    const rateExpert = (id, answer) => h('p', { class: 'expert-facts' }, 'Did it help? ', thumbs(answer.my_rating, async (helpful) => {
+        await call('PUT', `/ratings/reviews/${id}`, { helpful });
+        answer.my_rating = helpful;
+    }));
+
     /** What has become of a question, with the expert's answer. */
-    function outcome(item) {
+    function outcome(item, mayRate = true) {
         const answer = item.state === 'answered' && item.answer && h('div', { class: 'md' });
         if (answer) Markdown.show(answer, item.answer, { onCopy: (t) => navigator.clipboard.writeText(t) });
-        return h('div', { class: `expert-outcome ${item.verdict || ''}` }, h('p', { class: 'expert-told' }, told(item)), answer);
+        return h('div', { class: `expert-outcome ${item.verdict || ''}` }, h('p', { class: 'expert-told' }, told(item)), answer,
+            mayRate && item.state === 'answered' && rateExpert(item.item_id, item));
     }
 
     /** What experts answered to a similar question before, each closed until somebody opens it. */
@@ -142,9 +174,10 @@
                 return h('details', {},
                     h('summary', {}, f.question.length > 200 ? `${f.question.slice(0, 200)}…` : f.question),
                     answer,
-                    h('p', { class: 'expert-facts' }, `${f.author_name || 'An expert'}, ${time(f.made_at)}`));
+                    h('p', { class: 'expert-facts' }, `${f.author_name || 'An expert'}, ${time(f.made_at)}`),
+                    !f.mine && rateExpert(f.source_id, f));
             }));
     }
 
-    root.Experts = { ask, before, call, isOpen, outcome, time, told };
+    root.Experts = { ask, before, call, isOpen, outcome, thumbs, time, told };
 })(window);

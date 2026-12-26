@@ -27,7 +27,7 @@ Have idle GPU capacity? Share it and earn tokens. Need GPU power for inference o
 [Learn about the GPU marketplace →](gpu-marketplace.md)
 
 ### 🤖 AI-Powered Everything
-From job matching to lead generation, AI powers the platform. And it gets better over time – every "Good Answer" vote helps train the models.
+AI answers with models on your own computers. When an answer is not good enough, an expert in your organisation corrects it, and colleagues with a similar question find it.
 
 ### ⚖️ Fairness & Bias Detection
 The platform automatically evaluates AI responses for rationality and bias. This ensures that all users receive fair, logical, and unbiased responses.

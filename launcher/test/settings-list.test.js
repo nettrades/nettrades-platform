@@ -32,5 +32,6 @@ test('the headings keep the order of the Coordinator', () => {
 
 test('says who changed it, and what the default is', () => {
     assert.strictEqual(origin(DAYS), 'This is the default.');
+    assert.match(origin({ type: 'yes_no', value: 1, default: 0, changed_at: '2026-12-25T10:00:00Z' }), /The default is No\.$/);
     assert.match(origin({ ...DAYS, value: 90, changed_at: '2026-12-25T10:00:00Z', changed_by_name: 'Ada' }), /^Changed by Ada, .*The default is 365\.$/);
 });
