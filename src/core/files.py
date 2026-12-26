@@ -183,6 +183,22 @@ class Files:
             ).fetchone()
         return await self._keys.open(*row)
 
+    async def index_key(self, pool) -> Optional[bytes]:
+        """The key for what is kept to find passages in the files
+        (document_search.py); None while no file was ever stored. It comes
+        from the tenant's first data key, so it stays the same when files get
+        a new one."""
+        async with pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT tenant_id, wrapped FROM nettrades_file_key"
+                    " ORDER BY created_at, key_id LIMIT 1"
+                )
+            ).fetchone()
+        if row is None:
+            return None
+        return file_store.derived(await self._keys.open(*row), "nettrades index 1")
+
     # -- put ------------------------------------------------------------------
     async def put(
         self,
@@ -286,6 +302,12 @@ class Files:
                 detail = {"kind": kind, "media_type": found, "size": row["size"]}
                 detail["sha256"] = sha256
                 await _record(cur, file_id, workspace_id, "upload", detail, by)
+                if kind == "document":
+                    await cur.execute(
+                        "INSERT INTO nettrades_document (file_id, workspace_id)"
+                        " VALUES (%s, %s)",
+                        (file_id, workspace_id),
+                    )
             return row
         except BaseException as e:
             # Also when the sender has gone. If this fails too, the clean-up
@@ -421,6 +443,10 @@ class Files:
             )
             detail = {"kind": row["kind"], "size": row["size"], "sha256": row["sha256"]}
             await _record(cur, file_id, workspace_id, "delete", detail, by)
+            # Its passages go with it, so nobody finds them from now on.
+            await cur.execute(
+                "DELETE FROM nettrades_document WHERE file_id = %s", (file_id,)
+            )
 
     # -- clean-up -------------------------------------------------------------
     async def clean(self, pool) -> None:
@@ -464,7 +490,9 @@ async def _expire(pool) -> None:
                 " LIMIT %s FOR UPDATE SKIP LOCKED),"
                 " gone AS (UPDATE nettrades_file f"
                 " SET state = 'deleted', deleted_at = now() FROM due"
-                " WHERE f.file_id = due.file_id RETURNING f.*)"
+                " WHERE f.file_id = due.file_id RETURNING f.*),"
+                " passages AS (DELETE FROM nettrades_document d USING gone"
+                " WHERE d.file_id = gone.file_id)"
                 " INSERT INTO nettrades_file_change"
                 " (file_id, workspace_id, action, detail, changed_by)"
                 " SELECT file_id, workspace_id, 'delete', jsonb_build_object("

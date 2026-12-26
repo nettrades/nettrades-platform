@@ -185,7 +185,7 @@ cd nettrades-platform
 | NODE daemon (Go) | `nettrades-node/` | `cd nettrades-node && go test ./...` |
 | Documentation | `docs/` | `pip install -r docs/requirements.txt`, then `bash scripts/verify-docs.sh --strict` |
 
-Tests that need a database start a PostgreSQL of their own if `initdb` is installed, or use the server in `NETTRADES_TEST_PG_DSN`. Without either they are skipped. `.github/workflows/tests.yml` shows the complete run.
+Tests that need a database use the server in `NETTRADES_TEST_PG_DSN`, or start a PostgreSQL 16 of their own if `initdb` is installed. Either needs pgvector (Ubuntu's package `postgresql-16-pgvector`, or the image of `docker-compose.yaml`). Without a database they are skipped. `.github/workflows/tests.yml` shows the complete run.
 
 [CONTRIBUTING.md](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md) and [WORKFLOW.md](WORKFLOW.md) say how a change gets into `main`. [VS Code setup](vscode-setup.md) helps with the editor.
 

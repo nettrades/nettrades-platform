@@ -63,6 +63,10 @@ networks:
   documents:
     driver: bridge
     internal: true
+  # The same for the Coordinator and the engine for vectors.
+  embeddings:
+    driver: bridge
+    internal: true
 
 # -----------------------------------------------------------------------------
 # Volumes – all persistent data uses named volumes
@@ -224,6 +228,7 @@ services:
       - web
       - internal
       - documents
+      - embeddings
     environment:
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       # The control plane connects as nettrades_app, a role with no special
@@ -299,6 +304,9 @@ services:
       - NETTRADES_GATEWAY_URL=http://connector-gateway:8080
       # The document reader (#281).
       - NETTRADES_READER_URL=http://document-reader:8080
+      # What finds passages of documents by what they mean. Empty: they are
+      # found by their words only.
+      - NETTRADES_EMBEDDER_URL=${NETTRADES_EMBEDDER_URL-http://embedder:8080}
       - NETTRADES_GATEWAY_KEY_FILE=/run/gateway/key
     ports:
       # NODEs on this computer send their signed /nodes/heartbeat here. HUB_BIND_IP is
@@ -708,6 +716,59 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # 10c. EMBEDDER - what a text means, as numbers (#281)
+  # =========================================================================
+  # llama.cpp with one small model, for src/core/embeddings.py. It works on the
+  # processor, so it takes nothing from the models that answer. The model comes
+  # with "download-model.sh --model embeddinggemma-2" (phase-deploy.sh does
+  # it); until its file is there, this service waits, and documents are found
+  # by their words. The file isn't in the models folder, because nobody chats
+  # with it. 2048 tokens for each of four texts at a time.
+  # =========================================================================
+  embedder:
+    image: ghcr.io/ggml-org/llama.cpp:server-b13709@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9
+    container_name: embedder
+    restart: unless-stopped
+    networks:
+      - embeddings
+    environment:
+      - MODEL=/model/embeddinggemma-2-Q8_0.gguf
+      - THREADS=${EMBEDDER_THREADS:-4}
+    volumes:
+      - ./dynamo-data/embedder:/model:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        until [ -f "$$MODEL" ]; do echo "waiting for $$MODEL"; sleep 30; done;
+        exec /app/llama-server -m "$$MODEL" --embedding --host 0.0.0.0 --port 8080
+        --ctx-size 8192 --batch-size 2048 --ubatch-size 2048 --parallel 4
+        --threads "$$THREADS" --threads-batch "$$THREADS" --no-webui --offline
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    mem_limit: 2g
+    pids_limit: 200
+    # When the processor is busy, the answers for people come first.
+    cpu_shares: 512
+    healthcheck:
+      # Also healthy while it waits for its file: the platform works without.
+      test: ["CMD-SHELL", "[ ! -f \"$$MODEL\" ] || curl -fsS http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
     security_opt:
       - no-new-privileges:true
     logging:

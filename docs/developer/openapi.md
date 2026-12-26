@@ -714,6 +714,96 @@ Validation Error
 
 
 
+## POST /documents/search
+
+Search Documents
+
+The passages of the workspace's documents that have most to do with the
+question, the best first.
+
+
+
+
+### Request Body
+
+[Search](#search)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /documents/{file_id}
+
+Document State
+
+Whether an uploaded document can be found, and if not, why.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| file_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /files
 
 List Files
@@ -5568,6 +5658,17 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | helpful |  |  |
+
+
+## Search
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| file_ids |  |  |
+| limit | integer |  |
+| question | string |  |
 
 
 ## SearchBody

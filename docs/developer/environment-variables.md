@@ -124,6 +124,8 @@ The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `do
 | `NETTRADES_GATEWAY_URL`, `NETTRADES_GATEWAY_KEY_FILE`, `GATEWAY_KEY_FILE` | Where the [Connector Gateway](connector-architecture.md) is, and the key that opens it | `connections.py`, `connector-gateway` |
 | `NETTRADES_READER_URL` | Where the [document reader](documents.md) is | `documents.py` |
 | `READER_AT_ONCE` | How many documents it reads at the same time (2) | `document-reader` |
+| `NETTRADES_EMBEDDER_URL` | The engine that finds [passages of documents](documents.md#finding-passages) by what they mean. Empty: by their words only | `embeddings.py` |
+| `EMBEDDER_THREADS` | How many processor threads it uses (4) | `embedder` |
 | `OPENBAO_ADDR`, `OPENBAO_TOKEN_FILE` | OpenBao, and each service's own token | `secret_provider.py`, `connector-gateway` |
 | `NODE_TLS_DIR`, `NODE_TLS_HOST`, `NODE_TLS_PORT` | The listener for NODEs | `app.py`, `node_tls.py` |
 | `MAX_REQUEST_BODY_BYTES` | The largest request of every other route, 256 KiB | `security/prompt_injection.py` |

@@ -69,6 +69,11 @@ class Damaged(StoreError):
 # -----------------------------------------------------------------------------
 # Encryption
 # -----------------------------------------------------------------------------
+def derived(key: bytes, purpose: str) -> bytes:
+    """Another key, for one purpose. It says nothing about the first one."""
+    return HKDF(hashes.SHA256(), KEY_BYTES, None, purpose.encode()).derive(key)
+
+
 def _cipher(data_key: bytes, salt: bytes, file_id: str) -> AESGCM:
     info = b"nettrades file 1 " + file_id.encode()
     return AESGCM(HKDF(hashes.SHA256(), KEY_BYTES, salt, info).derive(data_key))

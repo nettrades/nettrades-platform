@@ -1,8 +1,15 @@
-# Reading documents
+# Reading documents and finding something in them
 
-The Coordinator turns the documents that people upload into text (#281), so that a model can answer questions about them. The code is `nettrades-reader/` (the service that opens documents) and `src/core/documents.py` (who asks it).
+The Coordinator turns documents into text and finds the passages in them that answer a question (#281), so that a model can answer from the organisation's own documents. All of it runs on the Coordinator. No text goes to another company, in any operational mode.
 
-## The API
+| Code | What it does |
+|---|---|
+| `nettrades-reader/`, `src/core/documents.py` | Open documents, and ask for their text |
+| `src/core/passages.py` | Cuts a text into passages of up to 1,200 characters |
+| `src/core/embeddings.py` | Asks the engine what a text means, as 512 numbers |
+| `src/core/document_search.py` | Prepares uploaded documents and searches them, on migration 0038 |
+
+## Text of one document
 
 ```bash
 curl -X POST "$COORDINATOR/api/documents/read?name=contract.docx" \
@@ -28,6 +35,83 @@ Nothing is stored. Signed-in people and services with the service key can use it
 
 The web chat uses it for attached files, up to 10 MB each.
 
+## Finding passages
+
+Every document that is uploaded to a workspace with [`POST /files`](files.md) is prepared by itself.
+
+```bash
+curl "$COORDINATOR/api/documents/fil_01…" -H "Authorization: Bearer $TOKEN"
+curl -X POST "$COORDINATOR/api/documents/search" -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"question": "How long is the notice?", "limit": 8}'
+```
+
+```json
+{"passages": [{"file_id": "fil_01…", "name": "contract.docx", "number": 4, "page": 2,
+               "heading": "Term", "text": "Either side can end …", "similarity": 0.61}]}
+```
+
+- The first call says how far a document is: `waiting`, `ready`, or `failed` with the `reason`. `by_meaning` is true when it is also found by what it means. That comes a little after `ready`.
+- `file_ids` limits a search to these documents. `limit` is 1 to 50.
+- `similarity` is how near question and passage are in meaning, up to 1. It is `null` for a passage that was found by its words only.
+
+**Two ways at once.** *By words* finds names, numbers and codes, and other forms of a word: "tenants" finds "tenant". *By meaning* finds "How do I get out of the contract?", and an English text for a German question. The two lists are put together by their ranks (reciprocal rank fusion).
+
+**Who finds what.** The members of the workspace, and services with the service key that name it. Nobody finds a document of another workspace, not even an administrator of the organisation. A deleted document isn't found from that moment on, and one whose time has ended isn't either.
+
+### How a document is prepared
+
+1. The upload puts it on the list `waiting`, in the transaction that stores the file.
+2. The job `documents.read` reads its text, cuts it into passages and stores them. Passages never go over the end of a page, a slide or a sheet, and a part of a table repeats its first row. Every ten minutes `documents.unread` starts again what was left undone.
+3. The job `documents.embed` gives the passages their vectors. It takes the workspaces in turns, one document each, so that nobody waits for another one's thousand files. It asks for one passage at a time, so that a question never waits long.
+
+### What the database holds
+
+| | |
+|---|---|
+| Text | Encrypted (AES-256-GCM) with a key for each document. It comes from the key of the [files](files.md), which only OpenBao opens |
+| Words | Keyed hashes, different in every workspace. The database can compare them, not read them |
+| Vectors | As they are. A copy of the database alone doesn't give the text away, but somebody could guess from the vectors what a passage is about. Protect backups as you protect the files |
+
+### The model
+
+The service `embedder` is llama.cpp with [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) (Apache 2.0, 310 MB), on the processor. It has a network of its own without internet, and it stores nothing. The installation downloads the model and checks its SHA-256. Without it, documents are found by their words. To add it later:
+
+```bash
+bash scripts/download-model.sh --model embeddinggemma-2 --dir deploy/docker/dynamo-data/embedder
+```
+
+The model isn't a setting, because vectors of two models can't be compared. A later version with another model prepares all documents again by itself.
+
+To use the graphics card or another computer of yours for it, set `NETTRADES_EMBEDDER_URL` in `deploy/docker/.env` to an engine with the same model and an OpenAI-compatible `/v1/embeddings`. Empty switches it off.
+
+### How good it is
+
+[XQuAD](https://github.com/google-deepmind/xquad) has the same questions and paragraphs in several languages. With 120 paragraphs as documents and 200 questions in each language, the paragraph that has the answer was among the first that were found:
+
+| | First | First 3 | First 5 |
+|---|---|---|---|
+| By words | 88.5 % | 96.0 % | 97.5 % |
+| By meaning | 91.4 % | 98.1 % | 99.3 % |
+| **Both, as it is built** | **93.8 %** | **99.1 %** | **99.8 %** |
+
+This is the average of Arabic, Chinese, English, German, Hindi and Turkish; the lowest value of "First" is 92 % (Arabic). Real documents are harder than these. Measure it with your own questions before a new model, or a change of the passages or the search:
+
+```bash
+python3 scripts/measure-document-search.py https://nettrades.example questions.json --workspace wsp_…
+```
+
+### Size
+
+Measured on one computer with 600,000 passages, about 100,000 pages, of which 400,000 are in one workspace:
+
+| | Workspace with 500 passages | Workspace with 400,000 |
+|---|---|---|
+| By meaning | 2 ms | 10 ms with the index, which found the same first 50 as a comparison with every passage |
+| By words | 12 ms | 0.25 s, at most 0.34 s |
+
+A question takes 30 ms more in the engine, or about 0.25 s while it prepares documents. It prepares four passages a second with 4 processor threads: a contract of ten pages in some 10 seconds, 1,000 pages in about 20 minutes. During that time they are found by their words already. `EMBEDDER_THREADS` gives it more threads.
+
 ## What is read
 
 | Type | Parts |
@@ -52,7 +136,7 @@ A document can be made to attack the program that opens it. So neither the Coord
 
 When it is away, attaching a document says so. Everything else goes on.
 
-## Size
+## How many documents are read at once
 
 `READER_AT_ONCE` (2) documents are read at the same time and 20 can wait; more are asked to come back. A usual document takes less than a second. To read more at once, raise `READER_AT_ONCE` in `deploy/docker/.env` together with `mem_limit` and the size of `/tmp` in `docker-compose.yaml`: each needs up to 1 GB.
 

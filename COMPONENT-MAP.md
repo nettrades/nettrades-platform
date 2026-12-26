@@ -89,6 +89,7 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | `prometheus` | `prometheus` | 9090 | Metrics |
 | `alertmanager` | `alertmanager` | 127.0.0.1:9093 | Alerts |
 | `asr`, `llama-asr` | the same | 127.0.0.1:9000, 127.0.0.1:8083 | Speech to text |
+| `embedder` | `embedder` | — | llama.cpp with a small model that finds passages of documents by what they mean |
 | `grafana` | `grafana` | 3001 | Dashboards |
 | `node_exporter` | `node_exporter` | internal 9100 | System metrics |
 

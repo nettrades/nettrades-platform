@@ -536,6 +536,21 @@ RPC_ENV_EOF
         fi
     fi
 
+    # The model that finds passages of documents by what they mean (#281,
+    # 310 MB), for the service embedder.
+    # The folder is made here: Docker would make it for root.
+    mkdir -p "$DYNAMO_DATA_DIR/embedder"
+    if [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
+        log_step "Downloading the model for finding documents..."
+        if bash "$SCRIPT_DIR/download-model.sh" --model embeddinggemma-2 \
+             --format gguf --dir "$DYNAMO_DATA_DIR/embedder"; then
+            log_success "The model for finding documents is here"
+        else
+            log_warning "The model for finding documents couldn't be downloaded: they are found by their words only."
+            log_warning "Run this phase again to add it."
+        fi
+    fi
+
     # -----------------------------------------------------------------------------
     # Download and build all images
     # -----------------------------------------------------------------------------

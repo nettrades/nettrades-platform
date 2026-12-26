@@ -103,8 +103,9 @@ PRINT_SOURCES=0
 
 # -----------------------------------------------------------------------------
 # Pinned GGUF models: the models of launcher/model-catalog.js, and the small
-# qwen3-0.6b the staging test installs. The Launcher's tests check that the
-# two agree. One line for each:
+# qwen3-0.6b the staging test installs, and embeddinggemma-2, which finds
+# passages of documents (the service embedder) and is no model to chat with.
+# The Launcher's tests check that the two agree. One line for each:
 #   name | GGUF repository (the same name on both sites) | file
 #        | commit on Hugging Face | commit on ModelScope | SHA-256
 #        | repository of the original weights, for --format hf
@@ -124,6 +125,7 @@ gemma-4-26b|google/gemma-4-26B-A4B-it-qat-q4_0-gguf|gemma-4-26B_q4_0-it.gguf|d1c
 qwen4-35b|lmstudio-community/Qwen4-35B-A3B-GGUF|Qwen4-35B-A3B-Q4_K_M.gguf|bfb8d610311d828f233e15a756c7e99210ec1bf2|e4276c2537d0c9cc3c706f09a389414845268b19|f471cd0986419792f35f7f8459f710490375c91eec7960a3a72bbde8fd50b88b|Qwen/Qwen4-35B-A3B
 muse-glimmer-30b|meta-models/Muse-Glimmer-1.5-30B-GGUF|Muse-Glimmer-1.5-30B-INT4-Q4_K.gguf|916bf4e6737f6e99751310a7d4c569f21da516aa|0bbb15e57d04ab2901f50abc9e98e920c99ce9e7|ded20b3bb3e98b9872a53e6e4c59b4b2e4c77d793c9559ac5c534d415addeb91|meta-models/Muse-Glimmer-1.5-30B
 nanbeige-3b|Nanbeige/Nanbeige4.3-3B-GGUF|Nanbeige4.3-3B-Q4_K_M.gguf|fe50591c889c2beeb957f0bc39a9bec23783846f|58c4ceb2193578bd85c3952634db135a7c9dad71|13e6af49c47760a4f05cb438ca6d0828ff351f937e9f3fd78ae87a54b23c67d8|Nanbeige/Nanbeige4.3-3B
+embeddinggemma-2|ggml-org/embeddinggemma-2-GGUF|embeddinggemma-2-Q8_0.gguf|6ea3e3a309d12a4779cfda98b8c19800d2d5da71|5ad9578640eeb5229d2b761af891a977c92e88ae|2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135|google/embeddinggemma-2
 '
 MODEL_NAMES="$(awk -F'|' 'NF == 7 {printf "%s ", $1}' <<<"$PINNED_MODELS")deepseek-1.5b deepseek-7b fanar-9b audar-asr qwen3-asr"
 

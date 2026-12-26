@@ -18,6 +18,7 @@ graph LR
         API --> Engine["llama-cpp or another engine"]
         API --> Gateway["connector-gateway"]
         API --> Reader["document-reader"]
+        API --> Embedder["embedder"]
         API --> PG["postgres"]
         API --> Valkey["valkey"]
         API --> OpenBao["openbao: secrets"]
@@ -36,6 +37,7 @@ graph LR
 | `keycloak` | 127.0.0.1:8081 | [Sign-in](identity.md), also through your own identity provider |
 | `connector-gateway` | none | Asks the [business systems](connector-architecture.md) that you connect |
 | `document-reader` | none | Makes [text of documents](documents.md). It has no way to the internet |
+| `embedder` | none | Finds [passages of documents](documents.md#finding-passages) by what they mean. It has no way to the internet |
 | `postgres` | none | PostgreSQL 16 with [the databases](database-schema.md) |
 | `valkey` | none | Short-lived data |
 | `openbao`, `openbao-unseal` | none | Keys and passwords of other systems |
