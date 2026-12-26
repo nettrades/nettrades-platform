@@ -582,7 +582,7 @@ Re-check before making marketing claims.
 | Vision models | yes | not exposed | M1 |
 | CLI and SDKs | yes | no | M4 |
 | MCP | yes (host) | no | M4 |
-| Agent loop in chat: tools, approvals, local files and documents | yes (tools through MCP) | no; where the loop runs is a decision for the maintainer (#343) | M1–M4 |
+| Agent loop in chat: tools, approvals, local files and documents | yes (tools through MCP) | no; planned in the NODE daemon (ADR-050, #645–#648) | M1–M4 |
 | SSO and admin controls | Enterprise tier (vendor-hosted Hub) | no | M3 (self-hosted Coordinator) |
 | **Beyond LM Studio** | | | |
 | Token on every local API call; DNS-rebinding defence | — | yes | — |
