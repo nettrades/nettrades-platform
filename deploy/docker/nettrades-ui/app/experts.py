@@ -26,7 +26,7 @@ templates = Jinja2Templates(
 
 _ITEM = r"reviews/rev_[0-9A-Z]{26}"
 PASSED_ON = [
-    ("GET", r"identity/me"),
+    ("GET", r"identity/me"),  # also for the chat: the person's workspaces
     ("GET", r"review-fields"),
     ("GET", r"reviews"),
     ("POST", r"reviews"),

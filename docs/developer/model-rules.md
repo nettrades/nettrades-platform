@@ -192,4 +192,4 @@ A request that the rule refuses gets 403 with the code `model_not_allowed`, in t
 | `engine_kinds.py` | What each kind of engine can do with models, in words for the screens |
 | `routes/model_rules.py` | The administrator's routes |
 
-The panel is `launcher/model-rule.js`. The image of the web pages holds a copy. Both sides pass on only the requests on a short list, with the service key: the Launcher's main process (`launcher/coordinator-api.js`) and the admin console's app (`app/admin.py` in `deploy/docker/nettrades-ui`).
+The panel is `launcher/model-rule.js`. The image of the web pages holds a copy. Both sides pass on only the requests on a short list: the Launcher's main process (`launcher/coordinator-api.js`) with the service key, and the admin console's app (`app/admin.py` in `deploy/docker/nettrades-ui`) as the person who is signed in.

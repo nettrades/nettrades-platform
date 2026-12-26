@@ -17,6 +17,7 @@ from .reviews import router as reviews_router
 from .routing import router as routing_router
 from .settings import router as settings_router
 from .threads import router as threads_router
+from .threads import runs_router
 from .wireguard import router as wireguard_router
 
 __all__ = [
@@ -24,6 +25,7 @@ __all__ = [
     "metrics_router",
     "invoke_router",
     "threads_router",
+    "runs_router",
     "assistants_router",
     "wireguard_router",
     "inference_router",

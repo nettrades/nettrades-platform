@@ -45,6 +45,7 @@ const el = {
     emptyState: document.getElementById('empty-state'),
     chatTitle: document.getElementById('chat-title'),
     modelSelect: document.getElementById('model-select'),
+    workspaceSelect: document.getElementById('workspace-select'),
     messageInput: document.getElementById('message-input'),
     sendBtn: document.getElementById('send-btn'),
     attachBtn: document.getElementById('attach-btn'),
@@ -276,7 +277,7 @@ async function askExpert(index) {
     const isAnswer = m.role === 'assistant';
     const question = isAnswer ? messages.slice(0, index).findLast((q) => q.role === 'user') : m;
     try {
-        const item = await Experts.ask({ question: question?.content, aiAnswer: isAnswer ? m.content : '', model: (isAnswer && m.model) || '' });
+        const item = await Experts.ask({ question: question?.content, aiAnswer: isAnswer ? m.content : '', model: (isAnswer && m.model) || '', workspace: el.workspaceSelect.value });
         if (!item) return;
         m.review = item.item_id;
         reviews.set(item.item_id, item);
@@ -433,6 +434,31 @@ async function transcribe(blob) {
 // -----------------------------------------------------------------------------
 const LOGIN = '/auth/login?next=/chat';
 
+/** Says in which workspace a request is, when the person can choose. */
+const workspaceHeader = () => (el.workspaceSelect.value ? { 'X-NETTRADES-Workspace': el.workspaceSelect.value } : {});
+
+/**
+ * The menu of workspaces, for somebody who is in more than one: each can have
+ * its own rule for the models. The first time it is the organisation's
+ * default one, as for the Coordinator.
+ */
+async function loadWorkspaces() {
+    if (!document.body.dataset.user) return;
+    let me;
+    try { me = await Experts.call('GET', '/identity/me'); } catch { return; } // the Coordinator then decides
+    const all = Object.entries(me.workspace_names);
+    if (all.length < 2) return;
+    el.workspaceSelect.replaceChildren(...all.map(([id, name]) => h('option', { value: id }, name)));
+    el.workspaceSelect.value = localStorage.getItem('nettrades-workspace') || me.default_workspace_id;
+    if (el.workspaceSelect.selectedIndex < 0) el.workspaceSelect.selectedIndex = 0;
+    el.workspaceSelect.hidden = false;
+}
+
+el.workspaceSelect.addEventListener('change', () => {
+    localStorage.setItem('nettrades-workspace', el.workspaceSelect.value);
+    loadModels();
+});
+
 /**
  * The menu: the model that answers when a person chooses none, the others
  * that the administrator lets them choose from, and the agents.
@@ -440,7 +466,7 @@ const LOGIN = '/auth/login?next=/chat';
 async function loadModels() {
     let list = {};
     try {
-        const r = await fetch('/ui/models');
+        const r = await fetch('/ui/models', { headers: workspaceHeader() });
         if (r.status === 401) { askToLogIn(); return; }
         if (r.ok) list = await r.json();
     } catch { /* the answer to a question will say what is wrong */ }
@@ -556,7 +582,7 @@ async function answer() {
     try {
         const r = await fetch('/ui/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...workspaceHeader() },
             body: JSON.stringify(question),
             signal: stop.signal,
         });
@@ -669,6 +695,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('export-chat').addEventListener('click', exportChat);
     el.emptyState.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => usePrompt(c.dataset.prompt)));
     showUser();
+    await loadWorkspaces();
     await loadModels();
     loadConversations();
     await checkHealth();

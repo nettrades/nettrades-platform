@@ -53,7 +53,7 @@ The chat (`/chat`) and the administration (`/admin`) are one app, `nettrades-ui`
 - **Renewal.** 45 seconds before the access token ends, the app gets a new one and asks `GET /identity/me` again. A role that was taken away, or an account that was closed, therefore counts within five minutes. However many requests come at once, one renews.
 - **A session ends** after 30 minutes without use (Keycloak's setting) and after 12 hours in any case.
 - **The administration works as the person**: its requests carry the person's own access token, so the Coordinator applies their role and records their name. Operators and auditors see the pages their role can use. Backups, containers and voice settings, which the app does itself, are for administrators.
-- **The chat** still asks with the service key.
+- **The chat asks as the person** too, with their access token, so the rule for the models of their workspace applies and the record of a request names both. Somebody in more than one workspace has a menu for it. Without a sign-in, which only works on the computer itself or with `ALLOW_ANONYMOUS_UI=true`, the app asks with its service key.
 
 ## Signing in for the first time: invitations
 
@@ -89,9 +89,10 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |
 | `GET /identity/me` | no (403) | any |
+| `GET /v1/models`, `POST /v1/chat/completions`, `POST /runs` | yes, and application keys | any, in a workspace they are a member of |
 | `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key |
 
-`owner` holds every role. The service key keeps working for service-to-service calls until ADR-044's service identities replace it. A token sent to any other route is refused (401): the middleware lets a JWT through only to routes that declare `require_principal`.
+`owner` holds every role. The service key keeps working for service-to-service calls until ADR-044's service identities replace it. A token sent to any other route is refused (401): the middleware lets a JWT through only to routes that declare `require_principal`, or `require_access` with `people=True`.
 
 Change records name the principal ID (`changed_by`), or `service` for the service key. A program that uses the service key, such as the Launcher, says for whom it works: the header `X-NETTRADES-On-Behalf-Of` holds the person's name (UTF-8, percent-encoded, at most 120 characters), and the record says `service:<name>`. Only the service key may send it; with an access token the answer is 403, because the token already says who it is.
 

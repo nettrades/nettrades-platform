@@ -33,6 +33,7 @@ let fields = [{ field_id: FIELD, name: `Contracts ${EVIL}`, about: 'Not taxes', 
 let experts = [];
 let expert = false;     // whether the person at the browser is Rita
 let workspaces = { wsp_a: 'Default' };
+const inWorkspace = []; // of each request of the chat
 const sent = [];        // [method, path, body, workspace]
 
 const review = (more) => ({
@@ -43,7 +44,7 @@ const review = (more) => ({
 const taken = { state: 'asked', assigned_to_name: `Rita ${EVIL}`, due_at: '2026-12-26T14:00:00Z' };
 
 function ofPeople(method, where, query, body, json) {
-    if (where === 'identity/me') return json({ workspace_names: workspaces });
+    if (where === 'identity/me') return json({ workspace_names: workspaces, default_workspace_id: 'wsp_a' });
     if (where === 'review-fields') return json({ fields });
     if (where === 'reviews/me') {
         if (!expert) return json({ detail: "you don't answer for any subject" }, 404);
@@ -90,7 +91,8 @@ function admin(method, where, query, body, json) {
     return json({});
 }
 
-function answer({ method, url, pathname, body, json, stream, res }) {
+function answer({ method, url, pathname, body, json, stream, res, req }) {
+    if (['/ui/chat', '/ui/models'].includes(pathname)) inWorkspace.push(`${pathname} ${req.headers['x-nettrades-workspace'] || 'none'}`);
     const query = new URL(url, 'http://x').searchParams;
     const data = body && !pathname.startsWith('/ui/chat') ? JSON.parse(body) : undefined;
     for (const [start, handle] of [['/ui/experts/', ofPeople], ['/admin/api/coordinator/', admin]]) {
@@ -159,6 +161,7 @@ app.whenReady().then(async () => {
     await p.until('no form', "!document.querySelector('dialog')");
     checks.cancelSendsNothing = sent.length === 0;
 
+    checks.oneWorkspaceHasNoMenu = inWorkspace.every((r) => r.endsWith(' none'));
     workspaces = { wsp_a: 'Default', wsp_b: 'Research' };
     await askAbout('assistant');
     await p.until('the form', "document.querySelectorAll('dialog[open] select').length === 2");
@@ -175,6 +178,14 @@ app.whenReady().then(async () => {
     await p.until("the expert's answer", "document.querySelector('.expert-outcome.correct em')?.textContent === 'never'");
     checks.theAnswerIsText = await p.js(harmless);
     await shot(p, 'chat');
+    // Now this person is in two workspaces, so the chat has a menu for them.
+    const menu = "document.getElementById('workspace-select')";
+    checks.theDefaultWorkspaceIsFirst = await p.js(`!${menu}.hidden && ${menu}.value === 'wsp_a' && [...${menu}.options].map((o) => o.text).join() === 'Default,Research'`);
+    await p.js(`${menu}.value = 'wsp_b'; ${menu}.dispatchEvent(new Event('change')); document.getElementById('message-input').value = 'And here?'; document.getElementById('send-btn').click(); 0;`);
+    await p.until('the second answer', "document.querySelectorAll('.message.assistant strong').length === 2 && document.getElementById('send-btn').title === 'Send'");
+    checks.theChosenWorkspaceIsAsked = inWorkspace.slice(-2).sort().join() === '/ui/chat wsp_b,/ui/models wsp_b';
+    await p.win.loadURL(`${site.base}/chat`);
+    await p.until('the choice again', `${menu}.value === 'wsp_b'`);
     violations.push(...p.violations);
     p.win.destroy();
 

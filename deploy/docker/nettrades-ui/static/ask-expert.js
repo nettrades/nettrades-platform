@@ -43,7 +43,7 @@
      * The form for a question. A promise of the item, or of null when the
      * person closes the form.
      */
-    async function ask({ question = '', aiAnswer = '', model = '' }) {
+    async function ask({ question = '', aiAnswer = '', model = '', workspace = '' }) {
         const [{ fields }, me] = await Promise.all([call('GET', '/review-fields'), call('GET', '/identity/me')]);
         const workspaces = Object.entries(me.workspace_names || {});
         return new Promise((resolve) => {
@@ -53,6 +53,7 @@
                 fields.map((f) => h('option', { value: f.field_id }, f.name)));
             const about = h('small', {});
             const where = h('select', { required: true }, workspaces.map(([id, name]) => h('option', { value: id }, name)));
+            if (workspace) where.value = workspace;
             const text = h('textarea', { rows: 4, required: true, maxlength: 50000 });
             text.value = question;
             const remark = h('textarea', { rows: 2, maxlength: 5000, placeholder: 'For example: is the last paragraph right?' });
