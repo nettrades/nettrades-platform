@@ -1,0 +1,33 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-updater.service
+# PURPOSE:
+#   Keeps this Coordinator up to date (#11, ADR-041): looks for a release once
+#   a day and installs one that is due in the hours for it (02:00 to 04:00,
+#   /etc/nettrades/updater.json). Started by nettrades-updater.timer.
+#   What it did: `journalctl -u nettrades-updater` or `nettrades updates`.
+#
+#   @INSTALL_DIR@ and @USER@ are filled in by scripts/lib/updater-timer.sh.
+#   The account that owns the installation runs it, not root: it needs the
+#   files and Docker, nothing else.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES Coordinator update
+Documentation=file://@INSTALL_DIR@/docs/developer/coordinator-updates.md
+Wants=network-online.target
+After=docker.service network-online.target nettrades-updater-recover.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/nettrades-updater run
+StateDirectory=nettrades-updater
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+# A slow connection and a large backup take their time. Stopping in the middle
+# is safe, but the next start then goes back to the previous version.
+TimeoutStartSec=8h

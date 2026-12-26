@@ -1,0 +1,28 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-updater-recover.service
+# PURPOSE:
+#   After a power cut or a restart in the middle of an update, starts the
+#   version that ran before (#11, ADR-041). Runs once at each start of the
+#   computer, and does nothing when no update was interrupted.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES Coordinator: undo an interrupted update
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/nettrades-updater recover
+StateDirectory=nettrades-updater
+StateDirectoryMode=0700
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+TimeoutStartSec=2h
+
+[Install]
+WantedBy=multi-user.target
