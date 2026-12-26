@@ -9,7 +9,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
-	"path/filepath"
+	"path"
 	"time"
 )
 
@@ -105,7 +105,7 @@ func (p Policy) validate() error {
 	case err != nil:
 		return errors.New("feed is not an address")
 	case u.Scheme == "https" && u.Host != "" && u.User == nil:
-	case u.Scheme == "file" && u.Host == "" && filepath.IsAbs(u.Path):
+	case u.Scheme == "file" && u.Host == "" && path.IsAbs(u.Path):
 	default:
 		return errors.New("feed must start with https:// or file:///, without a password in it")
 	}
