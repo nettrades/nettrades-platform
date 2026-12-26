@@ -34,6 +34,10 @@ function electronProgram() {
     const r = spawnSync('flock', [path.join(ROOT, 'node_modules', 'electron'), process.execPath, '-p', "require('electron')"],
         { cwd: ROOT, encoding: 'utf8', timeout: 300_000 });
     assert.strictEqual(r.status, 0, `Electron is not installed: ${r.stderr || r.error}`);
+    // What every package has, and a new checkout doesn't yet.
+    const words = spawnSync('flock', [path.join(ROOT, 'node_modules', 'electron'), process.execPath, path.join(ROOT, 'build-scripts', 'fetch-dictionaries.js')],
+        { cwd: ROOT, encoding: 'utf8', timeout: 300_000 });
+    assert.strictEqual(words.status, 0, `The spelling dictionaries are not here: ${words.stderr || words.error}`);
     return r.stdout.trim().split('\n').pop(); // before it, on a new checkout: that it downloads itself
 }
 

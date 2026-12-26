@@ -146,6 +146,7 @@
 
         ui.input.id = 'chat-input';
         ui.input.rows = 1;
+        ui.input.spellcheck = true; // the Launcher's page checks only what says so
         ui.input.placeholder = 'Type your message. Shift+Enter starts a new line.';
         ui.input.setAttribute('aria-label', 'Your message');
         ui.input.value = draft;
