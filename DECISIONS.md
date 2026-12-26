@@ -20,6 +20,9 @@ This file records how NETTRADES is built and why. Each entry is an ADR
     authoritative.
   - **Proposed:** written and reviewed, waiting for the maintainer.
   - **Superseded by ADR-XXX:** history only; follow the newer ADR.
+- **Implementation** says what was built on that date, and names the issues
+  with the rest. The issues say what is open today. A decision holds whether
+  or not it is built.
 - **For agents:** an ADR outranks an issue or a code comment. If a task
   contradicts an ADR, stop and ask (see `AGENTS.md`).
 - **Names:** HUB, Coordinator and NODE (ADR-031). File names such as
@@ -1278,6 +1281,7 @@ returns only the compatibility wrappers.
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: the inference API with NETTRADES keys (#179), and API pages made from the code. To come: the Coordinator as an MCP server (#31), a public contract with schema snapshots, SDKs and the deprecation policy.
 
 > **The rule in one line:** Public interfaces are versioned, with SDKs and a deprecation policy; everything else is internal.
 >
@@ -1425,6 +1429,7 @@ interfaces.
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: llama.cpp as the engine, model search with a fit check and a pinned checksum (#308), the first-start welcome (#302), Simple and Advanced views (#300), application keys (#178) and the OpenAI and Anthropic request formats (#184). To come: other engines, and the rest of the list in #296.
 
 > **The rule in one line:** The NODE picks an engine per machine, matches LM Studio, and goes further on security and management.
 >
@@ -1591,6 +1596,7 @@ The parity checklist in the roadmap is fully ticked.
 **Date:** 2026-12-16
 **Revised:** 2026-12-16 (identity service chosen: Keycloak, with the customer's identity provider brokered behind it)
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: Keycloak with its realm and clients, token checks that work offline, roles and Row-Level Security in NETTRADES' own tables (#29, #261), enrolment of computers with their own keys (#162), and people, roles, workspaces and service accounts on the screen (#272, #378). To come: signing in with the organisation's own accounts, and SCIM (#638); the Launcher's own sign-in (#377); a second sign-in before more steps (#571); identity across Coordinators (with ADR-040).
 
 > **The rule in one line:** Keycloak on the Coordinator, with the customer's identity provider brokered behind it; SCIM, roles and OAuth; NODEs enrol and sign their requests.
 >
@@ -1952,6 +1958,7 @@ accounts.
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: every image has a version and a digest (#549), workflow actions are pinned (#194), updates install only with a valid signature (#193, #551), and vulnerabilities are reported as `SECURITY.md` says. To come with the first release (#639): SBOMs, build provenance, signed installers for Windows and macOS, and support periods.
 
 > **The rule in one line:** Everything shipped is signed with keys that can't be exported; vulnerabilities are handled to the Cyber Resilience Act's timelines.
 >
@@ -2092,6 +2099,7 @@ In addition:
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: the single-server setups, backups with a check and a restore, the recovery kit (#235), `doctor.sh`, and the updater with a way back (#551). To come: more than one server and Kubernetes (#591), a file store that several servers share (#554), the offline bundle and new major versions of PostgreSQL (#11), and more dashboards (#610).
 
 > **The rule in one line:** Coordinator install tiers (single host, high availability, Kubernetes), with tested recovery and air-gapped installs.
 >
@@ -2219,6 +2227,7 @@ Operational commitments for every tier:
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: the data classes, which limit where a request may go (#250), and the NODE's check whether a computer can be sold (#210). To come: the HUB itself (#630) and its marketplaces: capacity (#201, #203, #212, #292), experts (#291) and agents (#430).
 
 > **The rule in one line:** The HUB is a separate service with the marketplaces; it never holds money, and work reaches it only within its data class.
 >
@@ -2363,6 +2372,7 @@ Escrow-style holds therefore need legal advice in each target jurisdiction.
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: one audit view of every administrator's change (#275), how long event records are kept (#277), and fairness checks of the models (#276). To come: a record that shows when it was changed, and that can be handed over (#621); the record of what leaves the installation (#623); the rules for conversations (#622).
 
 > **The rule in one line:** One audit log, data governance and AI governance on the Coordinator; product telemetry is opt-in.
 
@@ -2512,6 +2522,7 @@ rewriting the whole log, so the external checkpoints matter.
 
 **Date:** 2026-12-16 (revised 2026-12-16 and 2026-12-18)
 **Status:** **Accepted — revised (2026-12-18)**
+**Implementation (2026-12-26):** Built: stage A: an expert of the organisation is asked, the answer is reviewed, and colleagues find it later (#238); and the gate that a new model must pass (#521). To come: training on the organisation's own computers (#239), and experts on the HUB (#291).
 
 > **The rule in one line:** Work on the core path and the expert loop first; the loop runs on the organisation's own computing in every operational mode; other features are parked.
 
@@ -2843,6 +2854,7 @@ contract (ADR-032), not as core code.
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Nothing yet. A Coordinator works on its own; linking two of them is part of #591.
 
 > **The rule in one line:** Coordinators stay autonomous and federate within an organisation, by direct peering or through a broker: the organisation's own, or the HUB if it chooses.
 >
@@ -3116,6 +3128,7 @@ Coordinator A (EU) and Coordinator B (KSA), in one organisation:
 
 **Date:** 2026-12-16
 **Status:** **Accepted**
+**Implementation (2026-12-26):** Built: the Coordinator's updater with signed releases, a snapshot, migrations, a health check and a way back (#551), the approval of a new major version (#602), and the Launcher's signed updates (#193). To come: the first signed release (#639), the update feed for each major version (#629), and the rules for NODEs on the Coordinator (#321).
 
 > **The rule in one line:** Updates are automatic on every tier, under the organisation's control, and can be undone; nobody does data migration work.
 >
@@ -3389,6 +3402,7 @@ major version something may work differently, so:
 
 **Date:** 2026-12-23
 **Status:** **Accepted** (builds on ADR-044 and ADR-045; acts through ADR-049)
+**Implementation (2026-12-26):** Nothing yet of the Studio (#288). The built-in agents run on the Coordinator.
 
 > **The rule in one line:** People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel.
 
@@ -3495,6 +3509,7 @@ own identity or policy.
 
 **Date:** 2026-12-17
 **Status:** **Accepted (2026-12-18)** (supersedes ADR-017; amends ADR-010, ADR-011, ADR-021 and ADR-027)
+**Implementation (2026-12-26):** Built: the platform's own tables and services for sign-in, peers, notifications, jobs, files, settings, audit and fairness (#261, #265, #266, #273 to #277), and the Connector Gateway (#267). To come: the agents without Odoo (#268), a stack without Odoo (#269), and the last screens (#272).
 
 > **The rule in one line:** The platform's core leaves Odoo; Odoo is one connected business system, reached through the Connector Gateway.
 
@@ -3630,6 +3645,7 @@ so nothing needs migrating. The full plan, with the code survey, is
 
 **Date:** 2026-12-17
 **Status:** **Accepted (2026-12-18)**
+**Implementation (2026-12-26):** Built: keys on the NODE (#178) and on the Coordinator, with owners and limits for each workspace (#179), service accounts (#378), and workspaces with their members (#272). To come: MCP, with the Coordinator as a server (#31) and the NODE as a host (#646); and the end of the shared start keys, where they are still used.
 
 > **The rule in one line:** A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways.
 >
@@ -3840,6 +3856,7 @@ ADR-022).
 
 **Date:** 2026-12-17
 **Status:** **Accepted (2026-12-18)** (revises ADR-007 and ADR-024; overflow, budgets and external providers added from the large-organisation use case)
+**Implementation (2026-12-26):** Built: registered data-centre engines with their keys in the vault (#180), placement by data class and mode, with overflow when the own computers are busy (#250), the stored operational mode (#185), and the administrator's choice of the model (#445). To come: a NODE as an engine for others (#611), scaling by itself (#632), the record of what leaves (#623), and priority classes, time windows, a mode for each workspace and outside AI services with a budget (#591).
 
 > **The rule in one line:** Everything that serves inference is a registered provider. The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), set only by the administrator, is a hard sovereignty limit; within it, the administrator's preferences for cost, quality and speed choose the provider.
 
@@ -4228,6 +4245,7 @@ This decision adds only the rules that make the mode hold:
 
 **Date:** 2026-12-17
 **Status:** **Accepted (2026-12-18)**
+**Implementation (2026-12-26):** Built: the safety limits that are always on (#171, #172), and the engine with reduced rights on Linux (#190). To come: the modes and their settings (#173, #174, #175), and reduced rights on Windows (#245) and macOS (#246).
 
 > **The rule in one line:** A NODE keeps safety limits always on, and lends more capacity when nobody uses the computer, without recording anyone's activity.
 
@@ -4279,6 +4297,7 @@ The use cases in `node-host-safety.md` section 13 pass on Windows and Linux.
 
 **Date:** 2026-12-17
 **Status:** **Accepted (2026-12-18)** (amends ADR-019, ADR-023 and ADR-030)
+**Implementation (2026-12-26):** Built: the Go daemon runs the desktop NODE and the GPU worker (#181), and the installers use it (#322). To come: WireGuard built into the program on Linux and macOS (#101).
 
 > **The rule in one line:** One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired.
 
@@ -4330,6 +4349,7 @@ runs on it, and its GPU memory reserve and memory cap are in force.
 
 **Date:** 2026-12-17
 **Status:** **Accepted (2026-12-18)** (extends ADR-034 decision 9)
+**Implementation (2026-12-26):** Built: enrolment with a single-use token and a key for each computer (#162), the Coordinator's certificate pinned at enrolment (#192), tokens on the screen (#272), and the rule where models come from (#310). To come: finding the Coordinator (#666), pairing codes, fleet tokens and silent installation for whole rooms (#591), and the Coordinator's model store (#617).
 
 > **The rule in one line:** NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache.
 
@@ -4423,6 +4443,7 @@ with one single-use token, typed by hand. The use case in
 
 **Date:** 2026-12-23
 **Status:** **Accepted** (builds on ADR-029, ADR-034, ADR-038, ADR-044 and ADR-045)
+**Implementation (2026-12-26):** Nothing yet (#293). Until it is built, agents only read and propose (#268).
 
 > **The rule in one line:** Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch.
 
@@ -4562,6 +4583,7 @@ their own ADRs when they are built.
 
 **Date:** 2026-12-26
 **Status:** **Accepted** (builds on ADR-030, ADR-033, ADR-044, ADR-046 and ADR-047; acts through ADR-049 when enrolled)
+**Implementation (2026-12-26):** Nothing yet. The order is #645, #646, #647, #648.
 
 > **The rule in one line:** On a NODE, the agent loop (plan, call a tool, observe, repeat) runs in the signed Go daemon, with the same tool contract and the same approval rules as the Coordinator; the Launcher only shows the conversation and asks the person.
 
@@ -4673,6 +4695,7 @@ anything. There are three places for it, and two of them are wrong:
 
 **Date:** 2026-12-26
 **Status:** **Accepted** (builds on ADR-037, ADR-042 and ADR-049)
+**Implementation (2026-12-26):** Nothing yet (#430).
 
 > **The rule in one line:** An agent is shared or sold as a signed package of text and scripts, runs only on the buyer's own NETTRADES, and gets no more than the buyer's administrator approved.
 
@@ -4768,6 +4791,7 @@ reason, and the maintainer decides.
 
 **Date:** 2026-12-26
 **Status:** **Accepted** (builds on ADR-023, ADR-032, ADR-036, ADR-040, ADR-041 and ADR-044)
+**Implementation (2026-12-26):** Built: the modules and setups of today's installer. To come: the catalogue that the installer, the command and the Launcher share (#575, #589, #590), and the steps in #591.
 
 > **The rule in one line:** An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it.
 
