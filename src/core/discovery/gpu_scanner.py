@@ -9,12 +9,13 @@
 #   This complements the MQTT-based auto-discovery.
 # =============================================================================
 
-import os
+import ipaddress
 import json
 import logging
-import time
+import os
 import subprocess
-import ipaddress
+import time
+
 import requests
 from odoo import api, fields, models
 
@@ -22,8 +23,8 @@ _logger = logging.getLogger(__name__)
 
 
 class GpuScanner(models.AbstractModel):
-    _name = 'gpu.scanner'
-    _description = 'GPU Subnet Scanner'
+    _name = "gpu.scanner"
+    _description = "GPU Subnet Scanner"
 
     @api.model
     def scan_subnets(self):
@@ -31,7 +32,7 @@ class GpuScanner(models.AbstractModel):
         Scan all registered subnets and attempt to discover new GPU nodes.
         This is intended to be called by a cron job.
         """
-        Subnet = self.env['gpu.cluster.subnet']
+        Subnet = self.env["gpu.cluster.subnet"]
         subnets = Subnet.search([])
         discovered = []
         for subnet in subnets:
@@ -40,12 +41,13 @@ class GpuScanner(models.AbstractModel):
             # (e.g., a lightweight agent listening on port 9090)
             for ip in network.hosts():
                 # Skip known nodes (already registered)
-                existing = self.env['gpu.node'].search([('ip_address', '=', str(ip))])
+                existing = self.env["gpu.node"].search([("ip_address", "=", str(ip))])
                 if existing:
                     continue
                 try:
                     # Simple probe: check if port 9090 is open (or use a custom HTTP probe)
                     import socket
+
                     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                     sock.settimeout(1)
                     result = sock.connect_ex((str(ip), 9090))

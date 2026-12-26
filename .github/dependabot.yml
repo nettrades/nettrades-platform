@@ -81,6 +81,12 @@ updates:
       # Dockerfile.odoo), so the image alone can't move to the next one.
       - dependency-name: odoo
         update-types: ["version-update:semver-major"]
+      # A new Python (3.12 to 3.13) counts as "minor" here, but it has to
+      # happen in every image, in CI and on the hosts at once, after the
+      # whole test suite has run on it. Patch versions still arrive.
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker
     directory: /deploy/docker/nettrades-ui
     schedule: { interval: weekly, day: monday }
@@ -88,6 +94,11 @@ updates:
     groups:
       web-image-minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # As above: every image moves to a new Python together.
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
 
   # Actions used by the workflows. A pull request here changes
   # .github/workflows/, which only the maintainer approves.

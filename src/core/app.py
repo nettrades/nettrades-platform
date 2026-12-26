@@ -135,6 +135,7 @@ from routes import (
     model_rules_router,
     notifications_router,
     routing_router,
+    service_accounts_router,
     settings_router,
     threads_router,
     wireguard_router,
@@ -598,6 +599,9 @@ app.include_router(audit_router)
 app.include_router(settings_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)
+# Service accounts, the owners of machines' application keys (#378): each
+# route declares require_principal.
+app.include_router(service_accounts_router)
 
 
 # =============================================================================

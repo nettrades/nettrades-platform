@@ -48,6 +48,7 @@ TENANT_ROLES = (
 )
 WORKSPACE_ROLES = ("admin", "member")
 KINDS = ("user", "service_account")
+SERVICE_ACCOUNT_NAME_MAX = 100
 SCOPED_ROLE = "nettrades_workspace_scope"
 # inv: invitations (#261); key: application keys (#179); wgp: WireGuard peers (#265);
 # ntf: notifications (#266); fil, fky: files and their keys (#274)
@@ -241,6 +242,108 @@ async def create_principal(
                     changed_by,
                 )
     return row
+
+
+# What a list of service accounts shows of one. %s is a further condition.
+_SERVICE_ACCOUNTS = (
+    "SELECT p.principal_id, p.display_name AS name, p.created_at, p.disabled_at,"
+    " p.disabled_by, p.disabled_reason, COALESCE((SELECT"
+    " json_agg(json_build_object('workspace_id', w.workspace_id, 'name', w.name,"
+    " 'role', m.role) ORDER BY lower(w.name))"
+    " FROM nettrades_workspace_membership m"
+    " JOIN nettrades_workspace w ON w.workspace_id = m.workspace_id"
+    " WHERE m.principal_id = p.principal_id AND w.archived_at IS NULL),"
+    " '[]'::json) AS workspaces"
+    " FROM nettrades_principal p WHERE p.kind = 'service_account'"
+)
+
+
+async def list_service_accounts(pool) -> list[dict]:
+    """Every service account with its workspaces, the newest first, the
+    disabled ones included."""
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(_SERVICE_ACCOUNTS + " ORDER BY p.principal_id DESC")
+            return await cur.fetchall()
+
+
+async def get_service_account(pool, principal_id: str) -> dict:
+    """One service account. A person's ID is NotFound, like an unknown one."""
+    principal_id = _check_id(principal_id, "prn", "principal_id")
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                _SERVICE_ACCOUNTS + " AND p.principal_id = %s", (principal_id,)
+            )
+            row = await cur.fetchone()
+    if row is None:
+        raise NotFound(f"no service account {principal_id}")
+    return row
+
+
+async def create_service_account(
+    pool, name: str, *, workspace_ids: Optional[list] = None, changed_by: str
+) -> dict:
+    """Make a service account that is a member of the workspaces (None: the
+    default one), in one transaction: with all of them, or not at all. It
+    holds no tenant role, so it can use the public API with an application
+    key and administer nothing."""
+    name = _text(name, "the name", SERVICE_ACCOUNT_NAME_MAX)
+    if not name.isprintable():
+        raise Invalid("the name must be one line of text")
+    tenant = await get_tenant(pool)
+    if workspace_ids is None:
+        workspace_ids = [tenant["default_workspace_id"]]
+    # Each once, in the order given.
+    wanted = list(
+        dict.fromkeys(_check_id(w, "wsp", "workspace_id") for w in workspace_ids)
+    )
+    if not wanted:
+        raise Invalid("a service account needs at least one workspace")
+    principal_id = new_id("prn")
+    async with pool.connection() as conn:
+        async with conn.transaction():
+            async with conn.cursor(row_factory=dict_row) as cur:
+                # The rows are locked, so that none is archived meanwhile.
+                await cur.execute(
+                    "SELECT workspace_id, archived_at FROM nettrades_workspace"
+                    " WHERE workspace_id = ANY(%s) FOR SHARE",
+                    (wanted,),
+                )
+                found = {r["workspace_id"]: r for r in await cur.fetchall()}
+                for w in wanted:
+                    if w not in found:
+                        raise NotFound(f"no workspace {w}")
+                    if found[w]["archived_at"] is not None:
+                        raise Invalid(f"the workspace {w} is archived")
+                await cur.execute(
+                    "INSERT INTO nettrades_principal (principal_id, tenant_id, kind,"
+                    " display_name) VALUES (%s, %s, 'service_account', %s)",
+                    (principal_id, tenant["tenant_id"], name),
+                )
+                await _record(
+                    cur,
+                    "create_principal",
+                    principal_id,
+                    {"kind": "service_account", "display_name": name},
+                    changed_by,
+                )
+                for w in wanted:
+                    await cur.execute(
+                        "INSERT INTO nettrades_workspace_membership (workspace_id,"
+                        " principal_id, role, granted_by)"
+                        " VALUES (%s, %s, 'member', %s)",
+                        (w, principal_id, changed_by),
+                    )
+                    await _record(
+                        cur,
+                        "add_member",
+                        principal_id,
+                        {"workspace_id": w, "role": "member"},
+                        changed_by,
+                    )
+    _logger.info("service account %s created by %s", principal_id, changed_by)
+    return await get_service_account(pool, principal_id)
 
 
 async def link_identity(

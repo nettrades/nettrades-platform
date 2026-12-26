@@ -12,13 +12,14 @@
 #   llama-asr returns HTTP 400 "Failed to load image or audio file."
 #   ffmpeg is installed in the container for exactly this purpose.
 # =============================================================================
+import asyncio
+import logging
 import os
 import re
-import logging
-import asyncio
 import tempfile
+
 import httpx
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 logging.basicConfig(level=logging.INFO)
@@ -82,11 +83,19 @@ async def _convert_to_wav_16k_mono(in_path: str, out_path: str) -> None:
     uploaded bytes are not actually an audio file.
     """
     proc = await asyncio.create_subprocess_exec(
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-        "-i", in_path,
-        "-ar", "16000",
-        "-ac", "1",
-        "-c:a", "pcm_s16le",
+        "ffmpeg",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-i",
+        in_path,
+        "-ar",
+        "16000",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
         out_path,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -145,9 +154,7 @@ async def transcribe(file: UploadFile = File(...)):
         body = resp.json()
         text = (body.get("text") or "").strip()
         # Audar emits a language-tag prefix ("Arabic<asr_text>"). Strip it.
-        text = re.sub(
-            r"^\s*language\s+[A-Za-z]+\s*(?:<asr_text>)?\s*", "", text
-        )
+        text = re.sub(r"^\s*language\s+[A-Za-z]+\s*(?:<asr_text>)?\s*", "", text)
         return JSONResponse({"text": text, "model": "audar-asr"})
 
     except httpx.TimeoutException:
