@@ -324,7 +324,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/conversation-rules"),
             ("POST", "/conversation-rules/preview"),
             ("POST", "/conversation-rules/holds"),
-            ("DELETE", "/conversation-rules/holds/{hold_id}"),
+            ("POST", "/conversation-rules/holds/{hold_id}/end"),
             ("POST", "/conversation-rules/holds/{hold_id}/go-on"),
             # Reading other people's conversations (#622).
             ("GET", "/conversation-access"),

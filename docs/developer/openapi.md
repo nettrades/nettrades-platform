@@ -1040,11 +1040,11 @@ Validation Error
 
 
 
-## DELETE /conversation-rules/holds/{hold_id}
+## POST /conversation-rules/holds/{hold_id}/end
 
 End Hold
 
-End a hold, in seven days.
+End a hold, in seven days, and say why.
 
 
 ### Parameters
@@ -1052,6 +1052,16 @@ End a hold, in seven days.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | hold_id | string | True |  |
+
+
+### Request Body
+
+[End](#end)
+
+
+
+
+
 
 
 ### Responses
@@ -6979,6 +6989,15 @@ Validation Error
 |-------|------|-------------|
 | away_until |  |  |
 | capacity | integer |  |
+
+
+## End
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
 
 
 ## FieldBody

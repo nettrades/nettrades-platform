@@ -59,7 +59,8 @@ BEGIN
     INSERT INTO nettrades_conversation_hold AS h
         SELECT r.* FROM carried, jsonb_populate_record(NULL::nettrades_conversation_hold, line->'row') r
          WHERE line->>'kind' = 'hold'
-        ON CONFLICT (hold_id) DO UPDATE SET ends_at = EXCLUDED.ends_at, ended_by = EXCLUDED.ended_by
+        ON CONFLICT (hold_id) DO UPDATE SET ends_at = EXCLUDED.ends_at, ended_by = EXCLUDED.ended_by,
+            end_reason = EXCLUDED.end_reason
          WHERE (h.ends_at, h.ended_by) IS DISTINCT FROM (EXCLUDED.ends_at, EXCLUDED.ended_by);
     GET DIAGNOSTICS number = ROW_COUNT; what := 'holds'; RETURN NEXT;
 
