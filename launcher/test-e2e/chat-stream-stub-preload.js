@@ -13,13 +13,15 @@
 //       makes every one of them give that answer (null ends it). delete of a
 //       chat says what the organisation allows, as the NODE does (#644);
 //       __chatPolicy changes the policy, __chatLost removes a chat;
-//     - chatInvoke answers for the Coordinator's agent;
-//     - nodeChatStream sends its text as 'node-chat-text' events and
+//     - coordinatorModels gives the models of NT_TEST_ORGANISATION, the
+//       first as the default; without it, there is no Coordinator;
+//     - chatInvoke answers for the Coordinator's agents;
+//     - nodeChatStream and coordinatorChatStream send 'chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
 //       piece { r } is thinking. Nothing goes out by itself: the test calls
 //       __chatSend(k) for the next k pieces and __chatEnd() to finish the
 //       answer, so it can look at the page at any point of an answer;
-//     - nodeChatStop ends the stream, which then resolves as stopped with
+//     - chatStop ends the stream, which then resolves as stopped with
 //       the text so far.
 //   Every call is recorded, so the test can check what the page sent.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -49,18 +51,22 @@ const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', chats: { delete
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); policy.chats.delete_days = body.chat_delete_days; return Promise.resolve({ success: true, data: policy }); };
 api.chatInvoke = (body) => { record('chatInvoke', [body]); return Promise.resolve({ success: true, reply: 'From the **Coordinator**.', active_track: 'rpc', intent: 'general' }); };
-api.onNodeChatText = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
-api.nodeChatStream = (id, body) => {
-    record('nodeChatStream', [id, body]);
-    return new Promise((resolve) => { open = { id, pieces: [...(STREAMS[answers++] || [])], sent: '', thought: '', resolve }; });
-};
+api.onChatText = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
+for (const name of ['nodeChatStream', 'coordinatorChatStream']) {
+    api[name] = (id, body) => {
+        record(name, [id, body]);
+        return new Promise((resolve) => { open = { id, pieces: [...(STREAMS[answers++] || [])], sent: '', thought: '', resolve }; });
+    };
+}
+const organisation = JSON.parse(process.env.NT_TEST_ORGANISATION || '[]');
+api.coordinatorModels = () => Promise.resolve(organisation.length ? { success: true, models: [...organisation], standard: organisation[0] } : { success: false, error: 'no Coordinator' });
 function end(result) {
     const a = open;
     open = null;
     a.resolve({ ...result, content: a.sent, reasoning: a.thought });
 }
-api.nodeChatStop = (id) => {
-    record('nodeChatStop', [id]);
+api.chatStop = (id) => {
+    record('chatStop', [id]);
     const found = !!open && open.id === id;
     if (found) end({ success: false, stopped: true, error: 'stopped' });
     return Promise.resolve({ success: found });

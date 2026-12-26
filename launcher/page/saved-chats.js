@@ -13,7 +13,7 @@
 //   talk is the chat that is open:
 //     id, saved  how many of its messages the NODE has as they are now
 //     unsaved    true when the person wants it to be kept nowhere
-//     elsewhere  true once the Coordinator's agent was asked in it
+//     elsewhere  true once the Coordinator was asked in it
 //     gone       true when it was deleted; failed: when it couldn't be saved
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.

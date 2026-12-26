@@ -847,6 +847,45 @@ def test_an_engine_that_refuses_the_question_is_asked_without_it(scripted):
 
 
 # -----------------------------------------------------------------------------
+# Who answers, for a caller who asks (#620)
+# -----------------------------------------------------------------------------
+ASKS = {"nettrades": {"answered_by": True}}
+HERE = {"model": "qwen3-0.6b", "where": "own_computers"}
+
+
+def test_a_caller_can_ask_who_answers(scripted):
+    client, key, _, answer, seen = scripted
+    answer["to"] = lambda body: httpx.Response(200, content=pieces(word("a")))
+    r = ask_for(client, key, "qwen3-0.6b", stream=True, **ASKS)
+    first, *rest = r.text.split("\n\n")
+    told = json.loads(first.removeprefix("data: "))
+    assert told["choices"] == [] and told["nettrades"] == {"answered_by": HERE}
+    assert "\n\n".join(rest).encode() == pieces(word("a"))
+    answer["to"] = lambda body: httpx.Response(200, json=word("a"))
+    r = ask_for(client, key, "qwen3-0.6b", **ASKS)
+    assert r.json() == {**word("a"), "nettrades": {"answered_by": HERE}}
+    # Nobody else gets anything that isn't OpenAI's, and no engine is asked.
+    r = ask_for(client, key, "qwen3-0.6b", nettrades={"answered_by": False})
+    assert r.json() == word("a")
+    assert len(seen) == 3 and not any("nettrades" in body for body in seen)
+
+
+def test_an_engine_that_fails_is_not_named(scripted, monkeypatch):
+    client, key, _, answer, seen = scripted
+    monkeypatch.setattr(inference_api, "HEADERS_WITHIN_SECONDS", 0)
+    answer["to"] = lambda body: httpx.Response(500)
+    r = ask_for(client, key, "qwen3-0.6b", stream=True, **ASKS)
+    assert seen and '"error"' in r.text and "answered_by" not in r.text
+
+
+def test_who_answers_is_asked_with_true_or_false(scripted):
+    client, key, _, _, seen = scripted
+    r = ask_for(client, key, "qwen3-0.6b", nettrades={"answered_by": "yes"})
+    assert r.status_code == 422 and "answered_by" in r.json()["error"]["message"]
+    assert seen == []
+
+
+# -----------------------------------------------------------------------------
 # A caller who hangs up, over a real connection
 # -----------------------------------------------------------------------------
 @pytest.mark.parametrize("stream", [False, True])
@@ -984,11 +1023,19 @@ def test_a_data_class_above_the_engines_ceiling_never_reaches_it(
     assert str(sent.url) == "https://gateway.dc.example/v1/chat/completions"
     assert sent.headers["authorization"] == f"Bearer {PROVIDER_KEY}"
     assert PROVIDER_KEY not in r.text
-    assert rows(
-        dsn,
-        "SELECT placement, provider, data_class FROM nettrades_inference_request"
-        " WHERE status = 'ok'",
-    ) == [("provider", "dc-gateway", "organisation")]
+    # Who asks which engine it is learns the kind of place, not its name.
+    named = {**body, "nettrades": {"answered_by": True}}
+    r = chat(client, key, body=named, **{"X-NETTRADES-Data-Class": "organisation"})
+    engine_is = {"model": "big-model", "where": "registered_engine"}
+    assert r.json()["nettrades"] == {"answered_by": engine_is}
+    assert "dc-gateway" not in r.text
+    assert set(
+        rows(
+            dsn,
+            "SELECT placement, provider, data_class FROM nettrades_inference_request"
+            " WHERE status = 'ok'",
+        )
+    ) == {("provider", "dc-gateway", "organisation")}
 
 
 # -----------------------------------------------------------------------------

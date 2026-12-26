@@ -123,7 +123,7 @@ answer('firstRunGet', () => {
 api.downloadSitesGet = () => yes({ ...sites.DEFAULTS });
 api.isPlatformSetup = () => Promise.resolve(false);
 api.nodePolicyGet = () => yes({ data: { enrolled: false, operational_mode: 'sovereign', api_formats: { chat_completions: true, responses: true, messages: true }, model_source: node.rule, local: {} } });
-api.onNodeChatText = () => () => {};
+api.onChatText = () => () => {};
 contextBridge.exposeInMainWorld('api', api);
 
 contextBridge.exposeInMainWorld('__node', {

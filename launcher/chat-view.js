@@ -11,8 +11,9 @@
 //     writing    true while it is being written
 //     waiting    what is shown until its first word
 //     reasoning  what a reasoning model thought before it answered
-//     by         who wrote it: { model }, its name, on this computer, or
-//                { track, intent } of the Coordinator
+//     by         who wrote it: { model }, its name, on this computer;
+//                { model, where } through the Coordinator, where is as its
+//                inference API says it; { track, intent } of its agents
 //     speed      { tokens, perSecond }, from the model on this computer
 //     note       a line under it: stopped, cut off, failed
 //     isError    true when the content is an error message, not an answer
@@ -46,8 +47,8 @@
         return out;
     }
 
-    /** Ends an answer from this computer: r is what nodeChatStream returned. */
-    function finish(msg, r) {
+    /** Ends an answer: r is what nodeChatStream or coordinatorChatStream returned. */
+    function finish(msg, r, who = 'The model on this computer') {
         msg.writing = false;
         msg.waiting = '';
         // The main process has the whole answer, with what came last.
@@ -65,7 +66,7 @@
                 : 'The model gave no answer.';
         } else if (msg.content) msg.note = `❌ The answer stopped: ${why}`;
         else {
-            msg.content = `❌ The model on this computer did not answer: ${why}`;
+            msg.content = `❌ ${who} did not answer: ${why}`;
             msg.isError = true;
         }
         return msg;
@@ -82,11 +83,42 @@
     function whereText(chosen) {
         const check = 'A model can be wrong: check what matters.';
         if (chosen.startsWith('node:')) return `🔒 Answered on this computer. What you write stays here. ${check}`;
-        if (chosen === 'coordinator') return `🏢 Answered by your organisation's Coordinator. What you write goes there. ${check}`;
+        if (chosen === 'coordinator' || chosen.startsWith('org:')) return `🏢 Answered by your organisation's Coordinator. What you write goes there. ${check}`;
         return '';
     }
 
-    const api = { toSend, finish, sends, whereText };
+    /** Who wrote an answer, and where. */
+    function byText(by) {
+        if (by.intent) return `Coordinator, track: ${by.track}, intent: ${by.intent}`;
+        const where = { own_computers: 'on your organisation\'s computers', registered_engine: 'in a data centre that your administrator added' }[by.where];
+        return by.where ? `Written by ${by.model || 'a model'} ${where || 'through your Coordinator'}` : `Written on this computer by ${by.model}`;
+    }
+
+    /**
+     * The organisation's models in the menu, as [value, text]: first the one
+     * that answers when nobody chooses. org is what coordinatorModels returned.
+     */
+    function organisationsModels(org) {
+        if (!org.success) return [];
+        const label = (id) => (id === 'auto' ? 'Automatic' : id);
+        const others = org.models.filter((id) => id !== org.standard).map((id) => [`org:${id}`, `🏢 ${label(id)}`]);
+        return org.standard ? [['org:', `🏢 ${label(org.standard)} (your organisation's default)`], ...others] : others;
+    }
+
+    /**
+     * The model that is chosen in the menu: still the same one, else the one
+     * that is loaded here, else the first. A chat with a model on this
+     * computer never moves to the organisation by itself: '' then, and the
+     * person chooses.
+     */
+    function choice(values, selected, loaded) {
+        if (values.includes(selected)) return selected;
+        const here = values.filter((v) => v.startsWith('node:'));
+        if (here.length) return here.includes(`node:${loaded}`) ? `node:${loaded}` : here[0];
+        return selected.startsWith('node:') ? '' : values[0] || '';
+    }
+
+    const api = { toSend, finish, sends, whereText, byText, organisationsModels, choice };
     root.ChatView = api;
     if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
 
@@ -245,25 +277,26 @@
     async function listModels() {
         if (state.chatModelList) drawModels(state.chatModelList);
         const no = () => ({ success: false });
-        const [r, policy, mode] = await Promise.all([window.api.nodeModelAdmission().catch(no), window.api.nodePolicyGet().catch(no), window.api.operationalModeGet().catch(no)]);
-        // The Coordinator's agent is offered only where there is one: this
-        // computer belongs to it, or this Launcher looks after it.
-        const enrolled = !!(policy && policy.success && policy.data && policy.data.enrolled);
-        state.chatModelList = { ...r, coordinator: enrolled || (!!mode && mode.scope === 'organisation') };
-        drawModels(state.chatModelList);
-        draw();
+        const show = (more) => {
+            state.chatModelList = { org: no(), ...state.chatModelList, ...more };
+            drawModels(state.chatModelList);
+            draw();
+        };
+        // The Coordinator's models and agents are offered where this Launcher
+        // has its key. This computer's own don't wait for its answer.
+        const organisation = window.api.coordinatorModels().catch(no);
+        show(await window.api.nodeModelAdmission().catch(no));
+        show({ org: await organisation });
     }
 
     function drawModels(r) {
         // One that the organisation doesn't allow would only answer with a refusal (#616).
         const local = r.success && Array.isArray(r.models) ? r.models.filter((m) => m.allowed !== false) : [];
         const options = local.map((m) => [`node:${m.id}`, `💻 ${nameOf(m)}${r.loaded === m.id ? ' (loaded)' : ''}${m.badge === 'red' ? ' (too large)' : ''}`]);
-        if (r.coordinator) options.push(['coordinator', '🤖 Coordinator agent']);
-        if (!options.length) options.push(['', 'No model yet']);
-        // The model that is loaded, else the first one, unless the person has chosen.
-        if (!options.some(([value]) => value === state.selectedModel)) {
-            state.selectedModel = (options.find(([value]) => value === `node:${r.loaded}`) || options[0])[0];
-        }
+        options.push(...organisationsModels(r.org));
+        if (r.org.success) options.push(['coordinator', '🤖 Agents of your organisation']);
+        state.selectedModel = choice(options.map(([value]) => value), state.selectedModel, r.loaded);
+        if (!state.selectedModel) options.unshift(['', options.length ? 'Choose a model' : 'No model yet']);
         const same = options.length === ui.select.options.length
             && options.every(([value, text], i) => ui.select.options[i].value === value && ui.select.options[i].textContent === text);
         if (!same) ui.select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
@@ -350,7 +383,7 @@
         p.el.classList.toggle('message-waiting', !!msg.writing && !msg.content);
         setText(p.note, msg.writing && !msg.content && !msg.reasoning ? msg.waiting : msg.note || '');
         if (msg.reasoning) thinking(p, msg);
-        if (msg.by) setText(p.by, msg.by.model ? `Written on this computer by ${msg.by.model}` : `Coordinator, track: ${msg.by.track}, intent: ${msg.by.intent}`);
+        if (msg.by) setText(p.by, byText(msg.by));
         if (msg.speed) setText(p.speed, `${msg.speed.tokens} tokens, ${msg.speed.perSecond.toFixed(1)} per second`);
         // What can be done with a message.
         const show = (b, yes) => { if (b) b.style.display = yes ? '' : 'none'; };
@@ -440,7 +473,7 @@
     /** Ends the answer being written. The text so far stays. */
     async function stop() {
         ui.stop.disabled = true;
-        try { await window.api.nodeChatStop(state.chatStreamId); } catch (_) { /* the answer may already have ended */ }
+        try { await window.api.chatStop(state.chatStreamId); } catch (_) { /* the answer may already have ended */ }
         ui.stop.disabled = false;
     }
 
@@ -472,9 +505,10 @@
         state.isLoading = true;
         try {
             if (isLocal()) await fromThisComputer(msg, messages);
+            else if (state.selectedModel === 'coordinator') await fromTheAgents(msg, messages);
             else await fromTheCoordinator(msg, messages);
         } catch (e) {
-            finish(msg, { success: false, error: e.message || String(e) });
+            finish(msg, { success: false, error: e.message || String(e) }, isLocal() ? undefined : 'The Coordinator');
         }
         state.chatStreamId = null;
         state.isLoading = false;
@@ -493,35 +527,45 @@
         const name = nameOf((list.models || []).find((m) => m.id === model) || { id: model });
         msg.by = { model: name };
         msg.waiting = list.loaded === model ? 'Reading your message…' : `Starting ${name}. The first answer can take a minute…`;
-        const id = crypto.randomUUID();
-        state.chatStreamId = id;
-        draw({ toEnd: true });
         // The driver of a graphics card prepares itself for each new model,
         // up to half a minute in all, and keeps that for the next time.
         const slow = list.loaded === model && setTimeout(() => { msg.waiting = 'Getting ready. The first answers of a new model take longer, only once…'; draw(); }, SLOW_MS);
-        const off = window.api.onNodeChatText((d) => {
+        const body = { model, messages };
+        if (state.temperature !== null) body.temperature = state.temperature;
+        if (model in state.thinks) body.chat_template_kwargs = { enable_thinking: state.thinks[model] };
+        try { finish(msg, await asWritten(msg, (id) => window.api.nodeChatStream(id, body))); } finally { clearTimeout(slow); }
+    }
+
+    /** Shows an answer as it is written, and gives the whole of it: what ask(id) returns. */
+    async function asWritten(msg, ask) {
+        const id = crypto.randomUUID();
+        state.chatStreamId = id;
+        draw({ toEnd: true });
+        const off = window.api.onChatText((d) => {
             if (!d || d.id !== id) return;
             if (typeof d.reasoning === 'string') msg.reasoning += d.reasoning;
             if (typeof d.text === 'string') msg.content += d.text;
             draw();
         });
-        try {
-            const body = { model, messages };
-            if (state.temperature !== null) body.temperature = state.temperature;
-            if (model in state.thinks) body.chat_template_kwargs = { enable_thinking: state.thinks[model] };
-            finish(msg, await window.api.nodeChatStream(id, body) || {});
-        } finally {
-            clearTimeout(slow);
-            off();
-        }
+        try { return await ask(id) || {}; } finally { off(); }
+    }
+
+    /** A model of the organisation: its Coordinator decides which computer answers. */
+    async function fromTheCoordinator(msg, messages) {
+        msg.waiting = 'Waiting for the Coordinator…';
+        const body = { model: state.selectedModel.slice('org:'.length), messages };
+        if (state.temperature !== null) body.temperature = state.temperature;
+        const r = await asWritten(msg, (id) => window.api.coordinatorChatStream(id, body));
+        if (r.by) msg.by = r.by;
+        finish(msg, r, 'The Coordinator');
     }
 
     /**
-     * The Coordinator's agent. The conversation keeps one thread, so the
+     * The Coordinator's agents. The conversation keeps one thread, so the
      * Coordinator can keep it on the same machines from one question to the
      * next.
      */
-    async function fromTheCoordinator(msg, messages) {
+    async function fromTheAgents(msg, messages) {
         msg.waiting = 'Waiting for the Coordinator…';
         draw({ toEnd: true });
         if (!state.threadId) state.threadId = crypto.randomUUID();

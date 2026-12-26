@@ -19,7 +19,7 @@ const state = {
     messages: [],        // the chat
     talk: null,          // which one it is (saved-chats.js)
     listHidden: false,   // the list of saved chats
-    selectedModel: '',   // '' until chat-view.js picks one: 'node:<file>' or 'coordinator'
+    selectedModel: '',   // '' until chat-view.js picks one: 'node:<file>', 'org:<model>' or 'coordinator' (its agents)
     temperature: null,   // null: the model's own setting
     thinks: {},          // model -> true or false, where the person chose
     isLoading: false,

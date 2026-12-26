@@ -28,6 +28,12 @@ function reason(data) {
     return typeof said === 'string' ? said.slice(0, 300) : '';
 }
 
+/** The headers that say who asks: this Launcher's key, and the person. */
+function whoAsks({ apiKey, person }) {
+    // A header holds only ASCII; a name can have any letters.
+    return { 'X-API-Key': apiKey, ...(person && { 'X-NETTRADES-On-Behalf-Of': encodeURIComponent(person) }) };
+}
+
 /**
  * deps: { fetch, baseUrl, apiKey, person, waitMs }; waitMs is for a request
  * that takes longer than others. A promise of { ok: true, status, data }, or
@@ -38,9 +44,7 @@ async function call(deps, method, path, body) {
     if (!deps.apiKey) {
         return { ok: false, error: 'This Launcher has no key of a Coordinator. Only one that was started from the folder of the Coordinator has it.' };
     }
-    const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
-    // A header holds only ASCII; a name can have any letters.
-    if (deps.person) headers['X-NETTRADES-On-Behalf-Of'] = encodeURIComponent(deps.person);
+    const headers = { ...whoAsks(deps), Accept: 'application/json' };
     const init = { method, headers, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS) };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
@@ -164,4 +168,4 @@ async function passOn(deps, { method, path, body } = {}) {
     return call(deps, method, url.pathname + url.search, body);
 }
 
-module.exports = { call, passOn };
+module.exports = { call, passOn, whoAsks };
