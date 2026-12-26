@@ -84,6 +84,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Accepted | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
 | [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Proposed | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
 | [ADR-052](#adr-052) | What the platform must always be | Accepted | Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this. | — |
+| [ADR-053](#adr-053) | Growing without installing again, and where own code lives | Proposed | An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it. | Builds on ADR-023, 032, 036, 040, 041, 044 |
 
 ## Glossary
 
@@ -2084,6 +2085,8 @@ In addition:
 > **The rule in one line:** Coordinator install tiers (single host, high availability, Kubernetes), with tested recovery and air-gapped installs.
 >
 > **Change accepted (2026-12-18):** A **small** profile for offices: no monitoring stack by default (a status page instead), Valkey only on the high-availability tier, speech and training services off; a published memory budget per profile; and the NODE host-safety limits (ADR-046) applied to the Coordinator's containers.
+
+> **Change proposed (2026-12-26, with ADR-053):** For the high-availability tier, Patroni and `pg_auto_failover` are both tried with a test that kills servers, before one is chosen. `pg_auto_failover` had its last release in April 2025 and can't fail over while its monitor is down; Patroni is released regularly and is the usual choice without Kubernetes. The tier needs **three** computers, of which the third can be small, because two alone can't tell a failed partner from a broken line. The database's log is saved all the time for the 15-minute target, behind NETTRADES' own backup commands, so the tool can change.
 
 ### Context
 
@@ -4552,3 +4555,51 @@ reason, and the maintainer decides.
   decision about the product, and people need it too.
 - **Only in the README.** Rejected: the README describes the product to users
   and changes with every release.
+
+---
+
+<a id="adr-053"></a>
+## ADR-053 — Growing without installing again, and where own code lives
+
+**Date:** 2026-12-26
+**Status:** **Proposed** (builds on ADR-023, ADR-032, ADR-036, ADR-040, ADR-041 and ADR-044)
+
+> **The rule in one line:** An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it.
+
+### Context
+
+People start with one NODE, then add a Coordinator, more computers, a data centre, more servers and more sites. `docs/developer/growth-paths.md` follows five such journeys and compares SAP, Odoo, Salesforce, GitLab, Open WebUI, Dify and Home Assistant. Systems that let customers change them in places that the next version replaces are hard to upgrade.
+
+### Decision
+
+1. **Every step adds.** The address, accounts, keys and data stay, every stage uses the same signed release, and each step can be taken back.
+2. **One catalogue** (`deploy/docker/catalogue.json`) says which setups and modules there are. The installer, the `nettrades` command and the Launcher read it. Something planned is shown as planned and can't be installed.
+3. **Own code has four levels,** from the easiest to maintain:
+   1. settings, name and logo;
+   2. signed agents and assistants without a program (ADR-042);
+   3. **own services beside the platform:** containers of the organisation in a folder of their own that updates never touch, on a network of their own, with a NETTRADES key instead of shared secrets, using only the public interfaces of ADR-032. Before an update the updater checks them, and says so if one doesn't fit;
+   4. a changed copy of the platform, as far as the licence allows. Its owner builds, signs and corrects it. The updater doesn't update it.
+4. **Kubernetes is an option, not the base.** It is a Helm chart from the same signed release, for organisations that run Kubernetes already. No smaller installation needs it. People's computers are NODEs, never members of the cluster.
+5. **Different risk, different Coordinator.** A public website and confidential work get a Coordinator each, with their own administrators, keys and backups. Workspaces separate departments, not these. They lend each other capacity through federation (ADR-040).
+6. **Public sign-up** exists, is off at first, and needs a confirmed e-mail address and limits for each person. Payments go through a provider that the organisation connects; NETTRADES keeps no card data.
+7. **Sizes are measured.** How many people an installation serves is published from a repeatable load test, not from an estimate.
+
+### Consequences
+
+- An update never has to merge an organisation's changes.
+- The public interfaces carry more weight: a missing one is a reason to add it, not to change the core.
+- The high-availability tier comes before the Helm chart.
+
+### Alternatives considered
+
+- **Kubernetes for everybody, hidden in the installer.** Rejected: more memory and more parts that can fail on one computer, and its failures still need knowledge of Kubernetes.
+- **Plug-ins inside the platform's processes.** Rejected already by ADR-023; this is what makes Odoo's upgrades a project.
+
+### Exit criterion
+
+- A test installation goes through the stages with data in it, and back one step from each.
+- An update with an own service in place leaves its files unchanged, and reports one that no longer fits before anything is changed.
+
+### References
+
+- `docs/developer/growth-paths.md`, issue #591
