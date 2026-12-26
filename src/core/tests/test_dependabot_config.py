@@ -151,3 +151,14 @@ def test_every_image_and_every_workflow_uses_the_same_python():
         "deploy/docker/Dockerfile.langgraph",
         ".github/workflows/tests.yml",
     } <= names
+
+
+def test_development_packages_ask_only_when_a_version_is_not_allowed(config):
+    """A higher minimum changes nothing for anybody: the newest version is
+    installed anyway. Without this, each package sends a pull request a week."""
+    (dev,) = [
+        u
+        for u in config["updates"]
+        if (u["package-ecosystem"], u["directory"]) == ("pip", "/requirements")
+    ]
+    assert dev["versioning-strategy"] == "increase-if-necessary"

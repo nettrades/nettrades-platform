@@ -72,9 +72,13 @@ updates:
         update-types:
           ["version-update:semver-major", "version-update:semver-minor"]
 
-  # The development and CI requirements (edited by hand).
+  # The development and CI requirements (edited by hand). Most of them name
+  # only the oldest version that works, and an installation takes the newest.
+  # So a pull request comes only when a new version is not allowed yet: for a
+  # version that is pinned, or beyond an upper limit.
   - package-ecosystem: pip
     directory: /requirements
+    versioning-strategy: increase-if-necessary
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
     groups:
