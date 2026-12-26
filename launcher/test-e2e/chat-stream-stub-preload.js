@@ -50,6 +50,9 @@ api.isPlatformSetup = () => Promise.resolve(false);
 const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
 api.nodePolicySet = (body) => { record('nodePolicySet', [body]); policy.chats.delete_days = body.chat_delete_days; return Promise.resolve({ success: true, data: policy }); };
+// Which languages are checked, and a word that the person added (#411).
+api.spellingGet = () => Promise.resolve({ success: true, bySystem: false, languages: [{ id: 'en-GB', name: 'English (UK)', on: true }, { id: 'nl', name: 'Nederlands', on: false }], words: ['Nettrades'] });
+for (const name of ['spellingSet', 'spellingForget']) api[name] = (what) => { record(name, [what]); return Promise.resolve({ success: true }); };
 api.chatInvoke = (body) => { record('chatInvoke', [body]); return Promise.resolve({ success: true, reply: 'From the **Coordinator**.', active_track: 'rpc', intent: 'general' }); };
 api.onChatText = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
 for (const name of ['nodeChatStream', 'coordinatorChatStream']) {

@@ -390,6 +390,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/first-page"),
             ("GET", "/settings"),
             ("PUT", "/settings/{key}"),
+            # What the API can do (#637).
+            ("GET", "/openapi.json"),
             ("GET", "/jobs"),
             ("GET", "/jobs/{name}/runs"),
             ("PUT", "/jobs/{name}"),

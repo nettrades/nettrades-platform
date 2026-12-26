@@ -13,8 +13,11 @@
 //   computer there is no Docker, no WSL and no Python, and the Launcher must
 //   start all the same (ADR-025).
 //
-//   Prints a JSON summary and exits 1 when a host was contacted, or when the
-//   Launcher did not start.
+//   Spelling is checked from the first start on, with the dictionaries of the
+//   package. On a new checkout, get them first: npm run bundle:dictionaries
+//
+//   Prints a JSON summary and exits 1 when a host was contacted, when the
+//   Launcher did not start, or when it doesn't check spelling.
 //
 //   Run: npm run test:first-start  (needs a display; on a headless Linux
 //   CI runner, run it under xvfb-run). NT_WATCH_SECONDS=60 watches longer.
@@ -63,6 +66,8 @@ async function main() {
             XDG_CONFIG_HOME: path.join(home, 'config'),
             XDG_CACHE_HOME: path.join(home, 'cache'),
             XDG_DATA_HOME: path.join(home, 'data'),
+            LANG: 'en_GB.UTF-8', // a language that has a dictionary: checking spelling asks nobody either (#411)
+            LANGUAGE: 'en_GB',
             HTTP_PROXY: address,
             HTTPS_PROXY: address,
             NO_PROXY: 'localhost,127.0.0.1,::1',
@@ -83,10 +88,11 @@ async function main() {
     fs.rmSync(home, { recursive: true, force: true });
 
     const started = early === 'running' && /NETTRADES Launcher \S+ started/.test(output) && !/circular dependency/.test(output);
-    const summary = { started, watchedSeconds: WATCH_MS / 1000, contacted: Object.fromEntries(contacted) };
+    const spelling = process.platform === 'darwin' || /Spelling is checked in: en-GB/.test(output);
+    const summary = { started, spelling, watchedSeconds: WATCH_MS / 1000, contacted: Object.fromEntries(contacted) };
     console.log(JSON.stringify(summary, null, 2));
-    if (!started) console.error(output.slice(-3000));
-    process.exit(started && contacted.size === 0 ? 0 : 1);
+    if (!started || !spelling) console.error(output.slice(-3000));
+    process.exit(started && spelling && contacted.size === 0 ? 0 : 1);
 }
 
 main();
