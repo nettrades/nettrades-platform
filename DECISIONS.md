@@ -83,6 +83,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-047](#adr-047) | One NODE daemon for every NODE role | Accepted | One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired. | — |
 | [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Accepted | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
 | [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Proposed | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
+| [ADR-050](#adr-050) | The NODE's agent runtime: one tool loop in the Go daemon | Accepted | On a NODE, the agent loop (plan, call a tool, observe, repeat) runs in the signed Go daemon, with the same tool contract and the same approval rules as the Coordinator; the Launcher only shows the conversation and asks the person. | — |
 | [ADR-052](#adr-052) | What the platform must always be | Accepted | Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this. | — |
 | [ADR-053](#adr-053) | Growing without installing again, and where own code lives | Proposed | An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it. | Builds on ADR-023, 032, 036, 040, 041, 044 |
 
@@ -4528,6 +4529,116 @@ their own ADRs when they are built.
   which policy, which model and version, which approval.
 - A Coordinator on the small profile runs the kernel with no extra
   service.
+
+---
+
+<a id="adr-050"></a>
+## ADR-050 — The NODE's agent runtime: one tool loop in the Go daemon
+
+**Date:** 2026-12-26
+**Status:** **Accepted** (builds on ADR-030, ADR-033, ADR-044, ADR-046 and ADR-047; acts through ADR-049 when enrolled)
+
+> **The rule in one line:** On a NODE, the agent loop (plan, call a tool, observe, repeat) runs in the signed Go daemon, with the same tool contract and the same approval rules as the Coordinator; the Launcher only shows the conversation and asks the person.
+
+### Context
+
+The NODE serves models through the OpenAI and Anthropic API shapes, and
+ADR-044 decision 4 makes its chat an MCP host: local MCP servers, off by
+default, each approved by the person at the computer, each tool call that
+changes something confirmed. No ADR decides **what runs the loop** that
+calls those tools, keeps the conversation's state and stops when a tool
+needs approval.
+
+That loop is what turns a model server into an assistant that can replace
+a hosted one: work over local files, use MCP tools, retrieve from the
+person's documents, run a step of code, and stop to ask before it changes
+anything. There are three places for it, and two of them are wrong:
+
+- **Python on the NODE** (LangGraph, as on the Coordinator). ADR-030 keeps
+  Python off the NODE: one signed binary, no interpreter to patch, nothing
+  for a user to install.
+- **In the Launcher's main process.** Fast to write, but the rules would
+  then hold only for the Launcher: the daemon's API is used by editors,
+  scripts and the CLI (ADR-044), and a rule enforced in the UI can be
+  skipped by any of them. #310 already had to put the `cache` model-source
+  rule in the daemon for this reason.
+- **In the daemon.** One place for the loop, the tool permissions, the
+  audit and the limits, whoever calls.
+
+### Decision
+
+1. **The loop runs in the NODE daemon** (`nettrades-node/internal/agent`): a bounded
+   tool-calling loop over the local engine. Each run has a step limit, a
+   time limit and a token budget, and can be stopped at once.
+2. **Tools come from three places, all described the same way (MCP tool
+   schemas):**
+   - local MCP servers approved by the person (ADR-044 decision 4);
+   - built-in tools in the daemon: read and search files in folders the
+     person chose, and retrieval over a local knowledge base (decision 4);
+   - when enrolled, tools the Coordinator offers (Connector Gateway tools,
+     #268), called through the Coordinator, never directly.
+3. **Approvals are the daemon's, shown by the Launcher.**
+   - A tool call that reads runs if the tool is allowed; one that changes
+     something waits in the daemon's approval queue until the person
+     answers in the Launcher, unless they allowed that tool permanently.
+   - The same rule holds for a run started through the API: the call waits,
+     or is refused if no person can answer (a headless NODE).
+   - Every tool call is written to the NODE's local audit log with its
+     arguments' digest and the decision.
+4. **Local knowledge base.** Documents the person adds are split, embedded
+   by the local engine and stored on the computer in a cgo-free store; the
+   daemon answers with citations. Nothing leaves the computer.
+5. **Code and commands run outside the daemon**, in a child process in the
+   strictest sandbox the platform offers (#245, #246; Linux namespaces and
+   seccomp), with no network unless the person allows it for that run.
+   Until a platform's sandbox exists, the tool is not offered there.
+6. **One policy language with the Coordinator.**
+   - On its own, the NODE uses its local settings.
+   - Enrolled, the Coordinator's policy is the ceiling (as for the
+     operational mode and the model source): it can switch tools off, limit
+     them, or require approval, and a local setting can only be stricter.
+     When ADR-049 is accepted, that policy is Cedar, checked in the daemon
+     with `cedar-go`, so a rule means the same on both tiers.
+7. **The Coordinator's LangGraph runtime is unchanged.** It stays the
+   multi-agent, multi-user layer (teams, the expert loop, autonomy levels
+   above L1). The NODE's runtime is the personal layer, at L0 and L1.
+8. **API.** The daemon exposes runs through the Responses API shape
+   (tool calls, approval-required events) behind the same application keys
+   (ADR-044), so an editor gets the same behaviour as the Launcher.
+
+### Consequences
+
+- The assistant a person uses offline has the same safety rules as the
+  organisation's, enforced in the one signed binary.
+- The NODE stays as easy to install, set up and use as LM Studio (#296):
+  the loop is part of the one signed binary, so there is nothing more to
+  install, and the person turns it on with a switch in the Launcher.
+- The daemon grows: the loop, a knowledge-base store and an approval queue.
+  Each is its own package with its own tests, and each is off until the
+  person turns it on (the NODE starts as a plain model server).
+- The sandbox work (#245, #246) gates code execution on Windows and macOS.
+- Build order: the loop with read-only built-in tools and approvals (#645);
+  then local MCP servers (#646); then the knowledge base (#647); then code
+  execution where the sandbox exists (#648).
+
+### Alternatives considered
+
+- **Python (LangGraph) on the NODE.** Rejected: ADR-030 keeps Python off the
+  NODE.
+- **In the Launcher's main process.** Rejected: the rules would hold only for
+  the Launcher, not for editors, scripts and the CLI, which use the daemon's
+  API directly.
+
+### Exit criterion
+
+- A run ends at its limit of steps, time or tokens, and at a stop, and says
+  why (tested).
+- A tool call that changes something never runs before the person's answer,
+  and is refused on a computer where no one can answer (tested).
+- The same rules hold for a run from the Launcher and one through the API
+  (tested).
+- A local setting can't loosen the Coordinator's policy (tested).
+- Code execution isn't offered on a platform without a sandbox (tested).
 
 ---
 
