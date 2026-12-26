@@ -62,11 +62,11 @@ test('every element the formatter makes has its style (#416)', () => {
     for (const c of classes) assert.ok(css.includes(`.${c}`), `no style for ${c}`);
 });
 
-test('Stop replaces Send while an answer is written, and Clear stops it first (#347)', () => {
+test('Stop replaces Send while an answer is written, and opening another chat stops it first (#347)', () => {
     const draw = fnBody('function draw(', chatView).slice(0, 1600);
     assert.match(draw, /const stops = !!state\.chatStreamId;\s*ui\.stop\.style\.display = stops \? '' : 'none';\s*ui\.send\.style\.display = stops \? 'none' : '';/);
     assert.match(fnBody('async function stop(', chatView), /window\.api\.nodeChatStop\(state\.chatStreamId\)/);
-    assert.match(fnBody('function clear('), /if \(state\.chatStreamId\) stop\(\);/);
+    assert.match(fnBody('function show(', chatView), /if \(state\.chatStreamId\) stop\(\);/);
 });
 
 test('the main process streams with the fit check, the update hold and a stream id check (#347)', () => {

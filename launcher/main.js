@@ -39,7 +39,7 @@ const { startNodeDaemon } = require('./main/node');
 const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
 const { loadProxyUrlFromConfig } = require('./main/server-address');
-for (const part of ['node-models', 'node-chat', 'model-search', 'node-settings', 'coordinator', 'join-tokens',
+for (const part of ['node-models', 'node-chat', 'node-chats', 'model-search', 'node-settings', 'coordinator', 'join-tokens',
     'deploy', 'containers', 'backups', 'docker-models', 'vpn', 'computer']) require(`./main/${part}`);
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL

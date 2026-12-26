@@ -60,6 +60,8 @@ const ANSWERS = {
     nodeModelAdmission: yes({ loaded: here.length ? here[0].filename : '', models: here.map((e) => ({ id: e.filename, name: e.name, size_bytes: e.approx_size_bytes, badge: 'green', decision: 'allow', message: '', quant: e.quant, maker: e.maker, licence: e.licence, version: fit.versionText(e.quant), suit: e.suit })) }),
     nodeDownloads: yes({ freeBytes: 412 * GiB, downloads: full ? [{ id: '0000000000000001', filename: entries[2].filename, name: entries[2].name, state: 'running', phase: 'downloading', downloaded_bytes: 0.63 * entries[2].approx_size_bytes, total_bytes: entries[2].approx_size_bytes, bytes_per_second: 38e6, resumable: true, site: 'huggingface' }] : [] }),
     nodeAdmissionSettingsGet: yes({ allowOversizedModels: false }), hfSearchSettingsGet: yes({ enabled: true }), downloadSitesGet: yes({ preferred: 'huggingface', autoFallback: false }),
+    nodeConversations: yes({ data: { conversations: full ? [['1', 'A letter to our landlord about the heating', 3], ['2', 'Plan a garden', 200]].map(([n, title, hours]) => (
+        { id: `00000000-0000-4000-8000-00000000000${n}`, title, own: true, created_at: ago(hours), changed_at: ago(hours) })) : [] } }),
     nodeKeysList: yes({ data: { keys: full ? [{ id: '0000000000000001', name: 'Notes', scopes: ['chat'], last4: 'Zx9Q', last_used: ago(2), expires_at: null }] : [] } }),
     nodePolicyGet: yes({ data: policy }), nodeSellingEligibility: yes({ data: { can_sell: false, supported: true, reasons: [{ code: 'gvisor', message: 'gVisor is not installed.' }] } }),
     nodeWireGuardStatus: { success: false, error: 'the NODE does not manage it on this system' },

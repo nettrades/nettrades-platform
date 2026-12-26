@@ -133,7 +133,7 @@ app.whenReady().then(async () => {
     const pick = (model) => js(`(() => { const m = document.getElementById('chat-model'); m.value = '${model}'; m.dispatchEvent(new Event('change')); return ${think}.checkVisibility(); })()`);
     checks.onlyWhereItCanBeSet = !(await pick('node:other.gguf')) && await pick('node:known.gguf') && !(await js(`${think}.checked`));
 
-    await js("[...document.querySelectorAll('.chat-controls button')].find((b) => b.textContent === 'Clear').click(); 0;");
+    await js("[...document.querySelectorAll('.chat-controls button')].find((b) => b.textContent === 'New chat').click(); 0;");
     checks.clearStartsAgain = same(await said(), []) && await js("!!document.querySelector('.welcome-message')");
     win.destroy();
 
