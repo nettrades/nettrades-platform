@@ -238,15 +238,15 @@ else
     fail "OpenBao scoped token file is missing"
 fi
 
-for svc in langgraph-server; do
-    if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
-        if docker compose exec -T "$svc" sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
-            fail "$svc can see the unseal key (anyone with it can mint a root token)"
-        else
-            pass "$svc cannot see the unseal key"
-        fi
+# langgraph-server is the only service that reads secrets/app: it must not see
+# the unseal key there.
+if grep -q '"State":"running"' < <(docker compose ps langgraph-server --format json 2>/dev/null); then
+    if docker compose exec -T langgraph-server sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
+        fail "langgraph-server can see the unseal key (anyone with it can mint a root token)"
+    else
+        pass "langgraph-server cannot see the unseal key"
     fi
-done
+fi
 
 if grep -q '"State":"running"' < <(docker compose ps openbao-unseal --format json 2>/dev/null); then
     pass "openbao-unseal sidecar is running"
