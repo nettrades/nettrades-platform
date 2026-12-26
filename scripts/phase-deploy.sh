@@ -124,7 +124,7 @@ source "$SCRIPT_DIR/lib/web-address.sh"
 # Detect WSL2 (needed later)
 # -----------------------------------------------------------------------------
 IS_WSL=false
-if grep -q Microsoft /proc/version 2>/dev/null || grep -q WSL /proc/sys/fs/binfmt_misc/WSLInterop 2>/dev/null; then
+if [[ "$(detect_wsl)" == true ]]; then
     IS_WSL=true
     log_info "WSL2 detected – gVisor will be disabled for compatibility."
 fi

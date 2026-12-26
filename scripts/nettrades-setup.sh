@@ -495,7 +495,7 @@ install_gvisor() {
 
     # Detect if we are running inside WSL2
     local is_wsl2=false
-    if grep -q Microsoft /proc/version 2>/dev/null || grep -q WSL /proc/sys/fs/binfmt_misc/WSLInterop 2>/dev/null; then
+    if [[ "$(detect_wsl)" == true ]]; then
         is_wsl2=true
     fi
 
