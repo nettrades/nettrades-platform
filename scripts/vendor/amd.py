@@ -26,7 +26,8 @@ import glob
 import os
 import re
 import subprocess
-from .base import VendorHandler, RawPCIDevice, InstallResult, VerificationResult
+
+from .base import InstallResult, RawPCIDevice, VendorHandler, VerificationResult
 
 HSA_OVERRIDE_MAP = {
     "gfx1010": "10.3.0",
