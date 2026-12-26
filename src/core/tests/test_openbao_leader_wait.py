@@ -56,7 +56,8 @@ FAKE_BAO = textwrap.dedent(r"""
     elif a[:2] == ["operator", "init"]:
         st["initialized"] = True
         print(json.dumps({"unseal_keys_b64": ["k"], "root_token": "root"}))
-    elif a[:2] == ["operator", "unseal"]:
+    elif a[:3] == ["write", "sys/unseal", "key=-"]:
+        assert sys.stdin.read() == "k"
         st["sealed"] = False
     elif a[:2] == ["secrets", "enable"]:
         write("secrets enable")

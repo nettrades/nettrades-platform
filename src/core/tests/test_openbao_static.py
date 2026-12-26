@@ -1,4 +1,5 @@
 """Static checks for the OpenBao deployment scripts (no bao binary needed)."""
+
 from conftest import REPO
 
 
@@ -7,7 +8,9 @@ def test_phase_deploy_prepares_secret_directories_before_the_first_container_sta
     prep = text.index('init-openbao.sh" prepare')
     first_up = text.index("nettrades_compose up -d")
     assert prep < first_up
-    assert text.index('init-openbao.sh" prepare') < text.index("bash \"$SCRIPT_DIR/init-openbao.sh\" \\")
+    assert text.index('init-openbao.sh" prepare') < text.index(
+        'bash "$SCRIPT_DIR/init-openbao.sh" \\'
+    )
 
 
 def test_verify_deployment_checks_the_token_works_not_just_that_the_file_exists():

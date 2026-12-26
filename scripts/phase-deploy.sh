@@ -119,12 +119,14 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/ports.sh
+source "$SCRIPT_DIR/lib/ports.sh"
 
 # -----------------------------------------------------------------------------
 # Detect WSL2 (needed later)
 # -----------------------------------------------------------------------------
 IS_WSL=false
-if grep -q Microsoft /proc/version 2>/dev/null || grep -q WSL /proc/sys/fs/binfmt_misc/WSLInterop 2>/dev/null; then
+if [[ "$(detect_wsl)" == true ]]; then
     IS_WSL=true
     log_info "WSL2 detected – gVisor will be disabled for compatibility."
 fi
@@ -606,14 +608,17 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     log_info "  PostgreSQL: ${RUNTIME_POSTGRES:-runc}"
     log_info "  Valkey: ${RUNTIME_VALKEY:-runc}"
 
+    # Before anything is downloaded or built: a web server that already runs
+    # here would otherwise end the installation at its last step.
+    nettrades_ports_free 80 443 || exit 1
+
     # -------------------------------------------------------------------------
-    # 1. Create required directories (including redirector landing page)
+    # 1. Create required directories
     # -------------------------------------------------------------------------
     log_step "Creating required directories..."
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
-    mkdir -p "redirector/landing-page"
     # The web interface mounts it, and init-keycloak.sh writes into it. Docker
     # would make a missing one as root.
     mkdir -p "$DEPLOY_DIR/secrets/ui"
@@ -669,64 +674,7 @@ RPC_ENV_EOF
     fi
     chmod 644 "$HUB_MANIFEST_FILE"
 
-    if [[ ! -f "redirector/landing-page/index.html" ]]; then
-        cat > "redirector/landing-page/index.html" << 'EOF'
-<!DOCTYPE html>
-<html>
-<head><title>NETTRADES Platform</title></head>
-<body>
-<h1>NETTRADES Platform</h1>
-<p>Welcome to the NETTRADES AI Marketplace.</p>
-<p><a href="/chat">Chat</a> | <a href="/admin">Administration</a> | <a href="/odoo">Odoo</a></p>
-</body>
-</html>
-EOF
-        log_success "Default landing page created"
-    fi
     log_success "Directories created"
-
-    # -----------------------------------------------------------------------------
-    # Create redirector nginx.conf.template if missing
-    # -----------------------------------------------------------------------------
-    log_step "Ensuring redirector nginx.conf.template exists..."
-    NGINX_TEMPLATE="$DEPLOY_DIR/redirector/nginx.conf.template"
-    if [[ ! -f "$NGINX_TEMPLATE" ]]; then
-        log_info "nginx.conf.template not found. Creating default template..."
-        mkdir -p "$DEPLOY_DIR/redirector"
-        cat > "$NGINX_TEMPLATE" << 'EOF'
-events {
-    worker_connections 1024;
-}
-http {
-    include       /etc/nginx/mime.types;
-    default_type  application/octet-stream;
-
-    server {
-        listen 80;
-        server_name _;
-
-        set $landing_page "${DEFAULT_LANDING_PAGE:-odoo}";
-
-        if ($landing_page = "odoo") {
-            return 302 https://${DOMAIN}/odoo;
-        }
-
-        if ($landing_page = "ui") {
-            return 302 https://${DOMAIN}/chat;
-        }
-
-        location / {
-            root   /usr/share/nginx/html;
-            index  index.html;
-            try_files $uri $uri/ /index.html;
-        }
-    }
-}
-EOF
-        log_success "Created default nginx.conf.template"
-    else
-        log_success "nginx.conf.template already exists"
-    fi
 
     # =============================================================================
     # EARLY: Download GGUF model for llama.cpp fallback
@@ -1200,7 +1148,7 @@ EOF
 
     # NODE TLS certificate (#192): made or renewed before langgraph-server
     # starts, because it is read at startup. Without a NODE address in .env
-    # this does nothing, and NODEs can only enrol from this computer.
+    # it is valid for this computer only, so only a NODE here can enrol.
     if [[ -f "$SCRIPT_DIR/init-node-tls.sh" ]]; then
         bash "$SCRIPT_DIR/init-node-tls.sh" \
             || log_warning "NODE TLS certificate could not be made: NODEs on other computers cannot enrol. Run scripts/init-node-tls.sh to see why."
@@ -1215,6 +1163,8 @@ EOF
     # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
     # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
     # The images are here already (nettrades_fetch_images above).
+    # Building took a while, so the ports are looked at once more.
+    nettrades_ports_free 80 443 || exit 1
     nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
@@ -1872,17 +1822,6 @@ EOF
         done
     else
         log_warning "GRAFANA_PASSWORD not set – skipping password reset"
-    fi
-
-    # -----------------------------------------------------------------------------
-    # 17. Start Self-Improving Service
-    # -----------------------------------------------------------------------------
-    log_step "Starting self-improving service..."
-    if docker compose ps -q self-improving &>/dev/null; then
-        nettrades_compose up -d self-improving
-        log_success "Self-improving service started"
-    else
-        log_warning "Self-improving service not defined in docker-compose.yaml – skipping"
     fi
 
     # -----------------------------------------------------------------------------

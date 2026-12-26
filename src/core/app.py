@@ -138,6 +138,7 @@ from routes import (
     notifications_router,
     reviews_router,
     routing_router,
+    service_accounts_router,
     settings_router,
     threads_router,
     wireguard_router,
@@ -604,6 +605,9 @@ app.include_router(files_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)
+# Service accounts, the owners of machines' application keys (#378): each
+# route declares require_principal.
+app.include_router(service_accounts_router)
 
 
 # =============================================================================

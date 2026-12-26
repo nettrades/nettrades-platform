@@ -26,6 +26,7 @@
 #   * Routes that read their own body (OWN_BODY) are left alone.
 # =============================================================================
 
+import json
 import logging
 import os
 import re
@@ -111,35 +112,36 @@ def sanitise_input(input_data: Any, _depth: int = 0) -> Any:
 
 
 class PromptInjectionMiddleware(BaseHTTPMiddleware):
-    """Sanitise JSON POST bodies; store the result on ``request.state``.
+    """Limit request bodies and sanitise JSON; store it on ``request.state``.
 
     Handlers that want the cleaned data read ``request.state._sanitised_body``.
-    Oversized bodies are rejected with 413 before any scanning happens.
+    Oversized bodies are rejected with 413 before any scanning happens, and
+    reading stops there. Both apply whatever the Content-Type header says,
+    because handlers read a body as JSON without looking at that header.
     """
 
     async def dispatch(self, request: Request, call_next):
         if request.scope["path"] in OWN_BODY:
             return await call_next(request)
-        if request.method == "POST" and request.headers.get(
-            "content-type", ""
-        ).startswith("application/json"):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            too_large = JSONResponse(
+                {"detail": "Request body too large"}, status_code=413
+            )
             declared = request.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-                return JSONResponse(
-                    {"detail": "Request body too large"}, status_code=413
-                )
-            try:
-                raw = await request.body()
+                return too_large
+            raw = b""
+            async for chunk in request.stream():
+                raw += chunk
                 if len(raw) > MAX_BODY_BYTES:
-                    return JSONResponse(
-                        {"detail": "Request body too large"}, status_code=413
-                    )
-                import json as _json
-
-                request.state._sanitised_body = sanitise_input(_json.loads(raw))
-            except (
-                Exception
-            ) as e:  # malformed JSON etc.: let the handler produce its own error
-                logger.debug("Failed to sanitise request: %s", e)
+                    return too_large
+            request._body = raw  # what request.body() returns from now on
+            if raw:
+                try:
+                    request.state._sanitised_body = sanitise_input(json.loads(raw))
+                except (
+                    Exception
+                ) as e:  # not JSON: let the handler produce its own error
+                    logger.debug("Failed to sanitise request: %s", e)
 
         return await call_next(request)

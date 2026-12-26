@@ -850,6 +850,128 @@ Validation Error
 
 
 
+## GET /identity/service-accounts
+
+List Service Accounts
+
+Every service account, with its workspaces.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /identity/service-accounts
+
+Create Service Account
+
+Make a service account, for the application keys of a machine.
+
+
+
+
+### Request Body
+
+[_Create](#_create)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/service-accounts/{principal_id}/disable
+
+Disable Service Account
+
+Disable a service account and revoke its application keys.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /inference-providers
 
 List Inference Providers
@@ -3793,6 +3915,25 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | value |  |  |
+
+
+## _Create
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| workspace_ids |  |  |
+
+
+## _Disable
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
 
 
 ## _EnrolRequest
