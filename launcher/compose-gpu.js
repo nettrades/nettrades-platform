@@ -11,10 +11,9 @@
  */
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const path = require('path');
 
 const TTL_MS = 60 * 1000;
-const CUDA_IMAGE = 'ghcr.io/ggml-org/llama.cpp:server-cuda';
-const CPU_IMAGE = 'ghcr.io/ggml-org/llama.cpp:server';
 
 function createGpuDetector({ run = execFileSync, now = Date.now } = {}) {
     let cache = null;
@@ -35,21 +34,27 @@ function createGpuDetector({ run = execFileSync, now = Date.now } = {}) {
     };
 }
 
-/** ['-f', base] plus ['-f', overlay] when the host can run GPU containers. */
+/**
+ * ['-f', base], plus ['-f', overlay] when the host can run GPU containers,
+ * plus the images of an installed release (docker-compose.release.yaml).
+ */
 function composeFileArgs({ composeFile, gpuFile, gpu, exists = fs.existsSync }) {
     const args = ['-f', composeFile];
     if (gpu && exists(gpuFile)) args.push('-f', gpuFile);
+    const releaseFile = path.join(path.dirname(composeFile), 'docker-compose.release.yaml');
+    if (exists(releaseFile)) args.push('-f', releaseFile);
     return args;
 }
 
-/** Process env with LLAMA_* defaults; explicit user values always win. */
+/**
+ * Process env with the number of layers on the GPU; the person's own value
+ * wins. The images and their versions stand in the compose files only.
+ */
 function composeEnv({ gpu, env = process.env }) {
     return {
         ...env,
-        LLAMA_CPP_IMAGE: env.LLAMA_CPP_IMAGE || (gpu ? CUDA_IMAGE : CPU_IMAGE),
-        LLAMA_ASR_IMAGE: env.LLAMA_ASR_IMAGE || (gpu ? CUDA_IMAGE : CPU_IMAGE),
         LLAMA_N_GPU_LAYERS: env.LLAMA_N_GPU_LAYERS || (gpu ? '99' : '0'),
     };
 }
 
-module.exports = { createGpuDetector, composeFileArgs, composeEnv, CUDA_IMAGE, CPU_IMAGE, TTL_MS };
+module.exports = { createGpuDetector, composeFileArgs, composeEnv, TTL_MS };

@@ -127,6 +127,8 @@ nav:
       - Architecture: developer/architecture.md
       - Launcher: developer/launcher-architecture.md
       - Database Schema: developer/database-schema.md
+      - Container Images: developer/container-images.md
+      - Coordinator Updates: developer/coordinator-updates.md
       - Environment Variables: developer/environment-variables.md
       - Building Agents: developer/building-agents.md
       - Building Odoo Modules: developer/building-odoo-modules.md
