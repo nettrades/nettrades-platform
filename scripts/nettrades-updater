@@ -1,0 +1,33 @@
+#!/bin/bash
+# =============================================================================
+# FILE: scripts/nettrades-updater
+# =============================================================================
+# PURPOSE:
+#   Starts the updater (nettrades-netsvc/cmd/nettrades-updater) that belongs
+#   to this computer's processor, for the installation this script is in.
+#   Commands: run, upgrade [--dry-run], rollback, recover, status, verify.
+#   Guide: docs/developer/coordinator-updates.md
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+case "$(uname -m)" in
+    x86_64|amd64)  arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo "nettrades-updater: no updater for the processor $(uname -m)" >&2; exit 1 ;;
+esac
+program="$ROOT/bin/nettrades-updater-$arch"
+if [[ ! -x "$program" ]]; then
+    echo "nettrades-updater: this installation was not made from a release, so it has no updater." >&2
+    echo "Bring it up to date with git and scripts/nettrades-setup.sh --upgrade." >&2
+    exit 1
+fi
+command="${1:-help}"
+(( $# == 0 )) || shift
+case "$command" in
+    verify|version|help) exec "$program" "$command" "$@" ;;
+    *)                   exec "$program" "$command" --root="$ROOT" "$@" ;;
+esac

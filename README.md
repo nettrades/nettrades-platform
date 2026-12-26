@@ -900,7 +900,7 @@ If the command-line tool fails (e.g., due to password issues), you can install t
 
 * PostgreSQL uses a named volume postgres_data to persist data.
 
-* llama.cpp is configured for CPU inference; for GPU, replace the image with ghcr.io/ggml-org/llama.cpp:server-cuda and set -ngl 999 in the command.
+* llama.cpp uses an NVIDIA GPU by itself when Docker can reach one, and the CPU otherwise. Which version of each image runs: [Container images](docs/developer/container-images.md).
 
 * gVisor is used for container isolation on CPU services (Odoo, LangGraph). GPU services (NVIDIA Dynamo) use the default runtime.
 

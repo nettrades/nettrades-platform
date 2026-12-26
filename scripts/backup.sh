@@ -128,6 +128,18 @@ if ! docker_compose -f deploy/docker/docker-compose.yaml ps &>/dev/null; then
 fi
 
 # -----------------------------------------------------------------------------
+# One backup at a time: the nightly one and the one before an update can fall
+# together. The second waits. The lock ends with this program.
+# -----------------------------------------------------------------------------
+if command -v flock &>/dev/null; then
+    exec {BACKUP_LOCK}> "$BACKUP_DIR/.lock"
+    if ! flock -w "${NETTRADES_BACKUP_WAIT:-7200}" "$BACKUP_LOCK"; then
+        log_error "Another backup is still running."
+        exit 1
+    fi
+fi
+
+# -----------------------------------------------------------------------------
 # Generate timestamp and backup name
 # -----------------------------------------------------------------------------
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
