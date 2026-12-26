@@ -134,6 +134,21 @@ unusable. The design is `node-host-safety.md` (PR #170; ADR-046).
   hours, and every setting adjustable in the Launcher, and on the
   Coordinator for an organisation. No record of anyone's activity is kept.
 
+## What the NODE never needs
+A person installs the NODE and chats with a local model without Docker, WSL,
+Python, a terminal, an account or a Coordinator (ADR-025). It stays so whatever
+is added to the platform: a feature that needs one of these belongs to the
+Coordinator, or is an addition that a person chooses later.
+
+Tests guard this on every pull request:
+- `nettrades-node/easy_install_test.go` builds the program and starts it where no
+  other program is found, without a keyboard. A model loads and answers (Linux
+  and Windows). A second test reads the source for the names of programs that
+  would have to be installed first.
+- `launcher/test-e2e/first-start-requests.js` starts the Launcher the same way.
+
+When one of them fails, change the new code and not the test.
+
 ## Joining a Coordinator
 - **Merged (#167), Coordinator side:** an admin issues a single-use enrolment
   token. The NODE makes a key pair and signs its requests and heartbeats
