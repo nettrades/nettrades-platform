@@ -1,6 +1,6 @@
 # Standards for AI agents, and a marketplace for agents on the HUB
 
-Research and design proposal for [#430](https://github.com/nettrades/nettrades-platform/issues/430), 25 December 2026. **Status: proposed.** Nothing here is decided until the maintainer accepts it, and nothing on the HUB is built before its milestone (roadmap M6). Any ADR text it needs is prepared separately, because `DECISIONS.md` is human-only.
+Research and design for [#430](https://github.com/nettrades/nettrades-platform/issues/430), 25 December 2026. **Status: accepted as ADR-051** in [`DECISIONS.md`](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md#adr-051), which counts where the two differ. Nothing on the HUB is built before its milestone (roadmap M6).
 
 An **agent** here is an assistant of Agent Studio (ADR-042): instructions, a model, tools, knowledge and skills, defined without code.
 
@@ -197,13 +197,14 @@ The ten risks are those of the OWASP Agentic Skills Top 10.
 - An exported agent holds no knowledge, memory, chat or password of the organisation that built it.
 - A skill made for another product works after import, and an exported one passes `skills-ref validate`.
 
-## 9. For the maintainer to decide
+## 9. What was decided
 
-1. **ADR-042 (Agent Studio) and ADR-049 (autonomy kernel)** are still proposed. Both are needed first.
-2. **A new ADR for the agent marketplace,** with the rules of the summary. A draft is in #430.
-3. **Is everything in a package readable for the buyer's administrator?** Proposed: yes.
-4. **Who is the seller in law,** the publisher or NETTRADES, and which share does NETTRADES take?
-5. **Which countries first,** and which uses are not accepted at the start?
+1. **ADR-042 (Agent Studio) and ADR-049 (autonomy kernel)** are accepted. Both are built first.
+2. **Everything in a package is readable** for the buyer's administrator.
+3. **The publisher is the seller.** NETTRADES is the seller only of packages it publishes itself.
+4. **The United Kingdom and the European Economic Area come first,** with agents of other publishers that only read and propose. ADR-051 lists the uses that aren't accepted.
+
+Still open: the share that NETTRADES takes. A lawyer and a tax adviser confirm contracts and VAT before the first paid package.
 
 ## Sources
 

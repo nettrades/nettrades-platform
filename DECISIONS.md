@@ -36,7 +36,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 |---|---|---|---|---|
 | [ADR-001](#adr-001) | Business entities live in Odoo ORM; operational state lives in `nettrades_infra` | Superseded | Replaced by ADR-020. | ADR-020 |
 | [ADR-002](#adr-002) | `nettrades_infra` is the operational system of record | Accepted | Operational state (NODEs, clusters, heartbeats, idempotency keys) lives in the `nettrades_infra` PostgreSQL database, never in Odoo. | — |
-| [ADR-003](#adr-003) | LangGraph checkpoints are independent of the ERP | Accepted | Conversation checkpoints live in their own `checkpoints` database, so losing a NODE loses at most the turn in progress. | — |
+| [ADR-003](#adr-003) | LangGraph checkpoints are independent of the ERP | Accepted | Conversation checkpoints live in their own `checkpoints` database, so losing a NODE loses at most the turn in progress. | change accepted |
 | [ADR-004](#adr-004) | The Enterprise Gateway is the single path to any business system | Superseded | Replaced by ADR-021. | ADR-021 |
 | [ADR-005](#adr-005) | NETTRADES owns business entities; Odoo is a connector | Superseded | Replaced by ADR-020. | ADR-020 |
 | [ADR-006](#adr-006) | HUB / Coordinator / NODE physical topology | Accepted | Three tiers: the HUB (no tenant business data), the Coordinator (one per network: governance and control) and the NODE (one per computer, works on its own). | — |
@@ -75,17 +75,18 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-039](#adr-039) | Focus: the core path, the expert loop, and what is parked | Accepted | Work on the core path and the expert loop first; the loop runs on the organisation's own computing in every operational mode; other features are parked. | revised 2026-12-18 |
 | [ADR-040](#adr-040) | Federation: one Coordinator per network, peering within an organisation, the HUB as optional broker | Accepted | Coordinators stay autonomous and federate within an organisation, by direct peering or through a broker: the organisation's own, or the HUB if it chooses. | change accepted |
 | [ADR-041](#adr-041) | Upgrades are automatic and need no data migration work: NODE, Coordinator and HUB | Accepted | Updates are automatic on every tier, under the organisation's control, and can be undone; nobody does data migration work. | change accepted |
-| [ADR-042](#adr-042) | Agent Studio: assistants and skills | Proposed | People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel. | — |
+| [ADR-042](#adr-042) | Agent Studio: assistants and skills | Accepted | People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel. | — |
 | [ADR-043](#adr-043) | Odoo exit: the platform's core leaves Odoo; Odoo is reached through the Connector Gateway | Accepted | The platform's core leaves Odoo; Odoo is one connected business system, reached through the Connector Gateway. | decisions 8–11 amended 2026-12-23 |
-| [ADR-044](#adr-044) | Application access: keys, workspaces and MCP | Accepted | A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways. | — |
+| [ADR-044](#adr-044) | Application access: keys, workspaces and MCP | Accepted | A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways. | change accepted |
 | [ADR-045](#adr-045) | Inference providers, model identity and placement | Accepted | Everything that serves inference is a registered provider. The operational mode (100% Sovereign AI, Hybrid Mode, Cloud), set only by the administrator, is a hard sovereignty limit; within it, the administrator's preferences for cost, quality and speed choose the provider. | — |
 | [ADR-046](#adr-046) | NODE host safety and idle capacity | Accepted | A NODE keeps safety limits always on, and lends more capacity when nobody uses the computer, without recording anyone's activity. | — |
 | [ADR-047](#adr-047) | One NODE daemon for every NODE role | Accepted | One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired. | — |
 | [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Accepted | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
-| [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Proposed | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
+| [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Accepted | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
 | [ADR-050](#adr-050) | The NODE's agent runtime: one tool loop in the Go daemon | Accepted | On a NODE, the agent loop (plan, call a tool, observe, repeat) runs in the signed Go daemon, with the same tool contract and the same approval rules as the Coordinator; the Launcher only shows the conversation and asks the person. | — |
+| [ADR-051](#adr-051) | The agent marketplace | Accepted | An agent is shared or sold as a signed package of text and scripts, runs only on the buyer's own NETTRADES, and gets no more than the buyer's administrator approved. | Builds on ADR-037, 042, 049 |
 | [ADR-052](#adr-052) | What the platform must always be | Accepted | Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this. | — |
-| [ADR-053](#adr-053) | Growing without installing again, and where own code lives | Proposed | An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it. | Builds on ADR-023, 032, 036, 040, 041, 044 |
+| [ADR-053](#adr-053) | Growing without installing again, and where own code lives | Accepted | An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it. | Builds on ADR-023, 032, 036, 040, 041, 044 |
 
 ## Glossary
 
@@ -199,6 +200,8 @@ The schema is defined in `init-infra.sql`.
 **Status:** **Accepted**
 
 > **The rule in one line:** Conversation checkpoints live in their own `checkpoints` database, so losing a NODE loses at most the turn in progress.
+>
+> **Change accepted (2026-12-26, #622):** The checkpoints of agents have no time limit of their own. The organisation's rules for conversations with agents count for them, and until an administrator chooses a rule nothing is deleted. What a person's question leaves is removed when it is answered, because the conversation has the text.
 
 ### Context
 
@@ -2090,7 +2093,7 @@ In addition:
 >
 > **Change accepted (2026-12-18):** A **small** profile for offices: no monitoring stack by default (a status page instead), Valkey only on the high-availability tier, speech and training services off; a published memory budget per profile; and the NODE host-safety limits (ADR-046) applied to the Coordinator's containers.
 
-> **Change proposed (2026-12-26, with ADR-053):** For the high-availability tier, Patroni and `pg_auto_failover` are both tried with a test that kills servers, before one is chosen. `pg_auto_failover` had its last release in April 2025 and can't fail over while its monitor is down; Patroni is released regularly and is the usual choice without Kubernetes. The tier needs **three** computers, of which the third can be small, because two alone can't tell a failed partner from a broken line. The database's log is saved all the time for the 15-minute target, behind NETTRADES' own backup commands, so the tool can change.
+> **Change accepted (2026-12-26, with ADR-053):** For the high-availability tier, Patroni and `pg_auto_failover` are both tried with a test that kills servers, before one is chosen. `pg_auto_failover` had its last release in April 2025 and can't fail over while its monitor is down; Patroni is released regularly and is the usual choice without Kubernetes. The tier needs **three** computers, of which the third can be small, because two alone can't tell a failed partner from a broken line. The database's log is saved all the time for the 15-minute target, behind NETTRADES' own backup commands, so the tool can change. The trial counts how many confirmed transactions are missing afterwards, not only the time: a limit on how far a replica may be behind doesn't protect them, so the tier confirms a transaction only when a second server has it.
 
 ### Context
 
@@ -3375,7 +3378,7 @@ major version something may work differently, so:
 ## ADR-042 — Agent Studio: assistants and skills
 
 **Date:** 2026-12-23
-**Status:** **Proposed** (builds on ADR-044 and ADR-045; acts through ADR-049)
+**Status:** **Accepted** (builds on ADR-044 and ADR-045; acts through ADR-049)
 
 > **The rule in one line:** People build assistants from instructions, a model, tools, knowledge and skills without code; each is versioned, tested before release, scoped to a workspace, and runs as its own agent principal under the autonomy kernel.
 
@@ -3619,6 +3622,8 @@ so nothing needs migrating. The full plan, with the code survey, is
 **Status:** **Accepted (2026-12-18)**
 
 > **The rule in one line:** A NETTRADES key (scoped, hashed, revocable `ntk_`) replaces a Claude or ChatGPT key: the same OpenAI and Anthropic API shapes, served by the organisation's own GPUs and CPUs; workspaces divide a tenant; MCP both ways.
+>
+> **Change accepted (2026-12-26, #640):** Membership decides who sees a workspace's content, everywhere. An administrator of the organisation manages members, limits, keys and rules, and sees numbers and names, not what is in conversations, files and questions to experts. To read it for an audit, one named person is given an access for a reason and a limited time; administrators and auditors are told, and each look is recorded (#622). This replaces "tenant admins see all of it" in decision 3.
 
 ### Context
 
@@ -4407,7 +4412,7 @@ with one single-use token, typed by hand. The use case in
 ## ADR-049 — The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch
 
 **Date:** 2026-12-23
-**Status:** **Proposed** (builds on ADR-029, ADR-034, ADR-038, ADR-044 and ADR-045)
+**Status:** **Accepted** (builds on ADR-029, ADR-034, ADR-038, ADR-044 and ADR-045)
 
 > **The rule in one line:** Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch.
 
@@ -4454,6 +4459,11 @@ their own ADRs when they are built.
      and the reason recorded (ADR-007).
    - The engine sits behind one interface, so it can be replaced without
      changing the policies' meaning for callers.
+   - **What the agent has read counts.** A task that took in text from
+     outside the organisation (a web page, an e-mail, an uploaded file) is
+     marked. The policy sees the mark, and from then on an action that
+     changes, sends or spends something needs an approval, unless a policy
+     allows exactly that action.
 3. **Approvals.** An action above a limit (amount, quantity, data class,
    time window, or a type the policy marks) waits for approval. Approval
    chains are set by amount and type. Approvers are notified (#266) and
@@ -4525,6 +4535,8 @@ their own ADRs when they are built.
 - No connector write happens without an allowing policy decision; a write
   attempted with no matching policy is refused and recorded (tested).
 - A policy that can't be evaluated denies the action (tested).
+- After a task has read text from outside, an action that sends, changes or
+  spends something waits for approval (tested).
 - An action above its limit waits for approval; a time-out denies it.
 - The kill switch refuses new actions from all agents within one second,
   and in-flight transactions are completed or compensated.
@@ -4645,6 +4657,54 @@ anything. There are three places for it, and two of them are wrong:
 
 ---
 
+<a id="adr-051"></a>
+
+## ADR-051 — The agent marketplace
+
+**Date:** 2026-12-26
+**Status:** **Accepted** (builds on ADR-037, ADR-042 and ADR-049)
+
+> **The rule in one line:** An agent is shared or sold as a signed package of text and scripts, runs only on the buyer's own NETTRADES, and gets no more than the buyer's administrator approved.
+
+### Context
+
+Somebody who built a good agent should be able to share or sell it, and another organisation should be able to run it with its own models, also without a connection. The research and the full design are in `docs/developer/agent-standards-and-marketplace.md`.
+
+### Decision
+
+1. **The package** is a valid Agent Plugin (open format) with Agent Skills in it, and a folder `ai.nettrades/` for the assistant definition (ADR-042), permissions, tests and the list of contents. It holds no program, container image, hook, MCP server that starts as a program, password, or knowledge of the organisation that built it. Agent Studio exports the same package.
+2. **Where it runs:** on the buyer's Coordinator or NODE, with the buyer's models. The HUB lists, sells and delivers. It never runs an agent, and neither the HUB nor the seller learns how one is used. A rating is what a buyer chooses to write. Scripts run only where the NETTRADES sandbox is; a NODE without it takes only packages without scripts.
+3. **Signatures:** the seller signs every version. NETTRADES adds a second signature after automatic checks and tests in its sandbox, and after a review by a person where the agent can change something, use the network or work with confidential data. An organisation's own agents are signed with its own key and stay in its own catalogue.
+4. **Installation** needs an administrator, who sees the permissions in plain words, connects the tools to the organisation's own systems, and chooses the workspace, the budget and the level of autonomy (ADR-049). An update that asks for more needs a new approval.
+5. **In 100% Sovereign AI** the package, its licence, its updates and the list of withdrawn versions can be brought as files. Checking them needs no connection.
+6. **The publisher is the seller,** and is named in every listing with verified details. NETTRADES is the seller only of packages it publishes itself. Money goes through the licensed payment provider (ADR-037). Prices are free, one payment, or a subscription. When a licence ends, the agent takes no new work after a period of grace; data and results stay.
+7. **Everything in a package is readable** for the buyer's administrator.
+8. **Withdrawal:** a signed list of versions, packages and seller keys. A version withdrawn for safety stops, and the administrator is told why.
+9. **To begin with:** sellers and buyers in the United Kingdom and the European Economic Area. Agents of other publishers only read and propose; those that change something come later. Not accepted: what `ETHICAL-STATEMENT.md` prohibits, uses that the EU AI Act calls high-risk, and advice that needs a licence which the seller doesn't have.
+
+### Consequences
+
+- An organisation can share agents between its own Coordinators, as files, before the HUB exists.
+- Before the first paid package, a lawyer confirms the contracts, and a tax adviser who accounts for VAT: in the EU a platform can count as the supplier of an electronic service to a consumer.
+- NETTRADES's share is in the terms for sellers, not here.
+
+### Alternatives considered
+
+- **Agents that the HUB runs.** Rejected: the buyer's data would leave the buyer's network.
+- **NETTRADES sells everything itself,** as some shops do. Rejected: it would hold the money (ADR-037) and answer for every agent as its seller.
+
+### Exit criterion
+
+- A package from one computer is installed on another that has never had a connection, and runs there on a local model.
+- A package with a changed byte, a missing signature, an undeclared permission, a program, or a withdrawn version is refused, and the screen says why.
+- Nothing leaves the network while an agent is installed and used in 100% Sovereign AI (measured).
+
+### References
+
+- `docs/developer/agent-standards-and-marketplace.md`, issue #430
+
+---
+
 <a id="adr-052"></a>
 ## ADR-052 — What the platform must always be
 
@@ -4697,7 +4757,7 @@ reason, and the maintainer decides.
 ## ADR-053 — Growing without installing again, and where own code lives
 
 **Date:** 2026-12-26
-**Status:** **Proposed** (builds on ADR-023, ADR-032, ADR-036, ADR-040, ADR-041 and ADR-044)
+**Status:** **Accepted** (builds on ADR-023, ADR-032, ADR-036, ADR-040, ADR-041 and ADR-044)
 
 > **The rule in one line:** An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it.
 
@@ -4716,6 +4776,7 @@ People start with one NODE, then add a Coordinator, more computers, a data centr
    4. a changed copy of the platform, as far as the licence allows. Its owner builds, signs and corrects it. The updater doesn't update it.
 4. **Kubernetes is an option, not the base.** It is a Helm chart from the same signed release, for organisations that run Kubernetes already. No smaller installation needs it. People's computers are NODEs, never members of the cluster.
 5. **Different risk, different Coordinator.** A public website and confidential work get a Coordinator each, with their own administrators, keys and backups. Workspaces separate departments, not these. They lend each other capacity through federation (ADR-040).
+   A site that must work when its line is down has a Coordinator of its own (ADR-040). A small second office doesn't need one: its NODEs join the first Coordinator over the VPN. Several Coordinators are the Enterprise tier (ADR-016).
 6. **Public sign-up** exists, is off at first, and needs a confirmed e-mail address and limits for each person. Payments go through a provider that the organisation connects; NETTRADES keeps no card data.
 7. **Sizes are measured.** How many people an installation serves is published from a repeatable load test, not from an estimate.
 
