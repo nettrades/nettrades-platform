@@ -222,6 +222,7 @@ class _Page(HTMLParser):
 def test_there_are_pages_and_scripts_to_check():
     assert [p.name for p in PAGES] == [
         "admin.html",
+        "documents.html",
         "experts.html",
         "first.html",
         "index.html",

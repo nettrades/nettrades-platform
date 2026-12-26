@@ -200,6 +200,7 @@ app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""
 # -----------------------------------------------------------------------------
 from app.admin import router as admin_router
 from app.bell import router as bell_router
+from app.documents import router as documents_router
 from app.experts import router as experts_router
 from app.first import router as first_router
 from app.keys import router as keys_router
@@ -211,6 +212,7 @@ app.include_router(first_router)
 app.include_router(workspaces_router)
 app.include_router(keys_router)
 app.include_router(bell_router)
+app.include_router(documents_router)
 app.include_router(signin.router)
 
 
@@ -235,6 +237,8 @@ class ChatRequest(BaseModel):
     model: Optional[str] = None
     # The agents answer, not a model.
     agents: bool = False
+    # The answer comes from the documents of the workspace, with its sources.
+    documents: bool = False
     system_prompt: Optional[str] = None
 
 
@@ -383,6 +387,8 @@ async def chat_with_model(request: ChatRequest, who: Dict[str, Any]):
     }
     if request.model:
         body["model"] = request.model
+    if request.documents:
+        body["nettrades"] = {"documents": {}}
     return await coordinator.relay("POST", "/v1/chat/completions", json=body, **who)
 
 

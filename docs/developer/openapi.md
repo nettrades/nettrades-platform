@@ -661,6 +661,50 @@ Validation Error
 
 
 
+## GET /documents
+
+List Documents
+
+The documents of the workspace, the newest first. state, reason: how
+far each is, as in GET /documents/{file_id}.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /documents/read
 
 Read Document

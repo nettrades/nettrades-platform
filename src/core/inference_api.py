@@ -395,9 +395,16 @@ class Exchange:
     must be awaited once the response is over, whatever happened.
     """
 
-    def __init__(self, body: dict, record: Record, caller: Optional[str] = None):
+    def __init__(
+        self,
+        body: dict,
+        record: Record,
+        caller: Optional[str] = None,
+        messages: Optional[list] = None,
+    ):
         """Decides where a checked body may run. ``caller`` tells the
-        conversations of different callers apart. Raises
+        conversations of different callers apart. ``messages`` are those of the
+        person, when the body has more (grounding.py). Raises
         placement.NoPlacement, placement.Unsuitable, model_rules.NotAllowed
         or BadRequest."""
         self._since = time.perf_counter()
@@ -405,7 +412,7 @@ class Exchange:
         self.policy = router_policy.current()
         conversations = placement.conversations()
         self._conversation = conversations.key(
-            body.get("model"), caller, body["messages"]
+            body.get("model"), caller, messages or body["messages"]
         )
         self.plan = placement.plan(
             model=body.get("model"),

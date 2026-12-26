@@ -296,6 +296,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/audit"),
             ("POST", "/documents/read"),
             ("POST", "/documents/search"),
+            ("GET", "/documents"),
             ("GET", "/documents/{file_id}"),
             ("POST", "/files"),
             ("GET", "/files"),

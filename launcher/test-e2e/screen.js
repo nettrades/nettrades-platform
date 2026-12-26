@@ -60,7 +60,8 @@ async function look(webPreferences, prepare, load) {
     });
     await prepare(win);
     await load(win);
-    const js = (code) => win.webContents.executeJavaScript(code);
+    // Electron only says that a script failed: say which one.
+    const js = (code) => win.webContents.executeJavaScript(code).catch((e) => { throw new Error(`${e.message}\n${code.slice(0, 600)}`); });
     const until = async (what, code) => {
         for (const end = Date.now() + PATIENCE_MS; Date.now() < end; await wait(25)) {
             if (await js(`!!(${code})`)) return;

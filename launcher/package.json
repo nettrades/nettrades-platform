@@ -46,6 +46,7 @@
     "test:web-chat": "electron test-e2e/web-chat.js",
     "test:web-experts": "electron test-e2e/web-experts.js",
     "test:web-bell": "electron test-e2e/web-bell.js",
+    "test:web-documents": "electron test-e2e/web-documents.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {

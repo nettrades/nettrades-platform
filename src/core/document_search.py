@@ -497,18 +497,24 @@ async def search(
     return result
 
 
-async def state(pool, workspace_id: str, file_id: str) -> dict:
-    """How far a document is: "waiting", "ready" or "failed", and why."""
+async def states(pool, workspace_id: str, file_ids: list[str]) -> dict[str, dict]:
+    """How far documents are, by their IDs: "waiting", "ready" or "failed",
+    and why."""
     async with pool.connection() as conn, conn.transaction():
         async with tenancy.workspace_scope(conn, workspace_id):
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(
                     "SELECT file_id, state, reason, parts, without_text, cut,"
                     " embedded_by = %s AS by_meaning"
-                    " FROM nettrades_document WHERE file_id = %s",
-                    (embeddings.MODEL, file_id),
+                    " FROM nettrades_document WHERE file_id = ANY(%s)",
+                    (embeddings.MODEL, file_ids),
                 )
-                row = await cur.fetchone()
-    if row is None:
+                return {row["file_id"]: row for row in await cur.fetchall()}
+
+
+async def state(pool, workspace_id: str, file_id: str) -> dict:
+    """How far one document is."""
+    found = await states(pool, workspace_id, [file_id])
+    if file_id not in found:
         raise files.NotFound("no such document in this workspace")
-    return row
+    return found[file_id]

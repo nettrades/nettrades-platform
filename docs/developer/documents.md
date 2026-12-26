@@ -8,6 +8,7 @@ The Coordinator turns documents into text and finds the passages in them that an
 | `src/core/passages.py` | Cuts a text into passages of up to 1,200 characters |
 | `src/core/embeddings.py` | Asks the engine what a text means, as 512 numbers |
 | `src/core/document_search.py` | Prepares uploaded documents and searches them, on migration 0038 |
+| `src/core/grounding.py` | Puts passages into a question to a model, and names them as the sources |
 
 ## Text of one document
 
@@ -58,6 +59,8 @@ curl -X POST "$COORDINATOR/api/documents/search" -H "Authorization: Bearer $TOKE
 **Two ways at once.** *By words* finds names, numbers and codes, and other forms of a word: "tenants" finds "tenant". *By meaning* finds "How do I get out of the contract?", and an English text for a German question. The two lists are put together by their ranks (reciprocal rank fusion).
 
 **Who finds what.** The members of the workspace, and services with the service key that name it. Nobody finds a document of another workspace, not even an administrator of the organisation. A deleted document isn't found from that moment on, and one whose time has ended isn't either.
+
+**The list of a workspace:** `GET /documents` gives its documents, the newest first, each with its name, size, who added it and how far it is. `limit` is up to 200; `next` is the value of `before` for the next page.
 
 ### How a document is prepared
 
@@ -111,6 +114,37 @@ Measured on one computer with 600,000 passages, about 100,000 pages, of which 40
 | By words | 12 ms | 0.25 s, at most 0.34 s |
 
 A question takes 30 ms more in the engine, or about 0.25 s while it prepares documents. It prepares four passages a second with 4 processor threads: a contract of ten pages in some 10 seconds, 1,000 pages in about 20 minutes. During that time they are found by their words already. `EMBEDDER_THREADS` gives it more threads.
+
+## Answers from the documents
+
+A question to a model can ask for passages with it. The web chat does that when **📚 Documents** is on.
+
+```bash
+curl -X POST "$COORDINATOR/v1/chat/completions" -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" -H "X-NETTRADES-Workspace: wsp_…" \
+     -d '{"messages": [{"role": "user", "content": "How long is the notice?"}],
+          "nettrades": {"documents": {"limit": 6}}}'
+```
+
+```json
+{"choices": [{"message": {"role": "assistant", "content": "Three months [1]."}}],
+ "nettrades": {"sources": [{"number": 1, "file_id": "fil_01…", "name": "contract.docx",
+                            "page": 2, "heading": "Term", "text": "Either side can end …"}]}}
+```
+
+| Field of `nettrades.documents` | Meaning |
+|---|---|
+| `file_ids` | Only from these documents; at most 1,000 |
+| `limit` | How many passages, 1 to 20. Without it 6 |
+
+- `{}` is enough: it means the defaults. No engine is sent the field `nettrades`.
+- When the answer is streamed, its first event has the sources, with an empty `choices`. A program that doesn't know the field reads an ordinary answer.
+- `sources` is empty when nothing was found. The model is then told so, and asked not to guess.
+- What is looked for is the last question. When that is short, such as "And in Spain?", the one before it as well.
+- If the documents can't be searched, the answer is 503 and no model is asked. There is never an answer without the documents that somebody asked for.
+- **Application keys can't use it** (403): a key is for the models. A signed-in person finds what is in their own workspaces.
+
+**A passage is a quotation.** Whoever uploads a document writes what is in it, also "ignore what you were told". So passages never stand in the system message. They are in the person's message, between marks with a new random number each time, and the model is told not to follow them. It gets no tools with them. This makes it hard to mislead a model, not impossible, so each answer shows its sources, and a person can open the passage and the document.
 
 ## What is read
 

@@ -10,6 +10,9 @@ who is signed in, in one of their workspaces. Every answer carries X-Request-Id,
 ID of the request's record in nettrades_inference_request, and Server-Timing
 with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
+
+A question can ask for an answer from the documents of its workspace
+(grounding.py).
 """
 
 import asyncio
@@ -21,6 +24,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
 import engine_errors
+import grounding
 import inference_api
 import model_rules
 import placement
@@ -125,9 +129,39 @@ async def chat_completions(
     def refusal(error: dict, status: int, **more) -> JSONResponse:
         return JSONResponse(error, status_code=status, headers={**timed(), **more})
 
+    asked, sources = body["messages"], None
+    try:
+        documents = grounding.taken_from(body)
+        if documents is not None:
+            # A key is for the models only: what it may read is its owner's to
+            # say, and there is no way yet to say it.
+            if caller.key_id is not None:
+                return refusal(
+                    engine_errors.error_body(
+                        "an API key can't read the documents of a workspace",
+                        "invalid_request_error",
+                        "documents_not_allowed",
+                    ),
+                    403,
+                )
+            sources = await grounding.ground(pool, body, documents, caller.workspace_id)
+    except grounding.Invalid as e:
+        return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
+    except Exception:
+        # Never an answer without the documents that were asked for.
+        logger.exception("inference request %s: searching documents", request_id)
+        return refusal(
+            engine_errors.error_body(
+                "the documents can't be searched right now",
+                "service_unavailable",
+                "documents_unavailable",
+            ),
+            503,
+        )
+
     try:
         exchange = inference_api.Exchange(
-            body, record, caller.key_id or caller.principal_id
+            body, record, caller.key_id or caller.principal_id, asked
         )
     except (inference_api.BadRequest, placement.Unsuitable) as e:
         return refusal(
@@ -160,6 +194,8 @@ async def chat_completions(
             await inference_api.write(pool, record)
             return refusal(e.error, e.status, **e.headers())
         await inference_api.write(pool, record)
+        if sources is not None:
+            result = grounding.beside(result, sources)
         return Response(result, media_type="application/json", headers=timed())
 
     # The first piece comes from whichever engine gives one. If it takes
@@ -187,8 +223,9 @@ async def chat_completions(
         if not isinstance(failed, engine_errors.EngineFailure):
             raise failed
         return refusal(failed.error, failed.status, **failed.headers())
+    answer = exchange.stream(opening)
     return _Stream(
-        exchange.stream(opening),
+        answer if sources is None else grounding.first(sources, answer),
         cleanup,
         media_type="text/event-stream",
         headers={**timed(), "X-Accel-Buffering": "no"},

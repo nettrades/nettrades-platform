@@ -16,6 +16,9 @@
 //     model, tokens, seconds  who wrote an answer, its size and its time
 //     note         a line under it: stopped, cut off, failed
 //     login        true when the person has to log in to go on
+//     sources      the passages of documents it was given (sources.js), and
+//     workspace    the workspace they are in. This browser keeps where they
+//                  are from, not what they say
 //     review       the ID of a question to an expert about it (#238)
 //     request      the Coordinator's ID of an answer, to say whether it helped
 //     rating, reason  what the person said about it
@@ -26,7 +29,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Experts, Markdown */
+/* global h, Experts, Markdown, Sources */
 'use strict';
 
 const state = {
@@ -51,6 +54,7 @@ const el = {
     workspaceSelect: document.getElementById('workspace-select'),
     messageInput: document.getElementById('message-input'),
     sendBtn: document.getElementById('send-btn'),
+    documentsBtn: document.getElementById('documents-btn'),
     attachBtn: document.getElementById('attach-btn'),
     fileInput: document.getElementById('file-input'),
     voiceBtn: document.getElementById('voice-btn'),
@@ -245,12 +249,16 @@ function buildMessage(m, index) {
     const content = h('div', { class: m.role === 'assistant' ? 'content md' : 'content' });
     if (isLast && writing.has(state.currentId) && !m.content) {
         content.append(h('span', { class: 'typing' }, h('span', {}), h('span', {}), h('span', {})), h('span', { class: 'thinking' }));
-    } else showContent(content, m);
+    } else {
+        showContent(content, m);
+        if (m.sources) Sources.number(content, m.sources);
+    }
     const about = [m.model, m.tokens && `${m.tokens} tokens`, m.seconds && `${m.seconds.toFixed(1)} s`];
     const element = h('div', { class: 'message ' + m.role },
         h('div', { class: 'role' }, m.role === 'user' ? 'You' : 'Assistant'),
         m.reasoning && h('details', { class: 'reasoning' }, h('summary', {}, 'Reasoning'), m.reasoning),
         content,
+        m.sources && m.content && Sources.list(m.sources, m.workspace),
         m.attachments?.length > 0 && h('div', { class: 'message-meta' },
             m.attachments.map((a) => h('span', {}, '📎 ' + a.name))),
         m.note && h('div', { class: 'note' }, m.note, ' ',
@@ -500,6 +508,9 @@ async function loadWorkspaces() {
     let me;
     try { me = await Experts.call('GET', '/identity/me'); } catch { return; } // the Coordinator then decides
     document.getElementById('keys-link').hidden = false;
+    document.getElementById('documents-link').hidden = false;
+    documentsAllowed = true;
+    showDocumentsButton();
     // The way to the page of those who manage a workspace.
     document.getElementById('workspaces-link').hidden = !Object.values(me.workspaces).includes('admin');
     const all = Object.entries(me.workspace_names);
@@ -513,6 +524,21 @@ async function loadWorkspaces() {
 el.workspaceSelect.addEventListener('change', () => {
     localStorage.setItem('nettrades-workspace', el.workspaceSelect.value);
     loadModels();
+});
+
+/**
+ * The switch for answers from the documents of the workspace. The agents
+ * don't have it: they look things up by themselves.
+ */
+let documentsAllowed = false;
+const fromDocuments = () => documentsAllowed && el.modelSelect.value !== 'agents' && localStorage.getItem('nettrades-documents') === 'on';
+function showDocumentsButton() {
+    el.documentsBtn.hidden = !documentsAllowed || el.modelSelect.value === 'agents';
+    el.documentsBtn.setAttribute('aria-pressed', String(fromDocuments()));
+}
+el.documentsBtn.addEventListener('click', () => {
+    localStorage.setItem('nettrades-documents', fromDocuments() ? 'off' : 'on');
+    showDocumentsButton();
 });
 
 /**
@@ -537,21 +563,25 @@ async function loadModels() {
     // The last choice, unless the administrator doesn't offer it any more.
     el.modelSelect.value = localStorage.getItem('nettrades-model') || '';
     if (el.modelSelect.selectedIndex < 0) el.modelSelect.value = '';
+    showDocumentsButton();
 }
 
-el.modelSelect.addEventListener('change', () => localStorage.setItem('nettrades-model', el.modelSelect.value));
+el.modelSelect.addEventListener('change', () => {
+    localStorage.setItem('nettrades-model', el.modelSelect.value);
+    showDocumentsButton();
+});
 
 /** What the menu says, as part of a question. */
 function chosen() {
     const { value } = el.modelSelect;
     if (value === 'agents') return { agents: true };
-    return value ? { model: value.slice('model:'.length) } : {};
+    return { ...(value && { model: value.slice('model:'.length) }), ...(fromDocuments() && { documents: true }) };
 }
 
 /** The chat is only for people who are signed in, and nobody is. */
 function askToLogIn() {
     el.modelSelect.hidden = true;
-    for (const part of [el.messageInput, el.attachBtn, el.voiceBtn, el.sendBtn]) if (part) part.disabled = true;
+    for (const part of [el.messageInput, el.documentsBtn, el.attachBtn, el.voiceBtn, el.sendBtn]) if (part) part.disabled = true;
     el.messageInput.placeholder = 'Sign in to chat';
     el.emptyState.querySelector('.chips').replaceChildren(h('a', { href: LOGIN, class: 'login-link' }, 'Sign in to chat'));
 }
@@ -634,6 +664,7 @@ async function answer() {
     const { currentId, messages } = state;
     const question = { messages: toSend(messages), system_prompt: systemPromptInput.value.trim() || undefined, ...chosen() };
     const m = { role: 'assistant', content: '', model: question.agents ? 'Agents' : undefined };
+    if (question.documents) m.workspace = el.workspaceSelect.value;
     const stop = new AbortController();
     messages.push(m);
     writing.set(currentId, stop);
@@ -704,6 +735,7 @@ async function read(reader, m) {
 /** Adds one piece to an answer. True when nothing more will be written. */
 function add(piece, m) {
     if (piece.error) throw new Error(piece.error.message);
+    if (piece.nettrades?.sources) m.sources = piece.nettrades.sources;
     const choice = piece.choices?.[0];
     const delta = choice?.delta || {};
     if (delta.content) m.content += delta.content;
