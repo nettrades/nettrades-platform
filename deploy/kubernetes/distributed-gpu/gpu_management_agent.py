@@ -2,13 +2,17 @@
 # GPU-Management Agent - monitors GPU health, suggests scaling actions.
 # FILE: deploy/kubernetes/distributed-gpu/gpu_management_agent.py
 # =============================================================================
-import json, logging
-from langgraph.graph import StateGraph, END, START
+import json
+import logging
+
 from langchain_openai import ChatOpenAI
+from langgraph.graph import END, START, StateGraph
+
 from ..tools.inference_tools import get_inference_backend
 from ..tools.odoo_tools import gpu_cluster_search, gpu_node_search, gpu_node_write
 
 _logger = logging.getLogger(__name__)
+
 
 class GPUManagementState(dict):
     pass
@@ -33,7 +37,9 @@ def create_gpu_management_agent() -> StateGraph:
         if offline:
             # For each offline node, create an Odoo activity (simplified)
             for node in offline:
-                await gpu_node_write(node["id"], {"scheduled_share": False})  # placeholder
+                await gpu_node_write(
+                    node["id"], {"scheduled_share": False}
+                )  # placeholder
         return state
 
     workflow = StateGraph(GPUManagementState)

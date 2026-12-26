@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/coordlink"
 	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/worker"
 )
 
 // beatLog is what the fake Coordinator heard, in order, with the time.
@@ -48,6 +50,29 @@ func (l *beatLog) snapshot() []struct {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return append(l.beats[:0:0], l.beats...)
+}
+
+// workerAccount returns a folder for the fake rpc-server and the account it
+// runs under. As root (a container, for example) the daemon never runs
+// rpc-server as root, and the account the installer makes isn't there: the
+// test then uses "nobody" and opens the folder for it.
+func workerAccount(t *testing.T) (folder, account string) {
+	t.Helper()
+	folder = t.TempDir()
+	if os.Geteuid() != 0 {
+		return folder, worker.DefaultAccount
+	}
+	const unprivileged = "nobody"
+	if _, err := user.Lookup(unprivileged); err != nil {
+		t.Fatalf("this test needs the account %q when it runs as root: %v", unprivileged, err)
+	}
+	// t.TempDir makes a folder inside one of its own; both are for root only.
+	for _, f := range []string{filepath.Dir(folder), folder} {
+		if err := os.Chmod(f, 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return folder, unprivileged
 }
 
 // The whole worker daemon, in process: a stop tells the Coordinator it is
@@ -88,8 +113,9 @@ func TestStoppingWorkerDrainsBeforeRPCServerStops(t *testing.T) {
 
 	// A fake rpc-server: it writes "stopped" to its log when it gets
 	// SIGTERM, so the test knows when it was stopped.
-	rpcLog := filepath.Join(dir, "rpc.log")
-	rpcBin := filepath.Join(dir, "rpc-server")
+	rpcDir, account := workerAccount(t)
+	rpcLog := filepath.Join(rpcDir, "rpc.log")
+	rpcBin := filepath.Join(rpcDir, "rpc-server")
 	script := "#!/bin/sh\ntrap 'echo stopped >> \"$NT_TEST_RPC_LOG\"; exit 0' TERM\necho started >> \"$NT_TEST_RPC_LOG\"\nwhile :; do sleep 0.05; done\n"
 	if err := os.WriteFile(rpcBin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -112,6 +138,7 @@ func TestStoppingWorkerDrainsBeforeRPCServerStops(t *testing.T) {
 			Logf: t.Logf, Stdout: io.Discard,
 			Role: "worker", RPCHost: "10.44.0.7", RPCPort: 50052, RPCBin: rpcBin,
 			RPCAllow: "10.44.0.1", DrainSeconds: grace,
+			RPCAccount: account,
 		})
 	}()
 

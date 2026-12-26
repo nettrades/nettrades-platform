@@ -1,4 +1,5 @@
 """Admin-API shell/.env injection and LAN-registration IP validation."""
+
 import importlib.util
 import os
 import stat
@@ -33,6 +34,7 @@ def admin_mod():
     """
     import importlib
     import types
+
     pkg = types.ModuleType("ui_app")
     pkg.__path__ = [str(UI_DIR / "app")]
     sys.modules["ui_app"] = pkg
@@ -60,7 +62,9 @@ def admin_client(admin_mod, monkeypatch):
         raise AssertionError(f"shell invoked: {a}")
 
     monkeypatch.setattr(admin_mod.asyncio, "create_subprocess_exec", fake_exec)
-    monkeypatch.setattr(admin_mod.asyncio, "create_subprocess_shell", fail_shell, raising=False)
+    monkeypatch.setattr(
+        admin_mod.asyncio, "create_subprocess_shell", fail_shell, raising=False
+    )
     api = FastAPI()
     api.include_router(admin_mod.router)
     api.dependency_overrides[admin_mod.require_admin] = lambda: {"uid": 2}
@@ -70,10 +74,21 @@ def admin_client(admin_mod, monkeypatch):
 # ---------------------------------------------------------------------------
 # container actions
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("evil", [
-    "x';touch%20/tmp/pwned;echo%20'", "a%20b", "a;b", "$(id)", "`id`", "A",
-    "x" * 70, "-rf", "a%0Ab", "../x",
-])
+@pytest.mark.parametrize(
+    "evil",
+    [
+        "x';touch%20/tmp/pwned;echo%20'",
+        "a%20b",
+        "a;b",
+        "$(id)",
+        "`id`",
+        "A",
+        "x" * 70,
+        "-rf",
+        "a%0Ab",
+        "../x",
+    ],
+)
 def test_container_action_rejects_malicious_service(admin_client, evil):
     c, calls = admin_client
     r = c.post(f"/admin/api/containers/restart/{evil}")
@@ -85,9 +100,15 @@ def test_container_action_uses_argument_lists(admin_client):
     c, calls = admin_client
     r = c.post("/admin/api/containers/restart/langgraph-server")
     assert r.status_code == 200 and r.json()["success"] is True
-    assert calls[0] == ["docker", "ps", "-a", "--filter",
-                        "label=com.docker.compose.service=langgraph-server",
-                        "--format", "{{.Names}}"]
+    assert calls[0] == [
+        "docker",
+        "ps",
+        "-a",
+        "--filter",
+        "label=com.docker.compose.service=langgraph-server",
+        "--format",
+        "{{.Names}}",
+    ]
     assert calls[1] == ["docker", "restart", "nettrades-odoo-1"]
 
 
@@ -112,11 +133,19 @@ def backups(tmp_path, monkeypatch):
     return d, good
 
 
-@pytest.mark.parametrize("bad", [
-    "../secret.tar.gz", "/etc/passwd", "nettrades-backup-x.tar.gz; id",
-    "$(id)", "evil-link.tar.gz", "nettrades-backup-2026-12-03.tar.gz\x00.sh",
-    "nonexistent.tar.gz", "",
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "../secret.tar.gz",
+        "/etc/passwd",
+        "nettrades-backup-x.tar.gz; id",
+        "$(id)",
+        "evil-link.tar.gz",
+        "nettrades-backup-2026-12-03.tar.gz\x00.sh",
+        "nonexistent.tar.gz",
+        "",
+    ],
+)
 def test_restore_rejects_bad_paths(admin_client, backups, bad):
     c, calls = admin_client
     r = c.post("/admin/api/restore", json={"backup_path": bad})
@@ -138,35 +167,64 @@ def test_restore_accepts_real_backup_and_passes_resolved_path(admin_client, back
 # ---------------------------------------------------------------------------
 # .env writing
 # ---------------------------------------------------------------------------
-@pytest.mark.parametrize("repo", [
-    "x'; touch /tmp/pwned_env; #", "a\nB=evil", "$(id)", "`id`", "a b",
-    "/ok/../../etc", "", "x" * 600, "a\\b", 'q"q',
-])
-def test_backup_config_rejects_values_that_could_inject_into_env(admin_client, admin_mod, tmp_path, monkeypatch, repo):
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "x'; touch /tmp/pwned_env; #",
+        "a\nB=evil",
+        "$(id)",
+        "`id`",
+        "a b",
+        "/ok/../../etc",
+        "",
+        "x" * 600,
+        "a\\b",
+        'q"q',
+    ],
+)
+def test_backup_config_rejects_values_that_could_inject_into_env(
+    admin_client, admin_mod, tmp_path, monkeypatch, repo
+):
     c, _ = admin_client
     env = tmp_path / ".env"
     env.write_text("KEEP=1\n")
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    r = c.post("/admin/api/backup/config", json={"repository": repo, "schedule": "0 2 * * *"})
+    r = c.post(
+        "/admin/api/backup/config", json={"repository": repo, "schedule": "0 2 * * *"}
+    )
     assert r.status_code == 400
     assert env.read_text() == "KEEP=1\n"
 
 
-@pytest.mark.parametrize("sched", ["* * * * *; id", "0 2 * *", "a b c d e", "0 2 * * * *", "$(id) * * * *"])
-def test_backup_config_rejects_bad_cron(admin_client, admin_mod, tmp_path, monkeypatch, sched):
+@pytest.mark.parametrize(
+    "sched", ["* * * * *; id", "0 2 * *", "a b c d e", "0 2 * * * *", "$(id) * * * *"]
+)
+def test_backup_config_rejects_bad_cron(
+    admin_client, admin_mod, tmp_path, monkeypatch, sched
+):
     c, _ = admin_client
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(tmp_path / ".env"))
-    r = c.post("/admin/api/backup/config", json={"repository": "/srv/backups", "schedule": sched})
+    r = c.post(
+        "/admin/api/backup/config",
+        json={"repository": "/srv/backups", "schedule": sched},
+    )
     assert r.status_code == 400
 
 
-def test_backup_config_good_values_written_owner_only(admin_client, admin_mod, tmp_path, monkeypatch):
+def test_backup_config_good_values_written_owner_only(
+    admin_client, admin_mod, tmp_path, monkeypatch
+):
     c, _ = admin_client
     env = tmp_path / ".env"
     env.write_text("KEEP=1\nBACKUP_REPOSITORY='old'\n")
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
-    r = c.post("/admin/api/backup/config",
-               json={"repository": "sftp:backup@host.example:/srv/restic", "schedule": "0 2 * * *"})
+    r = c.post(
+        "/admin/api/backup/config",
+        json={
+            "repository": "sftp:backup@host.example:/srv/restic",
+            "schedule": "0 2 * * *",
+        },
+    )
     assert r.status_code == 200
     text = env.read_text()
     assert "KEEP=1\n" in text
@@ -175,15 +233,21 @@ def test_backup_config_good_values_written_owner_only(admin_client, admin_mod, t
     assert stat.S_IMODE(os.stat(env).st_mode) == 0o600
 
 
-def test_env_values_that_pass_validation_are_inert_when_sourced(admin_client, admin_mod, tmp_path, monkeypatch):
+def test_env_values_that_pass_validation_are_inert_when_sourced(
+    admin_client, admin_mod, tmp_path, monkeypatch
+):
     """Belt and braces: whatever validation lets through must not execute when
     the scripts `source` the file."""
     import subprocess
+
     c, _ = admin_client
     env = tmp_path / ".env"
     monkeypatch.setattr(admin_mod, "ENV_FILE", str(env))
     marker = tmp_path / "pwned"
-    c.post("/admin/api/backup/config", json={"repository": "/srv/restic", "schedule": "0 2 * * *"})
+    c.post(
+        "/admin/api/backup/config",
+        json={"repository": "/srv/restic", "schedule": "0 2 * * *"},
+    )
     subprocess.run(["bash", "-c", f"set -a; source {env}; true"], check=True)
     assert not marker.exists()
 
@@ -193,8 +257,14 @@ def test_env_values_that_pass_validation_are_inert_when_sourced(admin_client, ad
 # ---------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def validation():
-    return _load("gpu_validation",
-                 REPO / "odoo-modules" / "nettrades_gpu_admin" / "controllers" / "_validation.py")
+    return _load(
+        "gpu_validation",
+        REPO
+        / "odoo-modules"
+        / "nettrades_gpu_admin"
+        / "controllers"
+        / "_validation.py",
+    )
 
 
 @pytest.mark.parametrize("ok", ["192.168.1.20", "10.0.0.5", "172.16.4.9", " 10.1.2.3 "])
@@ -202,11 +272,29 @@ def test_lan_ip_accepts_private_ipv4(validation, ok):
     assert validation.validate_lan_ip(ok) == ok.strip()
 
 
-@pytest.mark.parametrize("bad", [
-    "8.8.8.8", "127.0.0.1", "169.254.1.1", "224.0.0.1", "0.0.0.0", "255.255.255.255",
-    "evil.example", "10.0.0.5:50052", "10.0.0.5\nRPC_X=1", "10.0.0.5,10.0.0.6",
-    "::1", "fe80::1", "10.0.0", "$(id)", "", None, 5, ["10.0.0.5"],
-])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "8.8.8.8",
+        "127.0.0.1",
+        "169.254.1.1",
+        "224.0.0.1",
+        "0.0.0.0",
+        "255.255.255.255",
+        "evil.example",
+        "10.0.0.5:50052",
+        "10.0.0.5\nRPC_X=1",
+        "10.0.0.5,10.0.0.6",
+        "::1",
+        "fe80::1",
+        "10.0.0",
+        "$(id)",
+        "",
+        None,
+        5,
+        ["10.0.0.5"],
+    ],
+)
 def test_lan_ip_rejects_everything_else(validation, bad):
     with pytest.raises(ValueError):
         validation.validate_lan_ip(bad)

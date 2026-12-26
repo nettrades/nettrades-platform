@@ -22,7 +22,11 @@
 # To enable GPU: add --nvproxy flag when running containers.
 # Supported drivers: 570.124.06 through 580.105.08 (verified Feb 2026).
 # =============================================================================
-import subprocess, os, shutil, sys, logging
+import logging
+import os
+import shutil
+import subprocess
+import sys
 
 _logger = logging.getLogger(__name__)
 
@@ -34,10 +38,10 @@ def detect_best_runtime():
     gVisor provides syscall-level isolation without memory hoarding.
     Docker is used as a fallback only for trusted internal pools.
     """
-    if shutil.which('runsc'):
-        return 'gvisor'
-    if shutil.which('docker'):
-        return 'docker'
+    if shutil.which("runsc"):
+        return "gvisor"
+    if shutil.which("docker"):
+        return "docker"
     raise RuntimeError(
         "No supported container runtime found. "
         "Please install gVisor: "
@@ -48,34 +52,47 @@ def detect_best_runtime():
 def start_isolated(server_url, token):
     """
     Start the GPUStack worker inside the appropriate isolation container.
-    
+
     gVisor mode (preferred):
         Uses runsc with --nvproxy flag for GPU passthrough.
         Memory is managed by the host kernel -- no hoarding, no balloon drivers.
-    
+
     Docker mode (fallback, trusted internal pools only):
         Standard Docker with --gpus all.
     """
     runtime = detect_best_runtime()
-    
-    if runtime == 'gvisor':
-        _logger.info("Starting GPUStack worker with gVisor isolation (nvproxy GPU support).")
+
+    if runtime == "gvisor":
+        _logger.info(
+            "Starting GPUStack worker with gVisor isolation (nvproxy GPU support)."
+        )
         # Transparent Huge Pages (THP) is recommended for production:
         # "page fault for every page of application memory, and THP reduces the
         # fault count by 512x (2MB / 4KB). This is the recommended configuration
         # for production gVisor deployments with GPU workloads."
         # Use Popen (non-blocking) so agent main loop can continue
-        subprocess.Popen([
-            "runsc", "--nvproxy", "run",
-            "worker-container",
-            "gpustack-worker", "--server-url", server_url, "--token", token
-        ], check=True)
-    elif runtime == 'docker':
+        subprocess.Popen(
+            [
+                "runsc",
+                "--nvproxy",
+                "run",
+                "worker-container",
+                "gpustack-worker",
+                "--server-url",
+                server_url,
+                "--token",
+                token,
+            ],
+            check=True,
+        )
+    elif runtime == "docker":
         _logger.warning(
             "gVisor not found -- falling back to Docker (trusted internal pool only)."
         )
         # Use Popen (non-blocking) so agent main loop can continue
-        subprocess.Popen(["gpustack", "start", "--server-url", server_url, "--token", token])
+        subprocess.Popen(
+            ["gpustack", "start", "--server-url", server_url, "--token", token]
+        )
     else:
         raise RuntimeError("No suitable runtime available for GPU isolation.")
 

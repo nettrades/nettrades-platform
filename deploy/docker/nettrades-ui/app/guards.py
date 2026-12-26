@@ -15,9 +15,18 @@ from typing import Optional
 
 from fastapi import HTTPException, Request
 
-_PLACEHOLDER_SECRETS = frozenset({
-    "changeit", "change-me", "changeme", "secret", "password", "admin", "test", "default",
-})
+_PLACEHOLDER_SECRETS = frozenset(
+    {
+        "changeit",
+        "change-me",
+        "changeme",
+        "secret",
+        "password",
+        "admin",
+        "test",
+        "default",
+    }
+)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PDF_PAGES = 200
@@ -32,8 +41,10 @@ def resolve_session_secret(value: Optional[str], log) -> str:
     """
     v = value or ""
     if len(v) < 32 or v.strip().lower() in _PLACEHOLDER_SECRETS:
-        log.warning("SESSION_SECRET is unset or weak; using a random per-process secret "
-                    "(logins reset on restart). Set SESSION_SECRET to 32+ random characters.")
+        log.warning(
+            "SESSION_SECRET is unset or weak; using a random per-process secret "
+            "(logins reset on restart). Set SESSION_SECRET to 32+ random characters."
+        )
         return secrets.token_urlsafe(48)
     return v
 
@@ -55,7 +66,9 @@ def cookie_secure(domain: str, override: Optional[str] = None) -> bool:
         return False
     except ValueError:
         pass
-    return not host.endswith((".local", ".lan", ".internal", ".home.arpa")) and "." in host
+    return (
+        not host.endswith((".local", ".lan", ".internal", ".home.arpa")) and "." in host
+    )
 
 
 def max_upload_bytes() -> int:
@@ -99,13 +112,16 @@ async def read_limited(upload, limit: Optional[int] = None) -> bytes:
     limit = limit or max_upload_bytes()
     data = await upload.read(limit + 1)
     if len(data) > limit:
-        raise HTTPException(status_code=413, detail=f"File too large (max {limit // (1024 * 1024)} MB)")
+        raise HTTPException(
+            status_code=413, detail=f"File too large (max {limit // (1024 * 1024)} MB)"
+        )
     return data
 
 
 def extract_pdf_text(data: bytes, max_pages: int = MAX_PDF_PAGES) -> str:
     """Synchronous (call via run_in_threadpool). In-memory: no temp file to leak."""
     import pdfplumber
+
     parts = []
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for page in pdf.pages[:max_pages]:

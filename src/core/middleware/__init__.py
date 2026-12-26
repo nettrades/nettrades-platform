@@ -2,10 +2,10 @@
 # FILE: src/core/middleware/__init__.py
 """Middleware modules for the LangGraph FastAPI application."""
 
-from .metrics import metrics_middleware
 from .auth import ServiceKeyAuthMiddleware
+from .metrics import metrics_middleware
 
 __all__ = [
-    'metrics_middleware',
-    'ServiceKeyAuthMiddleware',
+    "metrics_middleware",
+    "ServiceKeyAuthMiddleware",
 ]
