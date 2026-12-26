@@ -118,6 +118,45 @@ func fileExists(p string) bool {
 	return err == nil && fi.Mode().IsRegular()
 }
 
+// commandLink is where a person's own programs are on Linux: on the PATH of
+// most distributions from the next login on.
+func commandLink(home string) string {
+	return filepath.Join(home, ".local", "bin", "nettrades-node")
+}
+
+// linkCommand makes "nettrades-node" a command for this person (#673). A file
+// of that name that isn't a link is left alone. The NODE works without it, so
+// a failure is said and nothing more.
+func linkCommand(home, exe string) {
+	link := commandLink(home)
+	if fi, err := os.Lstat(link); err == nil {
+		if fi.Mode()&os.ModeSymlink == 0 {
+			fmt.Println("Note: " + link + " is another program, and was left as it is.")
+			return
+		}
+		_ = os.Remove(link)
+	}
+	err := os.MkdirAll(filepath.Dir(link), 0o755)
+	if err == nil {
+		err = os.Symlink(exe, link)
+	}
+	if err != nil {
+		fmt.Println("Note: the command nettrades-node could not be made:", err)
+	}
+}
+
+// unlinkCommand removes the link that linkCommand made, and no other.
+func unlinkCommand(home string) {
+	bin, err := install.BinDir(runtime.GOOS, home, os.Getenv("XDG_DATA_HOME"), "")
+	if err != nil {
+		return
+	}
+	link := commandLink(home)
+	if to, err := os.Readlink(link); err == nil && filepath.Dir(to) == bin {
+		_ = os.Remove(link)
+	}
+}
+
 func removeStableInstall() {
 	home, _ := os.UserHomeDir()
 	if bin, err := install.BinDir(runtime.GOOS, home, os.Getenv("XDG_DATA_HOME"), ""); err == nil {
@@ -139,6 +178,7 @@ func systemdService(cmd string, args []string) error {
 		if err := os.Remove(unit); err != nil && !os.IsNotExist(err) {
 			return err
 		}
+		unlinkCommand(home)
 		removeStableInstall()
 		// The worker's firewall rule (#196) belongs to root; uninstall runs
 		// as the user, so it says how to remove the rule instead.
@@ -166,8 +206,11 @@ func systemdService(cmd string, args []string) error {
 			return fmt.Errorf("systemctl --user %v: %v: %s", a, err, out)
 		}
 	}
+	linkCommand(home, exe)
 	fmt.Println("Installed " + exe + " as the systemd user unit " + svcreg.SystemdUnitName + ".")
-	fmt.Println("Note: user units stop when you log out. For an always-on Node run: loginctl enable-linger " + os.Getenv("USER"))
+	if u, err := user.Current(); err == nil && !fileExists("/var/lib/systemd/linger/"+u.Username) {
+		fmt.Println("Note: user units stop when you log out. For an always-on Node run: loginctl enable-linger " + u.Username)
+	}
 	return nil
 }
 

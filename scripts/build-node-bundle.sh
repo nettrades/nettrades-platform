@@ -9,6 +9,7 @@
 #       llama-server[.exe], rpc-server[.exe] + libs
 #                                pinned llama.cpp release, SHA-256 checked
 #       wireguard.dll, tunnel.dll  Windows only, if fetched
+#       model-catalog.json       the tested models, for "nettrades-node get"
 #       VERSION
 #
 #   electron-builder copies resources/node/${os}-${arch} to <resources>/node
@@ -20,6 +21,10 @@
 #     target: linux-x64 | linux-arm64 | mac-arm64 | win-x64 | all
 #   scripts/build-node-bundle.sh engine <target> <folder>
 #     puts only the engine into a folder; needs no Go (install-node.sh)
+#   scripts/build-node-bundle.sh bundle <target> <folder>
+#     builds the bundle into another folder, which is emptied first, for this
+#     computer: lib/node-alone.sh starts the engine instead of the last check,
+#     which is about other computers and needs binutils
 #   LLAMA_CACHE=<dir> reuses downloaded archives (still hash-checked).
 #
 #   win-x64 is built in WSL or in Git Bash. It also ships the Visual C++
@@ -38,7 +43,9 @@ LOCK="$ROOT/launcher/node-runtime.lock.json"
 OUT_ROOT="$ROOT/launcher/resources/node"
 CACHE="${LLAMA_CACHE:-$ROOT/.cache/llama}"
 TARGET="${1:-}"
-VERSION="${2:-$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)}"
+VERSION="$(git -C "$ROOT" describe --tags --always --dirty 2>/dev/null || echo dev)"
+# The version can be given for a bundle in its usual folder.
+if [[ "$TARGET" != engine && "$TARGET" != bundle && -n "${2:-}" ]]; then VERSION="$2"; fi
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 # Windows runners and installs name the interpreter "python"; elsewhere "python3".
@@ -150,7 +157,7 @@ engine_into() { # <target> <folder>
 # go.mod names the Go that the NODE needs. With GOTOOLCHAIN=auto an older Go
 # fetches that one and checks it against Go's public checksum list, also where
 # the person's own setting is "local". install-node.sh does the same.
-build_one() {
+build_one() { # <target> [folder]
     local target="$1" goos goarch exe="" vcrt=""
     case "$target" in
         linux-x64) goos=linux; goarch=amd64 ;;
@@ -159,7 +166,7 @@ build_one() {
         win-x64) goos=windows; goarch=amd64; exe=".exe" ;;
         *) die "unknown target $target" ;;
     esac
-    local out="$OUT_ROOT/$target"
+    local out="${2:-$OUT_ROOT/$target}"
     if lock_get "$target" build >/dev/null; then
         # Engine built from pinned source (linux-arm64, see the lock file note).
         echo "== $target (engine from source)"
@@ -172,6 +179,7 @@ build_one() {
         else
             "$ROOT/scripts/build-llama-arm64.sh" "$out"
         fi
+        cp "$ROOT/launcher/model-catalog.json" "$out/"
         echo "$VERSION" > "$out/VERSION"
         echo "   $(find "$out" -mindepth 1 -maxdepth 1 | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
         if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
@@ -192,8 +200,9 @@ build_one() {
     (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOTOOLCHAIN=auto \
         go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
 
-    # 2. The engine
+    # 2. The engine, and the list of tested models
     engine_into "$target" "$out"
+    cp "$ROOT/launcher/model-catalog.json" "$out/"
 
     # 3. Windows: the Visual C++ runtime, next to the engine.
     if [[ -n "$vcrt" ]]; then
@@ -212,12 +221,12 @@ build_one() {
     echo "   $(find "$out" -mindepth 1 -maxdepth 1 | wc -l) files, $(du -sh "$out" | cut -f1) -> $out"
 
     # 5. Every library the bundle needs must be bundled or part of the OS.
-    if [[ "${NODE_BUNDLE_DEV:-}" != 1 ]]; then
+    if [[ "${NODE_BUNDLE_DEV:-}" != 1 && -z "${2:-}" ]]; then
         "$PY" "$ROOT/scripts/check-node-bundle.py" "$out" || die "$target bundle has unsatisfied dependencies (see above)"
     fi
 }
 
-[[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all|vc-runtime> [version], or $0 engine <target> <folder>"
+[[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all|vc-runtime> [version], or $0 engine|bundle <target> <folder>"
 if [[ "$TARGET" != vc-runtime && "$TARGET" != engine ]]; then
     command -v go >/dev/null || die "Go is needed to build the NODE. Install it (Ubuntu: sudo apt install golang-go; others: https://go.dev/dl) and start again."
 fi
@@ -226,6 +235,10 @@ if [[ "$TARGET" == vc-runtime ]]; then
 elif [[ "$TARGET" == engine ]]; then
     [[ $# -eq 3 ]] || die "usage: $0 engine <target> <folder>"
     engine_into "$2" "$3"
+elif [[ "$TARGET" == bundle ]]; then
+    [[ $# -eq 3 && "$3" == /* ]] || die "usage: $0 bundle <target> <folder>, with the full path of the folder"
+    [[ "$2" == linux-x64 ]] || die "bundle: linux-x64 is the one that can be installed from a script"
+    build_one "$2" "$3"
 elif [[ "$TARGET" == all ]]; then
     for t in linux-x64 linux-arm64 mac-arm64 win-x64; do build_one "$t"; done
 else
