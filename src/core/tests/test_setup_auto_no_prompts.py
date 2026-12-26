@@ -334,10 +334,8 @@ def test_profiles_and_phases_agree():
     assert setup.count("all)       PHASES=(0 1 2 4 5 6)") == 1
     assert len(re.findall(r"PHASES=\(0", setup)) == 5  # no second table
     # A Coordinator deploys the full stack, which phase-deploy.sh runs only
-    # in "hub" mode.
+    # in "hub" mode (test_phase_deploy_role.py runs it with each profile).
     deploy = (SCRIPTS / "phase-deploy.sh").read_text()
-    m = re.search(r'DETECTION_MODE" == "sub-hub" \]\].*?\n(.*?)\n\s*elif', deploy, re.S)
-    assert m and 'DEPLOYMENT_MODE="hub"' in m.group(1)
     assert 'if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then' in deploy
 
 

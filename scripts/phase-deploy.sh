@@ -3,13 +3,12 @@
 # FILE: scripts/phase-deploy.sh
 # =============================================================================
 # PURPOSE:
-#   Phase 2: Single-VM Docker deployment with Hub/Spoke/Addon detection.
-#   This script detects the environment and deploys appropriately:
-#     - HUB   : Full NETTRADES stack (Odoo, Dynamo, LangGraph, etc.)
-#     - SPOKE : Lightweight agent only (no Odoo, no DB)
-#     - ADDON : Add NETTRADES to an existing Odoo installation
+#   Phase 2: installs what the chosen profile says, and guesses nothing:
+#     - a GPU worker (profile "node", formerly "spoke"): install-spoke.sh.
+#       It needs no Docker.
+#     - everything else: the Coordinator's services on this computer.
 #
-#   When in HUB mode, it performs the full original deployment steps:
+#   For the Coordinator:
 #   1. Create required directories.
 #   2. Download models (ModelScope first, then Hugging Face; the Dynamo
 #      model only with an NVIDIA GPU or --with-dynamo).
@@ -23,20 +22,6 @@
 #   10. Verify service health.
 #   11. Ensure Let's Encrypt certificate.
 #   12. Display final status.
-#
-# UPDATES (2026-08):
-#   - Added Hub/Spoke/Addon detection logic.
-#   - Spoke nodes install only lightweight agent (no Odoo, no DB).
-#   - Detection of existing Odoo installations.
-#   - Detection of existing NETTRADES sub-hubs on the network.
-#   - Support for adding NETTRADES to existing Odoo installations.
-#   - All original deployment steps preserved for HUB mode.
-#
-#   UPDATES (2026-08):
-#   - Improved Hub/Spoke/Addon detection:
-#     * If --force and .env is missing, force HUB mode (fresh install).
-#     * If Odoo is running in a Docker container, treat as HUB (not ADDON).
-#   - All original deployment steps preserved for HUB mode.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -102,13 +87,6 @@ export FORCE WITH_CUVS WITH_DYNAMO WITH_FINETUNE WITH_GROVE WITH_KAI WITH_ROUTER
 WITH_WINDOWS_LAUNCHER="${WITH_WINDOWS_LAUNCHER:-false}"
 export WITH_WINDOWS_LAUNCHER
 
-# -----------------------------------------------------------------------------
-# Network setup (needed for both hub and spoke)
-# -----------------------------------------------------------------------------
-if ! grep -q "^web$" < <(docker network ls --format '{{.Name}}'); then
-    docker network create web
-fi
-
 # Set PROJECT_ROOT if not already set
 if [ -z "${PROJECT_ROOT:-}" ]; then
     PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -140,135 +118,28 @@ if grep -q Microsoft /proc/version 2>/dev/null || grep -q WSL /proc/sys/fs/binfm
 fi
 export IS_WSL
 
-# -----------------------------------------------------------------------------
-# Auto-detect GPU and pick the compose invocation (shared helper)
-# -----------------------------------------------------------------------------
-# shellcheck source=lib/compose-gpu.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
-
 # =============================================================================
-# HUB / SPOKE / ADDON DETECTION (IMPROVED)
+# WHAT TO INSTALL
 # =============================================================================
-DETECTION_MODE="${DETECTION_MODE:-auto}"  # auto, hub, coordinator (sub-hub), spoke, addon
-
-detect_environment() {
-    log_step "Detecting deployment environment..."
-
-    local is_hub=false
-    local has_odoo=false
-    local has_nettrades=false
-    local sub_hub_found=false
-    local odoo_in_docker=false
-
-    # ---- Check if we should force HUB mode ----
-    # If FORCE is true, assume HUB deployment (fresh install)
-    if [[ "$FORCE" == true ]]; then
-        log_info "Force mode – forcing HUB deployment."
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB (forced)"
-        export DEPLOYMENT_MODE
-        return
-    fi
-
-    # ---- Check if Odoo is installed locally (on the host) ----
-    if command -v odoo &>/dev/null || pgrep -f odoo >/dev/null; then
-        has_odoo=true
-        log_info "Odoo detected locally (process)"
-    fi
-
-    # ---- Check if Odoo port 8069 is open ----
-    if nc -z localhost 8069 2>/dev/null || curl -s --connect-timeout 2 http://localhost:8069 >/dev/null 2>&1; then
-        # Check if the process listening on 8069 is a Docker container
-        if command -v docker &>/dev/null; then
-            # Find the container that exposes port 8069
-            CONTAINER_ID=$(docker ps --filter "publish=8069" --format "{{.ID}}" 2>/dev/null | head -1)
-            if [[ -n "$CONTAINER_ID" ]]; then
-                # Check if this container is part of the current compose project (by label)
-                PROJECT_NAME=$(basename "$PROJECT_ROOT" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]//g')
-                COMPOSE_PROJECT=$(docker inspect "$CONTAINER_ID" --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null)
-                if [[ "$COMPOSE_PROJECT" == "$PROJECT_NAME" ]]; then
-                    odoo_in_docker=true
-                    log_info "Odoo is running in a Docker container from the current compose project – not an external installation."
-                else
-                    # It's a Docker container but not from our project – treat as external.
-                    has_odoo=true
-                    log_info "Odoo detected on port 8069 (external Docker container)."
-                fi
-            else
-                # Port open but not a Docker container – could be a native service.
-                has_odoo=true
-                log_info "Odoo detected on port 8069 (native process)."
-            fi
-        else
-            # Docker not available – assume it's a native service.
-            has_odoo=true
-            log_info "Odoo detected on port 8069."
-        fi
-    fi
-
-    # ---- Check if NETTRADES tables exist ----
-    if [[ "$has_odoo" == true ]] && command -v psql &>/dev/null; then
-        # Try to connect to the database (may need password)
-        if grep -q 1 < <(PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -t -c "SELECT 1 FROM information_schema.tables WHERE table_name='nettrades_users'" 2>/dev/null); then
-            has_nettrades=true
-            log_info "NETTRADES tables detected in Odoo database"
-        fi
-    fi
-
-    # ---- Check for sub-hub on the network (mDNS) ----
-    if command -v avahi-browse &>/dev/null; then
-        if grep -q "NETTRADES" < <(avahi-browse -t _nettrades._tcp -r 2>/dev/null); then
-            sub_hub_found=true
-            log_info "NETTRADES sub-hub found on the network"
-        fi
-    fi
-
-    # ---- Check for .nettrades_hub marker file ----
-    if [[ -f "$PROJECT_ROOT/.nettrades_hub" ]]; then
-        is_hub=true
-        log_info "Hub marker file found"
-    fi
-
-    # ---- Determine deployment mode ----
-    if [[ "$DETECTION_MODE" == "hub" ]] || [[ "$is_hub" == true ]]; then
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB"
-    elif [[ "$DETECTION_MODE" == "sub-hub" ]] || [[ "$DETECTION_MODE" == "coordinator" ]] || [[ "${SUB_HUB_MODE:-false}" == "true" ]]; then
-        # A Coordinator (formerly "sub-hub") runs the full stack: the same
-        # deployment as "hub", below. Without this it matched no deployment
-        # block and Phase 2 deployed nothing unless --force was given.
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: Coordinator (full stack)"
-    elif [[ "$DETECTION_MODE" == "spoke" ]] || [[ -n "${HUB_HOST:-}" ]]; then
-        DEPLOYMENT_MODE="spoke"
-        log_success "Deployment mode: SPOKE"
-    elif [[ "$sub_hub_found" == true ]]; then
-        DEPLOYMENT_MODE="spoke"
-        log_success "Deployment mode: SPOKE (sub-hub found on network)"
-    elif [[ "$has_odoo" == true ]] && [[ "$has_nettrades" == true ]]; then
-        DEPLOYMENT_MODE="addon"
-        log_success "Deployment mode: ADDON (Odoo + NETTRADES tables exist)"
-    elif [[ "$has_odoo" == true ]] && [[ "$has_nettrades" == false ]] && [[ "$odoo_in_docker" == false ]]; then
-        # Odoo exists but no NETTRADES tables, and it's NOT a container from our stack – likely an external Odoo.
-        DEPLOYMENT_MODE="addon"
-        log_success "Deployment mode: ADDON (external Odoo exists, NETTRADES tables missing)"
-    elif [[ "$has_odoo" == true ]] && [[ "$odoo_in_docker" == true ]]; then
-        # Odoo is in a container from our project, but no NETTRADES tables – treat as HUB (we are doing a fresh install).
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB (Odoo container from this project, fresh install)"
-    else
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB (no Odoo or NETTRADES found)"
-    fi
-
-    export DEPLOYMENT_MODE
-}
-
-# Run detection
-detect_environment
+# nettrades-setup.sh says it: DETECTION_MODE is "spoke" for the profile node,
+# and "hub" for the others. When this script is run by itself, a GPU worker is
+# recognised by the address of its Coordinator (HUB_HOST). What else runs on
+# this computer or on the network never changes what is installed.
+# =============================================================================
+case "${DETECTION_MODE:-auto}" in
+    spoke | node) DEPLOYMENT_MODE="spoke" ;;
+    hub | coordinator | sub-hub) DEPLOYMENT_MODE="hub" ;;
+    auto) DEPLOYMENT_MODE="hub"
+        [[ -n "${HUB_HOST:-}" && "${SUB_HUB_MODE:-false}" != true ]] && DEPLOYMENT_MODE="spoke" ;;
+    *)
+        log_error "Unknown DETECTION_MODE '$DETECTION_MODE' (hub, coordinator or spoke)."
+        exit 1
+        ;;
+esac
+export DEPLOYMENT_MODE
 
 # -----------------------------------------------------------------------------
-# SPOKE DEPLOYMENT (Lightweight)
+# GPU WORKER
 # -----------------------------------------------------------------------------
 if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     log_header "SPOKE Deployment - Lightweight Node"
@@ -289,74 +160,22 @@ if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
         --token-file="$TOKEN_FILE"
 fi
 
+# Nothing below works without Docker.
+check_docker || exit 1
+
 # -----------------------------------------------------------------------------
-# ADDON DEPLOYMENT (Add to existing Odoo)
+# Auto-detect GPU and pick the compose invocation (shared helper)
 # -----------------------------------------------------------------------------
-if [[ "$DEPLOYMENT_MODE" == "addon" ]]; then
-    log_header "ADDON Deployment - Adding NETTRADES to Existing Odoo"
+# shellcheck source=lib/compose-gpu.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
 
-    # Detect Odoo installation path
-    ODOO_PATH=""
-    if command -v odoo &>/dev/null; then
-        ODOO_PATH=$(which odoo)
-    elif [[ -d "/usr/lib/python3/dist-packages/odoo" ]]; then
-        ODOO_PATH="/usr/lib/python3/dist-packages/odoo"
-    elif [[ -d "/usr/local/lib/python3.12/dist-packages/odoo" ]]; then
-        ODOO_PATH="/usr/local/lib/python3.12/dist-packages/odoo"
-    fi
-
-    if [[ -z "$ODOO_PATH" ]]; then
-        log_error "Could not detect Odoo installation path. ADDON mode requires Odoo installed on the host."
-        log_info "If you want a full platform deployment, use HUB mode (remove existing containers or set FORCE_HUB=true)."
-        exit 1
-    fi
-
-    log_info "Odoo installation found at: $ODOO_PATH"
-
-    # Copy NETTRADES modules to Odoo addons path
-    ADDONS_PATH="$ODOO_PATH/addons"
-    if [[ -d "$ADDONS_PATH" ]]; then
-        log_step "Copying NETTRADES modules to Odoo addons..."
-        cp -R "$PROJECT_ROOT/odoo-modules/nettrades_"* "$ADDONS_PATH/"
-        log_success "Modules copied"
-    else
-        log_error "Odoo addons path not found: $ADDONS_PATH"
-        exit 1
-    fi
-
-    # Create or update the database schema
-    log_step "Creating NETTRADES tables in existing Odoo database..."
-    DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
-    if [[ -f "$DEPLOY_DIR/init-db.sql" ]]; then
-        # Try to run SQL directly (requires password from .env)
-        if [[ -f "$DEPLOY_DIR/.env" ]]; then
-            # shellcheck source=/dev/null
-            source "$DEPLOY_DIR/.env"
-            PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -f "$DEPLOY_DIR/init-db.sql" 2>/dev/null || {
-                log_warning "Could not execute SQL directly. Trying via Odoo module installation..."
-            }
-        else
-            log_warning ".env not found – skipping direct SQL"
-        fi
-    fi
-
-    # Install NETTRADES modules via Odoo
-    log_step "Installing NETTRADES Odoo modules..."
-    if command -v odoo &>/dev/null; then
-        sudo odoo -d odoo -i nettrades_core --stop-after-init --log-level=info || {
-            log_warning "Odoo module installation failed. Please install manually."
-        }
-    fi
-
-    log_success "Addon deployment completed"
-    exit 0
+# The network that the proxy shares with the services it serves.
+if ! grep -q "^web$" < <(docker network ls --format '{{.Name}}'); then
+    docker network create web
 fi
 
 # =============================================================================
-# HUB DEPLOYMENT – FULL ORIGINAL PHASE-DEPLOY LOGIC
-# =============================================================================
-# The following code is the original phase-deploy.sh, preserved in its entirety.
-# It runs only when DEPLOYMENT_MODE is "hub".
+# THE COORDINATOR'S SERVICES
 # =============================================================================
 
 if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
@@ -376,8 +195,6 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # shellcheck source=lib/env-file.sh
     source "$SCRIPT_DIR/lib/env-file.sh"
     nettrades_ensure_env "$PROJECT_ROOT" || { log_error "Cannot continue without deploy/docker/.env"; exit 1; }
-
-    check_docker || exit 1
 
     # -------------------------------------------------------------------------
     # Set up paths
