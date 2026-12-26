@@ -142,6 +142,7 @@ from routes import (
     reviews_router,
     routing_router,
     runs_router,
+    service_accounts_router,
     settings_router,
     threads_router,
     wireguard_router,
@@ -614,6 +615,9 @@ app.include_router(files_router)
 app.include_router(reviews_router)
 app.include_router(knowledge_router)
 app.include_router(ratings_router)
+# Service accounts, the owners of machines' application keys (#378): each
+# route declares require_principal.
+app.include_router(service_accounts_router)
 
 
 # =============================================================================

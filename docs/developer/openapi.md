@@ -2317,6 +2317,144 @@ Validation Error
 
 
 
+## PUT /ratings/answers/{request_id}
+
+Rate Answer
+
+Whether an answer of a model helped, and if not, why.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| request_id | string | True |  |
+
+
+### Request Body
+
+[AnswerRating](#answerrating)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /ratings/models
+
+Rated Models
+
+How often the answers of each model helped.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| days | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /ratings/reviews/{item_id}
+
+Rate Review
+
+Whether an answer of an expert helped.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Request Body
+
+[ReviewRating](#reviewrating)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /ready
 
 Readiness Check
@@ -3886,6 +4024,16 @@ Successful Response
 | verdict | string |  |
 
 
+## AnswerRating
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| helpful |  |  |
+| reason |  |  |
+
+
 ## AskBody
 
 
@@ -3947,6 +4095,15 @@ exactly one of the two.
 | node_key |  |  |
 | principal_id |  |  |
 | public_key | string |  |
+
+
+## ReviewRating
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| helpful |  |  |
 
 
 ## SearchBody

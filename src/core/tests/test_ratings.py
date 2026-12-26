@@ -231,9 +231,9 @@ def test_ratings_shift_who_is_asked(setup):
 def test_who_sees_the_numbers(setup):
     rita, rita_id = setup.reviewer("rita")
     path = f"/review-fields/{setup.field}/reviewers"
+    item = answered(setup, rita)
     for i in range(5):
         who, _ = sign_in(setup.client, setup.dsn, f"p{i}", "member")
-        item = item if i else answered(setup, rita)
         assert put(setup, who, f"reviews/{item}", helpful=i > 0) == 204
         (mine,) = setup.client.get("/reviews/me", headers=rita).json()["fields"]
         # Fewer than 5: no share, because it could say who it was.
