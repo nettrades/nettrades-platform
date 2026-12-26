@@ -2875,6 +2875,101 @@ Validation Error
 
 
 
+## GET /identity/people/{principal_id}/erasure
+
+What Erasing Does
+
+What goes when the person's data are deleted, and what stays and why.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/people/{principal_id}/erasure
+
+Erase Person
+
+Delete what the platform knows about somebody whose account is closed,
+in the background. It can't be undone.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /identity/people/{principal_id}/password
 
 New Password For Person
@@ -7141,6 +7236,15 @@ null: as a wider rule says.
 |-------|------|-------------|
 | role | string |  |
 | ttl_seconds | integer |  |
+
+
+## _Erase
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| received_on |  |  |
 
 
 ## _Group

@@ -109,6 +109,11 @@ function people(method, url, body) {
     if (action === 'roles') who.roles = sent.roles;
     if (action === 'disable') Object.assign(who, { disabled_at: '2026-12-26T10:00:00Z', disabled_reason: sent.reason, disabled_by_name: 'Ada' });
     if (action === 'enable') who.disabled_at = null;
+    if (action === 'erasure') {
+        if (method === 'POST') who.erased_at = '2026-12-26T11:00:00Z';
+        const erasure = who.erased_at ? { received_on: '2026-12-20', started_at: who.erased_at, started_by_name: `Ada ${EVIL}`, deleted: { conversations: 2 }, finished_at: null } : null;
+        return [{ name: who.name, closed: true, erasure, goes: { conversations: erasure ? 0 : 2, questions: 0 }, stays: [{ what: 'conversations', count: 1, why: 'hold', holds: [`Case 7 ${EVIL}`] }] }];
+    }
     if (who) return [{ ...who, account: 'unavailable' }];
     const p = u.searchParams;
     const found = everybody.filter((x) => Boolean(x.disabled_at) === p.has('closed') && x.name.toLowerCase().includes((p.get('q') || '').toLowerCase()) && (!p.get('role') || x.roles.includes(p.get('role'))));
@@ -566,6 +571,33 @@ app.whenReady().then(async () => {
     await p.until('the closed accounts', `${rows}.length === 1 && ${rowOf('Mia')}?.textContent.includes('by Ada: left')`);
     await press(inRowOf('Mia', 'Open again'));
     await p.until('that nobody is closed', `${rows}[0].textContent === 'Nobody found.'`);
+
+    // Deleting what is known about a person: the reasons first, then the name typed.
+    Object.assign(everybody[1], { disabled_at: '2026-12-26T10:00:00Z', disabled_by_name: 'Ada', disabled_reason: 'left' });
+    await typeIn(inPeople('[type=search]'), 'mi');
+    await p.until('her again', `!!${rowOf('Mia')}`);
+    await press(inRowOf('Mia', 'Delete their data'));
+    const reasons = `${rowOf('Mia')}?.querySelector('.people-close')?.textContent`;
+    await p.until('what goes', `${reasons}?.includes('2 conversations')`);
+    checks.saysWhatGoesAndWhatStays = await p.js(`${harmless} && ${reasons}.includes('1 conversation, because of a hold: Case 7 <img') && ${reasons}.includes('This can’t be undone.')`);
+    if (process.env.SHOTS) {
+        await p.js(`${rowOf('Mia')}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage(); // the first one can be of the page before
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/people-erase.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await typeIn(`${rowOf('Mia')}.querySelector('[type=date]')`, '2026-12-20');
+    await typeIn(`${rowOf('Mia')}.querySelector('[type=text]')`, 'Somebody');
+    await press(`${rowOf('Mia')}.querySelector('.btn-danger')`);
+    await p.until('that the name is wrong', `${peopleSay} === 'The name is not the same. Nothing was deleted.'`);
+    checks.nothingIsDeletedByAccident = lastChange().includes('/enable');
+    await typeIn(`${rowOf('Mia')}.querySelector('[type=text]')`, everybody[1].name);
+    await press(`${rowOf('Mia')}.querySelector('.btn-danger')`);
+    await p.until('that it is under way', `${peopleSay}.startsWith('The data of Mia') && !!${inRowOf('Mia', 'What is kept')}`);
+    checks.deletesThePersonsData = lastChange() === `["POST","/people/${MIA}/erasure",{"received_on":"2026-12-20"}]`;
+    await press(inRowOf('Mia', 'What is kept'));
+    await p.until('what is kept', `${reasons}?.includes('Asked for on')`);
+    checks.saysWhatIsKept = await p.js(`${harmless} && !${rowOf('Mia')}.querySelector('.btn-danger') && !${inRowOf('Mia', 'Open again')}`);
+    Object.assign(everybody[1], { disabled_at: null, erased_at: null });
     await press(inPeople('.people-search [type=checkbox]'));
     await typeIn(inPeople('[type=search]'), 'olg');
     await p.until('who was looked for', `${rows}.length === 1 && !!${rowOf('Olga')}`);

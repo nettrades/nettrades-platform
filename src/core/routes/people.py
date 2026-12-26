@@ -10,6 +10,10 @@ ADR-034).
   POST   /identity/people/{id}/disable     {reason?} (admin)
   POST   /identity/people/{id}/enable      (admin)
   POST   /identity/people/{id}/password    a new first password (admin)
+  GET    /identity/people/{id}/erasure     what goes when their data are deleted,
+                                           and what stays and why (admin, auditor)
+  POST   /identity/people/{id}/erasure     {received_on?} -> 202: delete their data.
+                                           The account has to be closed (admin)
 
   GET    /identity/invitations?after=inv_...  open ones (admin, auditor)
   POST   /identity/invitations             {email, role, days?, account?} -> 201
@@ -32,7 +36,7 @@ sign-up.
 
 import logging
 import os
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -40,7 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 import tenancy
 from identity import access as identity_access
-from identity import accounts, people, principals
+from identity import accounts, erasure, people, principals
 from routes._shared import infra_pool
 
 logger = logging.getLogger(__name__)
@@ -75,6 +79,13 @@ class _Close(_Strict):
     reason: str = Field(default="", max_length=500)
 
 
+class _Erase(BaseModel):
+    # Not strict: a day comes as text.
+    model_config = ConfigDict(extra="forbid")
+
+    received_on: Optional[date] = None
+
+
 # -----------------------------------------------------------------------------
 # Helpers
 # -----------------------------------------------------------------------------
@@ -87,6 +98,7 @@ def _refusal(e: tenancy.TenancyError) -> HTTPException:
     for kind, code in (
         (people.NotAllowed, 403),
         (people.LastOwner, 409),
+        (people.NotNow, 409),
         (accounts.HasAccess, 409),
         (tenancy.NotFound, 404),
     ):
@@ -96,7 +108,7 @@ def _refusal(e: tenancy.TenancyError) -> HTTPException:
 
 
 def _plain(row: dict) -> dict:
-    return {k: v.isoformat() if isinstance(v, datetime) else v for k, v in row.items()}
+    return {k: v.isoformat() if isinstance(v, date) else v for k, v in row.items()}
 
 
 def _issuer(request: Request) -> str:
@@ -227,6 +239,8 @@ async def enable_person(
     try:
         person = await people.get(pool, principal_id)
         people.check_owner(person["roles"], _by_owner(caller))
+        if person["erased_at"]:
+            raise people.NotNow(people.ERASED)
         # The sign-in first: when it can't be opened, the account stays closed
         # and in the list of the closed ones, to try again.
         signin = await accounts.set_open(pool, _issuer(request), principal_id, True)
@@ -271,6 +285,44 @@ async def new_password_for_person(
     except tenancy.TenancyError as e:
         raise _refusal(e) from None
     return _made(made, response)
+
+
+@router.get("/people/{principal_id}/erasure", dependencies=[Depends(_reader)])
+async def what_erasing_does(principal_id: str, request: Request):
+    """What goes when the person's data are deleted, and what stays and why."""
+    pool = infra_pool(request)
+    try:
+        said = await erasure.report(pool, principal_id)
+    except tenancy.TenancyError as e:
+        raise _refusal(e) from None
+    if said["erasure"]:
+        by = said["erasure"]["started_by"]
+        names = await tenancy.names_of(pool, [by])
+        said["erasure"]["started_by_name"] = names[by]
+    return said
+
+
+@router.post("/people/{principal_id}/erasure", status_code=status.HTTP_202_ACCEPTED)
+async def erase_person(
+    principal_id: str,
+    request: Request,
+    req: Optional[_Erase] = None,
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """Delete what the platform knows about somebody whose account is closed,
+    in the background. It can't be undone."""
+    try:
+        await erasure.start(
+            infra_pool(request),
+            principal_id,
+            received_on=req.received_on if req else None,
+            by_owner=_by_owner(caller),
+            changed_by=caller.changed_by,
+        )
+    except tenancy.TenancyError as e:
+        raise _refusal(e) from None
+    logger.warning("the data of %s are deleted: %s", principal_id, caller.changed_by)
+    return await what_erasing_does(principal_id, request)
 
 
 # -----------------------------------------------------------------------------

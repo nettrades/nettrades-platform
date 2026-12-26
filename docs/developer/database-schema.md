@@ -71,6 +71,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_conversation`, `nettrades_message`, `nettrades_conversation_change` | [Conversations](conversations.md) of people with models and agents: title and texts encrypted, the words they are found by hashed, in 32 partitions by person; a record per deletion, download and upload, never what was in them (#643) | Shipped (0040) |
 | `nettrades_conversation_rules`, `nettrades_conversation_hold` | [How long conversations are kept](conversation-rules.md): every version of the rules, and the holds (#622) | Shipped (0041) |
 | `nettrades_conversation_access` | [Who may read other people's conversations](conversation-rules.md#reading-other-peoples-conversations): one person, why, whose and until when (#622) | Shipped (0042) |
+| `nettrades_erasure` | [Requests to delete a person's data](conversation-rules.md#deleting-a-persons-data): who, when, how many are gone, and whether something is still kept | Shipped (0043) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

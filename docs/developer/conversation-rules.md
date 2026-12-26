@@ -109,6 +109,18 @@ LangGraph keeps the state of each run in the database `checkpoints`, so that a r
 
 Measured in a database in memory, with 300,000 runs of five steps each: 60,000 old ones removed in 5.7 s, and 0.08 s when there is nothing to remove.
 
-## Not there yet
+## Deleting a person's data
 
-This is the next part of #622: answering a person's request to delete their data.
+When somebody asks for it, an administrator has their data deleted ([how](../user/people-and-roles.md#when-somebody-asks-you-to-delete-their-data)). The code is `src/core/identity/erasure.py`, on migration 0043.
+
+- **What counts:** "keep at least" and holds. "People may delete" and "delete after" are about ordinary days, so they don't keep anything after such a request.
+- **A question to an expert** is held like a conversation, and its person can't delete it while a hold covers it.
+- **The account has to be closed first.** After that it can't be opened again or given a role. Only an owner starts it for an owner.
+- **The job `people.erase`** does the work, at once and then every day, for as long as something is kept. Each step can be done again. While the sign-in service doesn't answer, the rest is deleted, and the account is tried again.
+- **The record** has when it was started, by whom, and how many of each are gone. The records of changes only have IDs of people and invitations. A page looks the names up when it shows them.
+- **A restored backup** gets the requests back, and the job goes on from there.
+
+```
+GET  /identity/people/{id}/erasure    for administrators and auditors: what goes, what stays and why
+POST /identity/people/{id}/erasure    {"received_on"}: starts it, and answers with the same
+```

@@ -148,6 +148,12 @@ class Rules:
             s.hidden if hidden else s.visible for s in self._all(workspace_id, kind)
         )
 
+    def keep(self, workspace_id: str, kind: str) -> int:
+        """Days after the last message for which a conversation is kept also
+        when its person has the right to have it deleted (identity/erasure.py):
+        "may delete" and "delete after" don't count for that."""
+        return max(s.keep_days for s in self._all(workspace_id, kind))
+
     def days_anywhere(self, kind: str) -> Optional[int]:
         """The longest of all workspaces, for what belongs to none."""
         everywhere = _named(*(v["rules"] for v in self.versions))
@@ -341,15 +347,18 @@ async def change(pool, rules: Any, *, version: int, changed_by: str) -> None:
 
 # What a hold covers. The days are those of UTC.
 _ACTIVE = "(h.ends_at IS NULL OR h.ends_at > now())"
-HELD = (
-    "EXISTS (SELECT 1 FROM nettrades_conversation_hold h"
+_HOLDS = (
+    " FROM nettrades_conversation_hold h"
     f" WHERE {_ACTIVE}"
     " AND (h.people = '{}' OR c.principal_id = ANY(h.people))"
     " AND (h.workspaces = '{}' OR c.workspace_id = ANY(h.workspaces))"
     " AND (h.first_day IS NULL OR c.changed_at >= h.first_day::timestamp AT TIME ZONE 'UTC')"
     " AND (h.last_day IS NULL OR c.created_at"
-    " < (h.last_day + 1)::timestamp AT TIME ZONE 'UTC'))"
+    " < (h.last_day + 1)::timestamp AT TIME ZONE 'UTC')"
 )
+# Both for a row c with principal_id, workspace_id, created_at and changed_at.
+HELD = f"EXISTS (SELECT 1{_HOLDS})"
+HOLDS_OF = f"ARRAY(SELECT h.name{_HOLDS} ORDER BY 1)"
 
 
 async def more_deleted(pool, rules: Any) -> dict:

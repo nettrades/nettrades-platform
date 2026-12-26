@@ -485,20 +485,24 @@ async def workspace_names(pool, workspace_ids: Iterable[str]) -> dict[str, str]:
 async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:
     """The names a screen shows for who made a change, by what the change
     records hold (access.Caller.changed_by): a person's display name, or the
-    name that a service gave ("service:Ada"). "" when there is none to show.
+    name that a service gave ("service:Ada"). For what was changed it knows
+    people and the address of an invitation. "" when there is none to show.
     Reading names never fails: a screen without them is still useful."""
     names = {}
     for value in changed_by:
         kind, _, name = value.partition(":")
         names[value] = name if kind in ("service", "development") else ""
     people = [value for value in names if value.startswith("prn_")]
-    if people:
+    invitations = [value for value in names if value.startswith("inv_")]
+    if people or invitations:
         try:
             async with pool.connection() as conn:
                 cur = await conn.execute(
                     "SELECT principal_id, display_name FROM nettrades_principal"
-                    " WHERE principal_id = ANY(%s)",
-                    (people,),
+                    " WHERE principal_id = ANY(%s) UNION ALL"
+                    " SELECT invitation_id, email FROM nettrades_invitation"
+                    " WHERE invitation_id = ANY(%s)",
+                    (people, invitations),
                 )
                 names.update(await cur.fetchall())
         except Exception as e:

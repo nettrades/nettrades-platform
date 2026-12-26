@@ -119,6 +119,7 @@ import usage
 from governance import fairness
 from identity import access as identity_access
 from identity import accounts as identity_accounts
+from identity import erasure as identity_erasure
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
@@ -305,6 +306,7 @@ JOB_MODULES = (
     reviews,
     ratings,
     identity_accounts,
+    identity_erasure,
     application_keys,
     fairness,
     usage,

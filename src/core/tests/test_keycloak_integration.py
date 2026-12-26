@@ -611,7 +611,7 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
     from fastapi.testclient import TestClient
 
     import schema_migrate as sm
-    from identity import access, tokens
+    from identity import access, erasure, tokens
 
     infra, ckpt = pg_database(), pg_database()
     sm.migrate(
@@ -690,6 +690,23 @@ def test_an_invited_person_signs_in_and_a_closed_one_does_not(
             json={"email": email, "role": "admin"},
         )
         assert r.status_code == 409 and _renews(configured, signed_in)
+
+        # Their data are deleted: the account is gone, and the same address is
+        # somebody new.
+        client.post(f"{path}/disable", headers=service)
+        assert client.post(f"{path}/erasure", headers=service).status_code == 202
+        client.portal.call(erasure.carry_out, app_module.app.state.db.infra, mia)
+        assert _session(configured, email, again)[0] is None
+        r = client.get(f"{path}/erasure", headers=service).json()
+        assert r["erasure"]["finished_at"] and r["name"] == erasure.NO_NAME
+        r = client.post(
+            "/identity/invitations",
+            headers=service,
+            json={"email": email, "role": "member"},
+        )
+        assert r.json()["account"] == "ready", r.text
+        signed_in, _ = _session(configured, email, r.json()["first_password"], own)
+        assert me(signed_in).json()["principal_id"] != mia
 
 
 @docker_required

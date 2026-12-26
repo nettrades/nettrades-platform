@@ -359,7 +359,7 @@ const showChanges = (before) => fill('changes-list', async () => {
         changes.length ? table(['When', 'Part', 'What', 'By'], changes.map((c) => [
             new Date(c.changed_at).toLocaleString(),
             PARTS[c.domain] || c.domain,
-            [h('strong', {}, c.action.replaceAll('_', ' ')), ` ${c.target}`, whatChanged(c.detail).map((line) => h('div', { class: 'hint' }, line))],
+            [h('strong', {}, c.action.replaceAll('_', ' ')), ` ${c.target_name || c.target}`, whatChanged(c.detail).map((line) => h('div', { class: 'hint' }, line))],
             c.changed_by_name || c.changed_by || '—',
         ])) : note('Nothing was changed here yet.'),
         h('div', { class: 'row' },

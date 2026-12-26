@@ -115,6 +115,7 @@ A backup is older than what people decided after it. So before the restore repla
 | Conversations that people deleted | Deleted again |
 | [Rules for conversations](conversation-rules.md), holds, and who may read conversations for an audit | As they were just before the restore |
 | The record of deletions, holds and reading | Complete |
+| [Data deleted at a person's request](../user/people-and-roles.md#when-somebody-asks-you-to-delete-their-data) | Deleted again |
 | Closed accounts; roles and memberships taken away | Still closed and taken away |
 | Revoked API keys, invitations, join tokens, NODEs and VPN connections | Still revoked |
 | A stricter operational mode | Still the stricter one |

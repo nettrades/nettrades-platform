@@ -595,6 +595,11 @@ class KeycloakAdmin:
     def end_sessions(self, user_id: str) -> None:
         self._call("POST", f"/realms/{REALM}/users/{quote(user_id)}/logout")
 
+    def remove_person(self, user_id: str) -> None:
+        """Delete the account. One that is gone already is fine."""
+        path = f"/realms/{REALM}/users/{quote(user_id)}"
+        self._call("DELETE", path, ok=(200, 204, 404))
+
     def set_enabled(self, user_id: str, enabled: bool) -> None:
         """Lets the person sign in, or not. Either way their sessions end: one
         that is older than the decision never goes on."""

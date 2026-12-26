@@ -932,6 +932,25 @@
         "title": "_EnrolmentTokenRequest",
         "type": "object"
       },
+      "_Erase": {
+        "additionalProperties": false,
+        "properties": {
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          }
+        },
+        "title": "_Erase",
+        "type": "object"
+      },
       "_Group": {
         "additionalProperties": false,
         "properties": {
@@ -5031,6 +5050,103 @@
           }
         },
         "summary": "Enable Person",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/people/{principal_id}/erasure": {
+      "get": {
+        "description": "What goes when the person's data are deleted, and what stays and why.",
+        "operationId": "what_erasing_does_identity_people__principal_id__erasure_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What Erasing Does",
+        "tags": [
+          "identity"
+        ]
+      },
+      "post": {
+        "description": "Delete what the platform knows about somebody whose account is closed,\nin the background. It can't be undone.",
+        "operationId": "erase_person_identity_people__principal_id__erasure_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/_Erase"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Person",
         "tags": [
           "identity"
         ]

@@ -10,6 +10,8 @@
 --     so what a hold covers stays, and the record of it is complete.
 --   - Who was closed, and what was revoked or removed, stays so. A NODE keeps
 --     the key that it has now.
+--   - Data that were deleted because their person asked for it are deleted again:
+--     the job people.erase does it as soon as the services are there.
 --   - The operational mode is the stricter one of the two.
 --
 --   Nothing is given back this way: people, keys and roles that were added since
@@ -114,6 +116,19 @@ BEGIN
      WHERE line->>'kind' = 'member' AND t.principal_id = line #>> '{row,principal_id}'
        AND t.workspace_id = line #>> '{row,workspace_id}' AND t.role <> line #>> '{row,role}';
     GET DIAGNOSTICS number = ROW_COUNT; what := 'roles in workspaces'; RETURN NEXT;
+
+    INSERT INTO nettrades_erasure AS e (principal_id, received_on, started_by, started_at)
+        SELECT r.principal_id, r.received_on, r.started_by, r.started_at
+          FROM carried, jsonb_populate_record(NULL::nettrades_erasure, line->'row') r
+         WHERE line->>'kind' = 'erasure'
+           AND EXISTS (SELECT 1 FROM nettrades_principal p WHERE p.principal_id = r.principal_id)
+        ON CONFLICT DO NOTHING;
+    -- One that was finished when the backup was made has nothing in it.
+    SELECT count(*) INTO number FROM nettrades_erasure WHERE finished_at IS NULL;
+    what := 'people whose data are deleted again'; RETURN NEXT;
+    IF number > 0 THEN
+        UPDATE nettrades_job SET next_run_at = now() WHERE name = 'people.erase';
+    END IF;
 
     WITH now AS (
         SELECT line #>> '{row,mode}' AS mode FROM carried WHERE line->>'kind' = 'mode'

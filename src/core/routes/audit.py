@@ -61,8 +61,18 @@ async def list_changes(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="the changes can't be read",
         ) from None
-    names = await tenancy.names_of(pool, {c["changed_by"] for c in changes})
+    # The names are those of today. The records themselves only have IDs.
+    names = await tenancy.names_of(
+        pool, {c[k] for c in changes for k in ("changed_by", "target")}
+    )
     return {
-        "changes": [c | {"changed_by_name": names[c["changed_by"]]} for c in changes],
+        "changes": [
+            c
+            | {
+                "changed_by_name": names[c["changed_by"]],
+                "target_name": names[c["target"]],
+            }
+            for c in changes
+        ],
         "next": following,
     }
