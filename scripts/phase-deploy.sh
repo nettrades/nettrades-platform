@@ -129,7 +129,19 @@ export IS_WSL
 # and "hub" for the others. When this script is run by itself, a GPU worker is
 # recognised by the address of its Coordinator (HUB_HOST). What else runs on
 # this computer or on the network never changes what is installed.
-# ======================================================================
+# =============================================================================
+case "${DETECTION_MODE:-auto}" in
+    spoke | node) DEPLOYMENT_MODE="spoke" ;;
+    hub | coordinator | sub-hub) DEPLOYMENT_MODE="hub" ;;
+    auto) DEPLOYMENT_MODE="hub"
+        [[ -n "${HUB_HOST:-}" && "${SUB_HUB_MODE:-false}" != true ]] && DEPLOYMENT_MODE="spoke" ;;
+    *)
+        log_error "Unknown DETECTION_MODE '$DETECTION_MODE' (hub, coordinator or spoke)."
+        exit 1
+        ;;
+esac
+export DEPLOYMENT_MODE
+
 # -----------------------------------------------------------------------------
 # GPU WORKER
 # -----------------------------------------------------------------------------
