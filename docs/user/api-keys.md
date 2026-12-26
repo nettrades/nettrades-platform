@@ -1,0 +1,44 @@
+# API keys: use the AI from your own programs
+
+With an API key, a program on your computer uses the AI of your organisation: a code editor, a script, or any tool that works with the API of OpenAI. What you send stays on your organisation's own computers, and there is no bill per request from an AI company.
+
+## Make a key
+
+1. Open the chat and press **🔑 My API keys** in the sidebar.
+2. Press **New key** and give it a name that says where you use it, for example "Editor on my laptop".
+3. Leave **Use the AI models** ticked. Tick **Run agents** only for a program that starts agents.
+4. Choose how long the key lasts, and press **Make the key**.
+5. Copy the key and the address into your program.
+
+The key is shown only once. If you lose it, revoke it and make a new one.
+
+Make one key for each program. You can then revoke one and the others go on working.
+
+## Put it into a program
+
+| The program asks for | Give it |
+|---|---|
+| API key | The key, which begins with `ntk_c_` |
+| Base URL, API base or endpoint | The address below the key, such as `https://ai.example.org/api/v1` |
+| Model | A model from the list that the program offers, or the name that your administrator tells you |
+
+Developers find examples and every detail in the [inference API](../developer/inference-api.md).
+
+## Before a key ends
+
+The page shows in yellow which keys end in the next 14 days. Make a new key, put it into the program, and revoke the old one.
+
+## If somebody else may have seen a key
+
+Press **Revoke** next to it at once, and make a new one. Revoking counts from the next request and can't be undone.
+
+## For administrators
+
+Under **🔑 API keys** in the admin console you see every key: whose it is, what it may do, when it was last used and how often. You never see the key itself.
+
+- **Find a key** by its name, its owner or its last four characters, for example when one turns up in a place where it shouldn't be. Then **Revoke** it.
+- **Accounts for machines** are for programs that belong to nobody in particular, such as a server that writes a report every night. Add an account, then press **New key** next to it. The account can't sign in and can use nothing but its keys.
+- **Limits**: a key can be held to a number of requests a minute and a day.
+- Under **Settings** you choose how long a new key can last (a year unless you change it) and whether people can make keys for themselves.
+
+Keys stop by themselves when their owner's account is closed, or when the owner leaves the workspace that the key is for. Every key that is made or revoked is under **Changes**.

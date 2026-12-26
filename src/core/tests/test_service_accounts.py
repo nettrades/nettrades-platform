@@ -33,6 +33,12 @@ def create(client, headers, name="Nightly job", **body):
     return r.json()
 
 
+def listed(client, headers, **params):
+    r = client.get(URL, headers=headers, params=params)
+    assert r.status_code == 200, r.text
+    return r.json()["service_accounts"]
+
+
 def changes(dsn, target):
     return rows(
         dsn,
@@ -60,7 +66,7 @@ def test_an_administrator_makes_an_account_that_a_key_can_be_made_for(coordinato
 
     key = new_key(client, admin, principal_id=bot)
     assert client.get("/assistants", headers=bearer(key["key"])).status_code == 200
-    assert client.get(URL, headers=admin).json() == [made]
+    assert listed(client, admin) == [made]
 
 
 def tenancy_roles(dsn, principal_id):
@@ -97,7 +103,7 @@ def test_an_account_is_made_with_all_its_workspaces_or_not_at_all(coordinator):
         r = client.post(URL, headers=admin, json={"name": "x", "workspace_ids": ids})
         assert r.status_code == status, (ids, r.text)
     # Nothing of the refused ones is left.
-    assert [a["name"] for a in client.get(URL, headers=admin).json()] == ["Nightly job"]
+    assert [a["name"] for a in listed(client, admin)] == ["Nightly job"]
 
 
 def test_disabling_an_account_revokes_its_keys_in_the_same_step(coordinator):
@@ -117,6 +123,9 @@ def test_disabling_an_account_revokes_its_keys_in_the_same_step(coordinator):
     assert off["disabled_reason"] == "replaced by a new job"
     assert client.get("/assistants", headers=bearer(key["key"])).status_code == 401
     assert client.get("/assistants", headers=bearer(other["key"])).status_code == 200
+    # It is with the disabled ones now.
+    assert bot not in [a["principal_id"] for a in listed(client, admin)]
+    assert listed(client, admin, disabled=True) == [off]
     # No new key for it.
     r = client.post(
         "/application-keys",
@@ -131,11 +140,26 @@ def test_disabling_an_account_revokes_its_keys_in_the_same_step(coordinator):
     assert [c[0] for c in changes(dsn, bot)].count("disable_principal") == 1
 
 
+def test_the_list_comes_in_pages_and_is_searched_by_name(coordinator):
+    client, _ = coordinator
+    for name in ("Nightly report", "Backup", "Editor", "Night watch"):
+        create(client, SERVICE, name=name)
+    page = client.get(URL, headers=SERVICE, params={"limit": 3}).json()
+    names = [a["name"] for a in page["service_accounts"]]
+    assert names == ["Night watch", "Editor", "Backup"] and page["may_change"]
+    rest = client.get(URL, headers=SERVICE, params={"after": page["next"]}).json()
+    assert [a["name"] for a in rest["service_accounts"]] == ["Nightly report"]
+    assert rest["next"] is None
+    found = listed(client, SERVICE, q=" NIGHT ")
+    assert [a["name"] for a in found] == ["Night watch", "Nightly report"]
+    assert client.get(URL, headers=SERVICE, params={"after": "x"}).status_code == 422
+
+
 def test_people_are_not_service_accounts(coordinator):
     client, dsn = coordinator
     admin, ada = sign_in(client, dsn, "ada", "admin")
     _, mia = sign_in(client, dsn, "mia", "member")
-    assert client.get(URL, headers=admin).json() == []
+    assert listed(client, admin) == []
     for who in (mia, ada, tenancy.new_id("prn"), "prn_x"):
         r = client.post(f"{URL}/{who}/disable", headers=admin)
         assert r.status_code == 404, (who, r.text)
@@ -198,7 +222,7 @@ def test_an_application_key_is_refused(coordinator):
 def test_values_that_are_not_valid_are_refused(coordinator, body):
     client, _ = coordinator
     assert client.post(URL, headers=SERVICE, json=body).status_code == 422
-    assert client.get(URL, headers=SERVICE).json() == []
+    assert listed(client, SERVICE) == []
 
 
 def test_a_reason_that_is_too_long_is_refused(coordinator):
@@ -206,4 +230,4 @@ def test_a_reason_that_is_too_long_is_refused(coordinator):
     bot = create(client, SERVICE)["principal_id"]
     r = client.post(f"{URL}/{bot}/disable", headers=SERVICE, json={"reason": "x" * 501})
     assert r.status_code == 422
-    assert client.get(URL, headers=SERVICE).json()[0]["disabled_at"] is None
+    assert listed(client, SERVICE)[0]["disabled_at"] is None

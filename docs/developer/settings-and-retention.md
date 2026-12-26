@@ -37,6 +37,8 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `reviews.answer_minutes` | How many minutes an expert has for a question before the next one is asked | 240 | 5–20160 |
 | `reviews.use_ratings` | Whether experts whose answers helped are asked a little more often | 1 (yes) | 0–1 |
 | `reviews.show_ratings` | Whether administrators see how each expert is rated | 0 (no) | 0–1 |
+| `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
+| `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.
 

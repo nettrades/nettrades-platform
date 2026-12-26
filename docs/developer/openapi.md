@@ -187,15 +187,21 @@ Validation Error
 
 ## GET /application-keys
 
-List Application Keys
+Find Application Keys
 
+The keys that the caller may see, those in use or those that ended.
 
 
 ### Parameters
 
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
+| q | string | False |  |
+| ended | boolean | False |  |
+| mine | boolean | False |  |
 | principal_id |  | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
 
 
 ### Responses
@@ -230,13 +236,14 @@ Validation Error
 
 Create Application Key
 
+Make a key. It is in this answer only.
 
 
 
 
 ### Request Body
 
-[_ApplicationKeyRequest](#_applicationkeyrequest)
+[routes__application_keys___Create](#routes__application_keys___create)
 
 
 
@@ -276,6 +283,7 @@ Validation Error
 
 Revoke Application Key
 
+Revoke a key. It stops at once, for good.
 
 
 ### Parameters
@@ -1173,11 +1181,19 @@ Validation Error
 
 ## GET /identity/service-accounts
 
-List Service Accounts
+Find Service Accounts
 
-Every service account, with its workspaces.
+The service accounts, with their workspaces.
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+| disabled | boolean | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
 
 
 ### Responses
@@ -1187,6 +1203,20 @@ Every service account, with its workspaces.
 
 Successful Response
 
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -1205,7 +1235,7 @@ Make a service account, for the application keys of a machine.
 
 ### Request Body
 
-[_Create](#_create)
+[routes__service_accounts___Create](#routes__service_accounts___create)
 
 
 
@@ -4848,21 +4878,6 @@ exactly one of the two.
 | responses | boolean |  |
 
 
-## _ApplicationKeyRequest
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| expires_in_days |  |  |
-| name | string |  |
-| principal_id |  |  |
-| quota_per_day |  |  |
-| quota_per_minute |  |  |
-| scopes | array |  |
-| workspace_id |  |  |
-
-
 ## _AutoModel
 
 
@@ -4891,16 +4906,6 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason | string |  |
-
-
-## _Create
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| name | string |  |
-| workspace_ids |  |  |
 
 
 ## _Disable
@@ -4994,7 +4999,7 @@ exactly one of the two.
 | previous_mode |  |  |
 
 
-## _RevokeRequest
+## _Revoke
 
 
 
@@ -5075,3 +5080,28 @@ A sample request, without its content.
 |-------|------|-------------|
 | enabled | boolean |  |
 | every_seconds |  |  |
+
+
+## routes__application_keys___Create
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| expires_in_days |  |  |
+| name | string |  |
+| principal_id |  |  |
+| quota_per_day |  |  |
+| quota_per_minute |  |  |
+| scopes | array |  |
+| workspace_id |  |  |
+
+
+## routes__service_accounts___Create
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| workspace_ids |  |  |

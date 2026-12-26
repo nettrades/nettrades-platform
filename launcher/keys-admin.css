@@ -1,0 +1,43 @@
+/* =============================================================================
+   FILE: launcher/keys-admin.css
+   PURPOSE:
+     How the API keys look (keys-admin.js), in the Launcher and on the
+     Coordinator's web pages, light and dark. The colours of the page are used
+     where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.keys-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.keys-admin h3, .keys-admin h4, .keys-admin p, .keys-admin ul { margin: 0; padding: 0; }
+.keys-admin h4 { margin-top: 24px; font-size: 14px; }
+.keys-admin ul { list-style: none; }
+.keys-admin small { display: block; font-size: 12px; color: var(--muted, #8a9bb5); }
+.keys-admin code { font-size: 13px; overflow-wrap: anywhere; }
+.keys-hint { margin-bottom: 12px !important; font-size: 13px; color: var(--muted, #8a9bb5); }
+.keys-list { margin: 8px 0 12px !important; }
+.keys-list > li { padding: 10px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.keys-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.keys-row > span:first-child { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+.keys-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.keys-search { margin-top: 16px; }
+.keys-admin label { font-size: 13px; }
+.keys-form {
+    display: grid; gap: 10px; margin-top: 10px; padding-inline-start: 16px;
+    border-inline-start: 2px solid var(--border, rgba(255, 255, 255, 0.18));
+}
+.keys-form > label { display: flex; align-items: baseline; gap: 6px; }
+.keys-form summary { cursor: pointer; font-size: 13px; }
+.keys-form details .keys-buttons { margin-top: 8px; }
+.keys-admin input:not([type="checkbox"]), .keys-admin select {
+    width: auto; min-width: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.keys-buttons > input:not([type="checkbox"]) { flex: 1 1 16em; }
+.keys-admin input[type="checkbox"] { width: auto; margin: 0 4px 0 0; }
+.keys-new:not(:empty) { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid var(--blue, #4a8aff); border-radius: 8px; }
+.keys-new code { flex: 1 1 16em; padding: 8px 10px; user-select: all; background: var(--bg, #14141f); border-radius: 6px; }
+.keys-admin .keys-soon { color: var(--warning, #e3b341); }
+.keys-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.keys-status { margin-top: 12px !important; font-size: 13px; }
+.keys-status:empty { display: none; }
+.keys-admin .failed { color: var(--danger, #ff7b72); }

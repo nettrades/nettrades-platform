@@ -47,11 +47,11 @@ test('nothing else is passed on', async () => {
     const w = world();
     for (const req of [
         undefined, {}, { method: 'GET' }, { method: 'GET', path: 7 }, { method: 'GET', path: 'http://[' },
-        { method: 'GET', path: '/application-keys' },
+        { method: 'DELETE', path: '/application-keys' },
         { method: 'DELETE', path: '/router-policy' },
         { method: 'PUT', path: '/model-rules/everyone' },
-        { method: 'GET', path: '/model-rules/../application-keys' },
-        { method: 'GET', path: '/model-rules/%2e%2e/application-keys' },
+        { method: 'GET', path: '/model-rules/../rpc-models' },
+        { method: 'GET', path: '/model-rules/%2e%2e/rpc-models' },
         { method: 'GET', path: '//elsewhere.example/model-rules' },
         { method: 'GET', path: '/\\elsewhere.example/model-rules' },
         { method: 'GET', path: '@elsewhere.example/model-rules' },

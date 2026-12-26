@@ -125,6 +125,7 @@ from node_health import get_health_monitor
 # Route modules (preserved from original)
 # -----------------------------------------------------------------------------
 from routes import (
+    application_keys_router,
     assistants_router,
     audit_router,
     files_router,
@@ -283,7 +284,14 @@ async def _load_node_inventory_into_monitor(pool=None):
 
 # The modules whose background jobs (@jobs.job) this service does. Importing
 # one makes its jobs known.
-JOB_MODULES = (retention, files, reviews, ratings, identity_accounts)
+JOB_MODULES = (
+    retention,
+    files,
+    reviews,
+    ratings,
+    identity_accounts,
+    application_keys,
+)
 
 
 def _infra_pool():
@@ -621,6 +629,7 @@ app.include_router(ratings_router)
 # Service accounts, the owners of machines' application keys (#378): each
 # route declares require_principal.
 app.include_router(service_accounts_router)
+app.include_router(application_keys_router)
 # The people, their roles and invitations (#272): each route declares
 # require_principal.
 app.include_router(people_router)
@@ -1511,152 +1520,6 @@ async def identity_me(
             "default_workspace_id"
         ],
     }
-
-
-# =============================================================================
-# APPLICATION KEYS (#179, ADR-044)
-# =============================================================================
-# Keys for the public API (application_keys.py). Managing them needs a
-# signed-in principal or the service key, never an application key
-# (require_principal refuses one with 403).
-#
-#   POST /application-keys               make a key; the key is in this answer
-#                                        only, and is never shown again
-#   GET  /application-keys               the caller's keys; an administrator
-#                                        or auditor sees every key
-#   POST /application-keys/{id}/revoke   the key's owner or an administrator
-#
-# A person makes keys for themselves. A key for a machine belongs to a
-# service account, made by an administrator (principal_id names it).
-# =============================================================================
-_signed_in = identity_access.require_principal()
-
-
-class _ApplicationKeyRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    name: str = Field(min_length=1, max_length=application_keys.MAX_NAME)
-    scopes: list[Literal["inference", "models:read", "agents", "review"]] = Field(
-        min_length=1, max_length=4
-    )
-    workspace_id: Optional[str] = None
-    principal_id: Optional[str] = None
-    expires_in_days: Optional[int] = Field(
-        default=None, ge=1, le=application_keys.MAX_DAYS
-    )
-    quota_per_minute: Optional[int] = Field(
-        default=None, ge=1, le=application_keys.MAX_PER_MINUTE
-    )
-    quota_per_day: Optional[int] = Field(
-        default=None, ge=1, le=application_keys.MAX_PER_DAY
-    )
-
-
-class _RevokeRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    reason: str = Field(default="", max_length=500)
-
-
-def _administers_keys(caller: identity_access.Caller) -> bool:
-    """The service key, the development opt-out, or an administrator."""
-    return caller.kind != "principal" or identity_access.has_role(
-        caller.roles, ("admin",)
-    )
-
-
-@app.post("/application-keys", status_code=status.HTTP_201_CREATED)
-async def create_application_key(
-    req: _ApplicationKeyRequest,
-    caller: identity_access.Caller = Depends(_signed_in),
-):
-    pool = _require_infra_pool()
-    owner = req.principal_id or caller.principal_id
-    if owner is None:
-        raise HTTPException(
-            status_code=422,
-            detail="principal_id is needed: name the service account the key is for",
-        )
-    if owner != caller.principal_id:
-        # Only an administrator makes a key for someone else, and only for a
-        # service account: a person's key is made by that person.
-        if not _administers_keys(caller):
-            raise HTTPException(
-                status_code=403, detail="only an administrator makes keys for others"
-            )
-        try:
-            target = await tenancy.resolve_principal(pool, owner)
-        except tenancy.Invalid as e:
-            raise HTTPException(status_code=422, detail=str(e)) from None
-        if target is None:
-            raise HTTPException(status_code=404, detail=f"no principal {owner}")
-        if target["kind"] != "service_account":
-            raise HTTPException(
-                status_code=403,
-                detail="a key for a person is made by that person; keys for "
-                "machines belong to a service account",
-            )
-    try:
-        key, record = await application_keys.create(
-            pool,
-            principal_id=owner,
-            workspace_id=req.workspace_id,
-            name=req.name,
-            scopes=list(req.scopes),
-            expires_in_days=req.expires_in_days,
-            quota_per_minute=req.quota_per_minute,
-            quota_per_day=req.quota_per_day,
-            created_by=caller.changed_by,
-        )
-    except (application_keys.Invalid, tenancy.Invalid) as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
-    except application_keys.NotFound as e:
-        raise HTTPException(status_code=404, detail=str(e)) from None
-    body = application_keys.public(record)
-    body["key"] = key  # shown once; the Coordinator keeps only its hash
-    return JSONResponse(
-        status_code=status.HTTP_201_CREATED,
-        content=body,
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-@app.get("/application-keys")
-async def list_application_keys(
-    principal_id: Optional[str] = None,
-    caller: identity_access.Caller = Depends(_signed_in),
-):
-    sees_all = _administers_keys(caller) or identity_access.has_role(
-        caller.roles, ("auditor",)
-    )
-    if not sees_all:
-        if principal_id not in (None, caller.principal_id):
-            raise HTTPException(status_code=403, detail="you can list only your keys")
-        principal_id = caller.principal_id
-    rows = await application_keys.list_keys(
-        _require_infra_pool(), principal_id=principal_id
-    )
-    return [application_keys.public(r) for r in rows]
-
-
-@app.post("/application-keys/{key_id}/revoke")
-async def revoke_application_key(
-    key_id: str,
-    req: Optional[_RevokeRequest] = None,
-    caller: identity_access.Caller = Depends(_signed_in),
-):
-    owner = None if _administers_keys(caller) else caller.principal_id
-    try:
-        row = await application_keys.revoke(
-            _require_infra_pool(),
-            key_id,
-            reason=req.reason if req else "",
-            changed_by=caller.changed_by,
-            owner=owner,
-        )
-    except (application_keys.NotFound, tenancy.Invalid):
-        raise HTTPException(status_code=404, detail="no such application key") from None
-    except application_keys.Invalid as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
-    return application_keys.public(row)
 
 
 # =============================================================================

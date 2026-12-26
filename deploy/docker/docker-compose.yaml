@@ -688,7 +688,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
-      - "traefik.http.routers.nettrades-ui.rule=Host(`${DOMAIN}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))"
+      - "traefik.http.routers.nettrades-ui.rule=Host(`${DOMAIN}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/workspaces`) || Path(`/keys`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))"
       - traefik.http.routers.nettrades-ui.priority=100
       - traefik.http.routers.nettrades-ui.entrypoints=websecure
       - traefik.http.routers.nettrades-ui.tls=true

@@ -120,7 +120,7 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |
 | `GET /v1/models`, `POST /v1/chat/completions`, `POST /runs` | yes, and application keys | any, in a workspace they are a member of |
-| `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key |
+| `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key. With `keys.people_may_make` off, only an admin makes keys |
 
 `owner` holds every role. The service key keeps working for service-to-service calls until ADR-044's service identities replace it. A token sent to any other route is refused (401): the middleware lets a JWT through only to routes that declare `require_principal`, or `require_access` with `people=True`.
 

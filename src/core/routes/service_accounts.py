@@ -3,9 +3,9 @@
 """Service accounts: the owners of keys for scripts and machines (#378,
 ADR-034, ADR-044).
 
-  GET  /identity/service-accounts
-        every account with its workspaces, disabled ones included, the
-        newest first (admin, auditor)
+  GET  /identity/service-accounts?q=night&disabled=false&after=prn_...
+        the accounts with their workspaces, the newest first, 20 at a time
+        (admin, auditor). "next" is the "after" of the next page
   POST /identity/service-accounts
         {name, workspace_ids?} -> 201 (admin). Without workspaces it is a
         member of the default one. It has no role of the organisation: with
@@ -23,7 +23,7 @@ writes a tenancy change record that names the caller.
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, ConfigDict, Field
 
 import tenancy
@@ -68,11 +68,29 @@ async def _body(pool, accounts: list[dict]) -> list[dict]:
     return [_shown(a, names) for a in accounts]
 
 
-@router.get("", dependencies=[Depends(_reader)])
-async def list_service_accounts(request: Request):
-    """Every service account, with its workspaces."""
+@router.get("")
+async def find_service_accounts(
+    request: Request,
+    q: str = Query("", max_length=200),
+    disabled: bool = False,
+    after: Optional[str] = None,
+    limit: int = Query(20, ge=1, le=100),
+    caller: identity_access.Caller = Depends(_reader),
+):
+    """The service accounts, with their workspaces."""
     pool = infra_pool(request)
-    return await _body(pool, await tenancy.list_service_accounts(pool))
+    try:
+        rows = await tenancy.find_service_accounts(
+            pool, q, limit + 1, disabled=disabled, after=after
+        )
+    except tenancy.Invalid as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    return {
+        "service_accounts": await _body(pool, rows[:limit]),
+        "next": rows[limit - 1]["principal_id"] if len(rows) > limit else None,
+        "may_change": caller.kind != "principal"
+        or identity_access.has_role(caller.roles, ("admin",)),
+    }
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
