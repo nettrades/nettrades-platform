@@ -5,10 +5,10 @@ browser by launcher/test-e2e/model-rule.js and web-pages.js). The panel asks
 the Coordinator itself, and the app behind the page passes its requests on.
 Checked here is that the app
 
-  - passes on the requests of a short list, for a signed-in administrator,
-    with the service key and the administrator's name, and nothing else;
+  - passes on the requests of a short list, as the person who is signed in,
+    with their own access token, and nothing else;
   - hands back the Coordinator's answer as it is, also when it refuses, but
-    says nothing about the address or the key when there is none;
+    says nothing about the address when there is none;
   - has the same list as the Launcher (launcher/coordinator-api.js).
 """
 
@@ -18,15 +18,22 @@ import re
 import pytest
 
 from conftest import REPO
-from test_ui_operational_mode import ADA, KEY, run
+from test_ui_operational_mode import ADA, MEMBER, TOKEN, run
 
 API = "/admin/api/coordinator"
 WORKSPACE = "wsp_01JZZZZZZZZZZZZZZZZZZZZZZZ"
 RULE = {"choice": "fixed", "models": ["acme-assistant@v3"]}
 
 
-def test_the_panels_requests_reach_the_coordinator_with_the_administrators_name():
+def test_the_panels_requests_reach_the_coordinator_as_the_person():
     sent = [
+        ("GET", "/recovery-kit", None),
+        ("GET", "/audit?limit=50&domain=job", None),
+        ("GET", "/settings", None),
+        ("PUT", "/settings/retention.requests_days", {"value": 90}),
+        ("GET", "/jobs", None),
+        ("PUT", "/jobs/jobs.prune", {"enabled": True, "every_seconds": None}),
+        ("POST", "/jobs/jobs.prune/run", None),
         ("GET", "/model-rules", None),
         ("GET", "/model-rules/changes?limit=20", None),
         ("PUT", "/model-rules/organisation?version=3", RULE),
@@ -41,14 +48,14 @@ def test_the_panels_requests_reach_the_coordinator_with_the_administrators_name(
     out, asked = run(*((ADA, m, body, (200, answer), API + p) for m, p, body in sent))
     assert out == [[200, answer]] * len(sent)
     assert asked == [
-        [m, f"http://coordinator:8000{p}", KEY, "ada", body] for m, p, body in sent
+        [m, f"http://coordinator:8000{p}", TOKEN, None, body] for m, p, body in sent
     ]
 
 
 def test_nobody_else_can():
     steps = [
         (who, method, RULE, (200, {}), f"{API}/{path}")
-        for who in (None, {**ADA, "is_admin": False})
+        for who in (None, MEMBER)
         for method, path in (
             ("GET", "model-rules"),
             ("PUT", "model-rules/organisation"),
@@ -98,9 +105,8 @@ def test_what_is_between_the_app_and_the_coordinator_stays_there():
         (ADA, "GET", None, (403, {"detail": "x"}), path),
         (ADA, "GET", None, None, path),
     )
-    # A 401 would say that the administrator isn't signed in.
-    assert out[0] == [502, {"detail": "The Coordinator answered HTTP 401."}]
-    assert out[1] == [502, {"detail": "The Coordinator answered HTTP 403."}]
+    assert out[0] == [401, {"detail": "Please sign in again"}]
+    assert out[1] == [403, {"detail": "Your role does not allow this"}]
     status, body = out[2]
     assert status == 502 and "10.9.8.7" not in json.dumps(body)
     assert "nettrades-ui log" in body["detail"]
@@ -119,15 +125,16 @@ def test_the_launcher_passes_on_the_same_requests(what):
         "launcher/coordinator-api.js",
     )
     if what == "scope":
-        have = re.search(r'^_SCOPE = r"(.+)"$', (REPO / app).read_text(), re.M)
-        same = re.search(
-            r"^const SCOPE = '(.+)';$", (REPO / launcher).read_text(), re.M
-        )
-        assert have and same and have[1] == same[1]
+        for name in ("SCOPE", "FIELD", "PERSON"):
+            have = re.search(rf'^_{name} = r"(.+)"$', (REPO / app).read_text(), re.M)
+            same = re.search(
+                rf"^const {name} = '(.+)';$", (REPO / launcher).read_text(), re.M
+            )
+            assert have and same and have[1] == same[1], name
         return
     ours = _list(app, "PASSED_ON = [", r'\("(\w+)", rf?"([^"]+)"\)')
     theirs = _list(
         launcher, "PASSED_ON = Object.freeze([", r"""\['(\w+)', ['`]([^'`]+)['`]\]"""
     )
     assert len(ours) >= 7
-    assert [(m, p.replace("{_SCOPE}", "${SCOPE}")) for m, p in ours] == theirs
+    assert [(m, re.sub(r"\{_([A-Z]+)\}", r"${\1}", p)) for m, p in ours] == theirs

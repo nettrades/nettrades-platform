@@ -25,21 +25,25 @@ import pytest
 from conftest import REPO
 
 UI = REPO / "deploy" / "docker" / "nettrades-ui"
+TESTS = REPO / "src" / "core" / "tests"
 KEY = "a-service-key-0123456789"
-ADA = {"uid": 2, "username": "ada", "name": "Ada", "is_admin": True}
+ADA = {"id": "prn_ada", "name": "Ada", "roles": ["admin"], "is_admin": True}
+MEMBER = {**ADA, "roles": ["member"], "is_admin": False}
+TOKEN = "Bearer token-of-prn_ada"
 PATH = "/admin/api/operational-mode"
 TO_HYBRID = {"mode": "hybrid", "previous_mode": "sovereign"}
 
 # The Coordinator is a stand-in that records what it was asked: method, address,
-# key, person, body. Each step is (who is signed in, method, body, the
+# the person's token, the service key, body. Each step is (who is signed in, method, body, the
 # Coordinator's answer), and the path if it isn't PATH.
 _DRIVER = textwrap.dedent("""
-    import base64, json, os, sys
+    import json, sys
     sys.path.insert(0, {ui!r})
+    sys.path.append({tests!r})
     import httpx
     from fastapi.testclient import TestClient
-    from itsdangerous import TimestampSigner
     import app.main as m
+    import ui_session
 
     asked = []
     answer = None
@@ -51,8 +55,8 @@ _DRIVER = textwrap.dedent("""
         @staticmethod
         def reply(request):
             asked.append([request.method, str(request.url),
+                          request.headers.get("authorization"),
                           request.headers.get("x-api-key"),
-                          request.headers.get("x-nettrades-on-behalf-of"),
                           json.loads(request.content or b"null")])
             if answer is None:
                 raise httpx.ConnectError("no route to 10.9.8.7")
@@ -64,9 +68,7 @@ _DRIVER = textwrap.dedent("""
     for user, method, body, answer, *path in json.loads(sys.argv[1]):
         headers = {{}}
         if user:
-            raw = base64.b64encode(json.dumps({{"user": user}}).encode())
-            cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(raw).decode()
-            headers["cookie"] = "nettrades_admin_session=" + cookie
+            headers["cookie"] = ui_session.cookie(m, user)
         r = c.request(method, *(path or [{path!r}]), json=body, headers=headers,
                       follow_redirects=False)
         kind = r.headers.get("content-type", "")
@@ -81,7 +83,7 @@ def run(*steps):
         [
             sys.executable,
             "-c",
-            _DRIVER.format(ui=str(UI), path=PATH),
+            _DRIVER.format(ui=str(UI), tests=str(TESTS), path=PATH),
             json.dumps(steps),
         ],
         env={
@@ -110,15 +112,15 @@ def test_an_administrator_reads_and_changes_the_mode():
     assert out == [[200, now], [200, then]]
     address = "http://coordinator:8000/operational-mode"
     assert asked == [
-        ["GET", address, KEY, "ada", None],
-        ["PUT", address, KEY, "ada", TO_HYBRID],
+        ["GET", address, TOKEN, None, None],
+        ["PUT", address, TOKEN, None, TO_HYBRID],
     ]
 
 
 def test_nobody_else_can():
     steps = [
         (who, method, TO_HYBRID, (200, {}))
-        for who in (None, {**ADA, "is_admin": False})
+        for who in (None, MEMBER)
         for method in ("GET", "PUT")
     ]
     out, asked = run(*steps)
@@ -139,19 +141,6 @@ def test_a_change_names_both_modes(body):
     assert out[0][0] == 422 and asked == []
 
 
-def test_a_name_with_anything_in_it_is_still_accepted_by_the_coordinator():
-    # It takes 1 to 120 characters without control characters, percent-encoded.
-    names = [" a\nda " + "x" * 200, "Zoë 李", "\n"]
-    _, asked = run(
-        *(({**ADA, "username": n}, "PUT", TO_HYBRID, (200, {})) for n in names)
-    )
-    assert [a[3] for a in asked] == [
-        "ada%20" + "x" * 116,
-        "Zo%C3%AB%20%E6%9D%8E",
-        None,
-    ]
-
-
 def test_what_goes_wrong_is_said_in_words():
     changed = {"detail": {"error": "x", "mode_in_force": "cloud", "name": "Cloud"}}
     unsaved = {"detail": {"mode_in_force": "sovereign", "name": "100% Sovereign AI"}}
@@ -161,6 +150,7 @@ def test_what_goes_wrong_is_said_in_words():
         (ADA, "PUT", TO_HYBRID, (401, {"detail": "Unauthorized"})),
         (ADA, "GET", None, (503, {"detail": "nettrades_infra is not available yet"})),
         (ADA, "GET", None, None),
+        (ADA, "PUT", TO_HYBRID, (403, {"detail": {"missing": "x"}})),
     )
     assert out[0] == [
         409,
@@ -174,9 +164,9 @@ def test_what_goes_wrong_is_said_in_words():
         },
     ]
     assert out[3] == [503, {"detail": "The Coordinator answered HTTP 503."}]
-    # A wrong service key is this app's problem, not the administrator's
-    # sign-in: a 401 would send the page to the sign-in screen.
-    assert out[2] == [502, {"detail": "The Coordinator answered HTTP 401."}]
+    # The Coordinator doesn't know the person any more, or not their role.
+    assert out[2] == [401, {"detail": "Please sign in again"}]
+    assert out[5] == [403, {"detail": "Your role does not allow this"}]
     status, body = out[4]
     assert status == 502 and "10.9.8.7" not in json.dumps(body)
     assert "nettrades-ui log" in body["detail"]

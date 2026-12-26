@@ -17,7 +17,8 @@
 #     update nobody runs the old ones.
 #
 #   src/core/tests/test_ui_pages.py checks the pages against these rules, and
-#   launcher/test-e2e/web-pages.js opens them in a browser that applies them.
+#   launcher/test-e2e/web-pages.js and web-chat.js open them in a browser
+#   that applies them.
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================

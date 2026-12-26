@@ -39,9 +39,10 @@
 #
 #   The provider token (#180) may create, read, update and delete only
 #   secret/nettrades-providers/*: the credentials of the inference providers
-#   the administrator registers on the Coordinator. The services' token stays
-#   read-only and cannot read them; the provider token cannot read anything
-#   else.
+#   the administrator registers on the Coordinator. It also wraps and opens
+#   the data keys of the file store (#274) with transit/nettrades-files. The
+#   services' token stays read-only and cannot do either; the provider token
+#   cannot read anything else.
 #
 #   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
 #   unseal key, so anything that could read that key could mint a new root
@@ -96,6 +97,9 @@ TOKEN_PERIOD="${OPENBAO_TOKEN_PERIOD:-720h}"
 # -----------------------------------------------------------------------------
 # Logging (self-contained; this script may run outside nettrades-setup.sh)
 # -----------------------------------------------------------------------------
+# shellcheck source=scripts/lib/key-files.sh
+source "$SCRIPT_DIR/lib/key-files.sh"
+
 log()  { printf '[openbao-init] %s\n' "$*"; }
 warn() { printf '[openbao-init] WARN: %s\n' "$*" >&2; }
 die()  { printf '[openbao-init] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -173,12 +177,21 @@ path "secret/metadata/nettrades/*" {
   capabilities = ["read", "list"]
 }'
 
-# Provider credentials (#180): this path only, and nothing else.
+# The Coordinator's own token: the provider credentials (#180), and wrapping
+# and opening the data keys of the file store (#274). The key of the file
+# store never leaves OpenBao: this token can use it, not read, change or
+# delete it.
 PROVIDER_POLICY='path "secret/data/nettrades-providers/*" {
   capabilities = ["create", "update", "read", "delete"]
 }
 path "secret/metadata/nettrades-providers/*" {
   capabilities = ["read", "list", "delete"]
+}
+path "transit/encrypt/nettrades-files" {
+  capabilities = ["update"]
+}
+path "transit/decrypt/nettrades-files" {
+  capabilities = ["update"]
 }'
 
 # Narrow recovery policy. On OpenBao 2.7.3+ the `generate-root` flow requires
@@ -306,12 +319,32 @@ rotate_recover() {
     release_root
 }
 
+# The key that wraps the file store's data keys (#274). Without it no file can
+# be opened, so nothing here deletes it, and OpenBao refuses to.
+ensure_files_key() {  # root_token
+    local out
+    if ! out="$(bao env BAO_TOKEN="$1" bao secrets enable transit 2>&1)"; then
+        grep -q "path is already in use" <<<"$out" || die "enabling transit failed: $out"
+    fi
+    # Leaves a key that is there as it is.
+    bao env BAO_TOKEN="$1" bao write -f transit/keys/nettrades-files type=aes256-gcm96 >/dev/null \
+        || die "making the key of the file store failed"
+}
+
+# Exit 0 when the Coordinator's token may use the key of the file store.
+files_key_usable() {
+    local can
+    can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/decrypt/nettrades-files 2>/dev/null)" || return 1
+    [[ "$can" == *update* ]]
+}
+
 # Writes the provider policy and issues a fresh provider token, revoking the
 # old one. With a root token already held ($1), it uses it; otherwise it
 # derives and releases one.
 issue_provider_token() {
     local root="${1:-}" own=0 old="" new
     if [[ -z "$root" ]]; then acquire_root; root="$ROOT_TOKEN"; own=1; fi
+    ensure_files_key "$root"
     printf '%s\n' "$PROVIDER_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-providers - >/dev/null
     [[ -f "$PROVIDER_TOKEN_FILE" ]] && old="$(cat "$PROVIDER_TOKEN_FILE")"
     new="$(create_provider_token "$root")"
@@ -487,6 +520,9 @@ ensure() {
     if [[ ! -f "$PROVIDER_TOKEN_FILE" ]] || ! token_is_periodic "$(cat "$PROVIDER_TOKEN_FILE")"; then
         warn "provider credential token is missing or not periodic: issuing one"
         issue_provider_token
+    elif ! files_key_usable; then
+        log "preparing the key of the file store"
+        issue_provider_token
     fi
 
     if [[ ! -f "$RECOVER_FILE" ]]; then
@@ -508,4 +544,14 @@ case "${1:-ensure}" in
     admin-get)      shift; admin_get "$@" ;;
     admin-delete)   shift; admin_delete "$@" ;;
     *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]]" ;;
+esac
+
+# These may have changed the key files, which the administrator screen
+# reminds about (#240). When the database isn't running yet, the next backup
+# records it.
+case "${1:-ensure}" in
+    ensure|prepare|rotate-*)
+        # Not in local mode (BAO_LOCAL): then no container belongs to this run.
+        [[ -n "${BAO_LOCAL:-}" ]] || nettrades_record_key_files "$DEPLOY_DIR" || true
+        ;;
 esac

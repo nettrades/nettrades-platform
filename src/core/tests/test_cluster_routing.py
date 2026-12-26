@@ -275,6 +275,9 @@ def test_a_request_without_a_model_name_gets_the_clusters(
 ):
     def default():
         seen = running.client.get("/model-rules", headers=AUTH).json()
+        # The web chat marks the same model as "(default)".
+        listed = running.client.get("/v1/models", headers=AUTH).json()
+        assert listed["default_model"] == (seen["installation_default"] or SMALL)
         return seen["installation_default"], seen["installation_default_from"]
 
     assert default() == (None, "nodes")
@@ -318,6 +321,7 @@ def test_a_cluster_that_breaks_comes_back(running, how, stream):  # noqa: F811
     assert r.status_code == 503 and r.headers["Retry-After"] == "30"
     error = r.json()["error"]
     assert OWN in error["message"] and "again in about 30 seconds" in error["message"]
+    assert error["code"] == "cluster_recovering"
     assert INTERNAL not in r.text and running.engines.names == [HOST]
     assert where(running) == [("cluster", CLUSTER, OWN, "engine_error", 503)]
     running.engines.how.clear()
@@ -383,8 +387,13 @@ def test_while_it_is_away_the_caller_is_told_when_to_ask_again(
     for asked in (OWN, BIG, None):
         r = running.ask(model=asked, stream=stream)
         assert r.status_code == 503 and r.headers["Retry-After"] == "30"
-        assert r.json()["error"]["type"] == "no_placement"
-        assert OWN in r.json()["error"]["message"]
+        error = r.json()["error"]
+        assert OWN in error["message"] and error["type"] == "no_placement"
+        assert error["code"] == "cluster_recovering"
+    # Turned off, it won't be back by itself: that is another error.
+    a_cluster.off()
+    r = running.ask(model=OWN, stream=stream)
+    assert r.status_code == 503 and r.json()["error"]["code"] is None
     assert running.engines.calls == []
 
 

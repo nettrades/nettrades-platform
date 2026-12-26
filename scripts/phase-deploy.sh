@@ -482,14 +482,11 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -----------------------------------------------------------------------------
     # THE WEB ADDRESS AND ITS CERTIFICATE
     # -----------------------------------------------------------------------------
-    # Phase 1 has written both values into .env. An older .env without them gets
+    # Phase 1 has written the values into .env. An older .env without them gets
     # them here, in the same way (lib/web-address.sh).
     configure_domain() {
         nettrades_web_address "$ENV_FILE" || exit 1
-        if [[ "$DOMAIN" != "$(env_get DOMAIN "$ENV_FILE")" ]]; then
-            safe_sed_replace "$ENV_FILE" DOMAIN "$DOMAIN"
-            safe_sed_replace "$ENV_FILE" ADMIN_EMAIL "$ADMIN_EMAIL"
-        fi
+        nettrades_save_web_address "$ENV_FILE"
         USE_LETSENCRYPT=false
         if nettrades_public_name "$DOMAIN"; then USE_LETSENCRYPT=true; fi
         log_info "Web address: https://$DOMAIN"
@@ -624,6 +621,10 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
+    # The web interface mounts it, and init-keycloak.sh writes into it. Docker
+    # would make a missing one as root.
+    mkdir -p "$DEPLOY_DIR/secrets/ui"
+    chmod 700 "$DEPLOY_DIR/secrets/ui"
 
     # Host folders under the home directory that docker-compose.yaml
     # bind-mounts (~/.nettrades/backups). They are made here, as the
@@ -650,14 +651,14 @@ RPC_ENV_EOF
         log_info "rpc.env already exists"
     fi
 
-    # The hub's own hardware manifest, which langgraph-server bind-mounts
-    # (/app/hub-manifest.json) to correct the local NODE's GPU list. It is
+    # The hub's own hardware manifest (ADR-018), which langgraph-server
+    # bind-mounts (/app/hub-manifest.json). The GPUs of a NODE or worker on
+    # this computer come from its own signed heartbeats, not from here. It is
     # written here, before the first compose up: a file missing when the
     # container starts is created by Docker as a directory, and the service
     # then reads a directory. The detection code (scripts/lib/detect.py) is
     # the one install-spoke.sh uses, so the hub and its NODEs describe
-    # hardware in the same shape. When detection fails, "{}" is written:
-    # app.py ignores a manifest without a "gpus" list.
+    # hardware in the same shape. When detection fails, "{}" is written.
     log_step "Detecting hub hardware (scripts/lib/detect.py)..."
     HUB_MANIFEST_FILE="$DEPLOY_DIR/hub-manifest.json"
     if [[ -d "$HUB_MANIFEST_FILE" ]]; then
@@ -671,7 +672,7 @@ RPC_ENV_EOF
     else
         rm -f "$HUB_MANIFEST_FILE.tmp"
         printf '{}\n' > "$HUB_MANIFEST_FILE"
-        log_warning "Hardware detection failed: the hub's GPU list will come from its NODE record"
+        log_warning "Hardware detection failed: the hardware manifest is empty"
     fi
     chmod 644 "$HUB_MANIFEST_FILE"
 
@@ -1293,7 +1294,7 @@ EOF
         log_info "Waiting for NETTRADES UI to become ready..."
         local ui_ready=false
         for i in {1..60}; do
-            if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:3002/ 2>/dev/null); then
+            if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:3002/ui/health 2>/dev/null); then
                 ui_ready=true
                 log_success "NETTRADES UI is ready"
                 break
@@ -1985,7 +1986,8 @@ EOF
     docker compose -f "$DEPLOY_DIR/docker-compose.yaml" ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"
     echo ""
     echo "Access the services:"
-    echo "  Frontend (UI): http://localhost:3002 (or http://nettrades.ai:3002)"
+    echo "  Chat:           https://${DOMAIN:-localhost}/chat"
+    echo "  Administration: https://${DOMAIN:-localhost}/admin   (your first sign-in: ./scripts/nettrades first-sign-in)"
     echo "  Odoo:      http://$(published_host):8069  (admin / password in .env ODOO_ADMIN_PASSWORD)"
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
         echo "  Grove:     http://localhost:8084  (observability dashboard)"

@@ -19,9 +19,9 @@ The NODE daemon serves the same routes, with the same contract, on one computer.
 | Route | Scope | |
 |---|---|---|
 | `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
-| `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape |
+| `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape. `default_model` is the one that answers a request without a model name, or `null` when it isn't known (#449) |
 
-Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator.
+Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator. So does the access token of [somebody who is signed in](identity.md), which is how the web chat asks. The request then runs in the workspace named in `X-NETTRADES-Workspace`, in the person's only one, or in the organisation's default one.
 
 Every answer carries `X-Request-Id`, the ID of the request's record, and `Server-Timing` with the router's own time in milliseconds (`route;dur=0.34`).
 
@@ -58,7 +58,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 | 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
 | 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |
 | 502 | The engine failed, could not be reached, or refused the Coordinator's own key. No engine internals are shown |
-| 503 | No engine may serve the request now; the RPC cluster that has its model is loading it, waits for computers, or has just broken; or the Coordinator has just started and doesn't know the rules for the models yet. With `Retry-After: 30` |
+| 503 | No engine may serve the request now; the RPC cluster that has its model is loading it, waits for computers, or has just broken; or the Coordinator has just started and doesn't know the rules for the models yet. With `Retry-After: 30`. The code `cluster_recovering` means that the cluster is expected back by itself: ask again |
 | 504 | The engine did not answer in time: ten minutes in all for an answer that is not streamed, two minutes between two pieces of a streamed one |
 
 The router tries other engines first ([when an engine fails](ai-router.md#when-an-engine-fails)); an error here is the last engine's.

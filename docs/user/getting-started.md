@@ -72,6 +72,16 @@ The change applies from your next message, also in conversations that are open.
 
 The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless somebody connected an engine outside your network; the Launcher names it before you switch.
 
+### Chatting in the browser
+
+An organisation that runs a Coordinator also has a chat in the browser. The menu at the top says who answers:
+
+- **The model marked (default)** answers unless you choose another one. The administrator decides which one it is, and which others you can choose from.
+- **⚡ Automatic** appears when the administrator lets the AI Router choose the best free model for each question.
+- **🤖 Agents** work on your request instead of a model.
+
+The line under an answer names the model that wrote it. Files you attach stay part of the conversation while the page is open, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+
 ---
 
 ## 1. Creating Your Account in the NETTRADES.AI Hub
@@ -157,19 +167,15 @@ Once your job is posted, the AI automatically finds suitable candidates.
 
 ---
 
-## 5. Getting Expert Help ("Ask Someone")
+## 5. Asking an expert ("Ask Someone")
 
-Need a second opinion or specialised knowledge?
+Need a second opinion? Ask a colleague who knows the subject:
 
-1. Click the **Ask Someone** button next to any AI-generated answer.
-2. Describe your question or upload the artifact (e.g., code, document, analysis).
-3. The AI infers the professional field and matches you with experts.
-4. Choose from the top 5 recommended experts.
-5. The session starts with funds held in escrow.
-6. Chat with the expert in real-time.
-7. Rate the expert when the session completes.
+1. Press **🙋 Ask an expert** under an answer in the chat.
+2. Choose the subject, and add what the expert should know.
+3. The answer appears in the same conversation.
 
-> **💡 Tip:** Your questions are private. Only the expert sees your question. If you enable "Use Expert Answers for Training", only the expert's answer is used to train the AI – your question is never stored.
+The form says who sees your question. The [guide](ask-someone.md) has the rest.
 
 ---
 

@@ -433,12 +433,10 @@ def test_pool_must_be_configured():
 # The scheduler and the supervisor read nettrades_infra, never Odoo
 # =============================================================================
 def test_scheduler_and_supervisor_make_no_cluster_call_to_odoo():
-    # app.py's copy of the old node inventory (NETTRADES_ODOO_NODE_IMPORT)
-    # is separate from clusters and leaves with the last Odoo dependency.
     for name, models in (
         ("rpc_scheduler.py", ("gpu.cluster", "gpu.node")),
         ("supervisor.py", ("gpu.cluster", "gpu.node")),
-        ("app.py", ("gpu.cluster",)),
+        ("app.py", ("gpu.cluster", "gpu.node")),
     ):
         src = (CORE / name).read_text()
         for model in models:

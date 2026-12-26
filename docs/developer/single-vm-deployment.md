@@ -123,7 +123,7 @@ sudo ./scripts/nettrades-setup.sh all --force
 | **LangGraph** | 8000 | Multi-agent orchestration with state persistence |
 | **NVIDIA Dynamo** | 8001 | Primary inference engine (vLLM + llama.cpp) |
 | **llama.cpp** | 8080 | CPU inference fallback |
-| **NETTRADES-UI** | 3002 | Chat interface |
+| **NETTRADES-UI** | 3002 (this computer only) | Chat and administration, through Traefik |
 | **PostgreSQL** | 5432 | Database with pgvector |
 | **Valkey** | 6379 | In-memory store (sessions, cache, bus) |
 | **Prometheus** | 9090 | Metrics collection |
@@ -138,11 +138,11 @@ After deployment, access the platform at:
 
 | Service	| URL | Credentials |
 |---------|-------------|---------|
-| **NETTRADES Launcher** | `http://localhost:3002` | No login required |
+| **Chat** | `https://your-domain/chat` | Your NETTRADES account. The first one: `./scripts/nettrades first-sign-in` |
+| **Administration** | `https://your-domain/admin` | The same account |
 | **Odoo** | `https://your-domain/odoo` | admin / (from .env) |
 | **Grafana** | `https://grafana.your-domain` | admin / (from .env) |
 | **Prometheus** | `https://prometheus.your-domain` | admin / (from .env) |
-| **NETTRADES-UI Chat** | `http://localhost:3002` | No login required |
 | **llama.cpp UI** | `http://localhost:8080` | 	No login required |
 | **Dynamo API** | `http://localhost:8001/v1` | Bearer token (from .env) |
 

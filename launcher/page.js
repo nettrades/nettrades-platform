@@ -1371,13 +1371,15 @@
 
         // ─── Which model answers in the organisation (#445) ───
         // Only in a Launcher that administers a Coordinator: the panel
-        // (model-rule.js) comes after the given element when it does.
+        // (model-rule.js) comes after the given element when it does, and
+        // then the other settings of the Coordinator (settings-list.js).
         async function modelRulePanel(after) {
             const r = await window.api.operationalModeGet();
             if (!r || r.scope !== 'organisation') return;
-            const panel = ModelRule.panel({ call: (method, path, body) => window.api.coordinatorRequest({ method, path, body }) });
-            after.after(panel);
-            panel.refresh();
+            const call = (method, path, body) => window.api.coordinatorRequest({ method, path, body });
+            const panels = [ModelRule.panel({ call }), ExpertsAdmin.panel({ call }), SettingsList.panel({ call })];
+            after.after(...panels);
+            for (const panel of panels) panel.refresh();
         }
 
         // ─── The API formats of the NODE (#184) ───
@@ -1519,17 +1521,14 @@
         // ─── end of selling eligibility ───
 
         // ═══════════════════════════════════════════════════════════════════════════
-        // GPUs VIEW — Sub Hub (local V100) + Spokes (AMD rig + others)
+        // GPUs VIEW: this computer, and the computers that joined the Coordinator
         // ═══════════════════════════════════════════════════════════════════════════
         // Shows:
-        //   - Sub Hub GPUs: the local machine (V100 in the demo), detected via
-        //     nvidia-smi / rocminfo. Always visible even when the Docker stack is down.
-        //   - Spoke GPUs: every registered gpu.node, with its full per-GPU list
-        //     from the `gpus` JSON field. Each GPU shows vendor, model, VRAM, port,
-        //     and (for AMD) gfx target + HSA override.
-        //   - Active track: which inference track the supervisor is currently
-        //     routing to (rpc / dynamo / local / remote). This is how the operator
-        //     sees "what is being used".
+        //   - This computer's graphics cards, also when the Coordinator is not
+        //     running.
+        //   - Every computer that has joined the Coordinator (platform-nodes.js),
+        //     with its cards, their memory and use, and whether it is online.
+        //   - Active track: where the last request was answered.
         // ═══════════════════════════════════════════════════════════════════════════
 
         views.gpus = function() {
@@ -1547,8 +1546,8 @@
                         checking…
                     </div>
                 </div>
-                <div id="subhub-gpus-section"></div>
-                <div id="spoke-gpus-section" style="margin-top:24px;"></div>
+                <div id="local-gpus-section"></div>
+                <div id="node-gpus-section" style="margin-top:24px;"></div>
             `;
             setTimeout(() => {
                 document.getElementById('btn-gpus-refresh')?.addEventListener('click', () => refreshGPUs());
@@ -1558,10 +1557,10 @@
         };
 
         async function refreshGPUs() {
-            const subhubEl = document.getElementById('subhub-gpus-section');
-            const spokeEl = document.getElementById('spoke-gpus-section');
+            const localEl = document.getElementById('local-gpus-section');
+            const nodesEl = document.getElementById('node-gpus-section');
             const trackEl = document.getElementById('active-track-value');
-            if (!subhubEl || !spokeEl) return;
+            if (!localEl || !nodesEl) return;
 
             // ---- Active track (what is being used right now) ----
             try {
@@ -1585,25 +1584,25 @@
                 }
             } catch (e) { /* ignore */ }
 
-            // ---- Fetch platform GPUs (local + spokes) ----
+            // ---- This computer's cards and the computers that joined ----
             const result = await window.api.getPlatformGPUs();
-            const data = (result && result.success) ? result.data : { local: [], spokes: [], errors: [] };
+            const data = (result && result.success) ? result.data : { local: [], nodes: [], errors: [] };
 
-            // ---- Sub Hub section (V100) ----
+            // ---- This computer ----
             const localGpus = data.local || [];
             const localTotalMb = localGpus.reduce((s, g) => s + (g.memory_mb || 0), 0);
             const localTotalGb = (localTotalMb / 1024).toFixed(0);
 
-            subhubEl.innerHTML = `
+            localEl.innerHTML = `
                 <div class="header-actions" style="margin-bottom:12px;">
-                    <h3 style="font-size:16px;">🖥️ Sub Hub (this machine)</h3>
+                    <h3 style="font-size:16px;">🖥️ This computer</h3>
                     <span style="font-size:13px;color:#8a9bb5;">
                         ${localGpus.length} GPU${localGpus.length === 1 ? '' : 's'} · ${escapeHtml(localTotalGb)} GB VRAM
                     </span>
                 </div>
                 ${localGpus.length === 0 ? `
                     <div class="card" style="padding:20px;color:#6a7f9a;">
-                        No local GPUs detected. Run <code>nvidia-smi</code> on the host to verify.
+                        No graphics card was found on this computer. Models run on its processor.
                     </div>
                 ` : `
                     <div class="gpu-grid">
@@ -1615,7 +1614,7 @@
                                     <div><span style="color:#6a7f9a;">VRAM:</span> ${formatVram(g.memory_mb)}</div>
                                     ${g.compute_capability ? `<div><span style="color:#6a7f9a;">Compute Capability:</span> ${escapeHtml(g.compute_capability)}</div>` : ''}
                                 </div>
-                                <div class="gpu-status available">● Available (Sub Hub)</div>
+                                <div class="gpu-status available">● Available</div>
                             </div>
                         `).join('')}
                     </div>
@@ -1627,91 +1626,59 @@
                 ` : ''}
             `;
 
-            // ---- Spokes section (AMD rig + any other registered nodes) ----
-            const spokes = data.spokes || [];
-            if (spokes.length === 0) {
-                spokeEl.innerHTML = `
-                    <div class="header-actions" style="margin-bottom:12px;">
-                        <h3 style="font-size:16px;">🔗 Spokes</h3>
-                        <span style="font-size:13px;color:#8a9bb5;">0 nodes</span>
-                    </div>
+            // ---- The computers that joined the Coordinator ----
+            const nodes = data.nodes || [];
+            const heading = `
+                <div class="header-actions" style="margin-bottom:12px;">
+                    <h3 style="font-size:16px;">🔗 Computers of the Coordinator</h3>
+                    <span style="font-size:13px;color:#8a9bb5;">
+                        ${nodes.length} computer${nodes.length === 1 ? '' : 's'}
+                    </span>
+                </div>
+            `;
+            // Without an answer nobody knows how many there are; the reason is
+            // shown above.
+            if (nodes.length === 0) {
+                nodesEl.innerHTML = data.errors && data.errors.length ? '' : heading + `
                     <div class="card" style="padding:20px;color:#6a7f9a;">
-                        No GPU workers yet. Create an enrolment token on the Coordinator with
-                        <code>./scripts/configure-hub-for-spokes.sh</code>, copy the file to the worker, and run there:
-                        <pre style="margin-top:8px;background:#0a0a0f;padding:8px;border-radius:4px;font-size:11px;color:#4a8aff;">sudo ./scripts/install-spoke.sh \\
-            --coordinator=&lt;coordinator-address&gt; \\
-            --token-file=&lt;the-token-file (chmod 600)&gt;</pre>
+                        No other computer has joined yet. Make a token in the <strong>Tokens</strong> tab,
+                        and use it once on the computer that should join.
                     </div>
                 `;
                 return;
             }
 
-            const spokeCards = spokes.map(node => {
-                const healthy = node.status === 'online';
-                const statusClass = healthy ? 'available' : 'offline';
-                const statusLabel = healthy ? '● Online' : `● ${escapeHtml(node.status || 'unknown')}`;
-                const util = Number(node.gpu_utilisation_pct || 0).toFixed(0);
-
+            const STATUS = {
+                online: { label: 'Online', css: 'available' },
+                draining: { label: 'Finishing its work', css: 'offline' },
+                waiting: { label: 'Joined, not heard from yet', css: 'offline' },
+                offline: { label: 'Offline', css: 'offline' },
+            };
+            nodesEl.innerHTML = heading + nodes.map(node => {
+                const status = STATUS[node.status] || STATUS.offline;
                 return `
-                    <div class="card" style="margin-bottom:16px;padding:18px 20px;">
-                        <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;">
+                    <div class="card node-gpu-card" style="margin-bottom:16px;padding:18px 20px;">
+                        <div style="display:flex;justify-content:space-between;align-items:flex-start;">
                             <div>
-                                <div style="font-size:16px;font-weight:600;">
-                                    ${escapeHtml(node.hostname)}
-                                    ${node.model_cached ? '<span style="font-size:10px;background:rgba(255,189,46,0.2);color:#ffbd2e;padding:2px 8px;border-radius:8px;margin-left:8px;">warm spare</span>' : ''}
-                                </div>
+                                <div style="font-size:16px;font-weight:600;">${escapeHtml(node.hostname)}</div>
                                 <div style="font-size:12px;color:#6a7f9a;margin-top:2px;">
-                                    ${escapeHtml(node.inference_capability)}
-                                    ${node.ip ? ` · ${escapeHtml(node.ip)}` : ''}
-                                    ${node.ram_gb ? ` · ${Math.round(node.ram_gb)} GB RAM` : ''}
-                                    ${node.cpu_cores ? ` · ${escapeHtml(node.cpu_cores)} cores` : ''}
+                                    ${escapeHtml([node.role, ...node.addresses].join(' · '))}
                                 </div>
                             </div>
                             <div style="text-align:right;">
-                                <div class="gpu-status ${statusClass}" style="display:inline-block;">${statusLabel}</div>
+                                <div class="gpu-status ${escapeHtml(status.css)}" style="display:inline-block;">● ${escapeHtml(status.label)}</div>
                                 <div style="font-size:12px;color:#6a7f9a;margin-top:4px;">
-                                    ${node.gpus.length} GPU${node.gpus.length === 1 ? '' : 's'} ·
-                                    ${formatVram(node.gpus.reduce((s, g) => s + (g.memory_mb || 0), 0))}
+                                    ${escapeHtml(node.gpu_count)} GPU${node.gpu_count === 1 ? '' : 's'} · ${formatVram(node.vram_mb)}
                                 </div>
                             </div>
                         </div>
-                        <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;">
-                            ${node.gpus.map(g => `
-                                <div style="background:rgba(255,255,255,0.03);border-radius:8px;padding:10px 12px;">
-                                    <div style="font-size:12px;font-weight:600;">
-                                        GPU ${escapeHtml(g.index)} — ${escapeHtml(g.model)}
-                                    </div>
-                                    <div style="font-size:11px;color:#6a7f9a;margin-top:2px;">
-                                        ${formatVram(g.memory_mb)} · port ${escapeHtml(g.rpc_port)}
-                                    </div>
-                                    ${g.gfx_target ? `
-                                        <div style="font-size:10px;color:#8a9bb5;margin-top:2px;">
-                                            ${escapeHtml(g.gfx_target)}
-                                            ${g.hsa_override ? ` · HSA_OVERRIDE=${escapeHtml(g.hsa_override)}` : ''}
-                                        </div>
-                                    ` : ''}
-                                </div>
-                            `).join('')}
+                        <div style="margin-top:10px;font-size:12px;color:#8a9bb5;">
+                            ${node.utilisation.map(u => `GPU ${escapeHtml(u.index)}: <strong>${escapeHtml(u.percent)}%</strong>`).join(' · ')}
+                            ${node.last_seen ? `${node.utilisation.length ? ' · ' : ''}last seen ${escapeHtml(formatRelativeTime(node.last_seen))}` : ''}
                         </div>
-                        ${node.gpu_utilisation_pct !== undefined ? `
-                            <div style="margin-top:10px;font-size:12px;color:#8a9bb5;">
-                                Utilisation: <strong>${escapeHtml(util)}%</strong>
-                                ${node.last_seen ? ` · last seen ${escapeHtml(formatRelativeTime(node.last_seen))}` : ''}
-                            </div>
-                        ` : ''}
                     </div>
                 `;
             }).join('');
-
-            spokeEl.innerHTML = `
-                <div class="header-actions" style="margin-bottom:12px;">
-                    <h3 style="font-size:16px;">🔗 Spokes</h3>
-                    <span style="font-size:13px;color:#8a9bb5;">
-                        ${spokes.length} node${spokes.length === 1 ? '' : 's'}
-                    </span>
-                </div>
-                ${spokeCards}
-            `;
         }
 
         // ═══════════════════════════════════════════════════════════════════════════
@@ -1973,17 +1940,17 @@
 
 		    // 1. Platform GPUs
 		    let localCount = 0, localVram = 0;
-		    let spokeCount = 0, spokeVram = 0, spokeNodes = 0;
+		    let nodeCards = 0, nodeVram = 0, nodeCount = 0;
 		    let errors = [];
 		    try {
 		        const r = await window.api.getPlatformGPUs();
 		        if (r && r.success) {
 		            localCount = (r.data.local || []).length;
 		            localVram = (r.data.local || []).reduce((s, g) => s + (g.memory_mb || 0), 0);
-		            spokeNodes = (r.data.spokes || []).length;
-		            for (const node of (r.data.spokes || [])) {
-		                spokeCount += (node.gpus || []).length;
-		                spokeVram += (node.gpus || []).reduce((s, g) => s + (g.memory_mb || 0), 0);
+		            nodeCount = (r.data.nodes || []).length;
+		            for (const node of (r.data.nodes || [])) {
+		                nodeCards += node.gpu_count;
+		                nodeVram += node.vram_mb;
 		            }
 		            errors = r.data.errors || [];
 		        }
@@ -2016,15 +1983,15 @@
 		        <h4 style="margin-bottom:12px;">📊 Platform Status</h4>
 		        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 24px;font-size:13px;">
 		            <div>
-		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Sub Hub (V100)</div>
+		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">This computer</div>
 		                <div style="font-size:18px;font-weight:700;margin-top:2px;">
 		                    ${escapeHtml(localCount)} GPU${localCount === 1 ? '' : 's'} · ${(localVram / 1024).toFixed(0)} GB
 		                </div>
 		            </div>
 		            <div>
-		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Spokes (${escapeHtml(spokeNodes)} node${spokeNodes === 1 ? '' : 's'})</div>
+		                <div style="font-size:11px;color:#6a7f9a;text-transform:uppercase;letter-spacing:0.5px;">Other computers (${escapeHtml(nodeCount)})</div>
 		                <div style="font-size:18px;font-weight:700;margin-top:2px;">
-		                    ${escapeHtml(spokeCount)} GPU${spokeCount === 1 ? '' : 's'} · ${(spokeVram / 1024).toFixed(0)} GB
+		                    ${escapeHtml(nodeCards)} GPU${nodeCards === 1 ? '' : 's'} · ${(nodeVram / 1024).toFixed(0)} GB
 		                </div>
 		            </div>
 		            <div style="grid-column:1/-1;">

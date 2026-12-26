@@ -122,7 +122,7 @@ The control plane for organisational AI.
 ### 3. NETTRADES Hub (Global / nettrades.ai)
 The public marketplace and brokerage plane.
 - **GPU Marketplace:** Buy / sell idle GPU capacity across the federated network.
-- **Ask Someone:** Real-time expert consultation with Stripe escrow.
+- **Ask Someone:** Paid experts from outside the organisation - coming later. Asking your own experts already works on the Coordinator.
 - **Job Matching:** AI-driven candidate ↔ project matching across tenants.
 - **Federation:** Coordinates multi-tenant routing across many Coordinators.
 - *Perfect for: anyone who wants to monetise GPU capacity or access expert
@@ -342,7 +342,8 @@ Once the installation is complete find the passwords in the nettrades-platform/d
 | NVIDIA Dynamo API | http://YourDomainOrIP:8001/v1 or http://localhost:8001/v1 | (API Key) | DYNAMO_API_KEY in the .env file |
 | Grafana | http://YourDomainOrIP:3001 or http://localhost:3001 | admin | GRAFANA_PASSWORD in the .env file |
 | Prometheus | http://YourDomainOrIP:9090 or http://localhost:9090 | admin | PROMETHEUS_PASSWORD in the .env file  |
-| NETTRADES-UI Chat | http://YourDomainOrIP:3002 or http://localhost:3002 | No login required yet | N/A  |
+| Chat | https://YourDomainOrIP/chat or https://localhost/chat | your e-mail address | the first time: ./scripts/nettrades first-sign-in |
+| Administration | https://YourDomainOrIP/admin or https://localhost/admin | the same | the same |
 | llama.cpp UI | http://YourDomainOrIP:8080 or http://localhost:8080 | No login required | PROMETHEUS_PASSWORD in the .env file  |
 | Forgejo | http://YourDomainOrIP:3000 or http://localhost:3000 | Set in after installation | Set in after installation  |
 
@@ -462,7 +463,7 @@ An administrator decides it, in the Coordinator's admin console under **AI model
 | ⚡ **The AI Router chooses** | Every request goes to the best model of the router's list that can begin soon. |
 | 👥 **People choose freely** | Any model that runs. A new installation starts like this. |
 
-A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications and agents follow the rule; the web chat and the chat on a single computer don't yet. [More about it](docs/developer/model-rules.md).
+A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications, agents and the web chat follow the rule; the chat on a single computer doesn't yet. In the web chat, people see only the models they may choose, and each answer says which model wrote it. [More about it](docs/developer/model-rules.md).
 
 ## 🚀 Key Features
 
@@ -479,7 +480,8 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Odoo through `odoo-proxy`; SAP, Salesforce and n8n through MCP. The retired `nettrades_bridge` addon is not used. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
-| **🧠️ Expert loop and fine tuning** - coming soon | Your experts review AI answers (Ask Someone, Good Answer); their corrections fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
+| **🙋 [Ask an expert](docs/user/ask-someone.md)** | A colleague who knows the subject checks an answer of the AI, or answers instead. It works from the chat, without the internet and without leaving your organisation. |
+| **🧠️ Fine tuning from expert answers** - coming soon | The corrections of your experts fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
 | **🖥️ [GPU Marketplace - coming soon](docs/developer/distributed-gpu-network-trusted-vs-untrusted.md)** | Distributed GPU sharing. Based on company policy and set in the configuration screens|
 
 
@@ -1781,7 +1783,7 @@ The platform continuously learns from user interactions and improves its models.
 > Your data trains only your models unless you opt in. The diagram below
 > shows the current **Odoo prototype**. The loop is being rebuilt on the
 > Coordinator:
-> - **M3:** review;
+> - **M3:** review: [asking an expert](docs/user/ask-someone.md) already works;
 > - **M4:** fine-tuning and the evaluation gate;
 > - **M6:** outside experts through the HUB.
 >
@@ -1887,59 +1889,27 @@ flowchart LR
 
 
 
-### 1. Detailed Ask Someone Workflow
+### 1. Asking an expert in the organisation
 
 ```mermaid
-graph TD
-    START([User Requests Help]) --> A[Ask Someone Module]
+sequenceDiagram
+    actor Person
+    participant C as Coordinator
+    actor Expert as Expert for the subject
+    actor Next as Next expert
 
-    A --> B[Select Professional Field]
-    B --> C[Describe Question / Problem]
-    C --> D[Set Budget / Timeframe]
-
-    D --> E[Search Experts]
-    E --> F{Expert Available?}
-
-    F -->|Yes| G[Display Expert Profiles]
-    F -->|No| H[Route to Hub]
-    H --> I[Search Global Experts]
-    I --> G
-
-    G --> J[User Selects Expert]
-    J --> K[Create Escrow Hold]
-    K --> L[Payment Processing]
-    L --> M[Payment Confirmed]
-
-    M --> N[Start Consultation Session]
-    N --> O[Chat / Video / Document Sharing]
-    O --> P[Expert Provides Answer]
-
-    P --> Q{User Satisfied?}
-    Q -->|Yes| R[Release Payment to Expert]
-    Q -->|No| S[Dispute Resolution]
-
-    R --> T[Session Complete]
-    T --> U[User Rates Expert]
-    U --> V[Expert Reputation Updated]
-    V --> W[Good Answer Vote?]
-
-    W -->|Yes| X[Vote Recorded in nettrades_good_answer]
-    W -->|No| Y[Session Ends]
-
-    X --> Z[Reputation Decay Applied]
-    Z --> AA[Karma Updated]
-    AA --> AB{Qualification Threshold?}
-    AB -->|Yes| AC[User Qualified as Expert]
-    AB -->|No| AD[Continue]
-
-    S --> AE[Admin Review]
-    AE --> AF{Resolved?}
-    AF -->|Yes| AG[Payment Released/Refunded]
-    AF -->|No| AH[Escalated]
-
-    AC --> AI[Expert Marketplace Expanded]
-
+    Person->>C: Ask about an answer of the AI
+    C->>Expert: The one with the most room is asked
+    alt In time
+        Expert->>C: Confirms, corrects or answers
+    else Passes it on, or no answer in time
+        C->>Next: The next one is asked
+        Next->>C: Confirms, corrects or answers
+    end
+    C->>Person: The answer, in the same conversation
 ```
+
+The [guide](docs/user/ask-someone.md) says who sees a question. Paid experts from outside the organisation come later, through the HUB.
 
 ### 2. Good Answer Voting Workflow
 
@@ -2182,41 +2152,9 @@ graph TB
 ```
 
 ### 6. Key Workflow Sequences
-#### 6.1 Ask Someone Flow
+#### 6.1 Asking an expert
 
-```mermaid
-sequenceDiagram
-    participant User
-    participant Portal as Odoo Portal
-    participant Ask as nettrades_ask_someone
-    participant Connector as connector-gateway
-    participant Expert
-    participant Payment
-    participant NVIDIA Dynamo
-
-    User->>Portal: Request help
-    Portal->>Ask: Create consultation request
-    Ask->>Bridge: Route request
-    Bridge->>Expert: Search local experts
-    alt Expert Found
-        Expert-->>Bridge: Available
-        Bridge-->>Ask: Expert found
-    else No Expert
-        Bridge->>Hub: Search global experts
-        Hub-->>Bridge: Expert found
-        Bridge-->>Ask: Expert found
-    end
-    Ask->>Payment: Create escrow hold
-    Payment-->>Ask: Hold confirmed
-    Ask->>Expert: Notify assignment
-    Expert-->>User: Start session
-    User-->>Expert: Provide details
-    Expert-->>User: Provide answer
-    User->>Ask: Rate answer
-    Ask->>Payment: Release payment
-    Ask->>NVIDIA Dynamo: Record for training
-```
-
+See [Asking an expert in the organisation](#1-asking-an-expert-in-the-organisation).
 
 #### 6.2 GPU Sharing & Inference Flow
 

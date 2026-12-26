@@ -35,6 +35,11 @@ from typing import Optional
 
 import httpx
 
+# The code of an error that passes by itself: the RPC cluster that has the
+# model is away for a moment, and the message says when to ask again. Without
+# it, a 503 can mean that nobody has the model at all.
+CLUSTER_RECOVERING = "cluster_recovering"
+
 
 def error_body(message: str, kind: str, code: Optional[str] = None) -> dict:
     """An error in the OpenAI shape, which OpenAI clients read."""
@@ -103,7 +108,7 @@ def comes_back(message: str, seconds: float) -> EngineFailure:
     again."""
     return EngineFailure(
         503,
-        error_body(message, "no_placement"),
+        error_body(message, "no_placement", CLUSTER_RECOVERING),
         "unreachable",
         rests=False,
         retry_after=seconds,

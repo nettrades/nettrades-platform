@@ -39,26 +39,29 @@
 #   - Support AMD ROCm GPU detection.
 #   - Auto-update the agent binary from Odoo.
 # =============================================================================
-import os
-import sys
-import subprocess
-import requests
-import socket
-import json
-import uuid
-import time
-import logging
-import platform
 import hashlib
-from pathlib import Path
+import json
+import logging
+import os
+import platform
+import socket
+import subprocess
+import sys
+import time
+import uuid
 from functools import wraps
+from pathlib import Path
+
+import requests
+from edge_detect import get_edge_device_info
 
 # Import our isolation module, TEE detection, edge detection, and DNS watchdog.
 from isolate import start_isolated
 from tee_detect import get_tee_summary
-from edge_detect import get_edge_device_info
 
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+)
 logger = logging.getLogger(__name__)
 
 # ---- Configuration ----
@@ -67,11 +70,12 @@ NODE_ID_FILE = Path("/etc/nettrades-agent/node_id")
 WORKER_TOKEN_FILE = Path("/etc/nettrades-agent/worker_token")
 ODOO_URL = os.environ.get("ODOO_URL", "https://nettrades.ai")
 MAX_RETRIES = 5
-RETRY_BACKOFF = [1, 2, 4, 8, 16]   # seconds
+RETRY_BACKOFF = [1, 2, 4, 8, 16]  # seconds
 
 
 def retry_on_exception(exceptions, max_retries=MAX_RETRIES, backoff=RETRY_BACKOFF):
     """Decorator: retry the function on specified exceptions with exponential backoff."""
+
     def decorator(func):
         @wraps(func)
         def wrapper(*args, **kwargs):
@@ -81,13 +85,28 @@ def retry_on_exception(exceptions, max_retries=MAX_RETRIES, backoff=RETRY_BACKOF
                     return func(*args, **kwargs)
                 except tuple(exceptions) as e:
                     last_exception = e
-                    sleep_time = backoff[attempt] if attempt < len(backoff) else backoff[-1]
-                    logger.warning("%s failed (attempt %d/%d): %s. Retrying in %ds...",
-                                   func.__name__, attempt + 1, max_retries, e, sleep_time)
+                    sleep_time = (
+                        backoff[attempt] if attempt < len(backoff) else backoff[-1]
+                    )
+                    logger.warning(
+                        "%s failed (attempt %d/%d): %s. Retrying in %ds...",
+                        func.__name__,
+                        attempt + 1,
+                        max_retries,
+                        e,
+                        sleep_time,
+                    )
                     time.sleep(sleep_time)
-            logger.error("%s failed after %d retries: %s", func.__name__, max_retries, last_exception)
+            logger.error(
+                "%s failed after %d retries: %s",
+                func.__name__,
+                max_retries,
+                last_exception,
+            )
             raise last_exception
+
         return wrapper
+
     return decorator
 
 
@@ -105,7 +124,9 @@ def ensure_wireguard():
                     if line.startswith("ID="):
                         distro = line.split("=")[1].strip().strip('"')
         except FileNotFoundError:
-            logger.critical("Cannot detect Linux distribution. Install WireGuard manually.")
+            logger.critical(
+                "Cannot detect Linux distribution. Install WireGuard manually."
+            )
             sys.exit(1)
         logger.info("WireGuard not found. Installing...")
         try:
@@ -130,10 +151,11 @@ def ensure_wireguard():
 def get_mac_address_hash():
     """Return SHA-256 of the primary MAC address as a fallback node ID."""
     import netifaces
+
     for iface in netifaces.interfaces():
         addrs = netifaces.ifaddresses(iface)
-        if netifaces.AF_LINK in addrs and addrs[netifaces.AF_LINK][0].get('addr'):
-            mac = addrs[netifaces.AF_LINK][0]['addr']
+        if netifaces.AF_LINK in addrs and addrs[netifaces.AF_LINK][0].get("addr"):
+            mac = addrs[netifaces.AF_LINK][0]["addr"]
             return hashlib.sha256(mac.encode()).hexdigest()
     raise RuntimeError("No MAC address found.")
 
@@ -143,10 +165,12 @@ def get_tpm_ek_hash():
     try:
         # tpm2_tools must be installed
         result = subprocess.run(
-            ['tpm2_getpubek', '-c', '0x81010000', '-f', 'pem'],
-            capture_output=True, text=True, timeout=10
+            ["tpm2_getpubek", "-c", "0x81010000", "-f", "pem"],
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
-        if result.returncode == 0 and '-----BEGIN PUBLIC KEY-----' in result.stdout:
+        if result.returncode == 0 and "-----BEGIN PUBLIC KEY-----" in result.stdout:
             # Hash the entire public key PEM
             return hashlib.sha256(result.stdout.encode()).hexdigest()
     except (FileNotFoundError, subprocess.TimeoutExpired):
@@ -179,18 +203,26 @@ def get_gpu_info():
     """Detect NVIDIA GPUs via nvidia-smi.  Returns a list of GPU dicts."""
     try:
         result = subprocess.run(
-            ["nvidia-smi", "--query-gpu=index,name,memory.total", "--format=csv,noheader"],
-            capture_output=True, text=True, check=True
+            [
+                "nvidia-smi",
+                "--query-gpu=index,name,memory.total",
+                "--format=csv,noheader",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
         )
         gpus = []
-        for line in result.stdout.strip().split('\n'):
+        for line in result.stdout.strip().split("\n"):
             if line:
-                parts = [p.strip() for p in line.split(',')]
-                gpus.append({
-                    "index": int(parts[0]),
-                    "name": parts[1],
-                    "memory_mb": int(parts[2].replace(' MiB', ''))
-                })
+                parts = [p.strip() for p in line.split(",")]
+                gpus.append(
+                    {
+                        "index": int(parts[0]),
+                        "name": parts[1],
+                        "memory_mb": int(parts[2].replace(" MiB", "")),
+                    }
+                )
         return gpus
     except Exception as e:
         logger.error("GPU detection failed: %s", e)
@@ -208,8 +240,12 @@ def get_wireguard_pubkey():
 
 def generate_wireguard_keys():
     """Generate a new WireGuard keypair and store under /etc/wireguard."""
-    privkey = subprocess.run(["wg", "genkey"], capture_output=True, text=True).stdout.strip()
-    pubkey = subprocess.run(["wg", "pubkey"], input=privkey, capture_output=True, text=True).stdout.strip()
+    privkey = subprocess.run(
+        ["wg", "genkey"], capture_output=True, text=True
+    ).stdout.strip()
+    pubkey = subprocess.run(
+        ["wg", "pubkey"], input=privkey, capture_output=True, text=True
+    ).stdout.strip()
     Path("/etc/wireguard").mkdir(parents=True, exist_ok=True)
     (Path("/etc/wireguard") / "privatekey").write_text(privkey)
     (Path("/etc/wireguard") / "publickey").write_text(pubkey)
@@ -241,11 +277,12 @@ def register_with_odoo(api_key):
         "edge_device_info": edge_info,
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
-    resp = requests.post(f"{ODOO_URL}/api/v1/gpu/register", json=payload,
-                         headers=headers, timeout=30)
+    resp = requests.post(
+        f"{ODOO_URL}/api/v1/gpu/register", json=payload, headers=headers, timeout=30
+    )
     resp.raise_for_status()
     data = resp.json()
-    if 'error' in data:
+    if "error" in data:
         raise RuntimeError(f"Odoo registration error: {data['error']}")
     return data
 
@@ -254,10 +291,12 @@ def register_with_odoo(api_key):
 def refresh_gpustack_token(api_key):
     """Request a fresh GPUStack worker token from Odoo."""
     headers = {"Authorization": f"Bearer {api_key}"}
-    resp = requests.post(f"{ODOO_URL}/api/v1/clients/gpustack_token", headers=headers, timeout=30)
+    resp = requests.post(
+        f"{ODOO_URL}/api/v1/clients/gpustack_token", headers=headers, timeout=30
+    )
     resp.raise_for_status()
     data = resp.json()
-    if 'error' in data:
+    if "error" in data:
         raise RuntimeError(f"Token refresh error: {data['error']}")
     return data.get("gpustack_token")
 
@@ -267,7 +306,9 @@ def apply_wireguard_config(wg_conf):
     with open("/etc/wireguard/wg0.conf", "w") as f:
         f.write(wg_conf)
     try:
-        subprocess.run(["wg-quick", "up", "wg0"], check=True, capture_output=True, text=True)
+        subprocess.run(
+            ["wg-quick", "up", "wg0"], check=True, capture_output=True, text=True
+        )
     except subprocess.CalledProcessError as e:
         logger.error("wg-quick up failed:\n%s", e.stderr)
         raise RuntimeError("Could not bring up WireGuard interface.")
@@ -285,8 +326,16 @@ def start_gpustack_worker(server_url, token, pool):
         start_isolated(server_url, token)
     else:
         subprocess.run(
-            ["gpustack", "worker", "start", "--server-url", server_url, "--token", token],
-            check=True
+            [
+                "gpustack",
+                "worker",
+                "start",
+                "--server-url",
+                server_url,
+                "--token",
+                token,
+            ],
+            check=True,
         )
 
 
@@ -353,6 +402,7 @@ PersistentKeepalive = 25
     # This keeps the tunnel alive when the ISP changes the freelancer's IP.
     # ----------------------------------------------------------------
     from wg_dns_watchdog import start_dns_watchdog
+
     start_dns_watchdog()
 
     # Token refresh loop

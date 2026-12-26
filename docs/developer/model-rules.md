@@ -85,6 +85,12 @@ Below are four cards for who chooses:
 - The panel asks before it saves a model that nothing serves now, for example a slip of the pen or a new version that doesn't run yet.
 - When somebody else changed a rule in the meantime, nothing is overwritten: the panel shows the rule in force and keeps what was filled in.
 
+## What people see
+
+In the web chat, the menu at the top has only the models that the rule allows. The one marked **(default)** answers when a person chooses none: the rule's `default_model`, or else the [installation's default](#when-a-request-names-no-model). The line under each answer names the model that wrote it. When a rule changes while a page is open, it applies from the next message, and the page reads the new list.
+
+While an RPC cluster is away, a question to its model gets a sentence that says so, with a button to ask again. The conversation stays as it is.
+
 ## What a rule says
 
 | Setting | Values | |
@@ -115,7 +121,7 @@ Choose `use_default` for existing applications that have another model's name bu
 ## What a rule guarantees
 
 - **A failure never changes the model.** When an engine fails, another engine with the same model is asked. When none is left, the answer is an error. Only where the rule leaves the choice to `auto` can another model of the list answer.
-- **An RPC cluster that is away is said.** While its computers load the model or are missing, the request gets 503 with `Retry-After`, and the message names the model. No smaller model answers in its place.
+- **An RPC cluster that is away is said.** While its computers load the model or are missing, the request gets 503 with `Retry-After` and the code `cluster_recovering`, and the message names the model. No smaller model answers in its place.
 - **`auto` never leaves the list.** Under a `listed` rule it stands only for the rule's models.
 - **Nothing is replaced silently** (ADR-007). See `use_default` above.
 - **A new version waits for you.** A newly trained version has its own name (`acme-assistant@v4`, ADR-039) and answers only once you put it into the rule. Going back is one more change.
@@ -174,7 +180,7 @@ A request that the rule refuses gets 403 with the code `model_not_allowed`, in t
 |---|---|
 | The [inference API](inference-api.md) | yes, by the key's workspace |
 | The supervisor graph and all its agents, for every question to a model | yes, by the thread's workspace |
-| The web chat | not yet: it calls the NODEs' engine directly (#449) |
+| The web chat | yes, the organisation's rule: it asks through the inference API (#449). A workspace's own rule follows with the sign-in per workspace (#272) |
 | Chat on a NODE itself | the person at the computer chooses. A setting for organisations that want to limit that is next |
 
 ## Code
@@ -186,4 +192,4 @@ A request that the rule refuses gets 403 with the code `model_not_allowed`, in t
 | `engine_kinds.py` | What each kind of engine can do with models, in words for the screens |
 | `routes/model_rules.py` | The administrator's routes |
 
-The panel is `launcher/model-rule.js`. The image of the web pages holds a copy. Both sides pass on only the requests on a short list, with the service key: the Launcher's main process (`launcher/coordinator-api.js`) and the admin console's app (`app/admin.py` in `deploy/docker/nettrades-ui`).
+The panel is `launcher/model-rule.js`. The image of the web pages holds a copy. Both sides pass on only the requests on a short list: the Launcher's main process (`launcher/coordinator-api.js`) with the service key, and the admin console's app (`app/admin.py` in `deploy/docker/nettrades-ui`) as the person who is signed in.

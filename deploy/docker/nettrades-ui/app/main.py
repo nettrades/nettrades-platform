@@ -2,33 +2,35 @@
 # FILE: deploy/docker/nettrades-ui/app/main.py
 # =============================================================================
 #
-# Copyright (c) 2026 NETTRADES FOUNDATION. All rights reserved.
-# SPDX-License-Identifier: AGPL-3.0-or-later OR LicenseRef-NETTRADES-Commercial
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
 # PURPOSE:
 #   NETTRADES-UI – FastAPI chat interface.
 #
 # FEATURES:
-#   - Streaming chat with llama.cpp / Dynamo (OpenAI-compatible)
-#   - Agent routing through LangGraph /runs
-#   - Multimodal image attachments (base64 data URLs, llama.cpp libmtmd)
+#   - Streaming chat with the organisation's models, through the Coordinator
+#     (coordinator.py), which decides which one answers
+#   - The agents, through the Coordinator's /runs
+#   - Pictures as part of a message, for models that can see (base64 data URLs)
 #   - Client-side PDF text extraction + server-side fallback
 #   - Voice-to-text via a local ASR microservice (FunASR SenseVoice)
-#   - Per-user thread namespacing so checkpoints are isolated
 #   - Light / dark theme (client-side, persisted)
-#   - Admin console mounted at /admin (login-gated)
+#   - Signing in through the Coordinator's Keycloak (signin.py)
+#   - Admin console at /admin, for administrators, operators and auditors
 # =============================================================================
 
 import json
 import logging
 import os
-import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Union
+from urllib.parse import urlencode
 
 import httpx
 import uvicorn
+import valkey.asyncio
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
@@ -41,8 +43,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
-from starlette.middleware.sessions import SessionMiddleware
 
+from app import coordinator, signin
 from app.guards import (
     cookie_secure,
     declared_length_too_large,
@@ -53,6 +55,7 @@ from app.guards import (
     resolve_session_secret,
 )
 from app.headers import BrowserRules
+from app.sessions import MemoryValkey, SessionMiddleware, cookie_name
 
 # -----------------------------------------------------------------------------
 # Configuration (must be defined BEFORE app / middleware / routers)
@@ -65,20 +68,11 @@ APP_NAME = "NETTRADES-UI"
 VERSION = "1.1.0"
 
 DOMAIN = os.getenv("DOMAIN", "localhost")
-ODOO_URL = os.getenv("ODOO_URL", "http://odoo:8069")
-ODOO_PROXY_URL = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-LANGGRAPH_URL = os.getenv("LANGGRAPH_URL", "http://langgraph-server:8000")
-LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY", "")
-ODOO_API_KEY = os.getenv("ODOO_API_KEY", "")
 AUTH_ENABLED = os.getenv("AUTH_ENABLED", "false").lower() == "true"
 SESSION_SECRET = resolve_session_secret(
     os.getenv("SESSION_SECRET"), logging.getLogger("nettrades-ui")
 )
 UI_API_KEY = os.getenv("UI_API_KEY", "")
-
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://llama-cpp:8080/v1")
-DYNAMO_API_KEY = os.getenv("DYNAMO_API_KEY", "dummy")
-DEFAULT_MODEL = os.getenv("MODEL_NAME", "deepseek-7b")
 
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
 ASR_MODEL = os.getenv("ASR_MODEL", "sensevoice-q8")
@@ -114,7 +108,7 @@ templates = Jinja2Templates(directory=HERE / "templates")
 async def http_exception_handler(request: Request, exc: StarletteHTTPException):
     """
     A browser navigating to a page that raises 401 should be redirected to
-    the login form. A fetch() or curl call should still get JSON.
+    the sign-in. A fetch() or curl call should still get JSON.
     """
     accept = request.headers.get("accept", "")
     wants_html = "text/html" in accept
@@ -122,7 +116,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         next_url = request.url.path
         if request.url.query:
             next_url += "?" + request.url.query
-        return RedirectResponse(url=f"/admin/login?next={next_url}", status_code=303)
+        return RedirectResponse(
+            url=f"/auth/login?{urlencode({'next': next_url})}", status_code=303
+        )
     from fastapi.exception_handlers import http_exception_handler as default_handler
 
     return await default_handler(request, exc)
@@ -131,13 +127,38 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 # -----------------------------------------------------------------------------
 # Middleware (AFTER app is created)
 # -----------------------------------------------------------------------------
+# People sign in at NETTRADES_WEB_URL, whatever kind of address that is.
+SECURE = cookie_secure(
+    DOMAIN,
+    os.getenv("COOKIE_SECURE")
+    or ("true" if os.getenv("NETTRADES_WEB_URL", "").startswith("https://") else ""),
+)
+COOKIE = cookie_name(SECURE)
+
+
+def _valkey():
+    """Where the sessions are: any replica of this app finds them there."""
+    address = os.getenv("NETTRADES_SESSIONS_URL", "")
+    if not address:
+        logger.warning(
+            "NETTRADES_SESSIONS_URL is not set: sessions end with this process"
+        )
+        return MemoryValkey()
+    # Requests wait for a free connection rather than opening ever more.
+    pool = valkey.asyncio.BlockingConnectionPool.from_url(
+        address,
+        max_connections=50,
+        timeout=5,
+        socket_timeout=5,
+        socket_connect_timeout=5,
+        health_check_interval=30,
+    )
+    return valkey.asyncio.Valkey(connection_pool=pool)
+
+
+signin.configure(os.environ, SESSION_SECRET, _valkey(), COOKIE, SECURE)
 app.add_middleware(
-    SessionMiddleware,
-    secret_key=SESSION_SECRET,
-    session_cookie="nettrades_admin_session",
-    max_age=60 * 60 * 8,
-    same_site="strict",
-    https_only=cookie_secure(DOMAIN, os.getenv("COOKIE_SECURE")),
+    SessionMiddleware, sessions=lambda: signin.setup.sessions, cookie=COOKIE
 )
 
 
@@ -145,7 +166,7 @@ app.add_middleware(
 async def reject_oversized_uploads(request: Request, call_next):
     if (
         request.method == "POST"
-        and request.url.path in ("/api/attachments/extract", "/api/voice/transcribe")
+        and request.url.path in ("/ui/attachments/extract", "/ui/voice/transcribe")
         and declared_length_too_large(request)
     ):
         return JSONResponse(
@@ -165,40 +186,11 @@ app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""
 # Routers
 # -----------------------------------------------------------------------------
 from app.admin import router as admin_router
+from app.experts import router as experts_router
 
 app.include_router(admin_router)
-
-
-# -----------------------------------------------------------------------------
-# Startup: warm up inference
-# -----------------------------------------------------------------------------
-@app.on_event("startup")
-async def warm_up_llama_cpp():
-    """
-    Send one tiny request to the inference backend at startup so the model
-    is already in memory when the user's first chat arrives.
-    """
-    import asyncio
-
-    await asyncio.sleep(5)
-    try:
-        async with httpx.AsyncClient(timeout=300.0) as client:
-            r = await client.post(
-                f"{LLM_BASE_URL}/chat/completions",
-                headers={"Authorization": f"Bearer {DYNAMO_API_KEY}"},
-                json={
-                    "model": (
-                        f"/models/{DEFAULT_MODEL}.gguf"
-                        if not DEFAULT_MODEL.endswith(".gguf")
-                        else f"/models/{DEFAULT_MODEL}"
-                    ),
-                    "messages": [{"role": "user", "content": "hi"}],
-                    "max_tokens": 1,
-                },
-            )
-            logger.info(f"llama.cpp warm-up: HTTP {r.status_code}")
-    except Exception as e:
-        logger.warning(f"llama.cpp warm-up failed: {type(e).__name__}: {e}")
+app.include_router(experts_router)
+app.include_router(signin.router)
 
 
 # -----------------------------------------------------------------------------
@@ -212,26 +204,17 @@ class ChatContentPart(BaseModel):
 
 class ChatMessage(BaseModel):
     role: str
-    # Content is either a plain string (text-only) or a list of OpenAI-style
-    # multimodal parts. llama.cpp accepts both shapes on /v1/chat/completions.
+    # Text, or a list of OpenAI-style parts: texts and pictures.
     content: Union[str, List[ChatContentPart]]
 
 
 class ChatRequest(BaseModel):
     messages: List[ChatMessage]
+    # A name from /ui/models. None leaves it to the administrator's rule.
     model: Optional[str] = None
-    thread_id: Optional[str] = None
-    stream: Optional[bool] = False
-    temperature: Optional[float] = 0.7
-    max_tokens: Optional[int] = 2048
+    # The agents answer, not a model.
+    agents: bool = False
     system_prompt: Optional[str] = None
-
-
-class ModelInfo(BaseModel):
-    id: str
-    name: str
-    description: Optional[str] = None
-    capabilities: List[str] = []
 
 
 # -----------------------------------------------------------------------------
@@ -239,29 +222,6 @@ class ModelInfo(BaseModel):
 # -----------------------------------------------------------------------------
 def _get_user(request: Request) -> Optional[dict]:
     return request.session.get("user")
-
-
-def _thread_id_for(request: Request, client_thread_id: Optional[str]) -> str:
-    """
-    Namespace the thread ID per user.
-
-    This is what makes per-user checkpoint isolation real: two users can both
-    use thread_id "conv-1" and their LangGraph state will be stored under
-    "u5:conv-1" and "u6:conv-1" respectively. Anonymous users get a
-    session-scoped namespace so their history does not collide with anyone
-    else's in the same browser profile.
-    """
-    user = _get_user(request)
-    if user:
-        prefix = f"u{user['uid']}"
-    else:
-        anon = request.session.get("anon_id")
-        if not anon:
-            anon = str(uuid.uuid4())
-            request.session["anon_id"] = anon
-        prefix = f"anon{anon}"
-    cid = client_thread_id or str(uuid.uuid4())
-    return f"{prefix}:{cid}"
 
 
 def _auth_headers_for_asr() -> Dict[str, str]:
@@ -284,10 +244,46 @@ def _content_to_openai(content: Union[str, List[ChatContentPart]]) -> Any:
     return out
 
 
+def _text_of(content: Union[str, List[ChatContentPart]]) -> str:
+    """What a message says, without its pictures: the agents take text."""
+    if isinstance(content, str):
+        return content
+    return "\n\n".join(p.text for p in content if p.type == "text" and p.text)
+
+
+def _messages(request: ChatRequest, content_of: Callable) -> List[dict]:
+    """The conversation, with the person's own instructions first."""
+    said = [
+        {"role": m.role, "content": content_of(m.content)} for m in request.messages
+    ]
+    if request.system_prompt:
+        said.insert(0, {"role": "system", "content": request.system_prompt})
+    return said
+
+
+def _event(data: dict) -> str:
+    """One piece of a streamed answer (server-sent events)."""
+    return f"data: {json.dumps(data)}\n\n"
+
+
+def _as(request: Request) -> Dict[str, Any]:
+    """For whom the Coordinator is asked: the person who is signed in, in the
+    workspace they chose, so their rights and their workspace's rules count.
+    Without one (guards.anonymous_allowed) this app asks for itself."""
+    if not _get_user(request):
+        return {}
+    workspace = request.headers.get("x-nettrades-workspace")
+    return {
+        "person": request.state.token,
+        "headers": {"X-NETTRADES-Workspace": workspace} if workspace else None,
+    }
+
+
 # -----------------------------------------------------------------------------
 # Page routes
 # -----------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
+@app.get("/chat", response_class=HTMLResponse)
 async def index(request: Request):
     """Serve the chat, with who is signed in."""
     try:
@@ -295,7 +291,7 @@ async def index(request: Request):
         template = templates.get_template("index.html")
         content = template.render(
             version=VERSION,
-            user_name=user.get("name") or user.get("username") or "",
+            user_name=user.get("name") or "",
             is_admin="yes" if user.get("is_admin") else "",
         )
         return HTMLResponse(content=content)
@@ -314,7 +310,7 @@ async def index(request: Request):
 # -----------------------------------------------------------------------------
 # Auth identity
 # -----------------------------------------------------------------------------
-@app.get("/api/auth/me")
+@app.get("/ui/auth/me")
 async def whoami(request: Request):
     user = _get_user(request)
     if not user:
@@ -322,10 +318,10 @@ async def whoami(request: Request):
     return {
         "authenticated": True,
         "user": {
-            "uid": user.get("uid"),
-            "username": user.get("username"),
-            "name": user.get("name"),
-            "is_admin": bool(user.get("is_admin")),
+            "id": user["id"],
+            "name": user["name"],
+            "roles": user["roles"],
+            "is_admin": user["is_admin"],
         },
     }
 
@@ -333,245 +329,85 @@ async def whoami(request: Request):
 # -----------------------------------------------------------------------------
 # Health & models
 # -----------------------------------------------------------------------------
-@app.get("/api/health")
+@app.get("/ui/health")
 async def health():
     return {"status": "ok", "service": APP_NAME, "version": VERSION}
 
 
-@app.get("/api/models")
-async def list_models():
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{LLM_BASE_URL}/models",
-                headers={"Authorization": f"Bearer {DYNAMO_API_KEY}"},
-                timeout=10.0,
-            )
-            if response.status_code == 200:
-                data = response.json()
-                models = []
-                for model in data.get("data", []):
-                    models.append(
-                        ModelInfo(
-                            id=model.get("id", "unknown"),
-                            name=model.get("id", "unknown"),
-                            description=f"Available on {LLM_BASE_URL}",
-                            capabilities=["chat", "completion"],
-                        )
-                    )
-                return models
-            return [
-                ModelInfo(
-                    id=DEFAULT_MODEL,
-                    name=DEFAULT_MODEL.replace("-", " ").title(),
-                    capabilities=["chat"],
-                ),
-            ]
-    except Exception as e:
-        logger.warning(f"Model list fetch failed: {type(e).__name__}: {e}")
-        return [
-            ModelInfo(
-                id=DEFAULT_MODEL,
-                name=DEFAULT_MODEL.replace("-", " ").title(),
-                capabilities=["chat"],
-            ),
-        ]
+@app.get("/ui/models", dependencies=[Depends(require_chat_access)])
+async def list_models(request: Request):
+    """The models a person may choose here, and the one that answers when they
+    choose none: the Coordinator's list, which follows the administrator's
+    rule."""
+    return await coordinator.relay("GET", "/v1/models", timeout=10, **_as(request))
 
 
 # -----------------------------------------------------------------------------
 # Chat
 # -----------------------------------------------------------------------------
-@app.post("/api/chat", dependencies=[Depends(require_chat_access)])
-async def chat(request: ChatRequest, http_request: Request):
-    use_langgraph = bool(request.model and request.model.startswith("agent-"))
-    if use_langgraph:
-        return await chat_with_langgraph(request, http_request)
-    return await chat_with_dynamo(request, http_request)
+@app.post("/ui/chat", dependencies=[Depends(require_chat_access)])
+async def chat(request: ChatRequest, http: Request):
+    if request.agents:
+        return await chat_with_agents(request, _as(http))
+    return await chat_with_model(request, _as(http))
 
 
-async def chat_with_dynamo(request: ChatRequest, http_request: Request):
-    messages = []
-    # Inject system prompt if provided
-    if request.system_prompt:
-        messages.append({"role": "system", "content": request.system_prompt})
-
-    for m in request.messages:
-        messages.append(
-            {
-                "role": m.role,
-                "content": _content_to_openai(m.content),
-            }
-        )
-
-    payload = {
-        "model": request.model or DEFAULT_MODEL,
-        "messages": messages,
-        "temperature": request.temperature,
-        "max_tokens": request.max_tokens,
-        "stream": request.stream,
+async def chat_with_model(request: ChatRequest, who: Dict[str, Any]):
+    """An answer written by a model. The Coordinator decides which one, and
+    the answer names it."""
+    body: Dict[str, Any] = {
+        "messages": _messages(request, _content_to_openai),
+        "stream": True,
+        "stream_options": {"include_usage": True},  # the size, at the end
     }
+    if request.model:
+        body["model"] = request.model
+    return await coordinator.relay("POST", "/v1/chat/completions", json=body, **who)
 
-    # Request token usage for streaming
-    if request.stream:
-        payload["stream_options"] = {"include_usage": True}
 
-    if request.stream:
+async def chat_with_agents(request: ChatRequest, who: Dict[str, Any]):
+    """An answer from the agents. They give it as a whole; the page gets it
+    in the form of a model's answer, so it reads both the same way."""
 
-        async def stream_generator():
-            async with httpx.AsyncClient() as client:
-                async with client.stream(
-                    "POST",
-                    f"{LLM_BASE_URL}/chat/completions",
-                    headers={"Authorization": f"Bearer {DYNAMO_API_KEY}"},
-                    json=payload,
-                    timeout=120.0,
-                ) as response:
-                    async for chunk in response.aiter_bytes():
-                        yield chunk
-
-        return StreamingResponse(
-            stream_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-    else:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{LLM_BASE_URL}/chat/completions",
-                headers={"Authorization": f"Bearer {DYNAMO_API_KEY}"},
-                json=payload,
-                timeout=60.0,
+    async def written():
+        try:
+            r = await coordinator.client.post(
+                f"{coordinator.URL}/runs",
+                headers=coordinator.asking(**who),
+                json={"messages": _messages(request, _text_of)},
+                timeout=600,
             )
-            if response.status_code == 200:
-                return response.json()
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"Inference backend error: {response.text}",
-            )
+            if r.status_code == 503 and "retry-after" in r.headers:
+                # The model they work with is away for a moment. The
+                # Coordinator says which one, why, and when to ask again.
+                yield _event({"error": {"message": r.json()["detail"]}})
+                return
+            if r.status_code in (400, 401, 403) and who:
+                # About the person or their workspace: they can do something.
+                yield _event({"error": {"message": coordinator.reason(r)}})
+                return
+            r.raise_for_status()
+            text = r.json()["messages"][0]["content"]
+        except Exception as e:
+            # What went wrong can name internal hosts: it stays in the log.
+            logger.error("The agents gave no answer: %s: %s", type(e).__name__, e)
+            text = "the agents could not finish it. You can choose a model instead"
+            yield _event({"error": {"message": text}})
+            return
+        yield _event({"choices": [{"delta": {"content": text}}]})
+        yield "data: [DONE]\n\n"
 
-
-async def chat_with_langgraph(request: ChatRequest, http_request: Request):
-    agent_name = request.model.replace("agent-", "") if request.model else "default"
-    thread_id = _thread_id_for(http_request, request.thread_id)
-
-    # Inject system prompt if provided
-    lc_messages = []
-    if request.system_prompt:
-        lc_messages.append({"role": "system", "content": request.system_prompt})
-
-    for m in request.messages:
-        lc_messages.append(
-            {
-                "role": m.role,
-                "content": (
-                    m.content
-                    if isinstance(m.content, str)
-                    else " ".join(p.text or "" for p in m.content if p.type == "text")
-                ),
-            }
-        )
-
-    payload = {
-        "messages": lc_messages,
-        "agent_name": agent_name,
-        "thread_id": thread_id,
-    }
-
-    if request.stream:
-
-        async def stream_generator():
-            try:
-                async with httpx.AsyncClient() as client:
-                    response = await client.post(
-                        f"{LANGGRAPH_URL}/runs",
-                        headers={
-                            "Authorization": f"Bearer {LANGGRAPH_API_KEY}",
-                            "Content-Type": "application/json",
-                        },
-                        json=payload,
-                        timeout=600.0,
-                    )
-                if response.status_code != 200:
-                    err_body = response.text[:200]
-                    err_chunk = {
-                        "choices": [
-                            {
-                                "delta": {
-                                    "content": f"[LangGraph HTTP {response.status_code}: {err_body}]"
-                                }
-                            }
-                        ]
-                    }
-                    yield f"data: {json.dumps(err_chunk)}\n\n"
-                    yield "data: [DONE]\n\n"
-                    return
-                data = response.json()
-                reply = ""
-                msgs = data.get("messages") or []
-                if isinstance(msgs, list) and msgs and msgs[0].get("content"):
-                    reply = msgs[0]["content"]
-                elif data.get("analysis"):
-                    reply = data["analysis"]
-                elif data.get("response"):
-                    reply = data["response"]
-                else:
-                    reply = "(no response)"
-                chunk = {"choices": [{"delta": {"content": reply}}]}
-                yield f"data: {json.dumps(chunk)}\n\n"
-                yield "data: [DONE]\n\n"
-            except Exception as e:
-                import traceback
-
-                logger.error(f"LangGraph streaming failed: {type(e).__name__}: {e!r}")
-                logger.error(traceback.format_exc())
-                err_chunk = {
-                    "choices": [
-                        {
-                            "delta": {
-                                "content": f"[LangGraph error: {type(e).__name__}: {e or '(no message)'}]"
-                            }
-                        }
-                    ]
-                }
-                yield f"data: {json.dumps(err_chunk)}\n\n"
-                yield "data: [DONE]\n\n"
-
-        return StreamingResponse(
-            stream_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-    else:
-        async with httpx.AsyncClient() as client:
-            response = await client.post(
-                f"{LANGGRAPH_URL}/runs",
-                headers={
-                    "Authorization": f"Bearer {LANGGRAPH_API_KEY}",
-                    "Content-Type": "application/json",
-                },
-                json=payload,
-                timeout=600.0,
-            )
-            if response.status_code == 200:
-                return response.json()
-            raise HTTPException(
-                status_code=response.status_code,
-                detail=f"LangGraph error: {response.text}",
-            )
+    return StreamingResponse(
+        written(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},
+    )
 
 
 # -----------------------------------------------------------------------------
 # Attachments
 # -----------------------------------------------------------------------------
-@app.post("/api/attachments/extract", dependencies=[Depends(require_chat_access)])
+@app.post("/ui/attachments/extract", dependencies=[Depends(require_chat_access)])
 async def extract_attachment(file: UploadFile = File(...)):
     """
     Extract plain text from a PDF or text file.
@@ -630,7 +466,7 @@ async def extract_attachment(file: UploadFile = File(...)):
 # -----------------------------------------------------------------------------
 # Voice transcription
 # -----------------------------------------------------------------------------
-@app.post("/api/voice/transcribe", dependencies=[Depends(require_chat_access)])
+@app.post("/ui/voice/transcribe", dependencies=[Depends(require_chat_access)])
 async def transcribe_audio(file: UploadFile = File(...)):
     """
     Proxy an audio blob to the local ASR microservice.
@@ -664,53 +500,6 @@ async def transcribe_audio(file: UploadFile = File(...)):
         raise
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"ASR request failed: {e}")
-
-
-# -----------------------------------------------------------------------------
-# GPU / discovery (unchanged behaviour)
-# -----------------------------------------------------------------------------
-@app.get("/api/gpu/status")
-async def get_gpu_status():
-    """
-    Get GPU status from the GPU admin module.
-    This queries Odoo for GPU node status.
-    """
-    try:
-        async with httpx.AsyncClient() as client:
-            # Query Odoo via the proxy
-            response = await client.get(
-                f"{ODOO_PROXY_URL}/api/gpu/nodes",
-                headers={"X-API-Key": ODOO_API_KEY},
-                timeout=10.0,
-            )
-            if response.status_code == 200:
-                return response.json()
-            return {"error": "Failed to fetch GPU status"}
-    except Exception:
-        # Public endpoint: the exception text (proxy host, port, library
-        # error) stays in the log.
-        logger.exception("Error fetching GPU status")
-        return {"error": "Failed to fetch GPU status"}
-
-
-@app.get("/api/discovery/peers")
-async def get_discovered_peers():
-    """
-    Get discovered peers from the bridge discovery service.
-    """
-    try:
-        async with httpx.AsyncClient() as client:
-            response = await client.get(
-                f"{ODOO_PROXY_URL}/api/bridge/discovery/peers",
-                headers={"X-API-Key": ODOO_API_KEY},
-                timeout=10.0,
-            )
-            if response.status_code == 200:
-                return response.json()
-            return {"peers": []}
-    except Exception as e:
-        logger.error(f"Error fetching peers: {e}")
-        return {"peers": []}
 
 
 # =============================================================================
