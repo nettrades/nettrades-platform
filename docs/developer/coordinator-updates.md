@@ -86,13 +86,13 @@ scripts/sign-coordinator-release.sh release/v1.5.0 /media/key/nettrades.pem
 scripts/nettrades-updater verify release/v1.5.0
 ```
 
-The key pair comes from `scripts/make-update-signing-key.sh`. The private half stays offline; the public half goes into `nettrades-netsvc/internal/updater/key.go`.
+The key pair comes from `scripts/make-update-signing-key.sh`. The private half stays offline; the public half goes into `nettrades-updater/internal/updater/key.go`.
 
 ## Where things are
 
 | Place | Content |
 |---|---|
-| `nettrades-netsvc/internal/updater` | The updater, with its tests |
+| `nettrades-updater/internal/updater` | The updater, with its tests |
 | `/var/lib/nettrades-updater` | What it remembers: `state.json`, `history.jsonl`, the files of the previous version |
 | `deploy/systemd/nettrades-updater*` | The timer, the update, the recovery at start-up |
 | `scripts/test-coordinator-update.sh` | Updates of a small installation with real Docker, including a broken version, a failed migration and a power cut |

@@ -126,7 +126,7 @@ them, and `GET /routing/events` returns them:
 ## A computer that stops in the ordinary way
 
 A GPU worker that is stopped (`systemctl stop nettrades-node`, a restart, a
-shutdown) says so before it goes (`nettrades-netsvc/drain.go`):
+shutdown) says so before it goes (`nettrades-node/drain.go`):
 
 1. It sends a last heartbeat with `"draining": true`. The Coordinator marks it
    offline and plans the cluster without it.

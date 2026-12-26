@@ -1,6 +1,6 @@
 """The Go NODE daemon's signed heartbeat passes the Coordinator's checks.
 
-nettrades-netsvc/internal/coordlink signs heartbeats in Go (#181). Its
+nettrades-node/internal/coordlink signs heartbeats in Go (#181). Its
 test vector, testdata/heartbeat_vector.json, holds a token the Go code
 signed with a fixed key. These tests run that token through
 node_enrolment.verify_heartbeat, so the Go client and the Python
@@ -25,7 +25,7 @@ from node_enrolment import (
 
 VECTOR = (
     REPO
-    / "nettrades-netsvc"
+    / "nettrades-node"
     / "internal"
     / "coordlink"
     / "testdata"

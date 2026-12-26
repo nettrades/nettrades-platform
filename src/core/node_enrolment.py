@@ -159,7 +159,7 @@ def sign_heartbeat(
 ) -> str:
     """Make the token a NODE sends as `Authorization: Bearer <token>`.
 
-    The NODE side (the Go NODE daemon, nettrades-netsvc/internal/coordlink)
+    The NODE side (the Go NODE daemon, nettrades-node/internal/coordlink)
     does the same in its own code; this one is the reference and is used by
     the tests.
     """

@@ -25,7 +25,7 @@ Follow the [Developer Getting Started Guide](getting-started.md). It has the ste
 ### What is the code structure?
 
 - `src/core/` – The Coordinator: API, AI Router, supervisor and sub-agents
-- `nettrades-netsvc/` – The NODE daemon (Go)
+- `nettrades-node/` – The NODE daemon (Go)
 - `odoo-modules/` – Custom Odoo modules (LGPL-3.0)
 - `third-party/` – Vendored dependencies (do not modify)
 - `deploy/` – Deployment scripts and configurations

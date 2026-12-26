@@ -230,8 +230,8 @@ launcher/dist/
 launcher/dist/                 # future-proof if you rename the directory
 
 # WireGuard DLLs copied into the source tree by build-wireguard-dlls.sh
-nettrades-netsvc/amd64/
-nettrades-netsvc/x86/
+nettrades-node/amd64/
+nettrades-node/x86/
 
 # -----------------------------------------------------------------------------
 # Runtime artifacts generated on deploy — never commit
@@ -267,7 +267,8 @@ site/
 
 # Node daemon build outputs (issue #70): never commit binaries or the
 # per-platform bundles; scripts/build-node-bundle.sh regenerates them.
-/nettrades-netsvc/nettrades-netsvc
-/nettrades-netsvc/*.exe
+/nettrades-node/nettrades-node
+/nettrades-node/*.exe
+/nettrades-updater/nettrades-updater
 /launcher/resources/node/
 /.cache/llama/

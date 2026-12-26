@@ -156,7 +156,7 @@ def test_the_setup_is_not_started_with_sudo():
 # --- Files and folders ------------------------------------------------------
 
 TOP = (
-    "scripts/ docs/ src/ deploy/ launcher/ odoo-modules/ nettrades-netsvc/ requirements/"
+    "scripts/ docs/ src/ deploy/ launcher/ odoo-modules/ nettrades-node/ requirements/"
 ).split()
 PATH = re.compile(r"(?<![\w/.~$}-])((?:%s)[\w./-]+)" % "|".join(TOP))
 CODE = re.compile(r"`([^`\n]+)`")

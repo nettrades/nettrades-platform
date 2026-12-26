@@ -31,7 +31,7 @@ The installer is in `launcher/dist` when the build is finished. It holds the Lau
 | Linux (`.AppImage`, `.deb`) | Linux or WSL | |
 | macOS (`.dmg`, `.zip`) | A Mac | Apple's command line tools |
 
-Go may be older than the version that `nettrades-netsvc/go.mod` asks for: it then downloads that version by itself.
+Go may be older than the version that `nettrades-node/go.mod` asks for: it then downloads that version by itself.
 
 **Windows.** The engine needs three files of the Visual C++ runtime, which a new Windows doesn't have. The build takes them from the newest Visual Studio on the computer. To see where it finds them, or to give it another folder:
 
@@ -184,7 +184,7 @@ cd nettrades-platform
 |---|---|---|
 | Coordinator (Python) | `src/core/` | `cd src/core && ../../.venv/bin/python -m pytest tests/test_placement.py` |
 | Launcher (Electron) | `launcher/` | `cd launcher && npm install && npm test` |
-| NODE daemon (Go) | `nettrades-netsvc/` | `cd nettrades-netsvc && go test ./...` |
+| NODE daemon (Go) | `nettrades-node/` | `cd nettrades-node && go test ./...` |
 | Documentation | `docs/` | `pip install -r docs/requirements.txt`, then `bash scripts/verify-docs.sh --strict` |
 
 Tests that need a database start a PostgreSQL of their own if `initdb` is installed, or use the server in `NETTRADES_TEST_PG_DSN`. Without either they are skipped. `.github/workflows/tests.yml` shows the complete run.

@@ -4,7 +4,7 @@
 // PURPOSE:
 //   Checks the Launcher's requests about application keys for the NODE's
 //   local API (issue #178) before they reach the daemon. The daemon checks
-//   them again (nettrades-netsvc/internal/appkeys); this module keeps bad
+//   them again (nettrades-node/internal/appkeys); this module keeps bad
 //   input from the page out of the main process's calls.
 //
 //   - createBody turns the page's request {name, scopes, expiresInDays}

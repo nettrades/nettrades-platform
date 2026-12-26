@@ -1,6 +1,6 @@
 # NODE host safety and idle capacity
 
-**Status:** design, for review. **Date:** 2026-12-17 (revision 2: use cases added, gaps fixed). **Applies to:** the NODE (single-machine engine, `nettrades-netsvc` + `llama-server`), the GPU worker (`rpc-server`), the Launcher settings screen and one Coordinator settings screen.
+**Status:** design, for review. **Date:** 2026-12-17 (revision 2: use cases added, gaps fixed). **Applies to:** the NODE (single-machine engine, `nettrades-node` + `llama-server`), the GPU worker (`rpc-server`), the Launcher settings screen and one Coordinator settings screen.
 
 ## 1. Problem
 
@@ -50,7 +50,7 @@ A one-paragraph notice for staff is in section 12. Whether that notice is needed
 
 ## 4. Signals the NODE reads
 
-All signals are read by the background service (`nettrades-netsvc`) unless noted otherwise. Every signal has a safe default: if a signal can't be read, the NODE assumes someone is using the computer.
+All signals are read by the background service (`nettrades-node`) unless noted otherwise. Every signal has a safe default: if a signal can't be read, the NODE assumes someone is using the computer.
 
 | Signal | Windows | Linux | macOS | No desktop (server) |
 |---|---|---|---|---|

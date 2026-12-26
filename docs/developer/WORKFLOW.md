@@ -43,7 +43,7 @@ Issues are labelled with the area they belong to. Stay in that area.
 |---|---|
 | `launcher`	| `launcher/**` |
 | `coordinator`	| `src/core/**`, `deploy/docker/**`, `scripts/phase-*.sh` |
-| `inference`	| `src/core/supervisor.py`, `src/core/rpc_scheduler.py`, `nettrades-netsvc/internal/worker/` |
+| `inference`	| `src/core/supervisor.py`, `src/core/rpc_scheduler.py`, `nettrades-node/internal/worker/` |
 | `odoo-modules`	| `odoo-modules/**` |
 | `scripts`	| `scripts/**` (excluding `phase-*.sh`, which is coordinator) |
 | `docs`	| `docs/**`, `*.md` at root |

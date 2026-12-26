@@ -7,7 +7,7 @@ const { spawnSync } = require('node:child_process');
 const cat = require('../model-catalog');
 const va = require('../vram-admission');
 
-// Same rule as nettrades-netsvc/internal/engine modelNameRE.
+// Same rule as nettrades-node/internal/engine modelNameRE.
 const DAEMON_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.[gG][gG][uU][fF]$/;
 
 test('catalogue entries are complete and acceptable to the daemon', () => {

@@ -85,7 +85,7 @@ LEFT_OUT_SECONDS = 60.0
 # with the computers that wait.
 IDLE_SECONDS = 120.0
 # A GPU worker that stops keeps its part running for 30 seconds after it has
-# said so (nettrades-netsvc/drain.go).
+# said so (nettrades-node/drain.go).
 FINISH_WITHIN_SECONDS = 20.0
 # After a start of the Coordinator: a heartbeat every 10 seconds, and the
 # health monitor's look at them.

@@ -1,7 +1,7 @@
 """What surrounds the Coordinator's updater (#11, ADR-041): the files of a
 release, the scripts that the updater calls, and its systemd units.
 
-The updater itself is tested in Go (nettrades-netsvc/internal/updater), and
+The updater itself is tested in Go (nettrades-updater/internal/updater), and
 with real Docker by scripts/test-coordinator-update.sh.
 """
 

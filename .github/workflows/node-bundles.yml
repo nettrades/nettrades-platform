@@ -15,7 +15,7 @@ name: node-bundles
 on:
   pull_request:
     paths:
-      - "nettrades-netsvc/**"
+      - "nettrades-node/**"
       - "launcher/node-daemon.js"
       - "launcher/node-runtime.lock.json"
       - "scripts/build-node-bundle.sh"
@@ -81,8 +81,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: nettrades-netsvc/go.mod
-          cache-dependency-path: nettrades-netsvc/go.sum
+          go-version-file: nettrades-node/go.mod
+          cache-dependency-path: nettrades-node/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -116,9 +116,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          & launcher/resources/node/win-x64/nettrades-netsvc.exe install --grant-user "$env:USERDOMAIN\$env:USERNAME"
+          # A computer that still has the service under its earlier name.
+          sc.exe create NETTRADESNetSvc binPath= "C:\Windows\System32\cmd.exe" start= demand
+          & launcher/resources/node/win-x64/nettrades-node.exe install --grant-user "$env:USERDOMAIN\$env:USERNAME"
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          Get-Service NETTRADESNetSvc | Format-List Name,DisplayName,Status,StartType
+          Get-Service NETTRADESNode | Format-List Name,DisplayName,Status,StartType
+          if (Get-Service NETTRADESNetSvc -ErrorAction SilentlyContinue) { Write-Error "the earlier service is still there"; exit 1 }
       - name: Token ACL (SYSTEM, Administrators, the granted user only)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -134,8 +137,8 @@ jobs:
         if: always() && runner.os == 'Windows'
         shell: pwsh
         run: |
-          & launcher/resources/node/win-x64/nettrades-netsvc.exe uninstall
-          if (Get-Service NETTRADESNetSvc -ErrorAction SilentlyContinue) { Write-Error "service still installed"; exit 1 }
+          & launcher/resources/node/win-x64/nettrades-node.exe uninstall
+          if (Get-Service NETTRADESNode -ErrorAction SilentlyContinue) { Write-Error "service still installed"; exit 1 }
 
   # macOS runners queue for a long time, so the mac-arm64 smoke test does not
   # run on pull requests (this workflow's other trigger is workflow_dispatch;
@@ -154,8 +157,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: nettrades-netsvc/go.mod
-          cache-dependency-path: nettrades-netsvc/go.sum
+          go-version-file: nettrades-node/go.mod
+          cache-dependency-path: nettrades-node/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
@@ -183,8 +186,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: nettrades-netsvc/go.mod
-          cache-dependency-path: nettrades-netsvc/go.sum
+          go-version-file: nettrades-node/go.mod
+          cache-dependency-path: nettrades-node/go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"

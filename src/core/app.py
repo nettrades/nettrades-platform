@@ -695,7 +695,7 @@ async def get_node_health(node_id: str):
 # verified token; a node_id in the body must match it or is refused.
 # rpc_backends are kept only on the NODE's recorded worker address. Any
 # other token is refused with 401: a NODE that is not enrolled enrols first
-# (nettrades-netsvc enrol).
+# (nettrades-node enrol).
 #
 # When a machine is being switched off the spoke agent should send "draining": true
 # in its heartbeat for 30 seconds before being switched off, therefore the
@@ -799,7 +799,7 @@ async def node_heartbeat(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Only signed heartbeats are accepted: enrol this NODE "
-            "(nettrades-netsvc enrol)",
+            "(nettrades-node enrol)",
         )
     _require_node_transport(request)
     node_key, rpc_backends = await _verify_signed_heartbeat(request, req, _token)

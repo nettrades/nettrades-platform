@@ -39,7 +39,7 @@ const HOST = 'huggingface.co';
 const SEARCH_LIMIT = 30;
 const EXPAND = ['downloads', 'likes', 'tags', 'gated', 'private'].map((f) => `&expand%5B%5D=${f}`).join('');
 
-// Same rule as the daemon (nettrades-netsvc/internal/engine modelNameRE).
+// Same rule as the daemon (nettrades-node/internal/engine modelNameRE).
 const NODE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.[gG][gG][uU][fF]$/;
 const REPO_PART = '[A-Za-z0-9][A-Za-z0-9._-]{0,95}';
 const REPO_RE = new RegExp(`^${REPO_PART}/${REPO_PART}$`);

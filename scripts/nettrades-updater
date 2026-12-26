@@ -3,7 +3,7 @@
 # FILE: scripts/nettrades-updater
 # =============================================================================
 # PURPOSE:
-#   Starts the updater (nettrades-netsvc/cmd/nettrades-updater) that belongs
+#   Starts the updater (nettrades-updater) that belongs
 #   to this computer's processor, for the installation this script is in.
 #   Commands: run, upgrade [--dry-run], rollback, recover, status, verify.
 #   Guide: docs/developer/coordinator-updates.md

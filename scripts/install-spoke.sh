@@ -21,7 +21,7 @@
 #     1. installs the build tools and the GPU toolkits it needs;
 #     2. builds rpc-server from the pinned llama.cpp release, with a backend
 #        for every GPU found (CUDA, HIP, SYCL, Vulkan);
-#     3. builds the NODE daemon (nettrades-netsvc, installed as
+#     3. builds the NODE daemon (nettrades-node, installed as
 #        /opt/nettrades/node/nettrades-node) from this repository;
 #     4. enrols the computer with the Coordinator: `nettrades-node enrol`
 #        reads the token from standard input and pins the Coordinator's
@@ -814,7 +814,7 @@ if [[ -n "$AMD_GFX_TARGETS" ]]; then
 fi
 
 # =============================================================================
-# Step 5 — Build the NODE daemon (nettrades-netsvc)
+# Step 5 — Build the NODE daemon (nettrades-node)
 # =============================================================================
 # Built from this repository, so the daemon matches the installer. The Go
 # toolchain is the exact version go.mod names (GOTOOLCHAIN=auto), and every
@@ -825,7 +825,7 @@ fi
 # from the caller's environment. CGO_ENABLED=0: one static binary.
 log_step "Step 5: Building the NODE daemon"
 
-NODE_SRC="$REPO_ROOT/nettrades-netsvc"
+NODE_SRC="$REPO_ROOT/nettrades-node"
 [[ -f "$NODE_SRC/go.mod" ]] || die "The NODE daemon's source is not at $NODE_SRC: run this installer from a full copy of the repository."
 NODE_VERSION="$(git -C "$REPO_ROOT" describe --tags --always --dirty 2>/dev/null || echo unknown)"
 [[ "$NODE_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || NODE_VERSION="unknown"
@@ -883,7 +883,7 @@ log_step "Step 7: Installing the nettrades-node service"
 
 # Memory cap for the unit (host safety, issue #172): total RAM minus 4 GiB,
 # but never less than half the RAM, so a small machine still runs a worker.
-# The same rule as the NODE engine (nettrades-netsvc/internal/hostsafety).
+# The same rule as the NODE engine (nettrades-node/internal/hostsafety).
 MEM_TOTAL_KB=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
 MEM_TOTAL=$((MEM_TOTAL_KB * 1024))
 MEM_KEPT=$((4 * 1024 * 1024 * 1024))
@@ -950,7 +950,7 @@ CPUWeight=50
 
 # On stop the daemon tells the Coordinator it is draining, so new work goes
 # elsewhere, keeps rpc-server running up to --drain-seconds (default 30) for
-# work already on it, then stops its rpc-servers (nettrades-netsvc/drain.go).
+# work already on it, then stops its rpc-servers (nettrades-node/drain.go).
 # 90 s covers the drain and the rest of the stop.
 KillSignal=SIGTERM
 TimeoutStopSec=90

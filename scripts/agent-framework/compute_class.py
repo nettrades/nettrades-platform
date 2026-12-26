@@ -35,7 +35,9 @@ CLASS3 = [
     re.compile(r"^src/mcp/"),
     # Node daemon (AGENT-DECISION-WORKFLOW.md: "Node daemon change",
     # ships to every Node). Was missing, so daemon PRs computed as class 1.
-    re.compile(r"^nettrades-netsvc/"),
+    re.compile(r"^nettrades-node/"),
+    # The Coordinator's updater: installs releases on the host.
+    re.compile(r"^nettrades-updater/"),
     # Launcher process / IPC / packaging surface: spawns the daemon, holds
     # the API token, runs elevated installs, declares dependencies.
     re.compile(r"^launcher/(main|preload|node-daemon)\.js$"),
@@ -53,7 +55,7 @@ CLASS3 = [
     re.compile(r"^scripts/build-node-bundle\.sh$"),
     re.compile(r"^scripts/check-node-bundle\.py$"),
     re.compile(r"^scripts/build-llama-arm64\.sh$"),
-    # Windows installer tooling: install-netsvc.ps1 sets the service token
+    # Windows installer tooling: install-node.ps1 sets the service token
     # ACL and removes firewall rules; the others fetch/build the WireGuard
     # DLLs and prepare the NSIS service payload.
     re.compile(r"^scripts/windows/"),

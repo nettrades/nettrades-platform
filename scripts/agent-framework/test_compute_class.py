@@ -32,11 +32,15 @@ class ComputeClassTest(unittest.TestCase):
 
     def test_node_daemon_is_class3(self):
         for f in [
-            "nettrades-netsvc/main.go",
-            "nettrades-netsvc/internal/api/api.go",
-            "nettrades-netsvc/go.mod",
-            "nettrades-netsvc/internal/secrets/testdata/contract.json",
+            "nettrades-node/main.go",
+            "nettrades-node/internal/api/api.go",
+            "nettrades-node/go.mod",
+            "nettrades-node/internal/secrets/testdata/contract.json",
         ]:
+            self.assertEqual(self.c(f), 3, f)
+
+    def test_the_coordinators_updater_is_class3(self):
+        for f in ["nettrades-updater/main.go", "nettrades-updater/go.mod"]:
             self.assertEqual(self.c(f), 3, f)
 
     def test_launcher_surface_is_class3(self):
@@ -56,7 +60,7 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("scripts/check-node-bundle.py"), 3)
         self.assertEqual(self.c("scripts/build-llama-arm64.sh"), 3)
         for f in [
-            "scripts/windows/install-netsvc.ps1",
+            "scripts/windows/install-node.ps1",
             "scripts/windows/prepare-nsis-service.sh",
             "scripts/windows/fetch-wireguard-dlls.sh",
             "scripts/windows/build-wireguard-dlls.sh",

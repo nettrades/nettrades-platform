@@ -26,7 +26,7 @@ manifest="$dir/coordinator-release.json"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # The first line makes the signature good for a Coordinator's release only
-# (nettrades-netsvc/internal/updater/manifest.go).
+# (nettrades-updater/internal/updater/manifest.go).
 { printf 'nettrades-coordinator-release-v1\n'; cat "$manifest"; } > "$work/text"
 openssl pkeyutl -sign -rawin -inkey "$key" -in "$work/text" -out "$work/sig"
 openssl pkey -in "$key" -pubout -out "$work/pub"

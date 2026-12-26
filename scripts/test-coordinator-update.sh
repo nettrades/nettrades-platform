@@ -56,10 +56,9 @@ openssl genpkey -algorithm ed25519 -out "$WORK/other.pem"
 PUBLIC="$(openssl pkey -in "$WORK/key.pem" -pubout)"
 
 step "The updater, with this key"
-(cd "$REPO/nettrades-netsvc" && for arch in amd64 arm64; do
+(cd "$REPO/nettrades-updater" && for arch in amd64 arm64; do
     CGO_ENABLED=0 GOARCH=$arch go build -trimpath -o "$WORK/updater-$arch" \
-        -ldflags "-X 'github.com/nettrades/nettrades-platform/nettrades-netsvc/internal/updater.signingPublicKey=$PUBLIC'" \
-        ./cmd/nettrades-updater
+        -ldflags "-X 'github.com/nettrades/nettrades-platform/nettrades-updater/internal/updater.signingPublicKey=$PUBLIC'" .
 done)
 
 step "The source of a small platform"
