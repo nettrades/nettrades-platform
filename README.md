@@ -879,30 +879,6 @@ If the command-line tool fails (e.g., due to password issues), you can install t
 * Make a [backup](docs/developer/backup-and-restore.md) and try to restore it
 
 
-### Making A Release
-
-Before making a release: Run
-
-```bash
-cd nettrades-platform/requirements
-pip install pip-tools
-pip-compile requirements.in -o requirements-lock.txt
-pip-compile requirements-dev.in -o requirements-dev-lock.txt
-```
-
-and commit the lock file so that it uses specific versions of dependencies and the application is consistent. Or else as new versions of dependencies are released it will try to use those. 
-
-If you want to generate hashes for security (recommended), add --generate-hashes:
-
-```bash
-
-cd nettrades-platform/requirements
-pip-compile requirements.in -o requirements-lock.txt --generate-hashes
-pip-compile requirements-dev.in -o requirements-dev-lock.txt --generate-hashes
-
-```
-
-
 ### Building the Launcher
 
 You can build the Launcher for different environments

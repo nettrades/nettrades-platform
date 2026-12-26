@@ -16,7 +16,6 @@ from identity import access
 
 FILES = (
     "src/core/requirements.txt",
-    "requirements/requirements.in",
     "requirements/requirements-dev.txt",
 )
 
@@ -30,6 +29,12 @@ def test_every_file_names_the_same_version():
     }
     assert len(found[FILES[0]]) == 1, found
     assert len({tuple(v) for v in found.values()}) == 1, found
+
+
+def test_no_requirements_file_is_taken_for_a_generated_one():
+    """Dependabot would replace x.txt by what it makes from an x.in."""
+    assert not list((REPO / "requirements").glob("*.in"))
+    assert not list((REPO / "src/core").glob("*.in"))
 
 
 def test_the_image_takes_the_version_from_requirements_txt():
