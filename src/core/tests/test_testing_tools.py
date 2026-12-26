@@ -77,6 +77,31 @@ def test_fewer_cases_are_noticed():
     assert changes.compare_python(after, before) == []
 
 
+def test_any_file_and_any_file_name_can_be_in_the_change(tmp_path, monkeypatch, capsys):
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.org", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    picture, test = tmp_path / "logo\u2011größe.png", tmp_path / "test_sum.py"
+    git("init", "-q")
+    picture.write_bytes(b"\x89PNG\x97\xff")
+    test.write_text(textwrap.dedent(TEST), encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "before")
+    picture.write_bytes(b"\x89PNG\x98\xfe")
+    test.write_text("", encoding="utf-8")
+    monkeypatch.setattr(changes, "REPO", tmp_path)
+    monkeypatch.setattr(changes, "ACCEPTED", tmp_path / "accepted.yml")
+    changes.ACCEPTED.write_text("accepted: []\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["check_test_changes.py", "HEAD"])
+    assert changes.main() == 1
+    assert "ERROR test_sum.py::test_sum: removed" in capsys.readouterr().out
+
+
 def test_every_accepted_change_has_a_reason():
     listed = yaml.safe_load(changes.ACCEPTED.read_text())
     assert all(e.get("test") and e.get("reason") for e in listed["accepted"] or [])

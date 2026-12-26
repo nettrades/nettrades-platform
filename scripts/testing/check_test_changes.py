@@ -104,8 +104,14 @@ def compare_python(before: dict, after: dict) -> list:
 
 
 def _git(*args) -> str:
+    """What git prints. Pictures and other files that are not text are read too."""
     return subprocess.run(
-        ["git", *args], cwd=REPO, capture_output=True, text=True, check=True
+        ["git", *args],
+        cwd=REPO,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
     ).stdout
 
 
@@ -115,8 +121,9 @@ def main() -> int:
         return 2
     base = _git("merge-base", sys.argv[1], "HEAD").strip()
     before, after, found = {}, {}, []
-    for line in _git("diff", "--name-status", "--no-renames", base).splitlines():
-        kind, path = line.split("\t", 1)
+    # -z gives each name as it is; without it git puts some between quotes
+    names = _git("diff", "--name-status", "--no-renames", "-z", base).split("\0")
+    for kind, path in zip(names[::2], names[1::2]):
         old = "" if kind == "A" else _git("show", f"{base}:{path}")
         new = (
             ""
