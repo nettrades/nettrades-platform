@@ -8,13 +8,14 @@
 #
 #     - a registry on this computer, and an "api" service with a one-shot
 #       "infra-migrate" service before it, the way the Coordinator has them;
-#     - releases 1.0.0 to 1.6.0, with scripts/release/coordinator_release.py
+#     - releases 1.0.0 to 2.0.0, with scripts/release/coordinator_release.py
 #       and scripts/sign-coordinator-release.sh and a key made for this run;
 #
 #   and then checks: a dry run changes nothing; 1.1.0 is installed; 1.2.0,
 #   whose service isn't healthy, goes back to 1.1.0; so does 1.3.0, whose
 #   migration fails, and 1.4.0, which is killed half way as in a power cut; a
-#   release with another signature is refused; a person can go back.
+#   release with another signature is refused; a person can go back;
+#   2.0.0 waits until the administrator approves it, and 1.7.0 does not.
 #   The installation's data stays all the time.
 #
 #   Needs docker with buildx, go, openssl, git, python3 with yaml. Takes about
@@ -63,7 +64,7 @@ done)
 
 step "The source of a small platform"
 mkdir -p "$SRC/deploy/docker" "$SRC/deploy/systemd" "$SRC/scripts/lib" "$SRC/scripts/release"
-cp "$REPO/scripts/compose.sh" "$REPO/scripts/nettrades-updater" "$SRC/scripts/"
+cp "$REPO/scripts/compose.sh" "$REPO/scripts/nettrades-updater" "$REPO/scripts/nettrades" "$SRC/scripts/"
 cp "$REPO/scripts/lib/compose-gpu.sh" "$SRC/scripts/lib/"
 cp "$REPO/scripts/release/coordinator_release.py" "$SRC/scripts/release/"
 echo "the units" > "$SRC/deploy/systemd/README"
@@ -115,7 +116,10 @@ release() {
     docker image rm "localhost:$PORT/api:$version" > /dev/null
     echo "hello from $version" > "$SRC/deploy/docker/greeting.txt"
     commit "$version"
-    python3 "$SRC/scripts/release/coordinator_release.py" --version "$version" --min-from-version 1.0.0 \
+    local more=()
+    [[ ! -f "$FEED/coordinator-stable.json" ]] || more+=(--list "$FEED/coordinator-stable.json")
+    [[ "$version" == 1.* ]] || more+=(--change "The greeting is another one.")
+    python3 "$SRC/scripts/release/coordinator_release.py" "${more[@]}" --version "$version" --min-from-version 1.0.0 \
         --disk-bytes 100000000 --percent 100 --image "api=$image" --image "infra-migrate=$image" \
         --updater "amd64=$WORK/updater-amd64" --updater "arm64=$WORK/updater-arm64" --out "$out"
     mv "$out/coordinator-stable.json" "$FEED/"
@@ -198,5 +202,17 @@ update upgrade || fail "1.6.0 was not installed"
 runs 1.6.0
 update rollback || fail "no way back"
 runs 1.1.0
+
+step "2.0.0 waits for the administrator, 1.7.0 doesn't"
+release 2.0.0
+release 1.7.0
+update upgrade || fail "1.7.0 was not installed"
+grep -q "The greeting is another one" "$WORK/log" || fail "the log doesn't say what 2.0.0 changes"
+runs 1.7.0
+bash "$ROOT/scripts/nettrades" updates approve 2 --state="$STATE" --policy="$WORK/policy.json" > "$WORK/log" 2>&1 || fail "2.0.0 can't be approved"
+bash "$ROOT/scripts/nettrades" updates --state="$STATE" --policy="$WORK/policy.json" > "$WORK/log" 2>&1 || fail "no status"
+grep -q "version 2 by" "$WORK/log" || fail "nobody approved it"
+update upgrade || fail "2.0.0 was not installed"
+runs 2.0.0
 bash "$ROOT/scripts/nettrades-updater" status --state="$STATE" --policy="$WORK/policy.json"
 printf '\nAll updates behaved as they should.\n'

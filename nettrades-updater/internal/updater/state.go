@@ -43,9 +43,36 @@ type State struct {
 	Tried    string         `json:"tried,omitempty"`
 	TriedAt  time.Time      `json:"tried_at,omitzero"`
 
+	// Next is a new major version that could be installed, and Approval what
+	// an administrator said to it.
+	Next     *Next     `json:"next,omitempty"`
+	Approval *Approval `json:"approval,omitempty"`
+
 	LastCheck  time.Time `json:"last_check,omitzero"`
 	Available  string    `json:"available,omitempty"`
 	LastResult string    `json:"last_result,omitempty"`
+}
+
+// Next describes a new major version for the person who decides about it.
+type Next struct {
+	Version   string    `json:"version"`
+	Published time.Time `json:"published"`
+	Changes   []string  `json:"changes,omitempty"`
+	Result    string    `json:"result"` // what it waits for
+}
+
+// Approval is for one major version. It is over when that is installed.
+type Approval struct {
+	Major int       `json:"major"`
+	At    time.Time `json:"at"`
+	By    string    `json:"by"`
+}
+
+func (st *State) approved() int {
+	if st.Approval == nil {
+		return 0
+	}
+	return st.Approval.Major
 }
 
 // Attempt is one line of the history.

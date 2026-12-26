@@ -143,9 +143,10 @@ type Decision struct {
 
 // Decide applies the policy to a release that has been checked already.
 // percent is the share of installations that get the release now; failures is
-// how often this version failed here. The window is not looked at: it says
-// when, not whether.
-func (p Policy) Decide(m *Manifest, current Version, now time.Time, installation string, percent, failures int) Decision {
+// how often this version failed here; approved is the major version that an
+// administrator agreed to, or 0. The window is not looked at: it says when,
+// not whether.
+func (p Policy) Decide(m *Manifest, current Version, now time.Time, installation string, percent, failures, approved int) Decision {
 	v, _ := ParseVersion(m.Version)
 	if err := Suitable(m, current); err != nil {
 		return Decision{Reason: err.Error()}
@@ -165,6 +166,18 @@ func (p Policy) Decide(m *Manifest, current Version, now time.Time, installation
 			return Decision{Reason: "this Coordinator is kept at version " + p.Pin}
 		}
 		return Decision{Install: true, Reason: "it is the version this Coordinator is kept at"}
+	}
+	if v.Major() > current.Major() {
+		// Something may work differently, so a person decides. Whoever did
+		// so doesn't want to wait for the delay or the rollout, unless the
+		// rollout was stopped.
+		switch {
+		case approved != v.Major():
+			return Decision{Reason: "it is a new major version, which an administrator approves first"}
+		case percent == 0:
+			return Decision{Reason: "NETTRADES has paused it"}
+		}
+		return Decision{Install: true, Reason: "an administrator approved it"}
 	}
 	days := p.DeferDays
 	if m.Security && days > maxDeferSecurity {

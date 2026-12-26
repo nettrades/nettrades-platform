@@ -15,11 +15,11 @@ import (
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 func VerifyFolder(ctx context.Context, dir string, out io.Writer) error {
 	source := Folder(dir)
-	offer, err := Folder(dir).Offer(ctx, ChannelStable)
+	offers, err := Folder(dir).Offers(ctx, ChannelStable)
 	if err != nil {
 		return err
 	}
-	m, _, _, err := fetchManifest(ctx, source, offer.Version, signingPublicKey)
+	m, _, _, err := fetchManifest(ctx, source, offers[0].Version, signingPublicKey)
 	if err != nil {
 		return err
 	}

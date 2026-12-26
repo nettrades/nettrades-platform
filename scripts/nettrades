@@ -10,6 +10,8 @@
 #   nettrades upgrade [--dry-run]          # Install the newest release now
 #   nettrades rollback                     # Back to the version before that
 #   nettrades updates                      # Version, policy, last updates
+#   nettrades updates approve 2            # Let a new major version be installed
+#   nettrades updates withdraw             # Take that back
 #   nettrades first-sign-in                # Address and first password of the administrator
 #   nettrades status                       # One line per subsystem (status.sh)
 #   nettrades doctor [--verbose]           # Every check, with a fix per failure
@@ -57,6 +59,9 @@ case "${1:-}" in
         ;;
     updates)
         shift
+        case "${1:-}" in
+            approve|withdraw) exec bash "$SCRIPT_DIR/nettrades-updater" "$@" ;;
+        esac
         exec bash "$SCRIPT_DIR/nettrades-updater" status "$@"
         ;;
     status)

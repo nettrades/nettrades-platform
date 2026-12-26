@@ -69,7 +69,44 @@ def test_the_description_covers_the_bundle_and_every_image(made):
             assert release.default_image(service["image"]) in manifest["images"]
     assert all(release.WITH_DIGEST.fullmatch(i) for i in manifest["images"])
     offer = json.loads((made / "out" / "coordinator-stable.json").read_text())
-    assert offer == {"version": "1.2.0", "percent": 10}
+    assert offer == {"releases": [{"version": "1.2.0", "percent": 10}]}
+    assert "changes" not in manifest
+
+
+def test_a_new_major_version_says_what_changes_and_keeps_the_older_one(tmp_path):
+    published = tmp_path / "published.json"
+    older = [{"version": "1.9.0", "percent": 100}, {"version": "0.9.0", "percent": 5}]
+    published.write_text(json.dumps({"releases": older}))
+    more = {"version": "2.0.0", "list": str(published)}
+    out = ["--out", str(tmp_path / "out")]
+    with pytest.raises(SystemExit, match="--change"):
+        release.main([*arguments(tmp_path, **more), *out])
+    release.main(
+        [*arguments(tmp_path, **more, change="Sign-in looks different."), *out]
+    )
+    manifest = json.loads((tmp_path / "out/coordinator-release.json").read_text())
+    assert manifest["changes"] == ["Sign-in looks different."]
+    offer = json.loads((tmp_path / "out/coordinator-stable.json").read_text())
+    assert offer == {"releases": [{"version": "2.0.0", "percent": 10}, *older]}
+
+
+def test_a_newer_release_takes_the_place_of_the_one_before_it(tmp_path):
+    published = tmp_path / "published.json"
+    published.write_text(
+        '{"releases": [{"version": "2.0.0", "percent": 50}, {"version": "1.1.0", "percent": 9}]}'
+    )
+    release.main(
+        [
+            *arguments(tmp_path, list=str(published)),
+            "--out",
+            str(tmp_path / "out"),
+        ]
+    )
+    offer = json.loads((tmp_path / "out/coordinator-stable.json").read_text())
+    assert offer["releases"] == [
+        {"version": "2.0.0", "percent": 50},
+        {"version": "1.2.0", "percent": 10},
+    ]
 
 
 def test_the_bundle_has_the_programs_and_nothing_of_an_installation(made):

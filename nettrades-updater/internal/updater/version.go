@@ -38,6 +38,9 @@ func ParseVersion(s string) (Version, error) {
 // Early reports whether this is a version for the early channel only.
 func (v Version) Early() bool { return len(v.pre) > 0 }
 
+// Major is the first number. When it changes, something may work differently.
+func (v Version) Major() int { return v.core[0] }
+
 // Compare returns -1, 0 or 1 in the order of semver.org: 1.4.0-rc.1 comes
 // before 1.4.0.
 func (v Version) Compare(w Version) int {
