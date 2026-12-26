@@ -1,0 +1,9 @@
+# Tests that were removed, skipped or shortened on purpose. A reviewer decides
+# whether the reason is good: "it failed" is not one, "the feature was removed
+# in #123" is. scripts/testing/check_test_changes.py reads this file. Clear the
+# list when a release is made.
+#
+#   accepted:
+#     - test: src/core/tests/test_example.py::test_something
+#       reason: the feature was removed in #123
+accepted: []

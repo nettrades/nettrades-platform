@@ -58,6 +58,7 @@ python scripts/run-python-tests.py                             # all of the Pyth
 bash scripts/verify-docs.sh --strict --no-orphans              # the documents (needs mkdocs)
 ```
 
+- `python scripts/testing/check_test_changes.py origin/main` names each test you made weaker, and `check_faults.py` beside it shows whether the tests still notice mistakes. Repaired a mistake? Add it to `faults.yml` ([testing strategy](docs/developer/testing-strategy.md)).
 - **Look at what was skipped.** Tests of the database need PostgreSQL's `initdb`, or a server in `NETTRADES_TEST_PG_DSN`. Others need Docker or OpenBao. A run that skipped tests isn't complete.
 - Screens have browser tests in `launcher/test-e2e/`; the names are in `launcher/package.json`.
 - A Coordinator that is running: `scripts/nettrades status`, `scripts/nettrades doctor`.

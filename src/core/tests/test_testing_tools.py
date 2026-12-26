@@ -1,0 +1,133 @@
+"""The tools that look after the tests work (docs/developer/testing-strategy.md)."""
+
+import importlib.util
+import subprocess
+import sys
+import textwrap
+
+import pytest
+import yaml
+
+from conftest import REPO
+
+
+def _load(name):
+    path = REPO / "scripts" / "testing" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+changes, faults = map(_load, ("check_test_changes", "check_faults"))
+
+
+# --- weakened tests are noticed ----------------------------------------------
+
+TEST = """
+    def test_sum():
+        assert add(1, 2) == 3
+        assert add(0, 0) == 0
+"""
+
+
+@pytest.mark.parametrize(
+    ("after", "what"),
+    [
+        ("", "removed"),
+        (
+            "def test_sum():\n    assert add(1, 2) == 3\n",
+            "asserts less: 2 before, 1 now",
+        ),
+        (
+            "def test_sum():\n    pytest.skip('later')\n"
+            "    assert add(1, 2) == 3\n    assert add(0, 0) == 0\n",
+            "skipped in more cases",
+        ),
+    ],
+)
+def test_a_weaker_test_is_named(after, what):
+    before = {"t.py": changes.python_tests(textwrap.dedent(TEST))}
+    found = changes.compare_python(before, {"t.py": changes.python_tests(after)})
+    assert found == [("t.py::test_sum", what)]
+
+
+def test_moving_renaming_and_adding_are_fine():
+    old = changes.python_tests(textwrap.dedent(TEST))
+    renamed = changes.python_tests(textwrap.dedent(TEST).replace("sum", "addition"))
+    more = changes.python_tests(textwrap.dedent(TEST) + "    assert add(1, 1) == 2\n")
+    for after in ({"t.py": {}, "u.py": old}, {"t.py": renamed}, {"t.py": more}):
+        assert changes.compare_python({"t.py": old}, after) == []
+
+
+def test_a_decorator_that_skips_is_noticed():
+    source = "@pytest.mark.skip\n" + textwrap.dedent(TEST).lstrip()
+    before = changes.python_tests(textwrap.dedent(TEST))
+    found = changes.compare_python({"t": before}, {"t": changes.python_tests(source)})
+    assert found == [("t::test_sum", "skipped in more cases")]
+
+
+def test_fewer_cases_are_noticed():
+    source = "@pytest.mark.parametrize('n', [1, 2, 3])\ndef test_n(n):\n    assert n\n"
+    before = {"t": changes.python_tests(source)}
+    after = {"t": changes.python_tests(source.replace(", 3]", "]"))}
+    assert changes.compare_python(before, after) == [
+        ("t::test_n", "fewer cases: 3 before, 2 now")
+    ]
+    assert changes.compare_python(after, before) == []
+
+
+def test_every_accepted_change_has_a_reason():
+    listed = yaml.safe_load(changes.ACCEPTED.read_text())
+    assert all(e.get("test") and e.get("reason") for e in listed["accepted"] or [])
+
+
+# --- the catalogue of faults fits the code ------------------------------------
+# Whether the tests notice the faults takes minutes: scripts/testing/check_faults.py
+
+
+@pytest.mark.parametrize("fault", faults.load(), ids=lambda f: f["id"])
+def test_the_fault_can_be_put_in(fault):
+    assert set(fault) == {"id", "promise", "file", "find", "replace", "tests"}
+    text = (REPO / fault["file"]).read_text(encoding="utf-8")
+    broken = faults.broken_text(fault, text)
+    assert broken is not None, f"stale: see {faults.CATALOGUE.name}"
+    assert broken != text
+    for test in fault["tests"]:
+        assert (REPO / "src/core" / test.split("::")[0]).is_file()
+
+
+def test_fault_names_are_unique():
+    names = [f["id"] for f in faults.load()]
+    assert len(names) == len(set(names))
+
+
+def test_a_break_changes_a_copy_and_not_the_checkout(tmp_path, monkeypatch, capsys):
+    """One entry of its own, in a small repository: noticed, then not."""
+    repo = tmp_path / "repo"
+    tests = repo / "src/core/tests"
+    tests.mkdir(parents=True)
+    (repo / "price.py").write_text("PRICE = 5\n")
+    check = tests / "test_price.py"
+    strict = "assert 'PRICE = 5' in open('../../price.py').read()"
+    check.write_text(f"def test_price():\n    {strict}\n")
+    for command in (["init", "-q"], ["add", "-A"]):
+        subprocess.run(["git", *command], cwd=repo, check=True)
+    entry = {
+        "id": "price",
+        "promise": "the price stays",
+        "file": "price.py",
+        "find": "5",
+        "replace": "6",
+        "tests": ["tests/test_price.py"],
+    }
+    monkeypatch.setattr(faults, "REPO", repo)
+    monkeypatch.setattr(faults, "load", lambda: [entry])
+    monkeypatch.setattr(sys, "argv", ["check_faults.py"])
+    assert faults.main() == 0
+    assert "noticed price" in capsys.readouterr().out
+
+    check.write_text("def test_price():\n    assert True\n")
+    assert faults.main() == 1
+    assert "not noticed" in capsys.readouterr().out
+    assert (repo / "price.py").read_text() == "PRICE = 5\n"

@@ -1,0 +1,61 @@
+# What must stay true, and the tests that watch over it.
+# scripts/testing/check_faults.py breaks each promise in a copy of the
+# repository and expects the named tests to fail. How to add one: see that file.
+#
+#   id       short and unique
+#   promise  what a person can rely on, in one sentence
+#   file     the file to change
+#   find     text that is in the file exactly once
+#   replace  the same text with a mistake in it, which breaks the promise
+#   tests    the tests that must notice, from src/core. They run without a
+#            database, so that everybody can run this.
+faults:
+  - id: installing-again-keeps-the-data
+    promise: --force keeps every record; only --reset-data deletes
+    file: scripts/phase-deploy.sh
+    find: |2-
+              if [[ "$RESET_DATA" == true ]]; then
+                  log_info "Deleting the containers
+    replace: |2-
+              if [[ "$FORCE" == true ]]; then
+                  log_info "Deleting the containers
+    tests: [tests/test_force_keeps_data.py]
+
+  - id: checks-use-the-published-address
+    promise: the installer checks the services at the address they answer on
+    file: scripts/lib/published-host.sh
+    find: '*) echo "$bind" ;;'
+    replace: "*) echo 127.0.0.1 ;;"
+    tests: [tests/test_published_host.py]
+
+  - id: wsl2-is-recognised
+    promise: Linux inside Windows is recognised, whatever the case of the kernel's name
+    file: scripts/lib/common.sh
+    find: |-
+      detect_wsl() {
+          if grep -qi "microsoft"
+    replace: |-
+      detect_wsl() {
+          if grep -q "Microsoft"
+    tests: [tests/test_wsl_detection.py]
+
+  - id: another-model-never-answers-silently
+    promise: a request for a model that the administrator's rule leaves out is refused
+    file: src/core/model_rules.py
+    find: "                raise NotAllowed(_refusal(rule, asked))"
+    replace: "                pass"
+    tests: [tests/test_model_rules.py]
+
+  - id: a-failed-engine-rests-longer-each-time
+    promise: the AI Router leaves an engine alone for longer after each further failure
+    file: src/core/engine_stats.py
+    find: "2 ** min(self.failures - 1, 10)"
+    replace: "1 ** min(self.failures - 1, 10)"
+    tests: [tests/test_engine_stats.py]
+
+  - id: a-finished-request-counts-no-more
+    promise: the AI Router counts only the requests that an engine is working on
+    file: src/core/engine_stats.py
+    find: "self._pair.in_flight -= 1"
+    replace: "self._pair.in_flight -= 0"
+    tests: [tests/test_engine_stats.py]
