@@ -40,8 +40,7 @@
 #          be moved onto a different body (for example draining=true)
 #
 #   The JWS is built and checked here with the `cryptography` package
-#   (installed through python-jose[cryptography], requirements.txt) rather
-#   than python-jose, which does not support EdDSA. Only "EdDSA" is
+#   (installed through PyJWT[crypto], requirements.txt). Only "EdDSA" is
 #   accepted; the algorithm named in the token header is never trusted to
 #   choose anything else.
 #
