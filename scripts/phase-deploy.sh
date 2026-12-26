@@ -1703,6 +1703,14 @@ EOF
         log_warning "  source scripts/lib/backup-timer.sh && nettrades_schedule_backups \"$PROJECT_ROOT\" $BACKUP_USER"
     fi
 
+    # Automatic updates (#11, ADR-041), for an installation that was made from
+    # a release. A checkout of the source code is updated with git.
+    # shellcheck source=lib/updater-timer.sh
+    source "$SCRIPT_DIR/lib/updater-timer.sh"
+    if ! nettrades_schedule_updates "$PROJECT_ROOT" "$BACKUP_USER"; then
+        log_warning "Automatic updates were not turned on. Run this phase again, or update with: scripts/nettrades upgrade"
+    fi
+
     # -----------------------------------------------------------------------------
     # 14. Final health checks
     # -----------------------------------------------------------------------------

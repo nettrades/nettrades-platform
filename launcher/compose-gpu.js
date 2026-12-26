@@ -11,6 +11,7 @@
  */
 const { execFileSync } = require('child_process');
 const fs = require('fs');
+const path = require('path');
 
 const TTL_MS = 60 * 1000;
 
@@ -33,10 +34,15 @@ function createGpuDetector({ run = execFileSync, now = Date.now } = {}) {
     };
 }
 
-/** ['-f', base] plus ['-f', overlay] when the host can run GPU containers. */
+/**
+ * ['-f', base], plus ['-f', overlay] when the host can run GPU containers,
+ * plus the images of an installed release (docker-compose.release.yaml).
+ */
 function composeFileArgs({ composeFile, gpuFile, gpu, exists = fs.existsSync }) {
     const args = ['-f', composeFile];
     if (gpu && exists(gpuFile)) args.push('-f', gpuFile);
+    const releaseFile = path.join(path.dirname(composeFile), 'docker-compose.release.yaml');
+    if (exists(releaseFile)) args.push('-f', releaseFile);
     return args;
 }
 

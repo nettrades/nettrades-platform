@@ -75,6 +75,10 @@ nettrades_select_compose() {
         _nt_log "No usable GPU for Docker - CPU-only mode (-ngl 0)"
     fi
 
+    # An installed release brings the images of its own services, so that
+    # nothing is built here (scripts/release/coordinator_release.py).
+    [[ ! -f "$dir/docker-compose.release.yaml" ]] || files+=("$dir/docker-compose.release.yaml")
+
     # Preferred interface: an array + wrapper function, which is safe for paths
     # containing spaces (a string cannot be word-split safely).
     NETTRADES_COMPOSE_ARGS=()
