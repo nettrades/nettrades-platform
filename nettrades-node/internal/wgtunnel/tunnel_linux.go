@@ -108,7 +108,7 @@ func (t *Tunnel) resolve(ctx context.Context) (*net.UDPAddr, error) {
 	if err != nil {
 		return nil, err
 	}
-	n, err := strconv.Atoi(port)
+	n, err := strconv.ParseUint(port, 10, 16)
 	if err != nil {
 		return nil, err
 	}
