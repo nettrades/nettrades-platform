@@ -135,6 +135,7 @@ from routes import (
     assistants_router,
     audit_router,
     connections_router,
+    conversation_rules_router,
     conversations_router,
     documents_router,
     fairness_router,
@@ -652,6 +653,8 @@ app.include_router(files_router)
 app.include_router(documents_router)
 # People's own conversations (#643): each route declares require_principal.
 app.include_router(conversations_router)
+# How long they are kept, and holds (#622).
+app.include_router(conversation_rules_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)

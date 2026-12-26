@@ -16,6 +16,7 @@ const path = require('node:path');
 const { contextBridge } = require('electron');
 const { read, command, fits } = require('../deploy-control');
 const { rulesCoordinator } = require('./rules-stand-in');
+const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
 const catalog = require('../model-catalog');
 const fit = require('../model-fit');
@@ -103,6 +104,7 @@ for (const name of ['onDeployEvent', 'onNodeChatText', 'onUpdateStatus']) api[na
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
     api.coordinatorRequest = async ({ method, path: address, body }) => {
+        if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);

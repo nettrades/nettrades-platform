@@ -10,6 +10,8 @@
 //       to be looked at;
 //     - one can be found, renamed, downloaded and deleted, and nothing is
 //       deleted before the person has said so;
+//     - what the organisation decided about keeping them is said before one is
+//       deleted, and all the time under the list;
 //     - what only this browser has is moved when the person wants it;
 //     - names and texts are shown as text, on a phone too.
 //   Prints a JSON summary and exits 1 on any failure.
@@ -28,6 +30,7 @@ const questions = []; // what /ui/chat was asked
 const uploads = [];
 let kept = true; // whether the answer can be stored
 let made = 0;
+let rule = { keep_days: 0, delete_days: null, people_delete: 'yes' }; // of the organisation (#622)
 
 const idOf = (n) => `cnv_${String(n).padStart(26, '0')}`;
 const publicOf = ({ messages: _, shown: __, ...c }) => c;
@@ -82,6 +85,7 @@ function answer({ method, url, pathname, body, json, stream, res }) {
         const from = Number(new URL(url, 'http://x').searchParams.get('before') || 0);
         return json({ conversations: all.slice(from, from + 50).map(publicOf), next: all.length > from + 50 ? String(from + 50) : null });
     }
+    if (of === 'rules') return json({ workspaces: [{ workspace_id: WORKSPACE, models: rule, agents: rule }] });
     if (of === 'search') return json({ found: all.filter((c) => c.title.includes('rent')).map((c) => ({ ...publicOf(c), number: 1, excerpt: `the rent ${EVIL}` })) });
     if (of === 'upload') {
         const given = JSON.parse(body);
@@ -207,6 +211,22 @@ app.whenReady().then(async () => {
     await press(`${dialog}.querySelector('.danger')`);
     await shows('What is it about?|Answer 4');
     checks.deleted = !stored.has(idOf(1)) && await titles() === 'What is it?';
+
+    // The organisation decides how long they are kept, and who may delete them.
+    const keptFor = "document.getElementById('kept-for')";
+    checks.saysHowLong = await p.js(`!${keptFor}.hidden && ${keptFor}.textContent.startsWith('Kept until it is deleted') && ${keptFor}.textContent.includes('You can delete it.')`);
+    rule = { keep_days: 365, delete_days: 400, people_delete: 'list' };
+    await reload();
+    await p.until('the rule', `${keptFor}.textContent.startsWith('Deleted 400 days after the last message')`);
+    await menu(0, 'Delete');
+    checks.saysWhatIsKept = await p.js(`${dialog}.textContent.includes("You won't see it any more. Your organisation keeps it until 400 days after its last message.")`);
+    await press(`${dialog}.querySelector('.plain')`);
+    rule = { keep_days: 0, delete_days: null, people_delete: 'no' };
+    await reload();
+    await p.until('the other rule', `${keptFor}.textContent.includes("doesn't let you delete it")`);
+    await press("document.querySelector('.conv-more')");
+    checks.nothingToDeleteWith = await p.js("[...document.querySelectorAll('.conv-menu button')].map((b) => b.textContent).join()") === 'Rename,Download';
+    rule = { keep_days: 0, delete_days: null, people_delete: 'yes' };
 
     // What only this browser has, with something that would do harm.
     const old = [

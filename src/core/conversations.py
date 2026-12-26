@@ -34,7 +34,10 @@
 #   Every query of a person runs inside tenancy.person_scope(), so the database
 #   itself shows nobody else's.
 #
-#   Deleting hides a conversation at once, and a background job removes it.
+#   HOW LONG THEY ARE KEPT, and whether people may delete them, the
+#   administrator says (conversation_rules.py). Deleting hides a conversation at
+#   once. Two background jobs remove what the rules and the holds let go: what
+#   people deleted, every few minutes, and what is old, once a day.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
@@ -57,6 +60,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import conversation_rules
 import file_store
 import files
 import jobs
@@ -80,7 +84,8 @@ SEARCHED = 20_000  # messages of a person, the newest first
 # process that wrote it has ended.
 LOST_SECONDS = 3600
 WAIT_SECONDS = 3.0  # for the answer that a question follows
-PORTION = 2000
+PORTION = 5000  # messages that are removed at once
+BATCH = 200  # conversations
 CLEAN_EVERY = 600
 _NONCE = 12
 _MARKS = {"review": str, "rating": bool, "reason": str}
@@ -92,6 +97,10 @@ class Invalid(ValueError):
 
 class NotFound(LookupError):
     """This person has no such conversation."""
+
+
+class NotAllowed(PermissionError):
+    """The rules don't let people delete this."""
 
 
 class OtherWorkspace(PermissionError):
@@ -937,22 +946,52 @@ async def _line(pool, principal_id: str, conversation_id: str) -> bytes:
 # -----------------------------------------------------------------------------
 # Deleting
 # -----------------------------------------------------------------------------
-async def delete(pool, principal_id: str, conversation_id: Optional[str] = None) -> int:
-    """Delete one conversation, or all of a person's. Nobody sees them from
-    now on; the clean-up removes them. Returns how many."""
+async def rules_for(pool, principal_id: str) -> list[dict]:
+    """What a person is told about how long their conversations are kept, for
+    each of their workspaces."""
     mine = await files.workspaces_of(pool, principal_id)
+    rules = await conversation_rules.current(pool)
+    return [
+        {"workspace_id": w}
+        | {kind: rules.for_people(w, kind) for kind in conversation_rules.KINDS}
+        for w in mine
+    ]
+
+
+async def delete(pool, principal_id: str, conversation_id: Optional[str] = None) -> int:
+    """Delete one conversation, or all of a person's that they may delete.
+    They don't see them from now on; clean() removes them when the rules let
+    it. Returns how many."""
+    told = await rules_for(pool, principal_id)
+    mine = {r["workspace_id"] for r in told}
+    may = {
+        (r["workspace_id"], kind == "agents")
+        for r in told
+        for kind in conversation_rules.KINDS
+        if r[kind]["people_delete"] != "no"
+    }
     async with _mine(pool, principal_id) as cur:
+        if conversation_id:
+            row = await _row(cur, principal_id, conversation_id, " FOR UPDATE")
+            if row["workspace_id"] not in mine:
+                raise NotFound("no such conversation")
+            if (row["workspace_id"], row["agents"]) not in may:
+                raise NotAllowed("your organisation keeps these conversations")
         await cur.execute(
             "UPDATE nettrades_conversation SET deleted_at = now()"
             " WHERE principal_id = %s AND deleted_at IS NULL"
-            " AND workspace_id = ANY(%s)"
+            " AND (workspace_id, agents) IN"
+            " (SELECT * FROM unnest(%s::text[], %s::bool[]))"
             + (" AND conversation_id = %s" if conversation_id else ""),
-            [principal_id, mine, *([conversation_id] if conversation_id else [])],
+            [
+                principal_id,
+                [w for w, _ in may],
+                [a for _, a in may],
+                *([conversation_id] if conversation_id else []),
+            ],
             prepare=False,
         )
         count = cur.rowcount
-        if conversation_id and not count:
-            raise NotFound("no such conversation")
         if count:
             target = conversation_id or principal_id
             await _record(cur, "delete", target, {"conversations": count}, principal_id)
@@ -963,38 +1002,109 @@ async def delete(pool, principal_id: str, conversation_id: Optional[str] = None)
 
 @jobs.job(
     "conversations.clean",
-    "Removes the conversations that people deleted",
+    "Removes the conversations that people deleted, as the rules allow",
     every=CLEAN_EVERY,
+    timeout=3600,
 )
 async def _clean(work: jobs.Work) -> None:
     await clean(work.pool)
 
 
+@jobs.job(
+    "conversations.expire",
+    "Removes the conversations that are older than the rules allow",
+    every=24 * 3600,
+    timeout=6 * 3600,
+)
+async def _expire(work: jobs.Work) -> None:
+    await expire(work.pool)
+
+
 async def clean(pool) -> int:
-    """Remove what is deleted, in short transactions. Several can run at a
-    time. Returns how many conversations are gone."""
+    """Remove what people deleted. Returns how many conversations are gone."""
+    return await _remove(pool, hidden=True)
+
+
+async def expire(pool) -> int:
+    """Remove what is older than the rules keep it."""
+    return await _remove(pool, hidden=False)
+
+
+async def _remove(pool, *, hidden: bool) -> int:
+    """One workspace and one kind after the other, so a workspace whose
+    conversations are kept is never searched for old ones."""
+    rules = await conversation_rules.current(pool)
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT workspace_id FROM nettrades_workspace w WHERE EXISTS (SELECT 1"
+            " FROM nettrades_conversation c WHERE c.workspace_id = w.workspace_id"
+            f" AND c.deleted_at IS {'NOT NULL' if hidden else 'NULL'})"
+            " ORDER BY workspace_id"
+        )
+        places = [
+            (w, k) for (w,) in await cur.fetchall() for k in conversation_rules.KINDS
+        ]
     gone = 0
-    while True:
-        async with pool.connection() as conn, conn.transaction():
-            cur = await conn.execute(
-                "SELECT principal_id, conversation_id FROM nettrades_conversation"
-                " WHERE deleted_at IS NOT NULL LIMIT 1"
-                " FOR UPDATE SKIP LOCKED"
-            )
-            row = await cur.fetchone()
-            if row is None:
-                return gone
-            cur = await conn.execute(
-                "DELETE FROM nettrades_message WHERE principal_id = %s"
-                " AND conversation_id = %s AND number IN (SELECT number"
-                " FROM nettrades_message WHERE principal_id = %s"
-                " AND conversation_id = %s LIMIT %s)",
-                (*row, *row, PORTION),
-            )
-            if cur.rowcount < PORTION:
-                await conn.execute(
-                    "DELETE FROM nettrades_conversation WHERE principal_id = %s"
-                    " AND conversation_id = %s",
-                    row,
+    for workspace_id, kind in places:
+        if rules.days(workspace_id, kind, hidden) is not None:
+            gone += await _remove_in(pool, workspace_id, kind, hidden)
+    return gone
+
+
+async def _remove_in(pool, workspace_id: str, kind: str, hidden: bool) -> int:
+    """In short transactions. Each reads the rules and the holds anew, so one
+    that changes meanwhile counts for what isn't removed yet. Several can run
+    at a time."""
+    gone = 0
+    after = (dt.datetime(1, 1, 2, tzinfo=dt.timezone.utc), "", "")
+    try:
+        while True:
+            async with pool.connection() as conn, conn.transaction():
+                cur = conn.cursor()
+                await conversation_rules.lock_shared(cur)
+                rules = await conversation_rules.load(cur)
+                days = rules.days(workspace_id, kind, hidden)
+                if days is None:
+                    return gone
+                await cur.execute(
+                    "SELECT c.changed_at, c.principal_id, c.conversation_id,"
+                    " c.last_number FROM nettrades_conversation c"
+                    " WHERE c.workspace_id = %s AND c.agents = %s"
+                    f" AND c.deleted_at IS {'NOT NULL' if hidden else 'NULL'}"
+                    " AND c.changed_at <= now() - make_interval(days => %s)"
+                    " AND c.changed_at >= %s"
+                    " AND (c.changed_at, c.principal_id, c.conversation_id)"
+                    " > (%s, %s, %s)"
+                    f" AND NOT {conversation_rules.HELD}"
+                    " ORDER BY c.changed_at, c.principal_id, c.conversation_id"
+                    " LIMIT %s FOR UPDATE OF c SKIP LOCKED",
+                    (workspace_id, kind == "agents", days, after[0], *after, BATCH),
+                    prepare=False,
                 )
-                gone += 1
+                found = await cur.fetchall()
+                rows, messages = [], 0
+                for row in found:
+                    if rows and messages + row[3] > PORTION:
+                        break
+                    rows.append(row)
+                    messages += row[3]
+                if not rows:
+                    return gone
+                which = [r[1] for r in rows], [r[2] for r in rows]
+                for table in ("nettrades_message", "nettrades_conversation"):
+                    await cur.execute(
+                        f"DELETE FROM {table} t USING unnest(%s::text[], %s::text[])"
+                        " AS g(principal_id, conversation_id)"
+                        " WHERE t.principal_id = g.principal_id"
+                        " AND t.conversation_id = g.conversation_id",
+                        which,
+                        prepare=False,
+                    )
+            gone += len(rows)
+            after = rows[-1][:3]
+    finally:
+        # What people deleted themselves is in the record since then.
+        if gone and not hidden:
+            detail = {"conversations": gone, "kind": kind}
+            async with pool.connection() as conn:
+                await _record(conn, "expire", workspace_id, detail, "system")

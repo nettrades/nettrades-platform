@@ -112,6 +112,7 @@ The line under an answer names the model that wrote it. You can attach pictures,
 - **↻** asks for another answer, and **✎** changes a question. What was there before stays: **‹ 1/2 ›** goes back to it.
 - Nobody else can open your conversations here, not even an administrator.
 - A conversation that you delete can't be brought back.
+- Your organisation decides how long conversations are kept, and whether you may delete them. The line under the list says what counts for the one on the screen.
 - If this browser still has conversations from before, the chat offers to move them to your account. It moves nothing by itself.
 
 Without signing in, a conversation is only in this browser.

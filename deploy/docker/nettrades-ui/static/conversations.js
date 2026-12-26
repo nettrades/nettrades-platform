@@ -159,6 +159,38 @@
             else dialog.querySelector('.plain').focus(); // Enter by mistake deletes nothing
         });
     }
+
+    // -------------------------------------------------------------------------
+    // How long they are kept: the organisation decides (#622)
+    // -------------------------------------------------------------------------
+    const FREE = { keep_days: 0, delete_days: null, people_delete: 'yes' };
+    let rules = []; // of each workspace
+    async function readRules() {
+        rules = (await call('GET', '/rules')).workspaces;
+    }
+    const ruleOf = (c) => rules.find((r) => r.workspace_id === c.workspace)?.[c.agents ? 'agents' : 'models'] || FREE;
+    const days = (n) => (n === 1 ? 'one day' : `${n} days`);
+
+    /** What the person is asked before one is deleted, or why it can't be. rule: ruleOf(c). */
+    function beforeDeleting(rule) {
+        if (rule.people_delete === 'list') return `You won't see it any more. Your organisation keeps it${rule.delete_days ? ` until ${days(rule.delete_days)} after its last message` : ''}.`;
+        if (rule.keep_days) return `You can't bring it back. Your organisation keeps it until ${days(rule.keep_days)} after its last message.`;
+        return "It can't be brought back.";
+    }
+
+    /** Whether the organisation keeps some that the person deletes. */
+    const someAreKept = () => rules.some((r) => [r.models, r.agents].some((k) => k.keep_days || k.people_delete !== 'yes'));
+
+    /** Writes into place how long a conversation is kept, in short, and more when somebody opens it. */
+    function keptFor(place, rule) {
+        const text = [
+            { yes: 'You can delete it.', list: 'You can take it off your list. Your organisation still keeps it.', no: 'Your organisation doesn\'t let you delete it.' }[rule.people_delete],
+            rule.people_delete === 'yes' && rule.keep_days > 0 && `What you delete is kept until ${days(rule.keep_days)} after the last message.`,
+            'For a legal matter your organisation can keep conversations longer. Other people don\'t see yours here.',
+        ].filter(Boolean).join(' ');
+        place.replaceChildren(h('summary', {}, rule.delete_days ? `Deleted ${days(rule.delete_days)} after the last message` : 'Kept until it is deleted'), h('p', {}, text));
+    }
+
     const sure = (text, button) => form(text, button);
     const newTitle = (title) => form('The name of this conversation', 'Save', h('input', { value: title, maxlength: 200, required: true, 'aria-label': 'Name' }));
 
@@ -172,7 +204,7 @@
      * more() do what they say; more is null when there are no others; found(text)
      * looks for some.
      */
-    function sidebar({ list, search, conversations, current, open, rename, remove, download, more, found }) {
+    function sidebar({ list, search, conversations, current, open, rename, remove, download, more, found, mayDelete = () => true }) {
         let menuOf = null; // the ID of the conversation whose menu is open
         let results = null; // what was found, while something is looked for
         let asked = 0;
@@ -186,7 +218,7 @@
                 type: 'button', class: 'conv-more', title: 'Rename, download or delete', 'aria-label': `More about ${c.title}`, 'aria-expanded': String(menuOf === c.id), click: (e) => { e.stopPropagation(); menuOf = menuOf === c.id ? null : c.id; show(); },
             }, '⋯'),
             menuOf === c.id && !c.excerpt && h('div', { class: 'conv-menu' },
-                ...[['Rename', rename], ['Download', download], ['Delete', remove]].map(([label, act]) => h('button', { type: 'button', click: (e) => { e.stopPropagation(); menuOf = null; show(); act(c); } }, label))));
+                ...[['Rename', rename], ['Download', download], mayDelete(c) && ['Delete', remove]].filter(Boolean).map(([label, act]) => h('button', { type: 'button', click: (e) => { e.stopPropagation(); menuOf = null; show(); act(c); } }, label))));
 
         function show() {
             if (results) {
@@ -218,5 +250,5 @@
         return { show, endSearch: () => { if (results) { search.value = ''; results = null; asked++; } } };
     }
 
-    root.Conversations = Object.freeze({ call, read, attachments, question, partsOf, browser, left, move, sure, newTitle, sidebar, CUT_OFF });
+    root.Conversations = Object.freeze({ call, read, attachments, question, partsOf, browser, left, move, sure, readRules, ruleOf, someAreKept, beforeDeleting, keptFor, newTitle, sidebar, CUT_OFF });
 }(window));
