@@ -1,7 +1,7 @@
 # =============================================================================
 # FILE: deploy/docker/nettrades-ui/app/api_docs.py
 # PURPOSE:
-#   The page /api-docs (#637): what the Coordinator's API can do, for somebody
+#   The page /developer (#637): what the Coordinator's API can do, for somebody
 #   who writes a program for it. Everything on it comes from this installation,
 #   so it also works without the internet. The Coordinator decides who may read
 #   it (src/core/routes/api_description.py).
@@ -23,7 +23,7 @@ templates = Jinja2Templates(
 )
 
 
-@router.get("/api-docs", response_class=HTMLResponse)
+@router.get("/developer", response_class=HTMLResponse)
 async def api_page(request: Request):
     """The addresses of the API."""
     user = coordinator.signed_in(request)

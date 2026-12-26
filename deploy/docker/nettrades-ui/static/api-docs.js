@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: deploy/docker/nettrades-ui/static/api-docs.js
 // PURPOSE:
-//   The page /api-docs (templates/api-docs.html, #637): every address of the
+//   The page /developer (templates/api-docs.html, #637): every address of the
 //   Coordinator's API, by subject, with what it takes and answers, and an
 //   example to copy. It reads the Coordinator's own description in the OpenAPI
 //   format (src/core/routes/api_description.py), so it always fits the version
@@ -143,7 +143,7 @@ async function load() {
     } catch {
         // Said below.
     }
-    if (r?.status === 401) { location.href = '/auth/login?next=/api-docs'; return; }
+    if (r?.status === 401) { location.href = '/auth/login?next=/developer'; return; }
     const answer = await r?.json().catch(() => null);
     if (r?.ok && answer?.paths) { show(answer); return; }
     const said = r ? `This can't be shown: ${answer?.detail || answer?.error?.message || `HTTP ${r.status}`}.` : "This page can't be reached. Is this computer still connected?";

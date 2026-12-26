@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: launcher/test-e2e/web-api-docs.js
 // PURPOSE:
-//   The page /api-docs (#637) in a real browser window, with the real
+//   The page /developer (#637) in a real browser window, with the real
 //   description of the API (docs/developer/openapi.json). It checks that:
 //     - every address is there, with its fields and an example;
 //     - the search finds one by its words;
@@ -25,7 +25,7 @@ api.paths['/evil'] = { post: { tags: [`x ${EVIL}`], summary: EVIL, description: 
 let refused = false;
 
 app.whenReady().then(async () => {
-    const { base } = await webApp({ '/api-docs': ['api-docs.html', { user_name: `ada ${EVIL}` }] }, ({ pathname, json }) => {
+    const { base } = await webApp({ '/developer': ['api-docs.html', { user_name: `ada ${EVIL}` }] }, ({ pathname, json }) => {
         if (pathname !== '/ui/api-description') return false;
         return refused ? json({ detail: `ask ${EVIL}` }, 403) : json(api);
     });
@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
         go({});
     });
     const harmless = "document.title !== 'owned' && !document.querySelector('main img, main script')";
-    const p = await visit(`${base}/api-docs`, { prepare });
+    const p = await visit(`${base}/developer`, { prepare });
     await p.until('the addresses', "document.querySelector('.api-call')");
     checks.everyAddressIsThere = await p.js("document.querySelectorAll('.api-call').length") === addresses + 1;
     const search = (words) => p.js(`(() => { const s = document.querySelector('.api-search'); s.value = ${JSON.stringify(words)}; s.dispatchEvent(new Event('input')); })(); 0;`);
@@ -66,7 +66,7 @@ app.whenReady().then(async () => {
     p.win.destroy();
 
     refused = true;
-    const no = await visit(`${base}/api-docs`, { prepare });
+    const no = await visit(`${base}/developer`, { prepare });
     await no.until('why not', "document.querySelector('[role=alert]')?.textContent.startsWith(\"This can't be shown: ask <img\")");
     refused = false;
     await no.js("document.querySelector('#api button').click(); 0;");

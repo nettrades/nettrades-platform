@@ -583,7 +583,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
     # FastAPI's own pages load their scripts from another site. The web
-    # interface has a page for this (/api-docs), and routes/api_description.py
+    # interface has a page for this (/developer), and routes/api_description.py
     # decides who may read what is on it.
     docs_url=None,
     redoc_url=None,

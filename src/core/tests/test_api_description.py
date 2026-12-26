@@ -41,7 +41,7 @@ def test_it_describes_this_version_and_names_no_other_site(coordinator):
 
 def test_the_page_asks_as_the_person_and_for_nothing_else():
     (page, description), asked = run(
-        step("GET", "/api-docs"), step("GET", "/ui/api-description")
+        step("GET", "/developer"), step("GET", "/ui/api-description")
     )
     assert page[0] == 200 and "/static/api-docs.js" in page[2]
     assert description[0] == 200
@@ -50,7 +50,7 @@ def test_the_page_asks_as_the_person_and_for_nothing_else():
     assert headers["authorization"] == "Bearer token-of-prn_mia"
 
 
-@pytest.mark.parametrize("path", ["/api-docs", "/ui/api-description"])
+@pytest.mark.parametrize("path", ["/developer", "/ui/api-description"])
 def test_without_a_sign_in_nothing_is_asked(path):
     out, asked = run(step("GET", path, user=None))
     assert out[0][0] in (303, 401) and asked == []

@@ -5,7 +5,7 @@
 
 ## In an installation
 
-The page `/api-docs` of the web interface lists the same addresses, by subject, with a search, what each one takes and answers, and an example to copy. It shows the version that runs, and works without the internet. There is a link to it on the page of the API keys and in the admin console.
+The page `/developer` of the web interface lists the same addresses, by subject, with a search, what each one takes and answers, and an example to copy. It shows the version that runs, and works without the internet. There is a link to it on the page of the API keys and in the admin console.
 
 Administrators, operators and auditors can open it. The [setting](settings-and-retention.md) "Everybody who is signed in can read what the API can do" opens it to the others; it gives nobody any more rights.
 
