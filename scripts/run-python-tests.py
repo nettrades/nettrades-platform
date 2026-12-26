@@ -56,14 +56,41 @@ LIMIT_MINUTES = 10
 # copied from the end of a run's output ("Slowest files"). Every other file
 # counts as OTHER seconds. Wrong numbers make the parts uneven, nothing else.
 SECONDS = {
-    "test_openbao_init.py": 208,
+    "test_openbao_init.py": 297,
     "test_backup_restore.py": 90,
-    "test_keycloak_integration.py": 26,
-    "test_ai_router.py": 17,
-    "test_setup_questions.py": 11,
+    "test_ai_router.py": 48,
+    "test_agents.py": 39,
+    "test_keycloak_integration.py": 32,
+    "test_jobs.py": 29,
+    "test_reviews.py": 28,
+    "test_knowledge.py": 23,
+    "test_files.py": 21,
+    "test_setup_questions.py": 19,
+    "test_cluster_conversations.py": 17,
+    "test_inference_api.py": 17,
+    "test_connections.py": 16,
+    "test_model_rules.py": 16,
+    "test_agent_conversations.py": 15,
+    "test_cluster_routing.py": 15,
+    "test_first_page.py": 15,
+    "test_key_files.py": 15,
+    "test_ui_access.py": 15,
+    "test_people.py": 14,
+    "test_workspaces.py": 13,
+    "test_identity_access.py": 11,
+    "test_application_keys.py": 10,
+    "test_rpc_scheduler.py": 10,
     "test_run_python_tests.py": 10,
+    "test_service_accounts.py": 10,
+    "test_node_enrolment.py": 9,
+    "test_people_admin.py": 9,
+    "test_changes.py": 8,
+    "test_db_roles.py": 8,
+    "test_notifications.py": 8,
+    "test_settings.py": 8,
+    "test_web_routes.py": 8,
 }
-OTHER = 1
+OTHER = 2
 
 
 def test_files(core: Path = CORE) -> list[str]:
