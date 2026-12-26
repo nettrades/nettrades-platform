@@ -88,7 +88,6 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `GET/POST/DELETE /identity/invitations`, `GET /identity/people` | yes | admin |
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |
-| `GET/POST/DELETE /identity/invitations` | yes | admin |
 | `GET /identity/service-accounts` | yes | admin or auditor |
 | `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |
