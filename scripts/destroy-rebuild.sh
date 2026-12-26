@@ -160,7 +160,7 @@ echo "  Reset complete."
 echo "═══════════════════════════════════════════════════════════════════════════"
 echo
 echo "  Access the services:"
-echo "    NETTRADES UI:  http://localhost:3002"
+echo "    NETTRADES UI:  http://localhost:3002/chat"
 echo "    Odoo:          http://localhost:8069"
 echo "    LangGraph:     http://localhost:8000"
 echo "    Grafana:       http://localhost:3001"

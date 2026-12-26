@@ -48,7 +48,7 @@ The repository still contains historical bridge code:
 - `src/core/bridge_integration.py` (`BridgeService`) and the vision agent's
   bridge call are deleted (#17); `src/core/tests/test_bridge_retired.py`
   keeps them gone
-- `deploy/docker/nettrades-ui/app/main.py` still calls `/api/bridge/discovery/peers`
+- the web interface (`nettrades-ui`) no longer calls it (#555)
 
 However, `src/core/odoo_proxy/main.py` exposes **no** `/api/bridge/*` route. Every
 legacy bridge call therefore returns 404. The presence of this code is a removal

@@ -93,6 +93,7 @@ import changes
 import cluster_models
 import cluster_store
 import db
+import files
 import inference_providers
 import jobs
 import model_rules
@@ -104,10 +105,12 @@ import notifications
 import operational_mode
 import placement
 import retention
+import reviews
 import router_policy
 import rpc_scheduler
 import tenancy
 from identity import access as identity_access
+from identity import people as identity_people
 from identity import principals as identity_principals
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
@@ -124,6 +127,7 @@ from node_health import get_health_monitor
 from routes import (
     assistants_router,
     audit_router,
+    files_router,
     health_router,
     inference_router,
     invoke_router,
@@ -132,7 +136,9 @@ from routes import (
     metrics_router,
     model_rules_router,
     notifications_router,
+    reviews_router,
     routing_router,
+    runs_router,
     service_accounts_router,
     settings_router,
     threads_router,
@@ -148,7 +154,7 @@ from supervisor import build_supervisor
 from tools.llm_factory import LLMFactory
 
 _logger = logging.getLogger(__name__)
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -272,7 +278,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 
 # The modules whose background jobs (@jobs.job) this service does. Importing
 # one makes its jobs known.
-JOB_MODULES = (retention,)
+JOB_MODULES = (retention, files, reviews)
 
 
 def _infra_pool():
@@ -336,6 +342,8 @@ async def lifespan(app: FastAPI):
     node_policy.configure(pools.infra)
     # RPC clusters (#24): the scheduler and the supervisor read them here.
     cluster_store.configure(pools.infra)
+    # The file store (#274): its folder, and the key in OpenBao.
+    files.configure_from_env(os.environ)
     # Data-centre inference providers (#180): their keys are in OpenBao under
     # the provider token; their hosts count as the organisation's own.
     inference_providers.configure(
@@ -506,6 +514,7 @@ async def lifespan(app: FastAPI):
         node_policy.configure(None)
         cluster_store.configure(None)
         inference_providers.configure(None)
+        files.configure(None)
         router_policy.reset()
         model_rules.reset()
         rpc_scheduler.end()
@@ -569,6 +578,10 @@ app.include_router(metrics_router)
 _agents = identity_access.require_access("agents")
 app.include_router(invoke_router, dependencies=[Depends(_agents)])
 app.include_router(threads_router, dependencies=[Depends(_agents)])
+app.include_router(
+    runs_router,
+    dependencies=[Depends(identity_access.require_access("agents", people=True))],
+)
 app.include_router(assistants_router, dependencies=[Depends(_agents)])
 
 # The OpenAI-compatible inference API (#26): each route declares
@@ -592,6 +605,11 @@ app.include_router(key_files_router)
 app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(settings_router)
+# The files of the workspaces (#274): each route declares require_principal.
+app.include_router(files_router)
+# Questions to the organisation's experts (#238): each route declares
+# require_principal.
+app.include_router(reviews_router)
 # Service accounts, the owners of machines' application keys (#378): each
 # route declares require_principal.
 app.include_router(service_accounts_router)
@@ -1459,8 +1477,11 @@ async def revoke_node(
 # IDENTITY (issue #261, ADR-034)
 # =============================================================================
 #   GET    /identity/me                       the signed-in principal: ID,
-#                                             name, roles, workspaces. 403 for
+#                                             name, roles, workspaces with
+#                                             their names. 403 for
 #                                             the service key (no principal).
+#   GET    /identity/people?q=ada             active people by name or address
+#                                             (admin)
 #   GET    /identity/invitations              open invitations (admin)
 #   POST   /identity/invitations              {email, role, days?} -> 201
 #                                             (admin). Replaces an open
@@ -1499,7 +1520,23 @@ async def identity_me(
     p = await tenancy.resolve_principal(_require_infra_pool(), caller.principal_id)
     if p is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    return p
+    pool = _require_infra_pool()
+    return p | {
+        "workspace_names": await tenancy.workspace_names(pool, p["workspaces"]),
+        "default_workspace_id": (await tenancy.get_tenant(pool))[
+            "default_workspace_id"
+        ],
+    }
+
+
+@app.get("/identity/people")
+async def find_people(
+    q: str = Query("", max_length=200),
+    limit: int = Query(20, ge=1, le=identity_people.MAX_FOUND),
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """People by the start of a word of their name, or of their address."""
+    return {"people": await identity_people.find(_require_infra_pool(), q, limit)}
 
 
 @app.get("/identity/invitations")

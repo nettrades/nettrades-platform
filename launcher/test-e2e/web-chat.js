@@ -13,7 +13,7 @@
 //     - the whole conversation is sent each time, with its files;
 //     - what a model or a person wrote is shown as text, and the page works
 //       under the app's policy and asks nothing of another site;
-//     - who isn't logged in is asked to.
+//     - who isn't signed in is asked to.
 //   Prints a JSON summary and exits 1 on any failure.
 //
 //   Run: npm run test:web-chat   (needs a display). test/screens.test.js runs
@@ -26,7 +26,7 @@ const { app, visit, finish } = require('./screen');
 const { webApp, EVIL } = require('./web-app');
 
 const OWN = 'acme-assistant@v3';
-let models; // what the app answers to /api/models: [body, status]
+let models; // what the app answers to /ui/models: [body, status]
 
 // Every question that arrived and has not been answered yet.
 const questions = [];
@@ -39,10 +39,10 @@ async function question() {
 }
 
 function answer({ method, pathname, body, json, stream, res }) {
-    if (pathname === '/api/health') return json({ status: 'ok' });
-    if (pathname === '/api/models') return json(...models);
-    if (pathname === '/api/attachments/extract') return /name="broken/.test(body) ? json({ text: '', error: 'Could not read the file' }) : json({ text: 'The code word is heron.' });
-    if (method !== 'POST' || pathname !== '/api/chat') return false;
+    if (pathname === '/ui/health') return json({ status: 'ok' });
+    if (pathname === '/ui/models') return json(...models);
+    if (pathname === '/ui/attachments/extract') return /name="broken/.test(body) ? json({ text: '', error: 'Could not read the file' }) : json({ text: 'The code word is heron.' });
+    if (method !== 'POST' || pathname !== '/ui/chat') return false;
     const write = (piece) => (res.headersSent ? res : stream()).write(`data: ${JSON.stringify(piece)}\n\n`);
     const say = (delta, more) => write({ model: OWN, choices: [{ delta: typeof delta === 'string' ? { content: delta } : delta }], ...more });
     questions.push({
@@ -81,13 +81,13 @@ app.whenReady().then(async () => {
     const type = (words, key = {}) => p.js(`${box}.value = ${JSON.stringify(words)}; ${box}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true, ...${JSON.stringify(key)} })); 0;`);
     const ask = async (words) => { await type(words); return question(); };
     const harmless = "document.title !== 'owned' && !document.querySelector('main img, main script, aside img')";
-    const listsRead = () => asked.filter((a) => a === 'GET /api/models').length;
+    const listsRead = () => asked.filter((a) => a === 'GET /ui/models').length;
 
     // Who can answer.
     await p.until('the models', `${menu}.options.length > 0`);
     checks.theDefaultIsFirst = await p.js(`[...${menu}.options].map((o) => o.text).join('|')`) === `${OWN} (default)|⚡ Automatic|big ${EVIL}|🤖 Agents`
         && await p.js(`${menu}.value === ''`);
-    checks.whoIsLoggedIn = await p.js("document.querySelector('.user-name').textContent.startsWith('Ada <img') && [...document.querySelectorAll('.user-menu-dropdown a')].map((a) => a.textContent).join() === 'Admin console,Log out'");
+    checks.whoIsLoggedIn = await p.js("document.querySelector('.user-name').textContent.startsWith('Ada <img') && [...document.querySelectorAll('.user-menu-dropdown a')].map((a) => a.textContent).join() === 'Admin console,Sign out'");
     checks.version = await text("document.getElementById('version-text')") === 'v9.9';
     await press("document.querySelector('.chip')");
     checks.suggestionFillsTheBox = await p.js(`${box}.value === 'Summarise the current GPU cluster status'`);
@@ -222,15 +222,15 @@ app.whenReady().then(async () => {
     await p.click("document.getElementById('export-chat')");
     checks.chatCanBeSaved = /^nettrades-chat-\d+\.md$/.test(await saved);
 
-    // Logged out meanwhile, and nobody logged in when the page opens.
+    // Signed out meanwhile, and nobody signed in when the page opens.
     q = await ask('Still here?');
     q.refuse(401, { detail: 'Authentication required' });
     await finished();
-    checks.loggedOut = (await text(note)).trim() === 'No answer: you are not logged in any more. Log in' && await p.js(`${note}.querySelector('a').getAttribute('href') === '/admin/login?next=/'`);
+    checks.loggedOut = (await text(note)).trim() === 'No answer: you are not signed in any more. Sign in' && await p.js(`${note}.querySelector('a').getAttribute('href') === '/auth/login?next=/chat'`);
     models = [{ detail: 'Authentication required' }, 401];
     await press("document.getElementById('new-chat')");
     await p.win.loadURL(`${base}/`);
-    await p.until('the way to log in', "document.querySelector('.empty-state .login-link')?.textContent === 'Log in to chat'");
+    await p.until('the way to sign in', "document.querySelector('.empty-state .login-link')?.textContent === 'Sign in to chat'");
     checks.nothingToTypeInto = await p.js(`${box}.disabled && ${send}.disabled && ${menu}.hidden`);
 
     checks.pageFollowsThePolicy = p.violations.length === 0;

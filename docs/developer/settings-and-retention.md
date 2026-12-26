@@ -31,6 +31,10 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `retention.egress_days` | Connections to systems outside the organisation | 365 | 30–3650 |
 | `retention.notifications_days` | Notifications | 90 | 1–3650 |
 | `retention.job_runs_days` | Runs of the background jobs | 30 | 7–365 |
+| `retention.file_changes_days` | Uploads, refused uploads and deletions of [files](files.md). Never the content or the name | 365 | 30–3650 |
+| `retention.deleted_files_days` | The content of deleted files, which nobody can open any more | 7 | 0–365 |
+| `retention.review_changes_days` | Who [asked an expert](expert-review.md), who was asked and who answered. Never the texts | 365 | 30–3650 |
+| `reviews.answer_minutes` | How many minutes an expert has for a question before the next one is asked | 240 | 5–20160 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.
 
@@ -38,12 +42,16 @@ A background job looks once a day. When a setting can't be read, it deletes noth
 
 ## Records by the month
 
-The first three grow with every person and request, so their tables are partitioned by month (UTC). The job makes the next three months and drops the old ones as a whole:
+The first three and the records of files grow with every person and request, so their tables are partitioned by month (UTC). The job makes the next three months and drops the old ones as a whole:
 
 - Dropping a month takes about 0.1 seconds with 2 million records in it. It leaves nothing to clean up.
 - A month goes when all of it is older than the setting. So a record can stay up to a month longer.
 - A record is always stored, also when its month isn't there yet: it waits in a default partition until the job makes the month.
-- `nettrades_keep_months()` does the work in the database. The Coordinator's own account can neither create nor drop a table. The function does it for these three tables only, and never for what is younger than 30 days.
+- `nettrades_keep_months()` does the work in the database. The Coordinator's own account can neither create nor drop a table. The function does it for these four tables only, and never for what is younger than 30 days.
+
+## How large a file can be
+
+`files.document_mb` (50), `files.image_mb` (20), `files.audio_mb` (200) and `files.dataset_mb` (2048): see [Files](files.md).
 
 ## Adding a setting
 

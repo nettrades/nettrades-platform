@@ -4,6 +4,7 @@
 
 from .assistants import router as assistants_router
 from .audit import router as audit_router
+from .files import router as files_router
 from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
@@ -12,10 +13,12 @@ from .key_files import router as key_files_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
+from .reviews import router as reviews_router
 from .routing import router as routing_router
 from .service_accounts import router as service_accounts_router
 from .settings import router as settings_router
 from .threads import router as threads_router
+from .threads import runs_router
 from .wireguard import router as wireguard_router
 
 __all__ = [
@@ -23,6 +26,7 @@ __all__ = [
     "metrics_router",
     "invoke_router",
     "threads_router",
+    "runs_router",
     "assistants_router",
     "wireguard_router",
     "inference_router",
@@ -32,6 +36,8 @@ __all__ = [
     "key_files_router",
     "jobs_router",
     "audit_router",
+    "files_router",
+    "reviews_router",
     "settings_router",
     "service_accounts_router",
 ]

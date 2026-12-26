@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!--  FILE: deploy/docker/nettrades-ui/templates/signin.html
+      The pages around signing in (app/signin.py). The form with the password
+      is Keycloak's own page. -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NETTRADES – {{ title }}</title>
+    {% if go_on %}<meta http-equiv="refresh" content="0;url={{ action }}">{% endif %}
+    <link rel="stylesheet" href="/static/login.css">
+</head>
+<body>
+    <main class="login-container">
+        <div class="logo" aria-hidden="true">🧠</div>
+        <h1>{{ title }}</h1>
+        {% if text %}<p>{{ text }}</p>{% endif %}
+        <a href="{{ action }}" class="btn-login">{{ label }}</a>
+    </main>
+</body>
+</html>

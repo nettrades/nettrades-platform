@@ -95,8 +95,8 @@ _LEAVING = _DRIVER + textwrap.dedent("""
             if len(got) == 1 + len(pieces):  # the headers and the pieces
                 gone.set()
         scope = dict(type="http", asgi=dict(version="3.0", spec_version="2.3"),
-                     http_version="1.1", method="POST", scheme="http", path="/api/chat",
-                     raw_path=b"/api/chat", query_string=b"", root_path="",
+                     http_version="1.1", method="POST", scheme="http", path="/ui/chat",
+                     raw_path=b"/ui/chat", query_string=b"", root_path="",
                      headers=[(b"content-type", b"application/json")],
                      client=("127.0.0.1", 5000), server=("127.0.0.1", 8000))
         async with asyncio.timeout(20):
@@ -140,7 +140,7 @@ def run(*steps):
 
 
 def ask(body, answer=(200, {}, "data: [DONE]\n\n"), address=HERE):
-    return (address, "POST", "/api/chat", body, answer)
+    return (address, "POST", "/ui/chat", body, answer)
 
 
 def test_a_question_goes_to_the_coordinator_and_its_answer_comes_back():
@@ -218,9 +218,9 @@ def test_the_models_are_the_ones_the_administrator_allows():
     models = json.dumps({"default_model": "a", "data": [{"id": "a"}]})
     kind = {"Content-Type": "application/json"}
     out, asked = run(
-        (HERE, "GET", "/api/models", None, (200, kind, models)),
+        (HERE, "GET", "/ui/models", None, (200, kind, models)),
         # Somebody elsewhere who isn't logged in learns nothing, and asks nothing.
-        (AWAY, "GET", "/api/models", None, (200, kind, models)),
+        (AWAY, "GET", "/ui/models", None, (200, kind, models)),
         ask(QUESTION, address=AWAY),
     )
     assert [status for status, _, _ in out] == [200, 401, 401]

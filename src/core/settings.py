@@ -68,7 +68,9 @@ class Setting:
         return value
 
 
+_FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
+_REVIEWS = "Asking an expert"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -122,6 +124,66 @@ SETTINGS = {
             default=30,
             low=7,
             high=365,
+        ),
+        Setting(
+            "retention.file_changes_days",
+            _KEEPING,
+            "Uploads, refused uploads and deletions of files. Never the content"
+            " or the name of a file.",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
+            "retention.deleted_files_days",
+            _KEEPING,
+            "The content of deleted files. Nobody can open them, but they are"
+            " still there for restoring a backup that lists them.",
+            "days",
+            default=7,
+            low=0,
+            high=365,
+        ),
+        Setting(
+            "retention.review_changes_days",
+            _KEEPING,
+            "Who asked an expert, who was asked and who answered. Never the"
+            " question or the answer.",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
+            "reviews.answer_minutes",
+            _REVIEWS,
+            "How long an expert has for a question before the next one is asked",
+            "minutes",
+            default=240,
+            low=5,
+            high=20160,
+            hint="Nights and weekends count too. An expert who is away can say so.",
+        ),
+        Setting(
+            "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048
+        ),
+        Setting(
+            "files.image_mb", _FILES, "Pictures", "MB", default=20, low=1, high=2048
+        ),
+        Setting(
+            "files.audio_mb", _FILES, "Recordings", "MB", default=200, low=1, high=4096
+        ),
+        Setting(
+            "files.dataset_mb",
+            _FILES,
+            "Data for training and evaluation",
+            "MB",
+            default=2048,
+            low=1,
+            high=102400,
         ),
     )
 }

@@ -5,10 +5,10 @@
 #   to keep them (#277). Each kind has a setting (settings.py), and a
 #   background job looks once a day (jobs.py).
 #
-#   Requests to the models, sign-ins and connections outwards are the tables
-#   that grow with every person and request. They are partitioned by month
-#   (migration 0025): the job makes the months to come and drops the old ones
-#   as a whole, which takes the same moment however many rows they hold.
+#   Requests to the models, sign-ins, connections outwards and what was done
+#   with files are the tables that grow with every person and request. They
+#   are partitioned by month (migrations 0025, 0026): the job makes the months
+#   to come and drops the old ones as a whole, which takes the same moment however many rows they hold.
 #   nettrades_keep_months() does it in the database, for these tables only,
 #   and never deletes what is younger than 30 days.
 #
@@ -35,6 +35,8 @@ BY_MONTH = {
     "nettrades_inference_request": "retention.requests_days",
     "nettrades_signin_event": "retention.signins_days",
     "nettrades_egress_audit": "retention.egress_days",
+    "nettrades_file_change": "retention.file_changes_days",
+    "nettrades_review_change": "retention.review_changes_days",
 }
 
 
@@ -52,7 +54,8 @@ async def keep_months(pool, table: str) -> list[str]:
 
 @jobs.job(
     "events.keep_months",
-    "Deletes old records of requests, sign-ins and outgoing connections",
+    "Deletes old records of requests, sign-ins, outgoing connections, files and"
+    " questions to experts",
     every=DAILY,
 )
 async def _keep_all_months(work: jobs.Work) -> None:
