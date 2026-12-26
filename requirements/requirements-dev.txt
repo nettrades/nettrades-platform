@@ -35,7 +35,7 @@ httpx>=0.28.0
 
 # Used by tests and by scripts on the computer itself
 PyYAML>=6.0.0                    # reads the Compose files and the workflows
-bcrypt>=4.0.0                    # Prometheus' password (scripts/phase-deploy.sh)
+bcrypt>=5.1.0                    # Prometheus' password (scripts/phase-deploy.sh)
 
 # -----------------------------------------------------------------------------
 # Monitoring & Observability
