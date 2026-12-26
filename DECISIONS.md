@@ -58,7 +58,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-022](#adr-022) | Secrets: OS keychain on NODE, OpenBao on Coordinator | Accepted | Secrets: the OS keychain on the NODE, OpenBao on the Coordinator; `.env` holds bootstrap values only. | ADR-044 |
 | [ADR-023](#adr-023) | Modules are signed child processes | Accepted | Optional capabilities are signed modules, each in its own process. | ADR-047 |
 | [ADR-024](#adr-024) | Replica routing first, pipeline splitting second | Accepted | Distributed inference sends whole requests to NODE replicas first; splitting one model across computers is an advanced mode. | ADR-045 |
-| [ADR-025](#adr-025) | NODE-first mass-market strategy | Accepted | The NODE is a signed desktop application: native installer, bundled engine, SQLite, no Docker, and it works without a Coordinator. | — |
+| [ADR-025](#adr-025) | NODE-first mass-market strategy | Accepted | The NODE is a signed desktop application: native installer, bundled engine, SQLite, no Docker, and it works without a Coordinator. It stays that easy. | change accepted |
 | [ADR-026](#adr-026) | Install and update mechanism | Accepted | Signed installers and signed automatic updates for the NODE and Launcher. | ADR-041 (Coordinator upgrades) |
 | [ADR-027](#adr-027) | The `odoo-proxy` is retained; MCP is the long-tail connector | Accepted | `odoo-proxy` stays as the fast Odoo path; MCP serves the long tail. | ADR-043 |
 | [ADR-028](#adr-028) | Tenant identity: NETTRADES owns the ID, connectors translate | Accepted | NETTRADES issues the tenant ID and connectors map it to each system's IDs; one Coordinator is one tenant. | — |
@@ -863,7 +863,9 @@ Ten workstations serve 100 users through the Coordinator over WireGuard/WAN, wit
 **Date:** 2026-12-07
 **Status:** **Accepted**
 
-> **The rule in one line:** The NODE is a signed desktop application: native installer, bundled engine, SQLite, no Docker, and it works without a Coordinator.
+> **The rule in one line:** The NODE is a signed desktop application: native installer, bundled engine, SQLite, no Docker, and it works without a Coordinator. It stays that easy.
+>
+> **Change accepted (2026-12-26):** (a) **The NODE stays as easy to install as LM Studio, whatever is added to the platform.** To install a NODE and chat with a local model, nobody needs Docker, WSL, Python, a terminal, a copy of the repository, an account or a Coordinator. The Launcher runs on the NODE under the same rule. A feature that needs one of these belongs to the Coordinator, or is offered as an addition that a person chooses later. (b) **The Coordinator is an addition.** People start with a NODE and install a Coordinator when they need more, such as shared rules, sign-in or agents that work for a team. The NODE then joins it and keeps its models, settings and chats. Docker, and WSL on Windows, are needed only on the computer that becomes the Coordinator. (c) **Tests guard this** by starting the NODE and the Launcher on a computer where no other program is found (issue #665). When one fails, the new code changes, not the test. (d) The context below describes early December 2026. The NODE no longer needs a copy of the repository; the first signed release is still to come (#639).
 
 ### Context
 
@@ -1184,6 +1186,8 @@ The Go/Python boundary is fixed:
 > **The rule in one line:** The names are HUB, Coordinator (one per network) and NODE.
 >
 > **Change accepted (2026-12-18):** A **network** is a routing and trust domain within 50 ms, not a subnet or VLAN. A single site is normally one network: one Coordinator (the high-availability tier, ADR-036), with departments as workspaces (ADR-044). A separate, federated Coordinator (ADR-040) is for another site beyond 50 ms, a separate legal entity, or a security domain that must hold its own keys and administration.
+>
+> **Change accepted (2026-12-26):** **For its own people, an organisation runs one Coordinator on a network. The installer helps to keep it so (issue #666).** Before it changes anything, it looks for a Coordinator that is already there. If it finds one, it stops and offers to join this computer to it as a NODE. A second Coordinator needs a chosen reason: a public website (ADR-053), another site or legal entity, a separate security domain, a move to a new server, a test, or that the one found belongs to somebody else. It is a question and not a ban, because what is found on a network is only a hint: a Coordinator on another part of the network isn't seen, an answer can't be trusted before its key is checked (ADR-048), and a move needs both for a time. What is certain is enforced: a NODE belongs to exactly one Coordinator (ADR-040). An installation that is running is never stopped because another one appears.
 
 ### Context
 
