@@ -42,9 +42,9 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 | Route | Service key | Signed in: role needed |
 |---|---|---|
-| `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers`, `GET /router-policy`, `GET /model-rules`, `GET /model-rules/changes`, `GET /recovery-kit`, `GET /jobs`, `GET /jobs/{name}/runs`, `GET /inference/engines`, `POST /inference/route-preview` | yes | admin, operator or auditor |
+| `GET /operational-mode`, `GET /node-policy`, `GET /inference-providers`, `GET /router-policy`, `GET /model-rules`, `GET /model-rules/changes`, `GET /recovery-kit`, `GET /jobs`, `GET /jobs/{name}/runs`, `GET /settings`, `GET /inference/engines`, `POST /inference/route-preview` | yes | admin, operator or auditor |
 | `GET /audit` | yes | admin or auditor |
-| `PUT /operational-mode`, `PUT /jobs/{name}`, `PUT /node-policy`, `PUT /router-policy`, `PUT`/`DELETE /model-rules/{scope}`, provider register/enable/disable/delete | yes | admin |
+| `PUT /operational-mode`, `PUT /settings/{key}`, `PUT /jobs/{name}`, `PUT /node-policy`, `PUT /router-policy`, `PUT`/`DELETE /model-rules/{scope}`, provider register/enable/disable/delete | yes | admin |
 | `POST /inference-providers/{name}/test`, `GET`/`POST /nodes/enrolment-tokens`, `POST /nodes/enrolment-tokens/{id}/revoke`, `POST /nodes/{node_key}/revoke`, `POST /jobs/{name}/run` | yes | admin or operator |
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |

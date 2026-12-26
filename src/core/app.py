@@ -103,6 +103,7 @@ import node_tls
 import notifications
 import operational_mode
 import placement
+import retention
 import router_policy
 import rpc_scheduler
 import tenancy
@@ -132,6 +133,7 @@ from routes import (
     model_rules_router,
     notifications_router,
     routing_router,
+    settings_router,
     threads_router,
     wireguard_router,
 )
@@ -265,6 +267,11 @@ async def _load_node_inventory_into_monitor(pool=None):
     logger.info(
         f"Registered {len(rows)} nodes from nettrades_infra with the health monitor"
     )
+
+
+# The modules whose background jobs (@jobs.job) this service does. Importing
+# one makes its jobs known.
+JOB_MODULES = (retention,)
 
 
 def _infra_pool():
@@ -583,6 +590,7 @@ app.include_router(key_files_router)
 # Background jobs (#273): each route declares require_principal.
 app.include_router(jobs_router)
 app.include_router(audit_router)
+app.include_router(settings_router)
 
 
 # =============================================================================

@@ -166,7 +166,6 @@ Set only when this Coordinator is federating with nettrades.ai.
 | `PROMETHEUS_URL` | Prometheus URL | `http://prometheus:9090` | Grafana |
 | `LOG_LEVEL` | Log level | `info` | All |
 | `NETTRADES_JOB_SLOTS` | How many [background jobs](background-jobs.md) one replica does at a time (0–100; 0: none) | `4` | `jobs.py` |
-| `NETTRADES_NOTIFICATION_DAYS` | Days a notification is kept before it is deleted (1–3650) | `90` | `notifications.py` |
 
 ### 2.8 WireGuard (when Coordinator runs a mesh)
 

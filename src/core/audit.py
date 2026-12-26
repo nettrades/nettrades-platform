@@ -38,6 +38,7 @@ DOMAINS = (
     "operational_mode",
     "router_policy",
     "rpc_cluster",
+    "setting",
     "tenancy",
     "wireguard",
 )

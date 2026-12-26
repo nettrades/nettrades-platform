@@ -1,0 +1,225 @@
+# =============================================================================
+# FILE: src/core/settings.py
+# PURPOSE:
+#   The settings that an administrator changes on a screen (#277), in one
+#   place, each with what it does, its default and its limits.
+#
+#     Setting("retention.signins_days", "How long sign-ins are kept", ...)
+#
+#   Where a setting belongs:
+#     deploy/docker/.env   what is needed before the database is there, such
+#                          as addresses and ports
+#     OpenBao              secrets
+#     here                 how the platform behaves
+#   Settings with rules of their own have their own tables and screens: the
+#   operational mode, the NODE policy, the rules for the models, the routing
+#   policy and the background jobs.
+#
+#   The table nettrades_setting (migration 0025) holds only what was changed.
+#   The rest has the default of this version. Every change is recorded in the
+#   same transaction, and shown under "Changes" (audit.py). A setting that
+#   isn't on the list below is refused, and so is a value outside its limits.
+#
+#   A new setting: add it to the list, and read it with value(). It is then on
+#   the screens and in the API. Add one when code that uses it is there.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+_logger = logging.getLogger(__name__)
+
+
+class NotFound(LookupError):
+    """There is no such setting."""
+
+
+class Invalid(ValueError):
+    """The value is of the wrong kind or outside the limits."""
+
+
+@dataclass(frozen=True)
+class Setting:
+    """A whole number from low to high."""
+
+    key: str
+    group: str  # the heading above it on a screen
+    about: str
+    unit: str
+    default: int
+    low: int
+    high: int
+    hint: str = ""
+
+    def check(self, value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise Invalid(f"{self.key} must be a whole number")
+        if not self.low <= value <= self.high:
+            raise Invalid(
+                f"{self.key} must be from {self.low} to {self.high} {self.unit}"
+            )
+        return value
+
+
+_KEEPING = "How long records are kept"
+_BY_MONTH = "Deleted by whole months, so up to a month later."
+
+SETTINGS = {
+    s.key: s
+    for s in (
+        Setting(
+            "retention.requests_days",
+            _KEEPING,
+            "Requests to the models: who asked which model, when, and how long it"
+            " took. Never the question or the answer.",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
+            "retention.signins_days",
+            _KEEPING,
+            "Sign-ins and refused sign-ins, with the address they came from",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
+            "retention.egress_days",
+            _KEEPING,
+            "Connections to systems outside the organisation",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
+            "retention.notifications_days",
+            _KEEPING,
+            "Notifications",
+            "days",
+            default=90,
+            low=1,
+            high=3650,
+        ),
+        Setting(
+            "retention.job_runs_days",
+            _KEEPING,
+            "Runs of the background jobs",
+            "days",
+            default=30,
+            low=7,
+            high=365,
+        ),
+    )
+}
+
+
+def _known(key: str) -> Setting:
+    try:
+        return SETTINGS[key]
+    except KeyError:
+        raise NotFound(f"no setting {key!r}") from None
+
+
+def _in_force(setting: Setting, stored: Any) -> int:
+    """The stored value, or the default when there is none. A value that this
+    version no longer accepts counts as none, and the log says so."""
+    if stored is None:
+        return setting.default
+    try:
+        return setting.check(stored)
+    except Invalid as e:
+        _logger.error("stored setting not used: %s", e)
+        return setting.default
+
+
+async def value(pool, key: str) -> int:
+    """The value in force. Raises psycopg.Error when it can't be read: a job
+    that deletes must not go by a default then."""
+    setting = _known(key)
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT value FROM nettrades_setting WHERE key = %s", (key,)
+        )
+        row = await cur.fetchone()
+    return _in_force(setting, row[0] if row else None)
+
+
+async def overview(pool) -> list[dict]:
+    """Every setting, for the screens and the API."""
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                "SELECT key, value, changed_by, changed_at FROM nettrades_setting"
+            )
+            stored = {row["key"]: row for row in await cur.fetchall()}
+    return [
+        {
+            "key": s.key,
+            "group": s.group,
+            "about": s.about,
+            "hint": s.hint,
+            "unit": s.unit,
+            "type": "integer",
+            "minimum": s.low,
+            "maximum": s.high,
+            "default": s.default,
+            "value": _in_force(s, stored.get(s.key, {}).get("value")),
+            "changed_by": stored.get(s.key, {}).get("changed_by"),
+            "changed_at": stored.get(s.key, {}).get("changed_at"),
+        }
+        for s in SETTINGS.values()
+    ]
+
+
+async def change(pool, key: str, new: Any, *, changed_by: str) -> None:
+    """Set it; None: the default again. Raises NotFound, Invalid, or
+    psycopg.Error if it could not be saved; nothing has changed then."""
+    setting = _known(key)
+    if new is not None:
+        setting.check(new)
+    async with pool.connection() as conn:
+        async with conn.transaction():
+            # Changes of one setting one after the other, so that each record
+            # has the value before it, also when there is no row to lock.
+            await conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (key,)
+            )
+            cur = await conn.execute(
+                "SELECT value FROM nettrades_setting WHERE key = %s", (key,)
+            )
+            row = await cur.fetchone()
+            before = _in_force(setting, row[0] if row else None)
+            if new is None:
+                await conn.execute(
+                    "DELETE FROM nettrades_setting WHERE key = %s", (key,)
+                )
+            else:
+                await conn.execute(
+                    "INSERT INTO nettrades_setting (key, value, changed_by)"
+                    " VALUES (%s, %s, %s) ON CONFLICT (key) DO UPDATE SET"
+                    " value = EXCLUDED.value, changed_by = EXCLUDED.changed_by,"
+                    " changed_at = now()",
+                    (key, Jsonb(new), changed_by),
+                )
+            after = setting.default if new is None else new
+            if after != before:
+                await conn.execute(
+                    "INSERT INTO nettrades_setting_change (key, previous, value,"
+                    " changed_by) VALUES (%s, %s, %s, %s)",
+                    (key, Jsonb(before), Jsonb(after), changed_by),
+                )
+    _logger.warning("setting %s: %s -> %s by %s", key, before, after, changed_by)

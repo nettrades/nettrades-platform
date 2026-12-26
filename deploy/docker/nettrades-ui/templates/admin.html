@@ -12,9 +12,11 @@
     <link rel="stylesheet" href="/static/admin.css">
     <link rel="stylesheet" href="/static/mode-switch.css">
     <link rel="stylesheet" href="/static/model-rule.css">
+    <link rel="stylesheet" href="/static/settings-list.css">
     <script defer src="/static/dom.js"></script>
     <script defer src="/static/mode-switch.js"></script>
     <script defer src="/static/model-rule.js"></script>
+    <script defer src="/static/settings-list.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
 <body>
@@ -227,17 +229,7 @@
         </div>
 
         <!-- ── Settings ── -->
-        <div class="tab-content" id="tab-settings">
-            <div class="card">
-                <h3>⚙️ Settings</h3>
-                <p class="hint">
-                    Theme preference is stored in <code>localStorage</code> and shared with the chat UI.
-                </p>
-                <p class="hint">
-                    Session cookie: <code>nettrades_admin_session</code>, HttpOnly, SameSite=Strict, 8-hour TTL.
-                </p>
-            </div>
-        </div>
+        <div class="tab-content" id="tab-settings"></div>
 
         <!-- What a backup, a restore or a test says while it runs. -->
         <div id="log-terminal" class="log-terminal"></div>

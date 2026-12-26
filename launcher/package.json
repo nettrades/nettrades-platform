@@ -97,6 +97,8 @@
       "dom.js",
       "model-rule.js",
       "model-rule.css",
+      "settings-list.js",
+      "settings-list.css",
       "coordinator-api.js",
       "platform-nodes.js",
       "view-level.js",

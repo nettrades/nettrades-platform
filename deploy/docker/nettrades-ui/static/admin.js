@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, ModeSwitch, ModelRule */
+/* global h, ModeSwitch, ModelRule, SettingsList */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -69,6 +69,8 @@ async function askCoordinator(method, path, body) {
 }
 const modelPanel = ModelRule.panel({ call: askCoordinator });
 byId('tab-models').append(modelPanel);
+const settingsPanel = SettingsList.panel({ call: askCoordinator });
+byId('tab-settings').append(settingsPanel);
 
 // -----------------------------------------------------------------------------
 // The lists
@@ -282,7 +284,7 @@ const loadJobs = () => fill('jobs-list', async () => {
 // Changes: what was changed, by whom and when (#275)
 // -----------------------------------------------------------------------------
 const PARTS = {
-    application_key: 'API keys', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files',
+    application_key: 'API keys', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', setting: 'Settings',
     model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
     router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', wireguard: 'WireGuard',
 };
@@ -422,7 +424,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges };
+const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
 
 const ACTIONS = {
     ...LISTS,
