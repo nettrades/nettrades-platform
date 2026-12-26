@@ -104,6 +104,7 @@ import node_tls
 import notifications
 import operational_mode
 import placement
+import ratings
 import retention
 import reviews
 import router_policy
@@ -137,6 +138,7 @@ from routes import (
     metrics_router,
     model_rules_router,
     notifications_router,
+    ratings_router,
     reviews_router,
     routing_router,
     runs_router,
@@ -279,7 +281,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 
 # The modules whose background jobs (@jobs.job) this service does. Importing
 # one makes its jobs known.
-JOB_MODULES = (retention, files, reviews)
+JOB_MODULES = (retention, files, reviews, ratings)
 
 
 def _infra_pool():
@@ -612,6 +614,7 @@ app.include_router(files_router)
 # require_principal.
 app.include_router(reviews_router)
 app.include_router(knowledge_router)
+app.include_router(ratings_router)
 # Service accounts, the owners of machines' application keys (#378): each
 # route declares require_principal.
 app.include_router(service_accounts_router)

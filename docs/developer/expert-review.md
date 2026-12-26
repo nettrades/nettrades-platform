@@ -2,7 +2,7 @@
 
 A person can ask a colleague who knows the subject: to check an answer of the AI, or to answer the question instead (#238, stage A of the expert loop, [ADR-039](architecture.md#10a-the-expert-loop-adr-039)). The Coordinator does it all: nothing leaves the organisation. The code is `src/core/reviews.py`, on migration 0027.
 
-For people there is a [guide](../user/ask-someone.md). In the web interface (`deploy/docker/nettrades-ui`) the form and its result are `static/ask-expert.js`, the page `/experts` is `static/experts.js`, and `app/experts.py` passes their requests on as the person. The administrator's panel is `launcher/experts-admin.js`, which the Launcher shows too. What experts answered can be found again: `src/core/knowledge.py`, on migration 0029. Ratings follow.
+For people there is a [guide](../user/ask-someone.md). In the web interface (`deploy/docker/nettrades-ui`) the form and its result are `static/ask-expert.js`, the page `/experts` is `static/experts.js`, and `app/experts.py` passes their requests on as the person. The administrator's panel is `launcher/experts-admin.js`, which the Launcher shows too. What experts answered can be found again: `src/core/knowledge.py`, on migration 0029. Whether an answer helped is `src/core/ratings.py`, on migration 0030.
 
 ## Setting it up
 
@@ -35,6 +35,8 @@ curl -X PUT "$COORDINATOR/api/review-fields/$FIELD/reviewers/$PERSON" -H "Author
 | `PUT /reviews/{id}/training` | Consent to training, and objection to every further use |
 | `PUT /reviews/{id}/sharing` | Whether colleagues may find it (who asked) |
 | `DELETE /reviews/{id}` | Remove its texts for good |
+| `PUT /ratings/answers/{request_id}`, `PUT /ratings/reviews/{id}` | Whether an answer of a model or of an expert helped: `helpful` is true, false or `null` to take it back |
+| `GET /ratings/models?days=30` | How often the answers of each model helped, and why not (administrator) |
 | `POST /knowledge/search` | Earlier answers to a similar question, for a signed-in person in one of their workspaces |
 
 Only a signed-in person can ask and answer. A service with the service key and application keys can't.
@@ -72,6 +74,16 @@ The search needs no model. It compares the words of a question, and their stems 
 The answer from before is shown next to the model's, never mixed into it. The browser doesn't keep it.
 
 The search gives IDs only. The texts are read in `tenancy.workspace_scope()`, where Row-Level Security shows no other workspace.
+
+## Ratings
+
+**An answer of a model** is rated with the ID in its header `X-Request-Id`, by the person who got it. The record of that request says who asked and which model answered, so nobody can rate for somebody else. A rating is deleted with the record of its request.
+
+**An answer of an expert** is rated by who asked, and by colleagues who may find it. The ratings in a subject add up to a reputation from 0 to 1. Everybody starts at 0.75, as if they had 8 ratings, so a single one changes little. A rating counts half after a year. When a question is given out, the room that a reviewer has is multiplied by it. `reviews.use_ratings` turns that off.
+
+Who gave a rating is shown to nobody. Reviewers see their own numbers, from 5 ratings on. Administrators see those of experts only with `reviews.show_ratings`, which is off at first (ADR-039).
+
+Few people rate, and rather those who are unhappy. So the numbers compare models with many ratings; they don't measure how good one is.
 
 ## Training
 

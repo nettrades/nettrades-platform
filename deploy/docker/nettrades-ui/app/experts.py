@@ -24,7 +24,8 @@ templates = Jinja2Templates(
     directory=Path(__file__).resolve().parent.parent / "templates"
 )
 
-_ITEM = r"reviews/rev_[0-9A-Z]{26}"
+_REVIEW = r"rev_[0-9A-Z]{26}"
+_ITEM = rf"reviews/{_REVIEW}"
 PASSED_ON = [
     ("GET", r"identity/me"),  # also for the chat: the person's workspaces
     ("GET", r"review-fields"),
@@ -37,6 +38,8 @@ PASSED_ON = [
     ("POST", rf"{_ITEM}/(claim|answer|pass|withdraw)"),
     ("PUT", rf"{_ITEM}/(training|sharing)"),
     ("POST", r"knowledge/search"),  # for the chat: what experts said before
+    ("PUT", r"ratings/answers/req_[0-9a-f]{32}"),
+    ("PUT", rf"ratings/reviews/{_REVIEW}"),
 ]
 MAX_BODY = 2 * 1024 * 1024  # more than the Coordinator takes for all texts
 

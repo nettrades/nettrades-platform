@@ -209,14 +209,9 @@ If you need GPU power for inference or fine-tuning:
 
 ---
 
-## 7. Voting on Answers ("Good Answer")
+## 7. Did the answer help?
 
-When you see a helpful answer (AI-generated or human):
-
-1. Click the **Good Answer** button.
-2. The answerer's reputation increases.
-3. If you're a qualified professional, your vote carries more weight.
-4. Votes on AI answers feed into the fine-tuning pipeline – you're helping improve your organisation's AI model (it goes live only after passing an evaluation gate).
+Press **👍** or **👎** under an answer of the AI or of an expert. After 👎 you can say why. It shows your organisation which model helps people, and helps to choose the expert who is asked next. Only the rating is sent, and nobody sees who gave it. See [Did it help?](ask-someone.md#did-it-help)
 
 ---
 
@@ -228,7 +223,6 @@ Your dashboard gives you an overview of:
 - **Projects** – Your active projects
 - **Notifications** – Real-time updates
 - **GPU Usage** – Your GPU sharing status and earnings
-- **Reputation** – Your reputation points per field
 
 ---
 

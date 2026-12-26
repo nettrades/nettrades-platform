@@ -41,6 +41,9 @@
         return { error: `Enter a whole number from ${setting.minimum} to ${setting.maximum}.` };
     }
 
+    const isYesNo = (setting) => setting.type === 'yes_no';
+    const named = (setting, value) => (isYesNo(setting) ? ['No', 'Yes'][value] : value);
+
     /** True when the change deletes records that are kept now. */
     const deletes = (setting, value) => setting.key.startsWith('retention.') && value < setting.value;
 
@@ -48,7 +51,7 @@
     function origin(setting) {
         if (!setting.changed_at) return 'This is the default.';
         const who = setting.changed_by_name || 'an administrator';
-        return `Changed by ${who}, ${new Date(setting.changed_at).toLocaleDateString()}. The default is ${setting.default}.`;
+        return `Changed by ${who}, ${new Date(setting.changed_at).toLocaleDateString()}. The default is ${named(setting, setting.default)}.`;
     }
 
     function panel({ call }) {
@@ -62,7 +65,9 @@
 
         function row(setting) {
             const id = `setting-${setting.key}`;
-            const input = h('input', { type: 'number', id, value: setting.value, min: setting.minimum, max: setting.maximum, step: 1, 'aria-describedby': `${id}-about` });
+            const input = isYesNo(setting)
+                ? h('select', { id, 'aria-describedby': `${id}-about` }, [0, 1].map((v) => h('option', { value: v, selected: v === setting.value }, named(setting, v))))
+                : h('input', { type: 'number', id, value: setting.value, min: setting.minimum, max: setting.maximum, step: 1, 'aria-describedby': `${id}-about` });
             const save = h('button', { type: 'button', class: 'btn btn-secondary', disabled: true }, 'Save');
             const reset = h('button', { type: 'button', class: 'btn btn-secondary', disabled: setting.value === setting.default }, 'Default');
             const status = h('p', { class: 'settings-list-status', role: 'status' });

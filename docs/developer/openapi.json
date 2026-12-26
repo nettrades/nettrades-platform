@@ -25,6 +25,45 @@
         "title": "AnswerBody",
         "type": "object"
       },
+      "AnswerRating": {
+        "properties": {
+          "helpful": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Helpful"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "wrong",
+                  "outdated",
+                  "incomplete",
+                  "unclear",
+                  "refused",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "helpful"
+        ],
+        "title": "AnswerRating",
+        "type": "object"
+      },
       "AskBody": {
         "properties": {
           "ai_answer": {
@@ -222,6 +261,26 @@
           "public_key"
         ],
         "title": "PeerRequest",
+        "type": "object"
+      },
+      "ReviewRating": {
+        "properties": {
+          "helpful": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Helpful"
+          }
+        },
+        "required": [
+          "helpful"
+        ],
+        "title": "ReviewRating",
         "type": "object"
       },
       "SearchBody": {
@@ -3338,6 +3397,142 @@
           }
         },
         "summary": "Put Operational Mode"
+      }
+    },
+    "/ratings/answers/{request_id}": {
+      "put": {
+        "description": "Whether an answer of a model helped, and if not, why.",
+        "operationId": "rate_answer_ratings_answers__request_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerRating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rate Answer",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
+    "/ratings/models": {
+      "get": {
+        "description": "How often the answers of each model helped.",
+        "operationId": "rated_models_ratings_models_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 3650,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rated Models",
+        "tags": [
+          "ratings"
+        ]
+      }
+    },
+    "/ratings/reviews/{item_id}": {
+      "put": {
+        "description": "Whether an answer of an expert helped.",
+        "operationId": "rate_review_ratings_reviews__item_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rate Review",
+        "tags": [
+          "ratings"
+        ]
       }
     },
     "/ready": {

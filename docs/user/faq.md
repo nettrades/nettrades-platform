@@ -133,19 +133,19 @@ Contact support at [support@nettrades.ai](mailto:support@nettrades.ai) to reques
 
 ---
 
-## Reputation & Voting
+## Ratings
 
-### What is a "Good Answer" vote?
+### What do 👍 and 👎 do?
 
-When you see a helpful answer (AI-generated or human), you can click **Good Answer**. This increases the answerer's reputation and helps improve your organisation's own AI model through fine-tuning. An improved model is used only after it passes an evaluation gate, and your data is not used for other organisations' models unless your organisation opts in (ADR-039).
+They say whether an answer helped you. Ratings of the AI show your administrator which model works well for people. Ratings of experts help to choose who is asked next. Nothing is trained with them. See [Did it help?](ask-someone.md#did-it-help)
 
-### How is reputation calculated?
+### Who sees my ratings?
 
-Reputation is field-specific. Each vote gives points (weighted more if you're a qualified professional). Reputation decays 1% daily if you're inactive for 30+ days. High reputation unlocks the ability to charge for expert sessions.
+Nobody sees who gave a rating. Experts see how many people their answers helped, once at least 5 have rated. Administrators see that only if your organisation has turned it on.
 
-### How do I become a qualified professional?
+### How do I become an expert?
 
-You can be manually verified by an administrator, or you can be automatically promoted when your reputation exceeds the field's threshold (if `auto_karma_qualify` is enabled).
+Your administrator chooses who answers for a subject. Ratings don't make anybody an expert by themselves.
 
 ---
 

@@ -107,7 +107,7 @@ function card(item) {
         asked: () => [Experts.outcome(item), useOf(item, true), h('div', { class: 'expert-buttons' },
             Experts.isOpen(item) && button('Withdraw', () => change('POST', item, '/withdraw', undefined, 'Withdrawn.')),
             button('Delete', () => confirm('Delete this question and its answer for good?') && change('DELETE', item, '', undefined, 'Deleted.')))],
-        answered: () => [Experts.outcome(item), useOf(item, false)],
+        answered: () => [Experts.outcome(item, false), useOf(item, false)],
     }[shown]();
     const facts = [item.field, shown !== 'asked' && `from ${item.asked_by_name}`, Experts.time(item.created_at),
         shown === 'assigned' && `answer until ${Experts.time(item.due_at)}`];
@@ -118,6 +118,13 @@ function card(item) {
         item.note && h('p', { class: 'expert-note' }, h('strong', {}, 'Note: '), item.note),
         item.ai_answer && h('details', { open: shown === 'assigned' }, h('summary', {}, `The AI's answer${item.model ? ` (${item.model})` : ''}`), written(item.ai_answer)),
         actions);
+}
+
+/** How people rate an expert's answers in a subject. No share for a few, because it could say who it was. */
+function rated({ name, ratings, helpful_percent: percent }) {
+    if (!ratings) return `${name}: no ratings yet`;
+    if (percent === null) return `${name}: fewer than 5 ratings so far`;
+    return `${name}: ${percent}% of ${ratings} ratings say that your answers helped`;
 }
 
 /** How much an expert takes, and when they are away. */
@@ -139,7 +146,9 @@ async function availability() {
         h('form', { submit: save, class: 'expert-availability' },
             h('label', {}, 'Questions at a time ', capacity),
             h('label', {}, 'Away until ', until),
-            h('button', { type: 'submit' }, 'Save')));
+            h('button', { type: 'submit' }, 'Save')),
+        me.fields.length > 0 && h('p', { class: 'expert-facts' }, 'Only you see this, unless your organisation shows it to its administrators:'),
+        h('ul', { class: 'expert-facts' }, me.fields.map((f) => h('li', {}, rated(f)))));
 }
 
 /** Opens a list. */

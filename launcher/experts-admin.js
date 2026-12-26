@@ -36,7 +36,13 @@
     function busy(r) {
         if (!r.active) return 'This account is closed';
         if (r.away_until) return `Away until ${new Date(r.away_until).toLocaleDateString()}`;
-        return `${r.open} of ${r.capacity} at a time`;
+        return `${r.open} of ${r.capacity} at a time${helped(r)}`;
+    }
+
+    /** How their answers are rated, when the organisation shows that (reviews.show_ratings). */
+    function helped({ ratings, helpful_percent: percent }) {
+        if (ratings === undefined) return '';
+        return percent === null ? ' · fewer than 5 ratings' : ` · ${percent}% of ${ratings} ratings say it helped`;
     }
 
     function panel({ call }) {

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 import knowledge
+import ratings
 from identity import access as identity_access
 from routes._shared import infra_pool
 from tenancy import names_of
@@ -41,15 +42,20 @@ async def search(
     pool = infra_pool(request)
     found = await knowledge.search(pool, workspace_id, body.question, limit=body.limit)
     names = await names_of(pool, {f["author"] for f in found})
+    ids = [f["source_id"] for f in found]
+    said = await ratings.given(pool, caller.principal_id, ids)
     return {
         "found": [
             {
                 "source": f["source"],
+                "source_id": f["source_id"],
                 "question": f["question"],
                 "answer": f["answer"],
                 "author_name": names.get(f["author"], ""),
                 "made_at": f["made_at"],
                 "score": f["score"],
+                "mine": f["author"] == caller.principal_id,
+                "my_rating": said.get(f["source_id"]),
             }
             for f in found
         ]

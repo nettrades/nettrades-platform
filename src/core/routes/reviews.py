@@ -35,6 +35,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 import files
+import ratings
 import reviews
 from identity import access as identity_access
 from routes._shared import infra_pool
@@ -215,12 +216,15 @@ async def _workspace(request: Request, person: str) -> str:
 
 
 async def _named(pool, items: list[dict], person: str) -> list[dict]:
-    """With the names of the people, and who sees each item now."""
+    """With the names of the people, who sees each item now, and whether the
+    answer helped this person."""
     people = ("asked_by", "assigned_to", "answered_by")
     names = await names_of(pool, {i[p] for i in items for p in people if i[p]})
+    said = await ratings.given(pool, person, [i["item_id"] for i in items])
     out = []
     for i in items:
         i = i | {f"{p}_name": names.get(i[p], "") for p in people}
+        i["my_rating"] = said.get(i["item_id"])
         if i["state"] == "waiting":
             i["seen_by"] = f"you and the experts for {i['field']}"
         else:

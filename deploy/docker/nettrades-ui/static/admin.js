@@ -68,7 +68,23 @@ async function askCoordinator(method, path, body) {
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => null) };
 }
 const modelPanel = ModelRule.panel({ call: askCoordinator });
-byId('tab-models').append(modelPanel);
+const ratingsList = h('section', { class: 'card' });
+byId('tab-models').append(modelPanel, ratingsList);
+
+/** How often people said that a model's answer helped. Few people press the buttons, so the number of ratings is there too. */
+async function loadRatings() {
+    const why = { wrong: 'wrong', outdated: 'out of date', incomplete: 'incomplete', unclear: 'hard to understand', refused: 'no answer', other: 'something else' };
+    const r = await askCoordinator('GET', '/ratings/models?days=30');
+    const rows = r.ok ? r.data.models : [];
+    ratingsList.replaceChildren(h('h3', {}, '👍 Did the answers help?'),
+        h('p', {}, 'What people said about the answers of each model in the last 30 days. Few people say it, and rather those who are unhappy, so compare models with many ratings only.'),
+        !r.ok ? h('p', { class: 'failed' }, `This can't be shown: ${r.data?.detail || r.error || `HTTP ${r.status}`}`)
+            : !rows.length ? h('p', {}, 'Nobody has rated an answer yet.')
+                : h('table', { class: 'data-table' }, h('thead', {}, h('tr', {}, ['Model', 'Ratings', 'Helped', 'Why not'].map((t) => h('th', {}, t)))),
+                    h('tbody', {}, rows.map((m) => h('tr', {}, h('td', {}, m.model), h('td', {}, String(m.rated)),
+                        h('td', {}, `${Math.round(100 * m.helpful / m.rated)}%`),
+                        h('td', {}, Object.entries(m.reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${why[k] || k}: ${n}`).join(', ') || '–'))))));
+}
 const settingsPanel = SettingsList.panel({ call: askCoordinator });
 byId('tab-settings').append(settingsPanel);
 const expertsPanel = ExpertsAdmin.panel({ call: askCoordinator });
@@ -426,7 +442,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
+const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
 
 const ACTIONS = {
     ...LISTS,

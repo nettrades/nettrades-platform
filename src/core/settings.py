@@ -47,7 +47,7 @@ class Invalid(ValueError):
 
 @dataclass(frozen=True)
 class Setting:
-    """A whole number from low to high."""
+    """A whole number from low to high. From 0 to 1 it means no or yes."""
 
     key: str
     group: str  # the heading above it on a screen
@@ -168,6 +168,27 @@ SETTINGS = {
             hint="Nights and weekends count too. An expert who is away can say so.",
         ),
         Setting(
+            "reviews.use_ratings",
+            _REVIEWS,
+            "Ask experts whose answers helped people a little more often",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="Who has the most room is still asked first.",
+        ),
+        Setting(
+            "reviews.show_ratings",
+            _REVIEWS,
+            "Show administrators how each expert's answers are rated",
+            "",
+            default=0,
+            low=0,
+            high=1,
+            hint="This is information about how people work. Check your own rules"
+            " and employment law first. Experts always see their own.",
+        ),
+        Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048
         ),
         Setting(
@@ -211,12 +232,17 @@ def _in_force(setting: Setting, stored: Any) -> int:
 async def value(pool, key: str) -> int:
     """The value in force. Raises psycopg.Error when it can't be read: a job
     that deletes must not go by a default then."""
-    setting = _known(key)
     async with pool.connection() as conn:
-        cur = await conn.execute(
-            "SELECT value FROM nettrades_setting WHERE key = %s", (key,)
-        )
-        row = await cur.fetchone()
+        return await value_on(conn, key)
+
+
+async def value_on(conn, key: str) -> int:
+    """The same, within the transaction of this connection."""
+    setting = _known(key)
+    cur = await conn.execute(
+        "SELECT value FROM nettrades_setting WHERE key = %s", (key,)
+    )
+    row = await cur.fetchone()
     return _in_force(setting, row[0] if row else None)
 
 
@@ -235,7 +261,7 @@ async def overview(pool) -> list[dict]:
             "about": s.about,
             "hint": s.hint,
             "unit": s.unit,
-            "type": "integer",
+            "type": "yes_no" if (s.low, s.high) == (0, 1) else "integer",
             "minimum": s.low,
             "maximum": s.high,
             "default": s.default,

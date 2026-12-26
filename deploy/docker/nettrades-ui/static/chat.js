@@ -17,6 +17,8 @@
 //     note         a line under it: stopped, cut off, failed
 //     login        true when the person has to log in to go on
 //     review       the ID of a question to an expert about it (#238)
+//     request      the Coordinator's ID of an answer, to say whether it helped
+//     rating, reason  what the person said about it
 //
 //   What a model wrote is shown by Markdown.show (markdown.js, the same as in
 //   the Launcher), and all else is set as text (dom.js). Nothing is ever read
@@ -255,6 +257,7 @@ function buildMessage(m, index) {
             m.login && h('a', { href: LOGIN }, 'Sign in'),
             isLast && !m.login && !m.content && h('button', { click: () => regenerate(index) }, 'Try again')),
         m.model && h('div', { class: 'message-meta' }, about.filter(Boolean).join(' · ')),
+        canRate(m, isLast) && rateAnswer(m),
         canAsk && m.role === 'assistant' && h('button', { class: 'ask-expert', title: 'Ask an expert', click: () => askExpert(index) }, '🙋 Ask an expert'),
         m.review && reviews.has(m.review) && Experts.outcome(reviews.get(m.review)),
         before.has(m) && Experts.before(before.get(m)),
@@ -288,6 +291,33 @@ async function askExpert(index) {
     } catch (e) {
         el.inputHint.textContent = `The experts can't be asked: ${e.message}.`;
     }
+}
+
+// -----------------------------------------------------------------------------
+// Whether an answer helped
+// -----------------------------------------------------------------------------
+const REASONS = { wrong: "It's wrong", outdated: 'Out of date', incomplete: 'Something is missing', unclear: 'Hard to understand', refused: "It didn't answer", other: 'Something else' };
+const canRate = (m, isLast) => canAskExperts && m.role === 'assistant' && m.request && m.content && !(isLast && writing.has(state.currentId));
+
+/** 👍 and 👎 under an answer, and after 👎 why, for who wants to say. Only that is sent: no question and no answer. */
+function rateAnswer(m) {
+    const why = h('span', { class: 'rating-reasons' });
+    const send = async (helpful, reason) => {
+        await Experts.call('PUT', `/ratings/answers/${m.request}`, { helpful, reason });
+        Object.assign(m, { rating: helpful ?? undefined, reason });
+        saveConversations();
+        show();
+    };
+    function show() {
+        why.replaceChildren(...(m.rating !== false ? [] : Object.entries(REASONS).map(([reason, label]) => {
+            const chosen = m.reason === reason;
+            return h('button', { type: 'button', 'aria-pressed': String(chosen), click: (e) => {
+                send(false, chosen ? undefined : reason).catch((err) => { e.target.title = `Not saved: ${err.message}.`; });
+            } }, label);
+        })));
+    }
+    show();
+    return h('div', { class: 'rating' }, Experts.thumbs(m.rating, send), why);
 }
 
 /**
@@ -607,6 +637,7 @@ async function answer() {
             signal: stop.signal,
         });
         if (!r.ok) throw new Error(await whyNot(r, m));
+        m.request = r.headers.get('X-Request-Id') || undefined;
         await read(r.body.getReader(), m);
         m.seconds = (performance.now() - start) / 1000;
         if (!m.content) m.note ||= 'The model gave no answer.';

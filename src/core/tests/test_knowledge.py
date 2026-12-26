@@ -58,7 +58,8 @@ def test_a_colleague_finds_the_answer(answered):
     ]  # fmt: skip
     # Not who asked, nor what they told the expert only.
     assert set(found) == {
-        "source", "question", "answer", "author_name", "made_at", "score",
+        "source", "source_id", "question", "answer", "author_name", "made_at", "score",
+        "mine", "my_rating",
     }  # fmt: skip
     assert test_reviews.SECRET not in str(found)
 

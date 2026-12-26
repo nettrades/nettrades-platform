@@ -12,7 +12,8 @@
 #   person asks about a subject. The answer comes from a colleague.
 #
 #   WHO IS ASKED. Of the reviewers of the subject who are not away and have
-#   room, the one with the most room; among equals, who was asked longest ago.
+#   room, the one with the most room, and a little rather one whose answers
+#   helped (ratings.py); among equals, who was asked longest ago.
 #   Never who asked, and nobody twice for one item. They have
 #   reviews.answer_minutes. Then, or when they pass it on, the next one is
 #   asked. An item that nobody has is in the list of every reviewer of its
@@ -51,6 +52,7 @@ from psycopg.types.json import Jsonb
 import jobs
 import knowledge
 import notifications
+import ratings
 import settings
 import tenancy
 from placement import normalise_data_class
@@ -208,8 +210,12 @@ async def retire_field(pool, field_id: str, *, by: str) -> None:
         await _record(cur, "retire_field", field_id, {}, by)
 
 
+_NO_RATINGS = {"ratings": 0, "helpful_percent": None}
+
+
 async def reviewers(pool, field_id: str) -> list[dict]:
-    """Who answers for a subject, with how much they have to do."""
+    """Who answers for a subject, with how much they have to do; also how
+    their answers are rated, if the organisation wants that shown."""
     async with _change(pool) as cur:
         await cur.execute(
             "SELECT r.principal_id, p.display_name AS name, r.capacity,"
@@ -223,7 +229,12 @@ async def reviewers(pool, field_id: str) -> list[dict]:
             " WHERE fr.field_id = %s ORDER BY lower(p.display_name), r.principal_id",
             (_id(field_id, "fld"),),
         )
-        return await cur.fetchall()
+        found = await cur.fetchall()
+    if await settings.value(pool, "reviews.show_ratings"):
+        rated = await ratings.received(pool, field_id=field_id)
+        for r in found:
+            r.update(rated.get((r["principal_id"], field_id), _NO_RATINGS))
+    return found
 
 
 async def add_reviewer(pool, field_id: str, principal_id: str, *, by: str) -> None:
@@ -298,7 +309,8 @@ async def _look_again(cur, field_id: str) -> None:
 
 
 async def availability(pool, principal_id: str) -> dict:
-    """A reviewer's own settings, and the subjects they answer for."""
+    """A reviewer's own settings, and the subjects they answer for, with how
+    their own answers are rated."""
     async with _change(pool) as cur:
         await cur.execute(
             "SELECT capacity,"
@@ -316,7 +328,11 @@ async def availability(pool, principal_id: str) -> dict:
             " ORDER BY lower(f.name)",
             (principal_id,),
         )
-        return {**mine, "fields": await cur.fetchall()}
+        mine["fields"] = await cur.fetchall()
+    rated = await ratings.received(pool, expert=principal_id)
+    for f in mine["fields"]:
+        f.update(rated.get((principal_id, f["field_id"]), _NO_RATINGS))
+    return mine
 
 
 async def set_availability(
@@ -441,9 +457,10 @@ async def _shown(cur, item_id: str) -> dict:
 # Routing
 # -----------------------------------------------------------------------------
 # Room is a share, so that somebody who takes ten at a time gets twice as many
-# as somebody who takes five.
+# as somebody who takes five. How much their answers in this subject helped
+# (ratings.py) makes it count for more or less.
 _NEXT = (
-    "WITH able AS (SELECT r.principal_id, r.capacity, r.last_asked_at,"
+    "WITH able AS (SELECT r.principal_id, r.capacity, r.last_asked_at, fr.field_id,"
     " (SELECT count(*) FROM nettrades_review_item o WHERE o.state = 'asked'"
     " AND o.assigned_to = r.principal_id) AS open"
     " FROM nettrades_field_reviewer fr"
@@ -458,8 +475,12 @@ _NEXT = (
 )
 _WITH_ROOM = (
     _NEXT + " AND (r.away_until IS NULL OR r.away_until <= now()))"
-    " SELECT principal_id FROM able WHERE open < capacity"
-    " ORDER BY open::float / capacity, last_asked_at NULLS FIRST, principal_id LIMIT 1"
+    " SELECT a.principal_id FROM able a"
+    " LEFT JOIN nettrades_reputation r USING (field_id, principal_id)"
+    " WHERE a.open < a.capacity"
+    " ORDER BY (1 - a.open::float / a.capacity)"
+    f" * CASE WHEN %(rated)s THEN {ratings.REPUTATION} ELSE 1 END DESC,"
+    " a.last_asked_at NULLS FIRST, a.principal_id LIMIT 1"
 )
 _ANYBODY = _NEXT + ") SELECT 1 FROM able WHERE capacity > 0 LIMIT 1"
 
@@ -481,6 +502,7 @@ async def _route(cur, item_id: str, minutes: int) -> Optional[str]:
         "SELECT pg_advisory_xact_lock(hashtextextended('nettrades_review_route', 0))"
     )
     who = {"field": item["field_id"], "asker": item["asked_by"], "item": item_id}
+    who["rated"] = await settings.value_on(cur.connection, "reviews.use_ratings") == 1
     await cur.execute(_WITH_ROOM, who)
     found = await cur.fetchone()
     if found is not None:

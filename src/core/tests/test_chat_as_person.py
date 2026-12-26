@@ -68,6 +68,11 @@ def test_the_answer_and_the_record_are_the_persons(people):
     )
     assert found == [(mia_id, default, None)]
     assert client.get("/v1/models", headers=mia).status_code == 200
+    # The answer names its record, so the person can say whether it helped.
+    path = f"/ratings/answers/{r.headers['X-Request-Id']}"
+    assert client.put(path, headers=mia, json={"helpful": True}).status_code == 204
+    model = rows(dsn, "SELECT model, workspace_id FROM nettrades_answer_rating")
+    assert model == [(r.json()["model"], default)]
 
 
 def test_the_first_request_of_an_invited_person_can_be_a_question(people):

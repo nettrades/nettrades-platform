@@ -89,6 +89,8 @@ def test_a_request_reaches_the_coordinator_as_the_person():
         ("PUT", f"reviews/{ITEM}/training"),
         ("PUT", f"reviews/{ITEM}/sharing"),
         ("POST", "knowledge/search"),
+        ("PUT", f"ratings/answers/req_{'a' * 32}"),
+        ("PUT", f"ratings/reviews/{ITEM}"),
         *(
             ("POST", f"reviews/{ITEM}/{what}")
             for what in ("claim", "answer", "pass", "withdraw")

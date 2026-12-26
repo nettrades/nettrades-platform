@@ -72,3 +72,11 @@
 .expert-outcome details { margin-top: 8px; }
 .expert-outcome summary { cursor: pointer; font-size: 0.88rem; overflow-wrap: anywhere; }
 .expert-outcome details .expert-facts { margin-top: 8px; }
+
+/* Whether an answer helped. */
+.rating { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.thumb, .rating-reasons button { padding: 3px 9px; font: inherit; font-size: 0.8rem; cursor: pointer; color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: 14px; }
+.thumbs { display: inline-flex; align-items: center; gap: 6px; }
+.rating-reasons { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.thumb:hover, .rating-reasons button:hover { color: var(--text); background: var(--bg-hover); }
+.thumb[aria-pressed="true"], .rating-reasons [aria-pressed="true"] { color: #fff; background: var(--accent-strong); border-color: transparent; }
