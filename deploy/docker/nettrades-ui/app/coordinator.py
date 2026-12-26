@@ -46,14 +46,30 @@ def problem(text: str) -> JSONResponse:
     return JSONResponse({"error": {"message": text}}, status_code=502)
 
 
+def asking(person: Optional[str] = None, headers=None) -> dict:
+    """Who asks: a person with their access token, or else this app itself."""
+    who = {"Authorization": f"Bearer {person}"} if person else {"X-API-Key": KEY}
+    return {**(headers or {}), **who}
+
+
+def reason(answer: httpx.Response) -> str:
+    """Why the Coordinator refused a person."""
+    if answer.status_code == 401:
+        return "you are not signed in any more"
+    try:
+        said = answer.json()["detail"]
+    except (ValueError, KeyError, TypeError):
+        said = None
+    return said if isinstance(said, str) else f"HTTP {answer.status_code}"
+
+
 async def relay(
     method: str, path: str, *, person: Optional[str] = None, headers=None, **request
 ) -> Response:
     """The Coordinator's answer to a request with this app's service key, or,
     with a person's access token, as that person."""
-    who = {"Authorization": f"Bearer {person}"} if person else {"X-API-Key": KEY}
     asked = client.build_request(
-        method, URL + path, headers={**(headers or {}), **who}, **request
+        method, URL + path, headers=asking(person, headers), **request
     )
     try:
         answer = await client.send(asked, stream=True)

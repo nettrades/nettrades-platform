@@ -138,6 +138,7 @@ from routes import (
     notifications_router,
     reviews_router,
     routing_router,
+    runs_router,
     service_accounts_router,
     settings_router,
     threads_router,
@@ -577,6 +578,10 @@ app.include_router(metrics_router)
 _agents = identity_access.require_access("agents")
 app.include_router(invoke_router, dependencies=[Depends(_agents)])
 app.include_router(threads_router, dependencies=[Depends(_agents)])
+app.include_router(
+    runs_router,
+    dependencies=[Depends(identity_access.require_access("agents", people=True))],
+)
 app.include_router(assistants_router, dependencies=[Depends(_agents)])
 
 # The OpenAI-compatible inference API (#26): each route declares
@@ -1515,8 +1520,13 @@ async def identity_me(
     p = await tenancy.resolve_principal(_require_infra_pool(), caller.principal_id)
     if p is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    names = await tenancy.workspace_names(_require_infra_pool(), p["workspaces"])
-    return p | {"workspace_names": names}
+    pool = _require_infra_pool()
+    return p | {
+        "workspace_names": await tenancy.workspace_names(pool, p["workspaces"]),
+        "default_workspace_id": (await tenancy.get_tenant(pool))[
+            "default_workspace_id"
+        ],
+    }
 
 
 @app.get("/identity/people")

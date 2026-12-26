@@ -158,3 +158,31 @@ def test_only_for_somebody_who_is_signed_in():
     assert out[1][0] == 303
     assert out[1][1]["location"] == "/auth/login?next=%2Fexperts"
     assert out[2][0] == 200 and "Mia" in out[2][2]
+
+
+def test_the_chat_asks_as_the_person_in_their_workspace():
+    question = '{"messages": [{"role": "user", "content": "Hello"}]}'
+    agents = question.replace("{", '{"agents": true, ', 1)
+    more = {"X-NETTRADES-Workspace": "wsp_a", "Content-Type": "application/json"}
+    refused = {"detail": "not a member of the workspace"}
+    out, asked = run(
+        step("GET", "/ui/models", more=more),
+        step("POST", "/ui/chat", question, more=more),
+        step("POST", "/ui/chat", agents, more=more, answer=(403, refused)),
+        step("POST", "/ui/chat", question, more=more, answer=(401, {"detail": "x"})),
+        step("POST", "/ui/chat", agents, more=more, answer=(401, {"detail": "x"})),
+    )
+    assert [u.removeprefix("http://coordinator:8000") for _, u, _, _ in asked] == [
+        "/v1/models",
+        "/v1/chat/completions",
+        "/runs",
+        "/v1/chat/completions",
+        "/runs",
+    ]
+    for _, _, headers, _ in asked:
+        assert headers["authorization"] == "Bearer token-of-prn_mia"
+        assert headers["x-nettrades-workspace"] == "wsp_a"
+        assert "x-api-key" not in headers
+    assert [s for s, _, _ in out] == [200, 200, 200, 401, 200]
+    assert "not a member of the workspace" in out[2][2]
+    assert "not signed in any more" in out[4][2]

@@ -266,6 +266,19 @@ def _event(data: dict) -> str:
     return f"data: {json.dumps(data)}\n\n"
 
 
+def _as(request: Request) -> Dict[str, Any]:
+    """For whom the Coordinator is asked: the person who is signed in, in the
+    workspace they chose, so their rights and their workspace's rules count.
+    Without one (guards.anonymous_allowed) this app asks for itself."""
+    if not _get_user(request):
+        return {}
+    workspace = request.headers.get("x-nettrades-workspace")
+    return {
+        "person": request.state.token,
+        "headers": {"X-NETTRADES-Workspace": workspace} if workspace else None,
+    }
+
+
 # -----------------------------------------------------------------------------
 # Page routes
 # -----------------------------------------------------------------------------
@@ -322,24 +335,24 @@ async def health():
 
 
 @app.get("/ui/models", dependencies=[Depends(require_chat_access)])
-async def list_models():
+async def list_models(request: Request):
     """The models a person may choose here, and the one that answers when they
     choose none: the Coordinator's list, which follows the administrator's
     rule."""
-    return await coordinator.relay("GET", "/v1/models", timeout=10)
+    return await coordinator.relay("GET", "/v1/models", timeout=10, **_as(request))
 
 
 # -----------------------------------------------------------------------------
 # Chat
 # -----------------------------------------------------------------------------
 @app.post("/ui/chat", dependencies=[Depends(require_chat_access)])
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, http: Request):
     if request.agents:
-        return await chat_with_agents(request)
-    return await chat_with_model(request)
+        return await chat_with_agents(request, _as(http))
+    return await chat_with_model(request, _as(http))
 
 
-async def chat_with_model(request: ChatRequest):
+async def chat_with_model(request: ChatRequest, who: Dict[str, Any]):
     """An answer written by a model. The Coordinator decides which one, and
     the answer names it."""
     body: Dict[str, Any] = {
@@ -349,10 +362,10 @@ async def chat_with_model(request: ChatRequest):
     }
     if request.model:
         body["model"] = request.model
-    return await coordinator.relay("POST", "/v1/chat/completions", json=body)
+    return await coordinator.relay("POST", "/v1/chat/completions", json=body, **who)
 
 
-async def chat_with_agents(request: ChatRequest):
+async def chat_with_agents(request: ChatRequest, who: Dict[str, Any]):
     """An answer from the agents. They give it as a whole; the page gets it
     in the form of a model's answer, so it reads both the same way."""
 
@@ -360,7 +373,7 @@ async def chat_with_agents(request: ChatRequest):
         try:
             r = await coordinator.client.post(
                 f"{coordinator.URL}/runs",
-                headers={"X-API-Key": coordinator.KEY},
+                headers=coordinator.asking(**who),
                 json={"messages": _messages(request, _text_of)},
                 timeout=600,
             )
@@ -368,6 +381,10 @@ async def chat_with_agents(request: ChatRequest):
                 # The model they work with is away for a moment. The
                 # Coordinator says which one, why, and when to ask again.
                 yield _event({"error": {"message": r.json()["detail"]}})
+                return
+            if r.status_code in (400, 401, 403) and who:
+                # About the person or their workspace: they can do something.
+                yield _event({"error": {"message": coordinator.reason(r)}})
                 return
             r.raise_for_status()
             text = r.json()["messages"][0]["content"]
