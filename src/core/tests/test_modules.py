@@ -204,6 +204,28 @@ def test_a_module_that_does_not_start_is_off_again(here):
     assert here.asked()[-1].startswith("--profile * rm --stop --force clamav")
 
 
+def test_cancelling_leaves_the_module_off(here):
+    """Ctrl+C while the services start: docker and this script both get it."""
+    (here.temp / "bin" / "docker").rename(here.temp / "bin" / "docker-notes")
+    fake = here.temp / "bin" / "docker"
+    fake.write_text(f"""#!/bin/bash
+case " $* " in *" up "*)
+    [ -f {here.temp}/once ] || {{ touch {here.temp}/once; kill -INT $PPID; sleep 5; }} ;;
+esac
+exec docker-notes "$@"
+""")
+    fake.chmod(0o755)
+    # compose.sh stands between the two in a real call; here it is left out.
+    (here.file.parents[2] / "scripts" / "compose.sh").write_text(
+        'cd "$(dirname "$0")/../deploy/docker" && exec docker compose "$@"\n'
+    )
+    done = here.run("add", "scanner")
+    assert done.returncode == 1 and "Stopped. It is off again." in done.stderr
+    assert "Traceback" not in done.stderr
+    assert here.line("COMPOSE_PROFILES") == [",".join(AT_FIRST)]
+    assert " rm --stop --force clamav" in here.asked()[-1]
+
+
 def test_adding_twice_repairs_and_changes_nothing(here):
     text = here.file.read_text()
     assert here.run("add", "speech").returncode == 0
@@ -303,6 +325,30 @@ def test_without_an_installation_nothing_is_touched(here):
 
 
 # ── What the platform makes of it ───────────────────────────────────────────
+def test_the_overview_says_whether_the_coordinator_runs(here):
+    here.file.write_text(here.file.read_text() + "\nDOMAIN=ai.example.org\n")
+    always = ("traefik", "postgres", "langgraph-server", "nettrades-ui", "keycloak")
+
+    def overview():
+        return json.loads(here.run("overview").stdout)
+
+    assert overview()["state"] == "none"
+    running(here, *always, "llama-cpp")
+    seen = overview()
+    assert (seen["state"], seen["address"]) == ("running", "ai.example.org")
+    assert {m["id"]: m["state"] for m in seen["modules"]}["models"] == "running"
+    running(here, *always[:-1])
+    assert overview()["state"] == "stopped"
+    # What the Launcher shows holds nothing from .env but the address.
+    assert "SECRET" not in here.run("overview").stdout
+
+
+def test_the_overview_without_an_installation(here):
+    here.file.unlink()
+    seen = json.loads(here.run("overview").stdout)
+    assert (seen["state"], seen["address"]) == ("none", "")
+
+
 def test_a_module_is_on_unless_the_choice_leaves_it_out():
     assert platform_modules.on("speech", {})
     assert platform_modules.on("speech", {"NETTRADES_MODULES": "models,speech"})

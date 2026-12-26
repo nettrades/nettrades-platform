@@ -52,11 +52,13 @@ graph TD
 ## Start here: `nettrades status` and `nettrades doctor`
 
 Two commands give the state of a Coordinator before you reach for the
-individual commands below. Run them from the repository root.
+individual commands below. A third starts what is installed and waits until it
+answers. Run them from the repository root.
 
 ```bash
 ./scripts/nettrades status    # one line per subsystem
 ./scripts/nettrades doctor    # every deployment check, with a fix under each failure
+./scripts/nettrades start     # start what is installed
 ```
 
 `status` prints `PASS`, `WARN` or `FAIL`, the subsystem and a reason:

@@ -353,6 +353,8 @@ The Launcher is the desktop control centre. The quickest way to get to know the 
 <img src="docs/screenshots/dashboard.jpg" alt="NETTRADES Launcher" width="100%">
 
 
+Its **Deploy** tab installs what a computer is for, such as *Sovereign AI in a Box* or a *Sovereign AI Router*, and later adds [modules](docs/developer/modules.md), updates, checks, backs up and repairs it. Each step shows the exact command before it starts. In the Simple view, press **Show advanced screens** to see the tab.
+
 See the "Accessing Your Platform" section above to login to the various applications.
 
 
@@ -1191,7 +1193,7 @@ For more details look at the [connector architecture](docs/developer/connector-a
 
 
 
-<img src="docs/screenshots/deploy.jpg" alt="NETTRADES Launcher" width="100%">
+<img src="docs/screenshots/deploy.jpg" alt="The Deploy tab: setups to choose from, with what each one includes and needs" width="100%">
 
 
 

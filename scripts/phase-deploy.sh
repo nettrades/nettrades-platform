@@ -150,7 +150,10 @@ if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     fi
 
     log_info "Delegating to install-node.sh..."
-    exec bash "$SCRIPT_DIR/install-node.sh" \
+    # It installs programs and a service, so it runs as the administrator.
+    as_root=()
+    [[ $EUID -eq 0 ]] || as_root=(sudo)
+    exec "${as_root[@]}" bash "$SCRIPT_DIR/install-node.sh" \
         --coordinator="$HUB_HOST" \
         --token-file="$TOKEN_FILE"
 fi

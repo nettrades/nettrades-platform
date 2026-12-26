@@ -40,7 +40,13 @@ def test_an_interactive_install_prints_no_generated_secret(tmp_path):
         capture_output=True,
         text=True,
         timeout=300,
-        env=dict(os.environ, HOME=str(tmp_path), AUTO="false"),
+        env=dict(
+            os.environ,
+            HOME=str(tmp_path),
+            AUTO="false",
+            NETTRADES_INSTALL_MODULES="models,scanner",
+            ENVIRONMENT="production",
+        ),
         cwd=tmp_path,
     )
     out = r.stdout + r.stderr
@@ -57,5 +63,30 @@ def test_an_interactive_install_prints_no_generated_secret(tmp_path):
     assert "LANGGRAPH_API_KEY" in secrets and "POSTGRES_PASSWORD" in secrets
     printed = sorted(k for k, v in secrets.items() if v in out)
     assert printed == [], f"printed: {printed}"
+    assert env["ENVIRONMENT"] == "production"
+    # The choice of modules is in it from the start, and no half file is left.
+    assert env["COMPOSE_PROFILES"] == "models,scanner"
+    folder = tmp_path / "deploy/docker"
+    assert not (folder / ".env.new").exists()
+    assert (folder / ".env").stat().st_mode & 0o777 == 0o600
     # The summary still says where they are.
     assert "deploy/docker/.env" in out
+
+
+def test_an_installation_that_is_interrupted_leaves_no_half_env(tmp_path):
+    shutil.copytree(REPO / "scripts", tmp_path / "scripts")
+    (tmp_path / "deploy" / "docker").mkdir(parents=True)
+    shutil.copy(REPO / "deploy/docker/.env.example", tmp_path / "deploy/docker")
+    # It stops while the values are written: this model isn't one there is.
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "phase-env.sh")],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=300,
+        env=dict(
+            os.environ, HOME=str(tmp_path), AUTO="true", NETTRADES_MODEL="no-such"
+        ),
+        cwd=tmp_path,
+    )
+    assert r.returncode != 0
+    assert not (tmp_path / "deploy/docker/.env").exists()

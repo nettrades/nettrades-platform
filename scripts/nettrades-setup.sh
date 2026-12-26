@@ -82,6 +82,7 @@ source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 # shellcheck source=lib/common.sh
 source "$SCRIPT_DIR/lib/common.sh"
+trap 'echo; log_warning "Stopped. To go on, run the same command again."; exit 130' INT
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
 # shellcheck source=lib/installation-data.sh
@@ -460,13 +461,19 @@ keep_sudo() {
         echo ""
         echo "Your password for this computer is needed to install programs and to set up"
         echo "the firewall. You are asked for it once."
-        if ! sudo -v; then
+        # The Launcher shows what this script writes, but nobody can type there.
+        local -a ask=()
+        if [[ -n "${NETTRADES_ASK_WINDOW:-}" ]]; then
+            export SUDO_ASKPASS="$SCRIPT_DIR/ask-password.sh"
+            ask=(--askpass)
+        fi
+        if ! sudo "${ask[@]}" -v; then
             log_error "Without sudo nothing can be installed. Use an account that may use it."
             exit 1
         fi
     fi
     # It ends with this script: within a minute, if the script is killed.
-    while kill -0 "$$" 2>/dev/null && sudo -n true; do sleep 50; done < /dev/null &> /dev/null &
+    while kill -0 "$$" 2>/dev/null && sudo -n true; do sleep 50; done < /dev/null &> /dev/null 9>&- &
     SUDO_KEEPER=$!
     trap 'kill "$SUDO_KEEPER" 2>/dev/null || true' EXIT
 }
@@ -1212,6 +1219,14 @@ esac
 
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
 
+# One installation at a time: two would change the same files and services. The
+# lock is on this script and ends with it. What it starts doesn't hold it (9>&-).
+exec 9< "$SCRIPT_DIR/nettrades-setup.sh"
+if command -v flock &>/dev/null && ! flock --nonblock 9; then
+    log_error "An installation is running already on this computer. Wait until it has ended, or stop it."
+    exit 1
+fi
+
 # --reset-data: Phase 2 deletes the data. Afterwards every phase has to run
 # again, so it brings --force.
 if [[ "$RESET_DATA" == true ]]; then
@@ -1310,9 +1325,9 @@ run_phase() {
             && grep -qw docker <<< "$(id -nG "$me" 2>/dev/null)"; then
         log_info "Using the docker group that this terminal gets at the next sign-in."
         # %q: the path can have spaces.
-        sg docker -c "exec sg $(printf '%q' "$main") -c $(printf '%q' "exec bash $(printf '%q' "$script")")"
+        sg docker -c "exec sg $(printf '%q' "$main") -c $(printf '%q' "exec bash $(printf '%q' "$script")")" 9>&-
     else
-        bash "$script"
+        bash "$script" 9>&-
     fi
 }
 

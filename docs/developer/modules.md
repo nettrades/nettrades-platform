@@ -19,6 +19,8 @@ A Coordinator has a core that always runs, and parts that you choose. You can ch
 | `cluster` | [One model on several computers](rpc-clusters.md) | Each model has to fit on one computer | on | almost none |
 | `scanner` | ClamAV checks [uploads](files.md) for malware | They aren't checked | off | 1–2 GB |
 
+The Launcher's [Deploy tab](#in-the-launcher) does the same with buttons.
+
 The core is what the others need: the database, sign-in, the secret store, the AI Router, the web pages, the reader of documents and the gateway to business systems.
 
 ## At the installation
@@ -32,6 +34,26 @@ The core is what the others need: the database, sign-in, the secret store, the A
 Without it, everything is installed that is on at first. On an installation that is there already, `--upgrade --modules=…` changes the choice.
 
 **A Coordinator without `models`** signs people in, applies your rules and sends each question to an AI server elsewhere. Add those servers in the administration. Until there is one, a question gets the answer that no computer can serve it. The Launcher offers this as *Sovereign AI Router*.
+
+## In the Launcher
+
+The **Deploy** tab shows what is installed on this computer and has one main button that fits its state: *Open*, *Start*, *Continue* or *Update*. Below it are the modules. On a new computer it shows the setups to choose from. *Custom* lets you choose the modules, and saves the choice as a file for another computer.
+
+| Button | The command |
+|---|---|
+| Choose a setup, *Install* | `./scripts/nettrades-setup.sh coordinator --auto --modules=…`, with `--domain` and `--production` where they belong |
+| *Continue* | the same without the modules: it goes on where it stopped |
+| *Update* | `git pull --ff-only`, then `./scripts/nettrades-setup.sh coordinator --upgrade --auto` |
+| *Repair* | `./scripts/nettrades-setup.sh coordinator --force --auto`; the data stays |
+| *Start*, *Check*, *Back up* | `./scripts/nettrades start`, `doctor`, `backup` |
+| *Add*, *Turn off* | `./scripts/nettrades modules add NAME`, `modules remove NAME` |
+
+The tab compares the setup with the computer and shows the exact command before anything starts. How it runs depends on the computer:
+
+- **Linux with a desktop:** in the tab. A window of the desktop asks for your password, and the Launcher never sees it. *Cancel* stops it, and *Continue* goes on later.
+- **Windows:** in a terminal window in WSL, which asks for your password there. If WSL has a window for the password (`zenity`), it runs in the tab.
+- **Linux without a desktop password window:** you copy the command into a terminal. `sudo apt install zenity` gives the computer such a window.
+- **macOS:** a Coordinator runs on Linux, so the tab says so. The NODE on the Mac can join one.
 
 ## What happens when you turn one on
 

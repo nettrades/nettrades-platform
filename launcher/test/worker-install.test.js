@@ -1,30 +1,14 @@
 'use strict';
-// The GPU worker installer (install-node.sh, #322) is given the
-// Coordinator's join token on its standard input (--token-file=-), never on
-// the command line, and the line the Launcher logs never contains it (#189).
+// What a person enters to make this computer a GPU worker. That the token is
+// in no command, message or log is tested in deploy-control.test.js.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { workerInstallArgs, validateWorkerInstall } = require('../worker-install');
+const { validateWorkerInstall } = require('../worker-install');
 
 // A join token: nte2.<enrolment token>.<the NODE authority's certificate>.
 const TOKEN = `nte2.${'a'.repeat(43)}.${'B'.repeat(600)}`;
-
-test('the token is not an argument; the installer reads it from standard input', () => {
-    const { args, stdin } = workerInstallArgs('/x/install-node.sh', {
-        coordinator: '10.0.0.2', token: TOKEN, nodeName: 'gpu-1',
-    });
-    assert.ok(args.includes('--token-file=-'));
-    assert.ok(!args.join(' ').includes(TOKEN));
-    assert.ok(!args.some((a) => a.startsWith('--token=') || a === '--token'));
-    assert.strictEqual(stdin, TOKEN + '\n');
-    assert.deepStrictEqual(args, [
-        '/x/install-node.sh', '--coordinator=10.0.0.2', '--token-file=-', '--node-name=gpu-1',
-    ]);
-    const https = workerInstallArgs('/x/install-node.sh', { coordinator: 'https://coord.example.org:8443', token: TOKEN });
-    assert.deepStrictEqual(https.args, ['/x/install-node.sh', '--coordinator=https://coord.example.org:8443', '--token-file=-']);
-});
 
 test('the validation refuses bad values and never echoes the token', () => {
     for (const coordinator of ['h', '10.0.0.2', 'coord.example.org', 'https://coord.example.org', 'https://10.44.0.1:9443']) {
@@ -40,14 +24,6 @@ test('the validation refuses bad values and never echoes the token', () => {
         assert.match(err, /token/);
         assert.ok(!err.includes(bad));
     }
-    assert.match(validateWorkerInstall({ coordinator: 'h', token: TOKEN, nodeName: 'a/b' }), /node name/);
-});
-
-test('main.js uses the helper and writes the token to the installer\'s standard input', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    assert.ok(!src.includes('`--token=${token}`'));
-    assert.match(src, /require\('\.\/worker-install'\)/);
-    assert.match(src, /proc\.stdin\.end\(stdin\)/);
 });
 
 test('the helper is packaged', () => {
