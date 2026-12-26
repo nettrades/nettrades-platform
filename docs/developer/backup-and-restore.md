@@ -16,7 +16,7 @@ It is one file that only its owner can read. It holds passwords, so keep copies 
 
 Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13).
 
-It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`.
+It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`. There, 7 daily, 4 weekly and 12 monthly copies are kept.
 
 - **With systemd:**
   - `nettrades-backup.timer` and `nettrades-backup.service` (`deploy/systemd/`) are installed and enabled;
