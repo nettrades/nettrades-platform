@@ -25,6 +25,7 @@ from .service_accounts import router as service_accounts_router
 from .settings import router as settings_router
 from .threads import router as threads_router
 from .threads import runs_router
+from .usage import router as usage_router
 from .wireguard import router as wireguard_router
 from .workspaces import router as workspaces_router
 
@@ -53,5 +54,6 @@ __all__ = [
     "ratings_router",
     "settings_router",
     "service_accounts_router",
+    "usage_router",
     "workspaces_router",
 ]

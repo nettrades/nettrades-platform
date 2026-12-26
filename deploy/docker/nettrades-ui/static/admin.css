@@ -36,6 +36,7 @@ body { display: flex; height: 100vh; background: var(--bg); margin: 0;
 /* Main */
 .main { flex: 1; min-width: 0; padding: 32px; overflow-y: auto; }
 .row { display: flex; align-items: center; gap: 10px; }
+.header .row { flex-wrap: wrap; }
 .halves { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .hint { font-size: 13px; color: var(--muted); }
 .hint strong { color: var(--text); }
@@ -43,7 +44,7 @@ body { display: flex; height: 100vh; background: var(--bg); margin: 0;
 .failed { color: var(--danger); }
 .kit-warning { color: var(--warning); }
 .done { color: var(--success); }
-.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
+.header { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; align-items: center; margin-bottom: 24px; }
 .card { background: var(--panel); border: 1px solid var(--border);
         border-radius: 12px; padding: 24px; margin-bottom: 20px; }
 .card h3 { margin-top: 0; font-size: 16px; }

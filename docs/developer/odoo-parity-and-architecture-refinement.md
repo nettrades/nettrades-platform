@@ -84,7 +84,7 @@ The inventory that #272 asks for: the 42 files in `odoo-modules/*/views/` and th
 | ask_someone: `ask_someone_config_views` | **Here:** Settings, Asking an expert. Distance, map service and fee are for experts outside the organisation: HUB |
 | ask_someone: `expert_agreement_template` | HUB, with outside experts (ADR-037) |
 | **bridge:** `bridge_route_views`, `bridge_config_views`, `bridge_company_config_views` | **Here:** Routing, AI models. Between Coordinators: ADR-040 |
-| bridge: `bridge_usage_log_views` | The requests are recorded (`nettrades_inference_request`); a screen for them is still to be built (#272) |
+| bridge: `bridge_usage_log_views` | **Here:** [Usage](usage.md) |
 | bridge: `menu_views` | **Not needed:** menus of Odoo |
 | **data_collection:** `data_episode_views`, `data_feedback_views`, `data_annotation_views`, `data_edge_case_views`, `data_metric_views` | Ratings of answers are **here** (AI models). Datasets: #239 |
 | **fairness:** `fairness_audit_views`, `fairness_config_views`, `fairness_dashboard_views` | **Here:** Fairness |

@@ -108,6 +108,8 @@ const PASSED_ON = Object.freeze([
     ['POST', 'governance/fairness/sets'],
     ['PUT', 'governance/fairness/sets/fst_[0-9A-Z]{26}'],
     ['DELETE', 'governance/fairness/sets/fst_[0-9A-Z]{26}'],
+    ['GET', 'usage'],
+    ['GET', 'usage/requests'],
     ['GET', 'ratings/models'],
     ['GET', 'review-fields/overview'],
     ['POST', 'review-fields'],

@@ -91,6 +91,15 @@ SETTINGS = {
             hint=_BY_MONTH,
         ),
         Setting(
+            "retention.usage_days",
+            _KEEPING,
+            "How much each model and workspace was used, added up for each day",
+            "days",
+            default=1095,
+            low=30,
+            high=3650,
+        ),
+        Setting(
             "retention.signins_days",
             _KEEPING,
             "Sign-ins and refused sign-ins, with the address they came from",
