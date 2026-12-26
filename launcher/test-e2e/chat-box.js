@@ -14,6 +14,9 @@
 //     - the chat says where the words go, offers the Coordinator only where
 //       there is one, and helps a person who has no model yet;
 //     - a temperature is sent only when the person chose one;
+//     - "Think first" is there for a model that can, as its maker set it, and
+//       is sent only when the person changed it;
+//     - an answer that takes long to begin says why;
 //     - messages that are finished stay in place while others are written.
 //   Prints a JSON summary and exits 1 on any failure.
 //
@@ -118,6 +121,17 @@ app.whenReady().then(async () => {
     await press();
     await answered('', {});
     checks.chosenTemperatureIsSent = (await sent()).pop().temperature === 0.2;
+
+    const think = "document.getElementById('chat-think')";
+    checks.thinksAsItsMakerSet = await js(`${think}.checkVisibility() && ${think}.checked`) && (await sent()).every((b) => !('chat_template_kwargs' in b));
+    await js(`${think}.click(); 0;`);
+    await type('quick question');
+    await press();
+    await until('that it says why it takes longer', "/only once/.test([...document.querySelectorAll('.message-assistant')].pop().textContent)");
+    await answered('', {});
+    checks.notThinkingIsSent = same((await sent()).pop().chat_template_kwargs, { enable_thinking: false });
+    const pick = (model) => js(`(() => { const m = document.getElementById('chat-model'); m.value = '${model}'; m.dispatchEvent(new Event('change')); return ${think}.checkVisibility(); })()`);
+    checks.onlyWhereItCanBeSet = !(await pick('node:other.gguf')) && await pick('node:known.gguf') && !(await js(`${think}.checked`));
 
     await js("[...document.querySelectorAll('.chat-controls button')].find((b) => b.textContent === 'Clear').click(); 0;");
     checks.clearStartsAgain = same(await said(), []) && await js("!!document.querySelector('.welcome-message')");

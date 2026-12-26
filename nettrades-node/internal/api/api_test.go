@@ -35,7 +35,7 @@ type fakeEngine struct {
 func (f *fakeEngine) Models() ([]engine.Model, error) {
 	return []engine.Model{
 		{Name: "a.gguf", Size: 10},
-		{Name: "t.gguf", Size: 20, ContextLength: 32768, ToolCalls: true},
+		{Name: "t.gguf", Size: 20, ContextLength: 32768, ToolCalls: true, Thinking: "off"},
 	}, nil
 }
 func (f *fakeEngine) Current() string { return f.cur }
@@ -217,6 +217,9 @@ func TestGPUsAndModels(t *testing.T) {
 		t.Errorf("unknown context length shown: %v", list.Data[0])
 	}
 	caps, _ := list.Data[1]["capabilities"].(map[string]any)
+	if _, ok := list.Data[0]["thinking"]; ok || list.Data[1]["thinking"] != "off" {
+		t.Errorf("thinking: %v, %v", list.Data[0]["thinking"], list.Data[1]["thinking"])
+	}
 	if list.Data[1]["context_length"] != float64(32768) || caps["tool_calling"] != true || caps["vision"] != false {
 		t.Errorf("capabilities: %v", list.Data[1])
 	}

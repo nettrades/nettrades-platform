@@ -77,6 +77,9 @@ network can reach it.
 ## IPC between the Launcher and the daemon
 The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token generated on first run and stored in the OS keychain. Endpoints:
 - `POST /v1/chat/completions` — OpenAI Chat Completions, forwarded to `llama-server`.
+  A model thinks before it answers when its maker chose that, which its chat template says; a request changes it with
+  `"chat_template_kwargs": {"enable_thinking": true}`. After 4,096 tokens of thinking the model has to answer
+  (`"reasoning_budget_tokens"` sets another limit). `GET /v1/models` says `thinking: "on"` or `"off"` where it can be switched.
 - `POST /v1/responses` — OpenAI Responses; `POST /v1/messages` and `POST /v1/messages/count_tokens` — Anthropic Messages (#184). Forwarded the same way; each format can be switched off.
 - `GET /v1/policy`, `PUT /v1/policy` — the operational mode, the API formats and the model source in force, and the local settings (#184, #310).
   `PUT` takes a JSON Merge Patch (RFC 7396). A field left out keeps its value, `null` removes the local limit, and

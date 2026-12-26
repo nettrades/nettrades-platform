@@ -117,6 +117,7 @@
         return b;
     }
 
+    const SLOW_MS = 4000;
     const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
     views.chat = function () {
@@ -125,14 +126,15 @@
             select: make('select'), clear: button('Clear', 'btn btn-secondary', 'Start again with an empty chat', clear),
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
+            think: thinkFirst(),
         };
         ui.select.id = 'chat-model';
         ui.select.append(new Option('Loading models…', ''));
-        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; draw(); });
+        ui.select.addEventListener('change', () => { state.selectedModel = ui.select.value; drawThinking(); draw(); });
         const model = make('label', '', 'Model: ');
         model.append(ui.select);
         const controls = make('div', 'chat-controls');
-        controls.append(model, temperature(), ui.clear);
+        controls.append(model, ui.think, temperature(), ui.clear);
 
         // Screen readers read an answer once it is finished, not at each word.
         ui.list.id = 'chat-messages';
@@ -161,6 +163,23 @@
         setTimeout(() => { if (ui.input.isConnected) { draw({ toEnd: true }); ui.input.focus(); } }, 0);
         return container;
     };
+
+    /** The model on this computer that is chosen, as the list has it, or {}. */
+    const chosen = () => ((state.chatModelList || {}).models || []).find((m) => `node:${m.id}` === state.selectedModel) || {};
+    /** Whether it thinks before it answers: what the person chose, else what its maker did. */
+    const thinks = (m) => state.thinks[m.id] ?? m.thinking === 'on';
+
+    /** A model that can think first: better at hard questions, and slower. */
+    function thinkFirst() {
+        const label = make('label', '', 'Think first ');
+        label.title = 'The model thinks before it answers. Better for hard questions, and slower.';
+        const box = make('input');
+        box.type = 'checkbox';
+        box.id = 'chat-think';
+        box.addEventListener('change', () => { state.thinks[chosen().id] = box.checked; });
+        label.append(box);
+        return label;
+    }
 
     /**
      * How freely the model chooses its words. Many models carry the settings
@@ -233,6 +252,13 @@
             && options.every(([value, text], i) => ui.select.options[i].value === value && ui.select.options[i].textContent === text);
         if (!same) ui.select.replaceChildren(...options.map(([value, text]) => new Option(text, value)));
         ui.select.value = state.selectedModel;
+        drawThinking();
+    }
+
+    function drawThinking() {
+        const m = chosen();
+        ui.think.hidden = !m.thinking;
+        ui.think.firstElementChild.checked = thinks(m);
     }
 
     // ─── The messages ────────────────────────────────────────────────────────
@@ -437,6 +463,9 @@
         const id = crypto.randomUUID();
         state.chatStreamId = id;
         draw({ toEnd: true });
+        // The driver of a graphics card prepares itself for each new model,
+        // up to half a minute in all, and keeps that for the next time.
+        const slow = list.loaded === model && setTimeout(() => { msg.waiting = 'Getting ready. The first answers of a new model take longer, only once…'; draw(); }, SLOW_MS);
         const off = window.api.onNodeChatText((d) => {
             if (!d || d.id !== id) return;
             if (typeof d.reasoning === 'string') msg.reasoning += d.reasoning;
@@ -446,8 +475,10 @@
         try {
             const body = { model, messages };
             if (state.temperature !== null) body.temperature = state.temperature;
+            if (model in state.thinks) body.chat_template_kwargs = { enable_thinking: state.thinks[model] };
             finish(msg, await window.api.nodeChatStream(id, body) || {});
         } finally {
+            clearTimeout(slow);
             off();
         }
     }

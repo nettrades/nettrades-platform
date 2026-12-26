@@ -468,6 +468,9 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 		if m.ContextLength > 0 {
 			item["context_length"] = m.ContextLength
 		}
+		if m.Thinking != "" {
+			item["thinking"] = m.Thinking // what it does when a request doesn't say
+		}
 		data = append(data, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})

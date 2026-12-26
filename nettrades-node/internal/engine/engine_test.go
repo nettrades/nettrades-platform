@@ -43,6 +43,9 @@ func TestHelperLlama(t *testing.T) {
 	fs.String("ngl", "", "")
 	keyFile := fs.String("api-key-file", "", "")
 	fs.Bool("no-ui", false, "")
+	budget := fs.String("reasoning-budget", "", "")
+	fs.String("reasoning-budget-message", "", "")
+	thinking := fs.String("reasoning", "", "")
 	var args []string
 	for i, a := range os.Args {
 		if a == "--" {
@@ -75,7 +78,8 @@ func TestHelperLlama(t *testing.T) {
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		cwd, _ := os.Getwd()
-		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization"), "cwd": cwd})
+		json.NewEncoder(w).Encode(map[string]any{"model_file": filepath.Base(*model), "auth": r.Header.Get("Authorization"), "cwd": cwd,
+			"thinking": *thinking, "budget": *budget})
 	})
 	// Like llama-server: with --api-key-file every route but /health needs the key.
 	var handler http.Handler = mux
@@ -196,6 +200,40 @@ func TestModelsReportCapabilities(t *testing.T) {
 	for _, x := range ms {
 		if x.Name == "plain.gguf" && (x.ContextLength != 4096 || !x.ToolCalls) {
 			t.Errorf("after replacing plain.gguf: %+v", x)
+		}
+	}
+}
+
+// A model thinks as its maker chose, and never without end. What the
+// organisation or the person set for the engine comes last, so it counts.
+func TestThinkingFollowsTheMakerAndHasALimit(t *testing.T) {
+	m, dir := newManager(t)
+	ctx := context.Background()
+	defer m.Close(ctx)
+	os.WriteFile(filepath.Join(dir, "tiny.gguf"), tinyGGUF("qwen35", 4096, "{% if enable_thinking is defined and enable_thinking is true %}<think>{% endif %}"), 0o644)
+	os.WriteFile(filepath.Join(dir, "large.gguf"), tinyGGUF("qwen35", 4096, "{% if enable_thinking is defined and enable_thinking is false %}</think>{% endif %}"), 0o644)
+	for model, want := range map[string]string{"tiny.gguf": "off", "large.gguf": "", "a.gguf": ""} {
+		url, err := m.Ensure(ctx, model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, _ := http.NewRequest("POST", url+"/v1/chat/completions", strings.NewReader("{}"))
+		req.Header.Set("Authorization", "Bearer "+m.UpstreamKey())
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ Thinking, Budget string }
+		err = json.NewDecoder(resp.Body).Decode(&got)
+		resp.Body.Close()
+		if err != nil || got.Thinking != want || got.Budget != "4096" {
+			t.Errorf("%s: %+v %v, want thinking %q", model, got, err, want)
+		}
+	}
+	ms, _ := m.Models()
+	for _, x := range ms {
+		if want := map[string]string{"tiny.gguf": "off", "large.gguf": "on"}[x.Name]; x.Thinking != want {
+			t.Errorf("%s: thinking %q, want %q", x.Name, x.Thinking, want)
 		}
 	}
 }

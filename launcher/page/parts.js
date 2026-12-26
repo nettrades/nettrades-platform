@@ -19,6 +19,7 @@ const state = {
     messages: [],        // the chat
     selectedModel: '',   // '' until chat-view.js picks one: 'node:<file>' or 'coordinator'
     temperature: null,   // null: the model's own setting
+    thinks: {},          // model -> true or false, where the person chose
     isLoading: false,
     chatStreamId: null,
 };
