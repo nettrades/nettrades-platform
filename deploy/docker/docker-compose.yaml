@@ -92,7 +92,7 @@ services:
   # 1. TRAEFIK - Reverse Proxy with Automatic Let's Encrypt SSL
   # =========================================================================
   traefik:
-    image: traefik:v3.6.13
+    image: traefik:v3.6.13@sha256:34d5089d0b414945342848518b383f11f5b3a645504ed87b77ffeb9d683d0e48
     command:
       - --providers.docker=true
       - --providers.docker.endpoint=unix:///var/run/docker.sock
@@ -134,7 +134,7 @@ services:
   # 2. POSTGRESQL with pgvector - RAG Embeddings & Main Database
   # =========================================================================
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:1.0.0-pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     stop_grace_period: 120s
     # PostgreSQL MUST use runc - gVisor adds 10-30% I/O overhead
     runtime: ${RUNTIME_POSTGRES:-}
@@ -165,7 +165,7 @@ services:
   # 3. POSTGRES EXPORTER - Prometheus Metrics for PostgreSQL
   # =========================================================================
   postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:latest
+    image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
     environment:
       DATA_SOURCE_NAME: "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo?sslmode=disable"
     networks:
@@ -181,7 +181,7 @@ services:
   # 4. VALKEY - BSD-licensed in-memory store (sessions, ORM cache, bus)
   # =========================================================================
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:8.1.13-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
     container_name: valkey
     # Valkey MUST use runc - performance critical for caching
     runtime: ${RUNTIME_VALKEY:-}
@@ -658,7 +658,7 @@ services:
   # 9. REDIRECTOR
   # =========================================================================
   redirector:
-    image: nginx:alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     container_name: redirector
     restart: unless-stopped
     volumes:
@@ -769,7 +769,7 @@ services:
     # If you do, stop vllm-demo first:
     #   docker rm -f vllm-demo
     profiles: ["dynamo"]
-    image: nvcr.io/nvidia/ai-dynamo/dynamo-frontend:1.3.1
+    image: nvcr.io/nvidia/ai-dynamo/dynamo-frontend:1.3.1@sha256:5a5eac97d20a539de242faa4b14ef0083730e525769068e52041d1da66c3dec6
     container_name: dynamo
     # GPU requires runc - gVisor does not support GPU passthrough
     runtime: ${RUNTIME_DYNAMO:-}
@@ -868,7 +868,7 @@ services:
   llama-cpp:
     # CPU image by default. The GPU overlay (docker-compose.gpu.yaml) swaps
     # this for the CUDA build on hosts that have an NVIDIA GPU.
-    image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-b13709@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9}
     container_name: llama-cpp
     restart: unless-stopped
     networks:
@@ -916,7 +916,7 @@ services:
   # Set RUNTIME_SELF_IMPROVING=runsc in .env for untrusted tenants.
   # =========================================================================
   self-improving:
-    image: unsloth/unsloth:latest
+    image: unsloth/unsloth:v0.1.942-beta@sha256:9edfdc02e0aab5f1533396b2d69e48b45c135f59217af23dded6ea17285de84e
     container_name: self-improving
     profiles:
       - finetune
@@ -968,7 +968,7 @@ services:
   # 15. PROMETHEUS - Metrics Collection
   # =========================================================================
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: prometheus
     restart: unless-stopped
     networks:
@@ -1005,7 +1005,7 @@ services:
   # 16. ALERTMANAGER - Prometheus Alerting
   # =========================================================================
   alertmanager:
-    image: prom/alertmanager:latest
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     container_name: alertmanager
     restart: unless-stopped
     networks:
@@ -1027,7 +1027,7 @@ services:
   # 17. GRAFANA - Visualisation Dashboard
   # =========================================================================
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     container_name: grafana
     restart: unless-stopped
     networks:
@@ -1061,7 +1061,7 @@ services:
   # 18. NODE EXPORTER - System Metrics for Prometheus
   # =========================================================================
   node_exporter:
-    image: prom/node-exporter:latest
+    image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     container_name: node_exporter
     restart: unless-stopped
     networks:
@@ -1147,7 +1147,7 @@ services:
   # the Audar decoder plus its mandatory audio projector on port 8081.
   # The asr proxy container calls this as http://llama-asr:8081.
   llama-asr:
-    image: ${LLAMA_ASR_IMAGE:-ghcr.io/ggml-org/llama.cpp:server}
+    image: ${LLAMA_ASR_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-b13709@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9}
     container_name: llama-asr
     restart: unless-stopped
     networks:
@@ -1238,7 +1238,7 @@ services:
   # in a different form.
   # =========================================================================
   openbao:
-    image: ghcr.io/openbao/openbao:2.7.3
+    image: ghcr.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     container_name: openbao
     restart: unless-stopped
     networks:
@@ -1298,7 +1298,7 @@ services:
   #   deploy/docker/secrets/app/openbao_token             -> here and the services that read secrets
   # =========================================================================
   openbao-unseal:
-    image: ghcr.io/openbao/openbao:2.7.3
+    image: ghcr.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
     container_name: openbao-unseal
     restart: unless-stopped
     # Must be able to read the 0600 files: they are owned by whoever ran the

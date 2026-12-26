@@ -21,7 +21,8 @@
 Description=NETTRADES Coordinator backup
 Documentation=file://@INSTALL_DIR@/docs/developer/backup-and-restore.md
 Wants=docker.service
-After=docker.service network-online.target
+# An update makes its own backup and stops the services for a while: wait.
+After=docker.service network-online.target nettrades-updater.service
 
 [Service]
 Type=oneshot

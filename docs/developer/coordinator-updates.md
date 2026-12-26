@@ -1,0 +1,100 @@
+# Updates of the Coordinator
+
+A Coordinator that was installed from a release keeps itself up to date ([ADR-041](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md#adr-041)). It installs only what NETTRADES signed, in the hours that you choose, and goes back to the version that ran before when the new one doesn't work. Nobody has to do anything.
+
+A checkout of the source code has no updater: bring it up to date with git and `scripts/nettrades-setup.sh`.
+
+!!! note "Before the first release"
+    No release has been published yet, and the key that signs releases is not in the updater. Until both are there the updater installs nothing.
+
+## Everyday use
+
+```bash
+scripts/nettrades updates             # version, last look, last updates
+scripts/nettrades upgrade --dry-run   # what an update would do; changes nothing
+scripts/nettrades upgrade             # install the newest release now
+scripts/nettrades rollback            # back to the version before the last update
+journalctl -u nettrades-updater       # everything the updater wrote
+```
+
+`upgrade` doesn't wait for the hours, the delay or the rollout, because a person asked for it. Every check still counts. After `rollback` the version you left isn't installed again by itself; the next one is.
+
+## Your choices
+
+`/etc/nettrades/updater.json`. Without the file, or for what it leaves out, the value on the right counts. A file with a mistake stops the updates and says so: it never falls back to a default you didn't want.
+
+| Setting | Meaning | Without it |
+|---|---|---|
+| `automatic` | `false`: only when a person starts an update | `true` |
+| `window_start`, `window_end` | Hours in which an update may start, local time. They may go past midnight. | `"02:00"`, `"04:00"` |
+| `defer_days` | Days to wait after a release, 0 to 30. A security release waits 7 days at most. | `0` |
+| `channel` | `"stable"`, or `"early"` to try versions first | `"stable"` |
+| `pin` | Stay at one version, for example `"1.4.2"` | none |
+| `feed` | Your own copy of the releases: an `https://` address or a folder (`file:///srv/nettrades`) | NETTRADES on GitHub |
+| `gate_minutes` | How long a started version has until it is healthy, 1 to 120 | `15` |
+
+The updater uses the computer's proxy settings and trusted certificates.
+
+## What happens in an update
+
+1. **Check.** The signature, the version, the space on the disk, and that the Coordinator is healthy now. Then all downloads: the files, compared with their signed checksum, and every image by its digest. An image that the release doesn't name is refused. The Coordinator works normally all this time.
+2. **Backup**, with `scripts/backup.sh`.
+3. **Replace** the files, then the services. The new version brings the database up to date before it answers. The Coordinator doesn't answer for a few minutes.
+4. **Health gate** (`scripts/update-gate.sh`): every check of `verify-deployment.sh`, and one answer of the model.
+
+When something fails:
+
+| Where | What happens |
+|---|---|
+| In step 1 or 2 | Nothing was changed. The next try is in the next night. |
+| In step 3 or 4 | The files and services of the previous version come back, and pass the same gate. |
+| The power goes, or the computer restarts | `nettrades-updater-recover` goes back when the computer starts. |
+| A version fails on three nights | The updater waits for the next version. |
+| The previous version doesn't start either | The updater says so and tries again. It names the backup, but doesn't restore it by itself: that would throw away what people did since. A person decides, with `scripts/restore.sh`. |
+
+The database stays as it is when the updater goes back. Every release works with the tables of the next one (see [the rules for migrations](https://github.com/nettrades/nettrades-platform/blob/main/deploy/docker/migrations/README.md)).
+
+`.env`, `secrets`, models, certificates and databases belong to the installation. A release that contains one of them is refused.
+
+## Without a connection to the internet
+
+Copy the release's folder and its images into your network. Check the release where you downloaded it, then install it:
+
+```bash
+scripts/nettrades-updater verify /media/usb/v1.5.0
+scripts/nettrades upgrade --from=/media/usb/v1.5.0
+```
+
+The images have to be reachable under the names in the release, for example through a registry mirror in Docker's settings. One file with the images inside is not built yet.
+
+## What a release consists of
+
+| File | What it is |
+|---|---|
+| `coordinator-release.json` | Version, channel, date, oldest version it can follow, checksum of the bundle, every image by digest |
+| `coordinator-release.json.sig` | Its Ed25519 signature |
+| `nettrades-coordinator-….tar.gz` | Compose files, scripts, settings, and the updater itself |
+| `coordinator-stable.json` | The newest version and the share of installations that get it now. Not signed, so the share can grow; it can only make an installation wait. |
+
+A maintainer makes and signs them:
+
+```bash
+scripts/release/coordinator_release.py --version 1.5.0 --min-from-version 1.0.0 \
+    --disk-bytes … --image langgraph-server=ghcr.io/…@sha256:… (one for each built service) \
+    --updater amd64=… --updater arm64=… --out release/v1.5.0
+scripts/sign-coordinator-release.sh release/v1.5.0 /media/key/nettrades.pem
+scripts/nettrades-updater verify release/v1.5.0
+```
+
+The key pair comes from `scripts/make-update-signing-key.sh`. The private half stays offline; the public half goes into `nettrades-netsvc/internal/updater/key.go`.
+
+## Where things are
+
+| Place | Content |
+|---|---|
+| `nettrades-netsvc/internal/updater` | The updater, with its tests |
+| `/var/lib/nettrades-updater` | What it remembers: `state.json`, `history.jsonl`, the files of the previous version |
+| `deploy/systemd/nettrades-updater*` | The timer, the update, the recovery at start-up |
+| `scripts/test-coordinator-update.sh` | Updates of a small installation with real Docker, including a broken version, a failed migration and a power cut |
+
+The updater runs as the account that owns the installation, not as root.

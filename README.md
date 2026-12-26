@@ -847,7 +847,7 @@ If the command-line tool fails (e.g., due to password issues), you can install t
 
 * PostgreSQL uses a named volume postgres_data to persist data.
 
-* llama.cpp uses an NVIDIA graphics card when the installation finds one, and the processor otherwise.
+* llama.cpp uses an NVIDIA graphics card when the installation finds one, and the processor otherwise. Which version of each image runs: [Container images](docs/developer/container-images.md).
 
 * gVisor can isolate containers further. It is off unless you turn it on: set, for example, `RUNTIME_LANGGRAPH=runsc` in `deploy/docker/.env`.
 

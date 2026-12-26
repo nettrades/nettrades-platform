@@ -1,0 +1,42 @@
+# Container images and their versions
+
+The Coordinator runs two kinds of container images:
+
+- **Its own**, built from the Dockerfiles in this repository (the LangGraph server, the web interface, speech recognition).
+- **Other projects' images, unchanged**: PostgreSQL, Valkey, Traefik, Keycloak, OpenBao, Prometheus, Grafana, llama.cpp and a few more. This page is about these.
+
+## One version, one digest
+
+`deploy/docker/docker-compose.yaml` and `docker-compose.gpu.yaml` name each of them like this:
+
+```yaml
+image: prom/prometheus:v3.17.0@sha256:a6f2ddb4…
+```
+
+- The **version** is for people: it says what runs.
+- The **digest** is what Docker downloads and checks. The registry can't deliver anything else under it, and it covers every processor type of the image.
+
+So two installations on two days are the same platform, an update brings exactly what was tested, and going back brings exactly what ran before. `test_container_images.py` refuses an image without either.
+
+These two files are the only place with an image's name. The setup scripts and the Launcher only choose whether the file for a graphics card is used.
+
+## How a new version arrives
+
+Dependabot looks once a week and opens a pull request with the new version and its digest: small updates together, each major version on its own. The checks and a complete installation on a fresh computer run on that pull request, and a maintainer merges it.
+
+Two images are chosen by hand, because their projects publish a build almost every day:
+
+| Image | How to choose a new one |
+|---|---|
+| `ghcr.io/ggml-org/llama.cpp` | The same build for `server-b…` (CPU) and `server-cuda-b…` (graphics card), in both files. Test it with a model on both. |
+| `unsloth/unsloth` | A `v…` version, never a `nightly`. Only the `finetune` profile uses it. |
+
+To read a version's digest:
+
+```bash
+docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server-b13709 --format '{{.Manifest.Digest}}'
+```
+
+## Your own engine image
+
+`LLAMA_CPP_IMAGE` and `LLAMA_ASR_IMAGE` in `deploy/docker/.env` replace the image for chat and for speech recognition, for example with your own build or with a copy in your own registry. They count on computers with and without a graphics card. Leave them out to run the tested build.
