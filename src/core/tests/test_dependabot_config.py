@@ -24,6 +24,7 @@ MANIFESTS = {
     "npm": r"package\.json",
     "gomod": r"go\.mod",
     "docker": r"(?i).*dockerfile.*",
+    "docker-compose": r"docker-compose.*\.ya?ml",
 }
 
 # The manifests of the code we build and ship. Each must have an entry.
@@ -35,6 +36,7 @@ SHIPPED = [
     ("gomod", "/deploy/kubernetes/distributed-gpu/controller/wg-peer-manager"),
     ("docker", "/deploy/docker"),
     ("docker", "/deploy/docker/nettrades-ui"),
+    ("docker-compose", "/deploy/docker"),
     ("github-actions", "/"),
 ]
 
