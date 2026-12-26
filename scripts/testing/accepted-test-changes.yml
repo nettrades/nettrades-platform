@@ -11,3 +11,16 @@ accepted:
     reason: >-
       it is test_an_existing_install_gets_the_rights_once_and_keeps_the_key now,
       which checks the same and also the rights for the connections (#267)
+  - test: src/core/tests/test_odoo_service_user.py::test_no_service_user_without_a_scoped_id_and_password
+    reason: >-
+      the Coordinator has no Odoo user any more (#268).
+      test_no_module_of_the_coordinator_reads_an_odoo_setting checks that no
+      module of it reads one
+  - test: src/core/tests/test_odoo_service_user.py::test_the_service_user_is_used_when_set
+    reason: >-
+      the Coordinator's module that signed in to Odoo is removed (#268). For
+      odoo-proxy, test_the_proxy_uses_the_service_user checks the same
+  - test: src/core/tests/test_odoo_service_user.py::test_compose_gives_only_the_service_user
+    reason: >-
+      it is two tests now (#268): test_compose_gives_the_coordinator_no_odoo_account,
+      which is stricter, and test_compose_gives_the_proxy_only_the_service_user

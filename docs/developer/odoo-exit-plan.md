@@ -79,7 +79,7 @@ control plane.
 | `src/core/tools/llm_factory.py` | none since #25: the local engine's settings come from `.env` (`LLM_BASE_URL`, `MODEL_NAME`); other providers are registered (`inference_providers.py`, keys in OpenBao) and chosen by `placement.py` | done (#25) |
 | `src/core/routes/wireguard.py` | none since #265: peers are in `nettrades_wireguard_peer` (`wireguard_peers.py`); the unused `tools/wireguard_manager.py` is deleted | done (#265) |
 | `src/core/bridge_integration.py` | `/api/bridge/route` (doesn't exist on the proxy) | **Deleted** (#17) |
-| `src/core/tools/odoo_tools.py` | generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | **Connector tools** through the Connector Gateway (§6). Odoo stays reachable as a customer system. |
+| Generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | none since #268 | **Done:** the agents ask by capability through the Connector Gateway (§6). Odoo stays reachable as a customer system. |
 | `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; the vision agent's bridge call is removed (#17) |
 | `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | **Removed** (#185): the mode is in `nettrades_infra` (`operational_mode.py`); the ADR-037 data classes are still to come |
 | `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | removed; sign-in goes through Keycloak (ADR-034) |
@@ -135,7 +135,7 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard`: **done** (#265; `wireguard_peers.py`, migration 0015) | M2 |
 | 8 | **Notifications** in a Coordinator table | `user.notification`: **done** (#266; `notifications.py`, migration 0016) | M2 |
 | 9 | **Connector Gateway** (§6), **built** for reading ([how it works](connector-architecture.md)); writing comes with the ADR-029 kernel (#293): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
-| 10 | **Agent tools** use the gateway (`crm`, `partner` and other tools become connector tools) | `odoo_tools.py`, direct-Odoo fallbacks (C7.1) | M4 |
+| 10 | **Agents** use the gateway | The Odoo tools and the direct-Odoo fallbacks (C7.1): **done** for reading and proposing (#268; [the agents](building-agents.md)) | M4 |
 | 11 | **Remove Odoo from the stack:** Compose, scripts, CI, Launcher Odoo features, `third-party/` | — | M2 exit |
 | 12 | **Expert loop and fairness** rebuilt per ADR-039 | the Odoo prototypes | M3–M4 |
 | 13 | **HUB:** marketplaces, credits, pricing and escrow (ADR-037) | the Odoo marketplace prototypes | M6 |

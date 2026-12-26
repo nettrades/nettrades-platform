@@ -20,7 +20,9 @@ import operational_mode
 import placement
 import router_policy
 import supervisor
+from agents import asker
 from chat_engine import ChatEngine
+from identity.access import Caller
 from tools.llm_factory import LLMFactory
 
 BIG = a_cluster.MODEL
@@ -118,21 +120,17 @@ def test_the_cluster_asks_back_too(engines):
     assert len(cluster.asked) == 2 and own.asked == []
 
 
-def test_an_agent_asks_the_cluster_too(engines, monkeypatch):
+def test_an_agent_asks_the_cluster_too(engines):
     """The agents have no engines of their own: what the administrator has
     decided holds for them as well."""
-    import agents.gpu_management_agent as agent
-
-    async def one_cluster(*args, **kwargs):
-        return [{"id": 1, "name": "office"}]
-
-    monkeypatch.setattr(agent, "gpu_cluster_search", one_cluster)
     cluster, own = engines
     a_cluster.started()
     asked_before = len(cluster.asked)
-    after = converse(
-        messages=[{"role": "user", "content": "How is the gpu cluster doing?"}]
-    )
+    administrator = Caller(kind="principal", principal_id="prn_a", roles=("admin",))
+    with asker.asking(administrator):
+        after = converse(
+            messages=[{"role": "user", "content": "How is the gpu cluster doing?"}]
+        )
     assert after["intent"] == "gpu_management"
     assert len(cluster.asked) > asked_before
     assert {body["model"] for body in cluster.asked} == {BIG}

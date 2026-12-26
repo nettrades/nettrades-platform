@@ -1,230 +1,98 @@
-# -*- coding: utf-8 -*-
-# =============================================================================
-# GPU MANAGEMENT AGENT - GPU Cluster Health & Scaling
 # =============================================================================
 # FILE: src/core/agents/gpu_management_agent.py
-#
 # PURPOSE:
-#   This agent handles GPU management queries. It monitors GPU cluster
-#   health, manages node lifecycles, and handles pool assignments.
+#   The state of the organisation's computers and clusters, and what to do about
+#   it, for administrators and operators. The facts are the Coordinator's own:
+#   the health monitor and the clusters (node_health.py, cluster_store.py).
 #
-# KEY FEATURES:
-#   - Fetches GPU cluster status from Odoo
-#   - Checks node health and utilisation
-#   - Recommends scaling actions
-#   - Manages pool assignments
+#   The facts come first and are written without a model, so they are right and
+#   also there when the computers that run the models are away. The advice under
+#   them is the model's.
 #
-# IMPORTANT:
-#   This file was previously a PLACEHOLDER stub. It has been replaced
-#   with the full implementation from src/agent/gpu_management_agent.py.
-#
-# UPDATES (2026-12-25):
-#   - Questions to a model go through the AI Router (placement.ask), so the
-#     administrator's rule for the models and the operational mode hold.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
+from __future__ import annotations
 
-import json
 import logging
-from datetime import datetime, timedelta
 
-from langgraph.graph import END, START, StateGraph
-
+import cluster_store
 import placement
-from tools.odoo_tools import (
-    gpu_cluster_search,
-    gpu_node_search,
-    gpu_node_write,
-)
+from agents import asker, common
+from identity.access import has_role
+from node_health import get_health_monitor
 
 _logger = logging.getLogger(__name__)
 
-
-class GPUManagementState(dict):
-    """
-    State carried through the GPU management workflow.
-
-    Keys:
-        - cluster_id: The ID of the GPU cluster
-        - cluster: The cluster data from Odoo
-        - nodes: List of node records from Odoo
-        - health_status: Overall health status
-        - recommendations: List of recommended actions
-    """
-
-    pass
+NOT_FOR_ALL = (
+    "*Only administrators and operators see the state of this organisation's"
+    " computers.*"
+)
+ROLES = {"rpc_worker": "part of a cluster", "dynamo_worker": "runs models"}
+MOST = 50
 
 
-def create_gpu_management_agent() -> StateGraph:
-    """
-    Build and return a compiled GPU management sub-graph.
+def _node(node) -> str:
+    facts = [ROLES.get(node.role, node.role)]
+    if node.draining:
+        facts.append("gets no new work")
+    elif not node.is_healthy:
+        facts.append("**doesn't answer**")
+    if node.vram_total_mb:
+        cards = f"{node.gpu_count} graphics cards" if node.gpu_count > 1 else "graphics card"  # fmt: skip
+        facts.append(f"{cards} with {node.vram_total_mb / 1024:.0f} GB")
+    if node.is_healthy and node.gpu_utilization:
+        busy = sum(node.gpu_utilization.values()) / len(node.gpu_utilization)
+        facts.append(f"{busy:.0f} % busy")
+    return f"- {node.hostname or node.node_id}: {', '.join(facts)}"
 
-    The workflow consists of three nodes:
-    1. fetch_cluster - Get the cluster details from Odoo
-    2. check_health - Check node health and utilisation
-    3. generate_recommendations - Generate scaling recommendations
 
-    Questions to a model go through the AI Router (placement.ask).
+async def facts() -> str:
+    # The ones that need somebody come first.
+    nodes = sorted(
+        get_health_monitor().nodes(),
+        key=lambda n: (n.is_healthy, n.hostname or n.node_id),
+    )
+    if nodes:
+        well = sum(n.is_healthy for n in nodes)
+        lines = [f"**{well} of {len(nodes)} computers answer.**", ""]
+        lines += [_node(n) for n in nodes[:MOST]]
+        if len(nodes) > MOST:
+            lines.append(f"- … and {len(nodes) - MOST} more")
+    else:
+        lines = ["**No computer has joined yet.** An administrator adds one under Nodes."]  # fmt: skip
+    try:
+        clusters = await cluster_store.list_clusters(cluster_store.pool())
+    except Exception as e:
+        _logger.warning("the clusters can't be read: %s", type(e).__name__)
+        lines += ["", "The clusters can't be read at the moment."]
+    else:
+        for c in clusters:
+            state = "started" if c["running"] else "stopped"
+            lines += ["", f"Cluster **{c['name']}**: {state}, {len(c['members'])} computers, model {c['model'] or 'not chosen'}"]  # fmt: skip
+    return "\n".join(lines)
 
-    Returns:
-        StateGraph: Compiled LangGraph workflow
-    """
 
-    # =========================================================================
-    # NODE 1: Fetch Cluster
-    # =========================================================================
-
-    async def fetch_cluster(state: GPUManagementState):
-        """
-        Fetch the GPU cluster details from Odoo.
-        """
-        cluster_id = state.get("cluster_id")
-        _logger.info(f"Fetching GPU cluster with ID: {cluster_id}")
-
-        if cluster_id:
-            clusters = await gpu_cluster_search([("id", "=", cluster_id)])
-            state["cluster"] = clusters[0] if clusters else {}
-            _logger.info(f"Found cluster: {state['cluster'].get('name', 'Unknown')}")
-        else:
-            # If no cluster_id provided, get the first available cluster
-            clusters = await gpu_cluster_search([])
-            if clusters:
-                state["cluster"] = clusters[0]
-                _logger.info(
-                    f"Using default cluster: {state['cluster'].get('name', 'Unknown')}"
-                )
-            else:
-                _logger.warning("No GPU cluster found")
-                state["cluster"] = {}
-
-        return state
-
-    # =========================================================================
-    # NODE 2: Check Health
-    # =========================================================================
-
-    async def check_health(state: GPUManagementState):
-        """
-        Check the health of the GPU cluster and its nodes.
-        """
-        cluster = state.get("cluster", {})
-        cluster_id = cluster.get("id")
-
-        if not cluster_id:
-            _logger.warning("No cluster ID available for health check")
-            state["nodes"] = []
-            state["health_status"] = "unknown"
-            return state
-
-        # Fetch all nodes in the cluster
-        nodes = await gpu_node_search([("cluster_id", "=", cluster_id)])
-        nodes = nodes or []
-        state["nodes"] = nodes
-
-        _logger.info(f"Found {len(nodes)} nodes in cluster")
-
-        # Calculate health status
-        online_count = len([n for n in nodes if n.get("status") == "online"])
-        total_count = len(nodes)
-
-        if total_count == 0:
-            state["health_status"] = "no_nodes"
-        elif online_count == total_count:
-            state["health_status"] = "healthy"
-        elif online_count >= total_count / 2:
-            state["health_status"] = "degraded"
-        else:
-            state["health_status"] = "critical"
-
-        _logger.info(
-            f"Health status: {state['health_status']} ({online_count}/{total_count} online)"
+async def report(state: dict) -> str:
+    if not has_role(asker.who().roles, ("admin", "operator")):
+        raise common.Without(NOT_FOR_ALL)
+    known = await facts()
+    try:
+        advice = await placement.ask(
+            state,
+            f"{common.as_data(known)}\n\nAn administrator of these computers asks:\n"
+            f'"""\n{common.question(state)}\n"""\n\n'
+            "The facts are shown above your answer, so don't repeat them. Answer in"
+            " a few sentences what follows from them, and what to do first. Go only"
+            " by the facts. Answer in the language of the question.",
+            {"temperature": 0.1},
         )
+    except Exception as e:
+        # The computers that would answer are what this is about.
+        _logger.warning("no advice about the computers: %s", type(e).__name__)
+        return known
+    return f"{known}\n\n{advice}"
 
-        return state
 
-    # =========================================================================
-    # NODE 3: Generate Recommendations
-    # =========================================================================
-
-    async def generate_recommendations(state: GPUManagementState):
-        """
-        Generate scaling and management recommendations using the LLM.
-        """
-        cluster = state.get("cluster", {})
-        nodes = state.get("nodes", [])
-        health_status = state.get("health_status", "unknown")
-
-        _logger.info(
-            f"Generating recommendations for cluster (health: {health_status})"
-        )
-
-        # Construct the prompt
-        prompt = f"""
-        Analyse the following GPU cluster and provide management recommendations.
-
-        Cluster: {json.dumps(cluster, indent=2)}
-
-        Nodes: {json.dumps(nodes, indent=2)}
-
-        Health Status: {health_status}
-
-        Provide recommendations for:
-        1. Scaling (should we add or remove nodes?)
-        2. Maintenance (any nodes that need attention?)
-        3. Optimisation (how to improve performance?)
-
-        Return the recommendations as a JSON object with keys:
-        'scaling', 'maintenance', 'optimisation', and 'priority_actions'.
-        """
-
-        try:
-            reply = await placement.ask(state, prompt, {"temperature": 0.1})
-
-            import re
-
-            json_match = re.search(r"\{.*\}", reply, re.DOTALL)
-            if json_match:
-                recommendations = json.loads(json_match.group())
-            else:
-                recommendations = json.loads(reply)
-
-            state["recommendations"] = recommendations
-            _logger.info("Generated recommendations successfully")
-
-        except placement.ClusterRecovering:
-            raise  # answered with 503 and the time to try again
-        except Exception as e:
-            _logger.error(f"Recommendation generation failed: {e}")
-            state["recommendations"] = {
-                "scaling": "Unable to generate scaling recommendations",
-                "maintenance": "Unable to generate maintenance recommendations",
-                "optimisation": "Unable to generate optimisation recommendations",
-                "priority_actions": ["Check cluster health manually"],
-            }
-
-        return state
-
-    # =========================================================================
-    # BUILD THE WORKFLOW
-    # =========================================================================
-    # Add nodes for marketplace functionality
-    # async def list_available_gpus(state): ...
-    # async def create_booking(state): ...
-    # async def process_payment(state): ...
-    # async def release_gpu(state): ...
-
-    # =========================================================================
-    # BUILD THE WORKFLOW
-    # =========================================================================
-
-    workflow = StateGraph(GPUManagementState)
-
-    workflow.add_node("fetch_cluster", fetch_cluster)
-    workflow.add_node("check_health", check_health)
-    workflow.add_node("generate_recommendations", generate_recommendations)
-
-    workflow.add_edge(START, "fetch_cluster")
-    workflow.add_edge("fetch_cluster", "check_health")
-    workflow.add_edge("check_health", "generate_recommendations")
-    workflow.add_edge("generate_recommendations", END)
-
-    return workflow.compile()
+def create_gpu_management_agent():
+    return common.graph(report)

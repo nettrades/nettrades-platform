@@ -55,13 +55,14 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `node_health.py` | `NodeHealthMonitor` — asyncio, Prometheus metrics, hysteresis. |
 | `self_improving_integration.py` | `SelfImprovingService` — writes episodes to `data.episode` via proxy. |
 | `discovery/gpu_scanner.py` | Subnet scan for GPU discovery. **Written as Odoo `AbstractModel` — needs restructuring.** |
-| `agents/recruitment_agent.py` | Recruitment sub-agent. |
-| `agents/freelance_agent.py` | Freelance sub-agent. |
-| `agents/lead_gen_agent.py` | Lead-generation sub-agent. |
-| `agents/gpu_management_agent.py` | GPU management sub-agent. |
-| `agents/gpu_marketplace_agent.py` | GPU marketplace sub-agent. |
-| `agents/ask_someone_agent.py` | Expert marketplace sub-agent. |
-| `agents/good_answer_agent.py` | Quality scoring sub-agent. |
+| `agents/common.py`, `agents/asker.py` | What the agents share: reading from the connected business systems, and who asks. |
+| `agents/recruitment_agent.py` | Compares the applicants for a position, without their names. |
+| `agents/freelance_agent.py` | Describes who a project needs. |
+| `agents/lead_gen_agent.py` | Says which open leads to talk to first. |
+| `agents/gpu_management_agent.py` | The state of the organisation's computers, for administrators and operators. |
+| `agents/gpu_marketplace_agent.py` | Says that renting GPUs isn't there yet. |
+| `agents/ask_someone_agent.py` | An expert's earlier answer, and how to ask one. |
+| `agents/good_answer_agent.py` | Says where to rate an answer. |
 | `agents/vision_agent.py` | Multimodal + robotics sub-agent. |
 | `agents/action_agent.py` | Robotic action sub-agent. |
 | `middleware/metrics.py` | Prometheus metrics middleware. |
@@ -80,7 +81,6 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
 | `engine_kinds.py` | What each kind of engine can do with models, in words for the administrator. |
 | `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
-| `tools/odoo_tools.py` | Async JSON-RPC helpers for Odoo models. |
 | `tools/ros2_tools.py` | ROS2 telemetry. **Uses `self.env` outside a model — needs restructuring.** |
 | `odoo_proxy/main.py` | FastAPI proxy. **Whitelist not enforced in `/jsonrpc`.** |
 | `odoo_proxy/auth.py` | `/auth/login`, `/auth/logout`, `/auth/status`. Sessions are kept in Valkey for 24 hours. |
@@ -166,8 +166,9 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 
 ## 8. Where to Find Things Fast
 
-- **"How do agents talk to Odoo?"** → `src/core/tools/odoo_tools.py` calls
-  `src/core/odoo_proxy/main.py`.
+- **"How do agents ask a business system?"** → `common.read()` in
+  `src/core/agents/common.py`, through `src/core/connections.py` and the
+  Connector Gateway (`nettrades-connectors/`).
 - **"Where is the model whitelist?"** → `src/core/odoo_proxy/main.py`,
   `ALLOWED_MODELS` set.
 - **"How does a computer join?"** → `POST /nodes/enrol` in `src/core/app.py`

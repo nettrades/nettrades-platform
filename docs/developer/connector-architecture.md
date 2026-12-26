@@ -124,4 +124,4 @@ Nothing in `src/core/` changes.
 
 ## The older way
 
-`odoo-proxy` (`src/core/odoo_proxy/`) and `src/core/tools/odoo_tools.py` are still there for the parts of the platform that haven't moved yet. They leave with #268 and #269. Don't build anything new on them.
+`odoo-proxy` (`src/core/odoo_proxy/`) is still there for the parts of the platform that haven't moved yet. No agent uses it. It leaves with #269. Don't build anything new on it.

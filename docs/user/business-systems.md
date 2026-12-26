@@ -27,6 +27,18 @@ You need to be an administrator.
 
 Until you have ticked something, the AI can ask nothing.
 
+## Ask
+
+Open the chat in the browser and choose **🤖 Agents** at the top. For example:
+
+| You ask | You get |
+|---|---|
+| Which leads should I call first? | The five most promising open leads, why, and the next step for each |
+| Who fits best for the position Consultant? | A comparison of the applicants, and what to ask them. A person has to decide |
+| Who do we need for the project Office Design? | The skills to look for, questions for a first talk, and a text to publish |
+
+Every answer is a proposal. If you don't name the position or the project, the answer lists them.
+
 ## What you see
 
 | You see | It means |

@@ -1,210 +1,91 @@
-# -*- coding: utf-8 -*-
-# =============================================================================
-# LEAD GEN AGENT - Lead Scoring & Creation
 # =============================================================================
 # FILE: src/core/agents/lead_gen_agent.py
-#
 # PURPOSE:
-#   This agent handles lead generation. It analyses job postings and
-#   projects to generate and score leads for companies.
+#   Looks at the open sales leads in the connected business system: which to
+#   talk to first, why, and what to do next. A proposal: it adds and changes
+#   nothing there, and it makes up no lead.
 #
-# KEY FEATURES:
-#   - Fetches job postings and projects from Odoo
-#   - Identifies potential leads
-#   - Scores leads using LLM
-#   - Creates leads in Odoo CRM
-#
-# IMPORTANT:
-#   This file was previously a PLACEHOLDER stub. It has been replaced
-#   with the full implementation from src/agent/lead_gen_agent.py.
-#
-# UPDATES (2026-12-25):
-#   - Questions to a model go through the AI Router (placement.ask), so the
-#     administrator's rule for the models and the operational mode hold.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
+from __future__ import annotations
 
-import json
-import logging
-
-from langgraph.graph import END, START, StateGraph
+import re
 
 import placement
-from tools.odoo_tools import (
-    crm_lead_create,
-    crm_lead_search,
-    hr_job_search,
-    project_search,
-)
+from agents import common
 
-_logger = logging.getLogger(__name__)
+CAPABILITY = "crm.leads.search"
+MAX_LEADS = 50
 
 
-class LeadGenState(dict):
-    """
-    State carried through the lead generation workflow.
+async def _about(state: dict) -> str:
+    """The words to look for, when the person asks about certain leads."""
+    asked = common.question(state)
+    reply = await placement.ask(
+        dict(state),
+        f'Message:\n"""\n{asked[-2000:]}\n"""\n\n'
+        "The message is about sales leads. Which product, customer or topic does"
+        " it name? Reply with that one word or name as it is written there. If it"
+        " asks about leads in general, reply ALL.",
+        common.ONE_WORD,
+    )
+    word = reply.strip().strip("\"'`*.")
+    if word == "ALL" or not 1 < len(word) <= 100:
+        return ""
+    # Only what the person has written themselves, and not as a part of a word.
+    own = re.search(rf"(?<!\w){re.escape(word)}(?!\w)", asked, re.IGNORECASE)
+    return word if own else ""
 
-    Keys:
-        - source_type: 'job' or 'project'
-        - source_id: The ID of the job or project
-        - source_data: The job or project data
-        - leads: List of generated leads
-    """
 
-    pass
+def _worth(lead: dict) -> float:
+    """What a lead brings in on average: its revenue times its probability,
+    which systems give in percent."""
+    return (lead.get("expected_revenue") or 0) * (lead.get("probability") or 0) / 100
 
 
-def create_lead_gen_agent() -> StateGraph:
-    """
-    Build and return a compiled lead generation sub-graph.
+def _in_order(found: list) -> list:
+    """The leads for the prompt, the most promising first. Computed here,
+    because models are bad at sorting numbers."""
+    return [
+        {k: v for k, v in lead.items() if v is not None}
+        | {"weighted_revenue": round(_worth(lead))}
+        for lead in sorted(found, key=_worth, reverse=True)
+    ]
 
-    The workflow consists of three nodes:
-    1. fetch_source - Get the job or project details
-    2. generate_leads - Generate leads from the source
-    3. create_leads - Create leads in Odoo CRM
 
-    Questions to a model go through the AI Router (placement.ask).
+async def propose(state: dict) -> str:
+    # Whether there is a system at all comes first: it costs no model.
+    systems = await common.read(CAPABILITY, {"open_only": True, "limit": MAX_LEADS})
+    word = await _about(state) if any(f.rows for f in systems) else ""
+    if word:
+        chosen = await common.read(
+            CAPABILITY, {"open_only": True, "limit": MAX_LEADS, "text": word}
+        )
+        systems = chosen if any(f.rows for f in chosen) else systems
+    systems = [f for f in systems if f.rows]
+    if not systems:
+        raise common.Say("There are no open leads.")
+    leads = {f.title: _in_order(f.rows) for f in systems}
+    reply = await placement.ask(
+        state,
+        f"{common.as_data(leads)}\n\nSomebody in sales asks:\n"
+        f'"""\n{common.question(state)}\n"""\n\n'
+        "The leads are sorted by weighted_revenue, the expected revenue times the"
+        " probability, highest first. Answer with these leads only, and never"
+        " make one up. Unless something"
+        " else is asked, name the five to talk to first, why, and the next step"
+        " for each. Answer in the language of the question.",
+        {"temperature": 0.2},
+    )
+    newest = (
+        f" Only the newest {MAX_LEADS} were looked at."
+        if any(f.more for f in systems)
+        else ""
+    )
+    title = " or ".join(leads)
+    return f"{reply}\n\n{common.PROPOSAL.format(title=title)[:-1]}{newest}*"
 
-    Returns:
-        StateGraph: Compiled LangGraph workflow
-    """
 
-    # =========================================================================
-    # NODE 1: Fetch Source
-    # =========================================================================
-
-    async def fetch_source(state: LeadGenState):
-        """
-        Fetch the job or project details from Odoo.
-        """
-        source_type = state.get("source_type", "job")
-        source_id = state.get("source_id")
-
-        _logger.info(f"Fetching {source_type} with ID: {source_id}")
-
-        if source_type == "job" and source_id:
-            jobs = await hr_job_search([("id", "=", source_id)])
-            state["source_data"] = jobs[0] if jobs else {}
-            _logger.info(f"Found job: {state['source_data'].get('name', 'Unknown')}")
-
-        elif source_type == "project" and source_id:
-            projects = await project_search([("id", "=", source_id)])
-            state["source_data"] = projects[0] if projects else {}
-            _logger.info(
-                f"Found project: {state['source_data'].get('name', 'Unknown')}"
-            )
-
-        else:
-            _logger.warning("No valid source provided")
-            state["source_data"] = {}
-
-        return state
-
-    # =========================================================================
-    # NODE 2: Generate Leads
-    # =========================================================================
-
-    async def generate_leads(state: LeadGenState):
-        """
-        Generate leads from the source using the LLM, with a slightly higher
-        temperature for creativity.
-        """
-        source = state.get("source_data", {})
-        source_type = state.get("source_type", "job")
-
-        _logger.info(f"Generating leads from {source_type}")
-
-        # Construct the prompt
-        prompt = f"""
-        Analyse the following {source_type} and identify potential leads.
-
-        Source: {json.dumps(source, indent=2)}
-
-        For each potential lead, provide:
-        1. name (the name of the lead)
-        2. description (a brief description of the opportunity)
-        3. score (a score from 0-100 indicating lead quality)
-        4. reasoning (why this is a good lead)
-
-        Return the leads as a JSON list.
-        """
-
-        try:
-            reply = await placement.ask(state, prompt, {"temperature": 0.2})
-
-            import re
-
-            json_match = re.search(r"\[.*\]", reply, re.DOTALL)
-            if json_match:
-                leads = json.loads(json_match.group())
-            else:
-                leads = json.loads(reply)
-
-            state["leads"] = leads
-            _logger.info(f"Generated {len(leads)} leads")
-
-        except placement.ClusterRecovering:
-            raise  # answered with 503 and the time to try again
-        except Exception as e:
-            _logger.error(f"Lead generation failed: {e}")
-            state["leads"] = []
-
-        return state
-
-    # =========================================================================
-    # NODE 3: Create Leads
-    # =========================================================================
-
-    async def create_leads(state: LeadGenState):
-        """
-        Create the generated leads in Odoo CRM.
-        """
-        source = state.get("source_data", {})
-        leads = state.get("leads", [])
-
-        _logger.info(f"Creating {len(leads)} leads")
-
-        for lead_data in leads:
-            try:
-                # Check if a lead with this name already exists
-                existing = await crm_lead_search(
-                    [
-                        ("name", "ilike", lead_data.get("name", "")),
-                    ]
-                )
-
-                if existing:
-                    _logger.info(f"Lead already exists: {lead_data.get('name')}")
-                    continue
-
-                await crm_lead_create(
-                    {
-                        "name": lead_data.get("name", "New Lead"),
-                        "description": lead_data.get("description", ""),
-                        "expected_revenue": lead_data.get("expected_revenue", 0),
-                        "lead_source": f"AI Generated from {source.get('name', 'source')}",
-                        "lead_score": lead_data.get("score", 0),
-                    }
-                )
-                _logger.info(f"Created lead: {lead_data.get('name')}")
-
-            except Exception as e:
-                _logger.error(f"Failed to create lead: {e}")
-
-        return state
-
-    # =========================================================================
-    # BUILD THE WORKFLOW
-    # =========================================================================
-
-    workflow = StateGraph(LeadGenState)
-
-    workflow.add_node("fetch_source", fetch_source)
-    workflow.add_node("generate_leads", generate_leads)
-    workflow.add_node("create_leads", create_leads)
-
-    workflow.add_edge(START, "fetch_source")
-    workflow.add_edge("fetch_source", "generate_leads")
-    workflow.add_edge("generate_leads", "create_leads")
-    workflow.add_edge("create_leads", END)
-
-    return workflow.compile()
+def create_lead_gen_agent():
+    return common.graph(propose)

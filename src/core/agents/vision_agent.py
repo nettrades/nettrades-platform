@@ -457,17 +457,9 @@ class VisionAgent:
             edge_case: The type of edge case detected.
         """
         try:
-            # Call the data collection module
-            # This would be an Odoo RPC call or HTTP request
-            logger.info(f"Recording edge case: {edge_case}")
-            # In production: call Odoo's data.episode model
-            # payload = {
-            #     "input": result.metadata,
-            #     "output": result.results,
-            #     "edge_case": edge_case,
-            #     "confidence": result.confidence
-            # }
-            # await self._call_odoo("/api/data/record_edge_case", payload)
+            # Only a line in the log so far: neither the picture nor the answer is
+            # stored.
+            logger.info(f"Edge case: {edge_case}")
         except Exception as e:
             logger.error(f"Failed to record edge case: {e}")
 
@@ -489,20 +481,9 @@ class VisionAgent:
             if result.confidence < 0.5:
                 return
 
-            # Record for fine-tuning
-            logger.info(
-                f"Recording data for fine-tuning: confidence={result.confidence}"
-            )
-            # In production: call Odoo's training dataset model
-            # payload = {
-            #     "input": {
-            #         "text": input_data.text_query,
-            #         "image_ref": input_data.image_path
-            #     },
-            #     "output": result.results,
-            #     "confidence": result.confidence
-            # }
-            # await self._call_odoo("/api/training/record", payload)
+            # Only a line in the log so far: neither the picture nor the answer is
+            # stored.
+            logger.info(f"Suitable for fine-tuning: confidence={result.confidence}")
         except Exception as e:
             logger.error(f"Failed to record for fine-tuning: {e}")
 

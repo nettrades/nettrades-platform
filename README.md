@@ -925,7 +925,7 @@ A NODE or a GPU worker has:
 
 It has no PostgreSQL, Odoo, Valkey or LangGraph.
 
-An agent acts with the permissions of the person who asked it, never with more. Changes in Odoo are made through Odoo's own interface, so its rules and its transactions apply.
+An agent acts with the permissions of the person who asked it, never with more. In a business system that you connect, such as your ERP or CRM, agents only read and make proposals. They change nothing there.
 
 
 #### WireGuard

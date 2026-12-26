@@ -1,19 +1,18 @@
-"""The Coordinator's own calls to Odoo use the scoped service user (#3).
+"""The Coordinator has no Odoo account (#268), and odoo-proxy only the scoped
+service user (#3).
 
 `scripts/configure-odoo-admin.sh` creates `nettrades-service`, a user with
 only the rights the control plane needs, and the installer writes its id
 and password to `.env` as NETTRADES_SERVICE_UID / NETTRADES_SERVICE_PASSWORD.
-The services' own Odoo calls (the node inventory, cluster state, WireGuard
-peers, the odoo-proxy's model fields) must use that user
-and nothing else:
+Only odoo-proxy uses that user:
 
+- the Coordinator (langgraph-server) gets no Odoo address, account or key,
+  and no module of it reads one;
 - no code falls back to Odoo user 1 (the superuser, which skips record
   rules) or 2 (the administrator) with the password "admin" when the
   service user is not set;
-- with no service user, those calls fail with a clear message and Odoo is
-  not called;
-- the compose file gives langgraph-server and odoo-proxy the service user
-  only, and the installer recreates both once it has written it.
+- with no service user, the proxy's calls fail with a clear message and Odoo
+  is not called.
 """
 
 import importlib.util
@@ -29,42 +28,17 @@ from conftest import REPO
 CORE = REPO / "src" / "core"
 
 
-@pytest.fixture()
-def svc(monkeypatch):
-    monkeypatch.delenv("ODOO_USER", raising=False)
-    monkeypatch.delenv("ODOO_PASSWORD", raising=False)
-    import odoo_service_user
-
-    return odoo_service_user
-
-
-@pytest.mark.parametrize(
-    "uid, pw",
-    [
-        (None, None),
-        ("", "secret"),
-        ("7", ""),
-        ("x", "secret"),
-        ("-3", "secret"),
-        ("1", "secret"),  # the superuser: bypasses record rules
-        ("2", "secret"),  # the administrator made at install
-    ],
-)
-def test_no_service_user_without_a_scoped_id_and_password(svc, monkeypatch, uid, pw):
-    if uid is not None:
-        monkeypatch.setenv("ODOO_USER", uid)
-    if pw is not None:
-        monkeypatch.setenv("ODOO_PASSWORD", pw)
-    assert svc.service_credentials() is None
-    with pytest.raises(svc.ServiceUserNotConfigured, match="nettrades-service"):
-        svc.require_service_credentials()
-
-
-def test_the_service_user_is_used_when_set(svc, monkeypatch):
-    monkeypatch.setenv("ODOO_USER", " 7 ")
-    monkeypatch.setenv("ODOO_PASSWORD", "s3cret")
-    assert svc.service_credentials() == (7, "s3cret")
-    assert svc.require_service_credentials() == (7, "s3cret")
+def test_no_module_of_the_coordinator_reads_an_odoo_setting():
+    """odoo_proxy and self_improving_service.py run in containers of their own,
+    which leave with Odoo (#269)."""
+    apart = {"tests", "odoo_proxy", "self_improving_service.py"}
+    readers = [
+        str(p.relative_to(CORE))
+        for p in sorted(CORE.rglob("*.py"))
+        if not apart & set(p.relative_to(CORE).parts)
+        and re.search(r"[\"'](ODOO_|USE_ODOO|PROXY_API_KEY)", p.read_text("utf-8"))
+    ]
+    assert readers == []
 
 
 # Any getenv of the Odoo user or password whose default names an account
@@ -171,9 +145,14 @@ def _compose_env(service):
     return dict(e.split("=", 1) for e in env if "=" in e)
 
 
-@pytest.mark.parametrize("service", ["langgraph-server", "odoo-proxy"])
-def test_compose_gives_only_the_service_user(service):
-    env = _compose_env(service)
+def test_compose_gives_the_coordinator_no_odoo_account():
+    env = _compose_env("langgraph-server")
+    assert not [k for k in env if "ODOO" in k]
+    assert not [k for k, v in env.items() if "NETTRADES_SERVICE_" in v]
+
+
+def test_compose_gives_the_proxy_only_the_service_user():
+    env = _compose_env("odoo-proxy")
     assert env["ODOO_USER"] == "${NETTRADES_SERVICE_UID:-}"
     assert env["ODOO_PASSWORD"] == "${NETTRADES_SERVICE_PASSWORD:-}"
 

@@ -344,19 +344,6 @@ services:
       # The largest request of the inference API, in MB (32 without a value).
       - NETTRADES_MAX_CHAT_BODY_MB=${NETTRADES_MAX_CHAT_BODY_MB:-}
       - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
-      - ODOO_URL=${ODOO_URL:-http://odoo:8069}
-      - ODOO_DB=${ODOO_DB:-odoo}
-      # The scoped Odoo service user only, never the administrator (#3).
-      # configure-odoo-admin.sh creates it after `docker compose up`, and
-      # phase-deploy.sh writes NETTRADES_SERVICE_UID and
-      # NETTRADES_SERVICE_PASSWORD to .env and recreates this service.
-      # Until then the Odoo calls answer "not set up"
-      # (src/core/odoo_service_user.py).
-      - ODOO_USER=${NETTRADES_SERVICE_UID:-}
-      - ODOO_PASSWORD=${NETTRADES_SERVICE_PASSWORD:-}
-      - ODOO_PROXY_URL=${ODOO_PROXY_URL:-http://odoo-proxy:8080}
-      - ODOO_API_KEY=${PROXY_API_KEY:-${ODOO_API_KEY}}
-      - USE_ODOO_PROXY=${USE_ODOO_PROXY:-true}
       - LOG_LEVEL=${LOG_LEVEL:-info}
       # LANGGRAPH_API_URL is used for URL generation (workaround for #7390)
       - LANGGRAPH_API_URL=https://${DOMAIN}/api

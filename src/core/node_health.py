@@ -434,6 +434,10 @@ class NodeHealthMonitor:
         node = self._nodes.get(node_id)
         return node is not None and node.is_healthy
 
+    def nodes(self) -> List[NodeHealth]:
+        """Every node that is known."""
+        return list(self._nodes.values())
+
     def get_healthy_nodes_by_role(self, role: str) -> List[NodeHealth]:
         """Return all healthy nodes with the given role."""
         return [n for n in self._nodes.values() if n.is_healthy and n.role == role]
