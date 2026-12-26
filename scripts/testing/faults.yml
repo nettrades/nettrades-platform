@@ -59,3 +59,10 @@ faults:
     find: "self._pair.in_flight -= 1"
     replace: "self._pair.in_flight -= 0"
     tests: [tests/test_engine_stats.py]
+
+  - id: a-changed-picture-does-not-stop-the-test-check
+    promise: weakened tests are found also when the change has files that are not text
+    file: scripts/testing/check_test_changes.py
+    find: "        errors=\"replace\",\n        check=True,"
+    replace: "        check=True,"
+    tests: [tests/test_testing_tools.py]
