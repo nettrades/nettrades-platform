@@ -536,7 +536,9 @@ def test_phase_1_generates_every_password(computer):
     assert values["DOMAIN"] == IP
     for name in ("POSTGRES_PASSWORD", "PROMETHEUS_PASSWORD", "GRAFANA_PASSWORD"):
         assert re.fullmatch(r"[A-Za-z0-9]{20,24}", values[name]), name
-    assert len({v for k, v in values.items() if k.endswith("_PASSWORD") and v}) >= 4
+    # No two are the same, and none has the template's value.
+    passwords = [v for k, v in values.items() if k.endswith("_PASSWORD") and v]
+    assert len(set(passwords)) == len(passwords) and "changeit" not in passwords
     assert stat.S_IMODE(computer.env_file.stat().st_mode) == 0o600
 
 

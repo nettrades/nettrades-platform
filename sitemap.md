@@ -60,7 +60,6 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/good-answer-fine-tuning-loop.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/grove-integration.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/HANDOFF.md
 

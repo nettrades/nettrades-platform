@@ -14,7 +14,7 @@ import yaml
 from conftest import REPO
 
 DOCKER = REPO / "deploy" / "docker"
-FILES = ["docker-compose.yaml", "docker-compose.gpu.yaml"]
+FILES = sorted(p.name for p in DOCKER.glob("docker-compose*.yaml"))
 
 # name:version@digest. The version has a full stop or a build number, so
 # "latest", "alpine" and "pg16" don't pass.

@@ -10,7 +10,6 @@ Odoo 19 Community Edition│ LGPL-3.0      │ https://github.com/odoo/odoo
 ERPGAP Website Sale      │ LGPL-3.0      │ https://github.com/erpgap/website_sale_marketplace
 Apexive Odoo LLM         │ LGPL-3.0      │ https://github.com/apexive/odoo-llm
 Grafana                  │ AGPL-3.0      │ https://github.com/grafana/grafana
-Forgejo                  │ GPL-3.0+      │ https://codeberg.org/forgejo/forgejo
 Valkey                   │ BSD-3-Clause  │ https://github.com/valkey-io/valkey
 GPUStack                 │ Apache-2.0    │ https://github.com/gpustack/gpustack
 LangGraph                │ MIT           │ https://github.com/langchain-ai/langgraph

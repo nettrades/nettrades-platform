@@ -36,11 +36,6 @@
 #   --development       Set environment to development (no hardening) [default]
 #   --regenerate-secrets Fill in missing passwords and keys in .env
 #   --reset-data        Delete all the data (asks first) and install again
-#   --with-finetune     Install fine-tuning packages (torch, unsloth, axolotl)
-#   --with-grove        Deploy Grove observability platform
-#   --with-kai          Deploy KAI Scheduler for GPU scheduling (K8s)
-#   --with-router       Install and configure the bridge module for routing
-#   --with-cuvs         Install RAPIDS cuVS for GPU-accelerated vector search
 #   --domain=ADDRESS    The web address: a domain name or an IP address
 #   --platform          Override platform detection (linux, macos, wsl)
 #
@@ -48,15 +43,12 @@
 #   - VIRTUAL ENVIRONMENT IS NOW MANDATORY – Phase 1 must create it.
 #   - All Python scripts now run inside the venv.
 #   - Added checks to ensure venv exists before any Python operations.
-#   - Added --with-grove and --with-kai options for optional components.
-#   - Added --with-router option for Sovereign AI Router mode.
 #   - Added --domain option for production external access.
 #   - Fixed gVisor installation with official repository and robust retries.
 #   - Optimised line-ending fix with a marker to skip repeated runs.
 #   - Improved Python virtual environment creation to ensure ensurepip is available.
 #   - Added platform-based gVisor verification to skip on WSL reliably.
 #   - FIXED: Moved PLATFORM detection before AUTO-FIX PERMISSIONS block.
-#   - ADDED: --with-cuvs flag for RAPIDS cuVS installation.
 #
 # UPDATES (2026-10-21):
 #   - FIXED: Moved line-ending fix to pre-flight hygiene to prevent early phase failures.
@@ -301,11 +293,6 @@ RESET_DATA=false
 FORCE=false
 UPGRADE=false
 AUTO=false
-WITH_FINETUNE=false
-WITH_GROVE=false
-WITH_KAI=false
-WITH_ROUTER=false
-WITH_CUVS=false
 WITH_DYNAMO=false
 DOMAIN=""
 PHASES_LIST=""
@@ -373,10 +360,6 @@ ${YELLOW}OPTIONS (CLI):${NC}
                           have the template's value. The others stay. Brings --force.
     --reset-data          Delete ALL the data, after a question, and install again.
     --phases=LIST         Comma-separated list of phases (overrides profile).
-    --with-finetune       Install large fine-tuning packages (torch, unsloth, axolotl).
-    --with-grove          Deploy Grove observability platform (future scaling).
-    --with-kai            Deploy KAI Scheduler for GPU scheduling (K8s).
-    --with-cuvs           Install RAPIDS cuVS for GPU-accelerated vector search.
     --with-dynamo         Download the Dynamo (vLLM) model even without an NVIDIA GPU
                           (by default Phase 2 downloads it only when one is found).
     --domain=ADDRESS      The web address, a domain name or an IP address. Without it the
@@ -393,11 +376,7 @@ ${YELLOW}EXAMPLES:${NC}
     ./nettrades-setup.sh deploy --auto          # Automated deploy (development)
     ./nettrades-setup.sh deploy --production    # Deploy with production hardening
     ./nettrades-setup.sh all --force            # Full re-deployment (keeps data)
-    ./nettrades-setup.sh all --with-finetune    # Include fine-tuning packages
-    ./nettrades-setup.sh all --with-cuvs        # Include RAPIDS cuVS
     ./nettrades-setup.sh all --production --domain=ai.company.com  # External production
-    ./nettrades-setup.sh k8s --with-kai         # Kubernetes with KAI Scheduler
-    ./nettrades-setup.sh deploy --with-grove    # Deploy with Grove observability
 EOF
 )
     printf '%b\n' "$text"
@@ -760,7 +739,6 @@ setup_dev_environment() {
     # Define requirement files
     local base_req="$PROJECT_ROOT/requirements/requirements-base.txt"
     local dev_req="$PROJECT_ROOT/requirements/requirements-dev.txt"
-    local finetune_req="$PROJECT_ROOT/requirements/requirements-finetune.txt"
 
     # Determine which requirements file to use for base
     local req_file="$dev_req"
@@ -787,38 +765,6 @@ setup_dev_environment() {
         fi
     else
         log_warning "No base requirements file found – skipping."
-    fi
-
-    # Install fine-tuning dependencies if requested
-    if [[ "$WITH_FINETUNE" == true ]]; then
-        if [[ -f "$finetune_req" ]]; then
-            log_step "Installing fine-tuning packages (torch, unsloth, axolotl) from $(basename "$finetune_req")..."
-            if [[ "$USE_UV" != false ]] && command -v uv &>/dev/null; then
-                if ! uv pip install --verbose --index-url https://pypi.org/simple/ -r "$finetune_req"; then
-                    log_error "uv fine-tune installation failed. Falling back to pip."
-                    pip install --verbose -r "$finetune_req" || {
-                        log_error "Fine-tune dependency installation failed."
-                        exit 1
-                    }
-                fi
-            else
-                pip install --verbose -r "$finetune_req" || {
-                    log_error "Fine-tune dependency installation failed."
-                    exit 1
-                }
-            fi
-        else
-            log_warning "requirements-finetune.txt not found – fine-tuning packages skipped."
-        fi
-    else
-        log_info "Skipping fine-tuning packages (use --with-finetune or answer 'y' in interactive mode)."
-    fi
-
-    # Install RAPIDS cuVS if requested (handled in phase-env.sh, but we also handle here for completeness)
-    # The main installation is done in phase-env.sh, but we pass the flag through.
-    # phase-env.sh will handle the actual installation.
-    if [[ "$WITH_CUVS" == true ]]; then
-        log_info "RAPIDS cuVS installation will be handled in Phase 1 (phase-env.sh)."
     fi
 
     # NOTE: apt-mark hold python3-jwt removed – virtual environment provides isolation
@@ -848,15 +794,6 @@ while [[ $# -gt 0 ]]; do
         --development) ENVIRONMENT="development"; ENVIRONMENT_GIVEN=true; shift ;;
         --regenerate-secrets) REGENERATE_SECRETS=true; shift ;;
         --reset-data) RESET_DATA=true; shift ;;
-        --with-finetune) WITH_FINETUNE=true; shift ;;
-        --with-router)
-            # The bridge module it installed is retired (ADR-039); routing is
-            # the Coordinator's. Accepted so old commands still run.
-            log_warning "--with-router no longer has any effect: the bridge module is retired."
-            shift ;;
-        --with-grove) WITH_GROVE=true; shift ;;
-        --with-kai) WITH_KAI=true; shift ;;
-        --with-cuvs) WITH_CUVS=true; shift ;;
         --with-dynamo) WITH_DYNAMO=true; shift ;;
         --per-user) PER_USER=true; shift ;;
         --validate-config) VALIDATE_CONFIG=true; shift ;;
@@ -915,8 +852,7 @@ if [[ "$REGENERATE_SECRETS" == "true" && "$FORCE" != "true" ]]; then
     FORCE=true
 fi
 
-export ENVIRONMENT REGENERATE_SECRETS RESET_DATA WITH_FINETUNE WITH_GROVE \
-       WITH_KAI WITH_ROUTER WITH_CUVS DOMAIN VENV_DIR PER_USER \
+export ENVIRONMENT REGENERATE_SECRETS RESET_DATA DOMAIN VENV_DIR PER_USER \
        HUB_HOST TOKEN_FILE INFERENCE_CAPABILITY SUB_HUB_MODE
 
 # Set PLATFORM for phase scripts (override if --platform given)
@@ -1337,8 +1273,6 @@ log_info "Phases: ${PHASES[*]}"
 log_info "Force: $FORCE"
 log_info "Upgrade: $UPGRADE"
 log_info "Auto: $AUTO"
-log_info "With Fine-tuning: $WITH_FINETUNE"
-log_info "With RAPIDS cuVS: $WITH_CUVS"
 log_info "Virtual Environment: $VENV_DIR"
 log_info "Platform: $PLATFORM"
 echo ""
@@ -1407,14 +1341,12 @@ for phase in "${PHASES[@]}"; do
             log_header "Phase 2 — Single-VM Deployment"
             # Ensure VENV_DIR is available for phase-deploy.sh
             export VENV_DIR
-            # Pass optional component flags to phase-deploy.sh
-            export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_ROUTER WITH_CUVS WITH_DYNAMO DOMAIN
+            export WITH_DYNAMO DOMAIN
             run_service_phase "$SCRIPT_DIR/phase-deploy.sh"
             ;;
         3)
             log_header "Phase 3 — Kubernetes Scaling"
             export VENV_DIR
-            export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_CUVS
             run_phase "$SCRIPT_DIR/phase-k8s.sh"
             ;;
         5)

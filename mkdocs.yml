@@ -185,7 +185,6 @@ nav:
           - VS Code setup: developer/vscode-setup.md
           - Self-improving: developer/self-improving.md
           - Self-improving loop: developer/self-improving-loop.md
-          - Grove integration: developer/grove-integration.md
           - Kai scheduler: developer/kai-scheduler-integration.md
           - NVIDIA Dynamo: developer/nvidia-dynamo-integration.md
           - Distributed GPU network: developer/distributed-gpu-network-trusted-vs-untrusted.md

@@ -22,7 +22,6 @@
 //   - Queue monitoring and task management
 //   - GPU marketplace integration
 //   - Node discovery and WireGuard VPN management
-//   - Grove and KAI Scheduler management
 //   - Tenant type selection and runtime configuration
 //   - gVisor enablement for untrusted tenants
 //   - Developer Mode with Wine installer (NEW)
@@ -2056,11 +2055,6 @@ registerSafe('run-install', async (event, options) => {
         auto = true,
         production = false,
         upgrade = false,
-        withFinetune = false,
-        withGrove = false,
-        withKai = false,
-        withRouter = false,
-        withCuvs = false,
         domain = '',
         phases = null,
         resetData = false,
@@ -2121,11 +2115,6 @@ registerSafe('run-install', async (event, options) => {
         if (production) args.push('--production');
         if (upgrade) args.push('--upgrade');
         if (resetData) args.push('--reset-data');
-        if (withFinetune) args.push('--with-finetune');
-        if (withGrove) args.push('--with-grove');
-        if (withKai) args.push('--with-kai');
-        if (withRouter) args.push('--with-router');
-        if (withCuvs) args.push('--with-cuvs');
         if (domain) {
             if (!/^[A-Za-z0-9.-]+$/.test(domain)) {
                 return resolve({ success: false, error: `Invalid domain: ${domain}` });
@@ -2390,107 +2379,6 @@ async function _setTenantConfig(config) {
 
 // Register the IPC handler using the extracted function.
 registerSafe('set-tenant-config', (event, config) => _setTenantConfig(config));
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Grove & KAI Scheduler Management
-// ─────────────────────────────────────────────────────────────────────────────
-
-registerSafe('get-grove-status', async () => {
-    try {
-        const result = await getDockerServiceStatus('grove');
-        return { running: result.running, error: result.error };
-    } catch (error) {
-        return { running: false, error: error.message };
-    }
-});
-
-registerSafe('get-kai-status', async () => {
-    try {
-        const result = await getDockerServiceStatus('kai-scheduler');
-        return { running: result.running, error: result.error };
-    } catch (error) {
-        return { running: false, error: error.message };
-    }
-});
-
-registerSafe('start-grove', async () => {
-    return runDockerComposeWithFile('docker-compose.grove.yaml', 'up -d grove loki tempo');
-});
-
-registerSafe('stop-grove', async () => {
-    return runDockerComposeWithFile('docker-compose.grove.yaml', 'down');
-});
-
-registerSafe('start-kai', async () => {
-    return runDockerComposeWithFile('docker-compose.kai.yaml', 'up -d kai-scheduler');
-});
-
-registerSafe('stop-kai', async () => {
-    return runDockerComposeWithFile('docker-compose.kai.yaml', 'down');
-});
-
-async function getDockerServiceStatus(serviceName) {
-    return new Promise((resolve) => {
-        const cmd = `docker compose -f ${COMPOSE_FILE} ps --format json ${serviceName}`;
-        exec(cmd, { cwd: path.dirname(COMPOSE_FILE) }, (error, stdout) => {
-            if (error) {
-                resolve({ running: false, error: error.message });
-                return;
-            }
-            try {
-                const services = JSON.parse(stdout);
-                const isRunning = services.some(s => s.State === 'running');
-                resolve({ running: isRunning });
-            } catch (e) {
-                resolve({ running: false, error: 'Failed to parse docker compose output' });
-            }
-        });
-    });
-}
-
-function runDockerComposeWithFile(composeFile, command) {
-    return new Promise((resolve) => {
-        const composePath = path.join(path.dirname(COMPOSE_FILE), composeFile);
-
-        if (!fs.existsSync(composePath)) {
-            logError(`Compose file not found: ${composePath}`);
-            resolve({ success: false, error: `Compose file not found: ${composeFile}` });
-            return;
-        }
-
-        const commandArgs = command.split(/\s+/).filter(Boolean);
-        logInfo(`Running: docker compose ${composeFiles().join(' ')} -f ${composePath} ${commandArgs.join(' ')}`);
-
-        const proc = spawn('docker', ['compose', ...composeFiles(), '-f', composePath, ...commandArgs], {
-            cwd: path.dirname(COMPOSE_FILE),
-            env: composeEnvVars(),
-            shell: false,
-        });
-
-        let output = '';
-        proc.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('platform-output', { type: 'stdout', data: text });
-        });
-
-        proc.stderr.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('platform-output', { type: 'stderr', data: text });
-        });
-
-        proc.on('close', (code) => {
-            if (code === 0) {
-                logSuccess(`Docker compose ${command} completed`);
-                resolve({ success: true, output });
-            } else {
-                logError(`Docker compose ${command} failed with code ${code}`);
-                resolve({ success: false, error: output || `Process exited with code ${code}` });
-            }
-        });
-    });
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Feature Flags

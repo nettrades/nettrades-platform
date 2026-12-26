@@ -70,15 +70,10 @@ REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
 RESET_DATA="${RESET_DATA:-false}"
 # What --reset-data deletes has to be set up again, by all of this phase.
 [[ "$RESET_DATA" != true ]] || FORCE=true
-WITH_CUVS="${WITH_CUVS:-false}"
 # --with-dynamo: download the Dynamo (vLLM) model even without an NVIDIA GPU.
 WITH_DYNAMO="${WITH_DYNAMO:-false}"
-WITH_FINETUNE="${WITH_FINETUNE:-false}"
-WITH_GROVE="${WITH_GROVE:-false}"
-WITH_KAI="${WITH_KAI:-false}"
-WITH_ROUTER="${WITH_ROUTER:-false}"
 DOMAIN="${DOMAIN:-}"
-export FORCE WITH_CUVS WITH_DYNAMO WITH_FINETUNE WITH_GROVE WITH_KAI WITH_ROUTER DOMAIN
+export FORCE WITH_DYNAMO DOMAIN
 
 WITH_WINDOWS_LAUNCHER="${WITH_WINDOWS_LAUNCHER:-false}"
 export WITH_WINDOWS_LAUNCHER
@@ -424,7 +419,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # 1. Create required directories
     # -------------------------------------------------------------------------
     log_step "Creating required directories..."
-    mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
+    mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/valkey"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
     # The web interface mounts the first and the Coordinator the second, and
@@ -599,8 +594,6 @@ RPC_ENV_EOF
 
     SECRET_VARS=(
         POSTGRES_PASSWORD
-        FORGEJO_DB_PASSWORD
-        FORGEJO_SECRET_KEY
         GRAFANA_PASSWORD
         PROMETHEUS_PASSWORD
         LANGGRAPH_API_KEY
@@ -839,30 +832,6 @@ EOF
         log_warning "init-keycloak.sh not found — skipping Keycloak set-up"
     fi
 
-    if [[ "${WITH_GROVE:-false}" == "true" ]]; then
-        log_info "Starting Grove observability stack..."
-        if [[ -f "$DEPLOY_DIR/docker-compose.grove.yaml" ]]; then
-            docker compose -f docker-compose.yaml -f docker-compose.grove.yaml up -d grove loki tempo
-            log_success "Grove stack started"
-        else
-            log_warning "docker-compose.grove.yaml not found – skipping Grove"
-        fi
-    fi
-
-    if [[ "${WITH_KAI:-false}" == "true" ]]; then
-        log_info "Starting KAI Scheduler..."
-        if [[ -f "$DEPLOY_DIR/docker-compose.kai.yaml" ]]; then
-            docker compose -f docker-compose.yaml -f docker-compose.kai.yaml up -d kai-scheduler
-            log_success "KAI Scheduler started"
-        else
-            log_warning "docker-compose.kai.yaml not found – skipping KAI Scheduler"
-        fi
-    fi
-
-    if [[ "${WITH_CUVS:-false}" == "true" ]]; then
-        log_info "RAPIDS cuVS is installed in the virtual environment and will be available for vector search."
-    fi
-
     log_success "Docker Compose stack started"
 
     # -----------------------------------------------------------------------------
@@ -913,28 +882,6 @@ EOF
             log_success "NETTRADES UI is healthy"
         fi
 
-        if [[ "${WITH_GROVE:-false}" == "true" ]]; then
-            log_info "Checking Grove health..."
-            for i in {1..30}; do
-                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8084/health 2>/dev/null); then
-                    log_success "Grove is healthy"
-                    break
-                fi
-                sleep 2
-            done
-        fi
-
-        if [[ "${WITH_KAI:-false}" == "true" ]]; then
-            log_info "Checking KAI Scheduler health..."
-            for i in {1..30}; do
-                if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:9091/health 2>/dev/null); then
-                    log_success "KAI Scheduler is healthy"
-                    break
-                fi
-                sleep 2
-            done
-        fi
-
         log_success "All services are healthy"
         return 0
     }
@@ -946,22 +893,9 @@ EOF
         exit 1
     fi
 
-    # -----------------------------------------------------------------------------
-    # Wait for Dynamo to be ready
-    # -----------------------------------------------------------------------------
-    log_step "Waiting for Dynamo to be ready..."
-    for i in {1..60}; do
-        if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models); then
-            log_success "Dynamo is ready"
-            break
-        fi
-        sleep 2
-    done
-
     # =============================================================================
     # DYNAMO SETUP
     # =============================================================================
-    log_step "Configuring NVIDIA Dynamo..."
 
     if [[ -z "${DYNAMO_API_KEY:-}" ]]; then
         DYNAMO_API_KEY=$(generate_safe_password)
@@ -970,9 +904,15 @@ EOF
         log_info "Generated DYNAMO_API_KEY and updated .env"
     fi
 
-    log_step "Waiting for Dynamo to be ready..."
+    # An engine on port 8001 is started by an administrator (the Compose
+    # profile dynamo) or by Phase 6. Without one there is nothing to wait for.
     DYNAMO_HEALTHY=false
-    for i in {1..30}; do
+    DYNAMO_TRIES=0
+    if [[ -n "$($DOCKER_CMD ps -q --filter publish=8001)" ]]; then
+        log_step "Waiting for the engine on port 8001..."
+        DYNAMO_TRIES=90
+    fi
+    for ((i = 0; i < DYNAMO_TRIES; i++)); do
         if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
             -H "Authorization: Bearer $DYNAMO_API_KEY"); then
             DYNAMO_HEALTHY=true
@@ -983,7 +923,7 @@ EOF
     done
 
     if [[ "$DYNAMO_HEALTHY" == false ]]; then
-        log_warning "Dynamo is not responding. Will use llama.cpp fallback."
+        [[ "$DYNAMO_TRIES" == 0 ]] || log_warning "The engine on port 8001 doesn't answer. llama.cpp answers instead."
     else
         MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
         if grep -q '"data":\[\]' <<<"$MODEL_LIST"; then
@@ -1021,7 +961,7 @@ EOF
         LLM_BASE_URL="http://dynamo:8000/v1"
         OPENAI_API_KEY="$DYNAMO_API_KEY"
     else
-        log_warning "Dynamo not available or not ready. Falling back to llama.cpp (CPU)."
+        log_success "The built-in engine llama.cpp answers"
         LLM_BASE_URL="http://llama-cpp:8080/v1"
         OPENAI_API_KEY="dummy"
     fi
@@ -1354,18 +1294,12 @@ EOF
     echo "Access the services:"
     echo "  Chat:           https://${DOMAIN:-localhost}/chat"
     echo "  Administration: https://${DOMAIN:-localhost}/admin   (your first sign-in: ./scripts/nettrades first-sign-in)"
-    if [[ "${WITH_GROVE:-false}" == "true" ]]; then
-        echo "  Grove:     http://localhost:8084  (observability dashboard)"
-        echo "  Loki:      http://localhost:3100  (logs)"
-        echo "  Tempo:     http://localhost:3200  (traces)"
-    fi
-    if [[ "${WITH_KAI:-false}" == "true" ]]; then
-        echo "  KAI Scheduler: http://localhost:9091  (GPU scheduling)"
-    fi
     echo "  Grafana:   http://localhost:3001  (admin / password in .env GRAFANA_PASSWORD)"
     echo "  Prometheus: http://localhost:9090 (admin / password in .env PROMETHEUS_PASSWORD)"
-    echo "  Dynamo:    http://localhost:8001  (primary inference, API key in .env DYNAMO_API_KEY)"
-    echo "  llama.cpp: http://localhost:8080  (fallback inference, includes built-in UI)"
+    if [[ "$DYNAMO_HEALTHY" == true ]]; then
+        echo "  Engine:    http://localhost:8001  (API key in .env DYNAMO_API_KEY)"
+    fi
+    echo "  llama.cpp: http://localhost:8080  (with its own page)"
     echo ""
     if [[ "$ENVIRONMENT" == "production" ]]; then
         echo ""

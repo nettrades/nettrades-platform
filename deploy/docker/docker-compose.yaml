@@ -77,7 +77,6 @@ volumes:
   dynamo_data:
     driver: local
   valkey_data:
-  forgejo_data:
   prometheus_data:
   grafana_data:
   alertmanager_data:

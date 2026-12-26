@@ -3128,29 +3128,7 @@
                 </div>
 
                 <div id="deploy-step-2" style="display:none;">
-                    <h3 style="margin-bottom:12px;">Step 2: Select Optional Modules</h3>
-                    <div class="module-options" style="margin:16px 0;padding:16px;background:rgba(255,255,255,0.04);border-radius:12px;border:1px solid rgba(255,255,255,0.06);">
-                        <label style="display:block;padding:6px 0;font-size:14px;cursor:pointer;">
-                            <input type="checkbox" name="module-finetune" value="finetune"> Fine‑Tuning (Unsloth/Axolotl)
-                            <span style="display:block;font-size:12px;color:#6a6a7a;margin-left:24px;">Train and fine-tune models on your GPUs.</span>
-                        </label>
-                        <label style="display:block;padding:6px 0;font-size:14px;cursor:pointer;">
-                            <input type="checkbox" name="module-grove" value="grove"> Grove Observability
-                            <span style="display:block;font-size:12px;color:#6a6a7a;margin-left:24px;">Prometheus, Loki, Tempo monitoring stack.</span>
-                        </label>
-                        <label style="display:block;padding:6px 0;font-size:14px;cursor:pointer;">
-                            <input type="checkbox" name="module-kai" value="kai"> KAI Scheduler
-                            <span style="display:block;font-size:12px;color:#6a6a7a;margin-left:24px;">GPU scheduling for Kubernetes clusters.</span>
-                        </label>
-                        <label style="display:block;padding:6px 0;font-size:14px;cursor:pointer;">
-                            <input type="checkbox" name="module-router" value="router"> Router Mode (Bridge Module)
-                            <span style="display:block;font-size:12px;color:#6a6a7a;margin-left:24px;">Enable this node to route requests to other GPU nodes.</span>
-                        </label>
-                        <label style="display:block;padding:6px 0;font-size:14px;cursor:pointer;">
-                            <input type="checkbox" name="module-cuvs" value="cuvs"> RAPIDS cuVS (GPU-Accelerated Vector Search)
-                            <span style="display:block;font-size:12px;color:#6a6a7a;margin-left:24px;">Install cuVS for GPU-accelerated vector search. Requires NVIDIA GPU.</span>
-                        </label>
-                    </div>
+                    <h3 style="margin-bottom:12px;">Step 2: Settings</h3>
                     <div style="margin:12px 0;">
                         <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;">
                             <input type="radio" name="env" value="development" checked> 🛠️ Development
@@ -4063,10 +4041,6 @@
                     force: document.getElementById('deploy-force')?.checked || false,
                     auto: document.getElementById('deploy-auto')?.checked || false,
                     upgrade: document.getElementById('deploy-upgrade')?.checked || false,
-                    withFinetune: document.querySelector('input[name="module-finetune"]')?.checked || false,
-                    withGrove: document.querySelector('input[name="module-grove"]')?.checked || false,
-                    withKai: document.querySelector('input[name="module-kai"]')?.checked || false,
-                    withRouter: document.querySelector('input[name="module-router"]')?.checked || false,
                     domain: domain,
                     phases: state.selectedPhases || [],
                     resetData: false,
@@ -4215,10 +4189,6 @@
             const force = document.getElementById('deploy-force')?.checked || false;
             const auto = document.getElementById('deploy-auto')?.checked || false;
             const upgrade = document.getElementById('deploy-upgrade')?.checked || false;
-            const withFinetune = document.querySelector('input[name="module-finetune"]')?.checked || false;
-            const withGrove = document.querySelector('input[name="module-grove"]')?.checked || false;
-            const withKai = document.querySelector('input[name="module-kai"]')?.checked || false;
-            const withRouter = document.querySelector('input[name="module-router"]')?.checked || false;
             const domain = document.getElementById('domain-input')?.value || '';
             if (environment === 'production' && !domain) { showToast('For production deployments, please enter a domain name.', 'warning'); return; }
             const options = {
@@ -4227,10 +4197,6 @@
                 force,
                 auto,
                 upgrade,
-                withFinetune,
-                withGrove,
-                withKai,
-                withRouter,
                 domain,
                 phases: state.selectedPhases || [],
                 resetData: false,
@@ -4280,11 +4246,6 @@
             html += hardware.k8sDetected ? `<div class="hardware-item success">☸️ Kubernetes cluster detected</div>` : `<div class="hardware-item warning">⚠️ No Kubernetes cluster detected</div>`;
             html += hardware.dockerInstalled ? `<div class="hardware-item success">🐳 Docker installed</div>` : `<div class="hardware-item error">❌ Docker not installed</div>`;
             container.innerHTML = html;
-            const hasLargeGPU = hardware.gpus.some(g => { const match = g.memoryTotal?.match(/(\d+)/); if (match) return parseInt(match[1]) > 16000; return false; });
-            const finetuneCheckbox = document.querySelector('input[name="module-finetune"]');
-            if (finetuneCheckbox && hasLargeGPU) finetuneCheckbox.checked = true;
-            const kaiCheckbox = document.querySelector('input[name="module-kai"]');
-            if (kaiCheckbox && !hardware.k8sDetected) { kaiCheckbox.disabled = true; kaiCheckbox.parentElement.title = 'Requires Kubernetes cluster'; }
             safeSetText('gpu-count', hardware.gpus.length);
             safeSetText('dashboard-gpu-count', hardware.gpus.length);
         };
@@ -4575,36 +4536,6 @@
         }
 
         // ─── Toggles ───
-        window.toggleGrove = async function() {
-            const toggle = document.getElementById('grove-toggle');
-            const statusText = document.getElementById('grove-status-text');
-            if (toggle.classList.contains('active')) {
-                const result = await window.api.stopGrove();
-                if (result.success) { toggle.classList.remove('active'); statusText.textContent = 'OFF'; showToast('Grove stopped', 'info'); }
-                else { showToast(`Failed to stop Grove: ${result.error}`, 'error'); }
-            } else {
-                const result = await window.api.startGrove();
-                if (result.success) { toggle.classList.add('active'); statusText.textContent = 'ON'; showToast('Grove started', 'success'); }
-                else { showToast(`Failed to start Grove: ${result.error}`, 'error'); }
-            }
-        };
-
-        window.toggleKAI = async function() {
-            const toggle = document.getElementById('kai-toggle');
-            const statusText = document.getElementById('kai-status-text');
-            if (toggle.classList.contains('active')) {
-                const result = await window.api.stopKAI();
-                if (result.success) { toggle.classList.remove('active'); statusText.textContent = 'OFF'; showToast('KAI Scheduler stopped', 'info'); }
-                else { showToast(`Failed to stop KAI: ${result.error}`, 'error'); }
-            } else {
-                const result = await window.api.startKAI();
-                if (result.success) { toggle.classList.add('active'); statusText.textContent = 'ON'; showToast('KAI Scheduler started', 'success'); }
-                else { showToast(`Failed to start KAI: ${result.error}`, 'error'); }
-            }
-        };
-
-        window.toggleFinetune = function() { showToast('Fine-tuning toggle coming soon', 'warning'); };
-
         // ─── Container auto-refresh ───
         let containerAutoRefresh = true;
         let containerRefreshInterval = null;
@@ -4647,9 +4578,6 @@
         window.formatSize = formatSize;
         window.escapeHtml = escapeHtml;
         window.detectHardware = detectHardware;
-        window.toggleGrove = toggleGrove;
-        window.toggleKAI = toggleKAI;
-        window.toggleFinetune = toggleFinetune;
         window.toggleContainerAutoRefresh = toggleContainerAutoRefresh;
         window.clearInstallLog = clearInstallLog;
         window.copyInstallLog = copyInstallLog;
