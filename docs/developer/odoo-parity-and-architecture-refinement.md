@@ -90,14 +90,14 @@ The inventory that #272 asks for: the 42 files in `odoo-modules/*/views/` and th
 | **fairness:** `fairness_audit_views`, `fairness_config_views`, `fairness_dashboard_views` | **Here:** Fairness |
 | **gpu_admin:** `gpu_node_views`, `gpu_dashboard_templates` | **Here:** Nodes |
 | gpu_admin: `gpu_cluster_views` | **Here:** Cluster |
-| gpu_admin: `gpu_registration_token_views` | **Here:** the Launcher's Tokens. In the web console: still to be built (#272) |
+| gpu_admin: `gpu_registration_token_views` | **Here:** Nodes, and the Launcher's Tokens |
 | gpu_admin: `inference_model_policy_views` | **Here:** AI models (the rules), Routing |
 | gpu_admin: `multimodal_config_views` | Speech is **here** (Voice & Speech). Other kinds of models are registered as inference providers (#250) |
 | gpu_admin: `gpu_schedule_views`, `gpu_token_economics_views` | #201 and HUB (ADR-037, ADR-046) |
 | **llm_config:** `llm_company_config_views` | **Here:** AI models, for the organisation and for each workspace |
 | **onboarding:** `onboarding_wizard`, `res_partner_views`, `onboarding_templates` | ADR-043 decision 11: with the recruitment agent (#268) |
 | **self_improving:** `loop_cycle_views`, `training_pipeline_views`, `trigger_config_views`, `trigger_event_views`, `self_improving_config_views`, `menu_views` | #239 (ADR-039, stages B and C) |
-| **wireguard:** `wireguard_peer_views`, `wireguard_menu` | The peers are in the API (`/wireguard/users`); a screen is still to be built (#272) |
+| **wireguard:** `wireguard_peer_views`, `wireguard_menu` | The peers are in the API (`/api/wireguard/users`). A screen comes when the server applies a change by itself: today somebody has to run a command there ([WireGuard](wireguard.md)) |
 
 New in the platform, with no screen in Odoo before: workspaces, API keys and accounts for machines, invitations with a first password, settings with their limits, background jobs, files, and one list of every change.
 

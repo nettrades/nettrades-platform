@@ -406,7 +406,9 @@ def test_enrolment_tokens_need_an_admin_or_operator(coordinator):
     assert made.status_code == 201, made.text
     token_id = made.json()["id"]
     r = client.get("/nodes/enrolment-tokens", headers=op)
-    assert r.status_code == 200 and [t["id"] for t in r.json()["tokens"]] == [token_id]
+    listed = [(t["id"], t["created_by_name"]) for t in r.json()["tokens"]]
+    assert r.status_code == 200 and listed == [(token_id, "olga")]
+    assert made.json()["token"] not in r.text
     for who in ("mia", "aud"):
         other = bearer(token(who))
         assert client.get("/nodes/enrolment-tokens", headers=other).status_code == 403

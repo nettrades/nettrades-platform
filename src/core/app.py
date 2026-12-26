@@ -1092,7 +1092,13 @@ async def list_enrolment_tokens(
     which is not stored."""
     pool = _require_infra_pool()
     rows = await node_enrolment.list_tokens(pool, include_closed=include_closed)
-    return {"tokens": [_token_row(r) for r in rows]}
+    names = await tenancy.names_of(pool, {r["created_by"] for r in rows})
+    return {
+        "tokens": [
+            {**_token_row(r), "created_by_name": names.get(r["created_by"], "")}
+            for r in rows
+        ]
+    }
 
 
 @app.post("/nodes/enrolment-tokens/{token_id}/revoke")

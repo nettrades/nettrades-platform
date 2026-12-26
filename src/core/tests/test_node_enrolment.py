@@ -762,7 +762,7 @@ def test_token_routes_list_and_revoke(monkeypatch, infra, pg_database):
         assert r.status_code == 200, r.text
         (row,) = r.json()["tokens"]
         assert row["id"] == token_id and row["state"] == "open"
-        assert set(row) == TOKEN_FIELDS
+        assert set(row) == TOKEN_FIELDS | {"created_by_name"}
         assert token not in r.text
 
         r = c.post(f"/nodes/enrolment-tokens/{token_id}/revoke", headers=KEY)

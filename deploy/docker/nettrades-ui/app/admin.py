@@ -277,6 +277,13 @@ PASSED_ON = [
     ("GET", r"inference/engines"),
     ("POST", r"inference/route-preview"),
 ]
+# Only on the web page (static/node-tokens.js). The Launcher makes these tokens
+# itself, so that they stay out of its page.
+NODE_TOKENS = [
+    ("GET", r"nodes/enrolment-tokens"),
+    ("POST", r"nodes/enrolment-tokens"),
+    ("POST", r"nodes/enrolment-tokens/[0-9]{1,18}/revoke"),
+]
 
 
 @router.api_route(
@@ -285,7 +292,8 @@ PASSED_ON = [
 async def ask_the_coordinator(
     path: str, request: Request, user=Depends(require_console)
 ):
-    if not any(m == request.method and re.fullmatch(p, path) for m, p in PASSED_ON):
+    known = PASSED_ON + NODE_TOKENS
+    if not any(m == request.method and re.fullmatch(p, path) for m, p in known):
         raise HTTPException(status_code=404, detail="Not found")
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:

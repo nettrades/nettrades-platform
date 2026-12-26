@@ -66,6 +66,23 @@ def test_nobody_else_can():
     assert asked == []
 
 
+def test_tokens_for_computers_only_on_the_web_page():
+    # The Launcher makes them in its main process, so that they stay out of its
+    # page (launcher/enrolment-tokens.js).
+    sent = [
+        ("GET", "/nodes/enrolment-tokens", None),
+        ("POST", "/nodes/enrolment-tokens", {"role": "rpc_worker"}),
+        ("POST", "/nodes/enrolment-tokens/12/revoke", None),
+    ]
+    out, asked = run(*((ADA, m, body, (200, {}), API + p) for m, p, body in sent))
+    assert [status for status, _ in out] == [200] * 3 and len(asked) == 3
+    others = ["nodes/enrol", "nodes/enrolment-tokens/x/revoke", "nodes/abc/revoke"]
+    out, asked = run(*((ADA, "POST", {}, (200, {}), f"{API}/{p}") for p in others))
+    assert [status for status, _ in out] == [404] * 3 and asked == []
+    launcher = (REPO / "launcher/coordinator-api.js").read_text(encoding="utf-8")
+    assert "nodes/enrolment-tokens" not in launcher
+
+
 def test_nothing_else_is_passed_on():
     others = [
         ("DELETE", "application-keys"),
