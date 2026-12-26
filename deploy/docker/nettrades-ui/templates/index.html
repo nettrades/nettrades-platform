@@ -98,7 +98,7 @@
                 <textarea id="message-input" rows="1"
                           placeholder="Write a message…"
                           title="Enter sends, Shift+Enter starts a new line"></textarea>
-                <button class="voice-btn" id="voice-btn" title="Voice input">🎤</button>
+                {% if speech %}<button class="voice-btn" id="voice-btn" title="Voice input">🎤</button>{% endif %}
                 <button class="send-btn" id="send-btn" title="Send">➤</button>
             </div>
             <div class="input-hint" id="input-hint"></div>

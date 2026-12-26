@@ -237,6 +237,7 @@ nettrades-node/x86/
 # -----------------------------------------------------------------------------
 deploy/docker/hub-manifest.json
 deploy/docker/rpc.env
+deploy/docker/.modules.lock
 
 # -----------------------------------------------------------------------------
 # OpenBao secret store — NEVER commit

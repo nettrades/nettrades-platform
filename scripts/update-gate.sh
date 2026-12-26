@@ -25,6 +25,16 @@ if ! checks="$(bash "$SCRIPT_DIR/verify-deployment.sh" 2>&1)"; then
     exit 1
 fi
 
+# Without models of its own, other computers answer: nothing to ask here.
+if ! modules="$(python3 "$SCRIPT_DIR/modules.py" profiles)"; then
+    echo "Which modules are on can't be read (nettrades modules)." >&2
+    exit 1
+fi
+if [[ ",$modules," != *,models,* ]]; then
+    echo "All checks passed. The models are on other computers."
+    exit 0
+fi
+
 # The engine has to load the model first, which takes a while after a start:
 # curl then gets 503, and the updater asks again.
 if ! answer="$(bash "$SCRIPT_DIR/compose.sh" exec -T llama-cpp         curl -fsS --max-time 120 http://127.0.0.1:8080/v1/chat/completions         -H 'Content-Type: application/json'         -d '{"max_tokens":1,"messages":[{"role":"user","content":"Say yes."}]}' 2>&1)"     || [[ "$answer" != *'"choices"'* ]]; then

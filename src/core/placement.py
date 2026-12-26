@@ -100,6 +100,7 @@ import engine_stats
 import inference_providers
 import model_rules
 import operational_mode
+import platform_modules
 import router_policy
 import rpc_scheduler
 
@@ -603,7 +604,8 @@ def _for_model(
     # The NODEs, unless they don't have the model or the mode forbids their
     # address. Without a model name their engine's own default answers.
     ranked: list[tuple[_Order, Placement]] = []
-    if model is not None and model not in now.local_models:
+    not_installed = now.local_refusal == NO_LOCAL_ENGINE
+    if model is not None and model not in now.local_models and not not_installed:
         before_nodes = f"no NODE serves model {model!r}"
         excluded.append(Excluded(NODES, model, before_nodes))
     elif now.local_refusal:
@@ -823,10 +825,26 @@ def default_now() -> tuple[Optional[str], str]:
     return None, "nodes"
 
 
+NO_LOCAL_ENGINE = (
+    "this computer has no models of its own (the module models is off):"
+    " add an AI server or an RPC cluster"
+)
+
+
+def without_local_engine() -> bool:
+    """Whether the address is that of the built-in engine, and it isn't
+    installed. An administrator's own model server needs no module."""
+    return local_endpoint()[0] == DEFAULT_LOCAL_BASE and not platform_modules.on(
+        "models"
+    )
+
+
 def local_models() -> frozenset[str]:
     """The models the NODEs are known to serve: those NETTRADES_LOCAL_MODELS
     lists, comma-separated; else what their engine answered when it was asked
     (ask_nodes()); before that, MODEL_NAME, the model it was set up with."""
+    if without_local_engine():
+        return frozenset()
     listed = os.environ.get("NETTRADES_LOCAL_MODELS", "").split(",")
     names = frozenset(m.strip() for m in listed if m.strip())
     if names:
@@ -854,7 +872,7 @@ async def ask_nodes() -> None:
     base, key = local_endpoint()
     if os.environ.get("NETTRADES_LOCAL_MODELS", "").strip():
         return
-    if refusal(operational_mode.cached_mode(), base):
+    if nodes_refusal(operational_mode.cached_mode()):
         return
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
@@ -941,7 +959,9 @@ def refusal(mode: str, url: str) -> Optional[str]:
 
 
 def nodes_refusal(mode: str) -> Optional[str]:
-    """Why the NODEs may not be used in this mode, or None."""
+    """Why the NODEs can't be used in this mode, or None."""
+    if without_local_engine():
+        return NO_LOCAL_ENGINE
     return refusal(mode, local_endpoint()[0])
 
 

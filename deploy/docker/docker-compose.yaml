@@ -171,6 +171,7 @@ services:
   # 3. POSTGRES EXPORTER - Prometheus Metrics for PostgreSQL
   # =========================================================================
   postgres-exporter:
+    profiles: ["monitoring"]
     image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
     environment:
       DATA_SOURCE_NAME: "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/postgres?sslmode=disable"
@@ -306,6 +307,8 @@ services:
       - NETTRADES_GATEWAY_URL=http://connector-gateway:8080
       # The document reader (#281).
       - NETTRADES_READER_URL=http://document-reader:8080
+      # Which modules are on (deploy/docker/catalogue.json)
+      - NETTRADES_MODULES=${COMPOSE_PROFILES-models,documents,speech,monitoring,cluster}
       # What finds passages of documents by what they mean. Empty: they are
       # found by their words only.
       - NETTRADES_EMBEDDER_URL=${NETTRADES_EMBEDDER_URL-http://embedder:8080}
@@ -431,15 +434,14 @@ services:
   # =========================================================================
   # 6a.1 CLAMAV - malware scanner for uploaded files (#274), optional
   # =========================================================================
-  # Start it with `docker compose --profile scan up -d clamav`, wait until it
-  # is healthy, then set NETTRADES_FILE_SCANNER=clamav:3310. It needs about
-  # 2 GB of memory, and downloads its signatures: at the first start and once
+  # `nettrades modules add scanner` starts it, and uses it once it works. It
+  # needs about 2 GB of memory, and downloads its signatures: at the first start and once
   # a day. No host port: clamd has no sign-in. What it is checking is in
   # memory (tmpfs), never on the disk.
   # =========================================================================
   clamav:
     image: clamav/clamav:1.5.5-debian@sha256:9234a767ae79dcafedd3027e434316a1aba9c57465127b2c65692402efde740a
-    profiles: ["scan"]
+    profiles: ["scanner"]
     restart: unless-stopped
     networks:
       - internal
@@ -591,6 +593,8 @@ services:
       - UI_API_KEY=${UI_API_KEY}
       - API_BASE_URL=https://${DOMAIN}
       - ASR_SERVICE_URL=${ASR_SERVICE_URL:-http://asr:9000}
+      # Which modules are on (deploy/docker/catalogue.json)
+      - NETTRADES_MODULES=${COMPOSE_PROFILES-models,documents,speech,monitoring,cluster}
       - ASR_MODEL=${ASR_MODEL:-sensevoice-q8}
       - LANGGRAPH_STUDIO_URL=${LANGGRAPH_STUDIO_URL:-}
     networks:
@@ -598,7 +602,6 @@ services:
       - internal
     depends_on:
       - langgraph-server
-      - asr
       - valkey
     labels:
       - traefik.enable=true
@@ -625,6 +628,7 @@ services:
   # 8. ASR - voice-to-text microservice (FunASR SenseVoice)
   # =========================================================================
   asr:
+    profiles: ["speech"]
     build:
       context: ./nettrades-ui/asr_service
     container_name: asr
@@ -737,6 +741,7 @@ services:
   # with it. 2048 tokens for each of four texts at a time.
   # =========================================================================
   embedder:
+    profiles: ["documents"]
     image: ghcr.io/ggml-org/llama.cpp:server-b13709@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9
     container_name: embedder
     restart: unless-stopped
@@ -913,6 +918,7 @@ services:
   # 13. LLAMA.CPP – Primary local inference (GPU-accelerated via WSL)
   # =========================================================================
   llama-cpp:
+    profiles: ["models"]
     # CPU image by default. The GPU overlay (docker-compose.gpu.yaml) swaps
     # this for the CUDA build on hosts that have an NVIDIA GPU.
     image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-b13709@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9}
@@ -960,6 +966,7 @@ services:
   # 15. PROMETHEUS - Metrics Collection
   # =========================================================================
   prometheus:
+    profiles: ["monitoring"]
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: prometheus
     restart: unless-stopped
@@ -997,6 +1004,7 @@ services:
   # 16. ALERTMANAGER - Prometheus Alerting
   # =========================================================================
   alertmanager:
+    profiles: ["monitoring"]
     image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     container_name: alertmanager
     restart: unless-stopped
@@ -1019,6 +1027,7 @@ services:
   # 17. GRAFANA - Visualisation Dashboard
   # =========================================================================
   grafana:
+    profiles: ["monitoring"]
     image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
     container_name: grafana
     restart: unless-stopped
@@ -1066,6 +1075,7 @@ services:
   # 18. NODE EXPORTER - System Metrics for Prometheus
   # =========================================================================
   node_exporter:
+    profiles: ["monitoring"]
     image: prom/node-exporter:v1.13.1@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe
     container_name: node_exporter
     restart: unless-stopped
@@ -1102,6 +1112,7 @@ services:
   # runs, only the small program that waits for an order.
   # =========================================================================
   llama-rpc-master:
+    profiles: ["cluster"]
     build:
       context: ../../
       dockerfile: deploy/docker/Dockerfile.cluster-engine
@@ -1152,6 +1163,7 @@ services:
   # the Audar decoder plus its mandatory audio projector on port 8081.
   # The asr proxy container calls this as http://llama-asr:8081.
   llama-asr:
+    profiles: ["speech"]
     image: ${LLAMA_ASR_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-b13709@sha256:0bdbfe8a95b3dfb83830697b688eaf14dbd2ca890eab3eb88626d7d42e28d1e9}
     container_name: llama-asr
     restart: unless-stopped

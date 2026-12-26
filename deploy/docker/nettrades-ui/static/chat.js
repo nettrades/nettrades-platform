@@ -433,7 +433,8 @@ function renderAttachments() {
 let mediaRecorder = null;
 let audioChunks = [];
 
-el.voiceBtn.addEventListener('click', async () => {
+// No microphone when the module speech is off
+el.voiceBtn?.addEventListener('click', async () => {
     if (mediaRecorder && mediaRecorder.state === 'recording') {
         mediaRecorder.stop();
         return;
@@ -550,7 +551,7 @@ function chosen() {
 /** The chat is only for people who are signed in, and nobody is. */
 function askToLogIn() {
     el.modelSelect.hidden = true;
-    for (const part of [el.messageInput, el.attachBtn, el.voiceBtn, el.sendBtn]) part.disabled = true;
+    for (const part of [el.messageInput, el.attachBtn, el.voiceBtn, el.sendBtn]) if (part) part.disabled = true;
     el.messageInput.placeholder = 'Sign in to chat';
     el.emptyState.querySelector('.chips').replaceChildren(h('a', { href: LOGIN, class: 'login-link' }, 'Sign in to chat'));
 }

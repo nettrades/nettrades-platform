@@ -179,8 +179,17 @@ def installed(tmp_path):
     root = tmp_path / "an installation"
     (root / "scripts" / "lib").mkdir(parents=True)
     (root / "deploy" / "docker").mkdir(parents=True)
-    for name in ("compose.sh", "update-gate.sh", "nettrades", "nettrades-updater"):
+    for name in (
+        "compose.sh",
+        "update-gate.sh",
+        "modules.py",
+        "nettrades",
+        "nettrades-updater",
+    ):
         (root / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
+    catalogue = "deploy/docker/catalogue.json"
+    (root / catalogue).write_bytes((SCRIPTS.parent / catalogue).read_bytes())
+    (root / "deploy/docker/.env").write_text("COMPOSE_PROFILES=models\n")
     lib = "lib/compose-gpu.sh"
     (root / "scripts" / lib).write_bytes((SCRIPTS / lib).read_bytes())
     stubs = tmp_path / "bin"
@@ -250,6 +259,20 @@ def test_the_gate(installed, checks, answer, code, says):
     assert says in done.stdout + done.stderr
     assert "✓ one" not in done.stdout + done.stderr
     assert ("llama-cpp" in called) == (checks == "exit 0")
+
+
+def test_the_gate_asks_no_model_where_there_is_none(installed):
+    root, run = installed
+    (root / "scripts" / "verify-deployment.sh").write_text("exit 0\n")
+    (root / "deploy/docker/.env").write_text("COMPOSE_PROFILES=documents\n")
+    done, called = run("update-gate.sh", ANSWER="")
+    assert done.returncode == 0 and "on other computers" in done.stdout
+    assert "llama-cpp" not in called
+
+    # Not knowing it is no reason to pass.
+    (root / "deploy/docker/catalogue.json").unlink()
+    done, _ = run("update-gate.sh", ANSWER='{"choices":[]}')
+    assert done.returncode == 1 and "can't be read" in done.stderr
 
 
 def test_nettrades_upgrade_uses_the_updater_of_a_release(installed):

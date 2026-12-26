@@ -68,7 +68,12 @@ cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
 
 # ─── Milestone 1: Core containers up ────────────────────────────────────────
 section "Milestone 1: Core containers up and healthy"
-for svc in postgres langgraph-server nettrades-ui valkey llama-cpp connector-gateway document-reader embedder; do
+# With them, those of the modules that are on (nettrades modules).
+if ! MODULE_SERVICES="$(python3 "$SCRIPT_DIR/modules.py" services)"; then
+    fail "which modules are on can't be read"
+fi
+# shellcheck disable=SC2086  # names of services, one word each
+for svc in postgres langgraph-server nettrades-ui valkey connector-gateway document-reader $MODULE_SERVICES; do
     if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
         pass "$svc container is running"
     else

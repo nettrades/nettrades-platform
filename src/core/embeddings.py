@@ -29,6 +29,8 @@ from typing import Optional
 import httpx
 import numpy as np
 
+import platform_modules
+
 MODEL = "embeddinggemma-2"
 SIZE = 512
 TABLE = "nettrades_document_vector"
@@ -48,10 +50,12 @@ class Unavailable(Exception):
 
 
 def configure_from(env, *, transport=None) -> None:
-    """NETTRADES_EMBEDDER_URL: where it is; empty: there is none, and
-    documents are found by their words only."""
+    """NETTRADES_EMBEDDER_URL: where it is; empty, or the module documents is
+    off: there is none, and documents are found by their words only."""
     global _client
     url = env.get("NETTRADES_EMBEDDER_URL", "").strip()
+    if not platform_modules.on("documents", env):
+        url = ""
     _client = (
         httpx.AsyncClient(
             base_url=url, transport=transport, timeout=TIMEOUT, trust_env=False

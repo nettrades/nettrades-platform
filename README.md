@@ -697,6 +697,7 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 | `--development` | Development mode, recorded at the first installation [default] |
 | `--regenerate-secrets` | Fill in the passwords and keys in `.env` that are empty or still have the template's value. The others stay. Brings `--force` |
 | `--phases=0,1,2` | Run these phases instead of the profile's |
+| `--modules=LIST` | The [optional parts](docs/developer/modules.md) of the Coordinator: `models`, `documents`, `speech`, `monitoring`, `cluster`, `scanner`. Without it: all but `scanner` |
 | `--with-dynamo` | Download the model for Dynamo (vLLM) even without an NVIDIA GPU |
 | `--hub-host=IP` | For the profile `node`: the Coordinator's address |
 | `--token-file=FILE` | For the profile `node`: the file with the token from the Coordinator; `-` reads it from standard input |

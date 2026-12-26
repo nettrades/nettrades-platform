@@ -54,6 +54,12 @@ if phase_completed 5; then
 fi
 
 # How Docker is called (with or without sudo), decided once for this script.
+MODULES="$(python3 "$SCRIPT_DIR/modules.py" profiles)" || exit 1
+if [[ ",$MODULES," != *,monitoring,* ]]; then
+    log_success "Monitoring is off. To turn it on: ./scripts/nettrades modules add monitoring"
+    exit 0
+fi
+
 init_docker_cmd
 
 # -----------------------------------------------------------------------------

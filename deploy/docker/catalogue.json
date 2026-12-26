@@ -1,0 +1,185 @@
+{
+  "about": "What can be installed (#589). Read by scripts/modules.py, nettrades-setup.sh and the Launcher's Deploy tab. docs/developer/modules.md explains the fields.",
+  "version": 1,
+  "setups": [
+    {
+      "id": "node",
+      "name": "Private AI on this computer",
+      "summary": "Chat with an AI model that runs on this computer. It comes with the Launcher, so there is nothing more to install.",
+      "for": "One person",
+      "state": "available",
+      "includes": ["Chat", "Models that fit this computer", "A local address for your other programs"],
+      "needs": { "os": ["linux", "windows", "macos"] },
+      "docs": "docs/user/getting-started.md"
+    },
+    {
+      "id": "box",
+      "name": "Sovereign AI in a Box",
+      "summary": "Everything on one computer in your network: chat for all your people, their documents, experts, API keys and administration. No data leaves it.",
+      "for": "A team or an organisation",
+      "state": "available",
+      "recommended": true,
+      "profile": "coordinator",
+      "modules": ["models", "documents", "speech", "monitoring", "cluster"],
+      "includes": ["Web chat", "AI Router", "Ask Someone", "Sign-in and roles", "Nightly backups"],
+      "asks": ["address"],
+      "needs": { "os": ["linux"], "memory_gb": 16, "disk_gb": 60, "cores": 4 },
+      "docs": "docs/developer/single-vm-deployment.md"
+    },
+    {
+      "id": "router",
+      "name": "Sovereign AI Router",
+      "summary": "One address for all your AI servers. It signs people in, applies your rules and sends each question to the best server. This computer needs no graphics card, because the other servers answer.",
+      "for": "An organisation with its own AI servers",
+      "state": "available",
+      "profile": "coordinator",
+      "modules": ["documents", "monitoring", "cluster"],
+      "includes": ["AI Router with failover", "Web chat", "API keys", "Sign-in and roles", "Nightly backups"],
+      "asks": ["address"],
+      "needs": { "os": ["linux"], "memory_gb": 8, "disk_gb": 40, "cores": 4 },
+      "docs": "docs/developer/ai-router.md"
+    },
+    {
+      "id": "website",
+      "name": "Production website",
+      "summary": "Sovereign AI in a Box with a public address, for people who work from anywhere. It gets its certificate by itself and renews it.",
+      "for": "An organisation with people outside its network",
+      "state": "available",
+      "profile": "coordinator",
+      "production": true,
+      "modules": ["models", "documents", "speech", "monitoring", "cluster", "scanner"],
+      "includes": ["Everything of the Box", "A certificate from Let's Encrypt", "Malware scanner for uploads"],
+      "asks": ["domain"],
+      "needs": { "os": ["linux"], "memory_gb": 16, "disk_gb": 60, "cores": 4 },
+      "before": "The domain name, and id. in front of it, must point to this computer, and the ports 80 and 443 must be open.",
+      "docs": "docs/developer/single-vm-deployment.md"
+    },
+    {
+      "id": "worker",
+      "name": "GPU worker",
+      "summary": "Lend this computer's graphics cards to a Coordinator that you already have, so that bigger models fit.",
+      "for": "A computer with a graphics card beside a Coordinator",
+      "state": "available",
+      "profile": "node",
+      "includes": ["The NODE service", "Limits that protect this computer"],
+      "asks": ["coordinator", "token"],
+      "needs": { "os": ["linux"], "disk_gb": 20, "gpu": "nvidia" },
+      "docs": "docs/developer/rpc-clusters.md"
+    },
+    {
+      "id": "custom",
+      "name": "Custom",
+      "summary": "Choose the modules yourself. You can save your choice as a file and use it on another computer.",
+      "for": "Administrators",
+      "state": "available",
+      "profile": "coordinator",
+      "modules": ["models", "documents", "speech", "monitoring", "cluster"],
+      "choose": true,
+      "includes": [],
+      "asks": ["address", "modules"],
+      "needs": { "os": ["linux"], "memory_gb": 8, "disk_gb": 40, "cores": 4 },
+      "docs": "docs/developer/modules.md"
+    }
+  ],
+  "modules": [
+    {
+      "id": "models",
+      "name": "Models on this computer",
+      "summary": "An engine that answers here, on the graphics card or the processor.",
+      "without": "Other AI servers answer. Until one is added, nobody gets an answer.",
+      "default": true,
+      "services": ["llama-cpp"],
+      "needs": { "memory_gb": 6, "disk_gb": 6 },
+      "docs": "docs/developer/ai-router.md"
+    },
+    {
+      "id": "documents",
+      "name": "Find documents by their meaning",
+      "summary": "Finds the right passage also when the question uses other words, in many languages.",
+      "without": "Documents are found by their words only.",
+      "default": true,
+      "services": ["embedder"],
+      "needs": { "memory_gb": 1, "disk_gb": 1 },
+      "docs": "docs/developer/documents.md"
+    },
+    {
+      "id": "speech",
+      "name": "Speech to text",
+      "summary": "People speak their question instead of typing it. The recording stays on this computer.",
+      "without": "The chat has no microphone.",
+      "default": true,
+      "services": ["asr", "llama-asr"],
+      "needs": { "memory_gb": 1, "disk_gb": 2 },
+      "docs": "docs/developer/modules.md"
+    },
+    {
+      "id": "monitoring",
+      "name": "Monitoring",
+      "summary": "Prometheus and Grafana show how busy this computer is, and warn when something is wrong.",
+      "without": "The usage screen of the administration still works. There are no graphs and no alerts.",
+      "default": true,
+      "services": ["prometheus", "grafana", "alertmanager", "node_exporter", "postgres-exporter"],
+      "needs": { "memory_gb": 1, "disk_gb": 4 },
+      "docs": "docs/developer/modules.md"
+    },
+    {
+      "id": "cluster",
+      "name": "One model on several computers",
+      "summary": "Runs a model that is too big for one computer on several GPU workers together.",
+      "without": "Each model has to fit on one computer.",
+      "default": true,
+      "services": ["llama-rpc-master"],
+      "needs": { "disk_gb": 1 },
+      "docs": "docs/developer/rpc-clusters.md"
+    },
+    {
+      "id": "scanner",
+      "name": "Malware scanner for uploads",
+      "summary": "ClamAV checks every file before anybody can open it. It loads new signatures once a day.",
+      "without": "Uploaded files aren't scanned.",
+      "default": false,
+      "services": ["clamav"],
+      "settings": { "NETTRADES_FILE_SCANNER": "clamav:3310" },
+      "needs": { "memory_gb": 2, "disk_gb": 2 },
+      "docs": "docs/developer/files.md"
+    }
+  ],
+  "planned": [
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes",
+      "summary": "Several servers for one Coordinator, so that one of them can fail.",
+      "decision": "ADR-036"
+    },
+    {
+      "id": "fine-tuning",
+      "name": "Fine-tuning",
+      "summary": "Your own model learns from what your experts correct, and goes live only when it is better.",
+      "issue": 239
+    },
+    {
+      "id": "agent-studio",
+      "name": "Agent Studio",
+      "summary": "Build assistants with their own instructions, knowledge and tools.",
+      "issue": 288
+    },
+    {
+      "id": "research",
+      "name": "Web search and research",
+      "summary": "Reports with sources, from the places that you allow.",
+      "issue": 283
+    },
+    {
+      "id": "offline",
+      "name": "Installation without the internet",
+      "summary": "One signed file with everything, for a network of its own.",
+      "issue": 11
+    },
+    {
+      "id": "hub",
+      "name": "HUB",
+      "summary": "Marketplaces for experts, graphics cards and agents.",
+      "decision": "ADR-037"
+    }
+  ]
+}

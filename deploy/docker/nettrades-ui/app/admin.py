@@ -557,6 +557,15 @@ async def save_voice_config(cfg: VoiceConfig, user=Depends(require_admin)):
 @router.post("/api/voice/test")
 async def test_voice(user=Depends(require_admin)):
     url = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
+    # Nothing listens there while the module is off (#589).
+    modules = os.getenv("NETTRADES_MODULES")
+    if url == "http://asr:9000" and modules is not None:
+        if "speech" not in modules.split(","):
+            return {
+                "ok": False,
+                "message": "Speech to text is turned off. To turn it on, run"
+                " this on the Coordinator: ./scripts/nettrades modules add speech",
+            }
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(f"{url}/health")

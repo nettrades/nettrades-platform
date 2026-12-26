@@ -360,6 +360,9 @@ ${YELLOW}OPTIONS (CLI):${NC}
                           have the template's value. The others stay. Brings --force.
     --reset-data          Delete ALL the data, after a question, and install again.
     --phases=LIST         Comma-separated list of phases (overrides profile).
+    --modules=LIST        The optional parts of the Coordinator, with commas between them
+                          (models, documents, speech, monitoring, cluster, scanner).
+                          Without it: all but scanner. Later: ./scripts/nettrades modules
     --with-dynamo         Download the Dynamo (vLLM) model even without an NVIDIA GPU
                           (by default Phase 2 downloads it only when one is found).
     --domain=ADDRESS      The web address, a domain name or an IP address. Without it the
@@ -795,6 +798,7 @@ while [[ $# -gt 0 ]]; do
         --regenerate-secrets) REGENERATE_SECRETS=true; shift ;;
         --reset-data) RESET_DATA=true; shift ;;
         --with-dynamo) WITH_DYNAMO=true; shift ;;
+        --modules=*) export NETTRADES_INSTALL_MODULES="${1#--modules=}"; shift ;;
         --per-user) PER_USER=true; shift ;;
         --validate-config) VALIDATE_CONFIG=true; shift ;;
         --platform)
@@ -889,6 +893,12 @@ check_options() {
             exit 1
             ;;
     esac
+
+    # Its answer names the modules that there are.
+    if [[ -n "${NETTRADES_INSTALL_MODULES:-}" ]] \
+        && ! python3 "$SCRIPT_DIR/modules.py" known "$NETTRADES_INSTALL_MODULES"; then
+        exit 1
+    fi
 
     if [[ -n "$DOMAIN" ]] && ! is_valid_domain_or_ip "$DOMAIN"; then
         log_error "--domain: '$DOMAIN' is not a domain name or an IP address."
