@@ -9,6 +9,8 @@
 //     - a person asks from the chat, and is told before that who will see it;
 //     - the state and the answer appear in the same conversation, also after
 //       the page was opened again;
+//     - what an expert answered to a similar question before is shown under a
+//       question, closed, and this browser doesn't keep it;
 //     - an expert confirms, corrects, answers, takes and passes on;
 //     - the administrator adds a subject and finds an expert by name;
 //     - everything is shown as text, under the app's policy.
@@ -33,12 +35,14 @@ let fields = [{ field_id: FIELD, name: `Contracts ${EVIL}`, about: 'Not taxes', 
 let experts = [];
 let expert = false;     // whether the person at the browser is Rita
 let workspaces = { wsp_a: 'Default' };
+let known = [];         // what experts answered before
 const inWorkspace = []; // of each request of the chat
-const sent = [];        // [method, path, body, workspace]
+const searched = [];    // [body, workspace]
+const sent = [];        // [method, path, body]
 
 const review = (more) => ({
     item_id: `rev_${String(items.length).padStart(26, '0')}`, field_id: FIELD, field: `Contracts ${EVIL}`, state: 'waiting',
-    question: `Is it valid? ${EVIL}`, ai_answer: '', model: '', note: '', special_category: false, training_consent: null, objected_at: null,
+    question: `Is it valid? ${EVIL}`, ai_answer: '', model: '', note: '', special_category: false, training_consent: null, objected_at: null, expert_objected_at: null, share: false,
     asked_by_name: `Mia ${EVIL}`, assigned_to_name: '', answered_by_name: '', due_at: null, verdict: null, answer: '', created_at: '2026-12-26T10:00:00Z', ...more,
 });
 const taken = { state: 'asked', assigned_to_name: `Rita ${EVIL}`, due_at: '2026-12-26T14:00:00Z' };
@@ -46,6 +50,7 @@ const taken = { state: 'asked', assigned_to_name: `Rita ${EVIL}`, due_at: '2026-
 function ofPeople(method, where, query, body, json) {
     if (where === 'identity/me') return json({ workspace_names: workspaces, default_workspace_id: 'wsp_a' });
     if (where === 'review-fields') return json({ fields });
+    if (where === 'knowledge/search') return json({ found: known });
     if (where === 'reviews/me') {
         if (!expert) return json({ detail: "you don't answer for any subject" }, 404);
         return json({ capacity: 5, away_until: null, fields });
@@ -69,7 +74,8 @@ function ofPeople(method, where, query, body, json) {
     if (what === 'claim') Object.assign(items[at], taken);
     if (what === 'pass') Object.assign(items[at], { state: 'waiting', assigned_to_name: '' });
     if (what === 'withdraw') items[at].state = 'withdrawn';
-    if (what === 'training') items[at].training_consent = body.consent;
+    if (what === 'training') Object.assign(items[at], { training_consent: body.consent, [expert ? 'expert_objected_at' : 'objected_at']: body.objects ? '2026-12-26T15:00:00Z' : null });
+    if (what === 'sharing') items[at].share = body.share;
     if (what === 'answer') Object.assign(items[at], { state: 'answered', answered_by_name: `Rita ${EVIL}`, verdict: body.verdict, answer: body.answer });
     return json(items[at]);
 }
@@ -98,7 +104,8 @@ function answer({ method, url, pathname, body, json, stream, res, req }) {
     for (const [start, handle] of [['/ui/experts/', ofPeople], ['/admin/api/coordinator/', admin]]) {
         if (!pathname.startsWith(start)) continue;
         const where = pathname.slice(start.length);
-        if (method !== 'GET') sent.push([method, where, data]);
+        if (where === 'knowledge/search') searched.push([data, req.headers['x-nettrades-workspace'] || 'none']);
+        else if (method !== 'GET') sent.push([method, where, data]);
         return handle(method, where, query, data, json);
     }
     if (pathname === '/ui/health') return json({ status: 'ok' });
@@ -160,16 +167,21 @@ app.whenReady().then(async () => {
     await press(p, 'Cancel');
     await p.until('no form', "!document.querySelector('dialog')");
     checks.cancelSendsNothing = sent.length === 0;
+    checks.nothingKnownShowsNothing = searched.length === 1 && await p.js("!document.querySelector('.expert-outcome')");
 
     checks.oneWorkspaceHasNoMenu = inWorkspace.every((r) => r.endsWith(' none'));
     workspaces = { wsp_a: 'Default', wsp_b: 'Research' };
     await askAbout('assistant');
     await p.until('the form', "document.querySelectorAll('dialog[open] select').length === 2");
     await p.js("document.querySelectorAll('dialog textarea')[1].value = 'The last line?'; 0;");
+    checks.whoFindsItIsSaidFirst = await p.js(says('.expert-seen', 'Once it is answered, everybody in the workspace Default can find it.'));
+    await p.js("document.querySelector('dialog .expert-tick input').click(); 0;"); // it is sensitive
+    checks.sensitiveIsNotShared = await p.js("(() => { const s = document.querySelectorAll('dialog .expert-tick input')[1]; return s.disabled && !s.checked && !document.querySelector('.expert-seen').textContent.includes('can find it'); })()");
+    await p.js("document.querySelector('dialog .expert-tick input').click(); 0;");
     await press(p, 'Ask');
     await p.until('what became of it', says('.message.assistant .expert-outcome', 'Rita'));
     checks.whatIsSent = JSON.stringify(sent) === JSON.stringify([['POST', 'reviews', {
-        field_id: FIELD, question: `Is it valid? ${EVIL}`, ai_answer: '**Yes**, it is.', model: 'acme', note: 'The last line?', special_category: false, training_consent: null,
+        field_id: FIELD, question: `Is it valid? ${EVIL}`, ai_answer: '**Yes**, it is.', model: 'acme', note: 'The last line?', special_category: false, training_consent: null, share: true,
     }]]);
     checks.askedOnce = await p.js("!document.querySelector('.message.assistant [title=\"Ask an expert\"]') && !!document.querySelector('.message.user [title=\"Ask an expert\"]')");
 
@@ -181,8 +193,15 @@ app.whenReady().then(async () => {
     // Now this person is in two workspaces, so the chat has a menu for them.
     const menu = "document.getElementById('workspace-select')";
     checks.theDefaultWorkspaceIsFirst = await p.js(`!${menu}.hidden && ${menu}.value === 'wsp_a' && [...${menu}.options].map((o) => o.text).join() === 'Default,Research'`);
+    known = [{ source: 'review', question: `May we? ${EVIL}`, answer: `Only *here*. ${EVIL}`, author_name: `Rita ${EVIL}`, made_at: '2026-12-01T10:00:00Z', score: 0.9 }];
     await p.js(`${menu}.value = 'wsp_b'; ${menu}.dispatchEvent(new Event('change')); document.getElementById('message-input').value = 'And here?'; document.getElementById('send-btn').click(); 0;`);
     await p.until('the second answer', "document.querySelectorAll('.message.assistant strong').length === 2 && document.getElementById('send-btn').title === 'Send'");
+    await p.until('what was answered before', says('.message.user:nth-last-child(2) .expert-outcome', 'An expert answered a similar question before'));
+    checks.itIsClosedAndText = await p.js(`!document.querySelector('.expert-outcome details').open && document.querySelector('.expert-outcome details em').textContent === 'here' && ${harmless}`);
+    checks.theWorkspaceIsSearched = JSON.stringify(searched.at(-1)) === JSON.stringify([{ question: 'And here?' }, 'wsp_b']);
+    checks.theBrowserDoesNotKeepIt = await p.js("!JSON.stringify(localStorage).includes('May we?')");
+    await p.js("document.querySelector('.expert-outcome details').open = true; 0;");
+    await shot(p, 'before');
     checks.theChosenWorkspaceIsAsked = inWorkspace.slice(-2).sort().join() === '/ui/chat wsp_b,/ui/models wsp_b';
     await p.win.loadURL(`${site.base}/chat`);
     await p.until('the choice again', `${menu}.value === 'wsp_b'`);
@@ -193,7 +212,10 @@ app.whenReady().then(async () => {
     p = await visit(`${site.base}/experts`, { prepare });
     await p.until('the question', "document.querySelector('.expert-card')");
     checks.onlyTheirQuestions = await p.js("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent).join() === 'My questions'");
-    await p.js("document.querySelector('.expert-tick input').click(); 0;");
+    await p.js("document.querySelectorAll('.expert-tick input')[0].click(); 0;");
+    await p.until('that it is saved', says('#said', 'Saved.'));
+    checks.sharingIsTakenBack = JSON.stringify(sent.at(-1)) === JSON.stringify(['PUT', `reviews/${items[0].item_id}/sharing`, { share: false }]);
+    await p.js("document.getElementById('said').textContent = ''; document.querySelectorAll('.expert-tick input')[1].click(); 0;");
     await p.until('that it is saved', says('#said', 'Saved.'));
     checks.consentIsSent = JSON.stringify(sent.at(-1)) === JSON.stringify(['PUT', `reviews/${items[0].item_id}/training`, { consent: true, objects: false }]);
     const kept = items.length;
@@ -237,6 +259,9 @@ app.whenReady().then(async () => {
     await p.until('the first page', "document.querySelectorAll('article').length === 20");
     await press(p, 'Show more');
     await p.until('the rest', "document.querySelectorAll('article').length === 24");
+    await p.js("document.querySelector('.expert-tick input').click(); 0;");
+    await p.until('that it is saved', says('#said', 'Saved.'));
+    checks.theExpertObjects = sent.at(-1)[2].objects === true && await p.js("document.querySelector('.expert-tick input').checked && !document.querySelector('.expert-tick input').disabled");
     violations.push(...p.violations);
     p.win.destroy();
 

@@ -377,9 +377,16 @@ def test_consent_and_objection(setup):
     status, got = say(setup.asker, consent=True)
     assert (status, got["training_consent"], got["objected_at"]) == (200, True, None)
     status, got = say(rita, consent=True, objects=True)
-    assert status == 200 and got["objected_at"]
-    assert say(rita, consent=True, objects=False)[0] == 409
-    assert say(setup.asker, consent=False)[1]["training_consent"] is False
+    assert status == 200 and got["expert_objected_at"] and not got["objected_at"]
+    # Each has an objection of their own, and nobody takes the other's back.
+    _, got = say(setup.asker, consent=True, objects=True)
+    assert got["expert_objected_at"] and got["objected_at"]
+    _, got = say(rita, consent=True, objects=False)
+    assert not got["expert_objected_at"] and got["objected_at"]
+    say(rita, consent=True, objects=True)
+    _, got = say(setup.asker, consent=False, objects=False)
+    assert got["training_consent"] is False
+    assert got["expert_objected_at"] and not got["objected_at"]
 
 
 def test_who_may_do_what(setup):

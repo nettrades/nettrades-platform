@@ -6,6 +6,7 @@
 //
 //     const item = await Experts.ask({ question, aiAnswer, model });  // a form
 //     Experts.outcome(item)    // what has become of it, as an element
+//     Experts.before(found)    // what experts answered before, as an element
 //     await Experts.call('GET', '/reviews?list=asked')
 //
 //   The form says who will see the question before it is sent.
@@ -59,6 +60,12 @@
             const remark = h('textarea', { rows: 2, maxlength: 5000, placeholder: 'For example: is the last paragraph right?' });
             const [sensitive, sensitiveRow] = tick('It has sensitive personal data, for example about health, religion or a trade union');
             const [training, trainingRow] = tick("The organisation may later use this question and its answer to train its own AI. You can change this at any time");
+            const [share, shareRow] = tick('Colleagues may find the question and its answer later, without your name');
+            share.checked = true;
+            // What is sensitive is never shared.
+            sensitive.addEventListener('change', () => { share.disabled = sensitive.checked; share.checked = !sensitive.checked; tell(); });
+            share.addEventListener('change', () => tell());
+            where.addEventListener('change', () => tell());
             const seen = h('p', { class: 'expert-seen' });
             const failed = h('p', { class: 'expert-failed', role: 'alert' });
             const send = h('button', { type: 'submit', class: 'expert-primary' }, 'Ask');
@@ -67,7 +74,7 @@
             function tell() {
                 const chosen = fields.find((f) => f.field_id === subject.value);
                 about.textContent = chosen?.about || '';
-                seen.textContent = `Who sees it: the experts${chosen ? ` for ${chosen.name}` : ''}. They get what is on this form, and nothing else of the conversation.`;
+                seen.textContent = `Who sees it: the experts${chosen ? ` for ${chosen.name}` : ''}. They get what is on this form, and nothing else of the conversation.${share.checked ? ` Once it is answered, ${workspaces.length > 1 ? `everybody in the workspace ${where.selectedOptions[0].text}` : 'your colleagues'} can find it.` : ''}`;
             }
 
             async function submit(e) {
@@ -77,7 +84,7 @@
                 try {
                     item = await call('POST', '/reviews', {
                         field_id: subject.value, question: text.value, ai_answer: aiAnswer, model, note: remark.value,
-                        special_category: sensitive.checked, training_consent: training.checked || null,
+                        special_category: sensitive.checked, training_consent: training.checked || null, share: share.checked,
                     }, where.value);
                     dialog.close();
                 } catch (err) {
@@ -94,7 +101,7 @@
                     field('Your question', text),
                     aiAnswer && h('details', {}, h('summary', {}, "The AI's answer, which goes with it"), h('div', { class: 'expert-text' }, aiAnswer)),
                     field('What should the expert know? (optional)', remark),
-                    sensitiveRow, trainingRow, seen, failed,
+                    sensitiveRow, shareRow, trainingRow, seen, failed,
                     h('div', { class: 'expert-buttons' }, send, close))
                     : [h('h2', {}, 'Ask an expert'), h('p', {}, "There are no subjects yet. Your administrator can add them, under Experts in the admin console."),
                         h('div', { class: 'expert-buttons' }, close)]);
@@ -125,5 +132,19 @@
         return h('div', { class: `expert-outcome ${item.verdict || ''}` }, h('p', { class: 'expert-told' }, told(item)), answer);
     }
 
-    root.Experts = { ask, call, isOpen, outcome, time, told };
+    /** What experts answered to a similar question before, each closed until somebody opens it. */
+    function before(found) {
+        return h('div', { class: 'expert-outcome answer' },
+            h('p', { class: 'expert-told' }, '📚 An expert answered a similar question before'),
+            found.map((f) => {
+                const answer = h('div', { class: 'md' });
+                Markdown.show(answer, f.answer, { onCopy: (t) => navigator.clipboard.writeText(t) });
+                return h('details', {},
+                    h('summary', {}, f.question.length > 200 ? `${f.question.slice(0, 200)}…` : f.question),
+                    answer,
+                    h('p', { class: 'expert-facts' }, `${f.author_name || 'An expert'}, ${time(f.made_at)}`));
+            }));
+    }
+
+    root.Experts = { ask, before, call, isOpen, outcome, time, told };
 })(window);

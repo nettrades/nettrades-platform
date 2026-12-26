@@ -2,7 +2,7 @@
 
 A person can ask a colleague who knows the subject: to check an answer of the AI, or to answer the question instead (#238, stage A of the expert loop, [ADR-039](architecture.md#10a-the-expert-loop-adr-039)). The Coordinator does it all: nothing leaves the organisation. The code is `src/core/reviews.py`, on migration 0027.
 
-For people there is a [guide](../user/ask-someone.md). In the web interface (`deploy/docker/nettrades-ui`) the form and its result are `static/ask-expert.js`, the page `/experts` is `static/experts.js`, and `app/experts.py` passes their requests on as the person. The administrator's panel is `launcher/experts-admin.js`, which the Launcher shows too. The knowledge base made of the answers, and ratings, follow.
+For people there is a [guide](../user/ask-someone.md). In the web interface (`deploy/docker/nettrades-ui`) the form and its result are `static/ask-expert.js`, the page `/experts` is `static/experts.js`, and `app/experts.py` passes their requests on as the person. The administrator's panel is `launcher/experts-admin.js`, which the Launcher shows too. What experts answered can be found again: `src/core/knowledge.py`, on migration 0029. Ratings follow.
 
 ## Setting it up
 
@@ -32,8 +32,10 @@ curl -X PUT "$COORDINATOR/api/review-fields/$FIELD/reviewers/$PERSON" -H "Author
 | `POST /reviews/{id}/answer` | `verdict` is `approve`, `correct` or `answer` |
 | `POST /reviews/{id}/pass` | Somebody else should answer |
 | `POST /reviews/{id}/withdraw` | No answer is needed any more |
-| `PUT /reviews/{id}/training` | Consent to training, and objection |
+| `PUT /reviews/{id}/training` | Consent to training, and objection to every further use |
+| `PUT /reviews/{id}/sharing` | Whether colleagues may find it (who asked) |
 | `DELETE /reviews/{id}` | Remove its texts for good |
+| `POST /knowledge/search` | Earlier answers to a similar question, for a signed-in person in one of their workspaces |
 
 Only a signed-in person can ask and answer. A service with the service key and application keys can't.
 
@@ -55,14 +57,28 @@ The job `reviews.route` ([Background jobs](background-jobs.md)) does what is due
 | The other reviewers of the subject | Only while it waits for somebody |
 | Administrators | How many wait for each subject, not what they say |
 
+The table is about the question itself. Once it is answered, the members of its workspace can find the question, the answer and the expert's name (next section), if who asked agreed.
+
 For everybody else it is "not found". The answer to `POST /reviews` has `seen_by`, for a screen to say who sees the question.
 
 The change history has who asked, who was asked and what was decided, but never the texts. Notifications don't have them either.
 
+## Finding an answer again
+
+An answered question is found by the members of its workspace when all of this is true: who asked shares it (`share`), it has no personal data of a special category, and neither who asked nor who answered objects. It is added and removed in the same transaction as the change that decides it. `share` is off in the API unless the request says otherwise; the form in the web interface has it ticked.
+
+The search needs no model. It compares the words of a question, and their stems in the language it seems to be in, with the earlier question and its answer; for Chinese, Japanese and Thai, pairs of characters. A passage must have 60% of the new question's words, and the new question half of the earlier one's. Of 20 questions asked again in other words it finds 18 (`test_knowledge.py`). Of 23 that share words but ask something else, 6 show a related question, so the chat shows the earlier question first and the answer when a person opens it. Search by meaning, with an embedding model, is #281.
+
+The answer from before is shown next to the model's, never mixed into it. The browser doesn't keep it.
+
+The search gives IDs only. The texts are read in `tenancy.workspace_scope()`, where Row-Level Security shows no other workspace.
+
 ## Training
 
-Nothing is used for training yet. A question keeps what is needed to decide it later: the consent of who asked (`null` until they say), an objection of theirs or of who answered, the data class, and whether it has personal data of a special category. A data class that isn't known counts as `network`, the strictest.
+Nothing is used for training yet. A question keeps what is needed to decide it later: the consent of who asked (`null` until they say), an objection of theirs and one of who answered (each can take back only their own), the data class, and whether it has personal data of a special category. A data class that isn't known counts as `network`, the strictest.
 
 ## Size
 
 With 200,000 questions and 20,000 reviewers, of which 2,000 for the same subject, asking and finding the reviewer takes about 30 ms, and a page of a list 2 ms (`test_reviews.py`, on a desktop computer). Questions are given out one at a time, so that nobody gets more than they take. A person can have 50 questions without an answer.
+
+A search takes about 80 ms among 300,000 answers, 100,000 of them in the same workspace.

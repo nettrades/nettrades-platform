@@ -35,7 +35,8 @@ PASSED_ON = [
     ("GET", _ITEM),
     ("DELETE", _ITEM),
     ("POST", rf"{_ITEM}/(claim|answer|pass|withdraw)"),
-    ("PUT", rf"{_ITEM}/training"),
+    ("PUT", rf"{_ITEM}/(training|sharing)"),
+    ("POST", r"knowledge/search"),  # for the chat: what experts said before
 ]
 MAX_BODY = 2 * 1024 * 1024  # more than the Coordinator takes for all texts
 

@@ -304,6 +304,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/reviews/{item_id}/pass"),
             ("POST", "/reviews/{item_id}/withdraw"),
             ("PUT", "/reviews/{item_id}/training"),
+            ("PUT", "/reviews/{item_id}/sharing"),
+            ("POST", "/knowledge/search"),
             ("DELETE", "/reviews/{item_id}"),
             ("GET", "/settings"),
             ("PUT", "/settings/{key}"),

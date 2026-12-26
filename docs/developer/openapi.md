@@ -1480,6 +1480,53 @@ Validation Error
 
 
 
+## POST /knowledge/search
+
+Search
+
+Earlier answers to a similar question, the best first; often none.
+
+
+
+
+### Request Body
+
+[SearchBody](#searchbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /metrics
 
 Metrics
@@ -2992,12 +3039,66 @@ Validation Error
 
 
 
+## PUT /reviews/{item_id}/sharing
+
+Review Sharing
+
+Whether colleagues in the workspace may find a question of one's own,
+with its answer.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Request Body
+
+[SharingBody](#sharingbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## PUT /reviews/{item_id}/training
 
 Review Training
 
 Whether it may be used for training: only with the consent of who
-asked, and with no objection of theirs or of who answered.
+asked. An objection, theirs or of who answered, is against every further
+use, so colleagues don't find it any more either.
 
 
 ### Parameters
@@ -3798,6 +3899,7 @@ Successful Response
 | model | string |  |
 | note | string |  |
 | question | string |  |
+| share | boolean |  |
 | special_category | boolean |  |
 | training_consent |  |  |
 
@@ -3845,6 +3947,25 @@ exactly one of the two.
 | node_key |  |  |
 | principal_id |  |  |
 | public_key | string |  |
+
+
+## SearchBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| limit | integer |  |
+| question | string |  |
+
+
+## SharingBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| share | boolean |  |
 
 
 ## TrainingBody

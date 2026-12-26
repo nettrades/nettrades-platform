@@ -67,3 +67,8 @@
 .expert-availability input { width: auto; }
 .experts-page :focus-visible, .expert-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #said { min-height: 1.6em; }
+
+/* What an expert answered to a similar question before. */
+.expert-outcome details { margin-top: 8px; }
+.expert-outcome summary { cursor: pointer; font-size: 0.88rem; overflow-wrap: anywhere; }
+.expert-outcome details .expert-facts { margin-top: 8px; }

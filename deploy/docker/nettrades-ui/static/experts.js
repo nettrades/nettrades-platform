@@ -70,18 +70,26 @@ function answering(item) {
         actions.append(button('Send the answer', () => send('answer'), 'expert-primary'), pass);
         box.prepend(text);
     }
+    if (item.share) box.append(h('p', { class: 'expert-facts' }, 'Colleagues can find your answer later, with your name.'));
     return box;
 }
 
-/** Whether a question may be used for training: who asked says yes or no, and an expert can object. */
-function trainingOf(item, mine) {
-    const input = h('input', { type: 'checkbox' });
-    input.checked = mine ? item.training_consent === true && !item.objected_at : Boolean(item.objected_at);
-    input.disabled = !mine && input.checked; // only who asked can take it back
-    input.addEventListener('change', () => change('PUT', item, '/training',
-        mine ? { consent: input.checked, objects: !input.checked } : { consent: item.training_consent, objects: input.checked }, 'Saved.'));
-    return h('label', { class: 'expert-tick' }, input,
-        h('span', {}, mine ? 'The organisation may use this to train its own AI' : 'Do not use my answer to train the AI'));
+/** What may be done with a question later: who asked says yes or no, and an expert can object to all of it. */
+function useOf(item, mine) {
+    const tick = (label, checked, what, body) => {
+        const input = h('input', { type: 'checkbox' });
+        input.checked = checked;
+        input.addEventListener('change', () => change('PUT', item, what, body(input.checked), 'Saved.'));
+        return h('label', { class: 'expert-tick' }, input, h('span', {}, label));
+    };
+    if (!mine) {
+        return tick("Do not use my answer for anything else: colleagues don't find it, and no AI is trained with it",
+            Boolean(item.expert_objected_at), '/training', (on) => ({ consent: item.training_consent, objects: on }));
+    }
+    return [
+        !item.special_category && tick('Colleagues may find the question and its answer, without your name', item.share, '/sharing', (on) => ({ share: on })),
+        tick('The organisation may use this to train its own AI', item.training_consent === true, '/training', (on) => ({ consent: on, objects: false })),
+    ];
 }
 
 function card(item) {
@@ -96,10 +104,10 @@ function card(item) {
                 say(`Not done: ${e.message}.`, true);
             }
         }, 'expert-primary')),
-        asked: () => [Experts.outcome(item), trainingOf(item, true), h('div', { class: 'expert-buttons' },
+        asked: () => [Experts.outcome(item), useOf(item, true), h('div', { class: 'expert-buttons' },
             Experts.isOpen(item) && button('Withdraw', () => change('POST', item, '/withdraw', undefined, 'Withdrawn.')),
             button('Delete', () => confirm('Delete this question and its answer for good?') && change('DELETE', item, '', undefined, 'Deleted.')))],
-        answered: () => [Experts.outcome(item), trainingOf(item, false)],
+        answered: () => [Experts.outcome(item), useOf(item, false)],
     }[shown]();
     const facts = [item.field, shown !== 'asked' && `from ${item.asked_by_name}`, Experts.time(item.created_at),
         shown === 'assigned' && `answer until ${Experts.time(item.due_at)}`];

@@ -133,6 +133,7 @@ from routes import (
     invoke_router,
     jobs_router,
     key_files_router,
+    knowledge_router,
     metrics_router,
     model_rules_router,
     notifications_router,
@@ -610,6 +611,7 @@ app.include_router(files_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)
+app.include_router(knowledge_router)
 # Service accounts, the owners of machines' application keys (#378): each
 # route declares require_principal.
 app.include_router(service_accounts_router)

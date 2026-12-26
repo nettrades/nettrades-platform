@@ -28,6 +28,11 @@
 #   it waits, the reviewers of its subject. For everybody else it isn't there.
 #   Administrators of the organisation see how many wait, not what they say.
 #
+#   WHO FINDS AN ANSWER LATER. The members of the item's workspace, with its
+#   question and the expert's name (knowledge.py), if who asked wants that and
+#   nobody objects. Never one with sensitive personal data. _publish() decides
+#   it, in the transaction of every change that matters for it.
+#
 #   Records and notifications never have what a person or the AI wrote.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -44,6 +49,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 import jobs
+import knowledge
 import notifications
 import settings
 import tenancy
@@ -63,7 +69,8 @@ LINK = "/experts"
 _COLUMNS = (
     "i.item_id, i.workspace_id, i.field_id, f.name AS field, i.asked_by, i.state,"
     " i.conversation, i.question, i.ai_answer, i.model, i.note, i.data_class,"
-    " i.special_category, i.training_consent, i.objected_at, i.assigned_to,"
+    " i.special_category, i.training_consent, i.objected_at,"
+    " i.expert_objected_at, i.share, i.assigned_to,"
     " i.due_at, i.verdict, i.answer, i.answered_by, i.answered_at, i.created_at"
 )
 _FROM = (
@@ -347,9 +354,11 @@ async def ask(
     data_class: Optional[str] = None,
     special_category: bool = False,
     training_consent: Optional[bool] = None,
+    share: bool = False,
 ) -> dict:
     """Ask the experts of a subject; returns the item. A member of the
-    workspace asks."""
+    workspace asks. share: colleagues there may find it once it is answered."""
+    _may_share(share, special_category)
     field_id = _id(field_id, "fld")
     question = _text(question, "question", needed=True)
     ai_answer, note = _text(ai_answer, "ai_answer"), _text(note, "note")
@@ -369,16 +378,16 @@ async def ask(
         await cur.execute(
             "INSERT INTO nettrades_review_item (item_id, workspace_id, field_id,"
             " asked_by, question, ai_answer, model, note, conversation, data_class,"
-            " special_category, training_consent)"
+            " special_category, training_consent, share)"
             " SELECT %s, m.workspace_id, f.field_id, m.principal_id,"
-            " %s, %s, %s, %s, %s, %s, %s, %s"
+            " %s, %s, %s, %s, %s, %s, %s, %s, %s"
             " FROM nettrades_workspace_membership m, nettrades_review_field f"
             " WHERE m.workspace_id = %s AND m.principal_id = %s"
             " AND f.field_id = %s AND f.retired_at IS NULL",
             (
                 item_id, question, ai_answer, model, note, conversation,
                 normalise_data_class(data_class), bool(special_category),
-                training_consent, workspace_id, principal_id, field_id,
+                training_consent, share, workspace_id, principal_id, field_id,
             ),
         )  # fmt: skip
         if not cur.rowcount:
@@ -388,6 +397,39 @@ async def ask(
         await _record(cur, "ask", item_id, detail, principal_id)
         await _route(cur, item_id, minutes)
         return await _shown(cur, item_id)
+
+
+def _may_share(share: bool, special_category: bool) -> None:
+    if share and special_category:
+        raise Invalid("a question with sensitive personal data is not shared")
+
+
+async def _publish(cur, item_id: str) -> None:
+    """Let the workspace find an answered item, or no longer. The caller has
+    its row locked."""
+    item = await _shown(cur, item_id)
+    if (
+        item["state"] != "answered"
+        or not item["share"]
+        or item["special_category"]
+        or item["objected_at"]
+        or item["expert_objected_at"]
+    ):
+        await knowledge.forget(cur, "review", item_id)
+        return
+    approved = item["verdict"] == "approve"
+    await knowledge.keep(
+        cur,
+        "review",
+        item_id,
+        item["workspace_id"],
+        question=item["question"],
+        # An expert who approves may add something to it.
+        answer="\n\n".join(
+            filter(None, [item["ai_answer"] if approved else "", item["answer"]])
+        ),
+        author=item["answered_by"],
+    )
 
 
 async def _shown(cur, item_id: str) -> dict:
@@ -715,6 +757,7 @@ async def answer(
             " due_at = NULL WHERE item_id = %s",
             (verdict, text, principal_id, item_id),
         )
+        await _publish(cur, item_id)
         await _record(cur, "answer", item_id, {"verdict": verdict}, principal_id)
         await notifications.notify(
             cur,
@@ -766,7 +809,8 @@ async def set_training(
     pool, principal_id: str, item_id: str, *, consent: Optional[bool], objects: bool
 ) -> dict:
     """Whether the item may be used for training. Who asked decides about the
-    consent; they and who answered can object."""
+    consent. They and who answered can each object to every further use, and
+    take only their own objection back."""
     async with _change(pool) as cur:
         item = await _visible(cur, principal_id, item_id, lock=True)
         asker = item["asked_by"] == principal_id
@@ -774,15 +818,29 @@ async def set_training(
             raise NotFound("no such question")
         if not asker and consent != item["training_consent"]:
             raise Invalid("only who asked can say so")
-        if not objects and item["objected_at"] and not asker:
-            raise NotNow("only who asked can take the objection back")
+        column = "objected_at" if asker else "expert_objected_at"
         await cur.execute(
-            "UPDATE nettrades_review_item SET training_consent = %s, objected_at ="
-            " CASE WHEN %s THEN coalesce(objected_at, now()) END WHERE item_id = %s",
+            f"UPDATE nettrades_review_item SET training_consent = %s, {column} ="
+            f" CASE WHEN %s THEN coalesce({column}, now()) END WHERE item_id = %s",
             (consent, objects, item_id),
         )
+        await _publish(cur, item_id)
         detail = {"consent": consent, "objects": objects}
         await _record(cur, "set_training", item_id, detail, principal_id)
+        return await _shown(cur, item_id)
+
+
+async def set_sharing(pool, principal_id: str, item_id: str, share: bool) -> dict:
+    """Whether colleagues in the workspace may find it. Who asked decides."""
+    async with _change(pool) as cur:
+        item = await _own(cur, principal_id, item_id)
+        _may_share(share, item["special_category"])
+        await cur.execute(
+            "UPDATE nettrades_review_item SET share = %s WHERE item_id = %s",
+            (share, item_id),
+        )
+        await _publish(cur, item_id)
+        await _record(cur, "set_sharing", item_id, {"share": share}, principal_id)
         return await _shown(cur, item_id)
 
 
@@ -798,4 +856,5 @@ async def delete(pool, principal_id: str, item_id: str) -> None:
             " assigned_to = NULL, due_at = NULL, route_at = NULL WHERE item_id = %s",
             (item_id,),
         )
+        await _publish(cur, item_id)
         await _record(cur, "delete", item_id, {}, principal_id)
