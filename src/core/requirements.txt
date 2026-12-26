@@ -32,7 +32,7 @@ langgraph-checkpoint-postgres>=3.3.0,<4.0.0
 # -----------------------------------------------------------------------------
 # psycopg[binary] provides the v3 driver with pre-compiled wheels.
 # The "binary" extra is required for the `PostgresSaver` import.
-psycopg[binary]>=3.3.10,<4.0.0
+psycopg[binary]>=3.3.11,<4.0.0
 
 # -----------------------------------------------------------------------------
 # AI / LLM Providers (OpenAI-compatible)
