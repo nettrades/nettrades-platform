@@ -54,7 +54,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 | 200 | The engine's answer |
 | 401, 403, 429 | The key: missing or invalid, without the scope, over quota ([Application keys](application-keys.md)). It is checked before the body is read |
 | 403, code `model_not_allowed` | The administrator's [rule](model-rules.md) refuses the model; the message says what to ask for |
-| 404, code `model_not_found` | Nothing here has the model: no NODE, no cluster, and no registered engine, not even one that is switched off. The message names up to ten models to ask for. Asking again doesn't help |
+| 404, code `model_not_found` | Nothing here has the model: no NODE, no cluster, and no registered engine, not even one that is switched off, and the administrator's rule doesn't name it either. The message names up to ten models to ask for. Asking again doesn't help |
 | 413 | The body is larger than 32 MB (`NETTRADES_MAX_CHAT_BODY_MB`). Pictures count as the base64 text they are sent as |
 | 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
 | 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |

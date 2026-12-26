@@ -765,6 +765,8 @@ def test_a_registered_engine_that_is_off_has_its_model_all_the_same():
     assert placement._is_nowhere("other", here)
     assert not placement._is_nowhere("big", here)
     assert not placement._is_nowhere("small", here)
+    named = {**model_rules.OPEN, "choice": "listed", "models": ["other"]}
+    assert not placement._is_nowhere("other", dataclasses.replace(here, rule=named))
     # Nobody has said yet what the NODEs have.
     assert not placement._is_nowhere("other", now)
 

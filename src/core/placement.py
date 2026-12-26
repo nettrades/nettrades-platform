@@ -572,7 +572,8 @@ def _nothing(
 def _is_nowhere(model: str, now: Situation) -> bool:
     """Whether it is known that nothing here has this model: not a NODE, not the
     RPC cluster, and no registered engine, not even one that is switched off or
-    may not get this request. While the NODEs or the registry haven't said
+    may not get this request. Nor has the administrator's rule named it: then
+    it belongs here, for example as the model of a cluster that is off. While the NODEs or the registry haven't said
     what they have, it isn't known."""
     nodes_known = now.local_models or now.local_refusal == NO_LOCAL_ENGINE
     return bool(
@@ -581,6 +582,7 @@ def _is_nowhere(model: str, now: Situation) -> bool:
         and (now.cluster is None or now.cluster.model != model)
         and now.registry.known()
         and not now.registry.serving(model)
+        and model not in (now.rule["default_model"], *now.rule["models"])
     )
 
 
