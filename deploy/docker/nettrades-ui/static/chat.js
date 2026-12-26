@@ -36,6 +36,7 @@ const state = {
 const writing = new Map();    // ID of a conversation -> what stops the answer in it
 const drawn = new WeakMap();  // message -> its element on the page
 const reviews = new Map();    // ID of a question to an expert -> what has become of it
+const before = new WeakMap(); // message -> what experts answered to a similar one before
 
 const el = {
     sidebar: document.getElementById('sidebar'),
@@ -256,6 +257,7 @@ function buildMessage(m, index) {
         m.model && h('div', { class: 'message-meta' }, about.filter(Boolean).join(' · ')),
         canAsk && m.role === 'assistant' && h('button', { class: 'ask-expert', title: 'Ask an expert', click: () => askExpert(index) }, '🙋 Ask an expert'),
         m.review && reviews.has(m.review) && Experts.outcome(reviews.get(m.review)),
+        before.has(m) && Experts.before(before.get(m)),
         h('div', { class: 'message-actions' },
             action('Copy', '📋', () => copyText(m.content)),
             m.role === 'assistant' && action('Regenerate', '↻', () => regenerate(index)),
@@ -286,6 +288,23 @@ async function askExpert(index) {
     } catch (e) {
         el.inputHint.textContent = `The experts can't be asked: ${e.message}.`;
     }
+}
+
+/**
+ * Shows under a question what experts answered to a similar one before. It
+ * stays apart from the model's answer, and the model isn't given it. This
+ * browser doesn't keep it: whoever it comes from can take it back.
+ */
+async function lookUp(m) {
+    if (!canAskExperts || !m.content) return;
+    try {
+        const { found } = await Experts.call('POST', '/knowledge/search', { question: m.content.slice(0, 50000) }, el.workspaceSelect.value);
+        if (!found.length) return;
+        before.set(m, found);
+        const { scrollHeight, scrollTop, clientHeight } = el.chatScroll;
+        drawn.get(m)?.querySelector('.message-actions').before(Experts.before(found));
+        if (scrollHeight - scrollTop - clientHeight < 80) el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
+    } catch { /* the chat works without it */ }
 }
 
 /** Reads what has become of the questions in this conversation, and shows what is new. */
@@ -561,6 +580,7 @@ function sendMessage() {
     el.messageInput.value = '';
     el.messageInput.style.height = 'auto';
     el.messageInput.focus();
+    lookUp(messages.at(-1));
     answer();
 }
 

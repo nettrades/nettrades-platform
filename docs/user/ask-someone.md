@@ -10,7 +10,7 @@ You have to be signed in.
 
 1. In the chat, press **🙋 Ask an expert** under an answer. To ask a person instead of the AI, press 🙋 on your own message.
 2. Choose the **subject**. Your question is filled in; change it as you like, and add what the expert should know.
-3. Tick the box when it has **sensitive personal data**, and decide whether the organisation may later use it to **train its own AI**. You can change that at any time.
+3. Tick the box when it has **sensitive personal data**. Decide whether **colleagues may find it later** (ticked at first), and whether the organisation may use it to **train its own AI** (not ticked). You can change both at any time.
 4. Press **Ask**.
 
 The expert gets what is on the form and nothing else of your conversation. The answer appears under the message in the chat. All your questions are also under **🙋 Questions to experts**, at the bottom of the conversations. There you can withdraw or delete them.
@@ -21,7 +21,14 @@ An expert has a certain time, 4 hours unless your administrator changed it. Then
 
 - The expert who is asked. When they pass it on or don't answer in time, they no longer see it.
 - When no expert has room, all experts for the subject, until one of them takes it.
-- Not your administrators: they see how many questions wait, not what they say.
+- Once it is answered, your colleagues in the same workspace, if you left that ticked. They see the question, the answer and the expert's name, but not your name or your note. A question with sensitive personal data is never shared.
+- Not your administrators as such: they see how many questions wait, not what they say.
+
+## Answers from before
+
+When you ask something in the chat, **📚 An expert answered a similar question before** can appear under your question. Open it to read the answer, who gave it and when. It is not part of the AI's answer, and the AI isn't given it. Look at the earlier question first: it can be about something related and not the same.
+
+When the person who asked deletes the question or stops sharing it, or the expert objects, nobody finds it any more.
 
 ## Answering
 
@@ -32,7 +39,7 @@ If you answer for a subject, **🙋 Questions to experts** shows how many questi
 - **Free to take** has the questions that nobody has.
 - Under **You answer for …**, set how many questions you take at a time and until when you are away.
 
-You can say that your answer must not be used to train the AI.
+Under **My answers** you can say that an answer must not be used for anything else. Then colleagues don't find it, and no AI is trained with it. Only you can take that back.
 
 ## For the administrator
 

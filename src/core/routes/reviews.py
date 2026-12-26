@@ -21,6 +21,7 @@
   POST   /reviews/{id}/pass             somebody else should answer
   POST   /reviews/{id}/withdraw         no answer is needed any more
   PUT    /reviews/{id}/training         consent and objection
+  PUT    /reviews/{id}/sharing          whether colleagues may find it
   DELETE /reviews/{id}                  its texts, for good
 
 Everything under /reviews is done by a signed-in person. A service with the
@@ -177,6 +178,8 @@ class AskBody(BaseModel):
     data_class: Optional[str] = Field(None, max_length=40)
     special_category: bool = False
     training_consent: Optional[bool] = None
+    # Whether the members of the workspace may find it once it is answered.
+    share: bool = False
 
 
 class AnswerBody(BaseModel):
@@ -187,6 +190,10 @@ class AnswerBody(BaseModel):
 class TrainingBody(BaseModel):
     consent: Optional[bool] = None
     objects: bool = False
+
+
+class SharingBody(BaseModel):
+    share: bool
 
 
 class AvailabilityBody(BaseModel):
@@ -343,12 +350,27 @@ async def review_training(
     item_id: str, body: TrainingBody, request: Request, person: str = Depends(_person)
 ):
     """Whether it may be used for training: only with the consent of who
-    asked, and with no objection of theirs or of who answered."""
+    asked. An objection, theirs or of who answered, is against every further
+    use, so colleagues don't find it any more either."""
     pool = infra_pool(request)
     try:
         item = await reviews.set_training(
             pool, person, item_id, consent=body.consent, objects=body.objects
         )
+    except reviews.ReviewError as e:
+        raise _refusal(e) from None
+    return (await _named(pool, [item], person))[0]
+
+
+@router.put("/reviews/{item_id}/sharing")
+async def review_sharing(
+    item_id: str, body: SharingBody, request: Request, person: str = Depends(_person)
+):
+    """Whether colleagues in the workspace may find a question of one's own,
+    with its answer."""
+    pool = infra_pool(request)
+    try:
+        item = await reviews.set_sharing(pool, person, item_id, body.share)
     except reviews.ReviewError as e:
         raise _refusal(e) from None
     return (await _named(pool, [item], person))[0]

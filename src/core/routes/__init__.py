@@ -10,6 +10,7 @@ from .inference import router as inference_router
 from .invoke import router as invoke_router
 from .jobs import router as jobs_router
 from .key_files import router as key_files_router
+from .knowledge import router as knowledge_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
@@ -38,6 +39,7 @@ __all__ = [
     "audit_router",
     "files_router",
     "reviews_router",
+    "knowledge_router",
     "settings_router",
     "service_accounts_router",
 ]

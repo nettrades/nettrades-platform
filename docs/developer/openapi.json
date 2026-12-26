@@ -73,6 +73,11 @@
             "title": "Question",
             "type": "string"
           },
+          "share": {
+            "default": false,
+            "title": "Share",
+            "type": "boolean"
+          },
           "special_category": {
             "default": false,
             "title": "Special Category",
@@ -217,6 +222,40 @@
           "public_key"
         ],
         "title": "PeerRequest",
+        "type": "object"
+      },
+      "SearchBody": {
+        "properties": {
+          "limit": {
+            "default": 3,
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "question": {
+            "maxLength": 50000,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "SearchBody",
+        "type": "object"
+      },
+      "SharingBody": {
+        "properties": {
+          "share": {
+            "title": "Share",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "share"
+        ],
+        "title": "SharingBody",
         "type": "object"
       },
       "TrainingBody": {
@@ -2532,6 +2571,46 @@
         ]
       }
     },
+    "/knowledge/search": {
+      "post": {
+        "description": "Earlier answers to a similar question, the best first; often none.",
+        "operationId": "search_knowledge_search_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search",
+        "tags": [
+          "knowledge"
+        ]
+      }
+    },
     "/metrics": {
       "get": {
         "description": "Prometheus metrics endpoint.\n\nThis endpoint exposes all Prometheus metrics for scraping by a Prometheus\nserver. It includes request counts, durations, and any other metrics\nregistered with the Prometheus registry.",
@@ -3964,9 +4043,60 @@
         ]
       }
     },
+    "/reviews/{item_id}/sharing": {
+      "put": {
+        "description": "Whether colleagues in the workspace may find a question of one's own,\nwith its answer.",
+        "operationId": "review_sharing_reviews__item_id__sharing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Sharing",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
     "/reviews/{item_id}/training": {
       "put": {
-        "description": "Whether it may be used for training: only with the consent of who\nasked, and with no objection of theirs or of who answered.",
+        "description": "Whether it may be used for training: only with the consent of who\nasked. An objection, theirs or of who answered, is against every further\nuse, so colleagues don't find it any more either.",
         "operationId": "review_training_reviews__item_id__training_put",
         "parameters": [
           {

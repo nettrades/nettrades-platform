@@ -288,7 +288,7 @@ def require_principal(*roles: str):
 WORKSPACE_HEADER = "x-nettrades-workspace"
 
 
-async def _persons_workspace(request: Request) -> str:
+async def persons_workspace(request: Request) -> str:
     """The workspace that a person's request runs in."""
     mine = request.state.workspaces
     named = _header(request, WORKSPACE_HEADER)
@@ -325,7 +325,7 @@ def require_access(scope: str, *, people: bool = False):
             raise _unauthorized("Unauthorized")
         if people and looks_like_jwt(presented):
             caller = replace(
-                await signed_in(request), workspace_id=await _persons_workspace(request)
+                await signed_in(request), workspace_id=await persons_workspace(request)
             )
             request.state.caller = caller
             return caller
