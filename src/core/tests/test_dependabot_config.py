@@ -110,10 +110,53 @@ def test_the_odoo_image_is_the_version_its_add_ons_are_written_for(config):
     branches = set(re.findall(r"git clone .*--branch ([\d.]+) \S*odoo/odoo", addons))
     assert branches == {version}
 
+    assert _ignored(config, "/deploy/docker")["odoo"] == ["version-update:semver-major"]
+
+
+def _ignored(config, directory: str) -> dict:
     [entry] = [
         u
         for u in config["updates"]
-        if (u["package-ecosystem"], u["directory"]) == ("docker", "/deploy/docker")
+        if (u["package-ecosystem"], u["directory"]) == ("docker", directory)
     ]
-    ignored = {i["dependency-name"]: i["update-types"] for i in entry["ignore"]}
-    assert ignored == {"odoo": ["version-update:semver-major"]}
+    return {i["dependency-name"]: i["update-types"] for i in entry.get("ignore", [])}
+
+
+# A new Python (3.12 to 3.13) is a "minor" update to Dependabot, but it can
+# break code and packages, and it has to happen everywhere at once.
+NEW_PYTHON = ["version-update:semver-major", "version-update:semver-minor"]
+
+
+def test_a_new_python_is_never_offered_for_one_image_alone(config):
+    """Only patch versions (security fixes) of the Python image are offered.
+    Nothing else is held back than what is listed here."""
+    assert _ignored(config, "/deploy/docker") == {
+        "odoo": ["version-update:semver-major"],
+        "python": NEW_PYTHON,
+    }
+    assert _ignored(config, "/deploy/docker/nettrades-ui") == {"python": NEW_PYTHON}
+
+
+def test_every_image_and_every_workflow_uses_the_same_python():
+    """What CI tests is what the containers run."""
+    found = {}
+    files = [
+        f
+        for folder in ("deploy/docker", "src/core")
+        for f in (REPO / folder).rglob("*")
+        if f.is_file() and "dockerfile" in f.name.lower()
+    ]
+    for f in files + list((REPO / ".github" / "workflows").glob("*.y*ml")):
+        for version in re.findall(
+            r"^FROM python:(\d+\.\d+)|python-version: *[\"']?(\d+\.\d+)",
+            f.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        ):
+            name = str(f.relative_to(REPO))
+            found.setdefault("".join(version), set()).add(name)
+    assert len(found) == 1, found
+    [names] = found.values()
+    assert {
+        "deploy/docker/Dockerfile.langgraph",
+        ".github/workflows/tests.yml",
+    } <= names

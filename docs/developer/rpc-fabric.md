@@ -123,26 +123,18 @@ this Coordinator": install the GPU worker there again.
    workers take turns, each for its own layers. Over a longer answer every card
    of the cluster should show some load.
 
-## Pinning a request to the cluster
+## Asking the cluster
 
-A new conversation goes to the cluster when it can answer, and to another
-engine when it can't. With `_force_track` a test behaves like a conversation
-that has used the cluster before: the cluster answers, or
-[the failover settings](FAILOVER-HIERARCHY.md) decide.
+Ask for its model by name. `GET /rpc-clusters` says what it is called:
 
 ```bash
-curl -s -X POST http://localhost:8000/invoke \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: $LANGGRAPH_API_KEY" \
-  -d '{
-    "input": {
-      "messages": [{"role": "user", "content": "Write a short paragraph."}],
-      "company_id": 1,
-      "_force_track": "rpc"
-    },
-    "config": {"configurable": {"thread_id": "test-rpc"}}
-  }'
+curl -sS https://coordinator.example/api/v1/chat/completions \
+  -H "Authorization: Bearer $NETTRADES_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"model": "Qwen3.5-9B-Q4_K_M", "messages": [{"role": "user", "content": "Write a short paragraph."}]}'
 ```
+
+`GET /inference/engines` shows the cluster among the engines, with its measured
+speed and the requests it works on now.
 
 ## Building the worker on ROCm 6.3
 

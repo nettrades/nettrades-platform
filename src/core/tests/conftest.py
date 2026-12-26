@@ -103,3 +103,12 @@ def pg_database(pg_server):
     with psycopg.connect(f"{pg_server}/postgres", autocommit=True) as c:
         for name in made:
             c.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@_pytest.fixture(autouse=True)
+def _no_rpc_cluster_is_left():
+    """What a test has said about the RPC cluster (a_cluster.py) ends with
+    it."""
+    yield
+    if "rpc_scheduler" in sys.modules:
+        sys.modules["rpc_scheduler"].end()

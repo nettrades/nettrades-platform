@@ -755,7 +755,7 @@ Validation Error
 
 Get Engines
 
-The NODEs and the registered engines: state, load and measurements.
+The engines: state, load and measurements.
 
 
 
@@ -778,7 +778,8 @@ Successful Response
 
 Preview Route
 
-Which engine would serve such a request now, and why not the others.
+Which model and engine would serve such a request now, and why not the
+others.
 
 
 
@@ -843,28 +844,15 @@ Error responses:
 - 401: missing or invalid API key
 - 422: missing required field
 - 500: unexpected failure inside the graph
-- 503: the pinned inference track is temporarily unreachable
-       (see ClusterRecovering below). The response carries a
-       Retry-After header so the client can back off and retry.
+- 503: only the RPC cluster has the model of this request, and it is
+       away for a moment. The Retry-After header says when to ask again.
 
-CLUSTER RECOVERY POLICY (2026-10):
-When a session is pinned to the RPC track (state["inference_track"]
-== "rpc") and the RPC cluster is temporarily unreachable, the
-supervisor raises ClusterRecovering rather than silently falling
-back to local inference.
-
-Silent fallback was rejected because:
-  - The RPC cluster serves a larger model than the local fallback.
-  - Mid-conversation downgrade produces visibly worse answers and
-    can introduce factual inconsistencies between turns.
-  - Users cannot tell that the backend changed, so they interpret
-    the quality drop as a bug.
-
-Failing loudly is the correct behaviour. The user sees a clear
-message, retries once the cluster has recovered (typically within
-tens of seconds, because the scheduler starts it again with the
-computers that are left), and the conversation
-continues from the last checkpoint.
+While the RPC cluster is away, no other model answers in its place
+unless the administrator allows it: people couldn't tell, and would take
+a different answer for a fault. The cluster is usually back within a
+minute, because it starts again with the computers that are left. The
+conversation is kept: the same thread_id goes on after its last complete
+answer.
 
 
 ### Parameters
@@ -922,6 +910,167 @@ registered with the Prometheus registry.
 
 Successful Response
 
+
+
+
+
+
+
+
+## GET /model-rules
+
+Get Model Rules
+
+Which model answers: the rules, and what they can choose from.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /model-rules/changes
+
+Get Model Rule Changes
+
+Who changed which rule, when, and what it was before.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /model-rules/{scope}
+
+Delete Model Rule
+
+Take a rule away.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| scope | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /model-rules/{scope}
+
+Put Model Rule
+
+Decide which model answers. It applies at once here, and within
+seconds at the other replicas.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| scope | string | True |  |
+| even_if_not_served | boolean | False |  |
+
+
+### Request Body
+
+[_Rule](#_rule)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -2343,6 +2492,20 @@ exactly one of the two.
 | wait_target_ms | integer |  |
 
 
+## _Rule
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| choice | string |  |
+| default_model |  |  |
+| models | array |  |
+| other_models | string |  |
+| seed |  |  |
+| temperature |  |  |
+
+
 ## _Sample
 
 
@@ -2357,4 +2520,6 @@ A sample request, without its content.
 | mode |  |  |
 | model |  |  |
 | prompt_tokens | integer |  |
+| rule |  |  |
 | tools | boolean |  |
+| workspace_id |  |  |

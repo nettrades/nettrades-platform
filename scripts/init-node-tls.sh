@@ -15,9 +15,12 @@
 #     NAME  an IP address or host name NODEs use to reach this Coordinator,
 #           for example its WireGuard address. Without names the script uses
 #           NODE_TLS_NAMES from deploy/docker/.env (comma separated), then
-#           HUB_BIND_IP when that is not a loopback address. With none of
-#           these it does nothing: NODEs can then only enrol from this
-#           computer.
+#           HUB_BIND_IP when that is not a loopback address.
+#
+#   The certificate is always valid for 127.0.0.1 and localhost too, so that a
+#   NODE on this computer can enrol (https://127.0.0.1:8443). It needs TLS like
+#   any other: Docker forwards its request, so the Coordinator can't see that
+#   it came from this computer.
 #
 #   Files: deploy/docker/secrets/node-tls/ (mode 700, owned by this user),
 #   mounted read-only into langgraph-server at /run/node-tls: the server
@@ -67,8 +70,10 @@ fi
 if [[ ${#names[@]} -eq 0 ]]; then
     echo "init-node-tls: no NODE address set (NODE_TLS_NAMES or HUB_BIND_IP in .env)."
     echo "init-node-tls: NODEs can only enrol from this computer until one is set."
-    exit 0
 fi
+for own in 127.0.0.1 localhost; do
+    [[ " ${names[*]} " == *" $own "* ]] || names+=("$own")
+done
 
 args=(init --dir /out --ca-dir /ca)
 for n in "${names[@]}"; do

@@ -25,6 +25,7 @@
 #     is unchanged.
 # =============================================================================
 
+import json
 import logging
 import os
 import re
@@ -37,8 +38,8 @@ from starlette.responses import JSONResponse
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(256 * 1024)))  # 256 KiB
-MAX_SCAN_CHARS = 32_000   # scan this many chars from the head and from the tail
-MAX_DEPTH = 20            # recursion guard for deeply nested JSON
+MAX_SCAN_CHARS = 32_000  # scan this many chars from the head and from the tail
+MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 
 # Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
 _GAP = r"[^\n]{0,40}?"
@@ -77,7 +78,9 @@ def sanitise_input(input_data: Any, _depth: int = 0) -> Any:
         for key, value in input_data.items():
             if isinstance(value, str):
                 if detect_injection(value):
-                    logger.warning("Prompt injection detected in field '%s'. Redacting.", key)
+                    logger.warning(
+                        "Prompt injection detected in field '%s'. Redacting.", key
+                    )
                     new_data[key] = "[REDACTED - Potential injection]"
                 else:
                     new_data[key] = value
@@ -88,32 +91,45 @@ def sanitise_input(input_data: Any, _depth: int = 0) -> Any:
         return new_data
     if isinstance(input_data, list):
         return [
-            ("[REDACTED - Potential injection]" if isinstance(i, str) and detect_injection(i)
-             else sanitise_input(i, _depth + 1))
+            (
+                "[REDACTED - Potential injection]"
+                if isinstance(i, str) and detect_injection(i)
+                else sanitise_input(i, _depth + 1)
+            )
             for i in input_data
         ]
     return input_data
 
 
 class PromptInjectionMiddleware(BaseHTTPMiddleware):
-    """Sanitise JSON POST bodies; store the result on ``request.state``.
+    """Limit request bodies and sanitise JSON; store it on ``request.state``.
 
     Handlers that want the cleaned data read ``request.state._sanitised_body``.
-    Oversized bodies are rejected with 413 before any scanning happens.
+    Oversized bodies are rejected with 413 before any scanning happens, and
+    reading stops there. Both apply whatever the Content-Type header says,
+    because handlers read a body as JSON without looking at that header.
     """
 
     async def dispatch(self, request: Request, call_next):
-        if request.method == "POST" and request.headers.get("content-type", "").startswith("application/json"):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            too_large = JSONResponse(
+                {"detail": "Request body too large"}, status_code=413
+            )
             declared = request.headers.get("content-length")
             if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-                return JSONResponse({"detail": "Request body too large"}, status_code=413)
-            try:
-                raw = await request.body()
+                return too_large
+            raw = b""
+            async for chunk in request.stream():
+                raw += chunk
                 if len(raw) > MAX_BODY_BYTES:
-                    return JSONResponse({"detail": "Request body too large"}, status_code=413)
-                import json as _json
-                request.state._sanitised_body = sanitise_input(_json.loads(raw))
-            except Exception as e:  # malformed JSON etc.: let the handler produce its own error
-                logger.debug("Failed to sanitise request: %s", e)
+                    return too_large
+            request._body = raw  # what request.body() returns from now on
+            if raw:
+                try:
+                    request.state._sanitised_body = sanitise_input(json.loads(raw))
+                except (
+                    Exception
+                ) as e:  # not JSON: let the handler produce its own error
+                    logger.debug("Failed to sanitise request: %s", e)
 
         return await call_next(request)

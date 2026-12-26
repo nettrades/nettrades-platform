@@ -102,8 +102,11 @@ chats belong to their signed-in account, not to the computer.
 Installer registers the service. Uninstaller removes it.
 
 ## Model selection
-Standalone NODE: the user selects a model from the in-app catalog.
-Joined NODE (enrolled with a Coordinator): the Coordinator's policy selects the model for governed requests. The NODE can still serve local requests on its own model. The Launcher displays the mode clearly: "Local mode — you choose the model" vs. "Governed mode — your Coordinator chooses the model."
+- **A NODE on its own:** the person at the computer chooses, from the in-app catalogue.
+- **A NODE with a Coordinator:** the person still chooses the model of the chat on this computer. For everything that goes through the Coordinator, the administrator's [rule](model-rules.md) counts.
+- **A computer in an RPC cluster:** its graphics card works for the cluster's one model, which the administrator chooses for everyone ([RPC clusters](rpc-clusters.md)).
+
+The reasons, and what vLLM, SGLang and NVIDIA Dynamo allow, are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 
 ## Security
 - Daemon binds only to `127.0.0.1` (never `0.0.0.0`).
@@ -422,6 +425,8 @@ dialled. The operating system's trusted authorities play no part, so a
 certificate from any public authority, or a proxy that intercepts TLS, is
 refused before the token is sent.
 
+- The certificate always names `127.0.0.1` and `localhost`, so a NODE on the
+  Coordinator's own computer enrols the same way, at `https://127.0.0.1:8443`.
 - The authority is saved in `coordinator.json` and used for every
   heartbeat. `enrol` prints its fingerprint (`ca_pin`); it must match the
   `ca_pin` the Coordinator showed with the token.

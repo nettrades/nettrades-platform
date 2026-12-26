@@ -7,6 +7,7 @@ The clock, the computers' heartbeats and the engine's answers are the test's
 """
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -578,18 +579,18 @@ def test_a_running_cluster_keeps_its_model_when_the_next_one_can_not_fit(world):
 def test_a_restart_of_the_coordinator_leaves_the_engine_running(world):
     async def story(w):
         three(w)
-        cid = await w.cluster("w1", "w2", "w3")
+        await w.cluster("w1", "w2", "w3")
         w.ready()
         await w.look()
         w.offline("w1", "w2", "w3")  # nobody has reported to the new process
         w.scheduler = rs.RPCScheduler()
         for _ in range(8):
             assert not await w.look()
-            assert await w.scheduler.pre_generation_check(cid)
+            assert w.scheduler.running.state == ce.READY
         w.online("w1", "w2")
         w.now += rs.LOOK_EVERY_SECONDS
-        assert not await w.scheduler.pre_generation_check(cid)
         assert await w.look()  # w3 had its time
+        assert w.scheduler.running.state == ce.STARTING
         assert w.workers == ["1:50052", "2:50052"]
 
     world.run(story)
@@ -663,58 +664,107 @@ def test_a_cluster_that_is_started_is_looked_at_more_often(world, monkeypatch):
 # =============================================================================
 # What others ask
 # =============================================================================
-def test_pre_generation_check(world):
+def test_what_each_look_has_found(world):
+    """The AI Router reads it for every request (placement.py)."""
+
     async def story(w):
         three(w)
-        cid = await w.cluster("w1", "w2", start=False)
-        check = w.scheduler.pre_generation_check
-        assert await check(cid) is False  # it doesn't run
+
+        async def found():
+            await w.scheduler.keep()
+            return w.scheduler.running
+
+        assert await found() is None  # there is no cluster
+        cid = await w.cluster("w1", "w2", model="acme@v3", start=False)
+        assert await found() is None  # it isn't started
+        # Known at once, without another look:
         await w.scheduler.start(cid, **BY)
+        assert w.scheduler.running == rs.Running(cid, "office", "acme@v3", "starting")
         w.starting()
-        assert await check(cid) is False
+        assert (await found()).state == ce.STARTING
         w.ready()
-        assert await check(cid) is True
-        assert await check(cid + 1) is False
-        # A computer that lost its power: its heartbeats say so first.
+        assert await found() == rs.Running(
+            cid, "office", "acme@v3", "ready", places=4, context_tokens=8192
+        )
+        # Its computers are told apart from its engine: one that lost its
+        # power is known from its heartbeats, before the engine notices.
         w.offline("w2")
-        assert await check(cid) is False
+        gone = await found()
+        assert (gone.state, gone.places, gone.context_tokens) == ("waiting", None, None)
+        assert "Not there now: host-w2" in gone.why
         w.online("w2")
+        assert (await found()).state == ce.STARTING  # ordered again
         w.failed()
-        assert await check(cid) is False
+        assert (await found()).state == ce.STARTING  # tried again at once
+        w.failed("out of memory")
+        failed = await found()
+        assert (failed.state, failed.why) == ("failed", "out of memory")
+        await w.scheduler.stop(cid, **BY)
+        assert w.scheduler.running is None
 
     world.run(story)
-    # Without the database: no answer from the cluster, not an error.
-    cs.configure(None)
-    assert asyncio.run(world.scheduler.pre_generation_check(1)) is False
 
 
-def test_turned_off_is_what_the_administrator_did(world):
+def test_a_computer_that_stops_is_said_before_the_engine_ends(world):
+    """Nobody new is sent to an engine that ends within seconds; the answers
+    that are being written there may go on."""
+
     async def story(w):
         three(w)
-        cid = await w.cluster("w1", "w2", start=False)
-        off = w.scheduler.turned_off
-        assert await off(cid) is True
-        await w.scheduler.start(cid, **BY)
-        assert await off(cid) is False
-        assert await off(cid + 1) is True  # another one is started
-        # A failure isn't: it comes back.
-        w.offline("w1")
-        w.offline("w2")
-        await w.scheduler.keep()
-        assert await off(cid) is False
-        await w.scheduler.stop(cid, **BY)
-        assert await off(cid) is True
+        await w.cluster("w1", "w2", "w3")
+        w.ready()
+        await w.look()
+        w.work = ce.Work(True, ("10", "0"))
+        w.online("w2", draining=True)
+        assert not await w.look()
+        assert w.scheduler.running.state == ce.STARTING
+        w.online("w2")  # it was called off
+        assert not await w.look()
+        assert w.scheduler.running.state == ce.READY
+
+    world.run(story)
+
+
+def test_another_cluster_that_is_started_takes_the_place(world):
+    async def story(w):
+        three(w)
+        first = await w.cluster("w1", "w2")
+        await w.scheduler.stop(first, **BY)
+        c = await cs.create(
+            cs.pool(), {"name": "lab", "model_file": "small.gguf"}, **BY
+        )
+        await cs.set_members(cs.pool(), c["id"], ["w3"], **BY)
+        await w.scheduler.start(c["id"], **BY)
+        assert (w.scheduler.running.id, w.scheduler.running.name) == (c["id"], "lab")
+
+    world.run(story)
+
+
+def test_without_the_database_what_was_found_last_still_counts(world):
+    """The engine runs on, and so do the answers."""
+
+    async def story(w):
+        three(w)
+        await w.cluster("w1", "w2")
+        w.ready()
+        await w.look()
 
     world.run(story)
     cs.configure(None)
-    assert asyncio.run(world.scheduler.turned_off(1)) is False
+    assert asyncio.run(world.scheduler.look()) is False
+    assert world.scheduler.running.state == ce.READY
+    # A new process has found nothing yet, and says so.
+    fresh = rs.RPCScheduler()
+    assert asyncio.run(fresh.look()) is False
+    assert not fresh.known
 
 
 def test_ready_within(world, monkeypatch):
     async def story(w):
         three(w)
-        cid = await w.cluster("w1")
+        await w.cluster("w1")
         w.starting()
+        await w.scheduler.keep()
         waited = []
 
         async def sleep(seconds):
@@ -722,15 +772,21 @@ def test_ready_within(world, monkeypatch):
             w.now += seconds
             if len(waited) == 3:
                 w.ready()
+            await w.scheduler.keep()  # as keep_running() does meanwhile
 
         monkeypatch.setattr(rs.asyncio, "sleep", sleep)
-        assert await w.scheduler.ready_within(cid, 20) is True
+        assert await w.scheduler.ready_within(20) is True
         assert waited == [1, 1, 1]
-        w.failed()
-        waited.extend([0, 0])
+        w.starting()
+        await w.scheduler.keep()
         begun = w.now
-        assert await w.scheduler.ready_within(cid, 20) is False
+        assert await w.scheduler.ready_within(20) is False
         assert w.now - begun <= 20
+        # Nobody waits for a cluster that the administrator has turned off.
+        await w.scheduler.stop(w.scheduler.running.id, **BY)
+        begun = w.now
+        assert await w.scheduler.ready_within(20) is False
+        assert w.now == begun
 
     world.computer = _roomy(world.computer)
     world.run(story)
@@ -796,9 +852,29 @@ def test_the_view_for_the_administrator(world):
     world.run(story)
 
 
-def test_there_is_one_scheduler_from_each_start_on(monkeypatch):
-    monkeypatch.setattr(rs, "_scheduler", None)
-    first = rs.get_scheduler()
+def test_there_is_one_scheduler_from_each_start_on():
+    assert rs.running() is None  # no Coordinator runs, as in most tests
+    first = rs.begin()
     assert rs.get_scheduler() is first
     second = rs.begin()
     assert second is not first and rs.get_scheduler() is second
+    # Until it has looked, "no cluster" would be a guess.
+    with pytest.raises(rs.Unknown, match="isn't known yet"):
+        rs.running()
+    second.known = True
+    assert rs.running() is None
+    second.running = rs.Running(1, "office", "acme@v3", "ready")
+    assert rs.running() is second.running
+    rs.end()
+    assert rs.running() is None
+
+
+def test_the_coordinator_looks_before_it_takes_requests():
+    """app.py: the first request must not get another model because nobody
+    has looked for the cluster yet."""
+    app = (Path(rs.__file__).parent / "app.py").read_text()
+    start = app[app.index("async def lifespan(") : app.index("        yield\n")]
+    begin = start.index("rpc_scheduler.begin()")
+    assert begin < start.index("await scheduler.look()")
+    assert start.index("await scheduler.look()") < start.index("keep_running()")
+    assert "rpc_scheduler.end()" in app[app.index("        yield\n") :]

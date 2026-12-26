@@ -330,6 +330,14 @@ services:
       # other dotted host is external (src/core/operational_mode.py, #185).
       - NETTRADES_LOCAL_INFERENCE_HOSTS=${NETTRADES_LOCAL_INFERENCE_HOSTS:-}
       - DYNAMO_API_KEY=${DYNAMO_API_KEY:-dummy}
+      # The model the NODEs' engine was started with (its -a below), until
+      # the service has asked the engine itself (src/core/placement.py), and
+      # the AI Router's settings. Who may use which model is not decided
+      # here but by the administrator (docs/developer/model-rules.md).
+      - MODEL_NAME=${MODEL_NAME:-fanar-9b}
+      - NETTRADES_DEFAULT_MODEL=${NETTRADES_DEFAULT_MODEL:-}
+      - NETTRADES_LOCAL_MODELS=${NETTRADES_LOCAL_MODELS:-}
+      - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}
       # The scoped Odoo service user only, never the administrator (#3).
@@ -654,23 +662,18 @@ services:
     restart: unless-stopped
     volumes:
       - ./redirector/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
-      - ./redirector/landing-page:/usr/share/nginx/html:ro
+      - ${LANDING_PAGE_DIR:-./redirector/landing-page}:/usr/share/nginx/html:ro
     environment:
-      - DOMAIN=${DOMAIN}
-      - DEFAULT_LANDING_PAGE=${DEFAULT_LANDING_PAGE:-odoo}
+      - DEFAULT_LANDING_PAGE=${DEFAULT_LANDING_PAGE:-page}
     command: >
       sh -c "
-        if [ ! -f /usr/share/nginx/html/index.html ]; then
-          echo '<html><body><h1>NETTRADES Platform</h1><p>Landing page not configured.</p></body></html>' > /usr/share/nginx/html/index.html
-        fi
-        envsubst '\$DOMAIN \$DEFAULT_LANDING_PAGE' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+        envsubst '$$DEFAULT_LANDING_PAGE' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
         nginx -g 'daemon off;'
       "
     networks:
       - web
     depends_on:
       - traefik
-      - odoo
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.redirector.rule=PathPrefix(`/`)"
@@ -1341,7 +1344,8 @@ services:
              && bao status 2>&1 | grep -q "Sealed.*true"; then
             if [ -f /openbao/unseal/openbao_unseal ]; then
               echo "[openbao-unseal] sealed - unsealing"
-              bao operator unseal "$$(cat /openbao/unseal/openbao_unseal)" || true
+              # bao reads the key from standard input
+              tr -d '\n' < /openbao/unseal/openbao_unseal | bao write sys/unseal key=- || true
             else
               echo "[openbao-unseal] sealed but /openbao/unseal/openbao_unseal is missing"
             fi

@@ -36,6 +36,10 @@
 #   The model is split in proportion to the memory of the workers. The
 #   engine's program measures what is free there just before the start.
 #
+#   What each look has found is kept in memory (running()): the AI Router
+#   (placement.py) decides by it whether the cluster can answer a request,
+#   and never has to ask the database or the engine for that.
+#
 #   This runs in the Coordinator's one process (app.py starts keep_running),
 #   and only here: the state below is in memory. After a restart of the
 #   Coordinator the engine keeps running with its last order, and nothing is
@@ -58,7 +62,7 @@ import httpx
 import cluster_engine
 import cluster_models
 import cluster_store
-from cluster_engine import FAILED, OFF, READY, STARTING
+from cluster_engine import FAILED, OFF, READY, STARTING, State
 from node_health import NodeHealth, get_health_monitor
 
 _logger = logging.getLogger(__name__)
@@ -94,6 +98,31 @@ class RPCSchedulerError(Exception):
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
+
+
+class Unknown(Exception):
+    """The Coordinator has just started, and the scheduler hasn't looked yet;
+    ``message`` says so, for the caller."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Running:
+    """The cluster that the administrator has started, as the scheduler's last
+    look has found it."""
+
+    id: int
+    name: str
+    model: str  # the name it answers to
+    state: str  # waiting, starting, ready or failed
+    why: str = ""  # why it isn't ready, for the administrator
+    # Of a ready engine:
+    places: Optional[int] = None  # requests it answers at once
+    context_tokens: Optional[int] = None  # the longest conversation
+    images: bool = False  # it reads pictures
 
 
 @dataclass(frozen=True)
@@ -144,6 +173,9 @@ class RPCScheduler:
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
         self._started = time.monotonic()
+        # What the last look has found (running()), and whether there was one.
+        self.running: Optional[Running] = None
+        self.known = False
         self._forget()
 
     def _forget(self) -> None:
@@ -228,18 +260,35 @@ class RPCScheduler:
         if cluster is None:
             cluster_engine.order_off()
             self._forget()
+            self._found(None)
         else:
-            await self._keep_up(cluster)
+            self._found(cluster, await self._keep_up(cluster))
         return cluster is not None
 
-    async def _keep_up(self, cluster: dict) -> None:
+    def _found(self, cluster: Optional[dict], engine: State = State()) -> None:
+        """Remember what this look has found."""
+        self.known = True
+        self.running = cluster and Running(
+            id=cluster["id"],
+            name=cluster["name"],
+            model=cluster["model"],
+            state=engine.state,
+            why="" if engine.state == READY else engine.why or self.why,
+            places=engine.places,
+            context_tokens=engine.context_tokens,
+            images=engine.images,
+        )
+
+    async def _keep_up(self, cluster: dict) -> State:
+        """Give the order that is due to this cluster's engine. Returns what
+        becomes of a request that comes now."""
         now = time.monotonic()
         order = cluster_engine.ordered()
         engine = await cluster_engine.look()
         same = (order.file, order.model) == (cluster["model_file"], cluster["model"])
         runs = same and engine.state in (STARTING, READY)
         if runs and now - self._started < REPORT_WITHIN_SECONDS:
-            return  # the Coordinator has just started; nobody has reported yet
+            return engine  # the Coordinator has just started; nobody has reported yet
         online = self._online(cluster)
         here = {w.address for w in online}
         # One that went offline couldn't be reached because it was gone. When
@@ -251,9 +300,9 @@ class RPCScheduler:
                 await self._works_now(cluster, order, engine, online, now)
             waiting = any(w.address not in order.workers for w in online)
             if not waiting or not await self._idle(now):
-                return
+                return engine
         elif runs and await self._finishing(cluster, order, now):
-            return
+            return State(STARTING, why="a computer of the cluster stops")
         elif same and engine.state == FAILED:
             self._failed(order.number, engine, now)
         workers = [w for w in online if self._left_out.get(w.address, 0.0) <= now]
@@ -264,13 +313,14 @@ class RPCScheduler:
                 _logger.warning("RPC cluster %s waits: %s", cluster["name"], e.message)
             self.why = e.message
             cluster_engine.order_off()
-            return
+            return State(WAITING)
         again = same and engine.state == FAILED and now < self._again_at
         if again and set(order.workers) == {w.address for w in workers}:
-            return
+            return engine
         if not order.workers:
             self.why = ""  # it waited for computers, and they are there now
         self._order(cluster, model, workers)
+        return State(STARTING)
 
     async def _works_now(self, cluster, order, engine, online, now: float) -> None:
         """The engine is ready: keep what it uses, the first time, and forget
@@ -352,16 +402,20 @@ class RPCScheduler:
         busy = work is not None and work.busy
         return busy and now - self._leaving < FINISH_WITHIN_SECONDS
 
+    async def look(self) -> bool:
+        """keep(), with a failure in the log instead of an exception. What the
+        last look has found stays as it is then."""
+        try:
+            return await self.keep()
+        except Exception as e:
+            _logger.error("RPC cluster not looked after: %s", type(e).__name__)
+            return False
+
     async def keep_running(self) -> None:
-        """keep(), again and again, for as long as the Coordinator runs."""
+        """look(), again and again, for as long as the Coordinator runs."""
         while True:
-            pause = LOOK_EVERY_SECONDS
-            try:
-                if await self.keep():
-                    pause = WATCH_EVERY_SECONDS
-            except Exception as e:
-                _logger.error("RPC cluster not looked after: %s", type(e).__name__)
-            await asyncio.sleep(pause)
+            started = await self.look()
+            await asyncio.sleep(WATCH_EVERY_SECONDS if started else LOOK_EVERY_SECONDS)
 
     # -------------------------------------------------------------------------
     # What the administrator does
@@ -380,11 +434,13 @@ class RPCScheduler:
             )
             self._forget()
             workers = self._online(cluster)
+            state = STARTING
             try:
                 self._order(cluster, await self._model(cluster, workers), workers)
             except RPCSchedulerError as e:
-                self.why = e.message
+                self.why, state = e.message, WAITING
                 cluster_engine.order_off()
+            self._found(cluster, State(state))
         return cluster
 
     async def stop(self, cluster_id: int, *, changed_by: str) -> dict:
@@ -423,57 +479,17 @@ class RPCScheduler:
     # -------------------------------------------------------------------------
     # What others ask
     # -------------------------------------------------------------------------
-    async def pre_generation_check(self, cluster_id: int) -> bool:
-        """
-        Whether this cluster can answer a request now: it is the one that
-        runs, its engine is ready, and every computer it uses is online.
-
-        Called by the supervisor before routing a pinned RPC request. False
-        makes it apply the failover policy; it never silently changes to
-        another model (ADR-007). A computer that lost its power is noticed
-        by its heartbeats, before the engine notices.
-        """
-        try:
-            cluster = await cluster_store.running_cluster(cluster_store.pool())
-        except Exception as e:
-            _logger.warning("pre_generation_check: not read (%s)", type(e).__name__)
-            return False
-        if cluster is None or cluster["id"] != cluster_id:
-            _logger.warning("pre_generation_check: cluster %s doesn't run", cluster_id)
-            return False
-        engine = await cluster_engine.look()
-        if engine.state != READY:
-            _logger.warning(
-                "pre_generation_check: the engine is %s %s", engine.state, engine.why
-            )
-            return False
-        if time.monotonic() - self._started < REPORT_WITHIN_SECONDS:
-            return True  # the Coordinator has just started; nobody has reported yet
-        used = set(cluster_engine.ordered().workers)
-        away = used - {w.address for w in self._online(cluster)}
-        if away:
-            _logger.warning("pre_generation_check: not online: %s", sorted(away))
-        return not away
-
-    async def turned_off(self, cluster_id: int) -> bool:
-        """Whether an administrator has turned this cluster off, removed it or
-        started another one: it won't come back by itself. When the database
-        can't be read, nobody knows, so no."""
-        try:
-            cluster = await cluster_store.running_cluster(cluster_store.pool())
-        except Exception as e:
-            _logger.warning("turned_off: not read (%s)", type(e).__name__)
-            return False
-        return cluster is None or cluster["id"] != cluster_id
-
-    async def ready_within(self, cluster_id: int, seconds: float) -> bool:
-        """Whether this cluster can answer now, or within this time."""
+    async def ready_within(self, seconds: float) -> bool:
+        """Whether the cluster can answer now, or within this time. It looks
+        at what keep_running() finds in the meantime."""
         end = time.monotonic() + seconds
-        while not await self.pre_generation_check(cluster_id):
+        while self.running is not None:
+            if self.running.state == READY:
+                return True
             if time.monotonic() + 1 > end:
-                return False
+                break
             await asyncio.sleep(1)
-        return True
+        return False
 
     async def view(
         self, cluster: dict, client: Optional[httpx.AsyncClient] = None
@@ -529,6 +545,24 @@ def begin() -> RPCScheduler:
     return _scheduler
 
 
+def end() -> None:
+    """No scheduler any more: the Coordinator stops."""
+    global _scheduler
+    _scheduler = None
+
+
 def get_scheduler() -> RPCScheduler:
     """The Coordinator's one scheduler."""
     return _scheduler or begin()
+
+
+def running() -> Optional[Running]:
+    """The cluster that the administrator has started, as it was a moment ago;
+    None when none is started. Raises Unknown between the start of the
+    Coordinator and the scheduler's first look: a request must not get another
+    model only because nobody knows of the cluster yet."""
+    if _scheduler is None:
+        return None
+    if not _scheduler.known:
+        raise Unknown("the state of the RPC cluster isn't known yet")
+    return _scheduler.running

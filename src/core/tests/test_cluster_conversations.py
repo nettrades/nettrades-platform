@@ -1,5 +1,6 @@
-"""Conversations with the agents on the RPC cluster (#480): a conversation
-that runs on the cluster is answered by the cluster, and by nothing else.
+"""Conversations with the agents on the RPC cluster (#480, #437): the AI
+Router sends each question to the cluster when the cluster has its model, and
+nothing else answers in its place.
 
 Two real HTTP servers play the engines, the cluster's and the Coordinator's
 own small one, and remember what they were asked.
@@ -11,43 +12,29 @@ import pytest
 from fastapi.testclient import TestClient
 from langgraph.checkpoint.memory import MemorySaver
 
+import a_cluster
 import cluster_engine
+import inference_providers
+import model_rules
 import operational_mode
+import placement
+import router_policy
 import supervisor
 from chat_engine import ChatEngine
 from tools.llm_factory import LLMFactory
 
-BIG = "acme-assistant@v3"
+BIG = a_cluster.MODEL
 SMALL = "small-one"
 
 
-class Scheduler:
-    """The scheduler, as far as the supervisor asks it."""
-
-    def __init__(self, runs, off=False):
-        self.runs, self.off = runs, off
-
-    async def turned_off(self, cluster_id):
-        return self.off
-
-    async def pre_generation_check(self, cluster_id):
-        return self.runs
-
-    async def ready_within(self, cluster_id, seconds):
-        return self.runs
-
-
 @pytest.fixture
-def engines(monkeypatch, tmp_path):
+def engines(monkeypatch):
     cluster, own = ChatEngine("from the cluster"), ChatEngine("from the small one")
     monkeypatch.setattr(cluster_engine, "URL", cluster.url)
-    monkeypatch.setattr(cluster_engine, "ORDER_FILE", tmp_path / "rpc.env")
-    cluster_engine.order(
-        {"10.0.0.5:50052": 8000}, model=BIG, file="big.gguf", needs_mb=7000
-    )
     monkeypatch.setenv("LLM_BASE_URL", f"{own.url}/v1")
     monkeypatch.setenv("MODEL_NAME", SMALL)
     LLMFactory().clear_cache()
+    placement.configure()
 
     async def mode():
         return "sovereign"
@@ -57,14 +44,15 @@ def engines(monkeypatch, tmp_path):
             "dynamo_vram_mb": 0,
             "rpc_vram_mb": 8000,
             "rpc_nodes": ["nd-1"],
-            "rpc_cluster_id": 1,
             "fallback_policy": {},
         }
 
     monkeypatch.setattr(operational_mode, "refresh", mode)
     monkeypatch.setattr(supervisor, "_get_available_hardware", hardware)
-    monkeypatch.setattr(supervisor, "get_inference_backend", lambda: {"type": "gpu"})
+    none_registered = inference_providers.Registry.of([])
+    monkeypatch.setattr(inference_providers, "_registry", none_registered)
     yield cluster, own
+    placement.configure()
     LLMFactory().clear_cache()
     cluster.close()
     own.close()
@@ -73,20 +61,20 @@ def engines(monkeypatch, tmp_path):
 QUESTION = {"role": "user", "content": "How long is a day on Mars?"}
 
 
-def converse(monkeypatch, *, runs, **state):
+def converse(**state):
     """One turn of a conversation, through the whole graph."""
-    monkeypatch.setattr(
-        supervisor.rpc_scheduler, "get_scheduler", lambda: Scheduler(runs)
-    )
     graph = supervisor.build_supervisor()
     return asyncio.run(
         graph.ainvoke({"messages": [QUESTION], "company_id": 1, **state})
     )
 
 
-def test_the_cluster_answers_and_nothing_else_is_asked(engines, monkeypatch):
+def test_the_cluster_answers_and_nothing_else_is_asked(engines):
+    """The administrator has started it for the organisation, so its model
+    answers whoever names none."""
     cluster, own = engines
-    after = converse(monkeypatch, runs=True)
+    a_cluster.started()
+    after = converse()
     assert after["analysis"] == "from the cluster"
     assert after["inference_track"] == "rpc"
     # Who answered, and with which model, is part of the result.
@@ -101,21 +89,23 @@ def test_the_cluster_answers_and_nothing_else_is_asked(engines, monkeypatch):
     assert own.asked == []
 
 
-def test_the_cluster_gets_the_conversation(engines, monkeypatch):
+def test_the_cluster_gets_the_conversation(engines):
     cluster, own = engines
+    a_cluster.started()
     talk = [
         {"role": "user", "content": "I am Ann."},
         {"role": "assistant", "content": "Hello Ann."},
         {"role": "user", "content": "What is my name?"},
     ]
-    converse(monkeypatch, runs=True, messages=list(talk))
+    converse(messages=list(talk))
     assert cluster.asked[-1]["messages"] == talk
 
 
-def test_the_cluster_asks_back_too(engines, monkeypatch):
+def test_the_cluster_asks_back_too(engines):
     """A question back about a medical question comes from the engine that
     answers in the end, not from the small one."""
     cluster, own = engines
+    a_cluster.started()
 
     def says(messages):
         if "Sort this message by topic" in messages[0]["content"]:
@@ -123,89 +113,152 @@ def test_the_cluster_asks_back_too(engines, monkeypatch):
         return "Do you take any medicine?"
 
     cluster.says = says
-    after = converse(monkeypatch, runs=True)
+    after = converse()
     assert after["analysis"] == "Do you take any medicine?"
     assert len(cluster.asked) == 2 and own.asked == []
 
 
-def test_without_a_cluster_the_coordinators_own_engine_answers(engines, monkeypatch):
+def test_an_agent_asks_the_cluster_too(engines, monkeypatch):
+    """The agents have no engines of their own: what the administrator has
+    decided holds for them as well."""
+    import agents.gpu_management_agent as agent
+
+    async def one_cluster(*args, **kwargs):
+        return [{"id": 1, "name": "office"}]
+
+    monkeypatch.setattr(agent, "gpu_cluster_search", one_cluster)
     cluster, own = engines
-    after = converse(monkeypatch, runs=False)
+    a_cluster.started()
+    asked_before = len(cluster.asked)
+    after = converse(
+        messages=[{"role": "user", "content": "How is the gpu cluster doing?"}]
+    )
+    assert after["intent"] == "gpu_management"
+    assert len(cluster.asked) > asked_before
+    assert {body["model"] for body in cluster.asked} == {BIG}
+    assert own.asked == []
+
+
+def test_without_a_cluster_the_coordinators_own_engine_answers(engines):
+    cluster, own = engines
+    a_cluster.off()
+    after = converse()
     assert after["analysis"] == "from the small one"
     assert after["inference_track"] == "local"
     assert after["inference_provider"] is None
-    assert "model_used" not in after
+    assert after["model_used"] == SMALL
     assert cluster.asked == []
 
 
-def test_another_model_that_is_asked_for_by_name_isnt_the_clusters(
-    engines, monkeypatch
-):
+def test_another_model_that_is_asked_for_by_name_isnt_the_clusters(engines):
     cluster, own = engines
-    after = converse(monkeypatch, runs=True, model="another-model")
+    a_cluster.started()
+    after = converse(model="another-model")
+    assert cluster.asked == own.asked == []
+    assert "from the" not in after["analysis"]
+    assert "another-model" in after["analysis"]  # it says what is missing
+    # A model that another engine has is answered there.
+    after = converse(model=SMALL)
+    assert after["analysis"] == "from the small one"
+    assert after["inference_track"] == "local"
     assert cluster.asked == []
-    assert "from the cluster" not in after["analysis"]
-    # Its own model by name is.
-    after = converse(monkeypatch, runs=True, model=BIG)
+    # Its own model by name is the cluster's.
+    after = converse(model=BIG)
     assert after["analysis"] == "from the cluster"
 
 
 @pytest.mark.parametrize("does", ["loads", "breaks"])
-def test_a_cluster_that_breaks_during_the_answer_is_said(engines, monkeypatch, does):
+def test_a_cluster_that_breaks_during_the_answer_is_said(engines, does):
     """Never a silently different model (ADR-007): the caller gets 503 and a
     time to try again, not an answer of the small engine."""
     cluster, own = engines
+    a_cluster.started()
     cluster.does = does
-    with pytest.raises(supervisor.ClusterRecovering, match="try again|retry"):
-        converse(monkeypatch, runs=True)
+    with pytest.raises(supervisor.ClusterRecovering, match="again in about 30 seconds"):
+        converse()
     assert cluster.asked and own.asked == []
 
 
-def test_a_question_that_the_cluster_refuses_is_no_failure_of_the_cluster(
-    engines, monkeypatch
-):
+def test_a_question_that_the_cluster_refuses_is_no_failure_of_the_cluster(engines):
     cluster, own = engines
+    a_cluster.started()
     cluster.does = 400  # longer than its context, for example
-    after = converse(monkeypatch, runs=True)
+    after = converse()
     assert "error" in after and "from the" not in after["analysis"]
     assert own.asked == []
 
 
-def test_a_conversation_tied_to_a_cluster_that_is_away_is_told_at_once(
-    engines, monkeypatch
-):
+@pytest.mark.parametrize("state", ["waiting", "starting", "failed"])
+def test_while_the_cluster_is_away_everybody_is_told_at_once(engines, state):
+    """A conversation that begins now as well: it would get a smaller model
+    without being told, and another one a minute later."""
     cluster, own = engines
-    with pytest.raises(supervisor.ClusterRecovering):
-        converse(monkeypatch, runs=False, inference_track="rpc", rpc_cluster_id=1)
+    a_cluster.started(state, why="Not there now: pc-2.")
+    with pytest.raises(supervisor.ClusterRecovering) as told:
+        converse()
+    assert BIG in told.value.message
+    assert "again in about 30 seconds" in told.value.message
+    # Which computers the organisation has is for the administrator.
+    assert "pc-2" not in told.value.message
     # At once: nobody has sorted the question by topic first.
-    assert cluster.asked == [] and own.asked == []
+    assert cluster.asked == own.asked == []
 
 
-def test_the_cluster_is_asked_the_question_not_the_note_about_a_smaller_model(
-    engines, monkeypatch
-):
-    """The Coordinator's own GPU engine being away doesn't matter to a
-    conversation that runs on the cluster."""
+def test_before_the_first_look_nothing_is_answered(engines):
+    """The Coordinator has just started. Whoever asks now must not get
+    another model because nobody has looked for the cluster yet."""
     cluster, own = engines
-    monkeypatch.setattr(supervisor, "get_inference_backend", lambda: {"type": "cpu"})
-    after = converse(monkeypatch, runs=True)
-    assert cluster.asked[-1]["messages"] == [QUESTION]
-    assert not after.get("fallback_used")
-    assert [m["role"] for m in after["messages"]] == ["user"]
+    a_cluster.not_looked_yet()
+    after = converse()
+    assert "isn't known yet" in after["analysis"]
+    assert cluster.asked == own.asked == []
+
+
+def test_the_ways_out_while_the_cluster_is_away(engines, monkeypatch):
+    """Another model answers when somebody has decided it: the person, by
+    its name, or the administrator, who leaves the choice to the router."""
+    cluster, own = engines
+    a_cluster.started("starting")
+    assert converse(model=SMALL)["analysis"] == "from the small one"
+    auto = [
+        {"model": m, "images": False, "tools": True, "context_tokens": None}
+        for m in (BIG, SMALL)
+    ]
+    monkeypatch.setattr(
+        router_policy, "current", lambda: router_policy.DEFAULTS | {"auto_models": auto}
+    )
+    rule = model_rules.OPEN | {"choice": "auto", "default_model": "auto"}
+    monkeypatch.setattr(model_rules, "rule_for", lambda workspace_id=None: rule)
+    after = converse()
+    assert after["analysis"] == "from the small one"
+    assert after["model_used"] == SMALL
+    # The cluster is back, and it has the better model.
+    a_cluster.started()
+    after = converse()
+    assert after["analysis"] == "from the cluster"
+    assert after["model_used"] == BIG
+
+
+def test_the_cluster_does_not_need_the_coordinators_own_engine(engines):
+    cluster, own = engines
+    a_cluster.started()
+    own.does = "breaks"
+    after = converse()
+    assert after["analysis"] == "from the cluster"
+    # The conversation is the person's: the platform adds no notes to it.
+    assert after["messages"] == [QUESTION]
 
 
 @pytest.fixture
-def talk(engines, monkeypatch):
+def talk(engines):
     """A conversation turn by turn, saved in between as on a Coordinator."""
     graph = supervisor.build_supervisor(checkpointer=MemorySaver())
 
-    def turn(thread, scheduler):
-        monkeypatch.setattr(
-            supervisor.rpc_scheduler, "get_scheduler", lambda: scheduler
-        )
+    def turn(thread, **more):
         state = {
             "messages": [{"role": "user", "content": "And then?"}],
             "company_id": 1,
+            **more,
         }
         config = {"configurable": {"thread_id": thread}}
         return asyncio.run(
@@ -216,27 +269,49 @@ def talk(engines, monkeypatch):
 
 
 def test_a_conversation_stays_with_the_cluster(engines, talk):
-    """While the cluster is away, a conversation that has used it is not
-    continued by the small engine; a new one may begin there."""
+    """While the cluster is away, the small engine continues no conversation
+    in its place, and begins none."""
     cluster, own = engines
-    assert talk("a", Scheduler(True))["analysis"] == "from the cluster"
-    for _ in range(2):  # the person tries again, and is told again
+    a_cluster.started()
+    assert talk("a")["analysis"] == "from the cluster"
+    a_cluster.started("starting")
+    for thread in ("a", "a", "b"):  # the person tries again, and is told again
         with pytest.raises(supervisor.ClusterRecovering):
-            talk("a", Scheduler(False))
+            talk(thread)
     assert own.asked == []
-    assert talk("b", Scheduler(False))["analysis"] == "from the small one"
-    assert talk("a", Scheduler(True))["analysis"] == "from the cluster"
+    a_cluster.started()
+    for thread in ("a", "b"):
+        assert talk(thread)["analysis"] == "from the cluster"
 
 
 def test_a_cluster_that_was_turned_off_lets_its_conversations_go(engines, talk):
     """The administrator has decided it: "try again in 30 seconds" would be
     wrong for ever."""
     cluster, own = engines
-    talk("a", Scheduler(True))
-    after = talk("a", Scheduler(False, off=True))
+    a_cluster.started()
+    talk("a")
+    a_cluster.off()
+    after = talk("a")
     assert after["analysis"] == "from the small one"
     assert after["inference_track"] == "local"
     assert supervisor.get_routing_events()[-2]["event"] == "unpinned"
+
+
+def test_the_next_turn_prefers_the_engine_of_the_last_one(engines, talk, monkeypatch):
+    """Two engines have the model: the one that holds the conversation goes
+    on with it (ADR-045 decision 4)."""
+    cluster, own = engines
+    monkeypatch.setenv("NETTRADES_LOCAL_MODELS", BIG)
+    a_cluster.started()
+    # The Coordinator's own engine is free, so it comes first ...
+    assert talk("a")["analysis"] == "from the small one"
+    # ... until it is busy, and the cluster takes over.
+    queue = placement.queue()
+    queue.in_flight = queue.target
+    assert talk("a")["analysis"] == "from the cluster"
+    queue.in_flight = 0
+    assert talk("a")["analysis"] == "from the cluster"
+    assert talk("b")["analysis"] == "from the small one"
 
 
 @pytest.mark.parametrize("path", ["/runs", "/threads/{}/runs"])

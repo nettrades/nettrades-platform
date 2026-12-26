@@ -1,8 +1,8 @@
 # Failover hierarchy
 
-What happens to a conversation when the RPC cluster it was using can't answer
-(ADR-007). The rule behind it: **a conversation is never continued by another
-model without permission.** The person sees either an answer from the model the
+What happens to a question when the RPC cluster that has its model can't answer
+(ADR-007). The rule behind it: **another model never answers in its place
+without permission.** The person sees either an answer from the model the
 administrator chose, an answer from a fallback the administrator allowed, or a
 clear "please try again".
 
@@ -10,32 +10,47 @@ Where it is in the code:
 
 | Part | File |
 |---|---|
-| Which track answers, and the tiers | `src/core/supervisor.py` (`_select_inference_track`) |
-| Whether the cluster can answer, and starting it again | `src/core/rpc_scheduler.py` (`pre_generation_check`, `keep`, `ready_within`) |
+| Which engine answers | `src/core/placement.py`, the [AI Router](ai-router.md) |
+| The tiers, when only the cluster has the model | `src/core/supervisor.py` (`_instead_of_the_cluster`) |
+| Whether the cluster can answer, and starting it again | `src/core/rpc_scheduler.py` (`running`, `keep`, `ready_within`) |
 | Which computers are online | `src/core/node_health.py` |
 | `503` with `Retry-After` | `src/core/routes/_shared.py` (`cluster_recovering`), the same on every route for conversations |
 | The settings of a cluster | `src/core/cluster_store.py`, [RPC clusters](rpc-clusters.md#settings) |
 
 This page is about conversations with the agents (`/invoke`, `/runs`,
-`/threads/{id}/runs`). For applications that use the inference API, the
-[AI Router](ai-router.md) tries another engine **with the same model**.
+`/threads/{id}/runs`). Applications that use the inference API have no such
+settings: another engine **with the same model** answers, or a `503` says when
+to ask again ([AI Router](ai-router.md)).
 
 ## Before each answer
 
-A conversation that has used the cluster stays with it. The supervisor finds
-that in the state that the thread's last turn has saved, so callers send the
-same `thread_id` with every turn; without one there is no tie. A new
-conversation goes to the cluster when it can answer, and starts on another
-engine when it can't.
+Which model a question gets is decided first, by the administrator's
+[rule](model-rules.md) and the request. While a cluster is started, its model
+is the one for everybody who names none. Then the AI Router looks for an engine
+that has this model:
 
-The tie ends when the administrator turns the cluster off, or starts another
-one. The conversation then goes on with the engine that answers new ones, and
-the event `unpinned` says so.
+| | What happens |
+|---|---|
+| The cluster is ready | It answers |
+| It is away, and another engine has the same model | That engine answers. To the person it is the same model |
+| It is away, and nothing else has the model | The six tiers below |
 
-Before each answer the supervisor asks the scheduler whether the cluster can
-answer now, for at most 5 seconds. It can when
+This holds for a conversation that begins now as well as for one that has used
+the cluster before: nobody gets a smaller model for the first answer and a
+larger one for the second. A conversation prefers the engine that gave its last
+answer, which still holds it in memory; for that, callers send the same
+`thread_id` with every turn.
 
-- it is the cluster that the administrator has started,
+Two ways lead past a cluster that is away, and both are somebody's decision: the
+request names another model that the rule allows, or the administrator has left
+the choice to the router ([`auto`](ai-router.md#the-model-auto)). When the
+administrator turns the cluster off, questions without a model name go to the
+model the NODEs have, and the event `unpinned` says so for conversations that
+were on the cluster.
+
+The scheduler looks at the cluster every second, and the router decides by what
+it has found. The cluster can answer when
+
 - its engine has loaded the model, and
 - every computer the engine uses is online.
 
@@ -48,8 +63,8 @@ the Coordinator it isn't checked, because the computers have to report again.
 | Tier | Setting of the cluster | What happens |
 |---|---|---|
 | **1. The cluster itself** | always | The scheduler starts it again at once with every computer that is online, also one that joined later and was waiting, when they can hold the model. This takes seconds to a few minutes, so the answer that is asked for now goes through the next tiers |
-| **2. Dynamo** | `allow_dynamo_fallback` | The organisation's data-centre workers answer, when there are any |
-| **3. The cluster with fewer computers** | `allow_rpc_partial_fallback` | The conversation waits up to 20 seconds for tier 1, and goes on with the same model |
+| **2. Dynamo** | `allow_dynamo_fallback` | The organisation's Dynamo workers behind the local endpoint answer with their own model, when there are any. Only questions that name no model, and only when the administrator's rule doesn't name one either |
+| **3. The cluster with fewer computers** | `allow_rpc_partial_fallback` | The question waits up to 20 seconds for tier 1, and is answered by the same model |
 | **4. Marketplace** | `allow_marketplace_fallback` | Rented capacity. The tier is chosen and recorded, but the marketplace isn't connected yet (#292) |
 | **5. External API** | `allow_external_api_fallback` | An external provider. Chosen and recorded, not connected yet (ADR-045) |
 | **6. Say so** | always, can't be turned off | `503` with `Retry-After: 30`. The conversation is saved |
@@ -84,9 +99,10 @@ tier 6, and the conversation keeps everything up to the last complete answer.
 ## Tier 6
 
 `ClusterRecovering` is raised before an answer, when no tier helps, and during
-one, when the cluster breaks. It goes straight to the caller. It doesn't count towards the
-circuit breaker (`SupervisorCircuitBreaker`): a burst of requests to the
-cluster would otherwise block Dynamo and local answers as well, for 30 seconds.
+one, when the cluster breaks, also while an agent is asking the model. It goes
+straight to the caller. It doesn't count towards the circuit breaker
+(`SupervisorCircuitBreaker`): a burst of requests to the cluster would otherwise
+block Dynamo and local answers as well, for 30 seconds.
 
 | What failed | Counts towards the circuit breaker |
 |---|---|
@@ -101,11 +117,11 @@ them, and `GET /routing/events` returns them:
 
 | Event | Meaning |
 |---|---|
-| `selected` | A new conversation was given a track |
-| `pinned` | A conversation stays with its track (once for each conversation) |
-| `preflight_ok`, `preflight_fail` | The check before an answer from the cluster |
+| `selected` | Which engine answers, and why. The track is `rpc` for the cluster, `dynamo` for Dynamo workers behind the local endpoint, and `local` for the Coordinator's own engine or a registered one |
+| `preflight_fail` | Only the cluster has the model, and it can't answer; with the reason |
 | `failover_tier2` to `failover_tier6` | Which tier decided |
-| `unpinned` | The operational mode no longer allows the track, or the cluster was turned off |
+| `unpinned` | A conversation that was on the cluster goes on with another engine, or the operational mode no longer allows a remote track |
+| `pinned` | A conversation stays with a remote track |
 
 ## A computer that stops in the ordinary way
 
@@ -132,8 +148,8 @@ cluster and asks you to stop and start its workers. One conversation goes
 through all of it, and an answer only counts for the cluster when the cluster
 has given it.
 
-Without hardware, `src/core/tests/test_rpc_scheduler.py` and
-`test_supervisor_policy.py` cover the decisions, `test_cluster_conversations.py`
-runs whole conversations through the graph against two HTTP servers that play
-the engines, and `test_cluster_engine.py` runs the scheduler's orders against
-the program of the engine's container.
+Without hardware, `src/core/tests/test_rpc_scheduler.py`,
+`test_cluster_routing.py` and `test_supervisor_policy.py` cover the decisions,
+`test_cluster_conversations.py` runs whole conversations through the graph
+against two HTTP servers that play the engines, and `test_cluster_engine.py`
+runs the scheduler's orders against the program of the engine's container.

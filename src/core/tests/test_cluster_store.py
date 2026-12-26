@@ -460,13 +460,12 @@ def test_supervisor_reads_the_policy_from_the_store(infra, monkeypatch):
     async def go(pool):
         cs.configure(pool)
         try:
-            c = await cs.create(
+            await cs.create(
                 pool,
                 {"name": "a", "allow_dynamo_fallback": True},
                 changed_by="x",
             )
             hw = await supervisor._get_available_hardware(1)
-            assert hw["rpc_cluster_id"] == c["id"]
             assert hw["fallback_policy"]["allow_dynamo_fallback"] is True
             assert hw["fallback_policy"]["allow_marketplace_fallback"] is False
             assert hw["dynamo_vram_mb"] == 24576
@@ -481,5 +480,4 @@ def test_supervisor_without_the_database_keeps_every_failover_off():
 
     cs.configure(None)
     hw = asyncio.run(supervisor._get_available_hardware(1))
-    assert hw["rpc_cluster_id"] is None
     assert not any(hw["fallback_policy"][f] for f in cs.FALLBACK_FLAGS)

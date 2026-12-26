@@ -95,6 +95,7 @@ import cluster_models
 import cluster_store
 import db
 import inference_providers
+import model_rules
 import node_enrolment
 import node_policy
 import node_store
@@ -126,6 +127,7 @@ from routes import (
     inference_router,
     invoke_router,
     metrics_router,
+    model_rules_router,
     notifications_router,
     routing_router,
     threads_router,
@@ -559,9 +561,12 @@ async def lifespan(app: FastAPI):
     )
     # The AI Router (#250, #435): a wrong NETTRADES_LOCAL_QUEUE_TARGET stops
     # the start. What it needs for a decision (the registered engines and
-    # their keys, the routing policy, the operational mode) is read now and
-    # then every few seconds, so that no request waits for it.
+    # their keys, the routing policy, the administrator's rules for the
+    # models, the operational mode) is read now and then every few seconds,
+    # so that no request waits for it. Until the rules were read once,
+    # nothing is answered (#437).
     placement.configure()
+    model_rules.expect()
     await placement.refresh(pools.infra)
     # Notifications (#266): the NODE health callbacks write with this pool.
     notifications.configure(pools.infra)
@@ -612,10 +617,11 @@ async def lifespan(app: FastAPI):
             placement.refresh_loop(pools.infra)
         )
         # The RPC cluster that the administrator has started (#480): the
-        # scheduler keeps it running.
-        app.state.cluster_task = asyncio.create_task(
-            rpc_scheduler.begin().keep_running()
-        )
+        # scheduler keeps it running. It looks once before the first request
+        # comes, because the AI Router has to know whether there is one.
+        scheduler = rpc_scheduler.begin()
+        await scheduler.look()
+        app.state.cluster_task = asyncio.create_task(scheduler.keep_running())
 
         # Start the periodic inventory refresh (every 60 seconds).
         inventory_task = asyncio.create_task(_node_inventory_loop())
@@ -708,6 +714,8 @@ async def lifespan(app: FastAPI):
         cluster_store.configure(None)
         inference_providers.configure(None)
         router_policy.reset()
+        model_rules.reset()
+        rpc_scheduler.end()
         placement.configure()
         await placement.close()
         notifications.configure(None)
@@ -783,6 +791,7 @@ app.include_router(notifications_router)
 # The AI Router's settings, engines and preview (#435): each route declares
 # require_principal, so application keys never reach them.
 app.include_router(routing_router)
+app.include_router(model_rules_router)
 
 
 # =============================================================================

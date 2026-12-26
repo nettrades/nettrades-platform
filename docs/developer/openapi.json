@@ -576,6 +576,84 @@
         "title": "_RouterPolicy",
         "type": "object"
       },
+      "_Rule": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "any",
+              "listed",
+              "fixed",
+              "auto"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "default_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Model"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Models",
+            "type": "array"
+          },
+          "other_models": {
+            "enum": [
+              "refuse",
+              "use_default"
+            ],
+            "title": "Other Models",
+            "type": "string"
+          },
+          "seed": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seed"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "choice",
+          "models",
+          "default_model",
+          "other_models",
+          "temperature",
+          "seed"
+        ],
+        "title": "_Rule",
+        "type": "object"
+      },
       "_Sample": {
         "additionalProperties": false,
         "description": "A sample request, without its content.",
@@ -639,10 +717,34 @@
             "title": "Prompt Tokens",
             "type": "integer"
           },
+          "rule": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
           "tools": {
             "default": false,
             "title": "Tools",
             "type": "boolean"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
           }
         },
         "title": "_Sample",
@@ -1303,7 +1405,7 @@
     },
     "/inference/engines": {
       "get": {
-        "description": "The NODEs and the registered engines: state, load and measurements.",
+        "description": "The engines: state, load and measurements.",
         "operationId": "get_engines_inference_engines_get",
         "responses": {
           "200": {
@@ -1323,7 +1425,7 @@
     },
     "/inference/route-preview": {
       "post": {
-        "description": "Which engine would serve such a request now, and why not the others.",
+        "description": "Which model and engine would serve such a request now, and why not the\nothers.",
         "operationId": "preview_route_inference_route_preview_post",
         "requestBody": {
           "content": {
@@ -1363,7 +1465,7 @@
     },
     "/invoke": {
       "post": {
-        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: the pinned inference track is temporarily unreachable\n       (see ClusterRecovering below). The response carries a\n       Retry-After header so the client can back off and retry.\n\nCLUSTER RECOVERY POLICY (2026-10):\nWhen a session is pinned to the RPC track (state[\"inference_track\"]\n== \"rpc\") and the RPC cluster is temporarily unreachable, the\nsupervisor raises ClusterRecovering rather than silently falling\nback to local inference.\n\nSilent fallback was rejected because:\n  - The RPC cluster serves a larger model than the local fallback.\n  - Mid-conversation downgrade produces visibly worse answers and\n    can introduce factual inconsistencies between turns.\n  - Users cannot tell that the backend changed, so they interpret\n    the quality drop as a bug.\n\nFailing loudly is the correct behaviour. The user sees a clear\nmessage, retries once the cluster has recovered (typically within\ntens of seconds, because the scheduler starts it again with the\ncomputers that are left), and the conversation\ncontinues from the last checkpoint.",
+        "description": "Main inference endpoint.\n\nThis endpoint receives a user message, processes it through the LangGraph\nsupervisor, and returns the result.\n\nAuthentication:\n- An application key with the \"agents\" scope (#179), checked by the\n  router's identity.access.require_access dependency, which keeps the\n  caller on request.state.caller. The run is then in the key's\n  workspace, whatever the body says.\n- Or the service key in 'X-API-Key', which must match the\n  LANGGRAPH_API_KEY environment variable.\n\nError responses:\n- 400: malformed JSON body\n- 401: missing or invalid API key\n- 422: missing required field\n- 500: unexpected failure inside the graph\n- 503: only the RPC cluster has the model of this request, and it is\n       away for a moment. The Retry-After header says when to ask again.\n\nWhile the RPC cluster is away, no other model answers in its place\nunless the administrator allows it: people couldn't tell, and would take\na different answer for a fault. The cluster is usually back within a\nminute, because it starts again with the computers that are left. The\nconversation is kept: the same thread_id goes on after its last complete\nanswer.",
         "operationId": "invoke_invoke_post",
         "parameters": [
           {
@@ -1428,6 +1530,170 @@
         "summary": "Metrics",
         "tags": [
           "metrics"
+        ]
+      }
+    },
+    "/model-rules": {
+      "get": {
+        "description": "Which model answers: the rules, and what they can choose from.",
+        "operationId": "get_model_rules_model_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Rules",
+        "tags": [
+          "ai-router"
+        ]
+      }
+    },
+    "/model-rules/changes": {
+      "get": {
+        "description": "Who changed which rule, when, and what it was before.",
+        "operationId": "get_model_rule_changes_model_rules_changes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Model Rule Changes",
+        "tags": [
+          "ai-router"
+        ]
+      }
+    },
+    "/model-rules/{scope}": {
+      "delete": {
+        "description": "Take a rule away.",
+        "operationId": "delete_model_rule_model_rules__scope__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Model Rule",
+        "tags": [
+          "ai-router"
+        ]
+      },
+      "put": {
+        "description": "Decide which model answers. It applies at once here, and within\nseconds at the other replicas.",
+        "operationId": "put_model_rule_model_rules__scope__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scope",
+            "required": true,
+            "schema": {
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "even_if_not_served",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Even If Not Served",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Rule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Model Rule",
+        "tags": [
+          "ai-router"
         ]
       }
     },
