@@ -75,7 +75,7 @@ prometheus-client>=0.27.0,<1.0.0
 # -----------------------------------------------------------------------------
 # Security & Utilities
 # -----------------------------------------------------------------------------
-python-multipart>=0.0.32,<1.0.0
+python-multipart>=0.0.37,<1.0.0
 numpy>=2.5.5
 opencv-python-headless
 psycopg_pool
@@ -91,4 +91,4 @@ hvac>=2.4.0,<3.0
 pdfplumber>=0.11.11
 
 # The sessions of the web interface (deploy/docker/nettrades-ui/app/sessions.py)
-valkey>=6.1.0,<7.0
+valkey>=6.2.0,<7.0

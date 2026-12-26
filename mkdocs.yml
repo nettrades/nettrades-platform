@@ -132,6 +132,7 @@ nav:
       - Environment Variables: developer/environment-variables.md
       - Building Agents: developer/building-agents.md
       - Building Odoo Modules: developer/building-odoo-modules.md
+      - Odoo Module Playbook: developer/odoo-module-playbook.md
       - LangGraph Supervisor: developer/langgraph-supervisor-state-machine.md
       - Connector Architecture: developer/connector-architecture.md
       - Odoo Connector: developer/odoo-connector.md

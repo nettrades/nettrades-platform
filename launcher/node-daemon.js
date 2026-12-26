@@ -6,8 +6,8 @@
 //   The Launcher spawns the Go daemon (`nettrades-node[.exe] run`); the
 //   daemon spawns llama-server. This module:
 //     - finds the daemon binary shipped in the installer;
-//     - spawns it with an ARGUMENT ARRAY (never a shell string, README-AGENT
-//       rule 20) and waits for its "listening" line;
+//     - spawns it with an ARGUMENT ARRAY (never a shell string) and
+//       waits for its "listening" line;
 //     - reads the daemon's API token from the OS keychain (macOS Keychain,
 //       Linux Secret Service, Windows DPAPI) - the token never goes through
 //       .env, the renderer, or the daemon's stdout;
