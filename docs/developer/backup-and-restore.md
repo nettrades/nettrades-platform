@@ -7,16 +7,16 @@ The Coordinator backs itself up every night. This page says what is in a backup,
 | In it | Not in it |
 |---|---|
 | Every database, at one moment | Model files: they are large and can be downloaded again. The backup lists them |
-| The volumes: OpenBao, uploaded files, Grafana | The key files in `deploy/docker/secrets/`: they are in the [recovery kit](#recovery-kit) |
+| OpenBao: a snapshot it makes itself, complete while it is in use. The volumes: uploaded files, Grafana | The key files in `deploy/docker/secrets/`: they are in the [recovery kit](#recovery-kit) |
 | `.env`, `docker-compose.yaml` and the engine's settings | |
 
-It is one file that only its owner can read. It holds passwords, so keep copies of it as carefully as the server.
+It is one file that only its owner can read. It holds passwords, so keep copies of it as carefully as the server, or [encrypt it](#encrypted-backups).
 
 ## The nightly backup
 
 Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13).
 
-It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`.
+It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`. There, 7 daily, 4 weekly and 12 monthly copies are kept.
 
 - **With systemd:**
   - `nettrades-backup.timer` and `nettrades-backup.service` (`deploy/systemd/`) are installed and enabled;
@@ -39,9 +39,19 @@ cd ~/nettrades-platform
 ./scripts/backup.sh                             # on this computer
 ./scripts/backup.sh --remote                    # and to BACKUP_REPOSITORY
 ./scripts/backup.sh --output-dir /mnt/backups   # to another folder
+./scripts/backup.sh --encrypt                   # encrypted, this once
 ```
 
 It refuses to start without enough free space. If a step fails, there is no backup and the old ones stay.
+
+## Encrypted backups
+
+With `BACKUP_ENCRYPT=true` in `deploy/docker/.env`, every archive is encrypted (`.tar.gz.gpg`, AES-256), so you can keep copies on a network drive or a USB disk. What restic sends to `BACKUP_REPOSITORY` is always encrypted.
+
+1. Set `BACKUP_ENCRYPT=true` and make a backup: `./scripts/backup.sh`. It makes the key, in `deploy/docker/secrets/backup/`.
+2. Make a new [recovery kit](#recovery-kit): it holds that key. **If the server is lost, only the kit opens the backups.**
+
+On the same computer, `restore.sh` opens them by itself. On another one it needs `--recovery-kit`, and says so before it changes anything. The parts of an encrypted archive are put together in `~/.nettrades/backups` on this computer, never in the folder it goes to.
 
 ## Recovery kit
 
@@ -50,12 +60,14 @@ The backup does not hold the Coordinator's key files in
 NODE TLS folders, including the NODE authority's private key. They go in a
 **recovery kit**, one passphrase-encrypted file (scrypt, then AES-256-GCM)
 that also holds `.env`. Without it, a backup restored on a new computer
-can't unseal OpenBao, and every NODE must enrol again.
+can't unseal OpenBao, an encrypted one can't be opened, and every NODE must
+enrol again.
 
 ```bash
 ./scripts/recovery-kit.sh create          # asks for the passphrase twice
 ./scripts/recovery-kit.sh check KIT       # test a kit: decrypts, writes nothing
 ./scripts/recovery-kit.sh info KIT        # when it was made; no passphrase
+./scripts/recovery-kit.sh open KIT --into DIR   # its files, into an empty folder
 ```
 
 - Make a new kit after installing, and whenever the key files change: after
