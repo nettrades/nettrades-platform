@@ -410,7 +410,10 @@ def test_the_daemon_is_built_from_this_repository_with_a_verified_toolchain():
         "-insecure",
     ):
         assert weaker not in INSTALLER, weaker
-    assert "go build -trimpath" in INSTALLER
+    # The Go on this computer when it is new enough, else a pinned one whose
+    # SHA-256 is checked (scripts/lib/go.sh, test_node_alone.py).
+    assert 'GO="$(go_program "$GO_CACHE_DIR")"' in INSTALLER
+    assert '"$GO" build -trimpath' in INSTALLER
     assert "-X main.Version=" in INSTALLER
     assert "nettrades-node" in INSTALLER
 

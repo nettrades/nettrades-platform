@@ -34,7 +34,7 @@ The Launcher opens in the **Simple** view: AI Chat, Models, Connect apps, Settin
 - `models-store.js` is what the page knows about models: those on this computer, our catalogue and the downloads. It asks the NODE every second while something downloads, and goes on from the other site after a failure. It doesn't touch the page, so it is tested without one.
 - `models-view.js` and `models-view.css` show it: the Models screen, the bar at the bottom of the window, and the progress in the welcome. Rows are changed in place, so the focus and what a person opened stay while a download goes on.
 - `model-fit.js` says how well a model runs on this computer, and which of its versions to offer first. The welcome, the catalogue and the search use the same answer.
-- `model-catalog.js` holds the models we have tested, each with its SHA-256, and `download-sites.js` the sites they come from.
+- `model-catalog.json` holds the models we have tested, each with its SHA-256; the NODE program reads it too. `model-catalog.js` gives them to the Launcher, and `download-sites.js` the sites they come from.
 
 The page never sends an address: it names a model of the catalogue or a file of a repository, and the main process has the rest.
 

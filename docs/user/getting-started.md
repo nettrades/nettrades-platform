@@ -45,6 +45,29 @@ Even the best model can be wrong. Check facts, sums and names that matter.
 - **If a download fails,** the Launcher says why and offers the other site. It is the same file, and the Launcher checks that it is.
 - **Make room:** open **Details** and press **Delete from this computer**. You can download it again later.
 
+### A Linux computer without a screen
+
+A server needs no Launcher. Log in as the person who will use it, for example with `ssh`, and run this from a copy of the NETTRADES repository, without `sudo`:
+
+```
+./scripts/install-node.sh
+nettrades-node get
+nettrades-node ask "What can you do?"
+```
+
+The first command installs the NODE. It asks for your password only when a system package is missing. The second one downloads the best model for this computer, and the third asks it something. The NODE starts with the computer and goes on when you log out. If the command isn't found right after the installation, log in again.
+
+| Command | What it does |
+|---|---|
+| `nettrades-node status` | Says whether the NODE runs, which graphics cards it has and which model is loaded |
+| `nettrades-node models` | Lists the models on this computer, and those you can get |
+| `nettrades-node get qwen3.5-4b` | Downloads this model. Press Ctrl+C to pause; the same command goes on. `--from modelscope` takes it from the other site |
+| `nettrades-node ask --model qwen3.5-4b "..."` | Asks this model. Without a question, it reads one from a file or another program: `nettrades-node ask < question.txt` |
+| `./scripts/install-node.sh` | Run it again to update the NODE |
+| `./scripts/install-node.sh --uninstall` | Removes the program. Your models and settings stay, and it says where |
+
+It works on Ubuntu 22.04, Ubuntu 24.04 and Debian 12, with an Intel or AMD processor. An NVIDIA card needs NVIDIA's driver.
+
 ### Using your models in other programs
 
 A program that works with ChatGPT or Claude can use the models on your computer instead, for example a code editor. Nothing is sent to OpenAI or Anthropic. **Connect apps** has the three things the program asks for:

@@ -4,7 +4,7 @@
 # have made, so there is nothing in it but Python and what reads them.
 #   docker compose build document-reader
 # =============================================================================
-FROM python:3.12.15-slim
+FROM python:3.12.16-slim
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 

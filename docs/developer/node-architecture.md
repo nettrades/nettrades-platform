@@ -17,6 +17,17 @@ role too (ADR-047, #181), so one daemon runs every NODE role: the engine
 and the GPU worker. `scripts/install-node.sh` installs a GPU worker with
 it (#322; [Installing a GPU worker](gpu-worker.md)).
 
+**Without a screen** (#673) a NODE has no Launcher. `scripts/install-node.sh`
+without options installs the same bundle as a service of the person who runs
+it (`scripts/lib/node-alone.sh`), and `nettrades-node status`, `models`, `get`
+and `ask` do at a terminal what the Launcher does on a screen
+(`nettrades-node/terminal.go`; [how to use them](../user/getting-started.md#a-linux-computer-without-a-screen)).
+They are clients of the daemon's local API, so the organisation's rules hold
+for them too. On Linux they send the API token only to a daemon that the same
+account, or root, has started. `get` offers the models of
+`launcher/model-catalog.json` and recommends the same one as the Launcher: the
+tests of both read `internal/catalog/testdata/choices.json`.
+
 ## Where a NODE connects
 
 Every outbound connection a NODE makes, and what decides whether it is

@@ -81,6 +81,7 @@
       "update-signing-key.js",
       "vram-admission.js",
       "model-catalog.js",
+      "model-catalog.json",
       "model-fit.js",
       "models-store.js",
       "models-view.js",
