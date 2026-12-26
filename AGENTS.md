@@ -15,7 +15,7 @@ When two of these conflict, the higher one wins.
 1. **Secure and private.** Deny by default. If it can't be protected, don't offer it.
 2. **Safe for data.** Only a confirmed reset deletes people's data, never an install, update or repair.
 3. **Honest when it fails.** No silent fallback. The message says what happened and what to do.
-4. **Easy to use.** Works with its defaults and without a terminal. A NODE works alone.
+4. **Easy to use.** Works with its defaults and without a terminal. A NODE works alone and installs as easily as LM Studio: no Docker, WSL, Python, account or Coordinator (ADR-025).
 5. **Scalable to millions of users.** Any number of replicas; no work that grows with all users. Give a measurement.
 6. **Easy to deploy and update.** Automatic, signed, can be undone. Migrations only add; versions and digests are pinned.
 7. **Easy to maintain.** The simplest design, one way to do each thing. Use what is there before you add a service or a dependency. Remove what you replace.
