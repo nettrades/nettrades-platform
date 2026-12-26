@@ -10,6 +10,28 @@ architecture record. This file is the contract; those are the references.
 - Read the ADRs for the area you are touching. If the issue contradicts an ADR,
   STOP — the ADR wins.
 
+## What every change must be (ADR-052)
+When two of these conflict, the higher one wins.
+1. **Secure and private.** Deny by default. If it can't be protected, don't offer it.
+2. **Safe for data.** Only a confirmed reset deletes people's data, never an install, update or repair.
+3. **Honest when it fails.** No silent fallback. The message says what happened and what to do.
+4. **Easy to use.** Works with its defaults and without a terminal. A NODE works alone.
+5. **Scalable to millions of users.** Any number of replicas; no work that grows with all users. Give a measurement.
+6. **Easy to deploy and update.** Automatic, signed, can be undone. Migrations only add; versions and digests are pinned.
+7. **Easy to maintain.** The simplest design, one way to do each thing. Use what is there before you add a service or a dependency. Remove what you replace.
+
+## How to work
+- **Research first:** the code on `main`, the ADRs, related issues and pull requests, then outside sources. The platform moves fast, so an issue may be out of date. If it is, say so with evidence.
+- **When a document and the code disagree,** the code shows what is true today and the ADRs show what should be. List every mismatch you find in your report.
+- **Check advice from outside,** AI reports included, before you act on it.
+- **Stuck, or it is the maintainer's decision?** Record the question in the issue and take the next issue.
+- **This repository is public,** and so are its CI logs. Describe the new behaviour only. No weaknesses, secrets, customers or names of people. Report a vulnerability privately (`SECURITY.md`).
+- **Update the documents in the same pull request** as the behaviour they describe.
+- **Merge a stack of pull requests from the top down.**
+
+## Changing this file
+About 200 lines at most, and only what an agent can't find in the code or the README. If a program can check a rule, write the check instead.
+
 ## Agent Workflow levels (full table: `.github/AGENT-DECISION-WORKFLOW.md`)
 - **Agent Workflow 0/1** — proceed autonomously. Formatting, tests, one-file bug
   fix with a failing-test-first proof, doc correction.
@@ -43,20 +65,7 @@ It is never permitted to skip a status check. If a check is red, the
 agent reports it and stops. Do not attempt `--admin` hoping the check
 will be skipped — the ruleset will refuse.
 
-### Recorded review bypasses
-- **2026-12-09**, PR #59: 7 checks pending under the old combined ruleset.
-  Bootstrap — the fix raised the CI timeout, so verifying the fix
-  required waiting for a run that would have been cancelled under the
-  old timeout.
-- **2026-12-09**, PR #61: 7 checks pending. Bootstrap — `agent-guard`
-  could not pass on its own introduction.
-- **2026-12-09**, PR #62: `agent-guard` and `Lint & Quality` both red.
-  **Not justified.** Should have fixed the three bugs and pushed a
-  fix commit, which is what PR #64 now does.
-- **2026-12-14**, PR #92: `agent-guard` red (missing `Agent Workflow:3` label),
-  merged via `--admin`. Not justified — should have added both labels
-  (Agent Workflow:3 + human:approved) and let the `labeled` event
-  re-trigger the guard to green before merging.
+Past review bypasses are recorded in `.github/AGENT-DECISION-WORKFLOW.md`.
 
 ## Bounded retry
 The same required check may fail **twice**. On the second failure, STOP and post
