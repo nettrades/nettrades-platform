@@ -1,9 +1,10 @@
 // =============================================================================
 // FILE: deploy/docker/nettrades-ui/static/chat.js
 // PURPOSE:
-//   The chat (templates/index.html): the conversations, which this browser
-//   keeps, the messages, files and speech, and the answers, which arrive as
-//   they are written.
+//   The chat (templates/index.html): the messages, files and speech, and the
+//   answers, which arrive as they are written. The conversations are kept on
+//   the Coordinator (conversations.js), or in this browser for somebody who
+//   isn't signed in.
 //
 //   The administrator decides which models a person can choose from and which
 //   one answers when they choose none. Each answer says which model wrote it.
@@ -12,6 +13,9 @@
 //     attachments  the files that go with it: { name, dataUrl } for a picture,
 //                  { name, text } for another one. This browser keeps their
 //                  names only
+//     number, parent  its number on the Coordinator, and that of the message
+//                  before it
+//     versions     the numbers of all that was asked or answered in its place
 //     reasoning    what a reasoning model thought before it answered
 //     model, tokens, seconds  who wrote an answer, its size and its time
 //     note         a line under it: stopped, cut off, failed
@@ -29,10 +33,12 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Experts, Markdown, Sources */
+/* global h, Conversations, Experts, Markdown, Sources */
 'use strict';
 
 const state = {
+    onCoordinator: false, // where the conversations are kept
+    next: null,       // where the list goes on, on the Coordinator
     conversations: [],
     currentId: null,
     messages: [],     // of the current conversation: its own list, not a copy
@@ -100,74 +106,6 @@ function closeSidebar() {
 }
 
 // -----------------------------------------------------------------------------
-// Conversations (localStorage)
-// -----------------------------------------------------------------------------
-function loadConversations() {
-    try {
-        state.conversations = JSON.parse(localStorage.getItem('nettrades-conv') || '[]');
-    } catch { state.conversations = []; }
-    for (const { messages } of state.conversations) {
-        const last = messages.at(-1);
-        if (last?.role === 'assistant' && !last.content && !last.note) last.note = 'No answer: this page was closed.';
-    }
-    if (!state.conversations.length) newChat(false);
-    else switchChat(state.conversations[0].id);
-    renderConversations();
-}
-
-/** Without what is in the files: a few pictures would fill the room a site gets. */
-function saveConversations() {
-    const withoutFiles = (key, value) => (key === 'dataUrl' || key === 'text' ? undefined : value);
-    try {
-        localStorage.setItem('nettrades-conv', JSON.stringify(state.conversations, withoutFiles));
-    } catch {
-        el.inputHint.textContent = 'This browser has no more room, so it does not keep this conversation. Export it if you need it.';
-    }
-}
-
-function renderConversations() {
-    el.conversations.replaceChildren(...state.conversations.map((c) => h('div', {
-        class: 'conv-item' + (c.id === state.currentId ? ' active' : ''),
-        title: c.title || 'New chat',
-        click: () => { switchChat(c.id); closeSidebar(); },
-    }, c.title || 'New chat')));
-}
-
-function newChat(switchTo = true) {
-    const conv = {
-        id: 'c' + Date.now(),
-        title: 'New chat',
-        messages: [],
-        createdAt: Date.now(),
-    };
-    state.conversations.unshift(conv);
-    state.currentId = conv.id;
-    state.messages = conv.messages;
-    state.attachments = [];
-    saveConversations();
-    renderConversations();
-    if (switchTo) {
-        el.chatTitle.textContent = 'New chat';
-        renderMessages();
-        renderAttachments();
-        el.messageInput.focus();
-    }
-}
-
-function switchChat(id) {
-    const conv = state.conversations.find(c => c.id === id);
-    if (!conv) return;
-    state.currentId = id;
-    state.messages = conv.messages;
-    state.attachments = [];
-    el.chatTitle.textContent = conv.title || 'New chat';
-    renderConversations();
-    renderMessages();
-    renderAttachments();
-    loadReviews();
-}
-
-// -----------------------------------------------------------------------------
 // Settings & Export
 // -----------------------------------------------------------------------------
 const settingsToggle = document.getElementById('settings-toggle');
@@ -197,14 +135,16 @@ function exportChat() {
         md += `### ${m.role === 'user' ? 'User' : 'Assistant'}\n\n${m.content}\n\n`;
     });
 
-    const blob = new Blob([md], { type: 'text/markdown' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `nettrades-chat-${Date.now()}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveText(md, `nettrades-chat-${Date.now()}.md`, 'text/markdown');
     settingsDropdown.classList.remove('open');
+}
+
+/** A file for the person, from an address of this site. */
+const save = (href, name) => h('a', { href, download: name }).click();
+function saveText(text, name, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    save(url, name);
+    URL.revokeObjectURL(url);
 }
 
 // -----------------------------------------------------------------------------
@@ -219,7 +159,10 @@ function renderMessages() {
         el.chatScroll.replaceChildren(el.emptyState);
         return;
     }
-    el.chatScroll.replaceChildren(...state.messages.map(buildMessage));
+    const conv = currentOne();
+    el.chatScroll.replaceChildren(
+        conv.earlier ? h('button', { type: 'button', class: 'earlier', click: () => showEarlier(conv) }, 'Show earlier messages') : '',
+        ...state.messages.map(buildMessage));
     el.chatScroll.scrollTop = el.chatScroll.scrollHeight;
 }
 
@@ -270,12 +213,24 @@ function buildMessage(m, index) {
         m.review && reviews.has(m.review) && Experts.outcome(reviews.get(m.review)),
         before.has(m) && Experts.before(before.get(m)),
         h('div', { class: 'message-actions' },
+            m.versions?.length > 1 && versionsOf(m, action),
             action('Copy', '📋', () => copyText(m.content)),
             m.role === 'assistant' && action('Regenerate', '↻', () => regenerate(index)),
             canAsk && m.role === 'user' && action('Ask an expert', '🙋', () => askExpert(index)),
             m.role === 'user' && action('Edit', '✎', () => editMessage(index))));
     drawn.set(m, element);
     return element;
+}
+
+/** ‹ 2/3 ›: which of the questions or answers in this place is shown. */
+function versionsOf(m, action) {
+    const at = m.versions.indexOf(m.number);
+    const arrow = (title, sign, to) => {
+        const button = action(title, sign, () => showVersion(to));
+        button.disabled = to === undefined;
+        return button;
+    };
+    return h('span', { class: 'versions' }, arrow('The one before', '‹', m.versions[at - 1]), `${at + 1}/${m.versions.length}`, arrow('The next one', '›', m.versions[at + 1]));
 }
 
 // -----------------------------------------------------------------------------
@@ -294,7 +249,7 @@ async function askExpert(index) {
         if (!item) return;
         m.review = item.item_id;
         reviews.set(item.item_id, item);
-        saveConversations();
+        keepMarks(m);
         if (state.currentId === currentId) renderMessages();
     } catch (e) {
         el.inputHint.textContent = `The experts can't be asked: ${e.message}.`;
@@ -313,7 +268,7 @@ function rateAnswer(m) {
     const send = async (helpful, reason) => {
         await Experts.call('PUT', `/ratings/answers/${m.request}`, { helpful, reason });
         Object.assign(m, { rating: helpful ?? undefined, reason });
-        saveConversations();
+        keepMarks(m);
         show();
     };
     function show() {
@@ -524,6 +479,8 @@ async function loadWorkspaces() {
 el.workspaceSelect.addEventListener('change', () => {
     localStorage.setItem('nettrades-workspace', el.workspaceSelect.value);
     loadModels();
+    // A conversation stays in the workspace it was begun in.
+    if (state.onCoordinator && currentOne()?.workspace) newChat();
 });
 
 /**
@@ -608,14 +565,6 @@ el.messageInput.addEventListener('input', () => {
     el.messageInput.style.height = Math.min(el.messageInput.scrollHeight, 160) + 'px';
 });
 
-/** What a message says and the files with it, as parts of a question. */
-function partsOf(m) {
-    const files = (m.attachments || []).map((a) => (a.dataUrl
-        ? { type: 'image_url', image_url: { url: a.dataUrl } }
-        : a.text && { type: 'text', text: `File: ${a.name}\n${a.text}` }));
-    return [m.content && { type: 'text', text: m.content }, ...files].filter(Boolean);
-}
-
 /**
  * The conversation as a model takes it, without answers that failed. A
  * question that got no answer is joined with the next one, because many
@@ -624,7 +573,7 @@ function partsOf(m) {
 function toSend(messages) {
     const out = [];
     for (const m of messages) {
-        const parts = partsOf(m);
+        const parts = Conversations.partsOf(m);
         const last = out.at(-1);
         if (last?.role === m.role) last.parts.push(...parts);
         else if (parts.length) out.push({ role: m.role, parts });
@@ -639,9 +588,10 @@ function sendMessage() {
     const text = el.messageInput.value.trim();
     const { attachments, messages } = state;
     if ((!text && !attachments.length) || writing.has(state.currentId)) return;
+    const conv = currentOne();
+    if (conv.unread) return; // it is being read
     messages.push({ role: 'user', content: text, attachments });
-    const conv = state.conversations.find((c) => c.id === state.currentId);
-    if (conv.title === 'New chat') el.chatTitle.textContent = conv.title = (text || attachments[0].name).slice(0, 40);
+    if (conv.title === NEW) el.chatTitle.textContent = conv.title = (text || attachments[0].name).slice(0, 40);
     state.attachments = [];
     renderAttachments();
     el.messageInput.value = '';
@@ -661,18 +611,29 @@ window.addEventListener('pageshow', () => { leaving = false; });
  * written. It goes on when the person opens another conversation meanwhile.
  */
 async function answer() {
-    const { currentId, messages } = state;
-    const question = { messages: toSend(messages), system_prompt: systemPromptInput.value.trim() || undefined, ...chosen() };
+    const { messages } = state;
+    const conv = currentOne();
+    const question = { system_prompt: systemPromptInput.value.trim() || undefined, ...chosen() };
+    if (state.onCoordinator) Object.assign(question, Conversations.question(messages));
+    else question.messages = toSend(messages);
+    // What stands in this place already gets another version beside it.
+    const isAnother = !question.messages.length || Boolean(conv.edited);
+    conv.edited = false;
     const m = { role: 'assistant', content: '', model: question.agents ? 'Agents' : undefined };
     if (question.documents) m.workspace = el.workspaceSelect.value;
     const stop = new AbortController();
     messages.push(m);
-    writing.set(currentId, stop);
+    writing.set(conv.id, stop);
     saveConversations();
-    renderConversations();
+    sidebar.endSearch();
+    sidebar.show();
     renderMessages();
     const start = performance.now();
     try {
+        if (state.onCoordinator) {
+            if (!isKept(conv)) await keepOnCoordinator(conv, stop);
+            question.conversation.id = conv.id;
+        }
         const r = await fetch('/ui/chat', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...workspaceHeader() },
@@ -691,9 +652,28 @@ async function answer() {
         if (e.name === 'AbortError') m.note = 'Stopped';
         else m.note = `${m.content ? 'The answer stopped' : 'No answer'}: ${why.replace(/\.?$/, '.')}`;
     }
-    writing.delete(currentId);
+    writing.delete(conv.id);
     saveConversations();
-    if (state.currentId === currentId) renderMessages();
+    // Where the numbers or the other versions aren't known, the Coordinator has them.
+    if (isKept(conv) && !m.login && (isAnother || !m.number)) {
+        const { note } = m;
+        await readAgain(conv);
+        const last = conv.messages.at(-1);
+        if (note && last?.role === 'assistant' && last.note) last.note = note; // it says more
+    }
+    if (state.currentId === conv.id) renderMessages();
+}
+
+/** Makes the conversation on the Coordinator, when its first question is asked. */
+async function keepOnCoordinator(conv, stop) {
+    const made = await Conversations.call('POST', '', {}, el.workspaceSelect.value);
+    const isShown = state.currentId === conv.id;
+    writing.delete(conv.id);
+    conv.id = made.conversation_id;
+    conv.workspace = made.workspace_id;
+    writing.set(conv.id, stop);
+    if (isShown) state.currentId = conv.id;
+    sidebar.show();
 }
 
 /** Why there is no answer, to go on "No answer: ". */
@@ -702,7 +682,8 @@ async function whyNot(r, m) {
         m.login = true;
         return 'you are not signed in any more';
     }
-    const { error, detail } = await r.json().catch(() => ({}));
+    const { error, detail, nettrades } = await r.json().catch(() => ({}));
+    if (nettrades?.conversation) numbered(nettrades.conversation, m);
     if (error?.code === 'model_not_allowed') {
         loadModels();
         return "this model isn't offered any more. The menu at the top has the ones you can choose from";
@@ -735,6 +716,7 @@ async function read(reader, m) {
 /** Adds one piece to an answer. True when nothing more will be written. */
 function add(piece, m) {
     if (piece.error) throw new Error(piece.error.message);
+    if (piece.nettrades?.conversation) numbered(piece.nettrades.conversation, m);
     if (piece.nettrades?.sources) m.sources = piece.nettrades.sources;
     const choice = piece.choices?.[0];
     const delta = choice?.delta || {};
@@ -744,9 +726,17 @@ function add(piece, m) {
     if (piece.model) m.model = piece.model;
     if (piece.usage) m.tokens = piece.usage.completion_tokens;
     if (choice?.finish_reason === 'length') {
-        m.note = 'The answer is cut off here: this conversation is as long as the model can follow. Start a new chat to go on.';
+        m.note = Conversations.CUT_OFF;
     }
     return Boolean(choice?.finish_reason);
+}
+
+/** The Coordinator says which numbers a question and its answer have, and whether the answer is stored. */
+function numbered({ question, answer: number, kept }, m) {
+    const { messages } = state.conversations.find((c) => c.messages.includes(m));
+    Object.assign(m, { number, parent: question });
+    messages[messages.indexOf(m) - 1].number = question;
+    if (kept === false) m.note = "The Coordinator couldn't store this answer. Copy it if you need it.";
 }
 
 /** Goes back to before an answer and asks for another one. */
@@ -757,9 +747,16 @@ function regenerate(index) {
 }
 
 /** Takes a message back to change it. What followed it goes too. */
-function editMessage(index) {
+async function editMessage(index) {
     if (writing.has(state.currentId)) return;
+    const conv = currentOne();
     const m = state.messages[index];
+    if (m.number && m.attachments?.length) {
+        // The Coordinator has what is in the files.
+        try { m.attachments = Conversations.attachments(await Conversations.call('GET', `/${conv.id}/messages/${m.number}`)); } catch (e) { say(`The files can't be read: ${e.message}.`); return; }
+        if (currentOne() !== conv) return;
+    }
+    conv.edited = Boolean(m.number);
     el.messageInput.value = m.content;
     state.attachments = (m.attachments || []).filter((a) => a.dataUrl || a.text);
     state.messages.length = index;
@@ -788,11 +785,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('version-text').textContent = 'v' + document.body.dataset.version;
     document.getElementById('new-chat').addEventListener('click', () => newChat());
     document.getElementById('export-chat').addEventListener('click', exportChat);
+    document.getElementById('download-all').addEventListener('click', downloadAll);
+    document.getElementById('delete-all').addEventListener('click', deleteAll);
     el.emptyState.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => usePrompt(c.dataset.prompt)));
     showUser();
     await loadWorkspaces();
     await loadModels();
-    loadConversations();
+    await loadConversations();
     await checkHealth();
     setInterval(checkHealth, 30000);
     setInterval(loadReviews, 30000);

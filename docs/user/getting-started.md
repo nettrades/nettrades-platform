@@ -103,7 +103,18 @@ An organisation that runs a Coordinator also has a chat in the browser. The menu
 - **⚡ Automatic** appears when the administrator lets the AI Router choose the best free model for each question.
 - **🤖 Agents** work on your request instead of a model.
 
-The line under an answer names the model that wrote it. You can attach pictures, PDF, Word, Excel, PowerPoint and OpenDocument files, and text. If a page has no text, for example a scan, the chat says which. Files you attach stay part of the conversation while the page is open, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+The line under an answer names the model that wrote it. You can attach pictures, PDF, Word, Excel, PowerPoint and OpenDocument files, and text. If a page has no text, for example a scan, the chat says which. Files you attach stay part of the conversation, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+
+**Your conversations** are on the Coordinator when you are signed in. So you can begin on one computer and go on at another.
+
+- The field above the list finds a conversation by the words in it.
+- **⋯** next to a conversation renames, downloads or deletes it. **⚙️** at the top downloads or deletes all of them.
+- **↻** asks for another answer, and **✎** changes a question. What was there before stays: **‹ 1/2 ›** goes back to it.
+- Nobody else can open your conversations here, not even an administrator.
+- A conversation that you delete can't be brought back.
+- If this browser still has conversations from before, the chat offers to move them to your account. It moves nothing by itself.
+
+Without signing in, a conversation is only in this browser.
 
 ---
 

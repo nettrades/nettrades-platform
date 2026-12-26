@@ -162,6 +162,7 @@ nav:
       - Fairness Checks: developer/fairness.md
       - Usage: developer/usage.md
       - Files: developer/files.md
+      - Conversations: developer/conversations.md
       - Reading Documents: developer/documents.md
       - Modules: developer/modules.md
       - Questions to Experts: developer/expert-review.md

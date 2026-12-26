@@ -177,7 +177,11 @@ def check_body(body: Any) -> dict:
     if not isinstance(body, dict):
         raise BadRequest("the body must be a JSON object")
     messages = body.get("messages")
-    if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_MESSAGES:
+    more = body.get("nettrades")
+    # In a conversation that is kept here (conversations.py), a question that
+    # is answered again brings no message.
+    least = 0 if isinstance(more, dict) and "conversation" in more else 1
+    if not isinstance(messages, list) or not least <= len(messages) <= MAX_MESSAGES:
         raise BadRequest(f"'messages' must be a list of 1 to {MAX_MESSAGES} messages")
     for i, m in enumerate(messages):
         if not isinstance(m, dict) or m.get("role") not in ROLES:
@@ -335,8 +339,10 @@ class _Events:
     text is not changed; what is not a complete line yet is held back until
     the rest of it has arrived."""
 
-    def __init__(self):
+    def __init__(self, collect: bool = False):
         self.pieces = 0
+        # What was said, for a conversation that is kept.
+        self.said: Optional[list[bytes]] = [] if collect else None
         self.usage: Optional[dict] = None
         self.done = False
         # The status and error answer of an error event.
@@ -376,6 +382,8 @@ class _Events:
         if not data:
             return
         self.pieces += 1
+        if self.said is not None:
+            self.said.append(data)
         if b'"usage"' not in data and b'"error"' not in data:
             return
         try:
@@ -401,10 +409,12 @@ class Exchange:
         record: Record,
         caller: Optional[str] = None,
         messages: Optional[list] = None,
+        collect: bool = False,
     ):
         """Decides where a checked body may run. ``caller`` tells the
         conversations of different callers apart. ``messages`` are those of the
-        person, when the body has more (grounding.py). Raises
+        person, when the body has more (grounding.py). ``collect`` keeps the
+        pieces of a streamed answer (said()). Raises
         placement.NoPlacement, placement.Unsuitable, model_rules.NotAllowed
         or BadRequest."""
         self._since = time.perf_counter()
@@ -432,7 +442,9 @@ class Exchange:
         self._stack: Optional[contextlib.AsyncExitStack] = None
         self._attempt = None
         self._read: Optional[AsyncIterator[bytes]] = None
-        self._events = _Events()
+        self._collect = collect
+        self.broke = False  # after the answer had begun
+        self._events = _Events(collect)
         self._held = b""
 
     def _payload(self, model: Optional[str]) -> bytes:
@@ -582,7 +594,7 @@ class Exchange:
         await self._in_turn(self._begin, self.policy["first_token_limit_seconds"])
 
     async def _begin(self, p, attempt, limit: Optional[float]) -> None:
-        self._events = _Events()
+        self._events = _Events(self._collect)
         async with contextlib.AsyncExitStack() as stack:
             try:
                 async with asyncio.timeout(limit):
@@ -666,12 +678,22 @@ class Exchange:
         if failure is None or events.done:
             record.status = "ok"
             return
+        self.broke = True
         engine = self._tried()
         self._failed(engine, self._attempt, failure)
         back_soon = placement.lost(engine, failure)
         if back_soon:
             failure = comes_back(back_soon, NO_PLACEMENT_RETRY_AFTER)
         yield error_event(failure.error)
+
+    def said(self) -> list[bytes]:
+        """The events of the answer up to now."""
+        return self._events.said or []
+
+    @property
+    def is_complete(self) -> bool:
+        """Whether the engine has ended its streamed answer as it should."""
+        return self.record.status == "ok"
 
     def _tried(self) -> placement.Placement:
         """The engine that is serving, for the log."""

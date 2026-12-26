@@ -92,6 +92,7 @@ import changes
 import cluster_models
 import cluster_store
 import connections
+import conversations
 import db
 import document_search
 import documents
@@ -134,6 +135,7 @@ from routes import (
     assistants_router,
     audit_router,
     connections_router,
+    conversations_router,
     documents_router,
     fairness_router,
     files_router,
@@ -305,6 +307,7 @@ JOB_MODULES = (
     usage,
     connections,
     document_search,
+    conversations,
 )
 
 
@@ -647,6 +650,8 @@ app.include_router(first_page_router)
 app.include_router(files_router)
 # The text of a document (#281): the route declares require_principal.
 app.include_router(documents_router)
+# People's own conversations (#643): each route declares require_principal.
+app.include_router(conversations_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)

@@ -30,6 +30,7 @@ MAX_LIST = 200
 DOMAINS = (
     "application_key",
     "connection",
+    "conversation",
     "fairness",
     "file",
     "first_page",

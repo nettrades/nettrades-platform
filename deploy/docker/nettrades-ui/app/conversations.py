@@ -1,0 +1,36 @@
+# =============================================================================
+# FILE: deploy/docker/nettrades-ui/app/conversations.py
+# PURPOSE:
+#   The conversations of the person who is signed in (#643), for the chat
+#   (static/conversations.js). The Coordinator keeps them and decides whose
+#   they are; nothing of them is kept here.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+from fastapi import APIRouter, Request
+from fastapi.responses import Response
+
+from app import coordinator
+
+router = APIRouter()
+
+_ONE = r"conversations/cnv_[0-9A-Z]{26}"
+PASSED_ON = [
+    ("GET", r"conversations(/search|/download)?"),
+    ("POST", r"conversations(/upload)?"),
+    ("DELETE", r"conversations"),
+    ("GET", rf"{_ONE}(/download|/messages/\d{{1,9}})?"),
+    ("PATCH", _ONE),
+    ("DELETE", _ONE),
+    ("PUT", rf"{_ONE}/messages/\d{{1,9}}/marks"),
+]
+# One conversation that a browser kept; the Coordinator has the same limit.
+MAX_BODY = 16 << 20
+
+
+@router.api_route(
+    "/ui/conversations/{path:path}", methods=sorted({m for m, _ in PASSED_ON})
+)
+async def ask_the_coordinator(path: str, request: Request) -> Response:
+    return await coordinator.pass_on(request, path, PASSED_ON, max_body=MAX_BODY)

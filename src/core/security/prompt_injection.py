@@ -53,8 +53,17 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 #
 # The first page (routes/first_page.py) is the HTML of an administrator, shown
 # to people and never read by a model.
+#
+# A conversation that a person uploads (routes/conversations.py) has a limit of
+# its own, and is kept as it was written.
 OWN_BODY = frozenset(
-    {"/v1/chat/completions", "/files", "/documents/read", "/first-page"}
+    {
+        "/v1/chat/completions",
+        "/files",
+        "/documents/read",
+        "/first-page",
+        "/conversations/upload",
+    }
 )
 
 # Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
