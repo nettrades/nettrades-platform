@@ -230,3 +230,14 @@ test('the page shows the line it is given and has no mode text of its own', () =
     assert.match(welcome, /r\.privacy/);
     assert.match(read('main.js'), /privacy: modeView\.welcomeLine\(/);
 });
+
+// The NODE program recommends a model too, on a computer without a screen
+// ("nettrades-node get"). Its test reads the same computers and models.
+test('the NODE program recommends what the Launcher recommends', () => {
+    const choices = require('../../nettrades-node/internal/catalog/testdata/choices.json');
+    assert.ok(choices.length >= 10);
+    for (const c of choices) {
+        const r = recommend({ catalog: cat.CATALOG, gpuResult: c.gpus, totalRamBytes: c.ram_gb * 1024 ** 3 });
+        assert.deepEqual([r.entry.docker.model, r.fits], [c.model, c.fits], c.computer);
+    }
+});

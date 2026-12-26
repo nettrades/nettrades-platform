@@ -3,9 +3,22 @@
 # FILE: scripts/install-node.sh
 # =============================================================================
 # PURPOSE:
-#   Installs a NETTRADES GPU worker on Ubuntu or Debian Linux (ADR-047): a
-#   computer whose GPUs a Coordinator uses to split large models across
-#   several machines (llama.cpp RPC).
+#   Sets up a Linux computer without a screen as a NETTRADES NODE. With a
+#   screen, the Launcher does it. There are two ways:
+#
+#   1. On its own: it runs models for the person who installs it. Run it from
+#      a copy of this repository as that person, without sudo:
+#
+#          ./scripts/install-node.sh
+#          nettrades-node get
+#          nettrades-node ask "What can you do?"
+#
+#      Nothing is compiled but the small NODE program, and nothing runs as
+#      root. sudo is asked for only when a system package is missing.
+#
+#   2. As a GPU worker (ADR-047): a computer whose graphics cards a
+#      Coordinator uses to split large models across several machines
+#      (llama.cpp RPC). The rest of this text is about it.
 #
 #   On the Coordinator, create an enrolment token for the worker:
 #
@@ -55,7 +68,9 @@
 #   every AMD GPU found needs the same value, and warns when they differ.
 #
 # USAGE:
+#   ./scripts/install-node.sh
 #   sudo ./scripts/install-node.sh --coordinator=ADDRESS [--token-file=FILE] [OPTIONS]
+#   ./scripts/install-node.sh --uninstall          (a GPU worker: with sudo)
 #
 # SECRETS (#189):
 #   The enrolment token and the WireGuard configuration are read from files
@@ -67,7 +82,9 @@
 # OPTIONS:
 #   --coordinator=ADDRESS      The Coordinator: a host name or IP address,
 #                              or https://HOST[:PORT]. Port 8443 (its NODE
-#                              listener) is used when none is given. Required.
+#                              listener) is used when none is given. Without
+#                              it, the NODE works alone, and none of the
+#                              options below are used.
 #                              --hub-host=ADDRESS means the same.
 #   --token-file=FILE          The enrolment token (first line), mode 600;
 #                              "-" reads standard input. Needed the first time;
@@ -98,6 +115,9 @@
 #                              computer (see above).
 #   --skip-build               Reuse an rpc-server that --build made here from
 #                              the pinned release.
+#   --uninstall                Remove the NODE of the person who runs it, or
+#                              with sudo the GPU worker. Models, settings and
+#                              the enrolment stay; it says where.
 #   --help, -h                 Show this help.
 #
 # SUPPORTED OS:
@@ -143,6 +163,8 @@ RPC_ALLOW=""
 WG_CONFIG_FILE=""
 BUILD=false
 SKIP_BUILD=false
+UNINSTALL=false
+OPTIONS_GIVEN=("$@")
 # The NODE daemon and its data. The data folder holds the enrolment
 # (coordinator.json), the NODE's private key and the daemon's API token;
 # only root may read it (0700).
@@ -263,6 +285,7 @@ while [[ $# -gt 0 ]]; do
             die "--max-workers is not supported: the daemon runs one rpc-server per GPU. To use fewer GPUs, hide the others with CUDA_VISIBLE_DEVICES or HIP_VISIBLE_DEVICES in the service." ;;
         --model-path|--model-path=*|--config-file|--config-file=*|--interactive)
             die "${1%%=*} is not used any more: the GPU worker gets its layers from the Coordinator." ;;
+        --uninstall)                  UNINSTALL=true ;;
         -h|--help)
             # The header comment, from PURPOSE to the end of SUPPORTED OS.
             awk '/^# PURPOSE:/ {on=1} /^# SPDX/ {exit} on {sub(/^# ?/, ""); print}' "$0"
@@ -272,6 +295,27 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+# -----------------------------------------------------------------------------
+# --uninstall, or a NODE that works alone: lib/node-alone.sh does it
+# -----------------------------------------------------------------------------
+if [[ "$UNINSTALL" == "true" || ${#OPTIONS_GIVEN[@]} -eq 0 ]]; then
+    # shellcheck source=scripts/lib/node-alone.sh
+    source "$SCRIPT_DIR/lib/node-alone.sh"
+    if [[ "$UNINSTALL" != "true" ]]; then
+        alone_install
+    elif (( ${#OPTIONS_GIVEN[@]} > 1 )); then
+        die "--uninstall is used without other options."
+    elif [[ $EUID -eq 0 ]]; then
+        worker_uninstall
+    else
+        alone_uninstall
+    fi
+    exit 0
+fi
+
 # -----------------------------------------------------------------------------
 # Check the options before anything is installed
 # -----------------------------------------------------------------------------
@@ -279,7 +323,7 @@ done
 # reach the Coordinator's NODE listener over TLS, whose certificate the
 # enrolment pins (#192); a plain http address would send the enrolment and
 # every heartbeat in clear.
-[[ -n "$COORDINATOR" ]] || die "--coordinator is required: the Coordinator's host name or IP address."
+[[ -n "$COORDINATOR" ]] || die "These options are for a GPU worker: --coordinator is required, the Coordinator's host name or IP address. For a NODE that works alone, give no options."
 case "$COORDINATOR" in
     http://*) die "The Coordinator address must be https (its NODE listener, port 8443): got $COORDINATOR" ;;
     https://*) COORD_HOSTPORT="${COORDINATOR#https://}" ;;
@@ -357,9 +401,6 @@ if [[ -z "$TOKEN" && ! -f "${DATA_DIR}/coordinator.json" ]]; then
     die "--token-file is required: this computer is not enrolled yet. Create a token on the Coordinator with ./scripts/create-join-token.sh."
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
 log_step "NETTRADES GPU worker installer"
 log_info "Coordinator:           $COORDINATOR_URL"
 log_info "Name on the Coordinator: $NODE_NAME"
@@ -395,10 +436,6 @@ PACKAGES=(
     python3
     # The firewall rule that admits only the Coordinator to rpc-server (Step 7).
     nftables
-    # The NODE daemon is built with Go (Step 5). Ubuntu's golang-go is only
-    # the bootstrap: GOTOOLCHAIN=auto then fetches the exact version go.mod
-    # names, checked against the Go checksum database.
-    golang-go
     # GPU detection
     pciutils
 )
@@ -680,13 +717,16 @@ NODE_VERSION="$(git -C "$REPO_ROOT" describe --tags --always --dirty 2>/dev/null
 [[ "$NODE_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || NODE_VERSION="unknown"
 GO_CACHE_DIR="/var/cache/nettrades/go"
 install -d -m 0700 "$GO_CACHE_DIR" "$NODE_DIR"
+# shellcheck source=scripts/lib/go.sh
+source "$SCRIPT_DIR/lib/go.sh"
+GO="$(go_program "$GO_CACHE_DIR")" || die "The NODE daemon can't be built without Go (see above)."
 (
     cd "$NODE_SRC"
-    env -i PATH="/usr/local/go/bin:/usr/lib/go/bin:/usr/bin:/bin" HOME=/root \
+    env -i PATH="/usr/bin:/bin" HOME=/root \
         GOPATH="$GO_CACHE_DIR/path" GOCACHE="$GO_CACHE_DIR/build" GOMODCACHE="$GO_CACHE_DIR/mod" \
         GOTOOLCHAIN=auto GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org,direct \
         GOFLAGS=-mod=readonly CGO_ENABLED=0 \
-        go build -trimpath -ldflags "-s -w -X main.Version=${NODE_VERSION}" -o "${NODE_BIN}.new" .
+        "$GO" build -trimpath -ldflags "-s -w -X main.Version=${NODE_VERSION}" -o "${NODE_BIN}.new" .
 ) || die "The NODE daemon did not build (see the go output above)."
 chmod 0755 "${NODE_BIN}.new"
 mv -f "${NODE_BIN}.new" "$NODE_BIN"

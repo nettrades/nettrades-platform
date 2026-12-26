@@ -21,6 +21,8 @@
 //   nettrades-node run [flags]        run in the foreground (what the Launcher does)
 //   nettrades-node enrol --coordinator URL   join a Coordinator (#181)
 //   nettrades-node firewall show|apply|remove  GPU worker firewall rule (#196)
+//   nettrades-node status | models | get [NAME] | ask "QUESTION"
+//                                     for a person at a terminal (#673)
 //   nettrades-node install [flags]    register the OS service
 //   nettrades-node uninstall          remove the OS service
 //   nettrades-node version
@@ -68,6 +70,8 @@ func realMain(args []string) int {
 		return firewallCmd(args, os.Stdout)
 	case "enrol":
 		return enrolCmd(args, os.Stdin, os.Stdout)
+	case "status", "models", "get", "ask":
+		return terminalCmd(cmd, args)
 	case "install", "uninstall":
 		return serviceCmd(cmd, args)
 	case sandbox.Command:
@@ -79,7 +83,7 @@ func realMain(args []string) int {
 		if code, ok := platformCmd(cmd, args); ok {
 			return code
 		}
-		fmt.Fprintf(os.Stderr, "unknown command %q (run | enrol | firewall | install | uninstall | version)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q (status | models | get | ask | run | enrol | firewall | install | uninstall | version)\n", cmd)
 		return 2
 	}
 }

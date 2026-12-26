@@ -93,3 +93,42 @@ func TestStableInstallPointsWorkerAtStableRPCServer(t *testing.T) {
 		t.Error("a worker on every interface was installed")
 	}
 }
+
+// #673: a person at a terminal types "nettrades-node". The link is made for
+// the installed copy, and only that link is ever removed.
+func TestTheCommandIsALinkToTheInstalledCopy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", "")
+	bin, err := install.BinDir(runtime.GOOS, home, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, exe := commandLink(home), filepath.Join(bin, "nettrades-node")
+	for range 2 { // an update makes it again
+		linkCommand(home, exe)
+		if to, err := os.Readlink(link); err != nil || to != exe {
+			t.Fatalf("the link goes to %q: %v", to, err)
+		}
+	}
+	unlinkCommand(home)
+	if _, err := os.Lstat(link); !os.IsNotExist(err) {
+		t.Errorf("the link is still there: %v", err)
+	}
+
+	if err := os.Symlink("/usr/bin/true", link); err != nil {
+		t.Fatal(err)
+	}
+	unlinkCommand(home)
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("a link to another program was removed: %v", err)
+	}
+	_ = os.Remove(link)
+	if err := os.WriteFile(link, []byte("mine"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkCommand(home, exe)
+	unlinkCommand(home)
+	if b, err := os.ReadFile(link); err != nil || string(b) != "mine" {
+		t.Errorf("a program of the person was replaced: %q, %v", b, err)
+	}
+}

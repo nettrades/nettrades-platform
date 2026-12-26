@@ -1,0 +1,256 @@
+[
+ {
+  "computer": "processor, 4 GB",
+  "ram_gb": 4,
+  "gpus": {
+   "gpus": []
+  },
+  "model": "qwen3.5-0.8b",
+  "fits": true
+ },
+ {
+  "computer": "processor, 8 GB",
+  "ram_gb": 8,
+  "gpus": {
+   "gpus": []
+  },
+  "model": "qwen3.5-4b",
+  "fits": true
+ },
+ {
+  "computer": "processor, 16 GB",
+  "ram_gb": 16,
+  "gpus": {
+   "gpus": []
+  },
+  "model": "gemma-4-e4b",
+  "fits": true
+ },
+ {
+  "computer": "processor, 32 GB",
+  "ram_gb": 32,
+  "gpus": {
+   "gpus": []
+  },
+  "model": "gemma-4-26b",
+  "fits": true
+ },
+ {
+  "computer": "processor, 128 GB",
+  "ram_gb": 128,
+  "gpus": {
+   "gpus": []
+  },
+  "model": "qwen4-35b",
+  "fits": true
+ },
+ {
+  "computer": "very little memory",
+  "ram_gb": 2,
+  "gpus": {
+   "gpus": []
+  },
+  "model": "qwen3.5-0.8b",
+  "fits": false
+ },
+ {
+  "computer": "a built-in graphics part",
+  "ram_gb": 16,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "intel",
+     "index": 0,
+     "name": "iGPU",
+     "vram_total_mib": -1,
+     "vram_free_mib": -1,
+     "unified_memory": true
+    }
+   ]
+  },
+  "model": "gemma-4-e4b",
+  "fits": true
+ },
+ {
+  "computer": "4 GB card",
+  "ram_gb": 16,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 4096,
+     "vram_free_mib": 4096,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "qwen3.5-2b",
+  "fits": true
+ },
+ {
+  "computer": "8 GB card",
+  "ram_gb": 16,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 8192,
+     "vram_free_mib": 8192,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "qwen3.5-9b",
+  "fits": true
+ },
+ {
+  "computer": "12 GB card",
+  "ram_gb": 32,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 12288,
+     "vram_free_mib": 12288,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "gemma-4-12b",
+  "fits": true
+ },
+ {
+  "computer": "16 GB card",
+  "ram_gb": 31,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 16303,
+     "vram_free_mib": 16303,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "gemma-4-26b",
+  "fits": true
+ },
+ {
+  "computer": "24 GB card",
+  "ram_gb": 16,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 24576,
+     "vram_free_mib": 24576,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "muse-glimmer-30b",
+  "fits": true
+ },
+ {
+  "computer": "24 GB card, much memory",
+  "ram_gb": 64,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 24576,
+     "vram_free_mib": 24576,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "muse-glimmer-30b",
+  "fits": true
+ },
+ {
+  "computer": "two 12 GB cards",
+  "ram_gb": 64,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "nvidia",
+     "index": 0,
+     "name": "card",
+     "vram_total_mib": 12288,
+     "vram_free_mib": 12288,
+     "unified_memory": false
+    },
+    {
+     "vendor": "nvidia",
+     "index": 1,
+     "name": "card",
+     "vram_total_mib": 12288,
+     "vram_free_mib": 12288,
+     "unified_memory": false
+    }
+   ]
+  },
+  "model": "muse-glimmer-30b",
+  "fits": true
+ },
+ {
+  "computer": "Apple, 16 GB",
+  "ram_gb": 16,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "apple",
+     "index": 0,
+     "name": "M",
+     "vram_total_mib": 16384,
+     "vram_free_mib": -1,
+     "unified_memory": true
+    }
+   ]
+  },
+  "model": "gemma-4-12b",
+  "fits": true
+ },
+ {
+  "computer": "Apple, 64 GB",
+  "ram_gb": 64,
+  "gpus": {
+   "gpus": [
+    {
+     "vendor": "apple",
+     "index": 0,
+     "name": "M",
+     "vram_total_mib": 65536,
+     "vram_free_mib": -1,
+     "unified_memory": true
+    }
+   ]
+  },
+  "model": "qwen4-35b",
+  "fits": true
+ },
+ {
+  "computer": "a card that can't be read",
+  "ram_gb": 32,
+  "gpus": {
+   "gpus": [],
+   "errors": {
+    "nvidia": "no answer"
+   }
+  },
+  "model": "qwen3.5-2b",
+  "fits": true
+ }
+]
