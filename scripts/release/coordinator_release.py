@@ -10,9 +10,14 @@ Writes into --out:
                                         digest. scripts/sign-coordinator-
                                         release.sh signs it.
   coordinator-CHANNEL.json              what installations look at first: the
-                                        newest version and how many percent of
-                                        them get it now. Not signed, so the
-                                        share can grow without a new signature.
+                                        newest release of each major version
+                                        and how many percent of them get it
+                                        now. Not signed, so the share can grow
+                                        without a new signature.
+
+An installation goes to a new major version only when its administrator approves
+that (#602). So the list keeps the older major versions that still get
+updates: give the published list with --list, and it is brought up to date.
 
 The bundle holds files that git knows (from the commit, not from the folder)
 and nothing that belongs to an installation. The same commit and the same
@@ -47,6 +52,10 @@ RELEASE_COMPOSE = "deploy/docker/docker-compose.release.yaml"
 PATHS = ["deploy/docker", "deploy/systemd", "scripts", "LICENSE.txt"]
 WITH_DIGEST = re.compile(r"[a-z0-9][a-z0-9._/:-]*@sha256:[0-9a-f]{64}")
 VERSION = re.compile(r"\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?")
+
+
+def major(version: str) -> int:
+    return int(version.split(".")[0])
 
 
 def git(*args: str, repo: Path = REPO) -> bytes:
@@ -129,11 +138,31 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--updater", action="append", default=[], metavar="amd64=FILE")
     parser.add_argument("--published", help="ISO time; default: now")
+    parser.add_argument(
+        "--change",
+        action="append",
+        default=[],
+        metavar="TEXT",
+        help="what works differently, for the administrator who decides about a new major version",
+    )
+    parser.add_argument(
+        "--list",
+        type=Path,
+        metavar="FILE",
+        help="the published coordinator-CHANNEL.json, whose other major versions stay",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
     for version in (args.version, args.min_from_version):
         if not VERSION.fullmatch(version):
             raise SystemExit(f"not a version: {version}")
+
+    if major(args.min_from_version) != major(args.version) and not args.change:
+        raise SystemExit("a new major version needs --change: what works differently")
+    offers = {major(args.version): {"version": args.version, "percent": args.percent}}
+    if args.list:
+        for offer in json.loads(args.list.read_text())["releases"]:
+            offers.setdefault(major(offer["version"]), offer)
 
     files = tracked()
     compose = services(files[COMPOSE][1])
@@ -183,13 +212,16 @@ def main(argv: list[str] | None = None) -> None:
         },
         "images": sorted(images),
     }
+    if args.change:
+        manifest["changes"] = args.change
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / name).write_bytes(bundle)
     (args.out / "coordinator-release.json").write_text(
         json.dumps(manifest, indent=2) + "\n"
     )
     (args.out / f"coordinator-{args.channel}.json").write_text(
-        json.dumps({"version": args.version, "percent": args.percent}) + "\n"
+        json.dumps({"releases": [offers[m] for m in sorted(offers, reverse=True)]})
+        + "\n"
     )
     print(
         f"{args.out}: version {args.version}, {len(files)} files, {len(images)} images",

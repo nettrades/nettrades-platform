@@ -103,6 +103,8 @@ type fixture struct {
 	log   *bytes.Buffer
 	sign  ed25519.PrivateKey
 	clock time.Time
+	// What the feed's list says, by major version.
+	offers map[int]Offer
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -209,8 +211,27 @@ func (f *fixture) publishBundle(version string, bundle []byte, change func(*Mani
 	f.offer(version, 100)
 }
 
+// offer puts a version in the list of the feed, one for each major version.
 func (f *fixture) offer(version string, percent int) {
-	write(f.t, filepath.Join(f.feed, "coordinator-stable.json"), fmt.Sprintf(`{"version":%q,"percent":%d}`, version, percent))
+	v, err := ParseVersion(version)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if f.offers == nil {
+		f.offers = map[int]Offer{}
+	}
+	f.offers[v.Major()] = Offer{Version: version, Percent: percent}
+	var list struct {
+		Releases []Offer `json:"releases"`
+	}
+	for _, o := range f.offers {
+		list.Releases = append(list.Releases, o)
+	}
+	raw, err := json.Marshal(list)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	write(f.t, filepath.Join(f.feed, "coordinator-stable.json"), string(raw))
 }
 
 // snapshot is every file below a folder with its content.
@@ -525,7 +546,7 @@ func TestADryRunChangesNothing(t *testing.T) {
 	f.publish("1.1.0", nil)
 	dir := filepath.Dir(f.Root)
 	before := snapshot(t, dir)
-	if err := f.Plan(t.Context()); err != nil {
+	if err := f.Plan(t.Context(), false); err != nil {
 		t.Fatal(err)
 	}
 	if !same(before, snapshot(t, dir)) {
@@ -566,13 +587,13 @@ func TestAPersonDoesNotWaitForWindowDelayOrRollout(t *testing.T) {
 	f.offer("1.1.0", 0)
 	f.Policy.DeferDays, f.Policy.Automatic = 30, false
 	f.clock = time.Date(2027, 3, 10, 14, 0, 0, 0, time.Local)
-	if err := f.Upgrade(t.Context()); err != nil || f.fake.version() != "1.1.0" {
+	if err := f.Upgrade(t.Context(), false); err != nil || f.fake.version() != "1.1.0" {
 		t.Fatalf("%v, installed %s", err, f.fake.version())
 	}
 	if !f.last().ByHand {
 		t.Fatal("not recorded as started by a person")
 	}
-	if err := f.Upgrade(t.Context()); err != nil {
+	if err := f.Upgrade(t.Context(), false); err != nil {
 		t.Fatalf("nothing to do is no error: %v", err)
 	}
 }
@@ -613,7 +634,7 @@ func TestThereIsNoWayBackToFilesThatAreGone(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(f.Root, "scripts/same.sh"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Upgrade(t.Context()); err == nil {
+	if err := f.Upgrade(t.Context(), false); err == nil {
 		t.Fatal("the update started")
 	}
 	if err := f.Rollback(t.Context()); err == nil || !strings.Contains(err.Error(), "no previous version") {
@@ -641,7 +662,7 @@ func TestACheckoutOfTheSourceIsLeftAlone(t *testing.T) {
 	f := newFixture(t)
 	f.publish("1.1.0", nil)
 	write(t, filepath.Join(f.Root, ".git", "HEAD"), "ref")
-	if err := f.Upgrade(t.Context()); err == nil || !strings.Contains(err.Error(), "git") {
+	if err := f.Upgrade(t.Context(), false); err == nil || !strings.Contains(err.Error(), "git") {
 		t.Fatal(err)
 	}
 }
@@ -652,7 +673,7 @@ func TestImagesOfOldVersionsAreRemoved(t *testing.T) {
 	for i, version := range []string{"1.1.0", "1.2.0", "1.3.0"} {
 		f.fake.images = []string{image(fmt.Sprint(i + 1))}
 		f.publish(version, func(m *Manifest) { m.Images = []string{image(fmt.Sprint(i + 1)), "example.org/db@" + digest} })
-		if err := f.Upgrade(t.Context()); err != nil {
+		if err := f.Upgrade(t.Context(), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -672,7 +693,187 @@ func TestTheOrganisationsOwnEngineImage(t *testing.T) {
 	}
 	f.publish("1.2.0", nil)
 	f.fake.images = append(f.fake.images, "registry.example/x:1")
-	if err := f.Upgrade(t.Context()); err == nil {
+	if err := f.Upgrade(t.Context(), false); err == nil {
 		t.Fatal("only the engine's image can be the organisation's own")
+	}
+}
+
+// #602: a new major version waits for an administrator, and everything else
+// goes on by itself.
+func TestANewMajorVersionWaitsForAnAdministrator(t *testing.T) {
+	f := newFixture(t)
+	f.publish("1.1.0", nil)
+	f.publish("2.0.0", func(m *Manifest) { m.Changes = []string{"Sign-in looks different."} })
+	run := func(want string) *State {
+		t.Helper()
+		if err := f.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.fake.version(); got != want {
+			t.Fatalf("installed %s, want %s", got, want)
+		}
+		st, err := f.store.load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if st := run("1.1.0"); st.Next == nil || st.Next.Version != "2.0.0" || len(st.Next.Changes) != 1 || !strings.Contains(st.Next.Result, "administrator") {
+		t.Fatalf("%+v", st.Next)
+	}
+	// Security updates of the installed version keep coming meanwhile.
+	f.clock = f.clock.AddDate(0, 0, 1)
+	f.publish("1.1.1", func(m *Manifest) { m.Security = true })
+	run("1.1.1")
+
+	// Only what is there can be approved.
+	if err := f.Approve(t.Context(), 3, "ada"); err == nil {
+		t.Fatal("version 3 doesn't exist")
+	}
+	// By day: approved, and installed in the next night.
+	f.clock = f.clock.Add(10 * time.Hour)
+	if err := f.Approve(t.Context(), 2, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if st := run("1.1.1"); st.Approval == nil || st.Approval.By != "ada" || st.Approval.Major != 2 || st.Next.Result != "an administrator approved it" {
+		t.Fatalf("%+v %+v", st.Approval, st.Next)
+	}
+	// Taken back, the night passes without it; then approved again.
+	if err := f.Withdraw(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Withdraw(t.Context()); err == nil {
+		t.Fatal("nothing was approved any more")
+	}
+	f.clock = night.AddDate(0, 0, 2)
+	run("1.1.1")
+	if err := f.Approve(t.Context(), 2, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	// Neither the delay nor the share counts for what a person approved.
+	f.Policy.DeferDays = 30
+	f.offer("2.0.0", 1)
+	if st := run("2.0.0"); st.Approval != nil || st.Next != nil {
+		t.Fatalf("the approval was for this version only: %+v %+v", st.Approval, st.Next)
+	}
+	f.Policy.DeferDays = 0
+	// The next one waits again.
+	f.clock = f.clock.AddDate(0, 0, 1)
+	f.publish("2.0.1", nil)
+	f.publish("3.0.0", nil)
+	run("2.0.1")
+}
+
+func TestAPausedMajorVersionIsNotInstalledAlthoughItIsApproved(t *testing.T) {
+	f := newFixture(t)
+	f.publish("2.0.0", nil)
+	if err := f.Approve(t.Context(), 2, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	f.offer("2.0.0", 0)
+	if err := f.Run(t.Context()); err != nil || f.fake.version() != "1.0.0" {
+		t.Fatal(err, f.fake.version())
+	}
+}
+
+// Trouble with the new major version never holds back the installed one.
+func TestAWrongMajorVersionDoesNotStopTheUpdates(t *testing.T) {
+	for name, breakIt := range map[string]func(*fixture){
+		"signature":      func(f *fixture) { write(f.t, filepath.Join(f.feed, "v2.0.0", SignatureName), "bad") },
+		"missing":        func(f *fixture) { _ = os.RemoveAll(filepath.Join(f.feed, "v2.0.0")) },
+		"a step between": func(f *fixture) { f.publish("2.0.0", func(m *Manifest) { m.MinFromVersion = "1.9.0" }) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.publish("1.1.0", nil)
+			f.publish("2.0.0", nil)
+			breakIt(f)
+			if err := f.Run(t.Context()); err != nil || f.fake.version() != "1.1.0" {
+				t.Fatal(err, f.fake.version())
+			}
+			if err := f.Approve(t.Context(), 2, "ada"); err == nil {
+				t.Fatal("it can't be installed, so there is nothing to approve")
+			}
+		})
+	}
+}
+
+// After three nights without success the installed version gets its updates.
+func TestAnApprovedMajorVersionThatFailsLetsTheOthersThrough(t *testing.T) {
+	f := newFixture(t)
+	f.publish("2.0.0", nil)
+	f.fake.broken["2.0.0"] = true
+	if err := f.Approve(t.Context(), 2, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	for day := range maxFailures {
+		f.clock = night.AddDate(0, 0, day)
+		if err := f.Run(t.Context()); err == nil || f.fake.version() != "1.0.0" {
+			t.Fatal(day, err, f.fake.version())
+		}
+	}
+	f.publish("1.1.0", nil)
+	f.clock = night.AddDate(0, 0, maxFailures)
+	if err := f.Run(t.Context()); err != nil || f.fake.version() != "1.1.0" {
+		t.Fatal(err, f.fake.version())
+	}
+}
+
+func TestUpgradeByHandAsksForTheMajorVersion(t *testing.T) {
+	f := newFixture(t)
+	f.publish("1.1.0", nil)
+	f.publish("2.0.0", func(m *Manifest) { m.Changes = []string{"Sign-in looks different."} })
+	if err := f.Upgrade(t.Context(), false); err != nil || f.fake.version() != "1.1.0" {
+		t.Fatal(err, f.fake.version())
+	}
+	if text := f.log.String(); !strings.Contains(text, "Sign-in looks different.") || !strings.Contains(text, "upgrade --major") {
+		t.Fatal(text)
+	}
+	if err := f.Plan(t.Context(), true); err != nil || f.fake.version() != "1.1.0" || !strings.Contains(f.log.String(), "Newest:    2.0.0") {
+		t.Fatal(err, f.log.String())
+	}
+	if err := f.Upgrade(t.Context(), true); err != nil || f.fake.version() != "2.0.0" {
+		t.Fatal(err, f.fake.version())
+	}
+	if err := f.Upgrade(t.Context(), true); err == nil {
+		t.Fatal("there is no version 3")
+	}
+}
+
+// The policy file is an administrator's decision too.
+func TestAPinnedMajorVersionNeedsNoOtherApproval(t *testing.T) {
+	f := newFixture(t)
+	f.publish("2.0.0", nil)
+	f.Policy.Pin = "2.0.0"
+	if err := f.Run(t.Context()); err != nil || f.fake.version() != "2.0.0" {
+		t.Fatal(err, f.fake.version())
+	}
+}
+
+func TestTheListOfReleases(t *testing.T) {
+	read := func(text string) ([]Offer, error) {
+		dir := t.TempDir()
+		write(t, filepath.Join(dir, "coordinator-stable.json"), text)
+		return Folder(dir).Offers(t.Context(), ChannelStable)
+	}
+	got, err := read(`{"releases":[{"version":"1.9.1","percent":100},{"version":"2.0.3","percent":5}]}`)
+	if err != nil || len(got) != 2 || got[0].Version != "2.0.3" {
+		t.Fatal(got, err)
+	}
+	for _, bad := range []string{`{}`, `{"releases":[]}`, `[]`, `{"releases":[{"version":"1.0","percent":1}]}`, `{"releases":[{"version":"1.0.0","percent":101}]}`,
+		`{"releases":[{"version":"1.0.0","percent":1},{"version":"1.2.0","percent":1}]}`, strings.Repeat(" ", 17<<10)} {
+		if _, err := read(bad); err == nil {
+			t.Errorf("%.60q was accepted", bad)
+		}
+	}
+}
+
+func TestWhatChangesCanBeShown(t *testing.T) {
+	f := newFixture(t)
+	for _, bad := range [][]string{{""}, {"a\nb"}, {"\x1b[2J"}, {strings.Repeat("a", 501)}, make([]string, 21)} {
+		f.publish("2.0.0", func(m *Manifest) { m.Changes = bad })
+		if err := f.Approve(t.Context(), 2, "ada"); err == nil {
+			t.Errorf("%.40q was accepted", bad)
+		}
 	}
 }

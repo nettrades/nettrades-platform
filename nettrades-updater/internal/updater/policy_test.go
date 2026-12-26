@@ -61,7 +61,7 @@ func TestDecide(t *testing.T) {
 		if c.change != nil {
 			c.change(&p, &m)
 		}
-		if d := p.Decide(&m, current, now, "id", c.percent, c.failures); d.Install != c.install || d.Reason == "" {
+		if d := p.Decide(&m, current, now, "id", c.percent, c.failures, 0); d.Install != c.install || d.Reason == "" {
 			t.Errorf("%s: %+v", name, d)
 		}
 	}

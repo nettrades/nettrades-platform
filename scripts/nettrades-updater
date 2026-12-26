@@ -5,7 +5,8 @@
 # PURPOSE:
 #   Starts the updater (nettrades-updater) that belongs
 #   to this computer's processor, for the installation this script is in.
-#   Commands: run, upgrade [--dry-run], rollback, recover, status, verify.
+#   Commands: run, upgrade [--major] [--dry-run], approve, withdraw, rollback,
+#   recover, status, verify.
 #   Guide: docs/developer/coordinator-updates.md
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial

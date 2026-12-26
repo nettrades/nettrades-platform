@@ -138,18 +138,54 @@ type candidate struct {
 	offer    Offer
 }
 
-// find gets the newest release of the channel, or the version that the
-// organisation keeps this Coordinator at.
-func (u *Updater) find(ctx context.Context) (*candidate, error) {
-	offer := Offer{Version: u.Policy.Pin, Percent: 100}
-	if offer.Version == "" {
-		short, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		var err error
-		if offer, err = u.Source.Offer(short, u.Policy.Channel); err != nil {
-			return nil, fmt.Errorf("no list of releases: %w", err)
+// choice is what the feed has for this installation.
+type choice struct {
+	own  *candidate // the newest release of the installed major version
+	next *candidate // a newer major version that can follow the installed one
+}
+
+// find gets the newest release of the installed major version, and a newer
+// major version if there is one. Security updates of the installed version
+// must not depend on the other one, so trouble with that is only said.
+// Where the organisation chose one version (pin), that is the only one.
+func (u *Updater) find(ctx context.Context, current Version) (*choice, error) {
+	if u.Policy.Pin != "" {
+		c, err := u.candidate(ctx, Offer{Version: u.Policy.Pin, Percent: 100})
+		return &choice{own: c}, err
+	}
+	short, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	offers, err := u.Source.Offers(short, u.Policy.Channel)
+	if err != nil {
+		return nil, fmt.Errorf("no list of releases: %w", err)
+	}
+	found := &choice{}
+	for _, offer := range offers { // the newest first
+		v, _ := ParseVersion(offer.Version)
+		switch {
+		case v.Major() == current.Major():
+			if found.own, err = u.candidate(ctx, offer); err != nil {
+				return nil, err
+			}
+		case v.Major() > current.Major() && found.next == nil:
+			c, err := u.candidate(ctx, offer)
+			if err == nil {
+				err = Suitable(c.Manifest, current)
+			}
+			if err != nil {
+				u.say("Version %s is not for this installation: %s.", offer.Version, err)
+				continue
+			}
+			found.next = c
 		}
 	}
+	if found.own == nil && found.next == nil {
+		return nil, fmt.Errorf("the list has no release for version %d", current.Major())
+	}
+	return found, nil
+}
+
+func (u *Updater) candidate(ctx context.Context, offer Offer) (*candidate, error) {
 	m, raw, sig, err := fetchManifest(ctx, u.Source, offer.Version, u.key)
 	if err != nil {
 		return nil, fmt.Errorf("version %s: %w", offer.Version, err)
@@ -177,6 +213,9 @@ func (u *Updater) Run(ctx context.Context) error {
 	switch {
 	case !decision.Install:
 		u.say("Version %s: %s.", c.Version, decision.Reason)
+		if st.Next != nil && st.Next.Version != c.Version {
+			u.say("Version %s: %s.", st.Next.Version, st.Next.Result)
+		}
 		return nil
 	case !open:
 		u.say("Version %s is due. It is installed between %s and %s.", c.Version, u.Policy.WindowStart, u.Policy.WindowEnd)
@@ -189,27 +228,115 @@ func (u *Updater) Run(ctx context.Context) error {
 	return u.install(ctx, st, c, false)
 }
 
-// look finds the newest release, decides about it and remembers both.
+// look finds what there is, decides about it and remembers both. It returns
+// the new major version if that is to be installed, and else the newest
+// release of the installed one.
 func (u *Updater) look(ctx context.Context, st *State) (*candidate, Decision, error) {
 	version, _, err := u.current()
 	if err != nil {
 		return nil, Decision{}, err
 	}
-	c, err := u.find(ctx)
+	found, err := u.find(ctx, version)
 	st.LastCheck = u.now()
 	if err != nil {
 		st.LastResult = err.Error()
 		_ = u.store.save(st)
 		return nil, Decision{}, err
 	}
-	decision := u.Policy.Decide(c.Manifest, version, u.now(), st.Installation, c.offer.Percent, st.Failures[c.Version])
+	decide := func(c *candidate) Decision {
+		return u.Policy.Decide(c.Manifest, version, u.now(), st.Installation, c.offer.Percent, st.Failures[c.Version], st.approved())
+	}
+	c, decision := found.own, Decision{}
+	if c != nil {
+		decision = decide(c)
+	}
+	st.Next = nil
+	if n := found.next; n != nil {
+		about := decide(n)
+		st.Next = &Next{Version: n.Version, Published: n.Published, Changes: n.Changes, Result: about.Reason}
+		if about.Install || c == nil {
+			c, decision = n, about
+		}
+	}
 	st.Available, st.LastResult = c.Version, decision.Reason
 	return c, decision, u.store.save(st)
 }
 
+// Approve lets a new major version be installed in the next night, as every
+// other update. Only one that is there can be approved, so that nobody
+// agrees to something that can't be read yet.
+func (u *Updater) Approve(ctx context.Context, major int, by string) error {
+	st, release, err := u.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if _, _, err := u.look(ctx, st); err != nil {
+		return err
+	}
+	if st.Next == nil {
+		return errors.New("there is no new major version")
+	}
+	if v, _ := ParseVersion(st.Next.Version); v.Major() != major {
+		return fmt.Errorf("the new major version is %d (%s), not %d", v.Major(), st.Next.Version, major)
+	}
+	st.Approval = &Approval{Major: major, At: u.now(), By: by}
+	if _, _, err := u.look(ctx, st); err != nil { // what it means for this night
+		return err
+	}
+	u.say("Version %d is approved: %s. It is installed between %s and %s, or now with: scripts/nettrades upgrade --major",
+		major, st.Next.Version, u.Policy.WindowStart, u.Policy.WindowEnd)
+	if !u.Policy.Automatic {
+		u.say("Automatic updates are off here, so a person has to start it.")
+	}
+	return nil
+}
+
+// Withdraw takes the approval back. It asks nobody else, so it also works
+// without a connection.
+func (u *Updater) Withdraw(ctx context.Context) error {
+	st, release, err := u.open(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if st.Approval == nil {
+		return errors.New("no major version is approved")
+	}
+	u.say("Version %d is not approved any more.", st.Approval.Major)
+	st.Approval = nil
+	if st.Next != nil {
+		st.Next.Result = "it is a new major version, which an administrator approves first"
+	}
+	return u.store.save(st)
+}
+
+// wanted chooses what a person's own upgrade installs: the newest release of
+// the installed major version, or the new major version if they said so.
+func (u *Updater) wanted(ctx context.Context, current Version, approved int, major bool) (*candidate, error) {
+	found, err := u.find(ctx, current)
+	if err != nil {
+		return nil, err
+	}
+	if n := found.next; n != nil {
+		if v, _ := ParseVersion(n.Version); major || approved == v.Major() {
+			return n, nil
+		}
+		u.say("Version %s is a new major version, so something may work differently:", n.Version)
+		for _, line := range n.Changes {
+			u.say("  - %s", line)
+		}
+		u.say("To install it: scripts/nettrades upgrade --major")
+	} else if major {
+		return nil, errors.New("there is no new major version")
+	}
+	return found.own, nil
+}
+
 // Upgrade installs the newest release now. A person asked for it, so the
-// window, the delay and the rollout don't count; every check does.
-func (u *Updater) Upgrade(ctx context.Context) error {
+// window, the delay and the rollout don't count; every check does. major
+// also allows a new major version.
+func (u *Updater) Upgrade(ctx context.Context, major bool) error {
 	st, release, err := u.open(ctx)
 	if err != nil {
 		return err
@@ -219,8 +346,8 @@ func (u *Updater) Upgrade(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c, err := u.find(ctx)
-	if err != nil {
+	c, err := u.wanted(ctx, version, st.approved(), major)
+	if err != nil || c == nil {
 		return err
 	}
 	if err := Suitable(c.Manifest, version); err != nil {
@@ -234,16 +361,24 @@ func (u *Updater) Upgrade(ctx context.Context) error {
 }
 
 // Plan says what Upgrade would do. It writes nothing, not even its own state.
-func (u *Updater) Plan(ctx context.Context) error {
+func (u *Updater) Plan(ctx context.Context, major bool) error {
 	version, text, err := u.current()
 	if err != nil {
 		return err
 	}
-	c, err := u.find(ctx)
+	st, err := u.store.load()
+	if err != nil {
+		return err
+	}
+	c, err := u.wanted(ctx, version, st.approved(), major)
 	if err != nil {
 		return err
 	}
 	u.say("Installed: %s", text)
+	if c == nil {
+		u.say("This was a dry run. Nothing was changed.")
+		return nil
+	}
 	u.say("Newest:    %s, published %s, signature correct", c.Version, c.Published.Local().Format("2006-01-02"))
 	if err := Suitable(c.Manifest, version); err != nil {
 		u.say("Nothing to do: %s.", err)
@@ -320,6 +455,12 @@ func (u *Updater) install(ctx context.Context, st *State, c *candidate, byHand b
 		return u.goBack(ctx, st, a, err)
 	}
 	st.Phase, st.Previous = phaseNone, from
+	if v, _ := ParseVersion(c.Version); v.Major() <= st.approved() {
+		st.Approval = nil // for this one, and not for a later one
+	}
+	if st.Next != nil && st.Next.Version == c.Version {
+		st.Next = nil
+	}
 	delete(st.Failures, c.Version)
 	err = u.finish(st, a, ResultInstalled, nil)
 	u.tidy(ctx, from, c.Version)

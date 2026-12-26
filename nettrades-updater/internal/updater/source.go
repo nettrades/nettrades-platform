@@ -12,12 +12,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
-// Offer is what the feed says about its newest release. It is not signed: it
-// can only make an installation wait, or point at a release that then has to
-// pass every check. So the share can grow without a new signature.
+// Offer is what the feed says about the newest release of one major version.
+// It is not signed: it can only make an installation wait, or point at a
+// release that then has to pass every check. So the share can grow without a
+// new signature.
 //
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 type Offer struct {
@@ -29,8 +31,9 @@ type Offer struct {
 // Source is a place with releases: the published ones, an organisation's
 // copy of them, or a folder.
 type Source interface {
-	// Offer returns the newest release of a channel.
-	Offer(ctx context.Context, channel string) (Offer, error)
+	// Offers returns the newest release of each major version in a channel,
+	// the newest version first.
+	Offers(ctx context.Context, channel string) ([]Offer, error)
 	// File opens a file of one release.
 	File(ctx context.Context, version, name string) (io.ReadCloser, error)
 }
@@ -63,8 +66,8 @@ type web struct {
 	client *http.Client
 }
 
-func (w web) Offer(ctx context.Context, channel string) (Offer, error) {
-	return readOffer(w.get(ctx, "latest", "download", offerName(channel)))
+func (w web) Offers(ctx context.Context, channel string) ([]Offer, error) {
+	return readOffers(w.get(ctx, "latest", "download", offerName(channel)))
 }
 
 func (w web) File(ctx context.Context, version, name string) (io.ReadCloser, error) {
@@ -95,24 +98,24 @@ func (w web) get(ctx context.Context, parts ...string) (io.ReadCloser, error) {
 // or a copy of the feed with a folder for each version.
 type Folder string
 
-// Offer reads the channel's file, or takes the one release in the folder.
-func (f Folder) Offer(_ context.Context, channel string) (Offer, error) {
+// Offers reads the channel's file, or takes the one release in the folder.
+func (f Folder) Offers(_ context.Context, channel string) ([]Offer, error) {
 	file, err := os.Open(filepath.Join(string(f), offerName(channel)))
 	if err == nil {
-		return readOffer(file, nil)
+		return readOffers(file, nil)
 	}
 	// One release alone: whoever copied it here wants this one.
 	raw, err := os.ReadFile(filepath.Join(string(f), ManifestName))
 	if err != nil {
-		return Offer{}, fmt.Errorf("no release in %s", string(f))
+		return nil, fmt.Errorf("no release in %s", string(f))
 	}
 	var m struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(raw, &m); err != nil {
-		return Offer{}, errors.New("the release's description can't be read")
+		return nil, errors.New("the release's description can't be read")
 	}
-	return Offer{Version: m.Version, Percent: 100}, nil
+	return []Offer{{Version: m.Version, Percent: 100}}, nil
 }
 
 // File opens a file in the version's folder, or in the folder itself.
@@ -124,25 +127,40 @@ func (f Folder) File(_ context.Context, version, name string) (io.ReadCloser, er
 	return file, err
 }
 
-func readOffer(body io.ReadCloser, err error) (Offer, error) {
+func readOffers(body io.ReadCloser, err error) ([]Offer, error) {
 	if err != nil {
-		return Offer{}, err
+		return nil, err
 	}
-	raw, err := readSmall(body, 4<<10)
+	raw, err := readSmall(body, 16<<10)
 	if err != nil {
-		return Offer{}, err
+		return nil, err
 	}
-	var o Offer
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return Offer{}, errors.New("the list of releases can't be read")
+	var list struct {
+		Releases []Offer `json:"releases"`
 	}
-	if _, err := ParseVersion(o.Version); err != nil {
-		return Offer{}, err
+	if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, errors.New("the list of releases can't be read")
 	}
-	if o.Percent < 0 || o.Percent > 100 {
-		return Offer{}, errors.New("the list of releases has a wrong percentage")
+	if len(list.Releases) == 0 {
+		return nil, errors.New("the list of releases is empty")
 	}
-	return o, nil
+	versions := map[string]Version{}
+	majors := map[int]bool{}
+	for _, o := range list.Releases {
+		v, err := ParseVersion(o.Version)
+		if err != nil {
+			return nil, err
+		}
+		if o.Percent < 0 || o.Percent > 100 {
+			return nil, errors.New("the list of releases has a wrong percentage")
+		}
+		if majors[v.Major()] {
+			return nil, fmt.Errorf("the list of releases names version %d twice", v.Major())
+		}
+		majors[v.Major()], versions[o.Version] = true, v
+	}
+	slices.SortFunc(list.Releases, func(a, b Offer) int { return versions[b.Version].Compare(versions[a.Version]) })
+	return list.Releases, nil
 }
 
 func readSmall(body io.ReadCloser, limit int64) ([]byte, error) {

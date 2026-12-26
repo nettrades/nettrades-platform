@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Names of a release's files. The bundle's name stands in the manifest.
@@ -27,6 +28,7 @@ const (
 
 	maxManifest = 256 << 10
 	maxBundle   = 512 << 20
+	maxChanges  = 20
 )
 
 // Manifest says everything about one release of the Coordinator. It is one
@@ -48,6 +50,9 @@ type Manifest struct {
 	Bundle    Bundle `json:"bundle"`
 	// Images are all images of the release, name@sha256:digest.
 	Images []string `json:"images"`
+	// Changes says what works differently, for the administrator who decides
+	// about a new major version.
+	Changes []string `json:"changes,omitempty"`
 }
 
 // Bundle is the archive with the Compose files, scripts and settings.
@@ -145,6 +150,14 @@ func (m *Manifest) validate() error {
 	for _, image := range m.Images {
 		if !imageRE.MatchString(image) {
 			return fmt.Errorf("not an image with a digest: %q", shorten(image, 80))
+		}
+	}
+	if len(m.Changes) > maxChanges {
+		return errors.New("the release says too much about what changes")
+	}
+	for _, line := range m.Changes {
+		if line == "" || len(line) > 500 || strings.ContainsFunc(line, unicode.IsControl) {
+			return errors.New("what the release says about its changes can't be shown")
 		}
 	}
 	return nil

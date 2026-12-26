@@ -1,6 +1,6 @@
 # Updates of the Coordinator
 
-A Coordinator that was installed from a release keeps itself up to date ([ADR-041](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md#adr-041)). It installs only what NETTRADES signed, in the hours that you choose, and goes back to the version that ran before when the new one doesn't work. Nobody has to do anything.
+A Coordinator that was installed from a release keeps itself up to date ([ADR-041](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md#adr-041)). It installs only what NETTRADES signed, in the hours that you choose, and goes back to the version that ran before when the new one doesn't work. Nobody has to do anything, except once: a new major version waits until an administrator approves it.
 
 A checkout of the source code has no updater: bring it up to date with git and `scripts/nettrades-setup.sh`.
 
@@ -13,11 +13,22 @@ A checkout of the source code has no updater: bring it up to date with git and `
 scripts/nettrades updates             # version, last look, last updates
 scripts/nettrades upgrade --dry-run   # what an update would do; changes nothing
 scripts/nettrades upgrade             # install the newest release now
+scripts/nettrades updates approve 2   # let a new major version be installed
+scripts/nettrades updates withdraw    # take that back
 scripts/nettrades rollback            # back to the version before the last update
 journalctl -u nettrades-updater       # everything the updater wrote
 ```
 
 `upgrade` doesn't wait for the hours, the delay or the rollout, because a person asked for it. Every check still counts. After `rollback` the version you left isn't installed again by itself; the next one is.
+
+## A new major version
+
+Updates such as 1.4.2 or 1.5.0 come by themselves. With 2.0.0 something may work differently, so an administrator decides:
+
+1. `scripts/nettrades updates` says that it is there, and what changes.
+2. `scripts/nettrades updates approve 2` lets it be installed in the next night. `scripts/nettrades upgrade --major` installs it at once.
+
+Until then the installed major version keeps getting its updates, security updates first. The approval is for this one major version, and ends when it is installed. It is part of what `updates` shows: who, and when. The delay and the rollout don't count for a version that somebody approved; the signature, the backup and the health gate do. A version in `pin` is approved with that.
 
 ## Your choices
 
@@ -74,7 +85,7 @@ The images have to be reachable under the names in the release, for example thro
 | `coordinator-release.json` | Version, channel, date, oldest version it can follow, checksum of the bundle, every image by digest |
 | `coordinator-release.json.sig` | Its Ed25519 signature |
 | `nettrades-coordinator-….tar.gz` | Compose files, scripts, settings, and the updater itself |
-| `coordinator-stable.json` | The newest version and the share of installations that get it now. Not signed, so the share can grow; it can only make an installation wait. |
+| `coordinator-stable.json` | The newest release of each major version, and the share of installations that get it now. Not signed, so the share can grow; it can only make an installation wait. |
 
 A maintainer makes and signs them:
 
@@ -85,6 +96,8 @@ scripts/release/coordinator_release.py --version 1.5.0 --min-from-version 1.0.0 
 scripts/sign-coordinator-release.sh release/v1.5.0 /media/key/nettrades.pem
 scripts/nettrades-updater verify release/v1.5.0
 ```
+
+Give the published `coordinator-stable.json` with `--list`, so that the other major versions stay in it, and put the new one with the newest release. A new major version needs `--change "…"` for each thing that works differently: that is what the administrator reads.
 
 The key pair comes from `scripts/make-update-signing-key.sh`. The private half stays offline; the public half goes into `nettrades-updater/internal/updater/key.go`.
 
