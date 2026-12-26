@@ -133,6 +133,7 @@ from node_health import get_health_monitor
 # Route modules (preserved from original)
 # -----------------------------------------------------------------------------
 from routes import (
+    api_description_router,
     application_keys_router,
     assistants_router,
     audit_router,
@@ -581,6 +582,12 @@ app = FastAPI(
     description="AI orchestration service for autonomous enterprise platform",
     version="1.0.0",
     lifespan=lifespan,
+    # FastAPI's own pages load their scripts from another site. The web
+    # interface has a page for this (/api-docs), and routes/api_description.py
+    # decides who may read what is on it.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # Middleware.  Starlette's add_middleware() makes the LAST one added the
@@ -652,6 +659,8 @@ app.include_router(key_files_router)
 app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(settings_router)
+# What this API can do (#637): the route declares require_principal.
+app.include_router(api_description_router)
 app.include_router(first_page_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)

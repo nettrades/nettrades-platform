@@ -50,6 +50,7 @@
     "test:web-chat": "electron test-e2e/web-chat.js",
     "test:web-conversations": "electron test-e2e/web-conversations.js",
     "test:web-reading": "electron test-e2e/web-reading.js",
+    "test:web-api-docs": "electron test-e2e/web-api-docs.js",
     "test:web-experts": "electron test-e2e/web-experts.js",
     "test:web-bell": "electron test-e2e/web-bell.js",
     "test:web-documents": "electron test-e2e/web-documents.js",

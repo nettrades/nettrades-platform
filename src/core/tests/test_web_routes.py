@@ -30,6 +30,7 @@ PAGES = {
     "/workspaces": "nettrades-ui",
     "/keys": "nettrades-ui",
     "/reading": "nettrades-ui",
+    "/api-docs": "nettrades-ui",
     "/documents": "nettrades-ui",
     "/admin": "nettrades-ui",
     "/admin/api/backups": "nettrades-ui",
