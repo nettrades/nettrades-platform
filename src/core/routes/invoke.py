@@ -17,6 +17,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException, Request, status
 
+from agents import asker
 from routes._shared import cluster_recovering, get_graph, record_metrics
 from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
@@ -153,9 +154,10 @@ async def invoke(
         )
 
     try:
-        result = await invoke_supervisor_with_retry(
-            graph, state, config=config if config else None
-        )
+        with asker.asking(caller):
+            result = await invoke_supervisor_with_retry(
+                graph, state, config=config if config else None
+            )
 
         # Record the intent for metrics
         intent = result.get("intent", "unknown")

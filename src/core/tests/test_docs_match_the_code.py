@@ -357,7 +357,6 @@ NOTE = re.compile(r"^(?:> )?\*\*(?:Status|Availability|Direction)\b", re.M)
 # Odoo is in these diagrams because it is one of the services today, or one of
 # the connected systems. They don't draw it as the platform's core.
 ODOO_BELONGS = {
-    "docs/developer/building-agents.md": "a tool that agents can use",
     "docs/developer/connector-architecture.md": "one of the connected systems",
     "docs/developer/troubleshooting.md": "how to find a fault in the service",
 }

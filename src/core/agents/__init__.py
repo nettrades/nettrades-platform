@@ -17,15 +17,8 @@
 #   It also exposes the public API of the agents package for cleaner imports.
 #
 # AGENTS:
-#   - recruitment_agent: Handles job recruitment and candidate search
-#   - freelance_agent: Handles freelance project matching
-#   - lead_gen_agent: Handles lead generation from external feeds
-#   - gpu_management_agent: Handles GPU cluster health and scaling
-#   - vision_agent: Handles image analysis (VLM)
-#   - action_agent: Handles robotic action control (VLA)
-#   - ask_someone_agent: Handles expert marketplace (NEW)
-#   - good_answer_agent: Handles quality scoring and verification (NEW)
-#   - gpu_marketplace_agent: Handles GPU booking and marketplace (NEW)
+#   docs/developer/building-agents.md lists them and says how to add one.
+#   common.py is what they share, asker.py says who asks.
 #
 # USAGE:
 #   Instead of importing each agent separately, you can now do:

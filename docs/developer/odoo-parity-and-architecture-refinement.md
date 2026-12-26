@@ -64,7 +64,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | **notifications:** user notifications | [Notifications](notifications.md), with the bell on every web page. The e-mail channel is still to be built | #266, #272 | done, without e-mail |
 | **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11, #268, #274 | decided (proposed), parked |
 | **queue:** `queue_job` | [Job scheduler and outbox](background-jobs.md) (ADR-029) | #273 | done |
-| **Agents** using `odoo_tools.py` | Platform modules for platform data; Connector Gateway tools for business data | #268 | planned |
+| **Agents** using Odoo's models | [Platform modules for platform data, the Connector Gateway for business data](building-agents.md). They propose and change nothing until the autonomy kernel (#293) | #268 | done |
 
 **Exit gate for #269:** every row is **done**, or **retired** with the maintainer's decision recorded here.
 

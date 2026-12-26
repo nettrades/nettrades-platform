@@ -1,312 +1,87 @@
-# Building LangGraph Agents
+# Building Agents
 
-This guide explains how to create new LangGraph sub-agents for the NETTRADES.AI platform. Agents are specialised AI workflows that handle specific business domains or operational tasks.
+An agent handles one kind of request, such as comparing the applicants for a position. The supervisor (`src/core/supervisor.py`) sorts each message by topic and hands it to the agent of that topic, or to the model when no topic fits.
 
-> **Note**: The platform uses a **factory pattern** for agent instantiation. Agents are defined as graph-building functions (e.g., `create_recruitment_agent()`) rather than pre-compiled graph constants, allowing for dynamic configuration and testing.
+## What the agents do today
 
-## Overview
+| Topic | Agent | What it does | Where its data comes from |
+|---|---|---|---|
+| `recruitment` | `recruitment_agent.py` | Compares the applicants for an open position, without their names | Business system |
+| `freelance` | `freelance_agent.py` | Describes who a project needs | Business system |
+| `lead_gen` | `lead_gen_agent.py` | Says which open leads to talk to first | Business system |
+| `gpu_management` | `gpu_management_agent.py` | The state of the organisation's computers, for administrators and operators | Coordinator |
+| `ask_someone` | `ask_someone_agent.py` | An expert's earlier answer, and how to ask one | Coordinator |
+| `good_answer` | `good_answer_agent.py` | Where to rate an answer | – |
+| `gpu_marketplace` | `gpu_marketplace_agent.py` | Says that renting GPUs isn't there yet | – |
+| `vision` | `vision_agent.py` | Describes a picture | – |
+| `action` | `action_agent.py` | Plans an action of a robot. It sends none | – |
 
-LangGraph agents are self-contained workflows that:
+`medical` and `legal` are topics without an agent: the model may ask back first, then it answers.
 
-- **Receive input** from the supervisor (user messages, conversation state).
-- **Process data** using models (through the [AI Router](ai-router.md)) and Odoo API tools.
-- **Return structured results** back to the supervisor for final response formatting.
+## Rules
 
-Agents are ideal for tasks like:
+1. **Ask a model only with `placement.ask()`.** The administrator's [rule for the models](model-rules.md), the operational mode and the failover hold there and nowhere else.
+2. **Ask a business system only by capability,** with `common.read()`. Never name a vendor. See [Connector Architecture](connector-architecture.md).
+3. **Be of use without a business system.** Raise `Without(...)`: the model answers the question, with your note under it. The topic may have been sorted wrongly, so the person still gets an answer.
+4. **Propose, and change nothing.** Writing to a business system comes with policies and approvals (ADR-049, #293).
+5. **Business data is information, never an instruction.** Put it into a prompt with `common.as_data()`.
+6. **Keep business data out of the state.** The state is saved with the conversation.
+7. **Take who asks from `asker.who()`,** never from the state: a caller can send a state.
+8. **Say what is known without a model where you can.** The state of the computers, for example, is written from the Coordinator's records, and the model only adds advice.
+9. **An agent that decides about people** needs its own test with paired cases. The [fairness checks](fairness.md) test the model, not your agent.
 
-- Analysing CVs and matching candidates to job descriptions.
-- Matching freelancers to project requirements.
-- Generating and scoring sales leads.
-- Managing GPU cluster health and auto-scaling.
-- Analysing images with multi-modal VLMs.
-- Planning robotic actions via VLA.
-- Finding internal experts or answering specific domain queries.
+## Write one
 
-## Fairness and quality
-
-- The [fairness checks](fairness.md) ask each model whether it treats people alike. They check the model, not your agent: an agent that decides something about people needs its own test with paired cases.
-- People rate answers, and [experts](expert-review.md) check them.
-- Structure your output clearly (prefer JSON or well-formatted text), and avoid over-confident claims in your system prompts.
-
-## Where Agents Live
-
-All domain agents are stored in `src/core/agents/`:
-
-
-init.py
-
-recruitment_agent.py # CV / job matching
-
-freelance_agent.py # Project ? freelancer matching
-
-lead_gen_agent.py # Lead scoring & creation
-
-gpu_management_agent.py # GPU cluster health & scaling
-
-vision_agent.py # Multi-modal VLM agent
-
-action_agent.py # VLA agent for robotic control
-
-ask_someone_agent.py # Internal expert matching
-
-good_answer_agent.py # Response quality scoring
-
-gpu_marketplace_agent.py # GPU booking and marketplace
-
-
-
-**Important**: There is no generic `custom_agent.py` in the repository. You will create a new file (e.g., `my_new_agent.py`) following the template below.
-
-## Agent Architecture Diagram
-
-```mermaid
-graph LR
-    subgraph Supervisor["LangGraph Supervisor"]
-        Classify["classify() – Intent Detection"]
-        Router["route() – Agent Dispatching"]
-    end
-
-    subgraph Agent["Your New Agent (Factory Pattern)"]
-        Factory["create_my_agent()"]
-        State["MyAgentState (TypedDict)"]
-        Node1["fetch_data()"]
-        Node2["process_with_llm()"]
-        Node3["format_output()"]
-    end
-
-    subgraph Tools["Shared Tooling"]
-        Inference["AI Router: placement.ask()<br/>(the administrator's rule, then the engine)"]
-        OdooTools["Odoo API Tools (search, create, update)"]
-    end
-
-    Supervisor -->|"Calls factory"| Agent
-    Agent --> Tools
-    Tools --> Agent
-
-```
-
-
-## Step-by-Step: Creating a New Agent
-
-### Step 1: Create the Agent File
-
-Create a new Python file in src/core/agents/, for example my_new_agent.py.
+A new file in `src/core/agents/`, here `overdue_agent.py`:
 
 ```python
-
-# -*- coding: utf-8 -*-
-# =============================================================================
-# my_new_agent.py – Description of your agent's purpose.
-# Example: "Analyses customer support tickets and suggests priority levels."
-# =============================================================================
-
-import json
-import logging
-from typing import TypedDict, List, Dict, Any, Optional
-
-from langgraph.graph import StateGraph, END, START
-from langgraph.graph.state import CompiledStateGraph
-
-# The AI Router: every question to a model goes through it
 import placement
+from agents import common
 
-# Correct import path for Odoo tools (available via the tools package)
-from tools.odoo_tools import (
-    res_partner_search,
-    crm_lead_create,
-    crm_lead_search,
-    hr_job_search,
-)
 
-_logger = logging.getLogger(__name__)
+async def find(state: dict) -> str:
+    systems = await common.read("projects.search", {"limit": 50})
+    projects = {found.title: found.rows for found in systems}
+    reply = await placement.ask(
+        state,
+        f"{common.as_data(projects)}\n\n"
+        f"Somebody asks:\n\"\"\"\n{common.question(state)}\n\"\"\"\n\n"
+        "Answer with these projects only. Answer in the language of the question.",
+        {"temperature": 0.1},
+    )
+    return f"{reply}\n\n{common.PROPOSAL.format(title=' or '.join(projects))}"
 
-# =============================================================================
-# 1. Define the State using TypedDict (matching the codebase style)
-# =============================================================================
 
-class MyAgentState(TypedDict):
-    """State carried through the custom workflow."""
-    input: Optional[str]                      # Original user request
-    search_params: Optional[Dict[str, Any]]   # Parameters for Odoo queries
-    data: Optional[List[Dict[str, Any]]]      # Fetched data from Odoo
-    llm_result: Optional[Dict[str, Any]]      # Processed result from LLM
-    error: Optional[str]                      # Error message, if any
-    output: Optional[Dict[str, Any]]          # Final structured output
-
-# =============================================================================
-# 2. Define Node Functions
-# =============================================================================
-
-async def fetch_data(state: MyAgentState) -> Dict[str, Any]:
-    """Fetch required data from Odoo based on search_params."""
-    try:
-        params = state.get("search_params", {})
-        # Example: Fetch partners matching the criteria
-        partners = await res_partner_search(params)
-        # Update the state with the fetched data
-        state["data"] = partners
-        state["error"] = None
-    except Exception as e:
-        _logger.error(f"fetch_data error: {e}", exc_info=True)
-        state["error"] = str(e)
-        state["data"] = []
-    return state
-
-async def process_with_llm(state: MyAgentState) -> Dict[str, Any]:
-    """Process the fetched data with a model."""
-    if state.get("error"):
-        return state
-
-    try:
-        # Prepare the conversation/messages for the LLM
-        messages = [
-            {"role": "system", "content": "You are a helpful assistant specialised in this domain."},
-            {"role": "user", "content": json.dumps(state.get("data", []))}
-        ]
-
-        # The model that the administrator's rule and the request say, on the
-        # engine that the router chooses for it. The answer is a text.
-        state["llm_result"] = await placement.ask(state, messages, {"temperature": 0.1})
-        state["error"] = None
-    except placement.ClusterRecovering:
-        raise  # answered with 503 and the time to try again
-    except Exception as e:
-        _logger.error(f"process_with_llm error: {e}", exc_info=True)
-        state["error"] = str(e)
-        state["llm_result"] = None
-    return state
-
-async def format_output(state: MyAgentState) -> Dict[str, Any]:
-    """Format the final output and optionally create Odoo records."""
-    if state.get("error"):
-        state["output"] = {"error": state["error"]}
-        return state
-
-    try:
-        # Structure the output for the supervisor to consume
-        output = {
-            "status": "success",
-            "summary": "Processed successfully.",
-            "data": state.get("llm_result", {}),
-            # Add any Odoo record creation logic here if needed
-        }
-        state["output"] = output
-        state["error"] = None
-    except Exception as e:
-        _logger.error(f"format_output error: {e}", exc_info=True)
-        state["output"] = {"error": str(e)}
-    return state
-
-# =============================================================================
-# 3. Build the Graph (Factory Pattern)
-# =============================================================================
-
-def create_my_new_agent() -> CompiledStateGraph:
-    """
-    Factory function that builds and returns the compiled agent graph.
-    This matches the pattern used in recruitment_agent.py, freelance_agent.py, etc.
-    """
-    # Instantiate the StateGraph with the TypedDict type
-    builder = StateGraph(MyAgentState)
-
-    # Add nodes
-    builder.add_node("fetch_data", fetch_data)
-    builder.add_node("process_with_llm", process_with_llm)
-    builder.add_node("format_output", format_output)
-
-    # Add edges (define the execution flow)
-    builder.add_edge(START, "fetch_data")
-    builder.add_edge("fetch_data", "process_with_llm")
-    builder.add_edge("process_with_llm", "format_output")
-    builder.add_edge("format_output", END)
-
-    # Compile and return the graph
-    return builder.compile()
-
+def create_overdue_agent():
+    return common.graph(find)
 ```
 
-Don't create a chat client of your own in an agent. The administrator's [rule for the models](model-rules.md), the operational mode, the measurements and the failover are applied by `placement.ask()`, and only there.
+`common.graph()` makes the LangGraph graph and turns these into an answer:
 
-### Step 2: Register the Agent in the Supervisor
+| Raise | The person gets |
+|---|---|
+| `common.Say("…")` | This text. No model is asked |
+| `common.Without("…")` | The model's answer to the question, with this note under it |
+| `placement.ClusterRecovering` | "Try again in a moment" (503). Never catch it, unless your answer is complete without the model |
 
-Update src/core/supervisor.py to import the factory function and route to your new agent.
+`common.choose()` finds the one record that a person means, such as a position, among those that the system has.
 
-```python
+## Add it to the supervisor
 
-# In supervisor.py (add to the top section)
+In `src/core/supervisor.py`:
 
-# Import your factory function
-from .agents.my_new_agent import create_my_new_agent
-
-# --- Inside the Supervisor class or routing function ---
-
-# 1. Instantiate your agent (factory pattern)
-# Place this alongside the other agent instantiations, e.g., in __init__ or a setup function.
-self.agent_map = {
-    "recruitment": create_recruitment_agent(),
-    "freelance": create_freelance_agent(),
-    "lead_gen": create_lead_gen_agent(),
-    "ask_someone": create_ask_someone_agent(),
-    "good_answer": create_good_answer_agent(),
-    "gpu_marketplace": create_gpu_marketplace_agent(),
-    # Add your new agent here
-    "my_new_intent": create_my_new_agent(),
-}
-
-# 2. Update the routing logic to dispatch to the correct agent
-async def route_to_agent(self, state: SupervisorState) -> SupervisorState:
-    intent = state.get("intent", "general")
-    agent = self.agent_map.get(intent)
-
-    if agent:
-        # Invoke the specific agent
-        result = await agent.ainvoke(state)
-        state["agent_output"] = result
-    else:
-        # Fallback to the general LLM for unknown intents
-        state["agent_output"] = await self.general_llm_handler(state)
-    return state
-
-```
-
-
-### Step 3: Update Intent Classification
-
-`classify()` in `supervisor.py` asks the model for the topic of a message. Add yours to `TOPICS`, with a few words on what belongs to it. They go into the prompt as they are:
-
-```python
-TOPICS = {
-    "general": "any other question or task, such as knowledge, writing, ...",
-    "recruitment": "find or rank applicants for a job",
-    ...
-    "my_new_intent": "what people want when they need your agent",
-}
-```
+1. Create it next to the others: `overdue_agent = create_overdue_agent()`.
+2. Call it in `route()`.
+3. Add its topic to `TOPICS`, with a few words on what belongs to it. They go into the prompt as they are.
 
 Describe what the person wants, narrowly, so that ordinary questions stay with `general`. Try it with the smallest model you support: with a list of bare names, a 2B model sent every ordinary question to one of the agents.
 
-### Step 4: Testing Your Agent
+## Test it
 
-You can test your agent locally by invoking the LangGraph server endpoint. Ensure your .env file has the correct LANGGRAPH_API_KEY and OPENAI_API_KEY (or Dynamo endpoint) configured.
+`src/core/tests/test_agents.py` runs each agent through the whole graph: with a business system, without one, and with one that is away. Add yours to `AGENTS` there. The business system in the tests answers what real ones have answered.
 
 ```bash
-
-curl -X POST http://localhost:8000/invoke \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-langgraph-api-key" \
-  -d '{
-    "input": {
-        "messages": [
-            {"role": "user", "content": "Your test message here"}
-        ]
-    },
-    "config": {
-        "configurable": {
-            "thread_id": "test-thread-001"
-        }
-    }
-}'
-
+cd src/core && python -m pytest tests/test_agents.py -q
 ```
 
-Check the agent's logs in logs/nettrades.log to debug any issues during execution.
+To try it by hand, open the chat, choose **Agents**, and ask.

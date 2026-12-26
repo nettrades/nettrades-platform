@@ -58,7 +58,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **GPU marketplace**: buy capacity, sell spare capacity safely | Lower cost; idle GPUs earn money; strict isolation (gVisor, data residency) | planned (#201–#212) |
 | **Ask Someone**: an expert in the organisation, or a paid outside expert | Human judgement where AI isn't enough | partly: experts in the organisation ([expert review](expert-review.md)); outside experts are planned (HUB) |
 | **The expert loop**: reviews become training data, evaluated fine-tunes | The organisation's own models improve on its own work | partly: reviews (#238); training is planned (#239) |
-| Connected business systems with transaction control | Agents act safely in ERP and CRM | planned (#267, #268) |
+| Connected business systems with transaction control | Agents act safely in ERP and CRM | partly: they read and propose (#267, #268); changes come with #293 |
 | Organisation-owned API keys replacing paid API keys | Existing tools, local cost (`use-case-api-keys.md`) | partly |
 | **Agent marketplace**: buy, sell and share agents that run on the buyer's own NETTRADES | Good agents spread without any data leaving; works without a connection | planned (#430, after #288) |
 | Federation between sites and organisations (ADR-040) | Share capacity and models without sharing data | planned |

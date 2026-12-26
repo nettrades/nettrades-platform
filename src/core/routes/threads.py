@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Request
 
+from agents import asker
 from routes._shared import cluster_recovering, get_graph
 from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
@@ -41,13 +42,16 @@ class _BoundedThreadStore(OrderedDict):
 _thread_store: Dict[str, Dict[str, Any]] = _BoundedThreadStore()
 
 
+def _caller(request: Request):
+    return getattr(getattr(request, "state", None), "caller", None)
+
+
 def _workspace(request: Request):
     """The caller's workspace: an application key's own (#179), or None for
     the service key. A thread belongs to the workspace that made it, and is
     found only from that workspace: another workspace gets 404, as if it did
     not exist, so thread IDs reveal nothing across workspaces."""
-    caller = getattr(getattr(request, "state", None), "caller", None)
-    return getattr(caller, "workspace_id", None)
+    return getattr(_caller(request), "workspace_id", None)
 
 
 def _thread(request: Request, thread_id: str) -> Dict[str, Any]:
@@ -131,7 +135,8 @@ async def run_thread(thread_id: str, request: Request):
 
     try:
         config = {"configurable": {"thread_id": thread_id}}
-        result = await invoke_supervisor_with_retry(graph, state, config=config)
+        with asker.asking(_caller(request)):
+            result = await invoke_supervisor_with_retry(graph, state, config=config)
 
         assistant_message = {
             "role": "assistant",
@@ -200,7 +205,8 @@ async def create_run(request: Request):
 
     try:
         config = {"configurable": {"thread_id": thread_id}}
-        result = await invoke_supervisor_with_retry(graph, state, config=config)
+        with asker.asking(_caller(request)):
+            result = await invoke_supervisor_with_retry(graph, state, config=config)
 
         assistant_message = {
             "role": "assistant",

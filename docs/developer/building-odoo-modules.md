@@ -431,28 +431,7 @@ class CustomController(http.Controller):
 
 ### Integrating with LangGraph
 
-To make your Odoo models accessible to LangGraph agents, add them to odoo_tools.py:
-
-```python
-
-# src/core/tools/odoo_tools.py
-
-async def custom_model_search(domain: list, fields: list = None) -> list:
-    """Search custom.model records."""
-    return await _call_odoo(
-        "search_read",
-        "custom.model",
-        {"args": [domain, fields or []]}
-    )
-
-async def custom_model_create(values: dict) -> dict:
-    """Create a custom.model record."""
-    return await _call_odoo(
-        "create",
-        "custom.model",
-        {"args": [values]}
-    )
-```
+Agents don't call Odoo models. They ask by capability, such as `projects.search`, through the Connector Gateway. To let them ask something new, add a capability and its table to the Odoo adapter: see [Connector Architecture](connector-architecture.md).
 
 ### Testing Your Module
 

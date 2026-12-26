@@ -571,11 +571,11 @@ except Exception as e:
 TOPICS = {
     "general": "any other question or task, such as knowledge, writing, "
     "translating, computing, code, planning, greetings",
-    "recruitment": "find or rank applicants for a job",
-    "freelance": "find a freelancer for a project",
-    "lead_gen": "collect sales leads",
+    "recruitment": "find or rank applicants, or say who fits a job best",
+    "freelance": "find a freelancer, or say who one of our projects needs",
+    "lead_gen": "our sales leads, opportunities and customers to win: collect, rank, call",
     "gpu_management": "the state of this organisation's computers and graphics cards",
-    "gpu_marketplace": "rent or offer a GPU",
+    "gpu_marketplace": "rent a GPU by the hour, or rent one out",
     "medical": "somebody's own symptoms or treatment",
     "legal": "somebody's own legal case",
     "action": "move a robot",
@@ -589,8 +589,10 @@ TOPIC_CHARACTERS = 500
 
 # For a step that needs a few words on the way to the answer. A model that
 # thinks first would let the person wait for them, a small one for minutes.
-# The limit is for the models that always think.
+# The limit is for the models that always think. Temperature 0: the same
+# message is always sorted the same way.
 FEW_WORDS = {
+    "temperature": 0.0,
     "max_tokens": 512,
     "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
 }
@@ -688,7 +690,6 @@ async def classify(state: dict) -> dict:
             ("gpu cluster", "gpu node", "cluster status", "cluster health"),
             "gpu_management",
         ),
-        (("odoo",), "gpu_management"),
         (("recruit", "hiring", "candidate"), "recruitment"),
         (("freelancer", "freelance project"), "freelance"),
         (("lead generation", "lead gen", "sales lead"), "lead_gen"),
@@ -878,6 +879,7 @@ async def route(state: dict) -> dict:
     - freelance -> Freelance Agent
     - lead_gen -> Lead Gen Agent
     - gpu_management -> GPU Management Agent
+    - gpu_marketplace, ask_someone, good_answer -> the agent of that name
     - vision -> Vision Agent
     - action -> Action Agent
     - medical/legal -> General LLM (after screening)
@@ -931,40 +933,21 @@ async def route(state: dict) -> dict:
             state.update(result)
         _logger.info(f"Routing completed for intent: {intent} on track: {track}")
 
-        # If the sub-agent produced no user-facing summary, promote
-        # whatever it did produce into `analysis`. The invoke route and
-        # the UI both read `analysis` as the answer field, so a missing
-        # `analysis` looks like an empty response to the user even when
-        # the agent worked correctly.
+        # `analysis` is the answer that the routes and the pages read. An
+        # agent that leaves none, such as the one that plans a robot's
+        # action, has the model answer the person.
         if not state.get("analysis"):
-            recs = state.get("recommendations")
-            if isinstance(recs, dict):
-                state["analysis"] = (
-                    "GPU cluster recommendations:\n\n"
-                    f"• Scaling: {recs.get('scaling', 'N/A')}\n"
-                    f"• Maintenance: {recs.get('maintenance', 'N/A')}\n"
-                    f"• Optimisation: {recs.get('optimisation', 'N/A')}\n"
-                    f"• Priority actions: "
-                    f"{', '.join(recs.get('priority_actions', [])) or 'N/A'}"
-                )
-            elif isinstance(recs, str):
-                state["analysis"] = recs
-            else:
-                # No analysis and no recommendations. Fall back to general LLM.
-                try:
-                    reply_text = (await placement.answer(state))["analysis"]
-                except ClusterRecovering:
-                    raise
-                except Exception as _e:
-                    _logger.warning(f"Fallback LLM call failed: {_e}")
-                    reply_text = f"Fallback Error: {_e}"
-
-                state["analysis"] = reply_text
-
-                # CRITICAL: Append to messages so the Web UI sees it
-                if "messages" not in state:
-                    state["messages"] = []
-                state["messages"].append({"role": "assistant", "content": reply_text})
+            try:
+                reply_text = (await placement.answer(state))["analysis"]
+            except ClusterRecovering:
+                raise
+            except Exception as _e:
+                _logger.warning(f"Fallback LLM call failed: {_e}")
+                reply_text = f"Fallback Error: {_e}"
+            state["analysis"] = reply_text
+            state.setdefault("messages", []).append(
+                {"role": "assistant", "content": reply_text}
+            )
 
     except ClusterRecovering:
         raise  # the routes answer it with 503 and the time to try again
