@@ -165,6 +165,7 @@ nav:
       - AI Router: developer/ai-router.md
       - Which model answers: developer/model-rules.md
       - Backup & Restore: developer/backup-and-restore.md
+      - Monitoring: developer/monitoring.md
       - Performance Tuning: developer/performance-tuning.md
 
       # Any label containing a colon MUST be quoted.

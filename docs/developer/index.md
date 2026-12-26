@@ -45,6 +45,7 @@ An organisation's business systems (ERP, CRM) are connected, not built in: see [
 
 ### Operations
 - [Backup and Restore](backup-and-restore.md)
+- [Monitoring](monitoring.md)
 - [Performance Tuning](performance-tuning.md)
 - [Troubleshooting](troubleshooting.md)
 - [Glossary](glossary.md)

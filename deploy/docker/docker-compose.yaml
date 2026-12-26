@@ -175,6 +175,9 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
     environment:
       DATA_SOURCE_NAME: "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/postgres?sslmode=disable"
+    command:
+      # When PostgreSQL started; the alert for a restart needs it.
+      - --collector.postmaster
     networks:
       - internal
     restart: unless-stopped
@@ -1027,12 +1030,25 @@ services:
       - "127.0.0.1:3001:3000"
     volumes:
       - grafana_data:/var/lib/grafana
-      - ./grafana-dashboards:/etc/grafana/provisioning/dashboards
+      # The dashboards of the platform; an administrator's own are in the
+      # volume above (docs/developer/monitoring.md)
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/nettrades.yaml:ro
+      - ./grafana/dashboards:/etc/nettrades/dashboards:ro
       - ./grafana-datasources:/etc/grafana/provisioning/datasources
     environment:
       - GF_SECURITY_ADMIN_USER=admin
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
-      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/nettrades/dashboards/overview.json
+      # Grafana works without internet and asks nothing of other websites:
+      # updates come with the platform.
+      - GF_ANALYTICS_REPORTING_ENABLED=false
+      - GF_ANALYTICS_CHECK_FOR_UPDATES=false
+      - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
+      - GF_NEWS_NEWS_FEED_ENABLED=false
+      - GF_PLUGINS_PREINSTALL_DISABLED=true
+      - GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED=true
+      - GF_SECURITY_DISABLE_GRAVATAR=true
+      - GF_SNAPSHOTS_EXTERNAL_ENABLED=false
     labels:
       - traefik.enable=true
       - traefik.http.routers.grafana.rule=Host(`grafana.${DOMAIN}`)

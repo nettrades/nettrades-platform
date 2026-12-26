@@ -672,6 +672,7 @@ RPC_ENV_EOF
 apiVersion: 1
 datasources:
   - name: Prometheus
+    uid: nettrades-prometheus
     type: prometheus
     access: proxy
     url: http://prometheus:9090

@@ -1256,7 +1256,7 @@ Also deploys Prometheus
 
 
 
-And deploys Grafana for monitoring
+And deploys Grafana, with [dashboards](docs/developer/monitoring.md) that show the state of the platform
 
 <img src="docs/screenshots/prometheus.jpg" alt="NETTRADES Launcher" width="100%">
 

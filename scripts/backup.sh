@@ -361,7 +361,14 @@ fi
 # whether off-host upload is enabled.
 METRIC_DIR="$PROJECT_ROOT/deploy/docker/node-exporter-textfile"
 mkdir -p "$METRIC_DIR"
-echo "nettrades_backup_last_success_timestamp $(date +%s)" > "$METRIC_DIR/nettrades_backup.prom"
+# Written beside it and renamed, so nobody reads half of it. The exporter runs
+# as another user, so this file, which holds no secret, is readable for all.
+{
+    echo "nettrades_backup_last_success_timestamp $(date +%s)"
+    echo "nettrades_backup_size_bytes $(stat -c %s "$BACKUP_DIR/$BACKUP_NAME.tar.gz")"
+} > "$METRIC_DIR/nettrades_backup.prom.new"
+chmod 644 "$METRIC_DIR/nettrades_backup.prom.new"
+mv "$METRIC_DIR/nettrades_backup.prom.new" "$METRIC_DIR/nettrades_backup.prom"
 log_info "Prometheus metric written to $METRIC_DIR/nettrades_backup.prom"
 
 # -----------------------------------------------------------------------------

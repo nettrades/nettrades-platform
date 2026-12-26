@@ -8,7 +8,6 @@
 #
 # UPDATES (2026-07-29):
 #   - Removed GPUStack scrape targets (replaced by NVIDIA Dynamo).
-#   - Added placeholder for Dynamo metrics (currently none exposed).
 #
 # UPDATES (2026-12-16, issue #33):
 #   - langgraph target: the compose service is langgraph-server; the name
@@ -39,14 +38,20 @@ scrape_configs:
       - targets: ['postgres-exporter:9187']
 
   - job_name: 'llama-cpp'
-    static_configs:
-      - targets: ['llama-cpp:8080']
+    # Found by its name while it runs. An installation without an engine of its
+    # own has nothing to ask here, and no alert (see EngineGone).
+    dns_sd_configs:
+      - names: ['llama-cpp']
+        type: A
+        port: 8080
+        refresh_interval: 15s
 
+  # Every copy of the Coordinator that runs is asked: each counts only its own
+  # requests. Docker's name server knows their addresses. The alert
+  # CoordinatorNotFound tells when there is none.
   - job_name: 'langgraph'
-    static_configs:
-      - targets: ['langgraph-server:8000']
-
-  # (Optional) Add Dynamo metrics when confirmed.
-  # - job_name: 'dynamo'
-  #   static_configs:
-  #     - targets: ['dynamo:8000']
+    dns_sd_configs:
+      - names: ['langgraph-server']
+        type: A
+        port: 8000
+        refresh_interval: 15s
