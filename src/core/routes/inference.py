@@ -31,7 +31,7 @@ import inference_api
 import model_rules
 import placement
 from identity import access as identity_access
-from routes.conversations import conversation_turn
+from routes.conversations import conversation_turn, without_a_record
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["inference"])
@@ -133,6 +133,8 @@ async def chat_completions(
         if asked is not None:
             turn = await conversation_turn(pool, caller, asked, body["messages"])
             body["messages"] = turn.messages
+        else:
+            await without_a_record(pool, caller)
     except HTTPException as e:
         kind = "service_unavailable" if e.status_code == 503 else _INVALID
         return JSONResponse(

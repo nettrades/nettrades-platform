@@ -36,6 +36,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
+import conversation_rules
 import inference_providers
 import placement
 import schema_migrate as sm
@@ -157,6 +158,15 @@ def token(sub):
         "name": sub,
     }
     return jwt.encode(claims, _PRIV, algorithm="RS256", headers={"kid": "k1"})
+
+
+def allow_chats_without_a_record(dsn):
+    """For tests whose questions belong to no conversation (#622)."""
+    rules = [dict.fromkeys(conversation_rules._RULE) | {"unrecorded": True}]
+    run(
+        dsn,
+        lambda p: conversation_rules.change(p, rules, version=0, changed_by="t"),
+    )
 
 
 def run(dsn, fn):

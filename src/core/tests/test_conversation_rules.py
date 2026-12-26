@@ -11,12 +11,14 @@ import conversation_rules as cr
 import conversations
 import test_conversations
 import test_files
+from routes import threads
 from test_application_keys import execute, rows
 
 coordinator = test_files.coordinator
 setup = test_files.setup
 before_the_app_starts = test_conversations.before_the_app_starts
 new = test_conversations.new
+model = test_conversations.model
 run = test_files.run
 URL = "/conversation-rules"
 W = "wsp_" + "0" * 26
@@ -131,6 +133,8 @@ def test_what_deletes_more(old, new, more):
         [rule(keep_days=90, delete_days=30)],
         [rule(kind="other", delete_days=3)],
         [rule(people_delete="maybe")],
+        [rule(unrecorded=1)],
+        [rule(unrecorded="yes")],
         [rule(workspace_id="x", delete_days=3)],
         [rule(delete_days=3), rule(delete_days=4)],
         [rule()] * (cr.MAX_RULES + 1),
@@ -348,8 +352,18 @@ def test_people_who_may_not_delete(setup, mia, boss):
     assert told == [
         {
             "workspace_id": setup.default,
-            "models": {"keep_days": 0, "delete_days": None, "people_delete": "no"},
-            "agents": {"keep_days": 0, "delete_days": None, "people_delete": "yes"},
+            "models": {
+                "keep_days": 0,
+                "delete_days": None,
+                "people_delete": "no",
+                "unrecorded": False,
+            },
+            "agents": {
+                "keep_days": 0,
+                "delete_days": None,
+                "people_delete": "yes",
+                "unrecorded": False,
+            },
         }
     ]
     # Somebody else's isn't there at all, whatever the rules say.
@@ -510,6 +524,59 @@ def test_two_administrators_do_not_overwrite_each_other(setup, boss):
     body = {"version": 0, "rules": []}
     r = setup.client.put(URL, headers=boss, json=body)
     assert r.status_code == 409 and "somebody else" in r.json()["detail"]
+
+
+def test_chats_without_a_record_are_for_who_allows_them(
+    setup, model, mia, boss, monkeypatch
+):
+    """Not until an administrator allows it, and then only there."""
+    question = {
+        "model": test_conversations.MODEL,
+        "messages": [{"role": "user", "content": "Hello?"}],
+    }
+    asked, removed = [], []
+
+    class Memory:
+        async def adelete_thread(self, thread_id):
+            removed.append(thread_id)
+
+    class Graph:
+        checkpointer = Memory()
+
+    async def supervisor(graph, state, config=None):
+        asked.append(state["thread_id"])
+        return {"analysis": "Done."}
+
+    monkeypatch.setattr(threads, "invoke_supervisor_with_retry", supervisor)
+    monkeypatch.setattr(threads, "get_graph", lambda app: Graph())
+
+    def ask():
+        paths = "/v1/chat/completions", "/runs"
+        answers = [setup.client.post(p, headers=mia[0], json=question) for p in paths]
+        return [a.status_code for a in answers], answers
+
+    codes, answers = ask()
+    assert codes == [403, 403] and model.requests == [] and asked == []
+    why = "your organisation doesn't allow chats without a record"
+    assert answers[0].json()["error"]["message"] == why
+    assert answers[1].json()["detail"] == why
+    told = setup.client.get("/conversations/rules", headers=mia[0]).json()[
+        "workspaces"
+    ][0]
+    assert not told["models"]["unrecorded"] and not told["agents"]["unrecorded"]
+
+    allow = [rule(unrecorded=False), rule(kind="models", unrecorded=True)]
+    assert choose(setup, boss, *allow)["waits_until"] is None
+    assert ask()[0] == [200, 403] and len(model.requests) == 1
+    choose(setup, boss, rule(unrecorded=True))
+    assert ask()[0] == [200, 200]
+    # What the agents remembered meanwhile is gone, and no text is stored.
+    assert removed == asked and len(asked) == 1
+    for table in ("nettrades_conversation", "nettrades_message"):
+        assert rows(setup.dsn, f"SELECT count(*) FROM {table}") == [(0,)]
+    # Taking it away counts at once, also while another change waits.
+    assert choose(setup, boss, rule(unrecorded=False, delete_days=30))["waits_until"]
+    assert ask()[0] == [403, 403]
 
 
 def test_who_reads_and_who_changes(setup, mia, boss):

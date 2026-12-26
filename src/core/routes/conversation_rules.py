@@ -44,6 +44,9 @@ class Rule(_Body):
         None, ge=0, le=rules.MAX_DAYS, strict=True, description="0: never"
     )
     people_delete: Optional[Literal[rules.PEOPLE_DELETE]] = None
+    unrecorded: Optional[bool] = Field(
+        None, strict=True, description="whether people may chat without a record"
+    )
 
 
 class Look(_Body):

@@ -442,7 +442,7 @@ flowchart LR
 ```
 
 - **`nettrades_infra`** is the record of everything the platform knows. [Database schema](database-schema.md) has its tables, the roles and the rules for changes.
-- **`checkpoints`** holds conversations with agents, so that one survives a restart.
+- **`checkpoints`** holds the state of the agents' runs, so that one goes on after a restart. [What is removed when](conversation-rules.md#what-agents-remember).
 - **`keycloak`** is read and changed by Keycloak only.
 - **OpenBao** holds the secrets of other systems. Each service has a token of its own and reads only its own part.
 - **The file store** is a volume. What is on it can only be opened with a key from OpenBao ([Files](files.md)).

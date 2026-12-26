@@ -683,11 +683,12 @@ app.whenReady().then(async () => {
     await setTo('remove', 'other');
     await p.js(`${cvForm}.querySelector('[name=remove_days]').value = '400'; 0;`);
     await setTo('people', 'list');
+    await setTo('unrecorded', 'yes');
     await press(labelled(cvForm, 'Save'));
     await p.until('how many it deletes', `${cv}.querySelector('.conversations-question')?.textContent.includes('This deletes 1,234 conversations that are kept now.')`);
     checks.nothingIsSavedBeforeTheAnswer = keeping.asked.every(([m, path]) => m === 'POST' && path.endsWith('/preview'));
     await press(labelled(cv, 'Save, and delete them then'));
-    await p.until('that it waits', `${cvSaid}.startsWith('Saved. More conversations are deleted from') && ${cv}.textContent.includes('Kept for at least 1 year. Deleted 400 days after the last message.') && ${cv}.textContent.includes('Ada <img')`);
+    await p.until('that it waits', `${cvSaid}.startsWith('Saved. More conversations are deleted from') && ${cv}.textContent.includes('Kept for at least 1 year. Deleted 400 days after the last message.') && ${cv}.textContent.includes('People may chat without a record.') && ${cv}.textContent.includes("A hold can't cover them") && ${cv}.textContent.includes('Ada <img')`);
     await press(labelled(cv, 'Take it back'));
     await p.until('the rules from before', `${cvSaid} === 'The rules are as they were.' && ${cv}.textContent.includes('Not chosen yet.')`);
     await press(labelled(cv, 'New hold'));
@@ -702,7 +703,7 @@ app.whenReady().then(async () => {
     await press(labelled(cv, 'Go on holding'));
     await p.until('that it holds', `!${cv}.textContent.includes('Ended by Ada')`);
     checks.conversationRulesAreAskedFor = JSON.stringify(keeping.asked.filter(([, path]) => !path.endsWith('/preview')).map(([m, path, sent]) => [m, path.slice(19), sent && (sent.rules || sent.name)])) === JSON.stringify([
-        ['PUT', '', [{ workspace_id: null, kind: null, keep_days: 365, delete_days: 400, people_delete: 'list' }]], ['PUT', '', []],
+        ['PUT', '', [{ workspace_id: null, kind: null, keep_days: 365, delete_days: 400, people_delete: 'list', unrecorded: true }]], ['PUT', '', []],
         ['POST', '/holds', 'Case 8'], ['DELETE', `/holds/hld_${'2'.repeat(26)}`, null], ['POST', `/holds/hld_${'2'.repeat(26)}/go-on`, null]]);
     if (process.env.SHOTS) {
         await p.js(`${cv}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);

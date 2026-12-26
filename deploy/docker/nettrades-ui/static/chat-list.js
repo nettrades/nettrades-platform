@@ -28,7 +28,7 @@ async function loadConversations() {
             state.next = next;
             await Conversations.readRules().catch(() => {}); // the Coordinator applies them either way
         } catch {
-            say("The Coordinator can't keep conversations now. This browser keeps them, on this computer only.");
+            say("The Coordinator can't keep conversations now. Until it can, you get answers only if your organisation allows chats without a record. This browser keeps them, on this computer only.");
         }
     }
     if (!state.onCoordinator) {
@@ -49,7 +49,11 @@ function showKept() {
     const place = document.getElementById('kept-for');
     const { workspace = el.workspaceSelect.value, agents } = currentOne() || {};
     place.hidden = !state.onCoordinator;
-    if (state.onCoordinator) Conversations.keptFor(place, Conversations.ruleOf({ workspace, agents }));
+    document.body.classList.toggle('unrecorded', Boolean(currentOne()?.unrecorded));
+    document.getElementById('new-unrecorded').hidden = !state.onCoordinator || !Conversations.mayBeUnrecorded(el.workspaceSelect.value || workspace);
+    if (!state.onCoordinator) return;
+    if (currentOne()?.unrecorded) Conversations.notKept(place);
+    else Conversations.keptFor(place, Conversations.ruleOf({ workspace, agents }));
 }
 
 async function moreConversations() {
@@ -163,8 +167,9 @@ function offerToMove() {
         } }, 'Delete them')));
 }
 
-function newChat(switchTo = true) {
-    const conv = { id: `c${Date.now()}`, title: NEW, messages: [], createdAt: Date.now() };
+/** unrecorded: only this page has it, until it is closed (#622). */
+function newChat(switchTo = true, unrecorded = false) {
+    const conv = { id: `c${Date.now()}`, title: NEW, messages: [], createdAt: Date.now(), ...(unrecorded && { unrecorded, workspace: el.workspaceSelect.value }) };
     // One that nobody wrote in is enough.
     state.conversations = state.conversations.filter((c) => c.unread || c.messages.length);
     state.conversations.unshift(conv);
@@ -177,6 +182,7 @@ function newChat(switchTo = true) {
     showKept();
     if (switchTo) {
         el.chatTitle.textContent = NEW;
+        say(unrecorded ? 'Nobody keeps this chat. It is gone when you close or reload this page.' : '');
         renderMessages();
         renderAttachments();
         el.messageInput.focus();

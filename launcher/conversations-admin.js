@@ -48,11 +48,12 @@
 
     /** What a rule says, in sentences. */
     function told(rule) {
-        const { keep_days: keep, delete_days: remove, people_delete: people } = rule;
+        const { keep_days: keep, delete_days: remove, people_delete: people, unrecorded } = rule;
         return [
             keep !== null && (keep ? `Kept for at least ${length(keep)}.` : 'No time that they have to be kept.'),
             remove !== null && (remove ? `Deleted ${length(remove)} after the last message.` : 'Never deleted by themselves.'),
             people !== null && { yes: 'People may delete theirs.', list: 'People may take theirs off their list; the organisation keeps them.', no: 'People can\'t delete theirs.' }[people],
+            typeof unrecorded === 'boolean' && (unrecorded ? 'People may chat without a record.' : 'No chats without a record.'),
         ].filter(Boolean).join(' ');
     }
 
@@ -163,6 +164,8 @@
             const remove = time('remove', whole ? rule.delete_days || 0 : rule.delete_days, new Map([...inherits, [0, 'Never']]));
             const people = h('select', { name: 'people' }, !whole && h('option', { value: '' }, 'As the other rules say'),
                 Object.entries(PEOPLE).map(([value, text]) => h('option', { value, selected: value === (rule.people_delete || (whole ? 'yes' : '')) }, text)));
+            const without = h('select', { name: 'unrecorded' }, !whole && h('option', { value: '' }, 'As the other rules say'),
+                [['no', 'No'], ['yes', 'Yes']].map(([value, text]) => h('option', { value, selected: value === (rule.unrecorded === null ? (whole ? 'no' : '') : rule.unrecorded ? 'yes' : 'no') }, text)));
             const kind = h('select', { name: 'kind' }, h('option', { value: '' }, 'All conversations'), h('option', { value: 'models' }, 'With AI models'), h('option', { value: 'agents' }, 'With agents'));
             const chosen = new Map();
             const where = finder(call, 'workspaces', chosen);
@@ -175,7 +178,7 @@
                 class: 'conversations-form', async submit(e) {
                     e.preventDefault();
                     said.textContent = '';
-                    const says = { keep_days: keep.value(), delete_days: remove.value(), people_delete: people.value || null };
+                    const says = { keep_days: keep.value(), delete_days: remove.value(), people_delete: people.value || null, unrecorded: without.value ? without.value === 'yes' : null };
                     if (says.keep_days && says.delete_days && says.delete_days < says.keep_days) { said.textContent = 'They can\'t be deleted before the time that they are kept.'; return; }
                     if (scope.value && !chosen.size) { said.textContent = 'Choose at least one workspace.'; return; }
                     const places = !isNew ? [rule] : (scope.value ? [...chosen.keys()] : [null]).map((id) => ({ workspace_id: id, kind: kind.value || null }));
@@ -189,6 +192,7 @@
             field('Keep them for at least', keep.el, 'Counted from the last message. It comes before everything else here: also what a person deletes is kept so long.'),
             field('Delete them after', remove.el, 'By themselves, counted from the last message.'),
             field('May people delete their own conversations?', people),
+            field('May people chat without a record?', without, 'Nobody can read or find such a chat later, and no rule or hold covers it. That somebody asked is still recorded.'),
             h('div', { class: 'conversations-buttons' }, submit('Save'), button('Cancel', cancel)), said);
             place.append(form);
             return place;
@@ -213,7 +217,7 @@
         }
 
         function rulesPart() {
-            const everyone = { workspace_id: null, kind: null, keep_days: null, delete_days: null, people_delete: null };
+            const everyone = { workspace_id: null, kind: null, keep_days: null, delete_days: null, people_delete: null, unrecorded: null };
             const whole = data.rules.find((r) => same(r, everyone));
             const making = h('div', {});
             const offer = () => making.replaceChildren(button('Add an exception', () => {
@@ -280,6 +284,7 @@
             return h('section', {},
                 h('h4', {}, 'Holds'),
                 h('p', { class: 'conversations-hint' }, 'For a legal matter. What a hold covers isn\'t deleted, whatever the rules say and whatever people delete.'),
+                data.rules.some((r) => r.unrecorded) && h('p', { class: 'conversations-hint conversations-look' }, '⚠️ Chats without a record are allowed. A hold can\'t cover them, because nobody keeps them.'),
                 data.holds.length ? h('ul', { class: 'conversations-list' }, data.holds.map(holdRow)) : h('p', {}, 'There is none.'),
                 making);
         }
