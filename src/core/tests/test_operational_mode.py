@@ -447,7 +447,7 @@ def test_a_failed_save_leaves_the_previous_mode(infra):
     async def go(pool):
         await om.set_mode(pool, "hybrid", changed_by="service")
         async with pool.connection() as conn:
-            await conn.execute("DROP TABLE nettrades_operational_mode_change")
+            await conn.execute("DROP TABLE nettrades_operational_mode_change CASCADE")
         with pytest.raises(psycopg.Error):
             await om.set_mode(pool, "cloud", changed_by="service")
         return await om.read(pool)
@@ -476,7 +476,6 @@ KEY = {"X-API-Key": SERVICE_KEY}
 def _client(monkeypatch, infra, pg_database):
     monkeypatch.setenv("INFRA_DATABASE_URL", infra)
     monkeypatch.setenv("CHECKPOINT_DATABASE_URL", pg_database())
-    monkeypatch.setenv("NETTRADES_ODOO_NODE_IMPORT", "off")
     monkeypatch.setenv("LANGGRAPH_API_KEY", SERVICE_KEY)
     import app as app_module
 
@@ -522,7 +521,7 @@ def test_a_put_that_cannot_be_saved_returns_an_error_and_the_mode_in_force(
             c.put("/operational-mode", headers=KEY, json={"mode": "hybrid"}).status_code
             == 200
         )
-        execute(infra, "DROP TABLE nettrades_operational_mode_change")
+        execute(infra, "DROP TABLE nettrades_operational_mode_change CASCADE")
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
         assert r.status_code == 503
         assert r.json()["detail"]["mode_in_force"] == "hybrid"

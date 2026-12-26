@@ -5,7 +5,8 @@ GET /v1/models. What happens to a request is described in inference_api.py.
 
 Each route declares identity.access.require_access with its scope, so an
 application key (#179) reaches it with its scope, workspace and quotas
-checked; the service key also works. Every answer carries X-Request-Id, the
+checked; the service key also works, and so does the access token of somebody
+who is signed in, in one of their workspaces. Every answer carries X-Request-Id, the
 ID of the request's record in nettrades_inference_request, and Server-Timing
 with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
@@ -28,8 +29,8 @@ from identity import access as identity_access
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["inference"])
 
-_inference = identity_access.require_access("inference")
-_models_read = identity_access.require_access("models:read")
+_inference = identity_access.require_access("inference", people=True)
+_models_read = identity_access.require_access("models:read", people=True)
 
 
 def _pool(request: Request):
@@ -147,7 +148,7 @@ async def chat_completions(
         record.status, record.http_status = "no_placement", 503
         await inference_api.write(pool, record)
         return refusal(
-            engine_errors.error_body(e.message, "no_placement"),
+            engine_errors.error_body(e.message, "no_placement", e.code),
             503,
             **{"Retry-After": str(inference_api.NO_PLACEMENT_RETRY_AFTER)},
         )

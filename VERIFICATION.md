@@ -43,10 +43,10 @@ curl -s http://localhost:8000/ready
 
 ## 4. A person can sign in and ask
 
-1. Open <http://localhost:3002/admin/login> in a browser on the Coordinator. Sign in as `admin` with `ODOO_ADMIN_PASSWORD` from `deploy/docker/.env`. The admin console opens.
-2. Open <http://localhost:3002> and ask a question. The answer appears word by word. The first one after a start can take a minute, while the model loads.
+1. Open `https://your-address/admin` in a browser, or <https://localhost/admin> on the Coordinator. Sign in with your NETTRADES account; for the first time, `./scripts/nettrades first-sign-in` shows it. The admin console opens.
+2. Open `https://your-address/chat` and ask a question. The answer appears word by word. The first one after a start can take a minute, while the model loads.
 
-The pages answer only on the Coordinator itself. From another computer, use an SSH tunnel: `ssh -L 3002:localhost:3002 you@your-server`.
+At an IP address or `localhost` the browser warns about the certificate, because the Coordinator made it itself.
 
 If no answer comes, look at the logs of `langgraph-server` and of the engine (`llama-cpp`).
 

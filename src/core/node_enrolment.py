@@ -66,6 +66,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 
 # The audience every heartbeat token must name.
 AUDIENCE = "nettrades-coordinator"
@@ -343,6 +344,15 @@ async def create_token(
     return issued["token"], issued["expires_at"]
 
 
+async def _record(conn, action: str, target: str, detail: dict, by: str) -> None:
+    """One row per change, in the transaction of the change (#275)."""
+    await conn.execute(
+        "INSERT INTO nettrades_node_change (action, target, detail, changed_by)"
+        " VALUES (%s, %s, %s, %s)",
+        (action, target, Jsonb(detail), (by or "")[:200]),
+    )
+
+
 async def issue_token(
     pool,
     *,
@@ -371,6 +381,8 @@ async def issue_token(
             (hash_token(token), role, created_by, int(ttl_seconds)),
         )
         token_id, expires_at = await cur.fetchone()
+        detail = {"role": role, "expires_at": expires_at.isoformat()}
+        await _record(conn, "create_token", str(token_id), detail, created_by)
     return {"id": token_id, "role": role, "token": token, "expires_at": expires_at}
 
 
@@ -424,7 +436,10 @@ async def revoke_token(pool, token_id: int, *, revoked_by: str) -> bool:
             """,
             ((revoked_by or "")[:200], int(token_id)),
         )
-        return cur.rowcount == 1
+        if cur.rowcount == 0:
+            return False
+        await _record(conn, "revoke_token", str(int(token_id)), {}, revoked_by)
+        return True
 
 
 async def enrol(
@@ -454,7 +469,7 @@ async def enrol(
                    SET used_at = now(), used_by_node_key = %s
                  WHERE token_hash = %s AND used_at IS NULL AND expires_at > now()
                    AND revoked_at IS NULL
-                RETURNING id, role
+                RETURNING id, role, created_by
                 """,
                 (node_key, hash_token(token or "")),
             )
@@ -465,7 +480,7 @@ async def enrol(
                 raise EnrolmentError(
                     "enrolment token is invalid, used or expired", status=401
                 )
-            token_id, role = row
+            token_id, role, let_in_by = row
             await conn.execute(
                 """
                 INSERT INTO nettrades_rpc_node
@@ -482,6 +497,9 @@ async def enrol(
                 """,
                 (node_key, public_key, str(address), token_id),
             )
+            # Whoever made the token let the NODE in.
+            detail = {"role": role, "token": token_id}
+            await _record(conn, "enrol", node_key, detail, let_in_by)
     return node_key
 
 
@@ -499,7 +517,7 @@ async def active_credential(pool, node_key: str) -> Optional[dict[str, Any]]:
         return await cur.fetchone()
 
 
-async def revoke(pool, node_key: str) -> bool:
+async def revoke(pool, node_key: str, *, revoked_by: str) -> bool:
     """Revoke a NODE's credential; False if it had none or was already revoked.
 
     The node row is kept (state 'revoked') for its history.
@@ -522,4 +540,5 @@ async def revoke(pool, node_key: str) -> bool:
                 """,
                 (node_key,),
             )
+            await _record(conn, "revoke", node_key, {}, revoked_by)
     return True

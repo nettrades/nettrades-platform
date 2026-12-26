@@ -1,12 +1,12 @@
 """nettrades-ui: no exception text in responses, and no off-site login redirect.
 
 Covers the CodeQL alerts py/stack-trace-exposure and py/url-redirection in
-deploy/docker/nettrades-ui/app/admin.py and main.py:
+deploy/docker/nettrades-ui/app/admin.py, signin.py and main.py:
 
 - An exception's message (internal host names, paths, library errors) must
   not reach the browser. It is logged on the server instead, and the
   response carries a fixed message.
-- ``_safe_next`` must not let ``?next=`` send a logged-in admin to another
+- ``safe_next`` must not let ``?next=`` send a person who signs in to another
   site. Browsers treat ``\\`` like ``/``, so ``/\\evil.com`` is ``//evil.com``.
 """
 
@@ -39,8 +39,13 @@ def admin_mod():
     return importlib.import_module("ui_app.admin")
 
 
+@pytest.fixture(scope="module")
+def signin_mod(admin_mod):
+    return importlib.import_module("ui_app.signin")
+
+
 # ---------------------------------------------------------------------------
-# _safe_next
+# safe_next
 # ---------------------------------------------------------------------------
 @pytest.mark.parametrize(
     "evil",
@@ -59,13 +64,13 @@ def admin_mod():
         "admin",
     ],
 )
-def test_safe_next_refuses_offsite_targets(admin_mod, evil):
-    assert admin_mod._safe_next(evil) == "/admin"
+def test_safe_next_refuses_offsite_targets(signin_mod, evil):
+    assert signin_mod.safe_next(evil) == "/chat"
 
 
 @pytest.mark.parametrize("ok", ["/admin", "/admin?tab=nodes", "/admin/x#y", "/"])
-def test_safe_next_keeps_local_paths(admin_mod, ok):
-    assert admin_mod._safe_next(ok) == ok
+def test_safe_next_keeps_local_paths(signin_mod, ok):
+    assert signin_mod.safe_next(ok) == ok
 
 
 # ---------------------------------------------------------------------------
@@ -102,9 +107,10 @@ def failing_admin(admin_mod, monkeypatch, tmp_path):
     monkeypatch.setenv("BACKUP_DIR", str(backups))
     api = FastAPI()
     api.include_router(admin_mod.router)
-    # As the sign-in makes it: requests to the Coordinator carry the name.
-    admin = {"uid": 2, "username": "ada", "is_admin": True}
-    api.dependency_overrides[admin_mod.require_admin] = lambda: admin
+    # As the sign-in makes it.
+    admin = {"id": "prn_1", "name": "ada", "roles": ["admin"], "is_admin": True}
+    for allowed in (admin_mod.require_admin, admin_mod.require_console):
+        api.dependency_overrides[allowed] = lambda: admin
     return TestClient(api, raise_server_exceptions=False)
 
 
@@ -163,9 +169,7 @@ _DRIVER = textwrap.dedent("""
     out = {{}}
     r = c.get("/")
     out["index"] = [r.status_code, r.text]
-    r = c.get("/api/gpu/status")
-    out["gpu"] = [r.status_code, r.text]
-    r = c.post("/api/attachments/extract", files={{"file": ("a.pdf", b"%PDF-1.4 x")}})
+    r = c.post("/ui/attachments/extract", files={{"file": ("a.pdf", b"%PDF-1.4 x")}})
     out["pdf"] = [r.status_code, r.text]
     print("RESULT" + json.dumps(out))
 """)
@@ -192,7 +196,7 @@ def main_results():
     return json.loads(line[0][6:]), r.stderr
 
 
-@pytest.mark.parametrize("name", ["index", "gpu", "pdf"])
+@pytest.mark.parametrize("name", ["index", "pdf"])
 def test_main_errors_are_logged_not_returned(main_results, name):
     results, log = main_results
     _status, text = results[name]

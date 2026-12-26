@@ -107,12 +107,20 @@ cd nettrades-platform
 
 ### Open it
 
-The passwords are in `deploy/docker/.env`. Keep that file to yourself.
+For your first sign-in, run this on the server:
 
-| What | Address, on the server itself | Sign in with |
+```bash
+./scripts/nettrades first-sign-in
+```
+
+It shows the address, the e-mail address and the first password. Open the address, sign in, and choose your own password. You are the owner now and can invite other people ([Identity and sign-in](identity.md)). At an IP address or `localhost` the browser warns about the certificate, because the server made it itself.
+
+The other passwords are in `deploy/docker/.env`. Keep that file to yourself.
+
+| What | Address | Sign in with |
 |---|---|---|
-| Admin console | <http://localhost:3002/admin/login> | `admin` and `ODOO_ADMIN_PASSWORD` |
-| Web chat | <http://localhost:3002> | the same, or another user |
+| Web chat | `https://your-address/chat` or <https://localhost/chat> | your NETTRADES account |
+| Admin console | `https://your-address/admin` or <https://localhost/admin> | the same account |
 | Coordinator API | <http://localhost:8000/health> | an [application key](application-keys.md) |
 | Grafana | <http://localhost:3001> | `admin` and `GRAFANA_PASSWORD` |
 | Prometheus | <http://localhost:9090> | |
@@ -120,10 +128,10 @@ The passwords are in `deploy/docker/.env`. Keep that file to yourself.
 
 The API and Odoo listen on `HUB_BIND_IP` from `deploy/docker/.env`. That is `127.0.0.1` at first; when you set another address so that NODEs and GPU workers can connect, use it instead of `localhost`.
 
-The web pages answer only on the server itself. From another computer, use an SSH tunnel and open the same address there:
+The addresses with `http://localhost` answer only on the server itself. From another computer, use an SSH tunnel and open the same address there, for example for Grafana:
 
 ```bash
-ssh -L 3002:localhost:3002 you@your-server
+ssh -L 3001:localhost:3001 you@your-server
 ```
 
 Applications reach the [inference API](inference-api.md) through `https://<your domain>/api/v1`.

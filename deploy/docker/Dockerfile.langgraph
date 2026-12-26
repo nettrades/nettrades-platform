@@ -18,8 +18,8 @@ RUN apt-get update && apt-get install -y \
 # The libraries first: Docker repeats every step after the first one whose
 # files changed, and the code changes more often than requirements.txt.
 COPY src/core/requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r /app/requirements.txt \
-    && pip install --no-cache-dir langgraph-cli "fastapi==0.135.1"
+# One command, so that langgraph-cli can't replace a version chosen there.
+RUN pip install --no-cache-dir -r /app/requirements.txt langgraph-cli
 
 # Source code is copied wholesale. Two known failure modes on WSL2 and
 # Windows-hosted Docker, both observed during the 2026-11-16 session:

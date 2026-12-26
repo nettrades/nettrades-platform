@@ -8,7 +8,7 @@ The NETTRADES Launcher (Electron) is the primary entry point. It operates in two
 - **State:** SQLite WAL (`~/.nettrades/node.db`) — `journal_mode = WAL`, `synchronous = NORMAL`, 5s busy timeout.
 - **Secrets:** OS keychain (DPAPI / Keychain / Secret Service).
 - **Inference:** spawns the bundled `nettrades-node` daemon (Go) from `~/.nettrades/bin/`. The daemon spawns `llama-server` (arguments as an array, never a shell string). The Launcher polls the daemon's `/health` until ready.
-- **UI:** serves `nettrades-ui` on `127.0.0.1:3002`.
+- **UI:** serves `nettrades-ui` at `https://<domain>/chat` and `/admin` (and on `127.0.0.1:3002`).
 - **First run:** creates `node.db`, generates a local admin token (shown once), launches the model catalog. Zero prompts.
 
 ## 2. Coordinator Mode (Enterprise)

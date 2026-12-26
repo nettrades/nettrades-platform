@@ -7,14 +7,16 @@
 #   Routing) and the JSON API behind it.
 #
 # AUTH:
-#   Every route requires an authenticated session where user["is_admin"] is
-#   True. A logged-in normal user gets 403; an anonymous user gets 401, which
-#   main.py's exception handler turns into a redirect to /admin/login.
+#   Signing in is in signin.py. Administrators may do everything here;
+#   operators and auditors see the pages that the Coordinator answers, and the
+#   Coordinator refuses what their role doesn't allow. Anybody else gets 403,
+#   and who isn't signed in 401, which main.py turns into the way to the
+#   sign-in.
 #
 # VOICE:
 #   The admin can configure the ASR service URL and model, test the connection,
 #   and see which model is loaded. The chat UI uses the same service through
-#   /api/voice/transcribe in main.py.
+#   /ui/voice/transcribe in main.py.
 # =============================================================================
 import asyncio
 import json
@@ -23,14 +25,12 @@ import os
 import re
 from pathlib import Path
 from typing import List, Literal, Optional
-from urllib.parse import quote, urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
-    RedirectResponse,
     StreamingResponse,
 )
 from fastapi.templating import Jinja2Templates
@@ -47,6 +47,7 @@ from .admin_validation import (
     write_env_atomic,
 )
 from .headers import web_origin
+from .signin import ADMIN_ROLES, CONSOLE_ROLES
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 templates = Jinja2Templates(
@@ -60,8 +61,6 @@ COMPOSE_FILE = os.getenv(
     "NETTRADES_COMPOSE_FILE", "/app/deploy/docker/docker-compose.yaml"
 )
 
-ODOO_URL = os.getenv("ODOO_URL", "http://odoo:8069")
-ODOO_DB = os.getenv("ODOO_DB", "odoo")
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
 LANGGRAPH_STUDIO_URL = os.getenv("LANGGRAPH_STUDIO_URL", "")
 LANGGRAPH_URL = os.getenv("LANGGRAPH_URL", "http://langgraph-server:8000")
@@ -71,28 +70,6 @@ LANGGRAPH_API_KEY = os.getenv("LANGGRAPH_API_KEY", "")
 # -----------------------------------------------------------------------------
 # Helpers
 # -----------------------------------------------------------------------------
-def _safe_next(value: Optional[str]) -> str:
-    """Return ``value`` if it is a path on this site, else ``/admin``.
-
-    Refuses absolute and protocol-relative URLs, and anything with a
-    backslash or a control character: browsers read ``/\\evil.com`` as
-    ``//evil.com`` and drop tabs and newlines, so either would turn a
-    local-looking path into an off-site redirect.
-    """
-    if (
-        not value
-        or not value.startswith("/")
-        or value.startswith("//")
-        or "\\" in value
-        or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value)
-    ):
-        return "/admin"
-    parts = urlsplit(value)
-    if parts.scheme or parts.netloc:
-        return "/admin"
-    return value
-
-
 def _log_failure(what: str) -> str:
     """Log the exception being handled, with its traceback, and return a
     message that is safe to send to the browser. Exception text can carry
@@ -102,103 +79,7 @@ def _log_failure(what: str) -> str:
     return f"{what} failed (details in the nettrades-ui log)"
 
 
-def _oauth_enabled() -> bool:
-    cid = os.getenv("ODOO_OAUTH_CLIENT_ID", "").strip()
-    return bool(cid and cid != "changeit")
-
-
-async def _odoo_authenticate(login: str, password: str) -> Optional[dict]:
-    """
-    Authenticate against Odoo via /web/session/authenticate.
-    """
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {"db": ODOO_DB, "login": login, "password": password},
-        "id": 1,
-    }
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            r = await client.post(f"{ODOO_URL}/web/session/authenticate", json=payload)
-        if r.status_code != 200:
-            return None
-        body = r.json()
-        if body.get("error"):
-            return None
-        result = body.get("result") or {}
-        uid = result.get("uid")
-        if not uid:
-            return None
-
-        odoo_session_id = r.cookies.get("session_id")
-
-        # 1. UID 1 is __system__, UID 2 is usually the root admin.
-        # Treat them as admins automatically.
-        is_admin = uid <= 2
-
-        # 2. If not the root admin, check the standard Odoo system group
-        # and the specific NETTRADES admin group.
-        if not is_admin:
-            groups_payload = {
-                "jsonrpc": "2.0",
-                "method": "call",
-                "params": {
-                    "service": "object",
-                    "method": "execute_kw",
-                    "args": [
-                        ODOO_DB,
-                        uid,
-                        password,
-                        "res.users",
-                        "has_group",
-                        ["base.group_system"],  # Standard Odoo Admin
-                    ],
-                },
-                "id": 2,
-            }
-            try:
-                async with httpx.AsyncClient(timeout=10.0) as client:
-                    gr = await client.post(f"{ODOO_URL}/jsonrpc", json=groups_payload)
-                if gr.status_code == 200:
-                    is_admin = bool(gr.json().get("result"))
-            except Exception:
-                pass
-
-            # Fallback: check the specific NETTRADES group
-            if not is_admin:
-                groups_payload["params"]["args"][4] = [
-                    "nettrades_gpu_admin.group_gpu_administrator"
-                ]
-                try:
-                    async with httpx.AsyncClient(timeout=10.0) as client:
-                        gr = await client.post(
-                            f"{ODOO_URL}/jsonrpc", json=groups_payload
-                        )
-                    if gr.status_code == 200:
-                        is_admin = bool(gr.json().get("result"))
-                except Exception:
-                    pass
-
-        return {
-            "uid": uid,
-            "username": result.get("username") or login,
-            "name": result.get("name") or login,
-            "is_admin": is_admin,
-            "odoo_session_id": odoo_session_id,
-        }
-    except Exception as e:
-        logger.error(f"Odoo auth request failed: {type(e).__name__}: {e}")
-        return None
-
-
-def require_admin(request: Request):
-    """
-    Dependency: admin console requires an authenticated *admin* session.
-
-    A logged-in normal user is rejected with 403. An anonymous user is
-    rejected with 401, which main.py's exception handler turns into a
-    redirect to /admin/login for browser requests.
-    """
+def _signed_in(request: Request, roles: frozenset) -> dict:
     if not ADMIN_WEB_ENABLED:
         raise HTTPException(status_code=404)
     user = request.session.get("user")
@@ -206,7 +87,7 @@ def require_admin(request: Request):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
         )
-    if not user.get("is_admin"):
+    if not roles & set(user["roles"]):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator access required",
@@ -214,69 +95,36 @@ def require_admin(request: Request):
     return user
 
 
-# -----------------------------------------------------------------------------
-# Login / logout
-# -----------------------------------------------------------------------------
-@router.get("/login", response_class=HTMLResponse)
-async def login_page(request: Request, next: str = "/admin"):
-    if request.session.get("user"):
-        # Already logged in � send admins to the console, everyone else home.
-        user = request.session["user"]
-        if user.get("is_admin"):
-            return RedirectResponse(url=_safe_next(next), status_code=303)
-        return RedirectResponse(url="/", status_code=303)
-    return templates.TemplateResponse(
-        request,
-        "login.html",
-        {"next": _safe_next(next), "error": None, "oauth_enabled": _oauth_enabled()},
-    )
+def require_admin(request: Request) -> dict:
+    """For what this app does itself, such as a backup: an administrator.
+    Nobody signed in is a 401, which main.py turns into the way to the sign-in
+    for a browser; another role is a 403."""
+    return _signed_in(request, ADMIN_ROLES)
 
 
-@router.post("/login", response_class=HTMLResponse)
-async def login_submit(
-    request: Request,
-    username: str = Form(...),
-    password: str = Form(...),
-    next: str = Form("/admin"),
-):
-    safe_next = _safe_next(next)
-    user = await _odoo_authenticate(username, password)
-    if not user:
-        return templates.TemplateResponse(
-            request,
-            "login.html",
-            {
-                "next": safe_next,
-                "error": "Invalid username or password.",
-                "oauth_enabled": _oauth_enabled(),
-            },
-            status_code=401,
-        )
-    request.session["user"] = user
-    logger.info(
-        f"Login: {user['username']} (uid={user['uid']}, admin={user['is_admin']})"
-    )
-    if user.get("is_admin"):
-        return RedirectResponse(url=safe_next, status_code=303)
-    return RedirectResponse(url="/", status_code=303)
+def require_console(request: Request) -> dict:
+    """For what the Coordinator answers: also an operator and an auditor. The
+    Coordinator decides what each of them may see and do."""
+    return _signed_in(request, CONSOLE_ROLES)
 
 
-@router.get("/logout")
-async def logout(request: Request):
-    request.session.clear()
-    return RedirectResponse(url="/admin/login", status_code=303)
+def _as_the_person(request: Request) -> dict:
+    """The headers of a request to the Coordinator: the person's own access
+    token. So the Coordinator applies their role and records their name."""
+    return {"Authorization": f"Bearer {getattr(request.state, 'token', '')}"}
 
 
 # -----------------------------------------------------------------------------
 # Admin index
 # -----------------------------------------------------------------------------
 @router.get("", response_class=HTMLResponse)
-async def admin_index(request: Request, user=Depends(require_admin)):
+async def admin_index(request: Request, user=Depends(require_console)):
     return templates.TemplateResponse(
         request,
         "admin.html",
         {
-            "user_name": user["username"],
+            "user_name": user["name"],
+            "is_admin": user["is_admin"],
             "asr_service_url": ASR_SERVICE_URL,
             "studio_url": (
                 LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else ""
@@ -289,26 +137,22 @@ async def admin_index(request: Request, user=Depends(require_admin)):
 # Operational mode (#428, ADR-045 decision 8)
 # -----------------------------------------------------------------------------
 # The three buttons on the page (static/mode-switch.js, the Launcher's panel).
-# The Coordinator stores and enforces the mode. This app calls it with the
-# service key and says who pressed the button, so the change record names the
-# administrator. Mode names here are the ones the Coordinator stores.
+# The Coordinator stores and enforces the mode. This app calls it as the
+# person who pressed the button, so the change record names them. Mode names here are the ones the Coordinator stores.
 class ModeChange(BaseModel):
     mode: Literal["sovereign", "hybrid", "cloud"]
     previous_mode: Literal["sovereign", "hybrid", "cloud"]
 
 
-def _on_behalf_of(user: dict) -> dict:
-    """The headers of a request to the Coordinator: this app's service key, and
-    who asked for it, which the Coordinator's change records keep."""
-    name = "".join(c for c in user["username"] if c.isprintable()).strip()[:120]
-    headers = {"X-API-Key": LANGGRAPH_API_KEY}
-    if name:
-        headers["X-NETTRADES-On-Behalf-Of"] = quote(name)
-    return headers
+def _refused(code: int) -> HTTPException:
+    """What the Coordinator said about this person: the page shows it."""
+    if code == 401:
+        return HTTPException(status_code=401, detail="Please sign in again")
+    return HTTPException(status_code=403, detail="Your role does not allow this")
 
 
 async def _operational_mode(
-    method: str, user: dict, body: Optional[dict] = None
+    method: str, request: Request, body: Optional[dict] = None
 ) -> dict:
     """The Coordinator's answer, or an error whose text the page can show."""
     try:
@@ -316,7 +160,7 @@ async def _operational_mode(
             r = await client.request(
                 method,
                 f"{LANGGRAPH_URL}/operational-mode",
-                headers=_on_behalf_of(user),
+                headers=_as_the_person(request),
                 json=body,
             )
         answer = r.json()
@@ -336,25 +180,27 @@ async def _operational_mode(
     else:
         logger.error("Operational mode: the Coordinator answered %s", r.status_code)
         text = f"The Coordinator answered HTTP {r.status_code}."
-    # Any other status is between this app and the Coordinator. A 401 about the
-    # service key, for example, says nothing about the administrator's sign-in.
+    if r.status_code in (401, 403):
+        raise _refused(r.status_code)
     code = r.status_code if r.status_code in (409, 503) else 502
     raise HTTPException(status_code=code, detail=text)
 
 
 @router.get("/api/operational-mode")
-async def get_operational_mode(user=Depends(require_admin)):
-    return await _operational_mode("GET", user)
+async def get_operational_mode(request: Request, user=Depends(require_console)):
+    return await _operational_mode("GET", request)
 
 
 @router.put("/api/operational-mode")
-async def put_operational_mode(change: ModeChange, user=Depends(require_admin)):
-    answer = await _operational_mode("PUT", user, change.model_dump())
+async def put_operational_mode(
+    change: ModeChange, request: Request, user=Depends(require_console)
+):
+    answer = await _operational_mode("PUT", request, change.model_dump())
     logger.warning(
         "Operational mode changed from %s to %s by %r",
         change.previous_mode,
         change.mode,
-        user["username"],
+        user["name"],
     )
     return answer
 
@@ -364,11 +210,28 @@ async def put_operational_mode(change: ModeChange, user=Depends(require_admin)):
 # -----------------------------------------------------------------------------
 # A panel that the Launcher has too (static/model-rule.js) asks the Coordinator
 # itself. This app passes on the requests of this list, and nothing else, with
-# its service key and the administrator's name. The answer goes back as it is,
+# the person's own access token. The answer goes back as it is,
 # also when the Coordinator refuses: its messages are for administrators.
 # launcher/coordinator-api.js has the same list.
 _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
+_FIELD = r"fld_[0-9A-Z]{26}"
+_PERSON = r"prn_[0-9A-Z]{26}"
 PASSED_ON = [
+    ("GET", r"recovery-kit"),
+    ("GET", r"audit"),
+    ("GET", r"settings"),
+    ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
+    ("GET", r"identity/people"),
+    ("GET", r"review-fields/overview"),
+    ("POST", r"review-fields"),
+    ("PUT", rf"review-fields/{_FIELD}"),
+    ("DELETE", rf"review-fields/{_FIELD}"),
+    ("GET", rf"review-fields/{_FIELD}/reviewers"),
+    ("PUT", rf"review-fields/{_FIELD}/reviewers/{_PERSON}"),
+    ("DELETE", rf"review-fields/{_FIELD}/reviewers/{_PERSON}"),
+    ("GET", r"jobs"),
+    ("PUT", r"jobs/[a-z][a-z0-9_.]{2,63}"),
+    ("POST", r"jobs/[a-z][a-z0-9_.]{2,63}/run"),
     ("GET", r"model-rules"),
     ("GET", r"model-rules/changes"),
     ("PUT", rf"model-rules/{_SCOPE}"),
@@ -383,7 +246,9 @@ PASSED_ON = [
 @router.api_route(
     "/api/coordinator/{path:path}", methods=sorted({m for m, _ in PASSED_ON})
 )
-async def ask_the_coordinator(path: str, request: Request, user=Depends(require_admin)):
+async def ask_the_coordinator(
+    path: str, request: Request, user=Depends(require_console)
+):
     if not any(m == request.method and re.fullmatch(p, path) for m, p in PASSED_ON):
         raise HTTPException(status_code=404, detail="Not found")
     try:
@@ -392,26 +257,25 @@ async def ask_the_coordinator(path: str, request: Request, user=Depends(require_
                 request.method,
                 f"{LANGGRAPH_URL}/{path}",
                 params=request.query_params,
-                headers={**_on_behalf_of(user), "Content-Type": "application/json"},
+                headers={
+                    **_as_the_person(request),
+                    "Content-Type": "application/json",
+                },
                 content=await request.body(),
             )
-        answer = r.json()
+        answer = r.json() if r.content else {}
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=_log_failure("Asking the Coordinator"),
         ) from None
     if r.status_code in (401, 403):
-        # Between this app and the Coordinator: it says nothing about the
-        # administrator's sign-in.
-        logger.error("The Coordinator refused the service key: %s", r.status_code)
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"The Coordinator answered HTTP {r.status_code}.",
-        )
+        raise _refused(r.status_code)
     if request.method != "GET" and r.is_success and not path.startswith("inference/"):
-        logger.warning("%s %s by %r", request.method, path, user["username"])
-    return JSONResponse(answer, status_code=r.status_code)
+        logger.warning("%s %s by %r", request.method, path, user["name"])
+    # "Done, nothing to say" (204) has no content, but the page reads JSON.
+    code = 200 if r.status_code == 204 else r.status_code
+    return JSONResponse(answer, status_code=code)
 
 
 # -----------------------------------------------------------------------------
@@ -520,7 +384,7 @@ async def container_action(action: str, service: str, user=Depends(require_admin
 # Nodes / Cluster / Routing Proxy (to LangGraph)
 # -----------------------------------------------------------------------------
 @router.get("/api/nodes")
-async def get_nodes(user=Depends(require_admin)):
+async def get_nodes(user=Depends(require_console)):
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(
@@ -533,7 +397,7 @@ async def get_nodes(user=Depends(require_admin)):
         return {"nodes": [], "error": _log_failure("Fetching nodes from LangGraph")}
 
 
-async def _rpc_clusters(method: str, user: dict, path: str = "") -> dict:
+async def _rpc_clusters(method: str, request: Request, path: str = "") -> dict:
     """The Coordinator's answer about its RPC clusters (#480), or
     {"error": ...} with its own reason, which is for administrators."""
     try:
@@ -543,7 +407,7 @@ async def _rpc_clusters(method: str, user: dict, path: str = "") -> dict:
             r = await client.request(
                 method,
                 f"{LANGGRAPH_URL}/rpc-clusters{path}",
-                headers=_on_behalf_of(user),
+                headers=_as_the_person(request),
             )
         answer = r.json()
     except Exception:
@@ -556,10 +420,10 @@ async def _rpc_clusters(method: str, user: dict, path: str = "") -> dict:
 
 
 @router.get("/api/cluster")
-async def get_cluster(user=Depends(require_admin)):
+async def get_cluster(request: Request, user=Depends(require_console)):
     """The cluster that the console shows: the one that is started, otherwise
     the first one, and null while there is none."""
-    answer = await _rpc_clusters("GET", user)
+    answer = await _rpc_clusters("GET", request)
     if "error" in answer:
         return answer
     clusters = answer["clusters"]
@@ -571,18 +435,19 @@ async def get_cluster(user=Depends(require_admin)):
 async def switch_cluster(
     cluster_id: int,
     action: Literal["start", "stop"],
-    user=Depends(require_admin),
+    request: Request,
+    user=Depends(require_console),
 ):
     """Start a cluster, start it again with every computer that is online
     now, or stop it."""
-    answer = await _rpc_clusters("POST", user, f"/{cluster_id}/{action}")
+    answer = await _rpc_clusters("POST", request, f"/{cluster_id}/{action}")
     if "error" not in answer:
-        logger.warning("RPC cluster %s: %s by %r", cluster_id, action, user["username"])
+        logger.warning("RPC cluster %s: %s by %r", cluster_id, action, user["name"])
     return answer
 
 
 @router.get("/api/routing")
-async def get_routing(user=Depends(require_admin)):
+async def get_routing(user=Depends(require_console)):
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(

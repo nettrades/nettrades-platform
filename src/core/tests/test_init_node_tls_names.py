@@ -26,9 +26,10 @@ from conftest import REPO
 )
 def test_the_names_in_the_certificate(tmp_path, env, names):
     scripts, deploy = tmp_path / "scripts", tmp_path / "deploy" / "docker"
-    scripts.mkdir()
+    (scripts / "lib").mkdir(parents=True)
     deploy.mkdir(parents=True)
-    shutil.copy(REPO / "scripts" / "init-node-tls.sh", scripts)
+    for name in ("init-node-tls.sh", "lib/key-files.sh"):
+        shutil.copy(REPO / "scripts" / name, scripts / name)
     (deploy / ".env").write_text(env)
     docker = tmp_path / "docker"
     docker.write_text(f'#!/bin/bash\necho "$*" >> {tmp_path}/calls\necho pin\n')

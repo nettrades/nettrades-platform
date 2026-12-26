@@ -34,8 +34,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
+import zlib
 from dataclasses import dataclass
 
 from psycopg.conninfo import make_conninfo
@@ -143,6 +145,29 @@ async def open_pools() -> Pools:
         "Database pools open: nettrades_infra, checkpoints (max %d each)", max_size
     )
     return Pools(infra=infra, checkpoints=checkpoints)
+
+
+@contextlib.asynccontextmanager
+async def alone(pool: AsyncConnectionPool, what: str, *, within: float = 60.0):
+    """Do ``what`` while no other replica does it. Raises TimeoutError when
+    another one is still at it after ``within`` seconds.
+
+    The lock belongs to a transaction of this connection, so it ends with it,
+    also when this process is gone, and it works through PgBouncer. Take the
+    pool of another database than the one the work is done in: a CREATE INDEX
+    CONCURRENTLY waits for the transactions that are open in its own.
+    """
+    number = zlib.crc32(what.encode())  # the lock's name for PostgreSQL
+    async with pool.connection() as conn, conn.transaction():
+        async with asyncio.timeout(within):
+            while True:
+                cur = await conn.execute(
+                    f"SELECT 1 AS mine WHERE pg_try_advisory_xact_lock({number})"
+                )
+                if await cur.fetchone():
+                    break
+                await asyncio.sleep(0.1)
+        yield
 
 
 async def close_pools(pools: Pools | None) -> None:

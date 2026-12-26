@@ -253,10 +253,10 @@ else
     fail "LangGraph /ready: a control-plane database is unavailable (curl -s http://$(published_host):8000/ready)"
 fi
 
-if curl -sf -o /dev/null --max-time 5 "http://localhost:3002/api/health"; then
-    pass "NETTRADES UI /api/health responds"
+if curl -sf -o /dev/null --max-time 5 "http://localhost:3002/ui/health"; then
+    pass "NETTRADES UI /ui/health responds"
 else
-    warn "NETTRADES UI /api/health unreachable (may still be starting)"
+    warn "NETTRADES UI /ui/health unreachable (may still be starting)"
 fi
 
 # ─── Milestone 9: OpenBao secret store ─────────────────────────────────────

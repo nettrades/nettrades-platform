@@ -66,7 +66,6 @@
 # Distributed WITHOUT ANY WARRANTY.
 
 import asyncio
-import json
 
 # =============================================================================
 # SECURITY: default-deny auth dependency.
@@ -90,10 +89,13 @@ from pydantic import (
 )
 
 import application_keys
+import changes
 import cluster_models
 import cluster_store
 import db
+import files
 import inference_providers
+import jobs
 import model_rules
 import node_enrolment
 import node_policy
@@ -102,10 +104,13 @@ import node_tls
 import notifications
 import operational_mode
 import placement
+import retention
+import reviews
 import router_policy
 import rpc_scheduler
 import tenancy
 from identity import access as identity_access
+from identity import people as identity_people
 from identity import principals as identity_principals
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
@@ -115,20 +120,27 @@ from middleware.auth import ServiceKeyAuthMiddleware
 # Node health monitor
 # -----------------------------------------------------------------------------
 from node_health import get_health_monitor
-from odoo_service_user import NOT_CONFIGURED, service_credentials
 
 # -----------------------------------------------------------------------------
 # Route modules (preserved from original)
 # -----------------------------------------------------------------------------
 from routes import (
     assistants_router,
+    audit_router,
+    files_router,
     health_router,
     inference_router,
     invoke_router,
+    jobs_router,
+    key_files_router,
     metrics_router,
     model_rules_router,
     notifications_router,
+    reviews_router,
     routing_router,
+    runs_router,
+    service_accounts_router,
+    settings_router,
     threads_router,
     wireguard_router,
 )
@@ -142,7 +154,7 @@ from supervisor import build_supervisor
 from tools.llm_factory import LLMFactory
 
 _logger = logging.getLogger(__name__)
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -229,204 +241,11 @@ ml_models = {}
 # =============================================================================
 # LOAD NODE INVENTORY INTO THE HEALTH MONITOR
 # =============================================================================
-async def _copy_odoo_inventory(pool) -> Optional[int]:
-    """
-    Copy the GPU node inventory from Odoo (gpu.node) into nettrades_infra
-    (node_store.upsert_inventory). READ-ONLY for Odoo: nothing is written
-    back. Returns the number of nodes copied, or None when Odoo could not be
-    read (the Coordinator then keeps the nodes it already has; issue #24).
-
-    NODEs still register through Odoo until NODE enrolment moves to the
-    Coordinator (roadmap M2). Odoo is being removed from the Coordinator:
-    this copy is switched off with NETTRADES_ODOO_NODE_IMPORT=off (or
-    USE_ODOO_PROXY=false), and deleted with the last Odoo dependency.
-
-    Field names are deliberately minimal. `gpu.node` has `id`, `hostname`,
-    `endpoint`, `gpus`, `compute_profile`, and `inference_capability`.
-    It does **not** have `node_id` or `gpu_pool`. Requesting a field that
-    does not exist makes `search_read` raise `Invalid field`, which would
-    abort the entire inventory load and leave the `dynamo_worker` invisible
-    to the supervisor. That would disable Tier 2 failover.
-    """
-    try:
-        import aiohttp
-    except ImportError:
-        logger.warning(
-            "aiohttp not installed — cannot copy the node inventory from Odoo. "
-            "The health monitor uses the nodes saved in nettrades_infra."
-        )
-        return None
-
-    # Only the scoped service user, never an administrator (#3).
-    creds = service_credentials()
-    if creds is None:
-        logger.warning("Node inventory not copied from Odoo: %s", NOT_CONFIGURED)
-        return None
-    odoo_user, odoo_password = creds
-    odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-    api_key = os.getenv("ODOO_API_KEY", "")
-    odoo_db = os.getenv("ODOO_DB", "odoo")
-
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                odoo_db,
-                odoo_user,
-                odoo_password,
-                "gpu.node",
-                "search_read",
-                [[("state", "=", "active")]],
-                {
-                    "fields": [
-                        "id",
-                        "hostname",
-                        "endpoint",
-                        "wireguard_ip",
-                        "gpus",
-                        "compute_profile",
-                        "inference_capability",
-                    ]
-                },
-            ],
-        },
-        "id": 1,
-    }
-    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-
-    try:
-        timeout = aiohttp.ClientTimeout(total=10)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(
-                f"{odoo_url}/jsonrpc",
-                json=payload,
-                headers=headers,
-            ) as resp:
-                if resp.status != 200:
-                    logger.warning(f"Node inventory fetch failed: HTTP {resp.status}")
-                    return None
-                body = await resp.json()
-                if "error" in body:
-                    logger.error("Node inventory RPC failed: %s", body["error"])
-                    return None
-                nodes = body.get("result", [])
-                copied = []
-                for n in nodes:
-                    # Canonical key: the Odoo record id as a string.
-                    # This is the same key the heartbeat endpoint uses.
-                    node_key = str(n["id"])
-
-                    gpus = n.get("gpus") or []
-                    if isinstance(gpus, str):
-                        import json as _json
-
-                        try:
-                            gpus = _json.loads(gpus)
-                        except Exception:
-                            gpus = []
-                    total_vram_mb = sum(int(g.get("memory_mb") or 0) for g in gpus)
-
-                    profile = n.get("compute_profile") or {}
-                    if isinstance(profile, str):
-                        import json as _json
-
-                        try:
-                            profile = _json.loads(profile)
-                        except Exception:
-                            profile = {}
-                    model_cached = bool(profile.get("model_cached", False))
-                    role = n.get("inference_capability") or "rpc_worker"
-                    ip = n.get("wireguard_ip") or n.get("endpoint") or ""
-                    # Only RPC worker nodes expose rpc_backends. A dynamo_worker
-                    # is a single vLLM/OpenAI-compatible HTTP endpoint, not a
-                    # set of ggml RPC servers. Building host:port probes for it
-                    # produces garbage like "http://host:8001:50052" that
-                    # always fails, and it pollutes /nodes for the Launcher.
-                    rpc_backends = []
-                    if role == "rpc_worker" and ip and "://" not in ip:
-                        for i, g in enumerate(gpus):
-                            port = int(g.get("rpc_port") or (50052 + i))
-                            rpc_backends.append(f"{ip}:{port}")
-
-                    # If this machine has a hub manifest (written by phase-deploy.sh from
-                    # scripts/lib/detect.py), use its per-GPU list to override the values
-                    # read from gpu.node. The gpu.node record is a snapshot from the last
-                    # time configure-hub-for-spokes.sh ran; the manifest is regenerated on
-                    # every deploy. For the local node only — a spoke's heartbeat is the
-                    # authoritative source for that spoke's hardware.
-                    _HUB_MANIFEST = "/app/hub-manifest.json"
-                    if os.path.isfile(_HUB_MANIFEST):
-                        try:
-                            with open(_HUB_MANIFEST) as _f:
-                                _manifest = json.load(_f)
-                            _m_gpus = _manifest.get("gpus") or []
-                            _m_host = _manifest.get("hostname") or ""
-                            # Match: this node's hostname matches the manifest hostname,
-                            # OR the endpoint points at the local inference container.
-                            # A manifest without a "gpus" list ({} when the
-                            # installer's hardware detection failed) says nothing.
-                            if (
-                                isinstance(_manifest, dict)
-                                and "gpus" in _manifest
-                                and (
-                                    (n.get("hostname") == _m_host)
-                                    or ("llama-cpp" in (n.get("endpoint") or ""))
-                                )
-                            ):
-                                gpus = _m_gpus
-                                total_vram_mb = sum(
-                                    int(g.get("memory_mb") or 0) for g in gpus
-                                )
-                                if _manifest.get("recommended_role"):
-                                    role = _manifest["recommended_role"]
-                                # Use the manifest's hostname so /nodes shows the
-                                # machine's real name rather than whatever the Odoo
-                                # record held at last registration. Cosmetic — the
-                                # health monitor and supervisor key on node_id, not
-                                # hostname — but avoids confusion in the Launcher.
-                                if _m_host:
-                                    n["hostname"] = _m_host
-                                logger.info(
-                                    "Hub manifest override: node %s -> %d GPU(s), %d MB",
-                                    node_key,
-                                    len(gpus),
-                                    total_vram_mb,
-                                )
-                        except Exception as _e:
-                            logger.warning("Hub manifest read failed: %s", _e)
-
-                    copied.append(
-                        {
-                            "node_key": node_key,
-                            "hostname": n.get("hostname", "unknown"),
-                            "role": role,
-                            "endpoint": n.get("endpoint") or "",
-                            "wg_ip": n.get("wireguard_ip") or "",
-                            "gpus": gpus,
-                            "vram_total_mb": total_vram_mb,
-                            "gpu_count": len(gpus),
-                            "model_cached": model_cached,
-                            "rpc_backends": rpc_backends,
-                        }
-                    )
-
-        count = await node_store.upsert_inventory(pool, copied)
-        logger.info(f"Copied {count} nodes from Odoo into nettrades_infra")
-        return count
-    except Exception as e:
-        logger.warning(f"Could not copy the node inventory from Odoo: {e}")
-        return None
-
-
 async def _load_node_inventory_into_monitor(pool=None):
     """
     Fill the health monitor from nettrades_infra, the Coordinator's own
-    record of its nodes (issue #24). Odoo's inventory is copied in first
-    when Odoo answers; with Odoo stopped, the saved nodes are used as they
-    are, so the control plane keeps routing.
+    record of its nodes: NODEs and GPU workers enrol here and send signed
+    heartbeats (issue #24, ADR-047).
 
     Called once at startup, and then once every 60 seconds by
     _node_inventory_loop().
@@ -435,15 +254,6 @@ async def _load_node_inventory_into_monitor(pool=None):
     if pool is None:
         logger.warning("No nettrades_infra pool: node inventory not loaded")
         return
-    if _odoo_node_import_enabled():
-        copied = await _copy_odoo_inventory(pool)
-        # Log a lost Odoo once, not every minute.
-        global _odoo_copy_ok
-        if copied is None and _odoo_copy_ok:
-            logger.warning(
-                "Odoo node inventory unavailable: using the nodes saved in nettrades_infra"
-            )
-        _odoo_copy_ok = copied is not None
     try:
         rows = await node_store.load_active(pool)
     except Exception as e:
@@ -466,19 +276,9 @@ async def _load_node_inventory_into_monitor(pool=None):
     )
 
 
-_odoo_copy_ok = True
-
-
-def _odoo_node_import_enabled() -> bool:
-    """Whether to copy gpu.node from Odoo (transitional; Odoo is leaving)."""
-    if os.getenv("NETTRADES_ODOO_NODE_IMPORT", "on").strip().lower() in (
-        "off",
-        "false",
-        "0",
-        "no",
-    ):
-        return False
-    return os.getenv("USE_ODOO_PROXY", "true").strip().lower() != "false"
+# The modules whose background jobs (@jobs.job) this service does. Importing
+# one makes its jobs known.
+JOB_MODULES = (retention, files, reviews)
 
 
 def _infra_pool():
@@ -492,7 +292,7 @@ def _infra_pool():
 # =============================================================================
 async def _node_inventory_loop(interval_seconds: int = 60):
     """
-    Refresh the health monitor's node list from Odoo every 60 seconds.
+    Refresh the health monitor's node list from nettrades_infra every minute.
 
     The lifespan calls _load_node_inventory_into_monitor() once directly
     before starting this task. Sleeping first here means the first refresh
@@ -510,17 +310,6 @@ async def _node_inventory_loop(interval_seconds: int = 60):
 # =============================================================================
 # APPLICATION LIFESPAN (Startup / Shutdown)
 # =============================================================================
-async def _notification_prune_loop(pool, every_seconds: int = 24 * 3600) -> None:
-    """Delete notifications older than NETTRADES_NOTIFICATION_DAYS: once at
-    start, then daily (#266). A failure is logged and tried again next time."""
-    while True:
-        try:
-            await notifications.prune(pool)
-        except Exception as e:
-            logger.error("old notifications not deleted: %s", e)
-        await asyncio.sleep(every_seconds)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -553,6 +342,8 @@ async def lifespan(app: FastAPI):
     node_policy.configure(pools.infra)
     # RPC clusters (#24): the scheduler and the supervisor read them here.
     cluster_store.configure(pools.infra)
+    # The file store (#274): its folder, and the key in OpenBao.
+    files.configure_from_env(os.environ)
     # Data-centre inference providers (#180): their keys are in OpenBao under
     # the provider token; their hosts count as the organisation's own.
     inference_providers.configure(
@@ -564,6 +355,11 @@ async def lifespan(app: FastAPI):
     # models, the operational mode) is read now and then every few seconds,
     # so that no request waits for it. Until the rules were read once,
     # nothing is answered (#437).
+    #
+    # First the listener (#275): from here on, a change made on another
+    # replica is applied here at once, also one made while these are read.
+    app.state.change_listener = changes.Listener(pools.infra.conninfo, _apply_changes)
+    await app.state.change_listener.start()
     placement.configure()
     model_rules.expect()
     await placement.refresh(pools.infra)
@@ -590,7 +386,9 @@ async def lifespan(app: FastAPI):
         # The checkpointer shares the checkpoints pool (autocommit, dict rows,
         # no prepared statements: what AsyncPostgresSaver needs from a pool).
         checkpointer = AsyncPostgresSaver(pools.checkpoints)
-        await checkpointer.setup()
+        # One replica at a time: they may all start on a new database.
+        async with db.alone(pools.infra, "checkpointer setup"):
+            await checkpointer.setup()
         logger.info("AsyncPostgresSaver setup complete")
 
         # LangGraph raised NotImplementedError because the graph's checkpointer does not implement the async interface that ainvoke requires. (Bug in LangGraph)
@@ -611,7 +409,10 @@ async def lifespan(app: FastAPI):
         # Admins and operators are told when a NODE goes offline and when
         # it is back (#266). Registered once per process.
         notifications.watch_node_health(monitor)
-        prune_task = asyncio.create_task(_notification_prune_loop(pools.infra))
+        # Regular and queued work (#273), shared with the other replicas.
+        runner = jobs.Runner(pools.infra, slots=jobs.slots_from_env())
+        await runner.start()
+        app.state.job_runner = runner
         app.state.routing_task = asyncio.create_task(
             placement.refresh_loop(pools.infra)
         )
@@ -646,7 +447,6 @@ async def lifespan(app: FastAPI):
         app.state.ml_models = ml_models
         app.state.health_monitor = monitor
         app.state.inventory_task = inventory_task
-        app.state.notification_prune_task = prune_task
 
         yield
 
@@ -680,14 +480,16 @@ async def lifespan(app: FastAPI):
                 except asyncio.CancelledError:
                     pass
 
-        # Stop deleting old notifications.
-        task = getattr(app.state, "notification_prune_task", None)
-        if task is not None:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        change_listener = getattr(app.state, "change_listener", None)
+        if change_listener is not None:
+            await change_listener.stop()
+            app.state.change_listener = None
+
+        # Take no more background work; what isn't done goes to the others.
+        runner = getattr(app.state, "job_runner", None)
+        if runner is not None:
+            await runner.stop()
+            app.state.job_runner = None
 
         # Cancel the periodic inventory loop.
         try:
@@ -712,6 +514,7 @@ async def lifespan(app: FastAPI):
         node_policy.configure(None)
         cluster_store.configure(None)
         inference_providers.configure(None)
+        files.configure(None)
         router_policy.reset()
         model_rules.reset()
         rpc_scheduler.end()
@@ -775,6 +578,10 @@ app.include_router(metrics_router)
 _agents = identity_access.require_access("agents")
 app.include_router(invoke_router, dependencies=[Depends(_agents)])
 app.include_router(threads_router, dependencies=[Depends(_agents)])
+app.include_router(
+    runs_router,
+    dependencies=[Depends(identity_access.require_access("agents", people=True))],
+)
 app.include_router(assistants_router, dependencies=[Depends(_agents)])
 
 # The OpenAI-compatible inference API (#26): each route declares
@@ -791,6 +598,21 @@ app.include_router(notifications_router)
 # require_principal, so application keys never reach them.
 app.include_router(routing_router)
 app.include_router(model_rules_router)
+# When the last recovery kit was made (#240): the route declares
+# require_principal.
+app.include_router(key_files_router)
+# Background jobs (#273): each route declares require_principal.
+app.include_router(jobs_router)
+app.include_router(audit_router)
+app.include_router(settings_router)
+# The files of the workspaces (#274): each route declares require_principal.
+app.include_router(files_router)
+# Questions to the organisation's experts (#238): each route declares
+# require_principal.
+app.include_router(reviews_router)
+# Service accounts, the owners of machines' application keys (#378): each
+# route declares require_principal.
+app.include_router(service_accounts_router)
 
 
 # =============================================================================
@@ -888,10 +710,39 @@ _heartbeat_replay = node_enrolment.ReplayCache()
 # Enrolled NODEs' credentials, cached so a heartbeat (every ~10 s per NODE)
 # does not read the database each time. Only found credentials are cached:
 # caching "not found" would let made-up node keys fill the memory. A revoke
-# on this process removes the entry at once; on other Coordinator processes
-# it takes effect within _CREDENTIAL_CACHE_SECONDS.
+# removes the entry at once, on every Coordinator process (_apply_changes);
+# on one that can't hear of it, within _CREDENTIAL_CACHE_SECONDS.
 _credential_cache: dict[str, tuple[float, dict]] = {}
 _CREDENTIAL_CACHE_SECONDS = 30.0
+# Counts the removals, so that a credential whose reading began before one is
+# not put back.
+_credentials_forgotten = 0
+
+
+def _forget_credential(node_key: Optional[str]) -> None:
+    """Read this NODE's credential again, or every NODE's (None)."""
+    global _credentials_forgotten
+    _credentials_forgotten += 1
+    if node_key is None:
+        _credential_cache.clear()
+    else:
+        _credential_cache.pop(node_key, None)
+
+
+async def _apply_changes(announced: Optional[set[str]]) -> None:
+    """Apply here what was changed, perhaps on another replica
+    (changes.Listener). None: anything may have changed."""
+    if announced is None:
+        _forget_credential(None)
+    else:
+        for change in announced:
+            kind, _, node_key = change.partition(":")
+            if kind == "node":
+                _forget_credential(node_key)
+                get_health_monitor().unregister_node(node_key)
+    pool = _infra_pool()
+    if pool is not None:
+        await placement.read_settings(pool, announced)
 
 
 async def _node_credential(pool, node_key: str) -> Optional[dict]:
@@ -900,8 +751,9 @@ async def _node_credential(pool, node_key: str) -> Optional[dict]:
     hit = _credential_cache.get(node_key)
     if hit is not None and now - hit[0] < _CREDENTIAL_CACHE_SECONDS:
         return hit[1]
+    forgotten = _credentials_forgotten
     cred = await node_enrolment.active_credential(pool, node_key)
-    if cred is not None:
+    if cred is not None and forgotten == _credentials_forgotten:
         _credential_cache[node_key] = (now, cred)
     else:
         _credential_cache.pop(node_key, None)
@@ -1608,9 +1460,9 @@ async def revoke_node(
 ):
     """Revoke one NODE's credential; 404 if it has none or is already revoked."""
     pool = _require_infra_pool()
-    revoked = await node_enrolment.revoke(pool, node_key)
+    revoked = await node_enrolment.revoke(pool, node_key, revoked_by=caller.changed_by)
     # Forget it here at once, and stop routing work to it.
-    _credential_cache.pop(node_key, None)
+    _forget_credential(node_key)
     if not revoked:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1625,8 +1477,11 @@ async def revoke_node(
 # IDENTITY (issue #261, ADR-034)
 # =============================================================================
 #   GET    /identity/me                       the signed-in principal: ID,
-#                                             name, roles, workspaces. 403 for
+#                                             name, roles, workspaces with
+#                                             their names. 403 for
 #                                             the service key (no principal).
+#   GET    /identity/people?q=ada             active people by name or address
+#                                             (admin)
 #   GET    /identity/invitations              open invitations (admin)
 #   POST   /identity/invitations              {email, role, days?} -> 201
 #                                             (admin). Replaces an open
@@ -1665,7 +1520,23 @@ async def identity_me(
     p = await tenancy.resolve_principal(_require_infra_pool(), caller.principal_id)
     if p is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    return p
+    pool = _require_infra_pool()
+    return p | {
+        "workspace_names": await tenancy.workspace_names(pool, p["workspaces"]),
+        "default_workspace_id": (await tenancy.get_tenant(pool))[
+            "default_workspace_id"
+        ],
+    }
+
+
+@app.get("/identity/people")
+async def find_people(
+    q: str = Query("", max_length=200),
+    limit: int = Query(20, ge=1, le=identity_people.MAX_FOUND),
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """People by the start of a word of their name, or of their address."""
+    return {"people": await identity_people.find(_require_infra_pool(), q, limit)}
 
 
 @app.get("/identity/invitations")

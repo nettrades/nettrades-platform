@@ -83,14 +83,14 @@ case "$BACKEND" in
         fi
         log_success "vLLM is serving on http://${V100_IP}:8001/v1"
 
-        # Recreate the containers that read LLM_BASE_URL from .env.
-        # Without this, langgraph-server keeps the old endpoint baked
-        # into its environment and every chat goes to CPU.
-        log_step "Recreating langgraph-server and nettrades-ui with new LLM_BASE_URL..."
+        # Recreate the container that reads LLM_BASE_URL from .env. Without
+        # this, langgraph-server keeps the old endpoint baked into its
+        # environment and every chat goes to CPU.
+        log_step "Recreating langgraph-server with new LLM_BASE_URL..."
         # shellcheck source=lib/compose-gpu.sh
         source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
-        nettrades_compose up -d --force-recreate --no-deps langgraph-server nettrades-ui
-        log_success "Consumers recreated"
+        nettrades_compose up -d --force-recreate --no-deps langgraph-server
+        log_success "langgraph-server recreated"
         ;;
     dynamo)
         log_step "Deploying NVIDIA Dynamo (Ampere+ path)"

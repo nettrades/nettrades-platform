@@ -3,7 +3,10 @@
 # IoT Tools - MQTT subscriber for sensor data streams.
 # FILE: src/core/tools/iot_tools.py
 # =============================================================================
-import json, logging, os
+import json
+import logging
+import os
+
 import paho.mqtt.client as mqtt
 
 _logger = logging.getLogger(__name__)

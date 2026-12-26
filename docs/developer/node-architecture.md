@@ -484,7 +484,7 @@ holds a copy of it:
 |---|---|---|
 | Launcher, Dashboard, on a computer that administers a Coordinator | the organisation's | `PUT /operational-mode` with the service key |
 | Launcher, Settings, and the Dashboard of any other computer | this computer's | `PUT /v1/policy` of the NODE |
-| Admin console, Operational mode | the organisation's | `PUT /operational-mode` with the service key |
+| Admin console, Operational mode | the organisation's | `PUT /operational-mode` as the person who is signed in |
 
 - A stricter mode is one press. Before a looser one, the panel says what may
   leave, where to, and what is connected now. The Launcher asks this in its

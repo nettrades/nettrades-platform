@@ -37,6 +37,12 @@ middleware lets one through only to routes that declare require_access
        workspace (X-NETTRADES-Workspace) than the key's
   429  over the key's quota per minute or per day, with Retry-After
 
+A few public routes also take the access token of a person who is signed in:
+require_access(scope, people=True), for the chat of the web interface. The
+request then runs in one workspace of that person: the one it names in
+X-NETTRADES-Workspace, else their only one, else the organisation's default
+one. 403 when they are no member of it, 400 when it has to be named.
+
 Sign-in events: the first request of each Keycloak session (sid) is
 recorded as signed_in, or first_signin when an invitation was used.
 Refusals are recorded too, at most REFUSALS_PER_MINUTE per minute so bad
@@ -49,10 +55,11 @@ import logging
 import os
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 from urllib.parse import unquote_to_bytes
 
+import fastapi.routing
 from fastapi import HTTPException, Request
 
 import application_keys
@@ -270,6 +277,7 @@ def require_principal(*roles: str):
             raise HTTPException(status_code=403, detail="this needs another role")
         caller = Caller("principal", p["principal_id"], tuple(p["roles"]))
         request.state.caller = caller
+        request.state.workspaces = tuple(p["workspaces"])
         return caller
 
     dependency.accepts_signin = True
@@ -280,11 +288,32 @@ def require_principal(*roles: str):
 WORKSPACE_HEADER = "x-nettrades-workspace"
 
 
-def require_access(scope: str):
+async def _persons_workspace(request: Request) -> str:
+    """The workspace that a person's request runs in."""
+    mine = request.state.workspaces
+    named = _header(request, WORKSPACE_HEADER)
+    if named or not mine:
+        if named not in mine:
+            raise HTTPException(status_code=403, detail="not a member of the workspace")
+        return named
+    if len(mine) == 1:
+        return mine[0]
+    tenant = await tenancy.get_tenant(request.app.state.db.infra)
+    if tenant and tenant["default_workspace_id"] in mine:
+        return tenant["default_workspace_id"]
+    raise HTTPException(
+        status_code=400,
+        detail="name one of your workspaces in the header X-NETTRADES-Workspace",
+    )
+
+
+def require_access(scope: str, *, people: bool = False):
     """A dependency for public routes: an application key with ``scope``,
-    or the service key. Returns the Caller, also kept on request.state."""
+    or the service key; with ``people`` also somebody who is signed in.
+    Returns the Caller, also kept on request.state."""
     if scope not in application_keys.SCOPES:
         raise ValueError(f"unknown scope {scope!r}")
+    signed_in = require_principal()
 
     async def dependency(request: Request) -> Caller:
         if auth_bypassed():
@@ -294,6 +323,12 @@ def require_access(scope: str):
         presented = extract_presented_key(request.scope.get("headers", []))
         if not presented:
             raise _unauthorized("Unauthorized")
+        if people and looks_like_jwt(presented):
+            caller = replace(
+                await signed_in(request), workspace_id=await _persons_workspace(request)
+            )
+            request.state.caller = caller
+            return caller
         if not application_keys.looks_like_key(presented):
             expected = os.environ.get("LANGGRAPH_API_KEY", "")
             if key_is_weak(expected) or not key_matches(presented, expected):
@@ -337,8 +372,17 @@ def require_access(scope: str):
         return caller
 
     dependency.accepts_application_key = True
+    dependency.accepts_signin = people
     dependency.scope = scope
     return dependency
+
+
+def every_route(routes) -> list:
+    """All routes of an app with their full paths, also those of routers that
+    were added with include_router. Newer FastAPI versions keep such a router
+    as one entry of `app.routes`; iter_route_contexts opens it."""
+    opened = getattr(fastapi.routing, "iter_route_contexts", None)
+    return list(opened(routes)) if opened else list(routes)
 
 
 def _declares(route, attribute: str) -> bool:

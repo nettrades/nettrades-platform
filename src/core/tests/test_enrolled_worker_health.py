@@ -32,7 +32,6 @@ def _refresh(monitor, monkeypatch, **row):
     async def load_active(pool):
         return [row]
 
-    monkeypatch.setenv("NETTRADES_ODOO_NODE_IMPORT", "off")
     monkeypatch.setattr(node_store, "load_active", load_active)
     monkeypatch.setattr(app, "get_health_monitor", lambda: monitor)
     asyncio.run(app._load_node_inventory_into_monitor(SimpleNamespace()))

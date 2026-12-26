@@ -685,10 +685,13 @@ class Exchange:
 def model_list(workspace_id: Optional[str] = None) -> dict:
     """GET /v1/models: the models that something can serve now and that the
     administrator's rule allows this caller's workspace, and "auto" when it
-    stands for one of them. Engines' names and endpoints are not shown.
-    Raises placement.NoPlacement while the rule isn't known."""
+    stands for one of them. ``default_model``, which OpenAI's list doesn't
+    have, is the one that answers a request without a name, or null. Engines'
+    names and endpoints are not shown. Raises placement.NoPlacement while the
+    rule isn't known."""
     return {
         "object": "list",
+        "default_model": placement.default_for(workspace_id),
         "data": [
             {"id": n, "object": "model", "created": 0, "owned_by": "organisation"}
             for n in sorted(placement.allowed_models(workspace_id))

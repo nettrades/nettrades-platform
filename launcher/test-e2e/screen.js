@@ -15,7 +15,7 @@
 //     });
 //
 //   visit(url) opens a page of a web server the same way, as a browser does:
-//   web-pages.js looks at the Coordinator's pages with it.
+//   web-pages.js and web-chat.js look at the Coordinator's pages with it.
 //
 //   A screen test never waits a fixed time for something to appear. It waits
 //   until it is there (until), so it gives the same result on a slow or busy

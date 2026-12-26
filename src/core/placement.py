@@ -142,7 +142,9 @@ NODES_WITHIN_SECONDS = 3.0
 class NoPlacement(Exception):
     """No NODE and no registered engine may serve the request; ``message``
     says why, for the caller, and ``excluded`` lists each engine left out
-    with its reason."""
+    with its reason. ``code`` is that of the caller's error."""
+
+    code: Optional[str] = None
 
     def __init__(self, message: str, excluded: "tuple[Excluded, ...]" = ()):
         super().__init__(message)
@@ -159,6 +161,8 @@ class ClusterRecovering(NoPlacement):
     at the moment: it loads the model, or computers are missing. The caller
     is told to try again; another model never answers in its place (ADR-007).
     It is a condition that passes, not a fault of this service."""
+
+    code = engine_errors.CLUSTER_RECOVERING
 
 
 def estimate_tokens(text: str) -> int:
@@ -898,6 +902,21 @@ def allowed_models(workspace_id: Optional[str] = None) -> set[str]:
     )
 
 
+def default_for(workspace_id: Optional[str] = None) -> Optional[str]:
+    """The model that answers a caller of this workspace who names none: a
+    name, "auto", or None while it isn't known which model the NODEs have
+    loaded. Raises NoPlacement while the administrator's rule isn't known."""
+    default, _ = default_now()
+    policy = router_policy.current()
+    decision = model_rules.decide(
+        _rule(workspace_id), None, policy["auto_models"], default
+    )
+    names = local_models()
+    if decision.model or len(names) != 1:
+        return decision.model
+    return next(iter(names))
+
+
 def local_endpoint() -> tuple[str, Optional[str]]:
     """The NODEs' OpenAI base URL (ending in /v1) and its key, if any."""
     base = (
@@ -980,15 +999,29 @@ def situation(workspace_id: Optional[str] = None) -> Situation:
     )
 
 
+# What administrators set, by the name that the database announces a change of
+# it with (migration 0024).
+_SETTINGS = {
+    "inference_provider": lambda pool: inference_providers.refresh(pool),
+    "router_policy": lambda pool: router_policy.refresh(pool),
+    "model_rule": lambda pool: model_rules.refresh(pool),
+    "operational_mode": lambda pool: operational_mode.refresh(),
+}
+
+
+async def read_settings(pool, changed: Optional[set[str]] = None) -> None:
+    """Read again what administrators set: the registered engines, the
+    routing policy, the rules for the models and the operational mode; with
+    ``changed``, only those. Never raises; each part says itself what happens
+    while it can't be read."""
+    for name, read in _SETTINGS.items():
+        if changed is None or name in changed:
+            await read(pool)
+
+
 async def refresh(pool) -> None:
-    """Read again what routing needs: the registered engines, the routing
-    policy, the rules for the models, the operational mode, and the engines'
-    keys. Never raises; each part says itself what happens while it can't be
-    read."""
-    await inference_providers.refresh(pool)
-    await router_policy.refresh(pool)
-    await model_rules.refresh(pool)
-    await operational_mode.refresh()
+    """read_settings(), and the engines' keys. Never raises."""
+    await read_settings(pool)
     registry = inference_providers.registry()
     _stats.keep([NODES, CLUSTER, *(p["name"] for p in registry.providers)])
     try:

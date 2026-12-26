@@ -41,6 +41,7 @@ body { display: flex; height: 100vh; background: var(--bg); margin: 0;
 .hint strong { color: var(--text); }
 .link { color: var(--blue); font-size: 13px; text-decoration: none; }
 .failed { color: var(--danger); }
+.kit-warning { color: var(--warning); }
 .done { color: var(--success); }
 .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; }
 .card { background: var(--panel); border: 1px solid var(--border);

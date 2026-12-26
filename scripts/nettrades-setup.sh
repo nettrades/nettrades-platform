@@ -1300,8 +1300,7 @@ if [[ "$PROFILE" != node && "$PROFILE" != spoke && " ${PHASES[*]} " == *" "[23]"
     DOMAIN_GIVEN="$DOMAIN"
     nettrades_web_address "$ENV_FILE" || exit 1
     if [[ -n "$DOMAIN_GIVEN" && -f "$ENV_FILE" && "$DOMAIN" != "$(env_get DOMAIN "$ENV_FILE")" ]]; then
-        safe_sed_replace "$ENV_FILE" DOMAIN "$DOMAIN"
-        safe_sed_replace "$ENV_FILE" ADMIN_EMAIL "$ADMIN_EMAIL"
+        nettrades_save_web_address "$ENV_FILE"
         log_info "The web address is now $DOMAIN. Services that run already take it over with:"
         log_info "  cd deploy/docker && docker compose up -d"
     fi

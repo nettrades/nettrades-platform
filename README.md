@@ -122,7 +122,7 @@ The control plane for organisational AI.
 ### 3. NETTRADES Hub (Global / nettrades.ai)
 The public marketplace and brokerage plane. **Planned: there is no Hub to join yet.**
 - **GPU Marketplace:** Buy / sell idle GPU capacity across the federated network.
-- **Ask Someone:** Real-time expert consultation with Stripe escrow.
+- **Ask Someone:** Paid experts from outside the organisation - coming later. Asking your own experts already works on the Coordinator.
 - **Job Matching:** AI-driven candidate ↔ project matching across tenants.
 - **Federation:** Coordinates multi-tenant routing across many Coordinators.
 - *Perfect for: anyone who wants to monetise GPU capacity or access expert
@@ -130,7 +130,7 @@ The public marketplace and brokerage plane. **Planned: there is no Hub to join y
 
 ---
 
-> **Odoo is on its way out.** The Node has no Odoo. The Coordinator still installs it: the admin console and the web chat sign in through it. The platform's core is moving out of Odoo, which then stays as an optional connector ([ADR-043](DECISIONS.md), [plan](docs/developer/odoo-exit-plan.md)).
+> **Odoo is on its way out.** The Node has no Odoo. The Coordinator still installs it, but people sign in without it. The platform's core is moving out of Odoo, which then stays as an optional connector ([ADR-043](DECISIONS.md), [plan](docs/developer/odoo-exit-plan.md)).
 
 ---
 
@@ -322,18 +322,20 @@ The passwords are in `deploy/docker/.env`, a file that only you can read. Open t
 
 | What | Address | Sign in with |
 |---------|-------------|-------------|
-| Web chat | http://localhost:3002 | `admin` and `ODOO_ADMIN_PASSWORD`, or another user |
-| Admin console | http://localhost:3002/admin/login | `admin` and `ODOO_ADMIN_PASSWORD` |
+| Web chat | `https://YourDomainOrIP/chat` or https://localhost/chat | Your NETTRADES account |
+| Admin console | `https://YourDomainOrIP/admin` or https://localhost/admin | The same account |
 | Coordinator API | http://localhost:8000/health | An [application key](docs/developer/application-keys.md) for requests |
 | Grafana | http://localhost:3001 | `admin` and `GRAFANA_PASSWORD` |
 | Prometheus | http://localhost:9090 | `admin` and `PROMETHEUS_PASSWORD` |
 | Odoo | http://localhost:8069 | `admin` and `ODOO_ADMIN_PASSWORD` |
 | Keycloak (accounts) | http://localhost:8081 | See [Identity](docs/developer/identity.md) |
 
-These pages answer only on the server itself. From another computer, use an SSH tunnel and open the same address there:
+**Your first sign-in:** run `./scripts/nettrades first-sign-in` on the server. It shows the address, the e-mail address and the first password. At an IP address or `localhost` the browser warns about the certificate, because the server made it itself.
+
+The addresses with `http://localhost` answer only on the server itself. From another computer, use an SSH tunnel, for example for Grafana:
 
 ```bash
-ssh -L 3002:localhost:3002 youruser@ServerIPaddress
+ssh -L 3001:localhost:3001 youruser@ServerIPaddress
 ```
 
 The API and Odoo listen on the address in `HUB_BIND_IP` (`deploy/docker/.env`), at first `127.0.0.1`. Applications reach the [inference API](docs/developer/inference-api.md) through `https://<your domain>/api/v1`.
@@ -454,7 +456,7 @@ An administrator decides it, in the Coordinator's admin console under **AI model
 | ⚡ **The AI Router chooses** | Every request goes to the best model of the router's list that can begin soon. |
 | 👥 **People choose freely** | Any model that runs. A new installation starts like this. |
 
-A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications and agents follow the rule; the web chat and the chat on a single computer don't yet. [More about it](docs/developer/model-rules.md).
+A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications, agents and the web chat follow the rule; the chat on a single computer doesn't yet. In the web chat, people see only the models they may choose, and each answer says which model wrote it. [More about it](docs/developer/model-rules.md).
 
 ## 🚀 Key Features
 
@@ -471,7 +473,8 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Odoo through `odoo-proxy`; SAP, Salesforce and n8n through MCP. The retired `nettrades_bridge` addon is not used. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
-| **🧠️ Expert loop and fine tuning** - coming soon | Your experts review AI answers (Ask Someone, Good Answer); their corrections fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
+| **🙋 [Ask an expert](docs/user/ask-someone.md)** | A colleague who knows the subject checks an answer of the AI, or answers instead. It works from the chat, without the internet and without leaving your organisation. |
+| **🧠️ Fine tuning from expert answers** - coming soon | The corrections of your experts fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
 | **🖥️ [GPU Marketplace - coming soon](docs/developer/distributed-gpu-network-trusted-vs-untrusted.md)** | Distributed GPU sharing. Based on company policy and set in the configuration screens|
 
 
@@ -1230,7 +1233,7 @@ NETTRADES builds on the shoulders of many amazing open-source projects:
 
 The Coordinator is an organisation's control centre. People, applications and NODEs talk to it, and it decides which engine answers.
 
-> **Status.** This is what runs today. The web chat and the admin console still sign in through Odoo, until their own sign-in is finished (ADR-043).
+> **Status.** This is what runs today. People sign in with the platform's own accounts, in Keycloak (ADR-034).
 
 ```mermaid
 flowchart TB
@@ -1257,7 +1260,7 @@ flowchart TB
     end
     Connectors["Connectors: Odoo and others"]
     Apps --> Traefik --> API
-    Chat --> API
+    Chat --> Traefik
     Launcher --> API
     API --> Rules --> Router --> Engines
     API --> Agents --> Router

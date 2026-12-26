@@ -74,7 +74,7 @@ control plane.
 
 | Where | What depends on Odoo | Replacement |
 |---|---|---|
-| `src/core/app.py` | the optional node inventory copy (`gpu.node`, `NETTRADES_ODOO_NODE_IMPORT`) | `nettrades_infra` (#158 part 1); clusters and `/cluster/{id}` read `nettrades_infra` since #24 |
+| `src/core/app.py` | none since #24: NODEs and GPU workers enrol with the Coordinator, and nodes and clusters are in `nettrades_infra` | done (#24) |
 | `src/core/supervisor.py`, `rpc_scheduler.py` | none since #24: clusters, layer assignment, failover policy and warm spares are in `nettrades_rpc_cluster` and `nettrades_rpc_node` (`cluster_store.py`) | done (#24 part 2) |
 | `src/core/tools/llm_factory.py` | none since #25: the local engine's settings come from `.env` (`LLM_BASE_URL`, `MODEL_NAME`); other providers are registered (`inference_providers.py`, keys in OpenBao) and chosen by `placement.py` | done (#25) |
 | `src/core/routes/wireguard.py` | none since #265: peers are in `nettrades_wireguard_peer` (`wireguard_peers.py`); the unused `tools/wireguard_manager.py` is deleted | done (#265) |
@@ -83,9 +83,9 @@ control plane.
 | `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; the vision agent's bridge call is removed (#17) |
 | `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | **Removed** (#185): the mode is in `nettrades_infra` (`operational_mode.py`); the ADR-037 data classes are still to come |
 | `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | removed; sign-in goes through Keycloak (ADR-034) |
-| `nettrades-ui` (`admin.py`, `main.py`) | **user login through Odoo** (`/web/session/authenticate`), admin from Odoo groups; calls `/api/gpu/nodes` and `/api/bridge/discovery/peers` on the proxy, which don't exist | **Keycloak on the Coordinator** (ADR-034): sign-in through Keycloak, with the customer's identity provider behind it; roles in NETTRADES' tables; node and peer data from the Coordinator API |
+| `nettrades-ui` (`admin.py`, `main.py`) | none since #555 | done: sign-in through **Keycloak on the Coordinator** (ADR-034), roles in NETTRADES' tables, and requests to the Coordinator API as the person |
 | Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. The Launcher signs in through Keycloak in the system browser (RFC 8252). `install-modules` and the Odoo password are removed (closes M1). |
-| Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `nettrades-ui`, `langgraph-server` and `redirector` depend on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
+| Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `langgraph-server` and `redirector` depend on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
 | Scripts (30 files) | Odoo install, module install, admin setup, backups of the Odoo database and filestore, health checks | removed or simplified; `verify-deployment.sh` drops its Odoo checks |
 | CI (`ci-cd.yml`, `tests.yml`, `deploy.yml`) | Odoo module checks, `audit-views.py` | removed or moved with the Odoo code (§7) |
 | Docs (72 files) and ADRs | Odoo as part of the platform | updated (§9) |

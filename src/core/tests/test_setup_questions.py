@@ -322,10 +322,55 @@ def test_the_domain_option_changes_an_existing_installation(computer):
     assert computer.values() == {
         "DOMAIN": "ai.example.org",
         "ADMIN_EMAIL": "admin@ai.example.org",
+        "NETTRADES_ID_HOST": "id.ai.example.org",
     }
     # Running again without the option keeps it, and doesn't ask.
     assert computer.setup("all")[2] == []
     assert computer.values()["DOMAIN"] == "ai.example.org"
+
+
+@pytest.mark.parametrize(
+    "domain, before, after",
+    [
+        ("ai.example.org", "", "id.ai.example.org"),
+        # An IP address, localhost and a device's own name have none below them.
+        ("192.0.2.10", "", "192.0.2.10"),
+        ("localhost", "", "localhost"),
+        ("nas.local", "id.nas.local", "id.nas.local"),
+        ("nas.local", "192.0.2.10", "nas.local"),
+        # Somebody chose another one for this name.
+        ("ai.example.org", "login.ai.example.org", "login.ai.example.org"),
+        # The address has changed.
+        ("ai.example.org", "192.0.2.10", "id.ai.example.org"),
+        ("192.0.2.10", "id.ai.example.org", "192.0.2.10"),
+    ],
+)
+def test_where_people_sign_in_follows_the_address(tmp_path, domain, before, after):
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"DOMAIN=old\nOTHER=1\nNETTRADES_ID_HOST={before}\n")
+    r = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -euo pipefail; source "$1/lib/common.sh"; source "$1/lib/web-address.sh"'
+            '; DOMAIN="$2" ADMIN_EMAIL=a@b.example; nettrades_save_web_address "$3"',
+            "x",
+            str(SCRIPTS),
+            domain,
+            str(env_file),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, r.stderr
+    values = dict(x.split("=", 1) for x in env_file.read_text().split() if "=" in x)
+    values = {k: v.strip("'\"") for k, v in values.items()}
+    assert values == {
+        "DOMAIN": domain,
+        "OTHER": "1",
+        "ADMIN_EMAIL": "a@b.example",
+        "NETTRADES_ID_HOST": after,
+    }
 
 
 # -----------------------------------------------------------------------------

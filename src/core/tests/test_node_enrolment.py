@@ -312,8 +312,8 @@ def test_revoke(infra):
             pool, token=token, public_key=pub, hostname="a", endpoint="10.44.0.7"
         )
         assert (await ne.active_credential(pool, key))["public_key"] == pub
-        assert await ne.revoke(pool, key) is True
-        assert await ne.revoke(pool, key) is False  # already revoked
+        assert await ne.revoke(pool, key, revoked_by="ada") is True
+        assert await ne.revoke(pool, key, revoked_by="ada") is False  # already revoked
         assert await ne.active_credential(pool, key) is None
         return key
 
@@ -343,7 +343,6 @@ def _client(
 ):
     monkeypatch.setenv("INFRA_DATABASE_URL", infra)
     monkeypatch.setenv("CHECKPOINT_DATABASE_URL", pg_database())
-    monkeypatch.setenv("NETTRADES_ODOO_NODE_IMPORT", "off")
     monkeypatch.setenv("LANGGRAPH_API_KEY", SERVICE_KEY)
     import app as app_module
     from node_health import get_health_monitor

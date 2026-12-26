@@ -10,6 +10,7 @@
 #   nettrades upgrade [--dry-run]          # Install the newest release now
 #   nettrades rollback                     # Back to the version before that
 #   nettrades updates                      # Version, policy, last updates
+#   nettrades first-sign-in                # Address and first password of the administrator
 #   nettrades status                       # One line per subsystem (status.sh)
 #   nettrades doctor [--verbose]           # Every check, with a fix per failure
 #   nettrades backup [backup.sh options]   # Back up now (backup.sh)
@@ -36,6 +37,20 @@ case "${1:-}" in
         fi
         # A checkout: add new modules without forcing a full re-run
         ./scripts/nettrades-setup.sh "$@" --auto --upgrade
+        ;;
+    first-sign-in)
+        # Made by init-keycloak.sh. Of no use after the first sign-in, because
+        # the password has to be changed there.
+        if ! email="$("$SCRIPT_DIR/init-openbao.sh" admin-get FIRST_ADMIN_EMAIL 2>/dev/null)" \
+            || ! password="$("$SCRIPT_DIR/init-openbao.sh" admin-get FIRST_ADMIN_PASSWORD 2>/dev/null)"; then
+            echo "There is none. scripts/init-keycloak.sh makes it." >&2
+            exit 1
+        fi
+        domain="$(sed -n 's/^DOMAIN=//p' "$PROJECT_ROOT/deploy/docker/.env" | tail -1 | tr -d "\"' ")"
+        echo "Address:   https://$domain/admin"
+        echo "E-mail:    $email"
+        echo "Password:  $password"
+        echo "You choose your own password at the first sign-in. This one ends then."
         ;;
     rollback)
         exec bash "$SCRIPT_DIR/nettrades-updater" rollback

@@ -174,7 +174,7 @@ Not in the same private network: NODEs and GPU workers talk to the Coordinator o
 
 ### How do I reach the services from outside?
 
-Traefik takes the requests on ports 80 and 443 and sends them on by host name and path. Your domain needs a DNS record that points to the server, and so does each subdomain that you use. The admin console and the web chat answer only on the server itself ([how to open them](getting-started.md#open-it)).
+Traefik takes the requests on ports 80 and 443 and sends them on by host name and path. Your domain needs a DNS record that points to the server, and so does each subdomain that you use. The web chat is at `/chat` and the admin console at `/admin` ([how to open them](getting-started.md#open-it)).
 
 ### How do I check if the platform is healthy?
 

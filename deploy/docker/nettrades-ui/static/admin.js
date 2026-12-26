@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, ModeSwitch, ModelRule */
+/* global h, ExpertsAdmin, ModeSwitch, ModelRule, SettingsList */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -69,6 +69,10 @@ async function askCoordinator(method, path, body) {
 }
 const modelPanel = ModelRule.panel({ call: askCoordinator });
 byId('tab-models').append(modelPanel);
+const settingsPanel = SettingsList.panel({ call: askCoordinator });
+byId('tab-settings').append(settingsPanel);
+const expertsPanel = ExpertsAdmin.panel({ call: askCoordinator });
+byId('tab-experts').append(expertsPanel);
 
 // -----------------------------------------------------------------------------
 // The lists
@@ -228,6 +232,107 @@ const loadRouting = () => fill('routing-list', async () => {
 });
 
 // -----------------------------------------------------------------------------
+// Background jobs (#273)
+// -----------------------------------------------------------------------------
+let jobNote = ''; // why the last change was refused
+
+/** Seconds in the largest unit that fits: "1 day", "10 minutes". */
+function duration(seconds) {
+    const [size, name] = [[86400, 'day'], [3600, 'hour'], [60, 'minute'], [1, 'second']].find(([n]) => seconds % n === 0);
+    return `${seconds / size} ${name}${seconds === size ? '' : 's'}`;
+}
+
+/** Changes or starts a job, and shows the list again with what the Coordinator said. */
+async function onJob(method, path, body) {
+    const r = await askCoordinator(method, path, body);
+    const said = r.data && typeof r.data.detail === 'string' ? r.data.detail : r.error || `HTTP ${r.status}`;
+    jobNote = r.ok ? '' : `Not done: ${said}`;
+    await loadJobs();
+}
+
+/** The choices for the time between two runs. The one in use is always among them. */
+function howOften(job) {
+    const times = [...new Set([600, 3600, 6 * 3600, 86400, 7 * 86400, job.every_seconds, job.default_every_seconds])].sort((a, b) => a - b);
+    const change = (e) => {
+        const every = Number(e.target.value);
+        return onJob('PUT', `/jobs/${job.name}`, { enabled: job.enabled, every_seconds: every === job.default_every_seconds ? null : every });
+    };
+    return h('select', { change, 'aria-label': `How often ${job.name} runs` },
+        times.map((t) => h('option', { value: t, selected: t === job.every_seconds }, `every ${duration(t)}${t === job.default_every_seconds ? ' (default)' : ''}`)));
+}
+
+const loadJobs = () => fill('jobs-list', async () => {
+    const r = await askCoordinator('GET', '/jobs');
+    if (!r.ok) throw new Error(r.error || `HTTP ${r.status}`);
+    const time = (t) => (t ? new Date(t).toLocaleString() : '—');
+    const state = (job) => (job.last_state
+        ? [pill(job.last_state !== 'failed', job.last_state), h('div', { class: 'hint' }, time(job.last_finished_at || job.last_started_at), job.last_error && ` ${job.last_error}`)]
+        : 'not yet');
+    return [
+        jobNote && note(jobNote, 'failed'),
+        table(['Job', 'How often', 'Last run', 'Next run', ''], r.data.map((job) => [
+            [h('strong', {}, job.about || job.name), h('div', { class: 'hint' }, job.name)],
+            job.every_seconds ? howOften(job) : 'when it is needed',
+            state(job),
+            job.every_seconds ? (job.enabled ? time(job.next_run_at) : 'switched off') : '—',
+            job.every_seconds && h('div', { class: 'row' },
+                h('button', { class: 'btn btn-secondary', click: () => onJob('POST', `/jobs/${job.name}/run`) }, 'Run now'),
+                h('button', { class: 'btn btn-secondary', click: () => onJob('PUT', `/jobs/${job.name}`, { enabled: !job.enabled, every_seconds: job.every_seconds === job.default_every_seconds ? null : job.every_seconds }) }, job.enabled ? 'Switch off' : 'Switch on')),
+        ])),
+    ];
+});
+
+// -----------------------------------------------------------------------------
+// Changes: what was changed, by whom and when (#275)
+// -----------------------------------------------------------------------------
+const PARTS = {
+    application_key: 'API keys', file: 'Files', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
+    model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
+    router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', wireguard: 'WireGuard',
+};
+
+/** What a change record holds, as text: "every_seconds: 600 → 3600". Of a value before and after, only what differs. */
+function whatChanged(detail) {
+    const text = (v) => (v === null || v === undefined ? 'none' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+    const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+    if (!('previous' in detail && 'now' in detail)) return Object.entries(detail).map(([k, v]) => `${k}: ${text(v)}`);
+    const { previous, now } = detail;
+    if (!isObject(previous) || !isObject(now)) return [`${text(previous)} → ${text(now)}`];
+    return [...new Set([...Object.keys(previous), ...Object.keys(now)])]
+        .filter((k) => text(previous[k]) !== text(now[k]))
+        .map((k) => `${k}: ${text(previous[k])} → ${text(now[k])}`);
+}
+
+let olderChanges = []; // the pages before the one on the screen, the newest first
+
+const loadChanges = () => { olderChanges = []; return showChanges(); };
+
+const showChanges = (before) => fill('changes-list', async () => {
+    const query = new URLSearchParams({ limit: 50 });
+    if (byId('changes-part').value) query.set('domain', byId('changes-part').value);
+    if (before) query.set('before', before);
+    const r = await askCoordinator('GET', `/audit?${query}`);
+    if (!r.ok) throw new Error(r.error || (r.data && typeof r.data.detail === 'string' ? r.data.detail : `HTTP ${r.status}`));
+    const { changes, next } = r.data;
+    const newer = () => { olderChanges.pop(); return showChanges(olderChanges.at(-1)); };
+    const older = () => { olderChanges.push(next); return showChanges(next); };
+    return [
+        changes.length ? table(['When', 'Part', 'What', 'By'], changes.map((c) => [
+            new Date(c.changed_at).toLocaleString(),
+            PARTS[c.domain] || c.domain,
+            [h('strong', {}, c.action.replaceAll('_', ' ')), ` ${c.target}`, whatChanged(c.detail).map((line) => h('div', { class: 'hint' }, line))],
+            c.changed_by_name || c.changed_by || '—',
+        ])) : note('Nothing was changed here yet.'),
+        h('div', { class: 'row' },
+            olderChanges.length > 0 && h('button', { class: 'btn btn-secondary', click: newer }, 'Newer'),
+            next && h('button', { class: 'btn btn-secondary', click: older }, 'Older')),
+    ];
+});
+byId('changes-part').append(h('option', { value: '' }, 'Everything'),
+    ...Object.entries(PARTS).sort((a, b) => a[1].localeCompare(b[1])).map(([value, name]) => h('option', { value }, name)));
+byId('changes-part').addEventListener('change', loadChanges);
+
+// -----------------------------------------------------------------------------
 // The log: what a backup, a restore or a test says while it runs
 // -----------------------------------------------------------------------------
 function appendLog(line) {
@@ -265,6 +370,34 @@ async function loadBackups() {
         : [h('option', { value: '' }, 'No backups')]));
 }
 
+// -----------------------------------------------------------------------------
+// The recovery kit (#240)
+// -----------------------------------------------------------------------------
+const KIT_COMMAND = './scripts/recovery-kit.sh create';
+const KIT_GUIDE = 'docs/developer/backup-and-restore.md'; // in the NETTRADES folder: it is there without the internet too
+
+/** When the last kit was made, and what to do when there is none or it is out of date. */
+async function loadRecoveryKit() {
+    const r = await askCoordinator('GET', '/recovery-kit');
+    const box = byId('recovery-kit');
+    if (!r.ok) {
+        box.replaceChildren(note("The Coordinator can't say when the last recovery kit was made."));
+        return;
+    }
+    const time = (t) => new Date(t).toLocaleString();
+    const { state, last_kit_at: made, keys_changed_at: changed } = r.data;
+    const text = {
+        none: 'No recovery kit yet.',
+        outdated: `Last recovery kit: ${made && time(made)}. The key files changed after it, on ${changed && time(changed)}, so it is out of date.`,
+        current: `Last recovery kit: ${made && time(made)}.`,
+    }[state];
+    box.replaceChildren(h('p', { class: state === 'current' ? '' : 'kit-warning' }, state === 'current' ? '✅ ' : '⚠️ ', text));
+    if (state !== 'current') {
+        box.append(h('p', {}, 'Make a new one on the Coordinator, in the NETTRADES folder: ', h('code', {}, KIT_COMMAND)));
+    }
+    box.append(h('p', { class: 'hint' }, 'The guide, in the same folder: ', h('code', {}, KIT_GUIDE)));
+}
+
 async function restore(path) {
     if (path && confirm('WARNING: This will overwrite all existing data.')) await follow('/admin/api/restore', { backup_path: path });
 }
@@ -278,6 +411,7 @@ async function loadRepository() {
 let repositoryIsShown = false;
 function openBackups() {
     say(loadBackups);
+    say(loadRecoveryKit);
     // Only once: what somebody is typing there stays.
     if (!repositoryIsShown) say(async () => { await loadRepository(); repositoryIsShown = true; });
 }
@@ -292,7 +426,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting };
+const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
 
 const ACTIONS = {
     ...LISTS,
