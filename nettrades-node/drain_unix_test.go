@@ -111,12 +111,12 @@ func TestStoppingWorkerDrainsBeforeRPCServerStops(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A fake rpc-server: it writes "stopped" to its log when it gets
+	// A fake rpc-server: it names one graphics card, and writes "stopped" to its log when it gets
 	// SIGTERM, so the test knows when it was stopped.
 	rpcDir, account := workerAccount(t)
 	rpcLog := filepath.Join(rpcDir, "rpc.log")
 	rpcBin := filepath.Join(rpcDir, "rpc-server")
-	script := "#!/bin/sh\ntrap 'echo stopped >> \"$NT_TEST_RPC_LOG\"; exit 0' TERM\necho started >> \"$NT_TEST_RPC_LOG\"\nwhile :; do sleep 0.05; done\n"
+	script := "#!/bin/sh\nif [ \"$2\" = list ]; then echo 'available devices:' >&2; echo '  CUDA0: Test GPU (8192 MiB, 8000 MiB free)'; exit 1; fi\ntrap 'echo stopped >> \"$NT_TEST_RPC_LOG\"; exit 0' TERM\necho started >> \"$NT_TEST_RPC_LOG\"\nwhile :; do sleep 0.05; done\n"
 	if err := os.WriteFile(rpcBin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

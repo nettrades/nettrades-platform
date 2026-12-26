@@ -585,20 +585,18 @@ a vision projector.
 **Worker role.** On a computer set aside for a Coordinator, the daemon
 also runs llama.cpp's `rpc-server`, which the Coordinator uses to spread one
 model over several computers (ADR-047). This replaces the Python agent.
-On a dedicated Linux computer, `scripts/install-node.sh` builds the daemon
+On a dedicated Linux computer, `scripts/install-node.sh` installs the daemon
 and `rpc-server`, enrols the computer and runs the daemon as the system
 service `nettrades-node` ([Installing a GPU worker](gpu-worker.md)). By
 hand, for a computer someone signs in to, `install` writes a per-user
 service:
 
 ```bash
-nettrades-node install --role worker --rpc-host 10.8.0.2 \
-    --rpc-bin /opt/llama-rpc/rpc-server
+nettrades-node install --role worker --rpc-host 10.8.0.2
 ```
 
-- One `rpc-server` per NVIDIA or AMD GPU, each pinned to its GPU
-  (`CUDA_VISIBLE_DEVICES` / `HIP_VISIBLE_DEVICES`), on ports from
-  `--rpc-port` (default 50052) upwards. With no GPU, one CPU process.
+- One `rpc-server` per graphics card, each with its card's name (`-d`, for
+  example `Vulkan0` or `CUDA0`), on ports from `--rpc-port` (default 50052) upwards. With no GPU, one CPU process.
 - `rpc-server` has no authentication, so it listens on **one** IP address:
   the WireGuard or LAN address given in `--rpc-host`. Every-interface
   addresses, host names and public addresses are refused: over the
@@ -651,12 +649,16 @@ nettrades-node install --role worker --rpc-host 10.8.0.2 \
   account, `--rpc-account` (default `nettrades-rpc`), with the video and
   render groups. If that account is missing, `rpc-server` is not started.
   Under the per-user service it runs as that user.
-- `rpc-server` is not in the NODE bundle. `scripts/install-node.sh` builds
-  it for the computer's graphics cards. By hand, take the same release of
-  llama.cpp as the Coordinator's engine
-  ([RPC fabric](rpc-fabric.md#the-same-release-everywhere)) and give its path
-  with `--rpc-bin`. AMD cards that need `HSA_OVERRIDE_GFX_VERSION` take it
-  from the service's environment.
+- `rpc-server` is in the NODE bundle for Windows, macOS and Linux on x64,
+  next to `llama-server` and of the same release. `--rpc-bin` names another
+  one, which must be the same release of llama.cpp as the Coordinator's engine
+  ([RPC fabric](rpc-fabric.md#the-same-release-everywhere)).
+- The daemon asks `rpc-server` which graphics cards it can use, and starts
+  one process for each (`internal/worker/devices.go`). A card that a build
+  offers twice, through CUDA and through Vulkan, counts once. A worker with an
+  NVIDIA or AMD card that `rpc-server` can't use does not start, and says why.
+- For an `rpc-server` compiled with ROCm: AMD cards that need
+  `HSA_OVERRIDE_GFX_VERSION` take it from the service's environment.
 - `install` checks every flag before it stops the running service, so a
   mistake leaves the installed service as it was. On Windows, `install`
   accepts only `--grant-user`; the worker role is installed on Linux.

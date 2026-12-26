@@ -27,6 +27,11 @@ import (
 // The daemon test spawns this test binary as a fake llama-server, the same
 // technique os/exec's own tests use. NT_FAKE_LLAMA switches TestMain into it.
 func TestMain(m *testing.M) {
+	if os.Getenv("NT_FAKE_RPC") == "1" && len(os.Args) == 3 && os.Args[2] == "list" {
+		fmt.Fprintln(os.Stderr, "available devices:")
+		fmt.Println("  CPU: A processor (64000 MiB, 64000 MiB free)")
+		os.Exit(1)
+	}
 	// The daemon starts the fake engine through `sandbox-exec` (#190) on a
 	// kernel with Landlock, with this test binary as "this program": so
 	// every daemon test below also runs the engine confined.

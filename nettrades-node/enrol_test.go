@@ -152,7 +152,7 @@ func TestRunArgsForTheWorkerRole(t *testing.T) {
 
 func TestWorkerNeverStartsOnEveryInterface(t *testing.T) {
 	o := options{RPCBin: "rpc-server", RPCHost: "0.0.0.0", RPCPort: 50052, RPCAccount: "nettrades-rpc"}
-	if w, err := startWorkers(context.Background(), o, gpu.Result{}, t.Logf); err == nil || w != nil {
+	if w, err := startWorkers(context.Background(), o, gpu.Result{}, t.Logf); err == nil || w != nil || !strings.Contains(err.Error(), "one address only") {
 		t.Fatalf("0.0.0.0 must be refused before anything starts: %v", err)
 	}
 }

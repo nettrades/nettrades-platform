@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,9 +15,12 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
 )
 
+// The rpc-server of these tests is this program (TestMain): one on a computer
+// without a graphics card.
 func workerOptions(t *testing.T) options {
 	t.Helper()
-	o, err := parseRunArgs([]string{"--role", "worker", "--rpc-host", "10.44.0.7", "--rpc-bin", "/bin/true", "--data-dir", t.TempDir()})
+	t.Setenv("NT_FAKE_RPC", "1")
+	o, err := parseRunArgs([]string{"--role", "worker", "--rpc-host", "10.44.0.7", "--rpc-bin", os.Args[0], "--data-dir", t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

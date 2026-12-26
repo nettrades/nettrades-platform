@@ -10,9 +10,10 @@
 //	- rpc-server has no authentication or encryption, so it listens only on
 //	  one specific address (the WireGuard or LAN address), never on every
 //	  interface: Plan refuses 0.0.0.0, ::, host names and multicast.
-//	- One process per GPU, pinned with CUDA_VISIBLE_DEVICES (NVIDIA) or
-//	  HIP_VISIBLE_DEVICES (AMD); ports BasePort, BasePort+1, ... Other GPUs
-//	  (Intel, Apple) share one process; no GPU means one CPU process.
+//	- One process per GPU that rpc-server can use (devices.go), chosen with
+//	  -d; ports BasePort, BasePort+1, ... No GPU means one CPU process. To
+//	  keep a GPU for yourself, hide it from the daemon with
+//	  CUDA_VISIBLE_DEVICES, HIP_VISIBLE_DEVICES or GGML_VK_VISIBLE_DEVICES.
 //	- No memory flag: rpc-server's --mem takes megabytes in some llama.cpp
 //	  builds and a fraction in others, and an unknown option makes it exit
 //	  and restart forever. The GPU memory reserve works through the
@@ -50,15 +51,16 @@ type Config struct {
 	Bin      string     // rpc-server binary
 	Host     string     // the one address to listen on
 	BasePort int        // first port
-	GPUs     []gpu.Info // detected GPUs
+	Devices  []Device   // the GPUs rpc-server can use
+	GPUs     []gpu.Info // what the makers' tools say about the GPUs
 }
 
 // Proc is one planned rpc-server process.
 type Proc struct {
 	Args   []string // after the binary
-	Env    []string // added to the daemon's environment
 	Port   int
-	Device string // for logs and status: "nvidia:0 <name>", or "cpu"
+	Device string    // for logs and status: "CUDA0 <name>", or "cpu"
+	GPU    *gpu.Info // nil on the processor
 }
 
 // Plan decides the rpc-server processes for the GPUs in c.
@@ -70,36 +72,18 @@ func Plan(c Config) ([]Proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	type dev struct{ env, label string }
-	var devs []dev
-	shared := false
-	for _, g := range c.GPUs {
-		label := fmt.Sprintf("%s:%d %s", g.Vendor, g.Index, g.Name)
-		switch g.Vendor {
-		case "nvidia":
-			devs = append(devs, dev{"CUDA_VISIBLE_DEVICES=" + strconv.Itoa(g.Index), label})
-		case "amd":
-			devs = append(devs, dev{"HIP_VISIBLE_DEVICES=" + strconv.Itoa(g.Index), label})
-		default:
-			if !shared { // Intel, Apple: one process sees them all
-				devs = append(devs, dev{"", g.Vendor})
-				shared = true
-			}
-		}
+	n := max(len(c.Devices), 1)
+	if c.BasePort < 1024 || c.BasePort+n-1 > 65534 {
+		return nil, fmt.Errorf("worker: base port %d can't hold %d rpc-server ports (1024 to 65534)", c.BasePort, n)
 	}
-	if len(devs) == 0 {
-		devs = append(devs, dev{"", "cpu"})
+	listen := func(i int) []string { return []string{"-H", host, "-p", strconv.Itoa(c.BasePort + i)} }
+	if len(c.Devices) == 0 {
+		return []Proc{{Args: listen(0), Port: c.BasePort, Device: "cpu"}}, nil
 	}
-	if c.BasePort < 1024 || c.BasePort+len(devs)-1 > 65534 {
-		return nil, fmt.Errorf("worker: base port %d can't hold %d rpc-server ports (1024 to 65534)", c.BasePort, len(devs))
-	}
-	procs := make([]Proc, 0, len(devs))
-	for i, d := range devs {
-		p := Proc{Args: []string{"-H", host, "-p", strconv.Itoa(c.BasePort + i)}, Port: c.BasePort + i, Device: d.label}
-		if d.env != "" {
-			p.Env = []string{d.env}
-		}
-		procs = append(procs, p)
+	procs := make([]Proc, 0, n)
+	for i, g := range cards(c.Devices, c.GPUs) {
+		d := c.Devices[i]
+		procs = append(procs, Proc{Args: append(listen(i), "-d", d.ID), Port: c.BasePort + i, Device: d.ID + " " + d.Name, GPU: &g})
 	}
 	return procs, nil
 }
@@ -127,17 +111,16 @@ func Backends(host string, procs []Proc) []string {
 	return out
 }
 
-// ReportedVRAM is the GPU memory each GPU offers the Coordinator: its total
-// less the host safety reserve (more when the GPU drives a display, or when
-// that is unknown), never below zero.
-func ReportedVRAM(gpus []gpu.Info) []int64 {
-	out := make([]int64, 0, len(gpus))
-	for _, g := range gpus {
-		v := g.VRAMTotalMiB - int64(hostsafety.ReserveMiB(g.Display != gpu.DisplayOff))
-		if v < 0 {
-			v = 0
+// ReportedVRAM is the GPU memory each rpc-server offers the Coordinator, in
+// the order of its ports: the card's total less the host safety reserve (more
+// when the card drives a display, or when that is unknown), never below zero.
+func ReportedVRAM(procs []Proc) []int64 {
+	out := make([]int64, 0, len(procs))
+	for _, p := range procs {
+		if p.GPU == nil {
+			continue
 		}
-		out = append(out, v)
+		out = append(out, max(p.GPU.VRAMTotalMiB-int64(hostsafety.ReserveMiB(p.GPU.Display != gpu.DisplayOff)), 0))
 	}
 	return out
 }
