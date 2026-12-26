@@ -215,6 +215,8 @@ P = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             "application/vnd.oasis.opendocument.text",
         ),
     ],
+    # The content of a ZIP file has the time in it, and a name must not change.
+    ids=lambda v: v if isinstance(v, str) else "",
 )
 def test_the_type_comes_from_the_content(head, name, expected):
     assert file_checks.media_type(head[: file_checks.HEAD], name) == expected
@@ -335,7 +337,8 @@ def test_upload_read_list_and_delete(setup):
     # On the disk nothing of it can be read, also not its name.
     (stored,) = setup.on_disk()
     raw = stored.read_bytes()
-    assert b"PDF" not in raw and b"salary" not in raw and bytes(100) not in raw
+    # Not shorter pieces: three letters are in 2 MB of random bytes by chance.
+    assert PDF[:9] not in raw and b"the salary" not in raw and bytes(100) not in raw
     assert stored.name == f["file_id"]
 
     url = f"/files/{f['file_id']}"
