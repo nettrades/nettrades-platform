@@ -24,7 +24,7 @@ ADD --checksum=sha256:ce741e5642c4208b35a83de83a63601f9a406efa9203ed35469850d02d
 
 FROM engine-${TARGETARCH} AS engine
 
-FROM python:3.12.13-slim
+FROM python:3.12.15-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 libstdc++6 \
