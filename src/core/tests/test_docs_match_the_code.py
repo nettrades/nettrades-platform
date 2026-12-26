@@ -358,7 +358,6 @@ NOTE = re.compile(r"^(?:> )?\*\*(?:Status|Availability|Direction)\b", re.M)
 # the connected systems. They don't draw it as the platform's core.
 ODOO_BELONGS = {
     "docs/developer/connector-architecture.md": "one of the connected systems",
-    "docs/developer/troubleshooting.md": "how to find a fault in the service",
 }
 
 

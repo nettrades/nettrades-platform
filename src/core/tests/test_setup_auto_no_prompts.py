@@ -304,19 +304,18 @@ def test_help_matches_what_the_profiles_do(tmp_path):
     proc, _, _ = _run_help(tmp_path, "--help")
     out = re.sub(r"\x1b\[[0-9;]*m", "", proc.stdout)
     assert "\\033" not in proc.stdout  # colours, not escape text
-    for n, name in enumerate(
-        [
-            "System Preparation",
-            "Development Environment",
-            "Single-VM Deployment",
-            "Kubernetes Scaling",
-            "Module Installation",
-            "Monitoring Setup",
-            "Inference Backend Deployment",
-        ]
+    for n, name in (
+        (0, "System Preparation"),
+        (1, "Development Environment"),
+        (2, "Single-VM Deployment"),
+        (3, "Kubernetes Scaling"),
+        (5, "Monitoring Setup"),
+        (6, "Inference Backend Deployment"),
     ):
         assert re.search(r"^\s+%d\s+%s" % (n, name), out, re.M), name
-    assert re.search(r"^\s+all\s+:.*0 \+ 1 \+ 2 \+ 4 \+ 5 \+ 6", out, re.M)
+    # 4 installed the Odoo modules (#269). No other phase takes its number.
+    assert not re.search(r"^\s+4\s", out, re.M)
+    assert re.search(r"^\s+all\s+:.*0 \+ 1 \+ 2 \+ 5 \+ 6", out, re.M)
     assert "--with-router" not in out and "bridge" not in out
     for tier in ("HUB", "Coordinator", "NODE"):
         assert re.search(r"^\s+%s\s" % tier, out, re.M), tier
@@ -329,9 +328,9 @@ def test_profiles_and_phases_agree():
     setup = (SCRIPTS / "nettrades-setup.sh").read_text()
     # One table, for a profile on the command line and for the answer to "What
     # do you want to install?". It knows the tier names.
-    assert setup.count("coordinator|sub-hub) PHASES=(0 1 2 4 5 6)") == 1
+    assert setup.count("coordinator|sub-hub) PHASES=(0 1 2 5 6)") == 1
     assert setup.count("node|spoke) PHASES=(2)") == 1
-    assert setup.count("all)       PHASES=(0 1 2 4 5 6)") == 1
+    assert setup.count("all)       PHASES=(0 1 2 5 6)") == 1
     assert len(re.findall(r"PHASES=\(0", setup)) == 5  # no second table
     # A Coordinator deploys the full stack, which phase-deploy.sh runs only
     # in "hub" mode (test_phase_deploy_role.py runs it with each profile).

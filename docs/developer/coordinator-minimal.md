@@ -1,31 +1,17 @@
-# Coordinator Without Odoo
+# What a Coordinator needs
 
-## The exit criterion
-ADR-020: **Stop Odoo. Demo claims 2 and 4 still pass.** This document describes the deployment that satisfies that criterion.
+The smallest set of services with which a Coordinator works. The installation starts more: [Coordinator on one server](single-vm-deployment.md) has all of them.
 
-## Services
-The Coordinator runs these containers (or processes):
 | Service | Purpose |
 |---|---|
-| `langgraph-server` | LangGraph supervisor, failover routing, node registry, admin API |
-| `postgres` | Databases `nettrades_infra` (operational state) and `checkpoints` (LangGraph state) |
-| `valkey` | Session cache, mode cache, rate limiting |
-| `openbao` | Secret management (ADR-022) |
-| `openbao-unseal` | Sidecar — unseals the vault on restart |
-| `nettrades-ui` | Browser-based chat + admin console. People sign in through Keycloak |
+| `langgraph-server` | API, AI Router, agents, registry of computers |
+| `postgres` | The databases `nettrades_infra`, `checkpoints` and `keycloak` |
+| `valkey` | Web sessions |
+| `openbao`, `openbao-unseal` | Secrets (ADR-022) |
+| `keycloak` | Sign-in (ADR-034) |
+| `nettrades-ui`, `traefik` | Chat and administration in the browser |
 
-No `odoo` container. No `odoo-proxy`. No `llama-cpp` unless the operator chooses to add a local inference backend.
-
-## What the Coordinator does without Odoo
-- Node registry and heartbeat (ADR-008).
-- Model-aware routing and failover (ADR-007).
-- Session binding.
-- Secrets via OpenBao (ADR-022).
-- Admin console and audit (ADR-013).
-- Chat UI.
-
-## Adding a business system later
-An administrator [connects an ERP or CRM](../user/business-systems.md) on the screen, at any time and without a restart. Core inference is unaffected whether one is connected, absent or unreachable. Odoo is supported today; the [Connector Gateway](connector-architecture.md) takes an adapter for each other system.
+It needs no engine of its own: NODEs or [registered engines](inference-providers.md) can answer. It needs no business system either: an administrator [connects an ERP or CRM](../user/business-systems.md) on the screen, at any time and without a restart. Whether one is connected, absent or away changes nothing else.
 
 ## Deployment targets
 - **Ubuntu (native):** Docker Engine or Podman. Direct host networking. **No port forwarding needed.**

@@ -1,6 +1,6 @@
 # Database Schema
 
-**Status:** the tables of `nettrades_infra` as of migration 0028. A migration that adds a table adds it here.
+**Status:** the tables of `nettrades_infra` as of migration 0037. A migration that adds a table adds it here.
 
 The Coordinator runs a **single PostgreSQL 16 instance** with **three isolated
 logical databases**. The NODE has no database yet; one is planned (§4).
@@ -10,68 +10,7 @@ schedules, and (for `checkpoints`) lifecycles.
 
 ---
 
-## 1. Database `odoo` — Optional ERP
-
-| Property | Value |
-| :--- | :--- |
-| Purpose | Odoo CE ORM business data (only when the Odoo connector is enabled) |
-| ORM | Odoo 19 / 20 (`_sql_constraints` syntax required — see BUG-* entries) |
-| Access | Odoo container only. `src/core/` reaches it via `odoo-proxy` JSON-2 (preferred) or MCP (opt-in). |
-| `src/core` direct access | ❌ **Forbidden** (Invariant #3) |
-| Populated when | Coordinator operator enables the Odoo connector |
-
-### Odoo model documentation (preserved from legacy schema doc)
-
-The following models are the **NETTRADES Odoo modules** — the business-logic
-layer that lives inside the optional Odoo connector.
-
-#### `res.partner` extensions
-
-
-onboarding_step, linkedin_uid, github_username, upwork_id,
-profile_completeness, latitude, longitude, last_seen, is_online
-
-
-#### `nettrades.experience`
-Work history: `partner_id`, `job_title`, `company`, `start_date`, `end_date`,
-`description`, `is_current`.
-
-#### `nettrades.review`
-Reviews: `reviewer_id`, `reviewed_partner_id`, `project_id`, `rating` (1–5),
-`comment`.
-
-#### `good.answer.vote` + `llm.feedback`
-Voting and training-signal capture for the self-improving loop.
-Unique index: `(user_id, answer_id, answer_model)`.
-
-#### `user_field_reputation`
-Per-field reputation with 1 % daily decay cron (`_cron_decay_reputation`).
-
-#### `ft.dataset` / `ft.training.job`
-Fine-tuning dataset + job tracking. See BUG-021 note about the pending
-refactor to `llm.training.dataset`.
-
-#### `qualified.professional` / `expert.session` / `escrow.hold`
-Ask Someone lifecycle with Stripe escrow. `expert.session.status ∈ {pending,
-in_progress, completed, cancelled, disputed}`.
-
-#### `gpu.cluster` / `gpu.node`
-Marketplace GPU inventory + WireGuard mesh identity. Bound to hardware via
-TPM EK hash (or MAC fallback).
-
-#### `project.milestone` / `candidate` / `candidate.match` / `project.match`
-Job matching and freelance escrow lifecycle.
-
-#### `conversation`
-LangGraph thread state snapshots for medical/legal screening workflows.
-
-> **Transaction boundary:** All writes in a single Odoo request are wrapped in
-> one SQL transaction by the ORM. If the agent times out, the whole transaction
-> rolls back — the ERP never sees a partial write.
-
----
-
-## 2. Database `nettrades_infra` — Control Plane
+## 1. Database `nettrades_infra` — Control Plane
 
 | Property | Value |
 | :--- | :--- |
@@ -114,7 +53,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran (NODEs, RPC cluster or registered engine), engines tried, data class, status, tokens and timings; never the prompt, the answer or a key (#26, #435, #437) | Shipped (0014, 0017, 0020) |
 | `nettrades_router_policy`, `nettrades_router_policy_change` | The [AI Router](ai-router.md)'s settings, one row: failover, attempts, wait target, time to begin, the list for `auto`; a record per change (#435) | Shipped (0017) |
 | `nettrades_model_rule`, `nettrades_model_rule_change` | [Which model answers](model-rules.md): one rule for the organisation (no workspace) and one for each workspace that has its own; a record per change, with the rule before and after (#437) | Shipped (0019) |
-| `nettrades_key_file_event` | When a [recovery kit](backup-and-restore.md#5-recovery-kit-key-files) was made (its time and SHA-256) and when the key files last changed; never a key, a passphrase or a place (#240) | Shipped (0022) |
+| `nettrades_key_file_event` | When a [recovery kit](backup-and-restore.md#recovery-kit) was made (its time and SHA-256) and when the key files last changed; never a key, a passphrase or a place (#240) | Shipped (0022) |
 | `nettrades_job`, `nettrades_job_change`, `nettrades_job_run` | [Background jobs](background-jobs.md): settings of each job, a record per change, and the queue with its history (#273) | Shipped (0023) |
 | `nettrades_node_change` | A record per change of who may join as a NODE: token made or revoked, NODE let in or revoked (#275) | Shipped (0024) |
 | `nettrades_audit` (view) | [Every change record](changes-and-audit.md) of the tables above, with the same columns (#275) | Shipped (0024) |
@@ -125,6 +64,8 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_passage` | What a workspace can [find again](expert-review.md#finding-an-answer-again): the answers of its experts, with the words they are found by (#238) | Shipped (0029) |
 | `nettrades_connection`, `nettrades_connection_change` | [Business systems](connector-architecture.md) that are connected: address, what may be asked and by which workspaces, the last test, when the credential ends; never the credential. A record per change (#267) | Shipped (0037) |
 | `nettrades_answer_rating`, `nettrades_review_rating`, `nettrades_reputation` | [Whether an answer helped](expert-review.md#ratings): one rating per person and answer, and the sums for each expert and subject; never the question or the answer (#238) | Shipped (0030) |
+| `nettrades_fairness_set`, `nettrades_fairness_result`, `nettrades_fairness_change` | [Fairness checks](fairness.md): the organisation's own sets of questions, each set asked of one model with its scores and what was decided, and a record per change (#276) | Shipped (0035) |
+| `nettrades_usage_day`, `nettrades_usage_counted` | [Usage](usage.md): requests and tokens added up by day, workspace, model, engine and outcome, never by person; and up to which moment they are counted (#272) | Shipped (0036) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 
@@ -155,19 +96,25 @@ local socket and needs no password.
 
 ---
 
-## 3. Database `checkpoints` — LangGraph State
+## 2. Database `checkpoints` — LangGraph State
 
 | Property | Value |
 | :--- | :--- |
 | Purpose | Ephemeral LangGraph thread state (`PostgresSaver`) |
 | Access | `langgraph-server` only |
 | Lifecycle | Deleted on successful turn; survives crash for resume |
-| Backup | Not backed up (regenerable from `nettrades_infra`) |
+| Backup | With the nightly dump; can be lost without harm |
 
 The OpenAI-compatible fast path (`/v1/chat/completions`, #26) writes no
 checkpoint: Chat Completions is stateless and the client holds the
 transcript. An interrupted request is recorded as `interrupted` in
 `nettrades_inference_request`, and the client retries.
+
+---
+
+## 3. Database `keycloak`
+
+Keycloak's own data: accounts, passwords (hashed) and sessions. Only Keycloak reads and changes it, with the role `nettrades_keycloak` (#261).
 
 ---
 
@@ -190,44 +137,21 @@ stays local.
 ## 5. Connection rules (enforced by CI)
 
 ```python
-# src/core/db.py — three pools, never mixed
+# src/core/db.py — two pools, never mixed
 infra_pool    = AsyncConnectionPool(conninfo=INFRA_DSN)
 checkpoint_pool = AsyncConnectionPool(conninfo=CHECKPOINT_DSN)
-# odoo: no pool — accessed only via odoo-proxy or MCP
 ```
 
 **CI grep guard:** `import odoo` and `psycopg.*odoo` anywhere under `src/core/`
-fails the build (Invariant #3).
+fails the build (Invariant #3). An organisation's Odoo is asked through the
+[Connector Gateway](connector-architecture.md).
 
 **Idempotency pattern (Phase 3):** every external write wraps
 `async with conn.transaction():` with automatic retry on
 `psycopg.errors.SerializationFailure`.
 
 
-## 6. Backup & restore
+## 6. Backup and restore
 
-
-| DB	| Frequency	| Method	| Retention |
-| :--- | :--- | :--- | :--- |
-| `odoo`	| Nightly	`pg_dump -Fc`	| 30 d |
-| `nettrades_infra`	| Nightly + pre-phase	`pg_dump -Fc`	| 30 d |
-| `checkpoints`	| Not backed up	—	| — |
-| OpenBao	| Hourly |	`bao operator raft snapshot save`	| 7 d |
-| `node.db` (per Node; planned)	| On graceful shutdown	SQLite `.backup`	| user-defined |
-
-See `backup-and-restore.md` for the scripts.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+Every database is in the nightly backup. What it holds, how long it is kept
+and how to restore it: [Backup and Restore](backup-and-restore.md).

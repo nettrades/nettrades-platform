@@ -463,7 +463,7 @@ def test_supervisor_reads_the_policy_from_the_store(infra, monkeypatch):
                 {"name": "a", "allow_dynamo_fallback": True},
                 changed_by="x",
             )
-            hw = await supervisor._get_available_hardware(1)
+            hw = await supervisor._get_available_hardware()
             assert hw["fallback_policy"]["allow_dynamo_fallback"] is True
             assert hw["fallback_policy"]["allow_marketplace_fallback"] is False
             assert hw["dynamo_vram_mb"] == 24576
@@ -477,5 +477,5 @@ def test_supervisor_without_the_database_keeps_every_failover_off():
     import supervisor
 
     cs.configure(None)
-    hw = asyncio.run(supervisor._get_available_hardware(1))
+    hw = asyncio.run(supervisor._get_available_hardware())
     assert not any(hw["fallback_policy"][f] for f in cs.FALLBACK_FLAGS)

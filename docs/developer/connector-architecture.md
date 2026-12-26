@@ -121,7 +121,3 @@ Nothing in `src/core/` changes.
 - `scripts/init-openbao.sh ensure` makes the gateway's token and key, also in an existing installation. The `openbao-unseal` service renews the token every day. `scripts/init-openbao.sh rotate-gateway-token` makes a new one.
 - The job `connections.check` tests every connection once a day and tells administrators when one stops answering.
 - A system that is away makes its own answers fail and nothing else. No start and no health check of the Coordinator waits for it.
-
-## The older way
-
-`odoo-proxy` (`src/core/odoo_proxy/`) is still there for the parts of the platform that haven't moved yet. No agent uses it. It leaves with #269. Don't build anything new on it.

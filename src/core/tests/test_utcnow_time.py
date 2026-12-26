@@ -27,20 +27,6 @@ def test_no_utcnow_anywhere_in_tracked_src():
     assert not offenders, f"utcnow() still present in: {offenders}"
 
 
-def test_auth_created_at_keeps_naive_utc_format():
-    src = _read("core/odoo_proxy/auth.py")
-    assert "from datetime import datetime, timedelta, timezone" in src
-    assert (
-        "datetime.now(timezone.utc).replace(tzinfo=None).isoformat()" in src
-    ), "auth.py created_at should keep the old naive UTC string shape"
-
-
-def test_odoo_proxy_main_rate_limiter_uses_aware_now():
-    src = _read("core/odoo_proxy/main.py")
-    assert "from datetime import datetime, timedelta, timezone" in src
-    assert "now = datetime.now(timezone.utc)" in src
-
-
 def test_supervisor_routing_event_keeps_z_suffix():
     src = _read("core/supervisor.py")
     assert "from datetime import datetime, timezone" in src

@@ -27,8 +27,8 @@ test('values from the page are marked with seg() and encoded, so they cannot rea
     assert.strictEqual(coordinatorUrl('http://localhost', 8000, '/agents/', seg('a b?c#d'), '/status'),
         'http://localhost:8000/agents/a%20b%3Fc%23d/status');
     // Order does not matter any more: literals stay literal, seg() is encoded.
-    assert.strictEqual(coordinatorUrl('http://localhost', 8000, '/logs/', seg('odoo'), '?lines=', seg(50)),
-        'http://localhost:8000/logs/odoo?lines=50');
+    assert.strictEqual(coordinatorUrl('http://localhost', 8000, '/logs/', seg('postgres'), '?lines=', seg(50)),
+        'http://localhost:8000/logs/postgres?lines=50');
     assert.strictEqual(coordinatorUrl('http://localhost', 8000, '/a/', seg('x'), seg('y')),
         'http://localhost:8000/a/xy');
 });

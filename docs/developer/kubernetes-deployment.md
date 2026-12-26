@@ -3,8 +3,8 @@
 > **An old prototype.** This guide and the files in `deploy/kubernetes` don't install the platform as it is now. A Helm chart from the signed release replaces them later ([growth paths](growth-paths.md#4-what-to-add-first), ADR-036).
 
 > **Status (ADR-043).** This page describes an earlier design, with Odoo in the middle. The
-> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
-> becomes one of the business systems it can connect to. The current design is
+> platform needs no Odoo any more: the Coordinator keeps its own data, and Odoo
+> is one of the business systems it can connect to. The current design is
 > in [Architecture](architecture.md); the steps are in the
 > [Odoo exit plan](odoo-exit-plan.md).
 

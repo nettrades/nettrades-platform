@@ -47,7 +47,7 @@ args="$*"
 case "$args" in
   "info --format {{{{.DockerRootDir}}}}") echo /var/lib/docker; exit 0;;
   *"ps --format json"*)
-    for s in postgres odoo langgraph-server odoo-proxy nettrades-ui valkey llama-cpp openbao connector-gateway; do
+    for s in postgres langgraph-server nettrades-ui valkey llama-cpp openbao connector-gateway; do
       echo "{{\\"Service\\":\\"$s\\",\\"State\\":\\"{state}\\"}}"
     done; exit 0;;
   *"exec -T postgres pg_isready -h 127.0.0.1 -q"*) [ {pg} = 0 ] && echo "accepting connections"; exit {pg};;
@@ -90,7 +90,7 @@ def test_status_all_pass(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert list(lines) == SUBSYSTEMS, r.stdout
     assert all(v[0] == "PASS" for v in lines.values()), lines
-    assert "9/9" in lines["containers"][1]
+    assert "7/7" in lines["containers"][1]
 
 
 def test_status_fails_with_reasons(tmp_path):

@@ -9,8 +9,9 @@
 # and all application manifests via Kustomize. It also installs
 # Prometheus/Grafana via the kube-prometheus-stack Helm chart.
 #
-# UPDATED (2026-06-29):
-#   - Replaced MCP_API_KEY with PROXY_API_KEY in validation
+# NOT READY: a design for later. It doesn't deploy the platform's current
+# services yet; an installation today uses Docker Compose
+# (scripts/nettrades-setup.sh).
 # =============================================================================
 
 set -euo pipefail
@@ -26,14 +27,12 @@ fi
 # shellcheck source=/dev/null
 source .env
 
-# Required variables (UPDATED: MCP_API_KEY → PROXY_API_KEY)
+# Required variables
 required_vars=(
     "POSTGRES_PASSWORD"
     "FORGEJO_INTERNAL_DB_PASSWORD"
     "FORGEJO_CLIENT_DB_PASSWORD"
     "LANGGRAPH_API_KEY"
-    "ODOO_API_KEY"
-    "PROXY_API_KEY"
 )
 
 for var in "${required_vars[@]}"; do
@@ -103,14 +102,12 @@ helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
 
 # ---- Quick health-check ----
 echo "=== 8. Health-check ==="
-kubectl rollout status deployment/odoo -n frontend --timeout=120s || echo "WARNING: Odoo not ready yet"
 kubectl rollout status deployment/gpustack -n gpustack --timeout=60s || echo "WARNING: GPUStack not ready yet"
 
 echo ""
 echo "============================================================="
 echo " Kubernetes deployment complete"
 echo "============================================================="
-echo " Odoo:       https://nettrades.ai"
 echo " Grafana:    https://grafana.nettrades.ai  (admin / <secret>)"
 echo " Argo CD:    https://argo.nettrades.ai"
 echo "============================================================="

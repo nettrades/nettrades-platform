@@ -54,12 +54,9 @@ def test_the_installer_and_the_checks_use_it():
     )
     for name in (
         "phase-deploy",
-        "install-modules",
         "verify-deployment",
         "status",
         "check-health",
-        "recover-hub",
-        "rebuild-odoo",
         "pre-demo-check",
         "rehearse-demo",
     ):

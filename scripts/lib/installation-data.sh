@@ -9,8 +9,8 @@
 #     - the data: databases, accounts, conversations, stored keys and uploaded
 #       files, in Docker volumes;
 #     - the settings in deploy/docker/.env and the keys in deploy/docker/secrets;
-#     - the passwords that the administrators chose in Odoo and Grafana;
-#     - their own model server and their own Odoo modules;
+#     - the password that an administrator chose in Grafana;
+#     - their own model server;
 #     - the certificate of the web address.
 #   Only --reset-data deletes data.
 #
@@ -28,11 +28,6 @@
 #     POSTGRES_PASSWORD only when it makes a new volume. An existing one keeps
 #     the password it had, also when .env was written again or restored since.
 #
-#   nettrades_odoo_database_state
-#     Prints "ready" when Odoo's base module is installed, "new" when Odoo's
-#     database still has to be set up. When PostgreSQL gives no answer it is
-#     neither: then this prints nothing and returns 1, and the caller stops.
-#
 #   nettrades_own_model_server ENV_FILE
 #     Prints LLM_BASE_URL when it is the address of a model server that an
 #     administrator chose. Returns 1 when it is one the setup writes itself.
@@ -44,7 +39,7 @@
 #   nettrades_set_grafana_password
 #     Gives Grafana's administrator the password in .env when it is new there.
 #     Prints "set", or "kept" when it was given before: a password chosen in
-#     Grafana since then stays. (Odoo: configure-odoo-admin.sh.)
+#     Grafana since then stays.
 #
 #   Needs colors.sh, logging.sh and common.sh. The functions that ask a service
 #   run in the folder of docker-compose.yaml, with that service running.
@@ -103,27 +98,6 @@ nettrades_set_database_password() {
     docker compose exec -T postgres psql -qX -U odoo -d postgres -v ON_ERROR_STOP=1 <<'SQL'
 \getenv password POSTGRES_PASSWORD
 ALTER ROLE odoo PASSWORD :'password';
-SQL
-}
-
-# An update of Odoo that was interrupted leaves "to upgrade".
-nettrades_odoo_database_state() {
-    docker compose exec -T postgres psql -qtAX -U odoo -d postgres -v ON_ERROR_STOP=1 <<'SQL'
-\set ready false
-SELECT count(*) > 0 AS there FROM pg_database WHERE datname = 'odoo' \gset
-\if :there
-    \connect odoo
-    SELECT to_regclass('public.ir_module_module') IS NOT NULL AS has_modules \gset
-    \if :has_modules
-        SELECT count(*) > 0 AS ready FROM ir_module_module
-            WHERE name = 'base' AND state IN ('installed', 'to upgrade') \gset
-    \endif
-\endif
-\if :ready
-    \echo ready
-\else
-    \echo new
-\endif
 SQL
 }
 

@@ -46,7 +46,7 @@ A file that isn't accepted is refused with 413, 415 or 422, leaves a record and 
 2. Every file has a key of its own, derived from the data key, a random salt and the file's ID (HKDF-SHA256).
 3. The content is encrypted in pieces of 1 MiB with AES-256-GCM. A piece that was changed, moved, cut off or taken from another file is noticed before any of it is handed out.
 
-So the disk, the database and a backup of both show nobody a file without OpenBao. A [backup](backup-and-restore.md) contains all three, with OpenBao sealed. On a new computer only the [recovery kit](backup-and-restore.md#5-recovery-kit-key-files) opens it, so **keep a recovery kit: without one the files of a restored backup can't be read.**
+So the disk, the database and a backup of both show nobody a file without OpenBao. A [backup](backup-and-restore.md) contains all three, with OpenBao sealed. On a new computer only the [recovery kit](backup-and-restore.md#recovery-kit) opens it, so **keep a recovery kit: without one the files of a restored backup can't be read.**
 
 An upload is encrypted while it arrives. Nothing unencrypted reaches the disk.
 

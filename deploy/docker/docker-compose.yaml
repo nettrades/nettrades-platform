@@ -21,30 +21,27 @@
 # INFERENCE ARCHITECTURE:
 #   - Primary: NVIDIA Dynamo (frontend + backend) – GPU-accelerated distributed inference
 #   - Fallback: llama.cpp – CPU inference, zero-dependency, works immediately
-#   - Odoo provides the governance layer (users, models, GPU resources)
+#   - Keycloak signs people in; the Coordinator keeps users, models and computers
 #   - LangGraph (custom app.py + uvicorn) orchestrates agents with state persistence
 #
 # SERVICES:
 #   - Traefik: Reverse proxy with automatic Let's Encrypt SSL
-#   - PostgreSQL 17 with pgvector: RAG embeddings & main database
+#   - PostgreSQL 16 with pgvector: the platform's databases
 #   - Postgres Exporter: Prometheus metrics for PostgreSQL
-#   - Valkey 8: BSD-licensed in-memory store (sessions, ORM cache, bus)
-#   - Odoo 19 CE: ERP, Marketplace, and AI Hub
-#   - Odoo Proxy: HTTP JSON-RPC shim
+#   - Valkey: BSD-licensed in-memory store (sessions, limits)
+#   - Keycloak: sign-in
+#   - Connector Gateway: the organisation's own business systems, if it connects any
 #   - Prometheus: Metrics collection
 #   - Grafana: Visualisation
 #   - Node Exporter: System metrics for Prometheus
 #   - NVIDIA Dynamo: Primary GPU inference engine (vLLM + distributed serving)
 #   - llama.cpp: CPU fallback inference engine
-#   - Self-Improving Service: Continuous learning and fine-tuning
 #   - WireGuard: Admin VPN server
 #   - gVisor: Container isolation runtime (security hardening)
 #
 # RUNTIME CONFIGURATION:
 #   Each service uses a runtime variable from .env:
-#     - RUNTIME_ODOO: Odoo (trusted, always runc)
 #     - RUNTIME_LANGGRAPH: LangGraph (runsc for untrusted tenants)
-#     - RUNTIME_SELF_IMPROVING: Self-Improving (runsc for untrusted tenants)
 #     - RUNTIME_UI: NETTRADES UI (runsc for untrusted tenants)
 #     - RUNTIME_DYNAMO: Dynamo (MUST be runc - GPU requires runc)
 #     - RUNTIME_POSTGRES: PostgreSQL (MUST be runc - I/O performance)
@@ -73,7 +70,6 @@ volumes:
     driver: local
   valkey_data:
   forgejo_data:
-  odoo_data:
   prometheus_data:
   grafana_data:
   alertmanager_data:
@@ -142,7 +138,7 @@ services:
     # PostgreSQL MUST use runc - gVisor adds 10-30% I/O overhead
     runtime: ${RUNTIME_POSTGRES:-}
     environment:
-      POSTGRES_DB: odoo
+      POSTGRES_DB: postgres
       POSTGRES_USER: odoo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
@@ -154,7 +150,7 @@ services:
     healthcheck:
       # Over TCP: on first start the image runs a temporary server on the
       # local socket only, which must not count as ready (#219).
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odoo"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U odoo -d postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -170,7 +166,7 @@ services:
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
     environment:
-      DATA_SOURCE_NAME: "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/postgres?sslmode=disable"
     networks:
       - internal
     restart: unless-stopped
@@ -181,7 +177,7 @@ services:
         max-file: 3
 
   # =========================================================================
-  # 4. VALKEY - BSD-licensed in-memory store (sessions, ORM cache, bus)
+  # 4. VALKEY - BSD-licensed in-memory store (sessions, limits)
   # =========================================================================
   valkey:
     image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
@@ -196,96 +192,6 @@ services:
     command: valkey-server --appendonly yes --save 900 1 --save 300 10
     security_opt:
       - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: 3
-
-  # =========================================================================
-  # 5. ODOO 19 CE - ERP, Marketplace, and AI Hub (Governance Layer)
-  # =========================================================================
-  # Odoo is the trusted orchestrator - always run on runc for performance.
-  # Many AI companies run trusted orchestrator unsandboxed.
-  # =========================================================================
-  odoo:
-    build:
-      context: ../../
-      dockerfile: deploy/docker/Dockerfile.odoo
-    container_name: odoo
-    # Odoo works in its own database only. Without a database name, its cron
-    # runs on every database the odoo user owns and connects to each one
-    # (nettrades_infra and checkpoints too). The image's
-    # entrypoint passes these options on to odoo. The database list (and
-    # with it the database manager) is off. The installer's first set-up
-    # runs its own command (odoo -d odoo -i base), unaffected by this one.
-    # "$$" is Compose for a literal "$": the filter is ^odoo$.
-    # --proxy-mode: Traefik ends the TLS, so Odoo has to read the visitor's
-    # address and "https" from Traefik's headers (its live updates need it).
-    command: ["--database=odoo", "--db-filter=^odoo$$", "--no-database-list", "--proxy-mode"]
-    # Odoo is the trusted governance layer - always use runc for performance
-    runtime: ${RUNTIME_ODOO:-}
-    ports:
-      # Spokes register here. Set HUB_BIND_IP to the hub's WireGuard/LAN address
-      # (e.g. 10.44.0.1) so remote spokes can reach it; default is loopback-only.
-      - "${HUB_BIND_IP:-127.0.0.1}:8069:8069"
-    volumes:
-      - ./odoo-modules:/mnt/extra-addons
-      - odoo_data:/var/lib/odoo
-      - ./odoo-logs:/var/log/odoo
-    environment:
-      - HOST=postgres
-      - PORT=5432
-      - USER=odoo
-      - PASSWORD=${POSTGRES_PASSWORD}
-      - ADMIN_PASSWORD=${DB_MANAGER_UI_PASSWORD}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-      # OpenBLAS thread caps — REQUIRED for nettrades_fairness.
-      # pandas imports NumPy, which imports OpenBLAS, which by default
-      # spawns one worker thread per CPU core. Under a low RLIMIT_NPROC
-      # (which is what container environments usually have), that fails
-      # with "pthread_create failed for thread N of 64: Resource temporarily
-      # unavailable" and blocks the module install.
-      # Even with lazy imports in fairness_metrics.py, capping the thread
-      # count is a defense-in-depth measure: any future pandas/numpy usage
-      # inside Odoo will not hit the same wall.
-      - OPENBLAS_NUM_THREADS=1
-      - OMP_NUM_THREADS=1
-      - MKL_NUM_THREADS=1
-      - NUMEXPR_NUM_THREADS=1
-    labels:
-      - traefik.enable=true
-      # Odoo's pages are at /odoo, and they load and call the other paths below
-      # by their own names (/web/login, /web/assets, /mail, /websocket ...), so
-      # the path goes to Odoo unchanged. Not routed: the database manager and
-      # the remote-procedure interfaces (/jsonrpc, /xmlrpc, /json), which
-      # services reach inside the Docker network.
-      - "traefik.http.routers.odoo.rule=Host(`${DOMAIN}`) && !PathPrefix(`/web/database`) && PathRegexp(`^/((odoo|web|websocket|bus|mail|discuss|report|website|my|portal|html_editor|web_editor|web_unsplash|base_import|base_setup|auth_oauth|digest|llm|scoped_app|logo)(/|$$)|logo[.]png$$|[a-z0-9_]+/static/)`)"
-      # above the first page (10), below the API (100)
-      - traefik.http.routers.odoo.priority=50
-      - traefik.http.services.odoo.loadbalancer.server.port=8069
-      # burst: one page of Odoo loads dozens of files at once
-      - traefik.http.middlewares.odoo-ratelimit.ratelimit.average=100
-      - traefik.http.middlewares.odoo-ratelimit.ratelimit.burst=200
-      - traefik.http.routers.odoo.middlewares=odoo-ratelimit
-    networks:
-      - web
-      - internal
-    restart: unless-stopped
-    depends_on:
-      postgres:
-        condition: service_healthy
-      valkey:
-        condition: service_started
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-          cpus: '2'
-    security_opt:
-      - no-new-privileges:true
-      - seccomp=unconfined
     logging:
       driver: json-file
       options:
@@ -315,7 +221,6 @@ services:
       - internal
     environment:
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
-      - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
       # The control plane connects as nettrades_app, a role with no special
       # rights (#262); its password is in a file only this service and
       # infra-migrate mount.
@@ -389,7 +294,9 @@ services:
       - NETTRADES_GATEWAY_URL=http://connector-gateway:8080
       - NETTRADES_GATEWAY_KEY_FILE=/run/gateway/key
     ports:
-      # NODEs on this computer send their signed /nodes/heartbeat here. Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
+      # NODEs on this computer send their signed /nodes/heartbeat here. HUB_BIND_IP is
+      # the address of this computer that other computers reach; without it, only
+      # this computer does. NODEs enrolled with a
       # join token use 8443 below; on this port their requests are refused
       # unless they come from this computer.
       - "${HUB_BIND_IP:-127.0.0.1}:8000:8000"
@@ -442,8 +349,6 @@ services:
       postgres:
         condition: service_started
       valkey:
-        condition: service_started
-      odoo-proxy:
         condition: service_started
       openbao-unseal:
         condition: service_started
@@ -722,42 +627,6 @@ services:
       options: { max-size: 10m, max-file: 3 }
 
   # =========================================================================
-  # 10. ODOO PROXY - HTTP JSON-RPC Shim
-  # =========================================================================
-  odoo-proxy:
-    build: ../../src/core/odoo_proxy
-    container_name: odoo-proxy
-    restart: unless-stopped
-    networks:
-      - internal
-    environment:
-      - ODOO_URL=${ODOO_URL:-http://odoo:8069}
-      - ODOO_DB=${ODOO_DB:-odoo}
-      # The scoped Odoo service user only, as for langgraph-server (#3).
-      - ODOO_USER=${NETTRADES_SERVICE_UID:-}
-      - ODOO_PASSWORD=${NETTRADES_SERVICE_PASSWORD:-}
-      - PROXY_API_KEY=${PROXY_API_KEY:-${ODOO_API_KEY}}
-      - ODOO_API_KEY=${PROXY_API_KEY}
-      - LOG_LEVEL=${LOG_LEVEL:-info}
-      - ODOO_SERVICE_API_KEY=${NETTRADES_SERVICE_API_KEY}
-    ports:
-      - "127.0.0.1:8090:8080"
-    depends_on:
-      - odoo
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: 3
-
-  # =========================================================================
   # 10a. CONNECTOR GATEWAY - the one way to business systems (#267, ADR-043)
   # =========================================================================
   # Asks the organisation's ERP or CRM for the Coordinator. The administrator
@@ -969,61 +838,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s  # Allow time for model loading
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: 3
-
-  # =========================================================================
-  # 14. SELF-IMPROVING SERVICE - Continuous Learning & Fine-Tuning
-  # =========================================================================
-  # For untrusted tenants, run under gVisor for additional isolation.
-  # Set RUNTIME_SELF_IMPROVING=runsc in .env for untrusted tenants.
-  # =========================================================================
-  self-improving:
-    image: unsloth/unsloth:v0.1.942-beta@sha256:9edfdc02e0aab5f1533396b2d69e48b45c135f59217af23dded6ea17285de84e
-    container_name: self-improving
-    profiles:
-      - finetune
-    networks:
-      - internal
-    volumes:
-      - ./dynamo-data/models:/models
-      - ./training-data:/training-data
-      # token only. The unseal key lives in ./secrets/unseal and is mounted nowhere else: with
-      # it, `bao operator generate-root` mints a new root token.
-      - ./secrets/app:/run/secrets:ro
-    environment:
-      - DATABASE_URL=postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo
-      - ODOO_URL=${ODOO_URL:-http://odoo:8069}
-      - ODOO_API_KEY=${ODOO_API_KEY}
-      - THRESHOLD_EPISODES=50
-      - THRESHOLD_QUALITY=7.0
-      - FINE_TUNE_MODEL=${FINE_TUNE_MODEL:-deepseek-7b}
-      - FINE_TUNE_METHOD=${FINE_TUNE_METHOD:-unsloth}
-      # OpenBLAS thread caps 
-      # pandas imports NumPy, which imports OpenBLAS, which by default
-      # spawns one worker thread per CPU core. Under a low RLIMIT_NPROC
-      # (which is what container environments usually have), that fails
-      # with "pthread_create failed for thread N of 64: Resource temporarily
-      # unavailable" and blocks the module install.
-      # Capping the thread
-      # count is a defense-in-depth measure: any future pandas/numpy usage
-      - OPENBLAS_NUM_THREADS=1
-      - OMP_NUM_THREADS=1
-      - MKL_NUM_THREADS=1
-      - OPENBAO_ADDR=http://openbao:8200
-      - OPENBAO_TOKEN_FILE=/run/secrets/openbao_token
-    depends_on:
-      postgres:
-        condition: service_healthy
-      odoo:
-        condition: service_started
-      openbao-unseal: 
-        condition: service_started
     security_opt:
       - no-new-privileges:true
     logging:
@@ -1294,7 +1108,7 @@ services:
   # Replaces the .env file as the destination for OPENAI_API_KEY,
   # ANTHROPIC_API_KEY, WIREGUARD_PRIVATE_KEY, GRAFANA_PASSWORD, etc.
   # Nothing that a container runtime itself must read on start (POSTGRES_PASSWORD,
-  # LANGGRAPH_API_KEY, PROXY_API_KEY, NETTRADES_SECRETS_KEY) goes here — those
+  # LANGGRAPH_API_KEY, NETTRADES_SECRETS_KEY) goes here — those
   # stay in .env, because the container reads them before any process inside
   # can call read_secret_version.
   #

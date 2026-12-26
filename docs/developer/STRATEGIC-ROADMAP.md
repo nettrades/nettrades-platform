@@ -23,7 +23,7 @@ That means it must be:
 - **easy to install and update**: a signed installer, no terminal, and
   updates that are **automatic on every tier with no data migration work**
   for the user (ADR-025, ADR-026, ADR-041);
-- **easy to connect**: to business systems through `odoo-proxy` and MCP
+- **easy to connect**: to business systems through the Connector Gateway and MCP
   (ADR-021, ADR-027), and to other software through stable public APIs and
   SDKs (ADR-032);
 - **sovereign and secure**: data stays on the customer's hardware unless they
@@ -177,24 +177,25 @@ list, one row for each capability.
   - the web chat and the admin console, signed in through Keycloak (#272);
   - background jobs (#273), a file store (#274), settings with a change
     history (#275, #277), and questions to the organisation's experts (#238);
+  - no Odoo any more (#269): sign-in, screens, questions to experts, files,
+    jobs and settings are the platform's own, and a business system is asked
+    through the Connector Gateway (#267, #268);
   - scheduled backups, with a restore that is tested in CI (#13), and
     `status` and `doctor` (#12).
 
 **Not yet shipped** (the gaps this roadmap closes):
 
-- **Odoo is still installed:** agents and scripts use it (#267, #268, #269).
-  People sign in without it.
 - **No published installers.** Signing for Windows and macOS is #10.
 - **NODE engine:** Vulkan only on NVIDIA; no MLX; one model at a time.
 - **NODE storage:** no SQLite store, so chats aren't kept (#9).
-- **The expert loop:** questions to the organisation's own experts work;
-  training from their reviews doesn't exist yet (#239).
+- **The expert loop:** asking and rating are built (#238); learning from it
+  isn't (#239).
 - **Identity:** no SCIM, no roles from the customer's identity provider.
 - **No versioned public API contract or SDKs** (ADR-032).
 - **Coordinator operations:** no HA tier, no air-gapped install, no
   automatic updates.
 - **Release integrity:** no SBOMs or signed images.
-- **HUB and marketplaces:** not started; the prototypes live in Odoo.
+- **HUB and marketplaces:** not started.
 
 ## 6. Milestones
 
@@ -222,8 +223,7 @@ adjusts them. Milestones can overlap only where marked.
 - Docs:
   - one roadmap (this file);
   - ADR-031–041 accepted or rejected;
-  - `README` licensing fixed (#18);
-  - `odoo-connector.md` fixed (#19).
+  - `README` licensing fixed (#18).
 - Launcher UI uses HUB / Coordinator / NODE (ADR-031, step 1).
 - **Upgrade foundations** (ADR-041), so no later release strands existing
   installations:
@@ -322,7 +322,7 @@ and a NODE joins it in two minutes.
 - **Application keys on the Coordinator** (ADR-044): per
   application, scoped, with quotas (#179). They replace the shared
   `LANGGRAPH_API_KEY` and `PROXY_API_KEY`.
-- **Connector Gateway** (ADR-043): `odoo-proxy` becomes the
+- **Connector Gateway** (ADR-043, #267, done for reading): the
   `connector-gateway` in `nettrades-connectors/`.
 - **Coordinator updater** (ADR-041, closes #11, #14, #15):
   - a signed host service (Go), installed under `/opt/nettrades`;
@@ -335,16 +335,16 @@ and a NODE joins it in two minutes.
 - **Version skew:** NODEs up to 3 minor versions older than their
   Coordinator keep working. The Coordinator caches and serves NODE updates,
   and controls their ring and window.
-- **The move out of Odoo is a migration** (ADR-041 2h): automatic,
-  idempotent and resumable; it reads Odoo and never writes to it.
+- **The move out of Odoo** (ADR-043, #269): done. Nothing was migrated, because
+  no installation had data.
 - **Operations:**
   - `status`/`doctor` (#12);
   - scheduled, restore-tested backups (#13).
 
 **Exit:**
 
-- `docker compose stop odoo`, then `POST /v1/chat/completions` and
-  `POST /invoke` succeed, and demo claims 2 and 4 pass.
+- With no business system connected, `POST /v1/chat/completions` and
+  `POST /invoke` succeed.
 - A NODE joins from the Launcher in under two minutes.
 - An upgrade followed by a rollback leaves the data intact.
 - A Coordinator installed from each earlier supported release upgrades
@@ -417,7 +417,7 @@ production without a single point of failure.
 - Killing any one host in the HA tier fails only in-flight requests.
 - The weekly restore test meets the RTO.
 - The penetration test has no open high finding.
-- With Odoo stopped, a reviewer corrects an AI answer, and the item is
+- A reviewer corrects an AI answer, and the item is
   stored with consent flags and appears in the audit log.
 
 ### M4 — The platform contract (Q3 2027; may start during M3)
@@ -431,7 +431,7 @@ source.
 - **Developer tools:** Python and TypeScript SDKs, the `nettrades` CLI, and a
   versioned docs portal.
 - **Connectors:**
-  - `odoo-proxy` with the `/json/2/` endpoint as the Odoo default;
+  - the gateway's Odoo adapter, on JSON-2 (done for reading);
   - the Odoo MCP path opt-in, using Odoo's built-in MCP server once on Odoo
     20 or later (ADR-017, ADR-032);
   - SAP, Salesforce and n8n via MCP (#31, ADR-021, ADR-027).
@@ -605,7 +605,7 @@ module (ADR-023) on the public contract (ADR-032).
 | Robotics and vision agents, ROS 2 tools | unpark after M4 |
 | Recruitment, freelance and lead-generation agents | **to be reworked for the new vision** (maintainer decides how); not subject to the twelve-month archive rule |
 | Fairness module | replaced by the [fairness checks](fairness.md) on the Coordinator (#276) |
-| Odoo prototypes of the expert loop and the marketplaces (`nettrades_ask_someone`, `nettrades_good_answer`, `nettrades_self_improving`, `nettrades_data_collection`, `nettrades_gpu_admin` marketplace) | frozen as reference; ported to the Coordinator (M3–M4) and the HUB (M6) |
+| Odoo prototypes of the expert loop and the marketplaces (`nettrades_ask_someone`, `nettrades_good_answer`, `nettrades_self_improving`, `nettrades_data_collection`, `nettrades_gpu_admin` marketplace) | no longer run; rebuilt on the Coordinator (M3–M4) and the HUB (M6) |
 
 The expert loop itself (review, learning, the evaluation gate) is **core**,
 not parked: see M3, M4 and M6.
@@ -640,7 +640,7 @@ Agents must not do these:
    with schema migrations.
 3. **Verify before finishing:**
    - for Coordinator changes: `./scripts/verify-deployment.sh`, `FAIL: 0`;
-   - for NODE changes: tests pass with Odoo and Docker absent;
+   - for NODE changes: tests pass with Docker absent;
    - for public interfaces: the contract tests.
 4. **Update docs in the same PR.** When a capability ships, update this file's
    §5 and §7 and `HANDOFF.md`.

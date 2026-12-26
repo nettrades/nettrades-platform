@@ -218,9 +218,9 @@ function handlerBody(src, channel) {
     return src.slice(start, next < 0 ? undefined : next);
 }
 
-test('main.js serves the Tokens tab from the Coordinator, not Odoo', () => {
+test('main.js serves the Tokens tab from the Coordinator', () => {
     const main = read('main.js');
-    assert.ok(!main.includes('gpu.registration.token'), 'Odoo registration tokens are gone');
+    assert.ok(!main.includes('gpu.registration.token'), 'the earlier registration tokens are gone');
     for (const ch of ['list-tokens', 'create-token', 'revoke-token', 'save-enrolment-token', 'forget-enrolment-token']) {
         const body = handlerBody(main, ch);
         assert.match(body, /enrolmentTokens\.|enrolmentTokenDeps\(|tokenVault\./, `${ch} uses enrolment-tokens.js`);

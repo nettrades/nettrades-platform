@@ -38,10 +38,10 @@
 #
 # ADDITIONS (2026-09-15):
 #   9. Health monitor: lifespan now starts and stops the NodeHealthMonitor
-#      singleton (src/core/node_health.py). This moves real-time node health
-#      tracking out of Odoo cron and into the LangGraph service.
-#  10. Node inventory: at startup the service queries Odoo for the list of
-#      active GPU nodes and registers each one with the health monitor.
+#      singleton (src/core/node_health.py). It follows the health
+#      of the NODEs in real time.
+#  10. Node inventory: at startup the service reads the list of active NODEs
+#      from nettrades_infra and registers each one with the health monitor.
 #  11. New endpoints: GET /nodes and GET /nodes/{node_id}/health expose the
 #      live health state for debugging and for the Launcher's dashboard.
 #
@@ -49,9 +49,8 @@
 #  12. POST /nodes/heartbeat — inbound signed heartbeat from enrolled NODEs.
 #      The push model works behind NAT and for freelancer machines off the
 #      network; the previous pull-only model could not reach either.
-#  13. Periodic node inventory refresh (every 60s) in the lifespan. Before
-#      this, a node added to Odoo after LangGraph started was invisible
-#      until the LangGraph container was restarted.
+#  13. Periodic node inventory refresh (every 60s) in the lifespan. So
+#      a NODE that is added later appears without a restart.
 #  14. /nodes and /nodes/{id}/health now expose vram_total_mb, gpu_count,
 #      and model_cached. These are needed by the supervisor's
 #      _get_available_hardware() to decide whether a model fits on the
@@ -244,7 +243,7 @@ if not os.getenv("LANGGRAPH_API_KEY"):
 
 # Database connections: see db.py (issue #23). The checkpoints and
 # nettrades_infra databases are reached through connection pools opened in
-# the lifespan; Odoo only through odoo-proxy.
+# the lifespan.
 
 # Global dictionary to hold the compiled graph (preserved from original)
 ml_models = {}
@@ -354,7 +353,7 @@ async def lifespan(app: FastAPI):
       close the pools.
     """
     # Connection pools for the checkpoints and nettrades_infra databases
-    # (db.py, issue #23). Neither needs Odoo. Startup fails loudly if a
+    # (db.py, issue #23). Startup fails loudly if a
     # database cannot be reached.
     pools = await db.open_pools()
     app.state.db = pools

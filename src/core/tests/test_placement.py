@@ -287,7 +287,6 @@ def _general(monkeypatch, providers, *, busy, local=(MODEL,), state=None):
     monkeypatch.setattr(placement, "nodes_model", lambda: node)
     s = {
         "intent": "general",
-        "company_id": 1,
         "model": MODEL,
         "data_class": "network",
         "messages": [{"role": "user", "content": "hello"}],

@@ -6,11 +6,11 @@
 #   Creates a complete backup of the NETTRADES platform.
 #   Backs up:
 #     - PostgreSQL: every database, as one consistent pg_dumpall
-#     - Docker volumes of this Compose project (OpenBao, Odoo filestore,
+#     - Docker volumes of this Compose project (OpenBao, uploaded files,
 #       Grafana, ...), found by their Compose labels. The Postgres volume
 #       is not copied: the dump is its consistent copy.
-#     - Bind-mounted data (odoo-data, dynamo-data except models)
-#     - Configuration (.env, custom Odoo modules, docker-compose.yaml)
+#     - Bind-mounted data (dynamo-data except models)
+#     - Configuration (.env, docker-compose.yaml)
 #
 #   NOT backed up: model files (deploy/docker/dynamo-data/models). They are
 #   large and can be downloaded again (ADR-041). The backup records which
@@ -172,11 +172,10 @@ for key in $(compose_volume_keys); do
     b=$(docker_cmd run --rm -v "$vol:/data:ro" alpine du -sb /data 2>/dev/null | cut -f1 || true)
     estimate=$(( estimate + ${b:-0} ))
 done
-for binddir in odoo-data dynamo-data; do
-    [[ -d "deploy/docker/$binddir" ]] || continue
-    b=$(du -sb --exclude=models "deploy/docker/$binddir" 2>/dev/null | cut -f1 || true)
+if [[ -d deploy/docker/dynamo-data ]]; then
+    b=$(du -sb --exclude=models deploy/docker/dynamo-data 2>/dev/null | cut -f1 || true)
     estimate=$(( estimate + ${b:-0} ))
-done
+fi
 needed=$(( 2 * estimate + RESERVE_BYTES ))
 free_bytes() { df -PB1 "$1" 2>/dev/null | awk 'NR==2{print $4}'; }
 avail=$(free_bytes "$BACKUP_DIR"); avail=${avail:-0}
@@ -255,18 +254,16 @@ mkdir -p "$BACKUP_PATH/config"
 
 # Bind-mounted data, archived from inside the directory ("./..."; format 2).
 # Model files are excluded and listed in models-manifest.tsv instead.
-for binddir in odoo-data dynamo-data; do
-    if [[ -d "deploy/docker/$binddir" ]]; then
-        if docker_cmd run --rm -v "$PROJECT_ROOT/deploy/docker/$binddir:/data:ro" alpine \
-            tar czf - -C /data --exclude=./models . > "$BACKUP_PATH/config/bind-${binddir}.tar.gz"; then
-            log_success "  $binddir (bind mount) backed up"
-        else
-            log_error "  Failed to back up $binddir. No backup was made."
-            rm -rf "$BACKUP_PATH"
-            exit 1
-        fi
+if [[ -d deploy/docker/dynamo-data ]]; then
+    if docker_cmd run --rm -v "$PROJECT_ROOT/deploy/docker/dynamo-data:/data:ro" alpine \
+        tar czf - -C /data --exclude=./models . > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
+        log_success "  dynamo-data (bind mount) backed up"
+    else
+        log_error "  Failed to back up dynamo-data. No backup was made."
+        rm -rf "$BACKUP_PATH"
+        exit 1
     fi
-done
+fi
 write_models_manifest "deploy/docker/$MODELS_SUBDIR" "$BACKUP_PATH/config/models-manifest.tsv"
 log_info "  Models not backed up (downloadable again); $(wc -l < "$BACKUP_PATH/config/models-manifest.tsv") listed in models-manifest.tsv"
 
@@ -276,18 +273,6 @@ if [[ -f "deploy/docker/.env" ]]; then
     log_success "  .env backed up"
 else
     log_warning "  .env file not found"
-fi
-
-# Backup Odoo modules (if present)
-if [[ -d "odoo-modules" ]]; then
-    tar czf "$BACKUP_PATH/config/odoo-modules.tar.gz" odoo-modules/ 2>/dev/null
-    log_success "  Odoo modules backed up"
-fi
-
-# Backup custom Odoo addons (if present)
-if [[ -d "deploy/docker/odoo-modules" ]]; then
-    tar czf "$BACKUP_PATH/config/docker-odoo-modules.tar.gz" deploy/docker/odoo-modules/ 2>/dev/null
-    log_success "  Docker Odoo modules backed up"
 fi
 
 # Backup docker-compose.yaml

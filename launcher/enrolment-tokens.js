@@ -4,8 +4,7 @@
 // PURPOSE:
 //   The Tokens tab on a Coordinator (#337): single-use enrolment tokens with
 //   which a NODE, such as a GPU worker, joins this Coordinator (ADR-034
-//   decision 9, #162). They replace the Odoo registration tokens, which no
-//   installer uses since GPU workers enrol with the Coordinator (#322).
+//   decision 9, #162, #322).
 //
 //   Every call to the Coordinator is made here, in the main process, with
 //   the service key from the .env file. The page never receives the key:

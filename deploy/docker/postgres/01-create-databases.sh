@@ -3,7 +3,7 @@
 # FILE: deploy/docker/postgres/01-create-databases.sh
 # =============================================================================
 # PURPOSE:
-#   Creates the two databases that are NOT the primary Odoo database:
+#   Creates the platform's two databases:
 #     * nettrades_infra  — operational state (ADR-002)
 #     * checkpoints      — LangGraph checkpoints (ADR-003)
 #
@@ -12,8 +12,8 @@
 #   on every start, so fresh and existing deployments both stay current
 #   (ADR-041).
 #
-#   The primary `odoo` database is created by POSTGRES_DB, so it already
-#   exists by the time this script runs.
+#   The sign-in service and the secret store get their databases from
+#   scripts/init-keycloak.sh and scripts/init-openbao.sh.
 # =============================================================================
 
 set -euo pipefail

@@ -130,7 +130,7 @@ The public marketplace and brokerage plane. **Planned: there is no Hub to join y
 
 ---
 
-> **Odoo is on its way out.** The Node has no Odoo. The Coordinator still installs it, but people sign in without it. The platform's core is moving out of Odoo, which then stays as an optional connector ([ADR-043](DECISIONS.md), [plan](docs/developer/odoo-exit-plan.md)).
+> **No Odoo needed.** The Node and the Coordinator keep their own data. If your organisation uses Odoo, an administrator can [connect it](docs/user/business-systems.md) like any other business system ([ADR-043](DECISIONS.md)).
 
 ---
 
@@ -327,7 +327,6 @@ The passwords are in `deploy/docker/.env`, a file that only you can read. Open t
 | Coordinator API | http://localhost:8000/health | An [application key](docs/developer/application-keys.md) for requests |
 | Grafana | http://localhost:3001 | `admin` and `GRAFANA_PASSWORD` |
 | Prometheus | http://localhost:9090 | `admin` and `PROMETHEUS_PASSWORD` |
-| Odoo | http://localhost:8069 | `admin` and `ODOO_ADMIN_PASSWORD` |
 | Keycloak (accounts) | http://localhost:8081 | See [Identity](docs/developer/identity.md) |
 
 Invite your colleagues in the admin console under **People**: see [people and roles](docs/user/people-and-roles.md). Programs use your AI with an [API key](docs/user/api-keys.md), which works where a program asks for a key of OpenAI.
@@ -340,7 +339,7 @@ The addresses with `http://localhost` answer only on the server itself. From ano
 ssh -L 3001:localhost:3001 youruser@ServerIPaddress
 ```
 
-The API and Odoo listen on the address in `HUB_BIND_IP` (`deploy/docker/.env`), at first `127.0.0.1`. Applications reach the [inference API](docs/developer/inference-api.md) through `https://<your domain>/api/v1`.
+The API listens on the address in `HUB_BIND_IP` (`deploy/docker/.env`), at first `127.0.0.1`. Applications reach the [inference API](docs/developer/inference-api.md) through `https://<your domain>/api/v1`.
 
 Forgejo, for your own Git server, is optional. Its services are in `deploy/docker/docker-compose.forgejo.yaml`.
 
@@ -473,7 +472,7 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | **📊 AI dashboards** | AI routing and montoring |
 | **📊 ERP, CRM, HR, business logic** | Through connectors to the systems the organisation has, such as Odoo |
 | **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Asks the systems that an administrator connects. Odoo 18, 19 and 20 today, for reading; others need an adapter. |
-| **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
+| **🤖 Agentic AI** | [LangGraph-based](docs/developer/building-agents.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
 | **🙋 [Ask an expert](docs/user/ask-someone.md)** | A colleague who knows the subject checks an answer of the AI, or answers instead. It works from the chat, without the internet and without leaving your organisation. |
 | **🧠️ Fine tuning from expert answers** - coming soon | The corrections of your experts fine-tune your own model on your own GPUs, and a new version goes live only after passing an evaluation gate ([ADR-039](docs/developer/architecture.md#10a-the-expert-loop-adr-039)). |
@@ -588,7 +587,7 @@ All other passwords and keys are generated. They are in `deploy/docker/.env`, wh
 ./scripts/nettrades-setup.sh all
 
 ```
-This runs all the phases of a Coordinator (system preparation, environment, services, Odoo modules, monitoring and the engine for the models). A new installation started this way is in development mode; add `--production` for production mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
+This runs all the phases of a Coordinator (system preparation, environment, services, monitoring and the engine for the models). A new installation started this way is in development mode; add `--production` for production mode. It asks only for the web address and your password. `--domain=ADDRESS` answers the first one, and with `--auto` nothing is asked.
 
 Phases that are finished are skipped, so you can start it again after an interruption.
 
@@ -598,13 +597,15 @@ Phases that are finished are skipped, so you can start it again after an interru
 
 ./scripts/backup.sh
 git pull
-./scripts/nettrades-setup.sh coordinator --force
+./scripts/nettrades-setup.sh coordinator --upgrade
 
 ```
 
-`--force` repeats the finished phases with the code that is here now. **It keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
+`--upgrade` brings the services to the code that is here now. **It keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
 
-Phase 0 sets up the firewall, SSH and the administrators' VPN again. If you changed these yourself, leave it out: `./scripts/nettrades-setup.sh --phases=1,2,4,5,6 --force`.
+`--force` keeps the same things and repeats every phase. That includes Phase 0, which sets up the firewall, SSH and the administrators' VPN again: if you changed these yourself, use `--upgrade`.
+
+An earlier version installed Odoo. The first update removes its containers and keeps its data: [what to do with it](docs/developer/odoo-exit-plan.md#the-data-of-an-earlier-odoo).
 
 #### Usage
 
@@ -622,9 +623,8 @@ The profile decides which phases run. They run in this order:
 |---------|-------------|-------------|-------------|
 | `0` | System Preparation & Hardening | Installs system-level dependencies - Docker, Docker Compose, UFW, NVIDIA drivers (if GPU), configures firewall, SSH hardening, installs fail2ban, sets system limits and checks for gVisor. | deploy, k8s, all |
 | `1` | Development Environment | All Python scripts are run inside the venv virtual environment. Phase 1 creates the venv virtual environment and installs dependencies, generates secure passwords, API keys, WireGuard keys, and creates .env. | dev, deploy, k8s, all |
-| `2` | Single-VM Deployment | Downloads a model for llama.cpp, builds the images (Odoo, LangGraph, NETTRADES UI), prepares the Odoo addons, initialises an empty database, starts the Docker Compose services and checks their health. | deploy, all |
+| `2` | Single-VM Deployment | Downloads a model for llama.cpp, builds the images (LangGraph, NETTRADES UI), prepares the databases, starts the Docker Compose services and checks their health. | deploy, all |
 | `3` | Kubernetes Scaling | Not finished: checks the tools it needs and applies the Kubernetes manifests. Talos VMs have to exist already. | k8s |
-| `4` | Module Installation | Installs all NETTRADES custom Odoo modules in the correct dependency order. | all, modules |
 | `5` | Monitoring Setup | Configures Prometheus, Alertmanager and Grafana | all, monitoring |
 | `6` | Inference Backend | Starts the engine for the models that fits this computer. If you use a model server of your own, it stays in use. | all |
 
@@ -659,8 +659,6 @@ The `nettrades-platform\deploy\docker\docker-compose.yaml` then uses configs fro
 
 Operator secrets are stored in **OpenBao** (MPL-2.0, Raft storage, no host port). The Coordinator's `.env` holds the installation's settings and the passwords and keys that its services need to start; only its owner can read it. The service token and recovery token live in `deploy/docker/secrets/` and are mounted read-only into the services that read secrets. The Node uses the OS keychain (DPAPI / macOS Keychain / Secret Service).
 
-There is no `.env` sync from Odoo. `_sync_to_env` is deleted.
-
 
 
 
@@ -680,12 +678,11 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 
 | Profile | Description |  Phase  | Environment |
 |---------|-------------|-------------|----------|
-| `dev` | Sets up a development environment (Python dependencies, .env, Odoo deps)   | Phase 1 only | Development Environment |
+| `dev` | Sets up a development environment (Python dependencies, .env)   | Phase 1 only | Development Environment |
 | `deploy` | Sovereign AI in a Box |  Phases 0, 1, 2 | Single Computer or VM |
 | `k8s` | Kubernetes deployment (Talos, Argo CD, manifests) – not finished, for developers | Phases 0, 1, 3  | Kubernetes |
-| `modules` | Installs or upgrades all NETTRADES Odoo modules |  Phase 4 | Any |
 | `monitoring` | Deploys Prometheus + Grafana (on existing stack) | Phase 5  | Any |
-| `coordinator` or `all` | A Coordinator: the full installation | Phases 0, 1, 2, 4, 5, 6  | Any |
+| `coordinator` or `all` | A Coordinator: the full installation | Phases 0, 1, 2, 5, 6  | Any |
 | `node` | A GPU worker for a Coordinator (needs `--hub-host` and `--token-file`) | Its own installer | Computer with a GPU |
 
 ### ⚙️ Useful Options (CLI)
@@ -694,7 +691,7 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 |---------|-------------|
 | `--force` | Repeat phases that are already completed, with the code that is here now. The data, passwords and `.env` stay. The services stop and start again |
 | `--reset-data` | Start from nothing: delete all the data and install again. You type `DELETE` to confirm. With `--auto` there is no question, and an installation in production mode refuses |
-| `--upgrade` | Update the Odoo modules that are installed (with the profile `modules`). It doesn't repeat completed phases: to bring in new code, use `--force` |
+| `--upgrade` | Bring the services to the code that is here now: repeats Phases 2, 5 and 6. The data, passwords and `.env` stay. The services stop and start again |
 | `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation |
 | `--auto` | Ask nothing and take the defaults, for scripts and CI |
 | `--interactive` | Ask what to install, as without a profile |
@@ -742,12 +739,11 @@ You can specify a profile and options directly:
 | ./scripts/nettrades-setup.sh k8s --with-kai         |  Kubernetes with KAI Scheduler |
 | ./scripts/nettrades-setup.sh deploy --with-grove    |  Deploy with Grove observability |
 | ./scripts/nettrades-setup.sh dev 	   |  Development environment only on an existing development machine |
-| ./scripts/nettrades-setup.sh modules   |  Install the Odoo modules (only do this after the development environment is set up   |
-| ./scripts/nettrades-setup.sh modules --upgrade  |  Upgrade the Odoo modules   |
+| ./scripts/nettrades-setup.sh coordinator --upgrade  |  Bring an installation to the code that is here now; the data stays |
 
 ```bash
 
-all: Phase 0 → Phase 1 → Phase 2 → Phase 4 → Phase 5 → Phase 6
+all: Phase 0 → Phase 1 → Phase 2 → Phase 5 → Phase 6
 
 ```
 
@@ -757,7 +753,7 @@ To run only some of the phases, name them:
 
 ```bash
 
-./scripts/nettrades-setup.sh --phases=0,1,2,4,6
+./scripts/nettrades-setup.sh --phases=0,1,2,6
 
 ```
 
@@ -777,9 +773,9 @@ To delete all the data of an installation, for example of a test computer, and i
 It says what it deletes and waits until you type `DELETE`. Everything else, `--force` included, keeps the data.
 
 
-#### Finetuning
+#### Fine-tuning
 
-The Docker-compose.yaml file uses the official, pre-built Unsloth image
+`--with-finetune` installs the packages for it (Unsloth, Axolotl, torch). They are large, so the normal installation leaves them out. In the Launcher it is the box **Fine-Tuning (Unsloth/Axolotl)** on the Deploy tab.
 
 ```bash
 
@@ -787,25 +783,7 @@ The Docker-compose.yaml file uses the official, pre-built Unsloth image
 
 ```
 
-It could also start finetuning with: 
-
-```bash
-
-docker compose --profile finetune up -d self-improving
-
-```
-
-
-Default installation: ./scripts/nettrades-setup.sh all (or the launcher's default) does not enable fine-tuning. This keeps the platform lightweight and fast for most users.
-
-On-demand activation: Users can enable fine-tuning later via the launcher, which will start the self-improving container (pulling the official Unsloth image) without rebuilding anything.
-
-In the deploy tab of the launcher, there is a checkbox:
-
-    Fine-Tuning (Unsloth/Axolotl) – Train and fine-tune models on your GPUs.
-
-When checked, the launcher passes --with-finetune to the installation script. This is already wired up in main.js (run-install handler) and works correctly.
-
+Fine-tuning a model from your experts' corrections, with an evaluation before the new version goes live, is planned ([ADR-039](DECISIONS.md)).
 
 
 ### 🔑 Database Password Management
@@ -822,29 +800,6 @@ If the database and `.env` ever have different passwords, repeat Phase 2: it set
 
 
 
-### 📦 Installing Future Modules
-
-The all profile automatically installs all NETTRADES modules. If you need to install or update them later, run the two phases that build them into Odoo's image and install them. The data stays.
-
-```bash
-
-cd ~/nettrades-platform
-./scripts/backup.sh
-git pull
-./scripts/nettrades-setup.sh --phases=2,4 --force
-
-```
-
-
-If the command-line tool fails (e.g., due to password issues), you can install the modules via the Odoo UI:
-
-* Log in to Odoo (http://localhost:8069).
-
-* Go to Apps → Update Apps List.
-
-* Search for each nettrades_* module and click Install.
-
-
 ### 🧰 Useful Commands
 
 
@@ -854,8 +809,6 @@ If the command-line tool fails (e.g., due to password issues), you can install t
 | Stop all services	 | cd deploy/docker && docker compose down |
 | View logs	 | cd deploy/docker && docker compose logs -f |
 | Rebuild an image	 | cd deploy/docker && docker compose build <service> |
-| Prepare Odoo addons (after adding new modules)	 | ./scripts/prepare-odoo-addons.sh --force |
-| Install modules via UI  | Odoo → Apps → Update Apps List → Install |
 
 ### 🐳 Docker Compose Notes
 
@@ -947,34 +900,9 @@ There are two [WireGuard](docs/developer/wireguard.md) VPNs used in the NETTRADE
 For more information on [troubleshooting](docs/developer/troubleshooting.md) see the [troubleshooting](docs/developer/troubleshooting.md) section.
 
 
-##### Odoo fails to start with “password authentication failed”
+##### A service reports “password authentication failed”
 
 * The database and `deploy/docker/.env` have different passwords. Run `./scripts/nettrades-setup.sh --phases=2 --force`: it sets the database's password to the one in `.env`. The data stays.
-
-
-##### Modules show "Activate" not "Upgrade"
-
-* Modules are not installed. Run ./scripts/install-modules.sh --force or install via Odoo UI: Apps → Update Apps List → Install nettrades_* modules.
-
-
-
-##### postgres host not found
-
-
-* You are running Odoo outside Docker. In WSL terminal window run:
-
-```bash
-cd nettrades-platform/deploy/docker
-
-docker compose up -d
-```
-
-
-
-##### Odoo returns 502 / Connection refused
-
-
-* Wait 30 seconds for PostgreSQL to start. Check `docker compose logs postgres`.
 
 
 ##### LangGraph returns 500
@@ -986,7 +914,6 @@ docker compose up -d
 
 * Check logs: docker compose logs langgraph-server.
 
-* Ensure DATABASE_URL in docker-compose.yaml points to postgres with the correct password.
 
 
 ##### Other issues
@@ -1014,7 +941,6 @@ docker compose logs -f
 To read the logs on specific servers in WSL terminal window run: 
 ```bash
 cd nettrades-platform/deploy/docker
-docker compose logs -f odoo
 docker compose logs -f postgres
 docker compose logs -f langgraph-server
 ```
@@ -1032,15 +958,11 @@ This requires a Proxmox host or openstack and pre-configured Talos images. For d
 
 ### Troubleshooting a server
 
-Odoo returns 502 – Wait 30 seconds for PostgreSQL to start.
-
 SSL certificate not issued – Ensure port 80 is open and DNS resolves correctly.
 
 GPU not detected – Run nvidia-smi; if not available, install NVIDIA drivers.
 
 LangGraph returns 500 – Its log says why: docker compose logs langgraph-server.
-
-Proxy not responding – Run docker compose logs odoo-proxy and verify Odoo is reachable.
 
 For more detailed help, see the [Full Documentation](docs/index.md).
 
@@ -1116,7 +1038,6 @@ Full documentation is available at: [Full Documentation](docs/index.md).
 | [Operations Guide](docs/developer/index.md)	| For system administrators and DevOps |
 | [API Reference](docs/developer/api-reference.md)	| Complete API documentation |
 | [Architecture Overview](docs/developer/architecture.md)	| System architecture diagrams and explanations	|
-| [Core Models](docs/developer/core-models.md)	| Reference for all custom Odoo models |
 | [Database Schema](docs/developer/database-schema.md)	| Complete database schema |
 | [Glossary](docs/developer/glossary.md)	| Key terms and definitions |
 | [Contributing Guide](CONTRIBUTING.md)	| How to contribute to the project |
@@ -1175,8 +1096,6 @@ If you find [NETTRADES.AI](https://nettrades.ai/) useful, please consider giving
 ## Acknowledgements
 
 NETTRADES builds on the shoulders of many amazing open-source projects:
-
-* [Odoo](https://www.odoo.com/) – Open-source ERP
 
 * [LangGraph](https://github.com/langchain-ai/langgraph) – Stateful agent orchestration
 

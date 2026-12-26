@@ -27,22 +27,15 @@
 |---|---|
 | Project root | `~/nettrades-platform` |
 | Python venv | `~/nettrades-platform/.venv` |
-| Odoo source | `~/nettrades-platform/third-party/odoo` |
-| Odoo modules (source) | `~/nettrades-platform/odoo-modules/` |
-| Odoo modules (deploy) | `~/nettrades-platform/deploy/docker/odoo-modules/` |
 | Docker compose file | `~/nettrades-platform/deploy/docker/docker-compose.yaml` |
 | .env file | `~/nettrades-platform/deploy/docker/.env` |
-| Install logs | `~/nettrades-platform/logs/install-modules-*.log` |
-| Nobody can sign in to Odoo | `./scripts/reset-odoo-admin-password.sh` |
 
 ## Ports
 
 | Service | Host port | Container port | Protocol |
 |---|---|---|---|
-| Odoo | 8069 | 8069 | HTTP |
 | AI Chat UI | 3002 | 8000 | HTTP |
 | LangGraph | 8000 | 8000 | HTTP |
-| Enterprise Gateway (odoo_proxy) "Being replaced by the MCP Gateway"| 8090 | 8080 | HTTP |
 | Dynamo | 8001 | 8000 | HTTP |
 | llama.cpp | 8080 | 8080 | HTTP |
 | RPC master | 8081 | 8080 | HTTP |
@@ -59,17 +52,15 @@
 ## Database
 
 
-The platform runs a single PostgreSQL instance with three verified logical databases:
+The platform runs a single PostgreSQL instance with these databases:
 
-1. **`odoo`**: Odoo ORM business data.
-2. **`nettrades_infra`**: Agent infrastructure tables (heartbeats, sagas, secrets audit).
-3. **`checkpoints`**: LangGraph execution state (ephemeral thread data).
+1. **`nettrades_infra`**: what the Coordinator keeps, see [database-schema.md](docs/developer/database-schema.md).
+2. **`checkpoints`**: the conversations with the agents.
+3. **`keycloak`**: accounts and sign-in.
 
-## Test Users
+## First sign-in
 
-Created by the seed script (if run):
-
-- `admin` / `<from .env ODOO_ADMIN_PASSWORD>` — system admin
+`./scripts/nettrades first-sign-in` shows the first administrator's address, e-mail address and password.
 
 ## External Dependencies
 

@@ -14,7 +14,7 @@ A sovereign AI platform in three tiers (ADR-006, ADR-031):
 | **Coordinator** | One per network: identity, policy, routing, records, agents. Runs in containers | `src/core/` (Python), `deploy/docker/` |
 | **HUB** | Marketplaces. Not built yet (ADR-037) | – |
 
-Odoo is leaving the core (ADR-043). Don't build anything new on it.
+The platform needs no Odoo (ADR-043). `odoo-modules/` and `third-party/` hold earlier prototypes that nothing runs or builds: don't change them, and don't build on them. An organisation's ERP or CRM is asked through the Connector Gateway.
 
 ## Where things are
 
@@ -31,7 +31,7 @@ Odoo is leaving the core (ADR-043). Don't build anything new on it.
 | The NODE's program | `nettrades-node/`, [NODE architecture](docs/developer/node-architecture.md) |
 | Updates of the Coordinator | `nettrades-updater/`, [Coordinator updates](docs/developer/coordinator-updates.md) |
 | Installation | `scripts/nettrades-setup.sh`, `scripts/phase-*.sh` |
-| An Odoo module | [Odoo module playbook](docs/developer/odoo-module-playbook.md) |
+| Connected business systems | `nettrades-connectors/`, [Connector architecture](docs/developer/connector-architecture.md) |
 
 The whole picture: [Architecture](docs/developer/architecture.md). Words: [Glossary](docs/developer/glossary.md). Every file: [Component map](COMPONENT-MAP.md).
 
@@ -83,7 +83,7 @@ git ls-files -m -o --exclude-standard | python3 scripts/agent-framework/compute_
 | Add an image | A version and a digest. See [Container images](docs/developer/container-images.md) |
 | Add a page of documentation | Name it in `mkdocs.yml` |
 | See a change in a running Coordinator | `cd deploy/docker && docker compose build langgraph-server && docker compose up -d langgraph-server` |
-| Install again with your code | `scripts/nettrades-setup.sh coordinator --force`. It keeps the data. Only `--reset-data` deletes it: never use that unless the owner asks |
+| Update an installation to your code | `scripts/nettrades-setup.sh coordinator --upgrade`. It keeps the data. Only `--reset-data` deletes it: never use that unless the owner asks |
 
 ## Rules of the code
 

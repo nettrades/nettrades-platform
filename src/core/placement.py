@@ -1081,7 +1081,7 @@ def nodes_model():
     operational mode doesn't allow their address."""
     from tools.llm_factory import get_llm
 
-    return get_llm(company_id=1)
+    return get_llm()
 
 
 async def chat_model(p: Placement):

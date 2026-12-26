@@ -70,7 +70,7 @@ def test_every_entry_points_at_a_manifest(config):
 
 def test_the_coordinators_own_images_are_covered(config):
     """The folders of the Dockerfiles that Compose builds for the default
-    installation, except the Odoo proxy, which leaves the platform (ADR-043)."""
+    installation."""
     compose = REPO / "deploy" / "docker" / "docker-compose.yaml"
     folders = {
         "/" + str(Path(b["dockerfile"]).parent)
@@ -103,19 +103,6 @@ def test_updates_are_weekly_grouped_and_limited(config):
             assert set(g["update-types"]) <= {"minor", "patch"}, name
 
 
-def test_the_odoo_image_is_the_version_its_add_ons_are_written_for(config):
-    """The Odoo add-ons, ours and the ones the installer fetches, are written
-    for one major version. Another one stops a fresh installation, so an
-    update of the image alone is not offered."""
-    image = (REPO / "deploy" / "docker" / "Dockerfile.odoo").read_text(encoding="utf-8")
-    addons = (REPO / "scripts" / "prepare-odoo-addons.sh").read_text(encoding="utf-8")
-    [version] = re.findall(r"^FROM odoo:([\d.]+)$", image, re.MULTILINE)
-    branches = set(re.findall(r"git clone .*--branch ([\d.]+) \S*odoo/odoo", addons))
-    assert branches == {version}
-
-    assert _ignored(config, "/deploy/docker")["odoo"] == ["version-update:semver-major"]
-
-
 def _ignored(config, directory: str) -> dict:
     [entry] = [
         u
@@ -134,7 +121,6 @@ def test_a_new_python_is_never_offered_for_one_image_alone(config):
     """Only patch versions (security fixes) of the Python image are offered.
     Nothing else is held back than what is listed here."""
     assert _ignored(config, "/deploy/docker") == {
-        "odoo": ["version-update:semver-major"],
         "python": NEW_PYTHON,
     }
     assert _ignored(config, "/deploy/docker/nettrades-ui") == {"python": NEW_PYTHON}

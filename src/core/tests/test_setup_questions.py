@@ -188,13 +188,40 @@ def test_enter_three_times_installs_a_coordinator(computer):
     assert [p.split()[0] for p in phases] == [
         "phase-system.sh",
         "phase-deploy.sh",
-        "phase-modules.sh",
         "phase-monitoring.sh",
         "phase-inference.sh",
     ]
     # An installation for people protects their data from the start.
     assert "ENVIRONMENT=production" in phases[1]
     assert f"DOMAIN={IP} ADMIN_EMAIL=admin@localhost" in phases[1]
+
+
+@pytest.mark.parametrize(
+    "args", [["modules"], ["--phases=2,4"], ["all", "--skip-installed"]]
+)
+def test_what_belonged_to_odoo_is_refused_before_any_change(computer, args):
+    """It isn't skipped in silence: a script that still asks for it is told."""
+    code, out, asked = computer.setup(*args)
+    assert code == 1, out
+    assert (asked, computer.changes()) == ([], [])
+
+
+def test_an_upgrade_brings_the_new_code_and_deletes_nothing(computer):
+    """The markers say that these phases ran before. An upgrade repeats the
+    ones that install something of ours, and leaves the computer's own set-up
+    (Phases 0 and 1) alone."""
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='development'\n")
+    for number in (0, 1, 2, 5, 6):
+        (computer.root / f".phase-{number}-complete").touch()
+    code, out, _ = computer.setup("coordinator", "--upgrade")
+    assert code == 0, out
+    phases = computer.phases()
+    assert [p.split()[0] for p in phases if "FORCE=true" in p] == [
+        "phase-deploy.sh",
+        "phase-monitoring.sh",
+        "phase-inference.sh",
+    ]
+    assert all("RESET_DATA=false" in p for p in phases)
 
 
 def test_no_at_the_last_question_changes_nothing(computer):
@@ -284,7 +311,7 @@ def test_wsl_uses_localhost(computer):
 
 @pytest.mark.parametrize(
     "args",
-    [["all", "--auto"], ["all", "--domain=ai.example.org"], ["dev"], ["modules"]],
+    [["all", "--auto"], ["all", "--domain=ai.example.org"], ["dev"], ["monitoring"]],
     ids=" ".join,
 )
 def test_nothing_is_asked(computer, args):
@@ -377,7 +404,7 @@ def test_where_people_sign_in_follows_the_address(tmp_path, domain, before, afte
 # --reset-data: deleting the data
 # -----------------------------------------------------------------------------
 # Without Phase 1, which would install the Python packages.
-RESET = ("--phases=0,2,4", "--reset-data")
+RESET = ("--phases=0,2,5", "--reset-data")
 
 
 def test_deleting_the_data_is_asked_once(computer):
@@ -427,7 +454,7 @@ def test_a_script_deletes_only_what_is_not_in_production(computer):
 
 @pytest.mark.parametrize(
     "args",
-    [["node", "--hub-host=192.0.2.5", "--token-file=t"], ["--phases=4"], ["dev"]],
+    [["node", "--hub-host=192.0.2.5", "--token-file=t"], ["--phases=5"], ["dev"]],
     ids=" ".join,
 )
 def test_only_the_phase_with_the_data_can_delete_it(computer, args):
@@ -441,7 +468,7 @@ def test_a_variable_or_env_never_deletes_the_data(computer):
     """Only --reset-data on the command line of this run does."""
     computer.env_file.write_text("DOMAIN='192.0.2.10'\nRESET_DATA=true\n")
     computer.env["RESET_DATA"] = "true"
-    code, out, asked = computer.setup("--phases=0,2,4")
+    code, out, asked = computer.setup("--phases=0,2,5")
     assert code == 0, out
     assert asked == []
     assert all(p.endswith("RESET_DATA=false") for p in computer.phases())
@@ -471,7 +498,7 @@ def test_destroy_needs_its_own_word_and_a_backup(computer):
 # -----------------------------------------------------------------------------
 def test_force_in_production_asks_once_for_all_phases(computer):
     computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='production'\n")
-    force = ("--phases=0,2,4", "--force")
+    force = ("--phases=0,2,5", "--force")
     code, out, asked = computer.setup(*force, answers=["y"])
     assert code == 0, out
     assert _questions(asked) == ["Go on? [y/N]:"]
@@ -481,7 +508,7 @@ def test_force_in_production_asks_once_for_all_phases(computer):
 
 def test_force_in_production_stops_without_a_yes(computer):
     computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='production'\n")
-    code, out, _ = computer.setup("--phases=0,2,4", "--force", answers=[""])
+    code, out, _ = computer.setup("--phases=0,2,5", "--force", answers=[""])
     assert code == 1
     assert "Nothing was changed." in out
     assert computer.changes() == []
@@ -507,7 +534,7 @@ def test_phase_1_generates_every_password(computer):
     assert code == 0, out[-1500:]
     assert _questions(asked) == [f"Address [{IP}]:"]
     assert values["DOMAIN"] == IP
-    for name in ("POSTGRES_PASSWORD", "ODOO_ADMIN_PASSWORD", "GRAFANA_PASSWORD"):
+    for name in ("POSTGRES_PASSWORD", "PROMETHEUS_PASSWORD", "GRAFANA_PASSWORD"):
         assert re.fullmatch(r"[A-Za-z0-9]{20,24}", values[name]), name
     assert len({v for k, v in values.items() if k.endswith("_PASSWORD") and v}) >= 4
     assert stat.S_IMODE(computer.env_file.stat().st_mode) == 0o600

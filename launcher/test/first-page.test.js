@@ -17,7 +17,7 @@ const DRAFT = { choice: 'nettrades', name: 'Example', welcome: '', address: '', 
 
 test('only what differs is sent, with the version it was read from', () => {
     assert.equal(changes(SAVED, DRAFT), null);
-    assert.deepEqual(changes(SAVED, { ...DRAFT, choice: 'address', address: '/odoo' }), { version: 4, choice: 'address', address: '/odoo' });
+    assert.deepEqual(changes(SAVED, { ...DRAFT, choice: 'address', address: '/experts' }), { version: 4, choice: 'address', address: '/experts' });
     assert.deepEqual(changes({ ...SAVED, logo: 'eA==' }, DRAFT), { version: 4, logo: null });
 });
 

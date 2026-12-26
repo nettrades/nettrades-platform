@@ -1,7 +1,31 @@
 # Odoo exit plan
 
-**Status:** accepted as ADR-043 (18 December 2026); decisions 8–11 amended on 23 December 2026.
+**Status:** accepted as ADR-043 (18 December 2026); decisions 8–11 amended on 23 December 2026. **Done for the Coordinator** (#269): nothing in it runs, builds or asks for Odoo. What is still to be rebuilt is in [Odoo exit: parity and refinements](odoo-parity-and-architecture-refinement.md).
 **Scope:** the Coordinator first, then the HUB. The NODE never used Odoo.
+
+Sections 2, 3 and 6.1 describe the state before.
+
+## The data of an earlier Odoo
+
+Earlier versions installed an Odoo of their own. An update removes its containers, and **keeps its data**: the database `odoo` in PostgreSQL and the volume `docker_odoo_data` with its files. Nothing in the platform reads them. The nightly backup still contains both.
+
+To keep a copy, in the project's folder:
+
+```bash
+docker exec docker-postgres-1 pg_dump -U odoo -Fc odoo > odoo-database.dump
+docker run --rm -v docker_odoo_data:/data:ro -v "$PWD":/out busybox tar czf /out/odoo-files.tar.gz -C /data .
+```
+
+An Odoo 19 of your own can read them: restore the database with `pg_restore`, and put the files into its data folder. It also needs the modules, from the version of this repository that you had. You can then [connect it](../user/business-systems.md).
+
+**To delete it for good**, once you are sure that nobody needs it. There is no way back except a backup:
+
+```bash
+docker exec docker-postgres-1 psql -U odoo -d postgres -c 'DROP DATABASE odoo'
+docker volume rm docker_odoo_data
+```
+
+`odoo` is also the name of PostgreSQL's administrator. Only the name is left from Odoo: don't delete that account.
 
 ## 1. Decision in one paragraph
 
@@ -80,15 +104,15 @@ control plane.
 | `src/core/routes/wireguard.py` | none since #265: peers are in `nettrades_wireguard_peer` (`wireguard_peers.py`); the unused `tools/wireguard_manager.py` is deleted | done (#265) |
 | `src/core/bridge_integration.py` | `/api/bridge/route` (doesn't exist on the proxy) | **Deleted** (#17) |
 | Generic Odoo model tools for agents (`crm.lead`, `hr.job`, `res.partner`, …) | none since #268 | **Done:** the agents ask by capability through the Connector Gateway (§6). Odoo stays reachable as a customer system. |
-| `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; the vision agent's bridge call is removed (#17) |
+| `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | none since #268 | done: [the agents](building-agents.md) work with the Coordinator's data and the Connector Gateway |
 | `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | **Removed** (#185): the mode is in `nettrades_infra` (`operational_mode.py`); the ADR-037 data classes are still to come |
-| `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | removed; sign-in goes through Keycloak (ADR-034) |
+| `src/core/odoo_proxy/auth.py` | none since #269 | **Removed**; sign-in goes through Keycloak (ADR-034) |
 | `nettrades-ui` (`admin.py`, `main.py`) | none since #555 | done: sign-in through **Keycloak on the Coordinator** (ADR-034), roles in NETTRADES' tables, and requests to the Coordinator API as the person |
-| Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. The Launcher signs in through Keycloak in the system browser (RFC 8252). `install-modules` and the Odoo password are removed (closes M1). |
-| Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `langgraph-server` depends on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
-| Scripts (30 files) | Odoo install, module install, admin setup, backups of the Odoo database and filestore, health checks | removed or simplified; `verify-deployment.sh` drops its Odoo checks |
-| CI (`ci-cd.yml`, `tests.yml`, `deploy.yml`) | Odoo module checks, `audit-views.py` | removed or moved with the Odoo code (§7) |
-| Docs (72 files) and ADRs | Odoo as part of the platform | updated (§9) |
+| Launcher (about 20 IPC handlers) | none since #269 | **Done:** its screens ask the Coordinator's API as the person who signed in. The credentials view, `install-modules` and the Odoo password are removed |
+| Compose | none since #269 | **Done:** `odoo`, `odoo-proxy` and `self-improving` are removed; `connector-gateway` is new (§6) |
+| Scripts (30 files) | none since #269 | **Done.** `verify-deployment.sh` checks that no Odoo is left |
+| CI (`ci-cd.yml`, `tests.yml`, `deploy.yml`) | `odoo-modules/` is still a folder of the lint step | goes with the folder (§7) |
+| Docs (72 files) and ADRs | Odoo as part of the platform | done for the pages about the platform as it is; older designs have a note |
 
 ### 3.3 What already points the right way
 
@@ -134,26 +158,26 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` (removed in #185: the mode is in `nettrades_infra`, `src/core/operational_mode.py`; data classes still to come) | M2 |
 | 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard`: **done** (#265; `wireguard_peers.py`, migration 0015) | M2 |
 | 8 | **Notifications** in a Coordinator table | `user.notification`: **done** (#266; `notifications.py`, migration 0016) | M2 |
-| 9 | **Connector Gateway** (§6), **built** for reading ([how it works](connector-architecture.md)); writing comes with the ADR-029 kernel (#293): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
+| 9 | **Connector Gateway** (§6), **built** for reading ([how it works](connector-architecture.md)); writing comes with the ADR-029 kernel (#293): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | the old `odoo_proxy` | M2–M4 |
 | 10 | **Agents** use the gateway | The Odoo tools and the direct-Odoo fallbacks (C7.1): **done** for reading and proposing (#268; [the agents](building-agents.md)) | M4 |
-| 11 | **Remove Odoo from the stack:** Compose, scripts, CI, Launcher Odoo features, `third-party/` | — | M2 exit |
+| 11 | **Remove Odoo from the stack:** Compose, scripts, CI, Launcher Odoo features, `third-party/` | **done** (#269) for all that runs; the folders `odoo-modules/` and `third-party/` leave with the archive (§7) | M2 exit |
 | 12 | **Expert loop and fairness** rebuilt per ADR-039 | the Odoo prototypes | M3–M4 |
 | 13 | **HUB:** marketplaces, credits, pricing and escrow (ADR-037) | the Odoo marketplace prototypes | M6 |
 | 14 | **Odoo Community offering** (§8) | — | after #9 |
 
-**Parity before removal (2026-12-23):** nothing is removed only because it lived in Odoo. The checklist in `odoo-parity-and-architecture-refinement.md` must show every function rebuilt, replaced or retired by the maintainer's decision before item 11.
+**Parity before removal (2026-12-23):** nothing is removed only because it lived in Odoo. The checklist in `odoo-parity-and-architecture-refinement.md` shows for every function whether it is rebuilt, replaced, retired or planned.
 
 **Exit criterion for the Coordinator** (end of M2):
 - `docker compose config --services` lists neither `odoo` nor `self-improving`;
-- `git grep -il odoo src/core` finds only the Odoo adapter tests and docs strings;
+- no code under `src/core` names Odoo, except where `test_no_odoo.py` allows it with a reason;
 - a fresh install enrols a NODE, logs a user in, routes a chat and runs
   `verify-deployment.sh` with `FAIL: 0`, with no Odoo anywhere.
 
 ## 6. The Connector Gateway: where it lives and what it's called
 
-### 6.1 Today
+### 6.1 Before
 
-`src/core/odoo_proxy/` is three things in one folder, inside the control
+The folder `odoo_proxy` in `src/core/` was three things in one folder, inside the control
 plane's source tree:
 1. **Odoo access:** `/jsonrpc` and `/json/2/...` passthrough;
 2. **Platform functions that don't belong there:** the routing mode
@@ -165,7 +189,7 @@ plane's source tree:
 
 The name says "Odoo" while the folder already holds SAP and Salesforce.
 
-### 6.2 Recommendation: a top-level `nettrades-connectors/`
+### 6.2 Since #267: a top-level `nettrades-connectors/`
 
 ```
 nettrades-connectors/
@@ -224,12 +248,12 @@ later step.
 
 ## 7. Where the Odoo code goes
 
-- **The 13 modules and `third-party/`** leave this repository. They move to
+- **The 13 modules and `third-party/`** are to leave this repository; nothing runs or builds them any more. They move to
   an archive (`archive/odoo-prototypes/`, or better a separate read-only
   repository) so their data models remain available as reference for the
   rebuilds in §5. With no users, nothing runs them.
-- **`scripts/audit-views.py`** and its open PRs (#35, #143) check Odoo views,
-  so they move with the modules. Closing or moving those PRs is the
+- **The check of Odoo views** (`audit-views.py`) left with Odoo, so its open PRs
+  (#35, #143) have nothing to change any more. Closing or moving those PRs is the
   maintainer's call; #143 comes from an outside contributor.
 - **The vision for an Odoo add-on** lives in its own repository (§8). It's a
   new, thin add-on, not the old modules.

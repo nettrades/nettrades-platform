@@ -6,7 +6,7 @@ NETTRADES does not store operator secrets (API keys, database passwords) in plai
 - **Node Tier:** Local secrets are stored in the host OS Keychain (DPAPI, macOS Keychain, or Secret Service).
 
 ## 2. Tenant Isolation (Phase 3)
-Enterprise multi-tenancy is enforced via **PostgreSQL Row-Level Security (RLS)**. Every table in `nettrades_infra` and `odoo` is keyed by `tenant_id`. The FastAPI control plane connects with a restricted database user that can only see rows matching the current tenant session.
+Enterprise multi-tenancy is enforced via **PostgreSQL Row-Level Security (RLS)**. One Coordinator belongs to one organisation, and the rows of its departments are separated by workspace. The FastAPI control plane connects with a restricted database user that can only see the rows of the current workspace.
 
 ## 3. Model & Data Sovereignty
 - **Fail-Loud Routing:** We never silently downgrade to a less secure or smaller model.

@@ -44,5 +44,5 @@ the HUB (M6).
 Parked (ADR-039): robotics and vision agents. The Coordinator now has its own
 [fairness checks](../developer/fairness.md) of the models (#276), in place of the
 Odoo module. The recruitment, freelance and lead-generation agents are kept, to be
-reworked for this vision. The Odoo prototypes of the loop and the
-marketplaces are frozen as reference and ported.
+reworked for this vision. The prototypes of the loop and the
+marketplaces no longer run; what is still needed of them is rebuilt.

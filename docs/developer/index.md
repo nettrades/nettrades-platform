@@ -12,9 +12,7 @@ Welcome. New here? [Overview](overview.md) says which page answers which questio
 | **Coordinator** | Enterprise control plane (per ADR-006) | `src/core/`, `deploy/docker/` |
 | **Hub** | Public marketplace / federation (nettrades.ai) | Managed SaaS — not in this repo |
 
-Odoo is an **optional connector**, not a core dependency. The fast path for
-Odoo is `odoo-proxy` (JSON-2, pooled). MCP is available for SAP / Salesforce /
-n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-architecture.md).
+An organisation's business systems (ERP, CRM) are connected, not built in: see [Connector Architecture](connector-architecture.md).
 
 ---
 
@@ -35,17 +33,15 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 ### Building agents
 - [Building Agents](building-agents.md)
 - [LangGraph Supervisor State Machine](langgraph-supervisor-state-machine.md)
+- [Questions to Experts](expert-review.md)
 - [Self-Improving Loop](self-improving-loop.md)
 - [Good Answer Fine-Tuning Loop](good-answer-fine-tuning-loop.md)
 - [Distributed GPU Network — Trusted vs Untrusted](distributed-gpu-network-trusted-vs-untrusted.md)
 
 ### Building connectors
 - [Connector Architecture](connector-architecture.md) — **read this first**
-- [Odoo exit plan](odoo-exit-plan.md): core functionality leaves Odoo; Odoo becomes a connected system through the Connector Gateway
-- [Odoo Connector](odoo-connector.md) — `odoo-proxy` deep dive (fast path)
-- **MCP Gateway** — SAP / Salesforce / n8n, opt-in Odoo. Planned (#31, #267); see [Connector Architecture](connector-architecture.md).
-- [Building Odoo Modules](building-odoo-modules.md) — optional connector
-- [Module Installation Order](module-installation-order.md) — optional connector
+- [Connect your ERP or CRM](../user/business-systems.md), for administrators
+- [Odoo exit plan](odoo-exit-plan.md): how the platform's core left Odoo, and what is still to be rebuilt
 
 ### Operations
 - [Backup and Restore](backup-and-restore.md)
@@ -67,16 +63,11 @@ n8n and as an opt-in path for Odoo. See [Connector Architecture](connector-archi
 ## What you can build
 
 ### New LangGraph agents
-Add agents to handle recruitment, lead-gen, GPU management, vision, and
-domain-specific flows. → [Building Agents](building-agents.md)
+Add an agent for one kind of request. → [Building Agents](building-agents.md)
 
-### New business-domain modules (in the Odoo connector)
-Custom Odoo models, views, and workflows for tenants that opt into the Odoo
-connector. → [Building Odoo Modules](building-odoo-modules.md)
-
-### New MCP connectors
-Expose NETTRADES inference to external systems (SAP, Salesforce, n8n). →
-[Connector Architecture](connector-architecture.md)
+### New kinds of business systems
+Write an adapter for the Connector Gateway, for example for SAP or Salesforce. →
+[Connector Architecture](connector-architecture.md#add-a-kind-of-system)
 
 ### Self-improving loop extensions
 Extend the Good Answer → fine-tune → deploy loop. →
@@ -97,10 +88,8 @@ Add sets of questions, change the measures. →
 ## Code standards
 
 - **Python:** PEP 8, type hints, docstrings. `ruff` + `mypy` in CI.
-- **Odoo modules (optional connector):** OCA conventions, LGPL-3.0.
 - **Core (`src/`):** SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial (ADR-016). **Zero `import odoo`** (Invariant #3, enforced by CI).
-- **JavaScript:** Owl (Odoo) / standard ESM (Launcher).
-- **XML:** prefix IDs with module name.
+- **JavaScript:** standard modules, no framework.
 - **Commit messages:** imperative mood, one logical change per PR.
 
 ---
@@ -109,7 +98,7 @@ Add sets of questions, change the measures. →
 
 - Read [CONTRIBUTING.md](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md) first.
 - **CLA required** for all contributors.
-- **LGPL-3.0** for Odoo modules; **SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** for `src/` (ADR-016).
+- **SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial** for `src/` (ADR-016).
 - All PRs require review. Baseline must stay green.
 
 ---

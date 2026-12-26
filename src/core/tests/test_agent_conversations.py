@@ -51,7 +51,7 @@ def said(*texts):
 def turn(messages, **state):
     """One turn, through the whole graph."""
     graph = supervisor.build_supervisor()
-    return asyncio.run(graph.ainvoke({"messages": messages, "company_id": 1, **state}))
+    return asyncio.run(graph.ainvoke({"messages": messages, **state}))
 
 
 # -----------------------------------------------------------------------------

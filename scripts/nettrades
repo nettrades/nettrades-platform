@@ -37,7 +37,7 @@ case "${1:-}" in
         if [[ -d "$PROJECT_ROOT/bin" && ! -e "$PROJECT_ROOT/.git" ]]; then
             exec bash "$SCRIPT_DIR/nettrades-updater" upgrade "$@"
         fi
-        # A checkout: add new modules without forcing a full re-run
+        # A checkout: bring the services to the code that is here now
         ./scripts/nettrades-setup.sh "$@" --auto --upgrade
         ;;
     first-sign-in)
@@ -88,7 +88,7 @@ case "${1:-}" in
     phases)
         # Which install phases have completed (their marker files).
         echo "=== NETTRADES install phases ==="
-        for phase in 0 1 2 3 4 5; do
+        for phase in 0 1 2 3 5; do
             if [ -f "$PROJECT_ROOT/.phase-${phase}-complete" ]; then
                 echo "✅ Phase $phase: Complete"
             else

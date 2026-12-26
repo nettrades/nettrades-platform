@@ -44,13 +44,13 @@ def test_the_model_comes_from_the_environment(monkeypatch):
     monkeypatch.setenv("MODEL_NAME", "fanar-9b")
     monkeypatch.setenv("DYNAMO_API_KEY", "dyn-key-123456")
     om._remember("sovereign")
-    llm = llm_factory.get_llm(company_id=1, intent="classification")
+    llm = llm_factory.get_llm()
     assert llm is not None
     assert llm.model_name == "fanar-9b"
     assert str(llm.openai_api_base) == "http://dynamo:8000/v1"
     assert llm.openai_api_key.get_secret_value() == "dyn-key-123456"
     # Every company and intent gets the same local engine.
-    assert llm_factory.get_llm(company_id=2, intent="screening") is llm
+    assert llm_factory.get_llm() is llm
 
 
 def test_defaults_when_unset(monkeypatch):
@@ -61,6 +61,6 @@ def test_defaults_when_unset(monkeypatch):
     for k in ("LLM_BASE_URL", "OPENAI_BASE_URL", "MODEL_NAME", "DYNAMO_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     om._remember("sovereign")
-    llm = f.get_llm(company_id=1)
+    llm = f.get_llm()
     assert str(llm.openai_api_base) == "http://llama-cpp:8080/v1"
     assert re.fullmatch(r"[\w.-]+", llm.model_name)

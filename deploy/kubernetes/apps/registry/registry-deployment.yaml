@@ -1,6 +1,6 @@
 # =============================================================================
 # Section: G – Private Docker registry.
-# Used to store custom Odoo, LangGraph, and MCP-Odoo images.
+# Used to store the platform's own images.
 # Protected by htpasswd authentication.
 #
 # FILE: deploy/kubernetes/apps/registry/registry-deployment.yaml

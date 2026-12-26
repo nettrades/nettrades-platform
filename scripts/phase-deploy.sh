@@ -12,16 +12,12 @@
 #   1. Create required directories.
 #   2. Download models (ModelScope first, then Hugging Face; the Dynamo
 #      model only with an NVIDIA GPU or --with-dynamo).
-#   3. Build custom Docker images (Odoo, LangGraph).
-#   4. Generate `init-db.sql` with all NETTRADES tables.
-#   5. Run security hardening (if Phase 0 not completed).
-#   6. Start PostgreSQL and initialise the database.
-#   7. Build and start the full Docker Compose stack.
-#   8. Install all NETTRADES Odoo modules.
-#   9. Set up cron for daily backups.
-#   10. Verify service health.
-#   11. Ensure Let's Encrypt certificate.
-#   12. Display final status.
+#   3. Download and build the images.
+#   4. Run security hardening (if Phase 0 not completed).
+#   5. Start PostgreSQL and make the databases.
+#   6. Start the services, OpenBao and Keycloak.
+#   7. Schedule the nightly backup and the updates.
+#   8. Verify service health.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -278,20 +274,6 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     }
 
     # -------------------------------------------------------------------------
-    # Helper: Enable pgcrypto
-    # -------------------------------------------------------------------------
-    enable_pgcrypto() {
-        log_step "Enabling pgcrypto extension in PostgreSQL..."
-        if docker compose exec -T postgres psql -U odoo -d odoo -c "CREATE EXTENSION IF NOT EXISTS pgcrypto;" 2>/dev/null; then
-            log_success "pgcrypto extension enabled"
-            return 0
-        else
-            log_warning "Could not enable the pgcrypto extension"
-            return 1
-        fi
-    }
-
-    # -------------------------------------------------------------------------
     # Helper: Install bcrypt
     # -------------------------------------------------------------------------
     # Prometheus web.yml accepts only bcrypt hashes. Use the venv's Python
@@ -396,9 +378,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Runtime Selection - Tenant-Aware
     # -------------------------------------------------------------------------
-    RUNTIME_ODOO="${RUNTIME_ODOO:-}"
     RUNTIME_LANGGRAPH="${RUNTIME_LANGGRAPH:-}"
-    RUNTIME_SELF_IMPROVING="${RUNTIME_SELF_IMPROVING:-}"
     RUNTIME_UI="${RUNTIME_UI:-}"
     RUNTIME_DYNAMO="${RUNTIME_DYNAMO:-}"
     RUNTIME_POSTGRES="${RUNTIME_POSTGRES:-}"
@@ -406,9 +386,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
 
     if [ "$IS_WSL" = true ]; then
         log_info "WSL2 detected – forcing all services to use runc runtime."
-        RUNTIME_ODOO=""
         RUNTIME_LANGGRAPH=""
-        RUNTIME_SELF_IMPROVING=""
         RUNTIME_UI=""
         RUNTIME_DYNAMO=""
         RUNTIME_POSTGRES=""
@@ -420,9 +398,6 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         if [ -z "$RUNTIME_LANGGRAPH" ]; then
             RUNTIME_LANGGRAPH="runsc"
         fi
-        if [ -z "$RUNTIME_SELF_IMPROVING" ]; then
-            RUNTIME_SELF_IMPROVING="runsc"
-        fi
         if [ -z "$RUNTIME_UI" ]; then
             RUNTIME_UI="runsc"
         fi
@@ -431,13 +406,11 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         RUNTIME_VALKEY=""
     fi
 
-    export RUNTIME_ODOO RUNTIME_LANGGRAPH RUNTIME_SELF_IMPROVING RUNTIME_UI \
+    export RUNTIME_LANGGRAPH RUNTIME_UI \
            RUNTIME_DYNAMO RUNTIME_POSTGRES RUNTIME_VALKEY
 
     log_info "Runtime configuration:"
-    log_info "  Odoo: ${RUNTIME_ODOO:-runc}"
     log_info "  LangGraph: ${RUNTIME_LANGGRAPH:-runc}"
-    log_info "  Self-Improving: ${RUNTIME_SELF_IMPROVING:-runc}"
     log_info "  UI: ${RUNTIME_UI:-runc}"
     log_info "  Dynamo: ${RUNTIME_DYNAMO:-runc}"
     log_info "  PostgreSQL: ${RUNTIME_POSTGRES:-runc}"
@@ -451,7 +424,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # 1. Create required directories
     # -------------------------------------------------------------------------
     log_step "Creating required directories..."
-    mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
+    mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
     # The web interface mounts the first and the Coordinator the second, and
@@ -564,22 +537,6 @@ RPC_ENV_EOF
     fi
 
     # -----------------------------------------------------------------------------
-    # Prepare Odoo addons
-    # -----------------------------------------------------------------------------
-    log_step "Preparing Odoo addons for build..."
-    if [[ -f "$SCRIPT_DIR/prepare-odoo-addons.sh" ]]; then
-        # Export PROJECT_ROOT so the child script uses the correct root
-        export PROJECT_ROOT
-        if [[ "$FORCE" == true ]]; then
-            bash "$SCRIPT_DIR/prepare-odoo-addons.sh" --force
-        else
-            bash "$SCRIPT_DIR/prepare-odoo-addons.sh"
-        fi
-    else
-        log_warning "prepare-odoo-addons.sh not found – skipping addon preparation"
-    fi
-
-    # -----------------------------------------------------------------------------
     # Download and build all images
     # -----------------------------------------------------------------------------
     log_step "Downloading and building the images (the first time this takes several minutes)..."
@@ -589,29 +546,6 @@ RPC_ENV_EOF
         exit 1
     fi
     log_success "All images are here"
-
-    # -----------------------------------------------------------------------------
-    # Generate init-db.sql with all NETTRADES tables
-    # -----------------------------------------------------------------------------
-    log_step "Generating init-db.sql with all NETTRADES tables..."
-    INIT_SQL="$DEPLOY_DIR/init-db.sql"
-    if [[ ! -f "$INIT_SQL" ]] || [[ "$FORCE" == true ]]; then
-        cat > "$INIT_SQL" << 'EOF'
--- =============================================================================
--- NETTRADES Database Initialisation (odoo database)
--- =============================================================================
--- Extensions only, per ADR-001. Business entities are created by the
--- Odoo ORM; operational state lives in nettrades_infra; LangGraph
--- checkpoints live in `checkpoints`.
--- =============================================================================
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-CREATE EXTENSION IF NOT EXISTS vector;
-EOF
-        log_success "init-db.sql generated (extensions only, per ADR-001)"
-    else
-        log_success "init-db.sql already exists"
-    fi
-
 
     # -----------------------------------------------------------------------------
     # Run security hardening (if Phase 0 not completed)
@@ -650,16 +584,11 @@ EOF
 
     SECRET_VARS=(
         POSTGRES_PASSWORD
-        DB_MANAGER_UI_PASSWORD
-        ODOO_ADMIN_PASSWORD
         FORGEJO_DB_PASSWORD
         FORGEJO_SECRET_KEY
         GRAFANA_PASSWORD
         PROMETHEUS_PASSWORD
         LANGGRAPH_API_KEY
-        ODOO_API_KEY
-        PROXY_API_KEY
-        NETTRADES_SERVICE_PASSWORD
         SESSION_SECRET
     )
 
@@ -700,42 +629,6 @@ EOF
                 export "${VAR}=${NEW_VALUE}"
             fi
         done
-
-        ODOO_API_KEY=$(env_get ODOO_API_KEY "$ENV_FILE")
-        PROXY_API_KEY=$(env_get PROXY_API_KEY "$ENV_FILE")
-        if [[ "$ODOO_API_KEY" != "$PROXY_API_KEY" ]]; then
-            NEW_KEY=$(generate_secret)
-            safe_sed_replace "$ENV_FILE" "ODOO_API_KEY" "$NEW_KEY"
-            safe_sed_replace "$ENV_FILE" "PROXY_API_KEY" "$NEW_KEY"
-            export ODOO_API_KEY="${NEW_KEY}"
-            export PROXY_API_KEY="${NEW_KEY}"
-            log_info "Synchronised ODOO_API_KEY and PROXY_API_KEY"
-        fi
-    fi
-
-    # =============================================================================
-    # Set Self-Improving Environment Variables
-    # =============================================================================
-    log_step "Setting self-improving environment variables..."
-
-    if ! grep -q "^THRESHOLD_EPISODES=" "$ENV_FILE"; then
-        safe_sed_replace "$ENV_FILE" "THRESHOLD_EPISODES" "50"
-        log_info "Set THRESHOLD_EPISODES=50"
-    fi
-
-    if ! grep -q "^THRESHOLD_QUALITY=" "$ENV_FILE"; then
-        safe_sed_replace "$ENV_FILE" "THRESHOLD_QUALITY" "7.0"
-        log_info "Set THRESHOLD_QUALITY=7.0"
-    fi
-
-    if ! grep -q "^FINE_TUNE_MODEL=" "$ENV_FILE"; then
-        safe_sed_replace "$ENV_FILE" "FINE_TUNE_MODEL" "deepseek-7b"
-        log_info "Set FINE_TUNE_MODEL=deepseek-7b"
-    fi
-
-    if ! grep -q "^FINE_TUNE_METHOD=" "$ENV_FILE"; then
-        safe_sed_replace "$ENV_FILE" "FINE_TUNE_METHOD" "unsloth"
-        log_info "Set FINE_TUNE_METHOD=unsloth"
     fi
 
     # -----------------------------------------------------------------------------
@@ -820,11 +713,15 @@ EOF
         nettrades_remove_retired_containers "$DEPLOY_DIR"
         if [[ "$RESET_DATA" == true ]]; then
             log_info "Deleting the containers and the data of the installation (--reset-data)..."
-            # What Phases 4 and 5 set up is in the volumes too.
-            rm -f "$PROJECT_ROOT/.phase-4-complete" "$PROJECT_ROOT/.phase-5-complete"
+            # What Phase 5 sets up is in the volumes too.
+            rm -f "$PROJECT_ROOT/.phase-5-complete"
             # The services of every profile: an optional one that runs would
             # keep its volume.
             docker compose --profile "*" down --volumes
+            # Earlier versions had Odoo. Compose doesn't know its volume any more.
+            docker volume ls -q --filter "label=com.docker.compose.volume=odoo_data" \
+                --filter "label=com.docker.compose.project=$(docker compose config --format json | jq -r .name)" \
+                | xargs -r docker volume rm > /dev/null
             log_info "Deleted: every container and every volume of the installation"
         else
             log_info "Repeating the deployment (--force)..."
@@ -857,52 +754,6 @@ EOF
         exit 1
     }
 
-    # Odoo's database is set up once, when its base module isn't installed
-    # yet. That is also how an interrupted first installation goes on. An
-    # existing database is never dropped here.
-    DB_STATE="$(nettrades_odoo_database_state)" || {
-        log_error "PostgreSQL doesn't say whether Odoo's database is set up. The data was not touched."
-        log_error "Its log says why: cd deploy/docker && docker compose logs postgres"
-        exit 1
-    }
-
-    if [[ "$DB_STATE" == new ]]; then
-        log_info "The Odoo database is not set up yet. Running full initialisation..."
-        # The postgres image creates it; an administrator may have removed it.
-        if ! grep -qx 1 < <(docker compose exec -T postgres psql -U odoo -d postgres -tAc \
-                "SELECT 1 FROM pg_database WHERE datname = 'odoo'" 2>/dev/null); then
-            docker compose exec -T postgres createdb -U odoo odoo
-        fi
-
-        if [[ -f "$INIT_SQL" ]]; then
-            docker compose exec -T postgres psql -U odoo odoo < "$INIT_SQL" || {
-                log_warning "Database initialisation may have already been done."
-            }
-        else
-            log_error "init-db.sql not found!"
-            exit 1
-        fi
-
-        log_info "Installing base modules..."
-        docker compose run --rm \
-            -e PGHOST=postgres \
-            -e PGPORT=5432 \
-            -e PGUSER=odoo \
-            -e PGPASSWORD="$POSTGRES_PASSWORD" \
-            -e PGDATABASE=odoo \
-            odoo odoo -d odoo \
-            --db_host=postgres \
-            --db_port=5432 \
-            --db_user=odoo \
-            --db_password="$POSTGRES_PASSWORD" \
-            -i base --stop-after-init --log-level=info
-        log_success "Base modules installed"
-    else
-        log_success "Database already initialised – its data is kept."
-    fi
-
-    enable_pgcrypto || true
-
     # Phase 1a — apply the operational-state schema (ADR-002, ADR-003).
     # Creates `nettrades_infra` and `checkpoints` if missing, applies the
     # baseline schema (migration 0001) to the former. Idempotent — safe on
@@ -911,7 +762,7 @@ EOF
     if [[ -f "$SCRIPT_DIR/init-databases.sh" ]]; then
         bash "$SCRIPT_DIR/init-databases.sh" || \
             log_warning "Database initialization failed — the stack will run, " \
-                        "but operational state stays in the Odoo database."
+                        "but the Coordinator can't keep its state."
     else
         log_warning "init-databases.sh not found — skipping Phase 1a."
     fi
@@ -935,10 +786,9 @@ EOF
     # The images are here already (nettrades_fetch_images above).
     # Building took a while, so the ports are looked at once more.
     nettrades_ports_free 80 443 || exit 1
-    # The web interface shows the first page itself. The small web server that
-    # did it in earlier versions would go on answering at the same address.
-    docker ps -aq --filter label=com.docker.compose.service=redirector \
-        --filter label=com.docker.compose.project.working_dir="$DEPLOY_DIR" | xargs -r docker rm -f > /dev/null
+    # A service of an earlier version, such as Odoo, would go on running and
+    # answering at the same address. Its data stays in its volume.
+    nettrades_remove_retired_containers "$DEPLOY_DIR"
     nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
@@ -993,17 +843,6 @@ EOF
         fi
     fi
 
-    # The start above leaves out self-improving, which has a profile of its own.
-    # Self-improving can be started with "docker compose --profile finetune up -d self-improving"
-
-    if [[ "${WITH_FINETUNE:-false}" == "true" ]]; then
-        log_info "Starting fine-tuning service (--with-finetune enabled)..."
-        nettrades_compose --profile finetune up -d self-improving
-        log_success "Fine-tuning service started"
-    else
-        log_info "Fine-tuning disabled. Use --with-finetune to enable."
-    fi
-
     if [[ "${WITH_CUVS:-false}" == "true" ]]; then
         log_info "RAPIDS cuVS is installed in the virtual environment and will be available for vector search."
     fi
@@ -1016,30 +855,9 @@ EOF
     validate_deployment() {
         local max_retries=120
         local attempt=1
-        local odoo_ready=false
         local langgraph_ready=false
 
         log_step "Validating deployment health..."
-
-        log_info "Waiting for Odoo to become ready (this may take 2-3 minutes on first install)..."
-        for i in {1..90}; do
-            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 "http://$(published_host):8069" 2>/dev/null)
-            if [[ "$HTTP_CODE" == "200" || "$HTTP_CODE" == "302" || "$HTTP_CODE" == "303" ]]; then
-                odoo_ready=true
-                log_success "Odoo is ready (HTTP $HTTP_CODE)"
-                break
-            fi
-            if [ $((i % 10)) -eq 0 ]; then
-                log_info "Still waiting for Odoo... ($i/90 attempts) - HTTP $HTTP_CODE"
-            fi
-            sleep 2
-        done
-
-        if [ "$odoo_ready" != true ]; then
-            log_error "Odoo failed to become ready within 3 minutes."
-            log_info "Check Odoo logs with: docker logs odoo --tail 50"
-            return 1
-        fi
 
         log_info "Waiting for LangGraph to become ready..."
         while [[ $attempt -le $max_retries ]]; do
@@ -1229,181 +1047,10 @@ EOF
         fi
     fi
 
-    # -------------------------------------------------------------------------
-    # Configure the Odoo admin user (idempotent)
-    # -------------------------------------------------------------------------
-    log_step "Configuring Odoo admin user for external services..."
-    ODOO_ADMIN_SCRIPT="$SCRIPT_DIR/configure-odoo-admin.sh"
-    if [[ -f "$ODOO_ADMIN_SCRIPT" ]]; then
-        # Capture BOTH stdout and stderr so we can parse the structured
-        # output (ADMIN_UID=, NETTRADES_SERVICE_UID=, ...) while still
-        # letting the script's [configure-odoo-admin] log lines pass
-        # through.
-        # Stream output live AND capture it for parsing.
-        # The temporary file lets us grep after the command finishes without
-        # hiding progress from the operator (the previous CONFIGURE_OUTPUT=$(...)
-        # form was silent for 60-90 seconds while odoo shell booted, and looked
-        # like a hang).
-        CONFIGURE_LOG=$(mktemp)
-        docker compose exec -T \
-            -e ODOO_ADMIN_PASSWORD="$ODOO_ADMIN_PASSWORD" \
-            -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
-            -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
-            -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
-            -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
-
-        ADMIN_UID=$(grep '^ADMIN_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        SERVICE_UID=$(grep '^NETTRADES_SERVICE_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        SERVICE_PASSWORD=$(grep '^NETTRADES_SERVICE_PASSWORD=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        SERVICE_API_KEY=$(grep '^NETTRADES_SERVICE_API_KEY=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        rm -f "$CONFIGURE_LOG"
-
-        if [[ -n "$ADMIN_UID" ]]; then
-            log_success "Admin user configured (uid=$ADMIN_UID)"
-        fi
-
-        # The control plane's own Odoo calls use only the scoped service
-        # user (NETTRADES_SERVICE_UID / NETTRADES_SERVICE_PASSWORD, written
-        # below), never the administrator (#3). docker-compose.yaml maps
-        # those to ODOO_USER / ODOO_PASSWORD inside the containers, so the
-        # .env keys of those names are read by nothing. Earlier versions
-        # copied the admin uid and password into them; blank them so the
-        # admin password is kept in one place only (ODOO_ADMIN_PASSWORD).
-        safe_sed_replace "$ENV_FILE" "ODOO_USER" ""
-        safe_sed_replace "$ENV_FILE" "ODOO_PASSWORD" ""
-
-        # Persist the service user's credentials to .env. The password
-        # came from the script itself (generated because .env had none);
-        # the UID and API key come from the same run. All three are
-        # written here so that subsequent runs of configure-odoo-admin.sh
-        # reuse the same password instead of generating a new one.
-        if [[ -n "$SERVICE_UID" ]]; then
-            log_success "Service user configured (uid=$SERVICE_UID)"
-            safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_UID" "$SERVICE_UID"
-            export NETTRADES_SERVICE_UID="$SERVICE_UID"
-        fi
-        if [[ -n "$SERVICE_PASSWORD" ]]; then
-            safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_PASSWORD" "$SERVICE_PASSWORD"
-            export NETTRADES_SERVICE_PASSWORD="$SERVICE_PASSWORD"
-        fi
-        if [[ -n "$SERVICE_API_KEY" ]]; then
-            log_success "Service user API key generated and recorded in .env"
-            safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_API_KEY" "$SERVICE_API_KEY"
-            export NETTRADES_SERVICE_API_KEY="$SERVICE_API_KEY"
-        fi
-
-        # Recreate langgraph-server and odoo-proxy so they pick up the
-        # service user we just wrote: both use it, and only it (#3). `docker compose restart` is not sufficient: compose
-        # only re-reads the .env file when the container is created.
-        # `--force-recreate` guarantees a fresh container with the
-        # updated environment.
-        if [[ -n "$SERVICE_UID" ]] && [[ -n "$SERVICE_PASSWORD" ]]; then
-            log_step "Recreating langgraph-server and odoo-proxy to apply the service user..."
-            nettrades_compose up -d --force-recreate langgraph-server odoo-proxy \
-                || log_warning "Failed to recreate langgraph-server and odoo-proxy; they will pick up the service user on the next restart."
-        fi
-    else
-        log_warning "configure-odoo-admin.sh not found – skipping."
-    fi
-
-    # -----------------------------------------------------------------------------
-    # Install NETTRADES Odoo modules
-    # -----------------------------------------------------------------------------
-    log_step "Installing NETTRADES Odoo modules..."
-
-    log_info "Waiting for Odoo to be ready..."
-    for i in {1..30}; do
-        if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8069"); then
-            log_success "Odoo is ready"
-            break
-        fi
-        sleep 2
-    done
-
-    log_info "Testing database connection..."
-    if ! docker compose exec -T odoo odoo -d odoo --db_host=postgres --db_port=5432 --db_user=odoo --db_password="$POSTGRES_PASSWORD" --stop-after-init --log-level=error 2>/dev/null; then
-        log_error "Odoo cannot connect to PostgreSQL. Please check the password."
-        log_error "The password in deploy/docker/.env (POSTGRES_PASSWORD) was refused."
-        log_error "Try: docker compose exec odoo odoo -d odoo --db_host=postgres --db_user=odoo --db_password=... --stop-after-init"
-        exit 1
-    fi
-
-    if [[ -f "$SCRIPT_DIR/install-modules.sh" ]]; then
-        log_step "Installing NETTRADES Odoo modules..."
-        INSTALL_ARGS=()
-        [[ "$FORCE"   == true ]] && INSTALL_ARGS+=("--force")
-        [[ "$UPGRADE" == true ]] && INSTALL_ARGS+=("--upgrade")
-        [[ "$AUTO"    == true ]] && INSTALL_ARGS+=("--auto")
-        bash "$SCRIPT_DIR/install-modules.sh" "${INSTALL_ARGS[@]}"
-    else
-        log_warning "install-modules.sh not found – skipping module installation"
-    fi
-
-    # -------------------------------------------------------------------------
-    # Re-run configure-odoo-admin.sh AFTER install-modules.sh.
-    #
-    # The first run (above, before install-modules.sh) cannot create the
-    # llm.provider record, because the `service` Selection on llm.provider
-    # is populated by the Apexive llm_* service modules, which are not yet
-    # installed at that point. This second run happens after
-    # install-modules.sh has installed llm_openai, so `service='openai'`
-    # is a valid value and the provider create succeeds.
-    #
-    # This is the same pattern phase-modules.sh uses. It makes the deploy
-    # profile self-contained: `./scripts/nettrades-setup.sh deploy --force`
-    # now produces a fully working LLM provider, without requiring a later
-    # `modules` phase.
-    # -------------------------------------------------------------------------
-    if [[ -f "$ODOO_ADMIN_SCRIPT" ]]; then
-        log_step "Re-configuring Odoo admin after module install..."
-
-
-        # Stream output live AND capture it for parsing.
-        # The temporary file lets us grep after the command finishes without
-        # hiding progress from the operator (the previous CONFIGURE_OUTPUT=$(...)
-        # form was silent for 60-90 seconds while odoo shell booted, and looked
-        # like a hang).
-        CONFIGURE_LOG=$(mktemp)
-        docker compose exec -T \
-            -e ODOO_ADMIN_PASSWORD="$ODOO_ADMIN_PASSWORD" \
-            -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
-            -e NETTRADES_SERVICE_PASSWORD="$NETTRADES_SERVICE_PASSWORD" \
-            -e DYNAMO_API_KEY="${DYNAMO_API_KEY:-dummy}" \
-            -e LLM_BASE_URL="${LLM_BASE_URL:-http://llama-cpp:8080/v1}" \
-            odoo bash -c "$(cat "$ODOO_ADMIN_SCRIPT")" 2>&1 | tee "$CONFIGURE_LOG" | nettrades_hide_secret_lines
-
-        # Parse the same structured output from the second pass.
-        # The values are the same ones written by the first pass, but
-        # reading them again here keeps the block symmetric and makes
-        # the second pass idempotent if the first was interrupted.
-        SERVICE_UID_2=$(grep '^NETTRADES_SERVICE_UID=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        SERVICE_PASSWORD_2=$(grep '^NETTRADES_SERVICE_PASSWORD=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        SERVICE_API_KEY_2=$(grep '^NETTRADES_SERVICE_API_KEY=' "$CONFIGURE_LOG" | tail -1 | cut -d= -f2- | tr -d '\r')
-        rm -f "$CONFIGURE_LOG"
-
-        if [[ -n "$SERVICE_UID_2" ]]; then
-            safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_UID" "$SERVICE_UID_2"
-        fi
-        if [[ -n "$SERVICE_PASSWORD_2" ]]; then
-            safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_PASSWORD" "$SERVICE_PASSWORD_2"
-        fi
-        if [[ -n "$SERVICE_API_KEY_2" ]]; then
-            safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_API_KEY" "$SERVICE_API_KEY_2"
-        fi
-
-        # Recreate langgraph-server so it picks up any credentials the
-        # second pass rewrote.
-        nettrades_compose up -d --force-recreate langgraph-server \
-            || log_warning "Failed to recreate langgraph-server after second configure pass"
-    fi
-
     # -----------------------------------------------------------------------------
     # The ways back in
     # -----------------------------------------------------------------------------
     # Left by earlier versions, and used by nothing.
-    docker compose exec -T postgres psql -qX -U odoo -d odoo \
-        -c "DROP TABLE IF EXISTS nettrades_emergency_users, nettrades_emergency_audit" 2>/dev/null || true
     for old_dir in "/root/emergency_access" "$HOME/.nettrades/emergency"; do
         rm -f "$old_dir/credentials.txt" "$old_dir/reset_admin_password.sh" 2>/dev/null || true
     done
@@ -1412,11 +1059,9 @@ EOF
     echo "============================================================"
     echo " IF NOBODY CAN SIGN IN"
     echo "============================================================"
-    echo "1. Odoo's administrator:     ./scripts/reset-odoo-admin-password.sh"
-    echo "                             gives the login 'admin' a new password"
-    echo "2. Keycloak's administrator: ./scripts/init-openbao.sh admin-get KEYCLOAK_BREAK_GLASS_PASSWORD"
+    echo "1. Keycloak's administrator: ./scripts/init-openbao.sh admin-get KEYCLOAK_BREAK_GLASS_PASSWORD"
     echo "                             shows the password of the login 'nettrades-break-glass'"
-    echo "3. This computer (SSH):      connect the WireGuard admin VPN, then ssh <user>@10.10.10.1"
+    echo "2. This computer (SSH):      connect the WireGuard admin VPN, then ssh <user>@10.10.10.1"
     echo "                             (it accepts a password there)"
     echo "============================================================"
 
@@ -1451,12 +1096,6 @@ EOF
     # -----------------------------------------------------------------------------
     log_step "Verifying service health..."
     sleep 10
-
-    if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8069"); then
-        log_success "Odoo is healthy"
-    else
-        log_warning "Odoo health check failed – please check logs"
-    fi
 
     if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8000/health"); then
         log_success "LangGraph is healthy"
@@ -1699,7 +1338,6 @@ EOF
     echo "Access the services:"
     echo "  Chat:           https://${DOMAIN:-localhost}/chat"
     echo "  Administration: https://${DOMAIN:-localhost}/admin   (your first sign-in: ./scripts/nettrades first-sign-in)"
-    echo "  Odoo:      http://$(published_host):8069  (admin / password in .env ODOO_ADMIN_PASSWORD)"
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
         echo "  Grove:     http://localhost:8084  (observability dashboard)"
         echo "  Loki:      http://localhost:3100  (logs)"
@@ -1712,11 +1350,7 @@ EOF
     echo "  Prometheus: http://localhost:9090 (admin / password in .env PROMETHEUS_PASSWORD)"
     echo "  Dynamo:    http://localhost:8001  (primary inference, API key in .env DYNAMO_API_KEY)"
     echo "  llama.cpp: http://localhost:8080  (fallback inference, includes built-in UI)"
-    if [[ "${WITH_FINETUNE:-false}" == "true" ]]; then
-        echo "  Training Worker: http://localhost:8002  (fine-tuning API)"
-    fi
     echo ""
-    echo "If nobody can sign in to Odoo: ./scripts/reset-odoo-admin-password.sh"
     if [[ "$ENVIRONMENT" == "production" ]]; then
         echo ""
         echo "Production mode: SSH on port 22 needs a key, except from the WireGuard admin VPN and the private LAN."

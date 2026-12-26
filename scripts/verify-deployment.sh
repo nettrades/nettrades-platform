@@ -68,21 +68,16 @@ cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
 
 # ─── Milestone 1: Core containers up ────────────────────────────────────────
 section "Milestone 1: Core containers up and healthy"
-for svc in postgres odoo langgraph-server odoo-proxy nettrades-ui valkey llama-cpp connector-gateway; do
+for svc in postgres langgraph-server nettrades-ui valkey llama-cpp connector-gateway; do
     if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
         pass "$svc container is running"
-    elif [[ "$svc" == "odoo-proxy" ]]; then
-        warn "$svc not running (optional for base platform)"
     else
         fail "$svc container is not running"
     fi
 done
 
-# ─── Milestone 2: Three-database split ──────────────────────────────────────
-section "Milestone 2: Three-database split (ADR-001 / ADR-002 / ADR-003)"
-
-run_check "odoo database exists" \
-    bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='odoo'\" | grep -q 1"
+# ─── Milestone 2: The databases ─────────────────────────────────────────────
+section "Milestone 2: The Coordinator's own databases (ADR-002 / ADR-003)"
 
 run_check "nettrades_infra database exists" \
     bash -c "docker compose exec -T postgres psql -U odoo -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname='nettrades_infra'\" | grep -q 1"
@@ -129,81 +124,34 @@ else
     fail "checkpoints has only $CKPT_TABLES LangGraph tables (expected at least 3)"
 fi
 
-ODOO_CKPT=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
-    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name LIKE 'checkpoint%';" 2>/dev/null | tr -d ' ')
-if [[ "$ODOO_CKPT" == "0" ]]; then
-    pass "odoo database has no checkpoint tables (split is clean)"
+# ─── Milestones 3 to 5: No Odoo ──────────────────────────────────────────────
+# The platform needs none (ADR-043). An organisation's own Odoo is a connected
+# system, and it isn't part of this installation.
+section "Milestones 3 to 5: The platform runs without Odoo (ADR-043)"
+
+COMPOSE_CONFIG=$(docker compose --profile "*" config --format json 2>/dev/null)
+RETIRED_SERVICES='odoo|odoo-proxy|self-improving|redirector'
+if [[ -z "$COMPOSE_CONFIG" ]]; then
+    fail "docker compose can't read docker-compose.yaml"
+elif FOUND=$(jq -r '.services | keys[]' <<< "$COMPOSE_CONFIG" | grep -xE "$RETIRED_SERVICES"); then
+    fail "Compose still has retired services: ${FOUND//$'\n'/, }"
 else
-    fail "odoo database still has $ODOO_CKPT checkpoint tables"
+    pass "Compose has no Odoo service"
 fi
 
-# ─── Milestone 3: All 14 NETTRADES modules installed ────────────────────────
-section "Milestone 3: The default NETTRADES modules installed (ADR-039)"
-# shellcheck source=lib/odoo-modules.sh
-source "$SCRIPT_DIR/lib/odoo-modules.sh"
-INSTALLED_MODS=$(docker compose exec -T postgres psql -U odoo -d odoo -tAc \
-    "SELECT name FROM ir_module_module WHERE state='installed';" 2>/dev/null | tr -d ' \r')
-MISSING_MODS=()
-for m in "${NETTRADES_DEFAULT_MODULES[@]}"; do
-    grep -qx "$m" <<< "$INSTALLED_MODS" || MISSING_MODS+=("$m")
-done
-if [[ ${#MISSING_MODS[@]} -eq 0 ]]; then
-    pass "All ${#NETTRADES_DEFAULT_MODULES[@]} default modules installed"
+if FOUND=$(jq -r '.services | to_entries[] | .key as $s | (.value.environment // {}) | keys[]
+        | select(test("ODOO|NETTRADES_SERVICE_")) | "\($s): \(.)"' <<< "$COMPOSE_CONFIG" | grep .); then
+    fail "Services get settings for Odoo: ${FOUND//$'\n'/, }"
 else
-    fail "Not installed: ${MISSING_MODS[*]}"
-fi
-RETIRED_ON=()
-for m in "${NETTRADES_RETIRED_MODULES[@]}"; do
-    grep -qx "$m" <<< "$INSTALLED_MODS" && RETIRED_ON+=("$m")
-done
-if [[ ${#RETIRED_ON[@]} -eq 0 ]]; then
-    pass "No retired module installed"
-else
-    fail "Retired but installed: ${RETIRED_ON[*]} (uninstall it in Odoo Apps)"
+    pass "No service gets a setting for Odoo"
 fi
 
-# ─── Milestone 4: Odoo 20 readiness ─────────────────────────────────────────
-section "Milestone 4: Odoo 20 readiness (_sql_constraints eliminated)"
-
-# Find files where _sql_constraints appears as an ASSIGNMENT (active code),
-# not just as a comment or docstring.
-# grep -vc combines the two exclusion filters and counts the remaining
-# lines in one pass. The `|| true` swallows grep's exit-1 when no lines
-# remain (grep -c still prints the count on stdout, which is what we want).
-ACTIVE_CONSTRAINTS=$(grep -rln "^\s*_sql_constraints\s*=" \
-    "$PROJECT_ROOT/odoo-modules/" \
-    "$PROJECT_ROOT/third-party/" \
-    --include="*.py" 2>/dev/null \
-    | grep -vc -e "__pycache__" -e "18.1-00-sql-constraint" || true)
-
-if [[ "$ACTIVE_CONSTRAINTS" -eq 0 ]]; then
-    pass "No active _sql_constraints assignments in odoo-modules/ or third-party/"
+# A container of an earlier version goes on running until it is removed.
+if FOUND=$(docker ps --filter "label=com.docker.compose.project.working_dir=$DEPLOY_DIR" \
+        --format '{{.Label "com.docker.compose.service"}}' | grep -xE "$RETIRED_SERVICES"); then
+    fail "Containers of retired services still run: ${FOUND//$'\n'/, }"
 else
-    fail "$ACTIVE_CONSTRAINTS file(s) still use _sql_constraints as an assignment"
-fi
-
-# ─── Milestone 5: Access rules complete ─────────────────────────────────────
-section "Milestone 5: Access rules (ir.model.access.csv)"
-
-# Find the most recent install-modules-* log. `ls -t | grep | head` was
-# fragile with filenames containing spaces or newlines; find+sort -rn
-# handles arbitrary filenames and is deterministic.
-LATEST_INSTALL_LOG=$(find "$PROJECT_ROOT/logs" -maxdepth 1 -type f \
-    -name 'install-modules-*' -printf '%T@ %p\n' 2>/dev/null \
-    | sort -rn | head -1 | cut -d' ' -f2-)
-
-MISSING_ACCESS=0
-if [[ -n "$LATEST_INSTALL_LOG" && -f "$LATEST_INSTALL_LOG" ]]; then
-    # grep -c prints the count and exits 1 on no-match. Use || true so
-    # pipefail doesn't abort; capture the count from stdout only.
-    MISSING_ACCESS=$(grep -c "have no access rules in module" \
-        "$LATEST_INSTALL_LOG" 2>/dev/null || true)
-    [[ -z "$MISSING_ACCESS" ]] && MISSING_ACCESS=0
-fi
-if [[ "$MISSING_ACCESS" == "0" ]]; then
-    pass "No 'have no access rules' warnings in most recent install log"
-else
-    warn "$MISSING_ACCESS access-rule warnings in most recent install log"
+    pass "No container of a retired service runs"
 fi
 
 # ─── Milestone 6: Runtime artifacts are untracked ──────────────────────────
@@ -233,12 +181,6 @@ fi
 
 # ─── Milestone 8: Health endpoints ─────────────────────────────────────────
 section "Milestone 8: Service health endpoints"
-
-if curl -sf -o /dev/null --max-time 5 "http://$(published_host):8069/web/health"; then
-    pass "Odoo /web/health responds"
-else
-    fail "Odoo /web/health unreachable"
-fi
 
 if curl -sf -o /dev/null --max-time 5 "http://$(published_host):8000/health"; then
     pass "LangGraph /health responds"
@@ -296,15 +238,15 @@ else
     fail "OpenBao scoped token file is missing"
 fi
 
-for svc in langgraph-server self-improving; do
-    if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
-        if docker compose exec -T "$svc" sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
-            fail "$svc can see the unseal key (anyone with it can mint a root token)"
-        else
-            pass "$svc cannot see the unseal key"
-        fi
+# langgraph-server is the only service that reads secrets/app: it must not see
+# the unseal key there.
+if grep -q '"State":"running"' < <(docker compose ps langgraph-server --format json 2>/dev/null); then
+    if docker compose exec -T langgraph-server sh -c 'ls /run/secrets | grep -qi unseal' 2>/dev/null; then
+        fail "langgraph-server can see the unseal key (anyone with it can mint a root token)"
+    else
+        pass "langgraph-server cannot see the unseal key"
     fi
-done
+fi
 
 if grep -q '"State":"running"' < <(docker compose ps openbao-unseal --format json 2>/dev/null); then
     pass "openbao-unseal sidecar is running"

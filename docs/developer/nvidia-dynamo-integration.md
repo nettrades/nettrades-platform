@@ -49,7 +49,6 @@ The dynamo-frontend container is lightweight and does not require CUDA or backen
 ```
 +-------------------------------------------------------+
 |              NetTrades Core (LangGraph Agents)          |
-|                  Odoo ERP & Business Logic              |
 +---------------------------+---------------------------+
                             | (HTTP/REST, localhost:8000)
                             ▼
@@ -96,7 +95,7 @@ The dynamo-frontend container is lightweight and does not require CUDA or backen
 
 * Real-time trading logic → Tier-1 GPU nodes.
 
-* Batch summarization, logging, Odoo background tasks → CPU/llama.cpp nodes.
+* Batch summarization, logging, background tasks → CPU/llama.cpp nodes.
 
 * Health Checks: Each node sends periodic heartbeats; Dynamo automatically removes unresponsive nodes.
 
@@ -115,7 +114,6 @@ The dynamo-frontend container is lightweight and does not require CUDA or backen
 graph TB
     subgraph Clients["Clients"]
         LangGraph["LangGraph Agents"]
-        Odoo["Odoo"]
         Launcher["NETTRADES Launcher"]
     end
 

@@ -8,9 +8,8 @@
 #   This script automates the management of WireGuard peers for the NETTRADES
 #   platform. It is designed to be called from:
 #     1. The command line by administrators
-#     2. Odoo via the nettrades_bridge module (server actions/cron jobs)
-#     3. The Electron launcher during initial setup
-#     4. CI/CD pipelines for automated provisioning
+#     2. The Electron launcher during initial setup
+#     3. CI/CD pipelines for automated provisioning
 #
 #   It provides a secure, idempotent interface for:
 #      - Generating key pairs for new clients
@@ -26,7 +25,6 @@
 #   - It stores peer information in /etc/wireguard/peers/ for persistence
 #   - Client configurations are stored in /root/wireguard-clients/
 #   - Keys are stored securely with appropriate permissions
-#   - The script supports integration with Odoo for key storage and user management
 #
 # FUTURE-PROOFING:
 #   - Supports automatic IP allocation from a configurable pool

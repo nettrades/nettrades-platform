@@ -122,13 +122,16 @@ async def invoke(
             detail="Missing 'input' field in request body",
         )
 
-    if not body["input"].get("company_id"):
+    if not isinstance(body["input"], dict):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Missing 'company_id' field in input",
+            detail="'input' must be an object",
         )
 
-    state = body.get("input", {})
+    state = body["input"]
+    # Callers had to send the number of a company. A Coordinator belongs to one
+    # organisation (ADR-028), so it says nothing: accepted, and left out.
+    state.pop("company_id", None)
     if by_application_key:
         state["workspace_id"] = caller.workspace_id
     config = body.get("config", {})

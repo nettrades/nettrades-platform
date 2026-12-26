@@ -41,7 +41,6 @@ services:
     volumes:
       - app_data:/data
       - ./dynamo-data/models:/models:ro
-      - ./odoo-data:/odoo
 volumes:
   postgres_data: {}
   app_data: {}
@@ -111,7 +110,6 @@ def stack(tmp_path):
     shutil.copytree(REPO / "scripts/lib", root / "scripts/lib")
     dd = root / "deploy/docker"
     (dd / "dynamo-data/models").mkdir(parents=True)
-    (dd / "odoo-data").mkdir()
     (dd / "docker-compose.yaml").write_text(COMPOSE)
     (dd / ".env").write_text("POSTGRES_PASSWORD=test-pw\n")
     s = Stack(root)
@@ -141,7 +139,7 @@ def seed(s: Stack):
     s.psql("CREATE DATABASE nettrades_infra", db="postgres")
     s.psql("CREATE TABLE t (v text); INSERT INTO t VALUES ('before')")
     s.app("echo v1 > /data/state.txt")
-    (s.dd / "odoo-data/filestore.txt").write_text("f1")
+    (s.dd / "dynamo-data/engine.txt").write_text("f1")
     (s.dd / "dynamo-data/models/a.gguf").write_bytes(b"A" * 1_000_000)
     (s.dd / "dynamo-data/models/b.gguf").write_bytes(b"B" * 1000)
 
@@ -197,7 +195,7 @@ def test_backup_then_restore_returns_to_a_working_state_and_keeps_models(
     # Damage everything.
     s.psql("UPDATE t SET v = 'after'; INSERT INTO t VALUES ('extra')")
     s.app("echo v2 > /data/state.txt")
-    (s.dd / "odoo-data/filestore.txt").write_text("f2")
+    (s.dd / "dynamo-data/engine.txt").unlink()
     (s.dd / "dynamo-data/models/a.gguf").write_bytes(b"Z" * 10)  # the current model
     (s.dd / "dynamo-data/models/b.gguf").unlink()
 
@@ -207,7 +205,7 @@ def test_backup_then_restore_returns_to_a_working_state_and_keeps_models(
 
     assert s.psql("SELECT string_agg(v, ',') FROM t") == "before"
     assert s.app("cat /data/state.txt") == "v1"
-    assert (s.dd / "odoo-data/filestore.txt").read_text() == "f1"
+    assert (s.dd / "dynamo-data/engine.txt").read_text() == "f1"
     # Models on disk are kept as they are; missing ones are reported.
     assert (s.dd / "dynamo-data/models/a.gguf").read_bytes() == b"Z" * 10
     assert not (s.dd / "dynamo-data/models/b.gguf").exists()

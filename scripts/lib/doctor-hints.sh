@@ -48,27 +48,20 @@ doctor_hint() {
             echo "cd deploy/docker && docker compose up -d ${msg%% container*}; then docker compose logs --tail=50 ${msg%% container*}" ;;
         *"database exists"*|"nettrades_infra has "*|"checkpoints has only"*)
             echo "scripts/init-databases.sh (idempotent: creates the missing databases and tables)" ;;
-        "odoo database still has"*)
-            echo "the checkpoint tables belong in the checkpoints database: scripts/init-databases.sh, then restart langgraph-server" ;;
         "nettrades_app has"*|"nettrades_keycloak has"*|*"is owned by nettrades_keycloak"*|*"connects to nettrades_infra as nettrades_app"*)
             echo "scripts/init-databases.sh resets the role rights and ownership; then: docker compose up -d --force-recreate langgraph-server keycloak" ;;
         "Keycloak's admin port"*)
             echo "bind the keycloak port to 127.0.0.1 in deploy/docker/docker-compose.yaml, then: docker compose up -d keycloak" ;;
         "Keycloak is ready"*)
             echo "docker compose logs --tail=80 keycloak; if the realm is missing: scripts/init-keycloak.sh" ;;
-        "Not installed: "*)
-            local mods="${msg#Not installed: }"
-            echo "scripts/install-modules.sh --auto --modules=${mods// /,}" ;;
-        "Retired but installed"*)
-            echo "uninstall the module in Odoo (Apps, remove the Apps filter, Uninstall)" ;;
-        *"_sql_constraints"*)
-            echo "replace the _sql_constraints assignment with models.Constraint fields (Odoo 19)" ;;
+        "Compose still has retired services"*|"Services get settings for Odoo"*)
+            echo "git pull to get the current deploy/docker/docker-compose.yaml" ;;
+        "Containers of retired services"*)
+            echo "scripts/nettrades-setup.sh coordinator --upgrade removes them; their data stays in its volume" ;;
         *"is tracked (should be gitignored)"*)
             echo "git rm --cached ${msg%% is tracked*}" ;;
         "Launcher rename incomplete"*)
             echo "git pull to get the current tree (launcher/ and installer/ replaced the old directories)" ;;
-        "Odoo /web/health"*)
-            echo "cd deploy/docker && docker compose logs --tail=80 odoo" ;;
         "LangGraph /health"*|"LangGraph /ready"*)
             echo "cd deploy/docker && docker compose logs --tail=80 langgraph-server (a /ready failure names the database it cannot reach)" ;;
         *)

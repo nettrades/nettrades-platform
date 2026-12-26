@@ -74,7 +74,7 @@ if [[ "$CONFIRM" != "--yes" ]]; then
         || echo "    (none found)"
     echo
     echo "  Data directories that will be preserved (not destroyed):"
-    for d in "$DEPLOY_DIR"/odoo-data "$DEPLOY_DIR"/dynamo-data "$DEPLOY_DIR"/traefik-data \
+    for d in "$DEPLOY_DIR"/dynamo-data "$DEPLOY_DIR"/traefik-data \
              "$DEPLOY_DIR"/prometheus-data "$DEPLOY_DIR"/grafana-data "$DEPLOY_DIR"/secrets; do
         if [[ -d "$d" ]]; then
             echo "    - $d ($(du -sh "$d" 2>/dev/null | cut -f1))"
@@ -163,7 +163,6 @@ echo "════════════════════════�
 echo
 echo "  Access the services:"
 echo "    NETTRADES UI:  http://localhost:3002/chat"
-echo "    Odoo:          http://$(published_host):8069"
 echo "    LangGraph:     http://$(published_host):8000"
 echo "    Grafana:       http://localhost:3001"
 echo "    Prometheus:    http://localhost:9090"

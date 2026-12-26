@@ -41,7 +41,7 @@ def engines(monkeypatch):
     async def mode():
         return "sovereign"
 
-    async def hardware(company_id):
+    async def hardware():
         return {
             "dynamo_vram_mb": 0,
             "rpc_vram_mb": 8000,
@@ -66,9 +66,7 @@ QUESTION = {"role": "user", "content": "How long is a day on Mars?"}
 def converse(**state):
     """One turn of a conversation, through the whole graph."""
     graph = supervisor.build_supervisor()
-    return asyncio.run(
-        graph.ainvoke({"messages": [QUESTION], "company_id": 1, **state})
-    )
+    return asyncio.run(graph.ainvoke({"messages": [QUESTION], **state}))
 
 
 def test_the_cluster_answers_and_nothing_else_is_asked(engines):
@@ -255,7 +253,6 @@ def talk(engines):
     def turn(thread, **more):
         state = {
             "messages": [{"role": "user", "content": "And then?"}],
-            "company_id": 1,
             **more,
         }
         config = {"configurable": {"thread_id": thread}}

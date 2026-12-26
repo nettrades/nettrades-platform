@@ -5,9 +5,10 @@ This guide covers how companies and freelancers use NETTRADES.AI to find and mat
 
 ---
 
-> **Availability.** Job matching is a prototype inside Odoo, and this page
-> describes that prototype. The platform's core is leaving Odoo (ADR-043). The
-> agents behind job matching are kept and will be reworked (ADR-039).
+> **Availability.** Job matching isn't there yet. This page describes an
+> earlier prototype inside Odoo, which no longer runs. What there is today: the
+> AI compares the applicants in the business system of your organisation
+> ([Connect your ERP or CRM](business-systems.md)).
 
 ## Overview
 

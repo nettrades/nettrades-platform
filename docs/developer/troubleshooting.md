@@ -9,24 +9,22 @@ This document lists common issues and their solutions for the NETTRADES.AI platf
 graph TD
     A[Issue Detected] --> B{What is the symptom?}
     
-    B -->|"Odoo not responding"| C[Odoo Troubleshooting]
+    B -->|"The web address does not open"| C[Services]
     B -->|"GPU node not registering"| D[GPU Node Troubleshooting]
     B -->|"WireGuard connection failed"| E[WireGuard Troubleshooting]
     B -->|"AI inference failed"| F[AI Inference Troubleshooting]
     B -->|"Database issues"| G[Database Troubleshooting]
 
-    C --> C1["Check Docker containers"]
-    C1 --> C2["Check PostgreSQL connection"]
-    C2 --> C3["Check logs"]
-    C3 --> C4{"Odoo running?"}
-    C4 -->|Yes| C5["Check network/firewall"]
-    C4 -->|No| C6["Restart Odoo"]
+    C --> C1["nettrades status"]
+    C1 --> C2{"Everything PASS?"}
+    C2 -->|Yes| C3["Check DNS and firewall"]
+    C2 -->|No| C4["nettrades doctor, then the log of that service"]
 
     D --> D1["Check API key"]
     D1 --> D2["Check WireGuard installed"]
     D2 --> D3["Check nvidia-smi"]
     D3 --> D4{"Agent logs OK?"}
-    D4 -->|Yes| D5["Check Odoo registration"]
+    D4 -->|Yes| D5["Check the NODE on the NODEs screen"]
     D4 -->|No| D6["Reinstall agent"]
 
     E --> E1["Check wg0 interface"]
@@ -147,11 +145,11 @@ docker compose ps postgres
 docker compose logs postgres --tail=50
 
 # 13. Test PostgreSQL connection
-docker compose exec -T postgres pg_isready -U odoo
-docker compose exec -T postgres psql -U odoo -d odoo -c "SELECT 1" 2>&1
+docker compose exec -T postgres pg_isready -h 127.0.0.1 -U odoo
+docker compose exec -T postgres psql -U odoo -d nettrades_infra -c "SELECT 1" 2>&1
 
 # 14. Check if database tables exist
-docker compose exec -T postgres psql -U odoo -d odoo -c "\dt" 2>&1 | head -20
+docker compose exec -T postgres psql -U odoo -d nettrades_infra -c "\dt" 2>&1 | head -20
 
 ```
 
@@ -188,7 +186,6 @@ netstat -tulpn | grep -E ":(80|443)" || ss -tulpn | grep -E ":(80|443)"
 
 # 22. Test local API endpoint (bypass Traefik)
 curl -s http://localhost:8000/health || echo "LangGraph not reachable on port 8000"
-curl -s http://localhost:8069 || echo "Odoo not reachable on port 8069"
 
 ```
 
@@ -229,46 +226,24 @@ nslookup nettrades.ai 2>&1 || dig nettrades.ai || host nettrades.ai
 ping -c 2 nettrades.ai 2>&1
 
 # 30. Check open ports on the server (from outside perspective)
-nmap -p 80,443,8069,8000,3002 localhost 2>&1 || echo "nmap not installed"
+nmap -p 80,443,8000,3002 localhost 2>&1 || echo "nmap not installed"
 
 # 31. Check firewall status
 ufw status 2>&1 || echo "UFW not installed or not active"
 ```
 
-### I. Deployment Script Logs
+### I. Installation
 
 ```bash
 
-# 32. Check if deployment script completed or failed
-ls -la /tmp/nettrades-phase2-completed 2>/dev/null && echo "Phase 2 completed flag exists" || echo "Phase 2 not completed"
-
-# 33. Look for any phase markers
-ls -la /tmp/nettrades-* 2>/dev/null
-
-# 34. If the script produced a log, show it (adjust path if needed)
-find /root -name "*.log" -mtime -1 | xargs ls -la
+# 32. Which phases are complete
+./scripts/nettrades phases
 
 ```
 
 ### Common Errors
 
-#### 1. llm_pgvector Fails to Install
-
-**Error:** llm_pgvector installation fails with missing dependencies.
-
-**Solution:**
-
-```bash
-
-# Install PostgreSQL development packages
-sudo apt update
-sudo apt install -y postgresql-server-dev-all
-
-# Retry installation
-pip install llm_pgvector
-```
-
-#### 2. Virtual Environment Not Found
+#### 1. Virtual Environment Not Found
 
 **Error:** VIRTUAL_ENV: unbound variable or "Virtual environment not found".
 
@@ -284,9 +259,9 @@ cd ~/nettrades-platform
 source .venv/bin/activate
 ```
 
-#### 3. PostgreSQL Connection Failed
+#### 2. PostgreSQL Connection Failed
 
-**Error:** Odoo cannot connect to PostgreSQL.
+**Error:** The Coordinator cannot connect to PostgreSQL.
 
 **Solution:**
 
@@ -298,16 +273,15 @@ docker compose ps postgres
 # Check PostgreSQL logs
 docker compose logs postgres --tail=50
 
-# Verify password in .env matches container
-cat ~/nettrades-platform/deploy/docker/.env | grep POSTGRES_PASSWORD
-docker exec docker-postgres-1 env | grep POSTGRES_PASSWORD
+# Is there a password in .env?
+grep -q "^POSTGRES_PASSWORD=..*" ~/nettrades-platform/deploy/docker/.env && echo "a password is set"
 
 # Test connection manually
-docker compose exec -T postgres psql -U odoo -d odoo -c "SELECT 1"
+docker compose exec -T postgres psql -U odoo -d nettrades_infra -c "SELECT 1"
 
 ```
 
-#### 4. LangGraph Health Check Fails
+#### 3. LangGraph Health Check Fails
 
 **Error:** curl http://localhost:8000/health returns non-200.
 
@@ -326,7 +300,7 @@ docker compose restart langgraph-server
 
 ```
 
-#### 5. Traefik Routing Issues
+#### 4. Traefik Routing Issues
 
 **Error:** Requests to /api/health return 404 or 503.
 
@@ -349,7 +323,7 @@ docker compose logs traefik -f
 
 ```
 
-#### 6. NVIDIA Dynamo Not Starting
+#### 5. NVIDIA Dynamo Not Starting
 
 **Error:** Dynamo container exits or fails to start.
 
@@ -368,23 +342,6 @@ nvidia-smi
 
 # Restart Dynamo
 docker compose restart dynamo
-
-```
-
-#### 7. Odoo Module Installation Fails
-
-**Error:** Odoo module installation fails with FileNotFoundError for view files.
-
-**Solution:**
-
-```bash
-
-# Re-run addon preparation
-cd ~/nettrades-platform
-./scripts/prepare-odoo-addons.sh --force
-
-# Reinstall modules
-./scripts/install-modules.sh --force
 
 ```
 
@@ -407,56 +364,16 @@ cd ~/nettrades-platform/deploy/docker && docker compose ps
 docker compose logs --tail=50 | grep -i "error"
 
 # 5. Check specific services
-docker compose logs odoo --tail=30
 docker compose logs langgraph-server --tail=30
 docker compose logs dynamo --tail=30
 
 # 6. Test endpoints
-curl -s -o /dev/null -w "Odoo: %{http_code}\n" http://localhost:8069
 curl -s -o /dev/null -w "LangGraph: %{http_code}\n" http://localhost:8000/health
 curl -s -o /dev/null -w "Dynamo: %{http_code}\n" http://localhost:8001/v1/models
 
 # 7. Check database
-docker compose exec -T postgres pg_isready -U odoo
+docker compose exec -T postgres pg_isready -h 127.0.0.1 -U odoo
 ```
-
-
-
-### Import "odoo" could not be resolved Pylance (reportMissingImports)
-
-**Symptom:** VS Code shows `Import "odoo" could not be resolved` for Odoo module imports.
-
-**Solution:**
-Open `.vscode/settings.json` and add:
-
-```json
-   {
-       "python.analysis.extraPaths": [
-           "./third-party/odoo",
-           "./third-party/odoo_llm",
-           "./third-party/odoo_llm_compat"
-       ],
-       "python.autoComplete.extraPaths": [
-           "./third-party/odoo",
-           "./third-party/odoo_llm",
-           "./third-party/odoo_llm_compat"
-       ]
-   }
-   
-```
-   
-Cheat sheet for the most common issues.
-
----
-
-## Odoo Issues
-
-| Symptom | Quick Check | Likely Fix |
-|---------|-------------|------------|
-| Odoo returns 502 | `docker compose ps` | Wait 30s or restart Odoo |
-| Blank screen after login | Check Valkey/Redis | Comment out `session_store` in `odoo.conf` |
-| Module not showing in Apps | Enable Developer Mode | Update Apps List, remove Apps filter |
-| `llm_pgvector` fails | `psql -d nettrades -c "CREATE EXTENSION IF NOT EXISTS vector;"` | Install pgvector extension |
 
 ---
 
@@ -464,10 +381,9 @@ Cheat sheet for the most common issues.
 
 | Symptom | Quick Check | Likely Fix |
 |---------|-------------|------------|
-| Node not registering | `sudo journalctl -u nettrades-agent -f` | Check API key, Odoo endpoint |
+| Node not registering | `nettrades-netsvc status` | [Adding computers](gpu-node-deployment.md) |
 | GPU not detected | `nvidia-smi` | Install NVIDIA drivers |
 | WireGuard tunnel down | `sudo wg show` | `sudo wg-quick up wg0` |
-| NVIDIA dynamo worker not starting | `journalctl -u NVIDIAdynamo-worker -f` | Check server URL, token |
 
 ---
 
@@ -495,11 +411,9 @@ Cheat sheet for the most common issues.
 
 | Component | Log Location |
 |-----------|--------------|
-| **Odoo** | `/var/log/odoo/odoo.log` or `docker compose logs odoo` |
 | **LangGraph** | `docker compose logs langgraph` |
-| **GPU Node Agent** | `sudo journalctl -u nettrades-agent -f` |
-| **NVIDIA dynamo Worker** | `journalctl -u NVIDIAdynamo-worker -f` |
-| **PostgreSQL** | `/var/log/postgresql/postgresql-*.log` |
+| **NODE on Linux** | `journalctl -u nettrades-node -f` |
+| **PostgreSQL** | `docker compose logs postgres` |
 
 ---
 
@@ -519,7 +433,7 @@ docker compose restart <service>
 docker compose pull && docker compose up -d
 
 # Execute a command in a container
-docker compose exec odoo bash
+docker compose exec langgraph-server bash
 
 ```
 

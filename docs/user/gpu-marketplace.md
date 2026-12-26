@@ -5,8 +5,8 @@ This guide covers how to share idle GPUs and rent GPU capacity on NETTRADES.AI.
 
 ---
 
-> **Availability.** The GPU marketplace isn't open yet. This page describes a
-> prototype inside Odoo. The marketplace is planned for the HUB (ADR-037,
+> **Availability.** The GPU marketplace isn't open yet. This page describes an
+> earlier prototype, which no longer runs. The marketplace is planned for the HUB (ADR-037,
 > milestone M6 of the [roadmap](../developer/STRATEGIC-ROADMAP.md)), with
 > stricter rules about who may use which computer:
 > [Selling spare capacity](../developer/marketplace-selling-capacity.md).

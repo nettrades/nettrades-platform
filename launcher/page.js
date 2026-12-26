@@ -5,7 +5,7 @@
 //   rendering and state. It was an inline <script> block in index.html and
 //   moved here unchanged, so the page can run under a Content Security
 //   Policy that allows only scripts loaded from files (script-src 'self',
-//   issue #195). Loaded by index.html after page-actions.js and modules.js.
+//   issue #195). Loaded by index.html after page-actions.js.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -13,7 +13,7 @@
         // NETTRADES Launcher – Full Renderer Logic
         // =========================================================================
         // This file implements all UI logic, tab switching, API calls, and state management.
-        // All Odoo nettrades_* module functionality is exposed via the Electron API.
+        // What needs the computer (files, programs, the network) goes through the Electron API.
         // =========================================================================
 
         // ─── State ───
@@ -21,7 +21,6 @@
             viewLevel: 'simple', // #300: set from config.json by loadViewLevel()
             currentView: 'dashboard',
             isAuthenticated: false,
-            backend: null,
             platform: null,
             featureFlags: {},
             gpuNodes: [],
@@ -42,7 +41,6 @@
             wireguardPeers: 0,
             wireguardPeersList: [],
             proxyUrl: 'http://localhost:8080',
-            enterpriseBackend: 'odoo',
             deploymentMode: 'hub',
             version: '1.0.0',
             logs: '',
@@ -57,7 +55,7 @@
             activeTrack: null,           // last known inference track, or null
             selectedClusterId: 1,        // default cluster for the Tokens/Cluster tabs
             hubConfig: {                 // populated on DOMContentLoaded from IPC
-                dynamo_url: '', langgraph_url: '', odoo_url: '',
+                dynamo_url: '', langgraph_url: '',
             },
         };
 
@@ -97,38 +95,6 @@
             if (el) el.classList.remove(className);
         }
 
-        // ─── Global: NETTRADES Networking Service repair handler ───
-        //
-        // This is defined at the top level because the service status panel
-        // (created inside views.dashboard) calls it via its onclick attribute.
-        // The panel itself is created inside views.dashboard() so it has
-        // access to the `container` variable; this handler does not need
-        // any scope beyond `window`, so it stays global.
-        //
-        // Part of the code for the NETTRADES Networking Service, a Go-based
-        // Windows service using the official Go extended standard library
-        // golang.org/x/sys/windows/svc for NETTRADES WSL Port Forwarding.
-        //
-        // The problem it solves:
-        // WSL2 runs in NAT mode. The WSL distro has a different IP address
-        // on a private virtual subnet that only the Windows host can route
-        // to. The Windows host's vEthernet (WSL) adapter is the only thing
-        // that can reach WSL. Other machines cannot reach it directly —
-        // that is why ping works from the LAN but TCP to WSL does not.
-        // After WSL restarts (e.g., after `wsl --shutdown`) the WSL IP
-        // changes.
-        //
-        // Windows 10 does not support mirrored networking mode.
-        // networkingMode=mirrored — the single-line fix that makes WSL2
-        // share the Windows host's IP — is only available on Windows 11
-        // 22H2 and later. It does not exist on Windows 10. On Windows 10,
-        // WSL2 is locked into NAT mode.
-        //
-        // The service runs as LocalSystem, starts at boot, and maintains
-        // netsh portproxy rules for the ports listed in the Go service's
-        // PortsToForward constant (8069, 8000, 3002).
-        // (repairNetSvc() was removed with the WSL port-forwarding service, issue #70.)
-
         // ─── DOM Ready ───
         document.addEventListener('DOMContentLoaded', async () => {
             // Get platform info
@@ -136,11 +102,9 @@
                 const platform = await window.api.getPlatform();
                 state.platform = platform;
                 state.proxyUrl = platform.proxyUrl || 'http://localhost:8080';
-                state.backend = platform.backend || 'odoo';
                 state.deploymentMode = platform.deploymentMode || 'hub';
                 state.version = platform.version || '1.0.0';
                 document.getElementById('app-version').textContent = versionLabel(state.version);
-                updateBackendIndicator(state.backend);
                 updateDeploymentModeBadge(state.deploymentMode);
                 const _settingsUrlInput = document.getElementById('settings-server-url');
                 if (_settingsUrlInput) _settingsUrlInput.value = state.proxyUrl;
@@ -162,17 +126,6 @@
                 state.featureFlags = flags;
                 applyFeatureFlags(flags);
             } catch (e) { console.error('Failed to get feature flags:', e); }
-
-            // Get enterprise backend
-            try {
-                const backend = await window.api.getEnterpriseBackend();
-                if (backend) {
-                    state.enterpriseBackend = backend;
-                    updateBackendIndicator(backend);
-                    const select = document.getElementById('settings-enterprise-backend');
-                    if (select) select.value = backend;
-                }
-            } catch (e) { console.error('Failed to get enterprise backend:', e); }
 
             // Get deployment mode
             try {
@@ -307,11 +260,6 @@
                     updateModeUI(state.mode);
                 });
             });
-
-            const backendSelect = document.getElementById('settings-enterprise-backend');
-            if (backendSelect) {
-                backendSelect.addEventListener('change', saveEnterpriseBackend);
-            }
 
             // Environment toggle
             document.querySelectorAll('input[name="env"]').forEach(radio => {
@@ -528,19 +476,11 @@
             return setViewLevel(state.viewLevel === 'advanced' ? 'simple' : 'advanced');
         }
 
-        // ─── Backend Indicator ───
-        function updateBackendIndicator(backend) {
-            const indicator = document.getElementById('backend-indicator');
-            if (!indicator) return;
-            const icons = { odoo: '🔷', salesforce: '☁️', sap: '💼', oracle: '🟠' };
-            indicator.textContent = `${icons[backend] || '🔗'} ${backend.charAt(0).toUpperCase() + backend.slice(1)}`;
-            state.enterpriseBackend = backend;
-        }
-
+        // ─── Role ───
         function updateDeploymentModeBadge(mode) {
             const badge = document.getElementById('deployment-mode-badge');
             if (!badge) return;
-            const labels = { hub: '🌐 Hub', spoke: '🔄 Spoke', addon: '📦 Add-on' };
+            const labels = { hub: '🌐 Hub', spoke: '🔄 Spoke' };
             badge.textContent = labels[mode] || mode;
             badge.className = `deployment-mode-badge advanced-only ${mode}`;
             badge.style.display = 'inline-block';
@@ -607,8 +547,6 @@
 			    settings: loadSettings,
 			    'system-check': runSystemCheck,
 			    'install-log': refreshInstallLog,
-			    credentials: refreshCredentials,
-			    modules: renderModules,
             };
             if (refreshMap[tabName]) refreshMap[tabName]();
         }
@@ -769,7 +707,7 @@
                 setupCard.style.marginBottom = '20px';
                 setupCard.innerHTML = `
                     <h3 style="margin-bottom:8px;">🚀 Set Up Your Development Environment</h3>
-                    <p style="color:#8a9bb5;margin-bottom:12px;">One click installs everything you need — Docker, WSL, Python, Odoo, AI models, and more.</p>
+                    <p style="color:#8a9bb5;margin-bottom:12px;">One click installs everything you need — Docker, WSL, Python, AI models, and more.</p>
                     <button class="btn btn-primary" data-action="runQuickSetup" id="quick-setup-btn">
                         ${state.setupRunning ? 'Setting up...' : 'Set Up Development Environment'}
                     </button>
@@ -2655,16 +2593,6 @@
                     <div class="helper-text">Simple hides screens; it turns nothing off. You can switch at any time.</div>
                 </div>
                 <div class="card advanced-only" style="margin-bottom:16px;">
-                    <h4 style="margin-bottom:8px;">Enterprise Backend</h4>
-                    <select id="settings-enterprise-backend" style="width:100%;padding:10px 14px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#e8e8e8;font-size:14px;outline:none;">
-                        <option value="odoo">🔷 Odoo</option>
-                        <option value="salesforce">☁️ Salesforce</option>
-                        <option value="sap">💼 SAP</option>
-                        <option value="oracle">🟠 Oracle</option>
-                    </select>
-                    <div class="helper-text">Select the enterprise backend to use for data storage and authentication.</div>
-                </div>
-                <div class="card advanced-only" style="margin-bottom:16px;">
                     <h4 style="margin-bottom:8px;">Proxy URL</h4>
                     <div style="display:flex;gap:8px;">
                         <input type="text" id="settings-server-url" placeholder="http://localhost:8080" style="flex:1;padding:8px 12px;background:#1a2636;border:1px solid #1e2a3a;border-radius:6px;color:#e0e6ed;">
@@ -2705,10 +2633,6 @@
                     <div class="form-group">
                         <label>LangGraph base URL</label>
                         <input type="text" id="settings-langgraph-url" placeholder="http://192.168.28.10:8000">
-                    </div>
-                    <div class="form-group">
-                        <label>Odoo base URL</label>
-                        <input type="text" id="settings-odoo-url" placeholder="http://192.168.28.10:8069">
                     </div>
                     <button class="btn btn-primary" data-action="saveHubSettings">Save Hub Config</button>
                 </div>
@@ -3006,39 +2930,11 @@
                         <div><span style="color:#6a7f9a;">Platform:</span> ${escapeHtml(state.platform?.platform || 'Unknown')}</div>
                         <div><span style="color:#6a7f9a;">Architecture:</span> ${escapeHtml(state.platform?.arch || 'Unknown')}</div>
                         <div><span style="color:#6a7f9a;">Hostname:</span> ${escapeHtml(state.platform?.hostname || 'Unknown')}</div>
-                        <div><span style="color:#6a7f9a;">Backend:</span> ${escapeHtml(state.backend || 'Not configured')}</div>
                         <div><span style="color:#6a7f9a;">Proxy URL:</span> ${escapeHtml(state.proxyUrl || 'Not set')}</div>
                         <div><span style="color:#6a7f9a;">Setup:</span> ${state.isPlatformSetup ? '✅ Complete' : '❌ Not set up'}</div>
                     </div>
                 </div>
                 <button class="btn btn-primary" style="margin-top:16px;" data-action="runSystemCheck">🔍 Run Full System Check</button>
-            `;
-            return container;
-        };
-
-        // ─── Modules ───
-        views.modules = function() {
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <h2 style="margin-bottom:20px;">🧩 Modules</h2>
-                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;">
-                    ${[
-                        { id: 'core', name: 'Core Platform', status: 'installed' },
-                        { id: 'gpu-inference', name: 'GPU Inference', status: 'available' },
-                        { id: 'cpu-fallback', name: 'CPU Fallback', status: 'available' },
-                        { id: 'ai-services', name: 'AI Services', status: 'available' },
-                        { id: 'monitoring', name: 'Monitoring', status: 'available' },
-                        { id: 'gpu-marketplace', name: 'GPU Marketplace', status: 'available' },
-                        { id: 'bridge', name: 'Bridge Router', status: 'available' },
-                        { id: 'node-agent', name: 'Node Agent', status: 'available' },
-                    ].map(m => `
-                        <div class="card" style="padding:16px;">
-                            <h4 style="font-size:14px;">${escapeHtml(m.name)}</h4>
-                            <p style="font-size:12px;color:${m.status === 'installed' ? '#00d4ff' : '#6a7f9a'};margin-top:4px;">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</p>
-                            ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;">Install</button>`}
-                        </div>
-                    `).join('')}
-                </div>
             `;
             return container;
         };
@@ -3147,23 +3043,6 @@
                 </div>
                 <div id="backup-log" class="log-container" style="max-height:200px;margin-top:12px;">
                     <div class="log-line info">⏳ Ready</div>
-                </div>
-            `;
-            return container;
-        };
-
-        // ─── Credentials ───
-        views.credentials = function() {
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <h2 style="margin-bottom:20px;">🔑 Credentials</h2>
-                <div class="card">
-                    <p style="color:#6a7f9a;">Manage your NETTRADES credentials.</p>
-                    <div style="margin-top:12px;">
-                        <button class="btn btn-secondary" data-action="viewCredentials">View Credentials</button>
-                        <button class="btn btn-danger" style="margin-left:8px;" data-action="regenerateCredentials">Regenerate All</button>
-                    </div>
-                    <p style="font-size:12px;color:#4a5f7a;margin-top:8px;">⚠️ Regenerating credentials will break running services.</p>
                 </div>
             `;
             return container;
@@ -3459,13 +3338,6 @@
                 </div>
                 <div class="status-grid">
                     <div class="status-card">
-                        <div class="label">Odoo</div>
-                        <div class="value">
-                            <span class="status-dot" id="monitor-odoo-dot"></span>
-                            <span id="monitor-odoo-status">Checking...</span>
-                        </div>
-                    </div>
-                    <div class="status-card">
                         <div class="label">LangGraph</div>
                         <div class="value">
                             <span class="status-dot" id="monitor-langgraph-dot"></span>
@@ -3689,7 +3561,7 @@
         }
 
         function openApp(appName) {
-            const ports = { odoo: 8069, grafana: 3001, llama: 8080, dynamo: 8001, langgraph: 8000, ui: 3002 };
+            const ports = { grafana: 3001, llama: 8080, dynamo: 8001, langgraph: 8000, ui: 3002 };
             window.api.getServerUrl().then(async (serverUrl) => {
                 const url = appUrl(serverUrl, ports[appName]);
                 if (!url) {
@@ -3793,7 +3665,7 @@
         async function refreshMonitor() {
             try {
                 const health = await window.api.systemHealth();
-                const services = ['odoo', 'langgraph', 'dynamo', 'postgres'];
+                const services = ['langgraph', 'dynamo', 'postgres'];
                 for (const service of services) {
                     const dot = document.getElementById(`monitor-${service}-dot`);
                     const text = document.getElementById(`monitor-${service}-status`);
@@ -3889,59 +3761,6 @@
                     }
                 }
             } catch (e) { console.error('Failed to refresh containers:', e); }
-        }
-
-        async function refreshCredentials() {
-            try {
-                const result = await window.api.getCredentials();
-                const list = document.getElementById('credential-list');
-                if (list) {
-                    if (result.success) {
-                        const data = result.data || [];
-                        if (data.length === 0) {
-                            list.innerHTML = '<div class="credential-empty">No credentials available.</div>';
-                        } else {
-                            list.innerHTML = data.map(item => `
-                                <div class="credential-item">
-                                    <span class="cred-key">${escapeHtml(item.key)}</span>
-                                    <span class="cred-value">••••••••</span>
-                                    <div class="cred-actions">
-                                        <button data-action="rotateCredential" data-arg="${escapeHtml(item.key)}" title="Rotate">🔄</button>
-                                    </div>
-                                </div>
-                            `).join('');
-                        }
-                    } else {
-                        list.innerHTML = `<div class="credential-empty">Failed to load credentials: ${escapeHtml(result.error)}</div>`;
-                    }
-                }
-            } catch (e) { console.error('Failed to refresh credentials:', e); }
-        }
-
-        function renderModules() {
-            const container = document.getElementById('module-grid');
-            if (!container) return;
-            const modules = [
-                { id: 'core', name: 'Core Platform', status: 'installed', desc: 'Base platform services' },
-                { id: 'gpu-inference', name: 'GPU Inference', status: 'available', desc: 'NVIDIA Dynamo & vLLM' },
-                { id: 'cpu-fallback', name: 'CPU Fallback', status: 'available', desc: 'llama.cpp fallback' },
-                { id: 'ai-services', name: 'AI Services', status: 'available', desc: 'Ask Someone, Good Answer' },
-                { id: 'monitoring', name: 'Monitoring', status: 'available', desc: 'Prometheus, Grafana' },
-                { id: 'gpu-marketplace', name: 'GPU Marketplace', status: 'available', desc: 'Buy/Sell GPU compute' },
-                { id: 'bridge', name: 'Bridge Router', status: 'available', desc: 'Hub-and-spoke routing' },
-                { id: 'node-agent', name: 'Node Agent', status: 'available', desc: 'Spoke agent' },
-            ];
-            container.innerHTML = modules.map(m => `
-                <div class="module-card">
-                    <div class="module-header">
-                        <span class="module-name">${escapeHtml(m.name)}</span>
-                        <span class="module-status ${escapeHtml(m.status)}">${m.status === 'installed' ? '✅ Installed' : '📦 Available'}</span>
-                    </div>
-                    <div class="module-desc">${escapeHtml(m.desc)}</div>
-                    ${m.status === 'installed' ? '' : `<button class="btn btn-primary btn-block" style="margin-top:8px;font-size:12px;padding:4px;" data-action="installModule" data-arg="${escapeHtml(m.id)}">Install</button>`}
-                </div>
-            `).join('');
-            document.getElementById('module-badge').textContent = modules.filter(m => m.status === 'installed').length;
         }
 
         // ─── Actions ───
@@ -4126,7 +3945,6 @@
             const hub = {
                 dynamo_url: document.getElementById('settings-dynamo-url')?.value.trim() || undefined,
                 langgraph_url: document.getElementById('settings-langgraph-url')?.value.trim() || undefined,
-                odoo_url: document.getElementById('settings-odoo-url')?.value.trim() || undefined,
             };
             const result = await window.api.saveHubConfig(hub);
             if (result.success) showToast('Hub configuration saved', 'success');
@@ -4140,7 +3958,6 @@
                 const set = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
                 set('settings-dynamo-url', hub.dynamo_url);
                 set('settings-langgraph-url', hub.langgraph_url);
-                set('settings-odoo-url', hub.odoo_url);
             } catch (e) { /* config not present yet */ }
         });
 
@@ -4155,31 +3972,9 @@
             }
         };
 
-        window.saveEnterpriseBackend = function() {
-            const select = document.getElementById('settings-enterprise-backend');
-            if (!select) return;
-            const backend = select.value;
-            window.api.setEnterpriseBackend(backend).then((result) => {
-                if (result.success) {
-                    state.enterpriseBackend = backend;
-                    updateBackendIndicator(backend);
-                    showToast(`Enterprise backend set to ${backend}`, 'success');
-                } else { showToast(`Failed to set backend: ${result.error}`, 'error'); }
-            });
-        };
-
-        window.viewCredentials = function() {
-            showToast('🔑 Credentials are not shown here. On a Coordinator they are in deploy/docker/.env on that server; this computer\'s Node token is kept by the Node service.', 'info');
-        };
-
-        window.regenerateCredentials = function() {
-            if (!confirm('⚠️ This will regenerate ALL credentials and break running services. Continue?')) return;
-            showToast('🔄 Credentials regenerated. Please restart services.', 'warning');
-        };
-
         window.runSystemCheck = async function() {
             const checks = await window.api.systemCheck();
-            const items = ['wsl', 'docker', 'gpu', 'python', 'node', 'backend', 'proxy'];
+            const items = ['wsl', 'docker', 'gpu', 'python', 'node', 'proxy'];
             let allPassed = true;
             for (const key of items) {
                 const check = checks[key];
@@ -4255,7 +4050,7 @@
             const deployBtn = document.getElementById('deploy-tenant-btn');
             if (deployBtn) { deployBtn.disabled = true; deployBtn.textContent = '⏳ Configuring...'; }
             try {
-                const configResult = await window.api.setTenantConfig({ tenantType, tenantName, backend: state.enterpriseBackend });
+                const configResult = await window.api.setTenantConfig({ tenantType, tenantName });
                 if (!configResult.success) {
                     showToast(`Failed to set tenant config: ${configResult.error}`, 'error');
                     if (deployBtn) { deployBtn.disabled = false; deployBtn.textContent = '🚀 Deploy Platform with Tenant Configuration'; }
@@ -4277,7 +4072,6 @@
                     resetData: false,
                     tenantType,
                     tenantName,
-                    backend: state.enterpriseBackend,
                     proxyUrl: state.proxyUrl,
                     mode: state.mode,
                 };
@@ -4326,10 +4120,10 @@
 
         // ─── Deploy Cards ───
         const deploymentProfiles = [
-            { id: 'sovereign', name: '🏠 Sovereign AI in a Box', description: 'All AI services on a single server. Perfect for getting started.', phases: [0, 1, 2, 4, 5], recommended: true, endpoint: 'Internal IP (e.g., 192.168.1.100:8069)', features: ['Odoo', 'LangGraph', 'Dynamo', 'llama.cpp', 'GPU Marketplace'] },
-            { id: 'router', name: '🔀 Sovereign AI Router', description: 'Routes requests to multiple GPU nodes. No inference.', phases: [0, 1, 2], recommended: false, endpoint: 'Internal IP (e.g., 192.168.1.100:8069)', features: ['Bridge Module', 'Request Routing', 'Node Discovery'] },
-            { id: 'production', name: '🌐 Production [External] Website', description: 'Same as "Box" but with public HTTPS access and domain.', phases: [0, 1, 2, 4, 5], recommended: false, endpoint: 'https://your-domain.com', features: ['SSL Certificates', 'Domain DNS', 'Security Hardening', 'Public Access'], advanced: true },
-            { id: 'k8s', name: '☸️ Kubernetes Cluster', description: 'Multi-node enterprise deployment with auto-scaling.', phases: [0, 1, 3, 4, 5], recommended: false, endpoint: 'Load balancer IP or domain', features: ['Talos Linux', 'Argo CD', 'KAI Scheduler', 'High Availability'], advanced: true },
+            { id: 'sovereign', name: '🏠 Sovereign AI in a Box', description: 'All AI services on a single server. Perfect for getting started.', phases: [0, 1, 2, 5], recommended: true, endpoint: 'Internal address (e.g., https://192.168.1.100)', features: ['Web interface', 'LangGraph', 'Dynamo', 'llama.cpp'] },
+            { id: 'router', name: '🔀 Sovereign AI Router', description: 'Routes requests to multiple GPU nodes. No inference.', phases: [0, 1, 2], recommended: false, endpoint: 'Internal address (e.g., https://192.168.1.100)', features: ['Request Routing', 'Node Discovery'] },
+            { id: 'production', name: '🌐 Production [External] Website', description: 'Same as "Box" but with public HTTPS access and domain.', phases: [0, 1, 2, 5], recommended: false, endpoint: 'https://your-domain.com', features: ['SSL Certificates', 'Domain DNS', 'Security Hardening', 'Public Access'], advanced: true },
+            { id: 'k8s', name: '☸️ Kubernetes Cluster', description: 'Multi-node enterprise deployment with auto-scaling.', phases: [0, 1, 3, 5], recommended: false, endpoint: 'Load balancer IP or domain', features: ['Talos Linux', 'Argo CD', 'KAI Scheduler', 'High Availability'], advanced: true },
             { id: 'custom', name: '⚙️ Custom Deployment', description: 'Select individual phases and components. For experts.', phases: [], recommended: false, endpoint: 'Varies', features: ['Phase Selection', 'Component Control', 'Testing & Debugging'], advanced: true },
         ];
 
@@ -4381,7 +4175,6 @@
                 { id: 1, name: 'Development Environment (MANDATORY)', desc: 'Python venv, pip, uv, dependencies', time: '2-5 min', mandatory: true },
                 { id: 2, name: 'Single-VM Deployment', desc: 'NVIDIA Dynamo, llama.cpp, Docker Compose', time: '10-20 min' },
                 { id: 3, name: 'Kubernetes Scaling', desc: 'Talos Linux, Argo CD, KAI Scheduler', time: '15-30 min' },
-                { id: 4, name: 'Module Installation', desc: 'Odoo modules (nettrades_core, etc.)', time: '3-5 min' },
                 { id: 5, name: 'Monitoring Setup', desc: 'Prometheus, Grafana', time: '3-5 min' },
             ];
             container.innerHTML = phases.map(phase => `
@@ -4443,7 +4236,6 @@
                 resetData: false,
                 tenantType: state.selectedTenantType || 'enterprise',
                 tenantName: document.getElementById('tenant-name')?.value || 'default',
-                backend: state.enterpriseBackend,
                 proxyUrl: state.proxyUrl,
                 mode: state.mode,
             };
@@ -4762,10 +4554,6 @@
                 const input = document.getElementById('settings-server-url');
                 if (input) input.value = url || 'http://localhost';
             });
-            window.api.getEnterpriseBackend().then(backend => {
-                const select = document.getElementById('settings-enterprise-backend');
-                if (select && backend) select.value = backend;
-            });
         }
 
         function refreshInstallLog() {
@@ -4863,27 +4651,8 @@
         window.toggleKAI = toggleKAI;
         window.toggleFinetune = toggleFinetune;
         window.toggleContainerAutoRefresh = toggleContainerAutoRefresh;
-        window.viewCredentials = viewCredentials;
-        window.regenerateCredentials = regenerateCredentials;
         window.clearInstallLog = clearInstallLog;
         window.copyInstallLog = copyInstallLog;
-        window.installModule = function(id) {
-            showToast(`Installing module ${id}...`, 'info');
-            window.api.installModules([id]).then((result) => {
-                if (result.success) { showToast(`Module ${id} installed successfully!`, 'success'); renderModules(); }
-                else { showToast(`Failed to install module ${id}: ${result.error}`, 'error'); }
-            });
-        };
-        // Secret values are never shown here (#166): the list shows names only,
-        // and a rotation's new value is made and kept in the main process.
-        window.rotateCredential = async function(key) {
-            if (!confirm(`Rotate credential '${key}'?`)) return;
-            const result = await window.api.rotateCredential(key);
-            if (result.success) { showToast(`Credential ${key} rotated successfully`, 'success'); refreshCredentials(); }
-            else { showToast(`Failed to rotate credential: ${result.error}`, 'error'); }
-        };
-        window.refreshCredentials = refreshCredentials;
-        window.renderModules = renderModules;
 
         // ─── Show the window if not already visible ───
         if (window.api.showWindow) {

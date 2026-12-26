@@ -81,7 +81,7 @@ def _text(value: Any, what: str, most: int, *, lines: bool = False) -> str:
 
 
 def check_address(value: Any) -> str:
-    """A web address, or a path on the Coordinator such as /odoo.
+    """A web address, or a path on the Coordinator such as /experts.
 
     A browser reads a backslash as a slash, and "//name" as another computer,
     so neither is accepted."""
@@ -98,7 +98,7 @@ def check_address(value: Any) -> str:
         raise Invalid("This is not a web address") from None
     if address.startswith("/"):
         if address.startswith("//") or parts.path.strip("/.") == "":
-            raise Invalid("Give a path such as /odoo, not the first page itself")
+            raise Invalid("Give a path such as /experts, not the first page itself")
         return address
     if parts.scheme not in ("http", "https") or not host:
         raise Invalid("The address begins with https:// or http://, or with /")

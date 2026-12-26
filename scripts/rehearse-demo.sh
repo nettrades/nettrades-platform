@@ -14,7 +14,7 @@
 #
 # PREREQUISITES:
 #   1. invoke.py patched to honour _force_track in the request input
-#   2. V100 stack running (Odoo 8069, LangGraph 8000, vLLM 8001, llama.cpp 8080)
+#   2. V100 stack running (LangGraph 8000, vLLM 8001, llama.cpp 8080)
 #   3. AMD spoke registered (systemctl status nettrades-node on the AMD rig)
 #   4. Passwordless SSH from V100 to amd@$AMD_HOST (for --auto failover tests)
 #   5. An RPC cluster (number CLUSTER_ID, default 1) with its workers and its
@@ -90,7 +90,7 @@ invoke_chat() {
     curl -s --max-time 180 -X POST "$LANGGRAPH_URL/invoke" \
         -H "Content-Type: application/json" \
         -H "X-API-Key: $LANGGRAPH_API_KEY" \
-        -d "{\"input\":{\"messages\":[{\"role\":\"user\",\"content\":\"$msg\"}], \"company_id\": 1 $extra},\"config\":{\"configurable\":{\"thread_id\":\"$tid\"}}}"
+        -d "{\"input\":{\"messages\":[{\"role\":\"user\",\"content\":\"$msg\"}] $extra},\"config\":{\"configurable\":{\"thread_id\":\"$tid\"}}}"
 }
 
 last_track() {
@@ -137,7 +137,6 @@ fi
 
 step "Containers running"
 grep -q '"Health":"healthy"' < <(docker compose -f "$COMPOSE_FILE" ps postgres --format json); check "postgres healthy" $?
-grep -q '"State":"running"' < <(docker compose -f "$COMPOSE_FILE" ps odoo     --format json) ; check "odoo up" $?
 grep -q '"State":"running"' < <(docker compose -f "$COMPOSE_FILE" ps langgraph-server --format json) ; check "langgraph up" $?
 grep -q 'Up' < <(docker ps --filter name=vllm-demo --format '{{.Status}}') ; check "vllm-demo up" $?
 
@@ -280,7 +279,7 @@ if [[ -z "$CLAIM" || "$CLAIM" == "4" ]]; then
     HTTP=$(curl -s -o /dev/null -D "$HDRS" -w '%{http_code}' --max-time 60 \
         -X POST "$LANGGRAPH_URL/invoke" \
         -H "Content-Type: application/json" -H "X-API-Key: $LANGGRAPH_API_KEY" \
-        -d "{\"input\":{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"company_id\":1,\"_force_track\":\"rpc\"},\"config\":{\"configurable\":{\"thread_id\":\"rehearse-tier6-$(date +%s)\"}}}")
+        -d "{\"input\":{\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}],\"_force_track\":\"rpc\"},\"config\":{\"configurable\":{\"thread_id\":\"rehearse-tier6-$(date +%s)\"}}}")
     RETRY=$(grep -i '^retry-after:' "$HDRS" | tr -d '\r' | awk '{print $2}')
     rm -f "$HDRS"
     echo "  HTTP: $HTTP  Retry-After: ${RETRY:-<missing>}"

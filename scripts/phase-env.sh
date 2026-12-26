@@ -253,21 +253,9 @@ generate_safe_api_key() {
 # choose or remember it.
 POSTGRES_PASSWORD=$(generate_safe_password)
 
-# Two distinct Odoo passwords. See .env comments for the distinction.
-# Password for the Odoo Database Manager page (/web/database/manager).
-# Authorizes create/drop/duplicate/backup/restore of databases on this host.
-# Stored plaintext in the container's odoo.conf. Only consulted on that page.
-DB_MANAGER_UI_PASSWORD=$(generate_safe_password)
-
-# Login password for the Odoo admin user (login='admin', uid typically 2).
-# Stored as a hash in res_users.password. Used by the Odoo web UI, and by
-# langgraph-server and odoo-proxy for JSON-RPC automation.
-ODOO_ADMIN_PASSWORD=$(generate_safe_password)
-
 SECRET_KEY=$(generate_safe_password)
 JWT_SECRET=$(generate_safe_password)
 VLLM_API_KEY=$(generate_safe_password)
-PROXY_API_KEY=$(generate_safe_password)
 WIREGUARD_PRIVATE_KEY=$(generate_wireguard_key)
 WIREGUARD_PUBLIC_KEY=$(echo "$WIREGUARD_PRIVATE_KEY" | wg pubkey 2>/dev/null || echo "manual")
 GRAFANA_PASSWORD=$(generate_safe_password)
@@ -286,12 +274,9 @@ LANGGRAPH_API_KEY=$(generate_safe_api_key)
 # Write secrets to .env using safe_sed_replace (handles special characters)
 # -----------------------------------------------------------------------------
 safe_sed_replace "$ENV_FILE" "POSTGRES_PASSWORD" "$POSTGRES_PASSWORD"
-safe_sed_replace "$ENV_FILE" "DB_MANAGER_UI_PASSWORD" "$DB_MANAGER_UI_PASSWORD"
-safe_sed_replace "$ENV_FILE" "ODOO_ADMIN_PASSWORD" "$ODOO_ADMIN_PASSWORD"
 safe_sed_replace "$ENV_FILE" "SECRET_KEY" "$SECRET_KEY"
 safe_sed_replace "$ENV_FILE" "JWT_SECRET" "$JWT_SECRET"
 safe_sed_replace "$ENV_FILE" "VLLM_API_KEY" "$VLLM_API_KEY"
-safe_sed_replace "$ENV_FILE" "PROXY_API_KEY" "$PROXY_API_KEY"
 safe_sed_replace "$ENV_FILE" "WIREGUARD_PRIVATE_KEY" "$WIREGUARD_PRIVATE_KEY"
 safe_sed_replace "$ENV_FILE" "WIREGUARD_PUBLIC_KEY" "$WIREGUARD_PUBLIC_KEY"
 safe_sed_replace "$ENV_FILE" "GRAFANA_PASSWORD" "$GRAFANA_PASSWORD"
@@ -323,29 +308,9 @@ fi
 safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
 safe_sed_replace "$ENV_FILE" "LANGGRAPH_API_KEY" "$LANGGRAPH_API_KEY"
 safe_sed_replace "$ENV_FILE" "SESSION_SECRET" "$SESSION_SECRET"
-safe_sed_replace "$ENV_FILE" "ODOO_API_KEY" "$PROXY_API_KEY"  # Ensure sync
-# Ensure ODOO_API_KEY and PROXY_API_KEY are identical
-safe_sed_replace "$ENV_FILE" "ODOO_API_KEY" "$PROXY_API_KEY"
 # Record --production / --development, so the scripts that read .env
-# (destroy-rebuild.sh, rebuild-odoo.sh) and the services see the real one.
+# (destroy-rebuild.sh) and the services see the real one.
 safe_sed_replace "$ENV_FILE" "ENVIRONMENT" "${ENVIRONMENT:-development}"
-
-# Reset the service user fields to empty. The real values are populated
-# by phase-deploy.sh (Phase 2) and phase-modules.sh (Phase 4) after
-# configure-odoo-admin.sh creates the service user. Empty values here
-# make docker-compose fall back to the admin credentials on the very
-# first container start, which is what we want until the service user
-# exists.
-safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_UID" ""
-safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_PASSWORD" ""
-safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_API_KEY" ""
-
-# =============================================================================
-# CRITICAL FIX: Do NOT modify DATABASE_URL – keep the template's placeholder.
-# The template uses ${POSTGRES_PASSWORD} which will be expanded at runtime.
-# =============================================================================
-# The following line is REMOVED to prevent corruption:
-# safe_sed_replace "$ENV_FILE" "DATABASE_URL" "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo"
 
 nettrades_save_web_address "$ENV_FILE"
 
@@ -395,7 +360,7 @@ if [[ "$AUTO" != true ]]; then
     # them. They are in the .env file, made readable by its owner only above.
     echo -e "${YELLOW}Passwords and keys:${NC}"
     echo "  Generated into $ENV_FILE (readable by its owner only):"
-    echo "  POSTGRES_PASSWORD, ODOO_ADMIN_PASSWORD, PROXY_API_KEY, VLLM_API_KEY,"
+    echo "  POSTGRES_PASSWORD, VLLM_API_KEY,"
     echo "  GRAFANA_PASSWORD, PROMETHEUS_PASSWORD, DYNAMO_API_KEY, LANGGRAPH_API_KEY,"
     echo "  WIREGUARD_PRIVATE_KEY. Read one with: grep '^NAME=' $ENV_FILE"
     echo "  Keep a backup of the file somewhere private."

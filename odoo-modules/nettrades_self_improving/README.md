@@ -48,17 +48,6 @@ Adding a new stage = adding a state value + a handler method.
 - `llm_training` (owns `llm.training.dataset`, `llm.training.job`, `llm.provider`)
 - `queue_job`, `mail`, `web`, `base`
 
-## Migration from the three old modules
-
-1. Back up the database.
-2. Uninstall `nettrades_loop`, then `nettrades_trigger`, then
-   `nettrades_self_improving_config` (in that order).
-3. Delete the three module directories.
-4. Copy this module into `odoo-modules/nettrades_self_improving/`.
-5. Update `scripts/install-modules.sh` to reference only the merged name.
-6. Run `./scripts/prepare-odoo-addons.sh --force`.
-7. Restart Odoo and install the merged module.
-
 ## Integration with `nettrades_fairness`
 
 `nettrades_fairness` writes to `data.episode.fairness_score` if the

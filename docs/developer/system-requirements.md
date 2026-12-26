@@ -56,7 +56,6 @@ NETTRADES.AI can be deployed in two configurations:
 | 443 | TCP | HTTPS | ✅ Yes (web access) |
 | 51820 | UDP | WireGuard | Optional (GPU nodes) |
 | 5432 | TCP | PostgreSQL | ❌ No (internal only) |
-| 8069 | TCP | Odoo | ❌ No (internal only) |
 | 8000 | TCP | LangGraph API | ❌ No (internal only) |
 
 
@@ -165,7 +164,7 @@ NETTRADES.AI can be deployed in two configurations:
 | Component | Storage | Notes |
 |-----------|---------|-------|
 | **PostgreSQL** | 20-100 GB | Grows with usage |
-| **Odoo Filestore** | 10-50 GB | CVs, attachments, logos |
+| **Uploaded files** | 10-50 GB | Encrypted ([Files](files.md)) |
 | **Models** | 10-100 GB | LLM weights (GGUF, Safetensors) |
 | **Datasets** | 10-100 GB | Fine-tuning datasets |
 | **Backups** | 50-200 GB | Daily database backups |
@@ -176,7 +175,7 @@ NETTRADES.AI can be deployed in two configurations:
 |-----------|---------------|------|-------|
 | **PostgreSQL** | Longhorn | 100-500 GB | CNPG cluster |
 | **Valkey** | Longhorn | 10-50 GB | StatefulSet |
-| **Odoo Filestore** | Longhorn (RWX) | 50-200 GB | ReadWriteMany |
+| **Uploaded files** | Longhorn (RWX) | 50-200 GB | ReadWriteMany |
 | **Models** | Longhorn (RWX) | 50-500 GB | Shared across workers |
 
 ---

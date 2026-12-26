@@ -112,8 +112,9 @@ def _code(text):
 def test_phase_2_gets_the_images_before_it_touches_the_running_stack():
     code = _code(DEPLOY)
     fetched = code.index("nettrades_fetch_images")
-    for later in ("docker compose down", "nettrades_compose up", "docker compose run"):
+    for later in ("docker compose down", "nettrades_compose up", "docker compose stop"):
         assert fetched < code.index(later), later
+    assert "docker compose run" not in code  # it would start services unseen
     # Compose builds what it runs. A second build of the same thing under
     # another name takes minutes and is never used.
     assert "docker build" not in code

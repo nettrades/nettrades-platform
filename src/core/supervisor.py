@@ -7,8 +7,8 @@
 #
 # PURPOSE:
 #   The supervisor agent is the orchestrator for all LangGraph agents.
-#   It routes requests to the appropriate sub-agent based on intent,
-#   handles error recovery, and integrates with the self-improving system.
+#   It routes requests to the appropriate sub-agent based on intent and
+#   handles error recovery.
 #
 # KEY FUNCTIONALITY:
 #   1. Intent classification (recruitment, freelance, lead_gen, gpu_management,
@@ -16,11 +16,7 @@
 #   2. Medical/legal multi-turn screening with follow-up questions
 #   3. Routing to sub-agents (recruitment_agent, freelance_agent, etc.)
 #   4. (retired: the Hub-and-Spoke bridge route, removed in #259)
-#   5. Self-improving loop integration for continuous learning
-#   6. Episode recording for training data
-#   7. Post-processing for self-improving loop after routing
-#   8. Resolution detection: identifies when user problems are solved
-#   9. What happens when the RPC cluster is away: the failover tiers of
+#   5. What happens when the RPC cluster is away: the failover tiers of
 #      ADR-007 (_instead_of_the_cluster)
 #
 #   Which model answers, and on which engine, is the AI Router's decision
@@ -29,7 +25,6 @@
 #   ask a model (placement.ask).
 #
 # INTEGRATION POINTS:
-#   - Self-Improving: Records episodes for fine-tuning models
 #   - Dynamo: Primary inference for GPU data centre nodes
 #   - llama.cpp RPC: Distributed inference for office PCs
 #   - Hardware detection: via the health monitor (app.py fills it from
@@ -37,11 +32,6 @@
 #     settings (cluster_store) and, when needed, the hardware manifest
 #     on disk
 #   - Node health: src/core/node_health.py
-#
-# UPDATES (2026-08-10):
-#   - Added resolution detection in post_process
-#   - Added track system integration
-#   - Enhanced episode recording with full metadata
 #
 # UPDATES (2026-09-15):
 #   - Added hardware-aware routing: the supervisor now checks whether the
@@ -72,13 +62,11 @@
 import asyncio
 import logging
 import os
-import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 import httpx
 from circuitbreaker import CircuitBreaker, CircuitBreakerError
-from langgraph.checkpoint.postgres import PostgresSaver
-from langgraph.graph import START, StateGraph
+from langgraph.graph import END, START, StateGraph
 
 # -----------------------------------------------------------------------------
 # Import resilience utilities (retry and circuit breaker)
@@ -111,11 +99,6 @@ from agents.recruitment_agent import create_recruitment_agent
 from agents.vision_agent import create_vision_agent
 from node_health import NodeHealth, get_health_monitor
 from placement import ClusterRecovering
-
-# -----------------------------------------------------------------------------
-# Import self-improving integration (continuous learning)
-# -----------------------------------------------------------------------------
-from self_improving_integration import EpisodeData, SelfImprovingService
 
 # -----------------------------------------------------------------------------
 # Logging setup
@@ -343,7 +326,7 @@ _logger.info("All sub-agents loaded successfully")
 # =============================================================================
 
 
-async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
+async def _get_available_hardware() -> Dict[str, Any]:
     """
     Query the available hardware.
 
@@ -354,9 +337,7 @@ async def _get_available_hardware(company_id: int) -> Dict[str, Any]:
         fallback_policy : the failover settings of the RPC cluster that runs
 
     The cluster and its settings are the Coordinator's own records in
-    nettrades_infra (cluster_store, #24); nothing here calls Odoo. One
-    Coordinator is one tenant (ADR-028), so company_id no longer selects
-    the cluster; it is kept for callers. When the database can't be read,
+    nettrades_infra (cluster_store, #24). When the database can't be read,
     every failover setting stays off, and the operational mode is still
     the outer limit on each one (_select_inference_track).
     """
@@ -816,7 +797,6 @@ async def bridge_route(state: dict) -> dict:
     operational mode. The name is kept for the graph; the retired bridge
     route it once called is gone (#259).
     """
-    company_id = state.get("company_id")
     if "model_size_bytes" not in state:
         state["model_size_bytes"] = int(
             os.getenv("MODEL_SIZE_BYTES", str(4 * 1024 * 1024 * 1024))
@@ -829,7 +809,7 @@ async def bridge_route(state: dict) -> dict:
 
     # --- Hardware-aware inference track selection ---
     try:
-        hardware = await _get_available_hardware(company_id)
+        hardware = await _get_available_hardware()
         hardware["operational_mode"] = mode
 
         track = await _select_inference_track(state, hardware)
@@ -960,169 +940,6 @@ async def route(state: dict) -> dict:
 
 
 # =============================================================================
-# NODE 5: POST-PROCESS (Self-Improving Loop Integration)
-# =============================================================================
-async def post_process(state: dict) -> dict:
-    """
-    Post-process the response and record for the self-improving loop.
-
-    This node records every interaction episode for the self-improving loop.
-    It:
-    1. Skips recording if the request was handled remotely (no local data)
-    2. Calculates a quality score based on confidence or analysis length
-    3. Detects if the problem was resolved based on conversation patterns
-    4. Records the episode via SelfImprovingService with full metadata
-
-    The recorded episodes are used to:
-    - Build training datasets for fine-tuning
-    - Detect edge cases and low-quality responses
-    - Trigger the self-improving loop when thresholds are met
-
-    Returns:
-        dict: Updated state (unchanged, but episode is recorded asynchronously).
-
-    It also records which inference_track was used, so the loop can
-    learn which track works best for which intent.
-
-    """
-    intent = state.get("intent", "general")
-
-    # Calculate a quality score (simplified heuristic)
-    quality_score = 0.5  # Default
-    if "confidence" in state:
-        quality_score = state.get("confidence", 0.5)
-    elif "analysis" in state:
-        # Simple heuristic: longer analysis = higher confidence
-        analysis = state.get("analysis", "")
-        if len(analysis) > 100:
-            quality_score = 0.7
-        elif len(analysis) > 50:
-            quality_score = 0.5
-        else:
-            quality_score = 0.3
-
-    # Refuse to record episodes for anonymous requests. They pollute the
-    # training dataset under __system__ and are not useful training data.
-    partner_id = state.get("user_id")
-    if not partner_id:
-        _logger.info(
-            "Skipping episode recording: no user_id in state. "
-            "Anonymous requests are not training data."
-        )
-        return state
-
-    # =========================================================================
-    # NEW: Detect resolution
-    # =========================================================================
-    thread_id = state.get("thread_id", "")
-    resolution_status = None
-    conversation = state.get("messages", [])
-
-    if thread_id and conversation:
-        self_improving = SelfImprovingService()
-        if self_improving.detect_resolution(thread_id, conversation):
-            resolution_status = "resolved"
-            _logger.info(f"Problem resolved for thread: {thread_id}")
-        else:
-            resolution_status = "unresolved"
-
-    # =========================================================================
-    # NEW: Determine track and data classification
-    # =========================================================================
-    track = state.get("track", "community")
-    data_classification = state.get("data_classification", "public")
-
-    # Auto-classify if not set
-    if not state.get("track"):
-        intent = state.get("intent", "general")
-        regulated_intents = ["medical", "legal", "financial"]
-        track = "regulated" if intent in regulated_intents else "community"
-
-    if not state.get("data_classification"):
-        if track == "regulated":
-            data_classification = "restricted"
-        elif "gpu" in intent or "cluster" in intent:
-            data_classification = "confidential"
-        else:
-            data_classification = "public"
-
-    # =========================================================================
-    # Record the episode with full metadata
-    # =========================================================================
-    self_improving = SelfImprovingService()
-
-    try:
-        # Get the last user message
-        messages = state.get("messages", [])
-        input_text = ""
-        output_text = state.get("analysis", "")
-
-        if messages:
-            last_user_msg = None
-            for msg in reversed(messages):
-                if msg.get("role") == "user":
-                    last_user_msg = msg
-                    break
-            if last_user_msg:
-                input_text = last_user_msg.get("content", "")
-
-        # Create episode data
-        episode = EpisodeData(
-            partner_id=state.get("user_id", 1),
-            field_id=state.get("field_id"),
-            input_text=input_text,
-            output_text=output_text,
-            quality_score=quality_score,
-            context_data={
-                "intent": intent,
-                "route_source": state.get("route_source", "local"),
-                "inference_track": state.get("inference_track", "local"),
-                # Where placement.ask() ran the request (#250): the
-                # engine's name, or None for a NODE, and the ADR-037 class.
-                "inference_provider": state.get("inference_provider"),
-                "data_class": state.get("data_class"),
-                "thread_id": thread_id,
-            },
-            source="auto",
-            track=track,
-            data_classification=data_classification,
-            is_verified=state.get("is_verified", False),
-            resolution_status=resolution_status,
-            model_used=state.get("model_used"),
-            inference_time_ms=state.get("inference_time_ms"),
-            token_count=state.get("token_count"),
-        )
-
-        # Record the episode
-        episode_id = await self_improving.record_episode(
-            intent=intent,
-            input_data={"messages": messages, "user_id": state.get("user_id")},
-            output_data={"analysis": output_text},
-            quality_score=quality_score,
-            feedback=state.get("feedback", {}),
-            partner_id=state.get("user_id"),
-            track=track,
-            data_classification=data_classification,
-        )
-
-        if episode_id:
-            _logger.info(
-                f"Episode recorded for self-improving loop "
-                f"(intent: {intent}, track: {state.get('inference_track')}, "
-                f"quality: {quality_score:.2f}, resolution: {resolution_status})"
-                #  f"(intent: {intent}, quality: {quality_score:.2f}, "
-                #  f"resolution: {resolution_status}, track: {track})"
-            )
-        else:
-            _logger.warning("Failed to record episode for self-improving")
-
-    except Exception as e:
-        _logger.warning(f"Failed to record episode for self-improving: {e}")
-
-    return state
-
-
-# =============================================================================
 # CONDITIONAL EDGE FOR MEDICAL SCREENING
 # =============================================================================
 def should_continue_screening(state: dict) -> str:
@@ -1137,11 +954,9 @@ def should_continue_screening(state: dict) -> str:
         state: The current state dictionary.
 
     Returns:
-        str: 'post_process' to end the turn, or 'route' to proceed.
+        str: END to end the turn, or 'route' to proceed.
     """
-    if state.get("screening_done", True):
-        return "route"
-    return "post_process"
+    return "route" if state.get("screening_done", True) else END
 
 
 # =============================================================================
@@ -1156,7 +971,9 @@ def build_supervisor_workflow():
     2. classify -> classify the user's intent
     3. medical_screening -> asks back before a medical/legal answer, if needed
     4. route -> route to appropriate sub-agent
-    5. post_process -> record for self-improving loop
+
+    Nothing of a conversation is recorded for training here. What people rate
+    good or bad is kept by ratings.py, and what experts answer by reviews.py.
 
     The track comes first: a request whose RPC cluster is away is told at
     once, before anything else is asked.
@@ -1174,7 +991,6 @@ def build_supervisor_workflow():
     workflow.add_node("classify", classify)
     workflow.add_node("medical_screening", medical_screening)
     workflow.add_node("route", route)
-    workflow.add_node("post_process", post_process)
 
     # Set entry point
     workflow.add_edge(START, "bridge_route")
@@ -1189,17 +1005,10 @@ def build_supervisor_workflow():
     workflow.add_conditional_edges(
         "medical_screening",
         should_continue_screening,
-        {
-            "post_process": "post_process",
-            "route": "route",
-        },
+        {"route": "route", END: END},
     )
 
-    # route -> post_process
-    workflow.add_edge("route", "post_process")
-
-    # post_process -> END
-    workflow.add_edge("post_process", "__end__")
+    workflow.add_edge("route", END)
 
     return workflow
 

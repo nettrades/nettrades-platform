@@ -2,6 +2,8 @@
 
 This repository contains all Kubernetes manifests, Talos provisioning code, and deployment scripts for the scalable NETTRADES.AI platform.
 
+**Status:** a design for later. It doesn't deploy the platform's current services yet; an installation today uses Docker Compose (`scripts/nettrades-setup.sh`).
+
 ## Quick Start
 
 Prerequisites
@@ -39,8 +41,6 @@ Prerequisites
 
     Access the platform:
 
-        Odoo: https://nettrades.ai
-
         Grafana: https://grafana.nettrades.ai
 
         Argo CD: https://argo.nettrades.ai
@@ -51,7 +51,7 @@ For company GPU clusters:
 
     ./distributed-gpu/controller/install-gpustack-company.sh
 
-The platform is now fully operational with WireGuard isolation, GPUStack orchestration, Axolotl fine?tuning, and a complete Kubernetes?native monitoring stack.
+The design includes WireGuard isolation, GPUStack orchestration, Axolotl fine?tuning, and a complete Kubernetes?native monitoring stack.
 
 
 Repository Structure

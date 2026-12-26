@@ -9,12 +9,9 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import shutil
 import subprocess
-import sys
-from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -28,11 +25,8 @@ DOCKER = """#!/bin/bash
 echo "$*" >> "$CALLS"
 case "$*" in
     *"ALTER ROLE"*) exit 9 ;;
-    *"psql -qtAX"*)
-        # What the queries print. "down": PostgreSQL gives no answer.
-        cat >> "$STDIN"
-        [[ "$ODOO_DATABASE" != down ]] || exit 2
-        echo "$ODOO_DATABASE" ;;
+    *"config --format json"*) echo '{"name": "nt"}' ;;
+    "volume ls"*) echo nt_odoo_data ;;
     *pg_database*) echo 1 ;;
     *"psql -qX"*) cat >> "$STDIN" ;;
 esac
@@ -51,10 +45,9 @@ def phase(tmp_path):
     tools.mkdir()
     (tools / "docker").write_text(DOCKER)
     (tools / "docker").chmod(0o755)
-    (tmp_path / "init-db.sql").write_text("SELECT 1;\n")
     calls, stdin = tmp_path / "calls", tmp_path / "stdin"
 
-    def run(code, database="new", ok=True, **settings):
+    def run(code, ok=True, **settings):
         calls.write_text("")
         stdin.write_text("")
         for number in range(6):
@@ -73,10 +66,8 @@ def phase(tmp_path):
                 "PATH": f"{tools}:/usr/bin:/bin",
                 "CALLS": str(calls),
                 "STDIN": str(stdin),
-                "ODOO_DATABASE": database,
                 "PROJECT_ROOT": str(tmp_path),
                 "DEPLOY_DIR": str(tmp_path),
-                "INIT_SQL": str(tmp_path / "init-db.sql"),
                 **env,
                 **settings,
             },
@@ -110,9 +101,17 @@ def test_force_stops_the_services_and_keeps_the_volumes(phase):
 
 def test_reset_data_deletes_the_volumes_of_every_profile(phase):
     calls = phase(STOP, FORCE="true", RESET_DATA="true")
-    assert calls == "compose --profile * down --volumes\n"
-    # The modules and the monitoring are set up again too.
-    assert phase.markers() == ["0", "1", "3"]
+    lines = calls.splitlines()
+    assert lines[0] == "compose --profile * down --volumes"
+    # The volume that an earlier version made for Odoo, of this installation
+    # only: Compose doesn't know it any more.
+    listed = [line for line in lines if line.startswith("volume ls")]
+    assert len(listed) == 1
+    assert "com.docker.compose.volume=odoo_data" in listed[0]
+    assert "com.docker.compose.project=nt" in listed[0]
+    assert lines[-1] == "volume rm nt_odoo_data"
+    # The monitoring is set up again too.
+    assert phase.markers() == ["0", "1", "3", "4"]
 
 
 def test_a_plain_run_stops_nothing(phase):
@@ -130,32 +129,6 @@ def test_reset_data_repeats_the_whole_phase():
 # -----------------------------------------------------------------------------
 # The databases
 # -----------------------------------------------------------------------------
-DATABASE = _between(
-    "    # Odoo's database is set up once", "    enable_pgcrypto || true"
-)
-
-
-@pytest.mark.parametrize("force", ["true", "false"])
-def test_an_existing_database_is_left_alone(phase, force):
-    calls = phase(DATABASE, database="ready", FORCE=force)
-    assert "createdb" not in calls
-    assert "-i base" not in calls
-
-
-def test_an_unfinished_installation_goes_on(phase):
-    calls = phase(DATABASE, database="new", FORCE="true")
-    assert "createdb" not in calls  # it is there, only its modules are not
-    assert "-i base" in calls
-
-
-def test_without_an_answer_nothing_is_done(phase):
-    """No answer isn't the answer "new"."""
-    calls = phase(DATABASE, database="down", ok=False, FORCE="true")
-    assert "createdb" not in calls
-    assert "-i base" not in calls
-    assert "not touched" in phase.out
-
-
 def test_the_phase_never_drops_a_database():
     assert not re.search(r"^[^#\n]*\b(dropdb|DROP DATABASE)\b", SOURCE, re.M)
 
@@ -178,7 +151,8 @@ def test_the_password_is_set_before_a_service_needs_it():
             "    nettrades_compose up -d postgres\n",
             "    wait_for_postgres || {",
             "    nettrades_set_database_password || {",
-            "    # Odoo's database is set up once",
+            '    if [[ -f "$SCRIPT_DIR/init-databases.sh" ]]; then',
+            "    nettrades_compose up -d\n",
         )
     ]
     assert order == sorted(order)
@@ -282,118 +256,6 @@ def test_phase_6_installs_no_engine_beside_an_own_model_server(tmp_path):
 
 
 # -----------------------------------------------------------------------------
-# An organisation's own Odoo modules
-# -----------------------------------------------------------------------------
-def test_own_odoo_modules_stay(tmp_path):
-    def module(folder, text):
-        folder.mkdir(parents=True)
-        (folder / "__manifest__.py").write_text(text)
-
-    module(tmp_path / "odoo-modules" / "nettrades_core", "{'name': 'new'}")
-    module(tmp_path / "third-party" / "queue_job", "{'name': 'new'}")
-    module(tmp_path / "third-party" / "odoo", "{}")
-    target = tmp_path / "deploy" / "docker" / "odoo-modules"
-    module(target / "nettrades_core", "{'name': 'old'}")
-    (target / "nettrades_core" / "removed.py").write_text("")
-    module(target / "queue_job", "{'name': 'old'}")
-    module(target / "our_own", "{'name': 'ours'}")
-    (tmp_path / "scripts").mkdir()
-    r = subprocess.run(
-        ["bash", str(REPO / "scripts" / "prepare-odoo-addons.sh"), "--force"],
-        env={**os.environ, "PROJECT_ROOT": str(tmp_path)},
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
-    assert r.returncode == 0, r.stdout + r.stderr
-    found = {p.parent.name: p.read_text() for p in target.glob("*/__manifest__.py")}
-    assert found == {
-        "nettrades_core": "{'name': 'new'}",
-        "queue_job": "{'name': 'new'}",
-        "our_own": "{'name': 'ours'}",
-    }
-    assert not (target / "nettrades_core" / "removed.py").exists()
-    assert "our_own stays" in r.stdout
-
-
-# -----------------------------------------------------------------------------
-# Odoo's modules: the missing ones are installed, the installed ones updated
-# -----------------------------------------------------------------------------
-@pytest.fixture
-def modules(tmp_path):
-    shutil.copytree(REPO / "scripts", tmp_path / "scripts")
-    env = tmp_path / "deploy" / "docker" / ".env"
-    env.parent.mkdir(parents=True)
-    env.write_text("POSTGRES_PASSWORD=x\n")
-    tools = tmp_path / "bin"
-    tools.mkdir()
-    (tools / "curl").write_text("#!/bin/sh\nexit 0\n")
-    (tools / "sleep").write_text("#!/bin/sh\nexit 0\n")
-    (tools / "docker").write_text("""#!/bin/bash
-case "$*" in
-    "ps "*) echo odoo ;;
-    *"psql -qtAX"*names=*) [[ "$STATES" != down ]] || exit 2; printf '%b' "$STATES" ;;
-    *"psql -qtAX"*) echo ready ;;
-    *"--stop-after-init"*) grep -oE -- "-[iu] [a-z_]+" <<< "$*" >> "$CALLS" ;;
-esac
-""")
-    for tool in tools.iterdir():
-        tool.chmod(0o755)
-    calls = tmp_path / "calls"
-
-    def run(*options, states, ok=True):
-        calls.write_text("")
-        r = subprocess.run(
-            [
-                "bash",
-                str(tmp_path / "scripts" / "install-modules.sh"),
-                "--auto",
-                "--modules=nettrades_core,nettrades_queue",
-                *options,
-            ],
-            env={
-                "PATH": f"{tools}:/usr/bin:/bin",
-                "HOME": str(tmp_path),
-                "CALLS": str(calls),
-                "STATES": states,
-            },
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert (r.returncode == 0) == ok, r.stdout + r.stderr
-        return calls.read_text().splitlines()
-
-    return run
-
-
-ONE_INSTALLED = "nettrades_core|installed\\nnettrades_queue|uninstalled\\n"
-
-
-@pytest.mark.parametrize("option", ["--force", "--upgrade"])
-def test_new_code_reaches_the_installed_modules(modules, option):
-    assert modules(option, states=ONE_INSTALLED) == [
-        "-u nettrades_core",
-        "-i nettrades_queue",
-    ]
-
-
-def test_a_plain_run_installs_only_what_is_missing(modules):
-    assert modules(states=ONE_INSTALLED) == ["-i nettrades_queue"]
-    # A module that this version brings isn't in Odoo's list yet.
-    assert modules(states="nettrades_core|installed\\n") == ["-i nettrades_queue"]
-
-
-def test_an_interrupted_update_is_finished(modules):
-    states = "nettrades_core|to upgrade\\nnettrades_queue|installed\\n"
-    assert modules(states=states) == ["-u nettrades_core"]
-
-
-def test_without_an_answer_no_module_is_touched(modules):
-    assert modules("--force", states="down", ok=False) == []
-
-
-# -----------------------------------------------------------------------------
 # The administrators' passwords, muted alerts, the certificate, ~/.wine
 # -----------------------------------------------------------------------------
 def test_a_password_chosen_in_grafana_stays(tmp_path):
@@ -429,42 +291,6 @@ def test_a_password_chosen_in_grafana_stays(tmp_path):
     # .env has another password now
     assert run("second") == "set\n"
     assert given.read_text() == "second"
-
-
-def test_a_password_chosen_in_odoo_stays():
-    code = (REPO / "scripts" / "configure-odoo-admin.sh").read_text(encoding="utf-8")
-    part = code[code.index("_params = env[") : code.index("# 2. Add admin to")]
-    params, admin = {}, SimpleNamespace(id=2, password=None)
-
-    class Params:
-        get_param = staticmethod(params.get)
-        set_param = staticmethod(params.__setitem__)
-
-        def sudo(self):
-            return self
-
-    hashes = SimpleNamespace(
-        hash=lambda p: f"hash of {p}", verify=lambda p, h: h == f"hash of {p}"
-    )
-
-    class Env(dict):
-        cr = SimpleNamespace(commit=lambda: None)
-
-    env = Env(
-        {
-            "ir.config_parameter": Params(),
-            "res.users": SimpleNamespace(_crypt_context=lambda: hashes),
-        }
-    )
-
-    def run(password):
-        exec(part, {"env": env, "admin": admin, "admin_password": password, "sys": sys})
-        return admin.password
-
-    assert run("first") == "first"
-    admin.password = "chosen in Odoo"
-    assert run("first") == "chosen in Odoo"
-    assert run("second") == "second"  # .env has another password now
 
 
 def test_the_certificate_is_read_from_traefiks_file(phase, tmp_path):

@@ -256,7 +256,7 @@ def _bridge_route(monkeypatch, mode):
                 return self._record
             raise AttributeError(name)
 
-    async def hardware(company_id):
+    async def hardware():
         return {
             "dynamo_vram_mb": 8192,
             "rpc_vram_mb": 0,
@@ -272,9 +272,7 @@ def _bridge_route(monkeypatch, mode):
     monkeypatch.setattr(supervisor, "record_routing_event", lambda *a: None)
     monkeypatch.setattr(httpx, "AsyncClient", Recorder)
     monkeypatch.setattr(aiohttp, "ClientSession", Recorder)
-    state = asyncio.run(
-        supervisor.bridge_route({"intent": "general", "company_id": 1, "messages": []})
-    )
+    state = asyncio.run(supervisor.bridge_route({"intent": "general", "messages": []}))
     return state, urls
 
 
@@ -305,26 +303,26 @@ def _factory(monkeypatch, base_url):
 def test_an_engine_outside_the_organisation_is_refused_unless_cloud(monkeypatch):
     f = _factory(monkeypatch, "https://api.openai.com/v1")
     om._remember("sovereign")
-    assert f.get_llm(company_id=1) is None
+    assert f.get_llm() is None
     om._remember("hybrid")
-    assert f.get_llm(company_id=1) is None
+    assert f.get_llm() is None
     om._remember("cloud")
-    assert f.get_llm(company_id=1) is not None
+    assert f.get_llm() is not None
 
 
 def test_a_cached_external_llm_is_refused_after_the_mode_tightens(monkeypatch):
     f = _factory(monkeypatch, "https://api.openai.com/v1")
     om._remember("cloud")
-    assert f.get_llm(company_id=1) is not None
+    assert f.get_llm() is not None
     om._remember("sovereign")
-    assert f.get_llm(company_id=1) is None
+    assert f.get_llm() is None
 
 
 def test_the_local_engine_works_in_every_mode(monkeypatch):
     f = _factory(monkeypatch, "http://llama-cpp:8080/v1")
     for mode in ("sovereign", "hybrid", "cloud"):
         om._remember(mode)
-        assert f.get_llm(company_id=1) is not None, mode
+        assert f.get_llm() is not None, mode
 
 
 def test_the_factory_has_no_marketplace_overflow_of_its_own(monkeypatch):
@@ -336,7 +334,7 @@ def test_the_factory_has_no_marketplace_overflow_of_its_own(monkeypatch):
         assert not hasattr(llm_factory.LLMFactory, name), name
     f = _factory(monkeypatch, "http://llama-cpp:8080/v1")
     om._remember("cloud")
-    llm = f.get_llm(company_id=1)
+    llm = f.get_llm()
     assert str(llm.openai_api_base) == "http://llama-cpp:8080/v1"
 
 

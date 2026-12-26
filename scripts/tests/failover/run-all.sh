@@ -84,7 +84,7 @@ trap 'rm -f "$ANSWER_FILE"' EXIT
 ask() {
     curl -s -o "$ANSWER_FILE" -w '%{http_code} %header{retry-after}\n' --max-time 180 \
         -X POST "$LANGGRAPH_URL/invoke" -H @- -H "Content-Type: application/json" \
-        -d "{\"input\": {\"messages\": [{\"role\": \"user\", \"content\": \"hello\"}], \"company_id\": 1}, \"config\": {\"configurable\": {\"thread_id\": \"$CONVERSATION\"}}}" \
+        -d "{\"input\": {\"messages\": [{\"role\": \"user\", \"content\": \"hello\"}]}, \"config\": {\"configurable\": {\"thread_id\": \"$CONVERSATION\"}}}" \
         <<< "X-API-Key: $LANGGRAPH_API_KEY" || true
 }
 
