@@ -106,7 +106,7 @@ def test_statuses_are_read_from_decisions():
     # A broken parser would make the main test pass by finding nothing.
     assert len(statuses) >= 45, statuses
     assert statuses["047"] == "Accepted"
-    assert statuses["049"] == "Proposed"
+    assert statuses["005"] == "Superseded"
 
 
 def test_the_pattern_finds_each_form(tmp_path):

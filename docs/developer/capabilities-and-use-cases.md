@@ -35,7 +35,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **Vision**: images in, screenshots, documents | Yes | `vision_agent.py`; multimodal open-weight models on the NODE | N, C | partly |
 | **Image generation and editing** | Yes | Open image models on local GPUs as a provider type; content credentials on outputs | C | new |
 | **Video generation** | Yes (some) | Later, through the marketplace's batch capacity (#207) | C, H | new (later) |
-| **Custom assistants, skills, plugins** | Yes | Agent Studio (ADR-042, proposed): instructions, tools, knowledge and a model per assistant; shared in the workspace; skills as versioned packages | C | new |
+| **Custom assistants, skills, plugins** | Yes | Agent Studio (ADR-042): instructions, tools, knowledge and a model per assistant; shared in the workspace; skills as versioned packages | C | new |
 | **Connectors and MCP** | Yes | Connector Gateway (#267) and MCP: the Coordinator as MCP host and server (ADR-044, #31) | C | planned |
 | **Agent mode**: browser and computer use | Yes | A browser agent in a sandboxed browser container; computer use on a person's own computer only through the Launcher, with each action shown and approvable | C, N | new |
 | **Desktop agent on local files** | Yes | The Launcher and the NODE: work on folders the person chooses, with a dry-run and undo | N | new |
@@ -139,7 +139,7 @@ Autonomy grows in levels. An organisation chooses a level per process, never glo
 | **L4 Goal-driven** | Pursues goals, plans and adapts within policy | Goals, simulation, evaluation of outcomes, kill switch |
 | **L5 Self-improving enterprise** | Proposes process changes, tests them in simulation, rolls them out under review | All of the above, plus the expert loop applied to processes |
 
-**The foundations every level needs (the "autonomy kernel", ADR-049, proposed):**
+**The foundations every level needs (the "autonomy kernel", ADR-049):**
 
 - **Agent identity.** Each agent is a service principal (#29, ADR-044) with its own roles and limits, never a person's credentials.
 - **Policy engine.** Declarative rules (who, what, how much, when, which data class), checked before every action and versioned.
