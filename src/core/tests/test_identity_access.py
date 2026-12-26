@@ -323,6 +323,9 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/ratings/reviews/{item_id}"),
             ("GET", "/ratings/models"),
             ("DELETE", "/reviews/{item_id}"),
+            # How much the models are used (#272).
+            ("GET", "/usage"),
+            ("GET", "/usage/requests"),
             ("GET", "/first-page"),
             # Whether the models treat people alike (#276).
             ("GET", "/governance/fairness"),

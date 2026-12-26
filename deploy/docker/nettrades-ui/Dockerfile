@@ -46,6 +46,8 @@ COPY launcher/keys-admin.js ./static/
 COPY launcher/keys-admin.css ./static/
 COPY launcher/fairness-admin.js ./static/
 COPY launcher/fairness-admin.css ./static/
+COPY launcher/usage-view.js ./static/
+COPY launcher/usage-view.css ./static/
 COPY launcher/experts-admin.js ./static/
 COPY launcher/experts-admin.css ./static/
 

@@ -1,0 +1,46 @@
+/* =============================================================================
+   FILE: launcher/usage-view.css
+   PURPOSE:
+     How the use of the models looks (usage-view.js), in the Launcher and on
+     the Coordinator's web pages, light and dark. The colours of the page are
+     used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.usage-view { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.usage-view h3, .usage-view h4, .usage-view p, .usage-view figure { margin: 0; padding: 0; }
+.usage-view h4 { margin: 28px 0 8px; font-size: 14px; }
+.usage-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.usage-hint { margin-bottom: 12px !important; font-size: 13px; color: var(--muted, #8a9bb5); }
+.usage-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(8em, 1fr)); gap: 16px; margin: 16px 0 24px; }
+.usage-tiles strong { display: block; font-size: 24px; line-height: 1.2; }
+.usage-tiles span { font-size: 13px; color: var(--muted, #8a9bb5); }
+.usage-chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; font-size: 13px; font-weight: 600; }
+.usage-told { font-weight: normal; color: var(--muted, #8a9bb5); }
+.usage-plot { display: flex; gap: 8px; height: 160px; margin-top: 12px; }
+.usage-scale { display: flex; flex-direction: column; justify-content: space-between; min-width: 2.5em; margin: -8px 0; font-size: 12px; text-align: end; color: var(--muted, #8a9bb5); }
+.usage-bars {
+    display: flex; flex: 1; gap: 2px; min-width: 0; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.25));
+    background: linear-gradient(var(--border, rgba(255, 255, 255, 0.12)), var(--border, rgba(255, 255, 255, 0.12))) 0 0 / 100% 1px no-repeat,
+        linear-gradient(var(--border, rgba(255, 255, 255, 0.12)), var(--border, rgba(255, 255, 255, 0.12))) 0 50% / 100% 1px no-repeat;
+}
+.usage-column { display: flex; flex: 1; align-items: flex-end; justify-content: center; min-width: 0; }
+.usage-bar { width: 100%; max-width: 24px; background: var(--blue, #4a8aff); border-radius: 4px 4px 0 0; }
+.usage-column:hover { background: rgba(127, 127, 127, 0.15); }
+.usage-ends { display: flex; justify-content: space-between; margin: 4px 0 8px; padding-inline-start: calc(2.5em + 8px); font-size: 12px; color: var(--muted, #8a9bb5); }
+.usage-table { overflow-x: auto; }
+.usage-table table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.usage-table th, .usage-table td { padding: 6px 12px 6px 0; text-align: start; border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.usage-table td { font-variant-numeric: tabular-nums; }
+.usage-table code { font-size: 11px; user-select: all; }
+.usage-view summary { font-size: 13px; cursor: pointer; }
+.usage-view input, .usage-view select {
+    padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.usage-view input { flex: 1 1 16em; min-width: 0; }
+.usage-view select { width: auto; }
+.usage-view :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.usage-view .failed { color: var(--danger, #ff7b72); }
+@media (forced-colors: active) { .usage-bar { background: CanvasText; forced-color-adjust: none; } }

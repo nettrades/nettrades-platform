@@ -161,6 +161,7 @@ nav:
       - Settings and Retention: developer/settings-and-retention.md
       - Notifications: developer/notifications.md
       - Fairness Checks: developer/fairness.md
+      - Usage: developer/usage.md
       - Files: developer/files.md
       - Questions to Experts: developer/expert-review.md
       - AI Router: developer/ai-router.md

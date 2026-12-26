@@ -255,6 +255,8 @@ PASSED_ON = [
     ("POST", r"governance/fairness/sets"),
     ("PUT", r"governance/fairness/sets/fst_[0-9A-Z]{26}"),
     ("DELETE", r"governance/fairness/sets/fst_[0-9A-Z]{26}"),
+    ("GET", r"usage"),
+    ("GET", r"usage/requests"),
     ("GET", r"ratings/models"),
     ("GET", r"review-fields/overview"),
     ("POST", r"review-fields"),

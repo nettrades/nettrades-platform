@@ -154,6 +154,18 @@ const allKeys = [
 ].map((k) => ({ scopes: ['agents'], workspace_name: 'Default', workspace_archived: false, revoked: false, in_use: true, last_used_at: null, total_requests: 0, quota_per_minute: null, quota_per_day: null, ...k }));
 
 // Whether the models treat people alike: a stand-in for src/core/routes/fairness.py.
+const usageAsked = [];
+function usage(path) {
+    usageAsked.push(path);
+    const sum = { requests: 1200, failed: 24, prompt_tokens: 54000, completion_tokens: 180000, average_ms: 2350 };
+    const one = { request_id: `req_${'a'.repeat(32)}`, created_at: '2026-12-25T10:00:00Z', model: 'auto', served_model: `qwen ${EVIL}`, status: 'engine_error', engine: 'NODEs', workspace_name: `Sales ${EVIL}`, duration_ms: 1500 };
+    if (path.startsWith('/usage/requests')) return { requests: path.includes('request_id=req_none') ? [] : [one] };
+    const days = Number(new URL(path, 'http://x').searchParams.get('days'));
+    if (days === 7) return { days, today: '2026-12-26', total: null, by_day: [], models: [], workspaces: [], engines: [] };
+    const by_day = Array.from({ length: 28 }, (_, i) => ({ ...sum, day: new Date(Date.UTC(2026, 10, 27 + i)).toISOString().slice(0, 10), requests: [0, 6].includes(new Date(Date.UTC(2026, 10, 27 + i)).getUTCDay()) ? 9 : 30 + i * 2, failed: i % 9 ? 0 : 3 }));
+    return { days, today: '2026-12-26', total: sum, by_day, models: [{ ...sum, model: `qwen ${EVIL}` }, { ...sum, model: '', requests: 3, average_ms: 0 }], workspaces: [{ ...sum, workspace_id: WS, name: `Sales ${EVIL}` }], engines: [{ ...sum, engine: 'NODEs' }] };
+}
+
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
 const measured = (ratio) => ({ why: ratio < 0.8 ? 'parity' : '', least: 0.8, parity: alike(ratio), opportunity: null, answered: alike(1), mean: { Woman: 4, Man: 5 }, changed: 0.2, noise: 0 });
@@ -234,6 +246,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         }
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
+        if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
@@ -568,6 +581,25 @@ app.whenReady().then(async () => {
     await press(labelled(machineRow('Door'), 'Close account'));
     await press(`${machineRow('Door')}.querySelector('.btn-danger')`);
     await p.until('that it is closed', `${keysSay} === 'The account Door is closed, and its keys are revoked.' && !${machineRow('Door')}`);
+
+    // How much the models are used.
+    await press("document.querySelector('[data-tab=usage]')");
+    const used = "document.querySelector('.usage-view')";
+    await p.until('the numbers', `${used}.querySelectorAll('.usage-bar').length === 30 && ${used}.textContent.includes('24 (2%)')`);
+    checks.usageIsText = await p.js(`${harmless} && ${used}.textContent.includes('Sales <img') && ${used}.textContent.includes('No model answered') && ${used}.textContent.includes('The engine failed')`);
+    checks.theHighestBarFits = await p.js(`(() => { const all = [...${used}.querySelectorAll('.usage-bar')].map((b) => b.getBoundingClientRect().height); return Math.max(...all) > 100 && Math.max(...all) <= 160 && all.at(-1) === 0; })()`);
+    await p.js(`${used}.querySelectorAll('.usage-column')[1].dispatchEvent(new MouseEvent('mouseenter')); 0;`);
+    checks.aBarSaysItsNumbers = await p.js(`/^[^:]*28[^:]*: 9 requests$/.test(${used}.querySelector('.usage-told').textContent)`);
+    if (process.env.SHOTS) {
+        await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/usage-view.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await typeIn(`${used}.querySelector('form input')`, 'req_none');
+    await press(`${used}.querySelector('form .btn')`);
+    await p.until('that there is none', `${used}.textContent.includes('no request with this ID')`);
+    await p.js(`${used}.querySelector('select').value = '7'; ${used}.querySelector('select').dispatchEvent(new Event('change')); 0;`);
+    await p.until('another time', `${used}.textContent.includes('Nobody has asked a model in this time.')`);
+    checks.usageIsAskedFor = usageAsked.join() === '/usage?days=30,/usage/requests?limit=20,/usage/requests?request_id=req_none,/usage?days=7';
 
     // Whether the models treat people alike.
     await press("document.querySelector('[data-tab=fairness]')");

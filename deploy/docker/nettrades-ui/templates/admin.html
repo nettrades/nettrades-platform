@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="/static/workspaces-admin.css">
     <link rel="stylesheet" href="/static/keys-admin.css">
     <link rel="stylesheet" href="/static/fairness-admin.css">
+    <link rel="stylesheet" href="/static/usage-view.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
     <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/dom.js"></script>
@@ -30,6 +31,7 @@
     <script defer src="/static/workspaces-admin.js"></script>
     <script defer src="/static/keys-admin.js"></script>
     <script defer src="/static/fairness-admin.js"></script>
+    <script defer src="/static/usage-view.js"></script>
     <script defer src="/static/experts-admin.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
@@ -39,6 +41,7 @@
         <div class="logo"><span>🧠</span> NETTRADES <span class="badge">ADMIN</span></div>
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
         <button class="nav-item" data-tab="models">🧠 AI models</button>
+        <button class="nav-item" data-tab="usage">📈 Usage</button>
         {% if sees_people %}
         <button class="nav-item" data-tab="people">👥 People</button>
         <button class="nav-item" data-tab="keys">🔑 API keys</button>
@@ -78,6 +81,9 @@
 
         <!-- ── Which model answers (model-rule.js) ── -->
         <div class="tab-content" id="tab-models"></div>
+
+        <!-- ── How much they are used (usage-view.js) ── -->
+        <div class="tab-content" id="tab-usage"></div>
 
         <!-- ── The people of the organisation (people-admin.js) and the workspaces ── -->
         <div class="tab-content" id="tab-people"></div>
