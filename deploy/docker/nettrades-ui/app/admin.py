@@ -649,7 +649,9 @@ async def list_backups(user=Depends(require_admin)):
     backups = []
     if os.path.exists(backup_dir):
         for f in os.listdir(backup_dir):
-            if f.startswith("nettrades-backup-") and f.endswith(".tar.gz"):
+            if f.startswith("nettrades-backup-") and f.endswith(
+                (".tar.gz", ".tar.gz.gpg")
+            ):
                 path = os.path.join(backup_dir, f)
                 stat = os.stat(path)
                 backups.append(

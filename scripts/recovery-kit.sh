@@ -15,7 +15,7 @@
 #
 # USAGE:
 #   scripts/recovery-kit.sh create [--output-dir DIR] [--passphrase-file FILE]
-#   scripts/recovery-kit.sh open KIT [--passphrase-file FILE]
+#   scripts/recovery-kit.sh open KIT [--into DIR] [--passphrase-file FILE]
 #   scripts/recovery-kit.sh check KIT [--passphrase-file FILE]
 #   scripts/recovery-kit.sh info KIT
 #
@@ -24,6 +24,8 @@
 #   open    restores the kit's files into deploy/docker. The current ones
 #           are kept as secrets.pre-kit-<time> and .env.pre-kit-<time>.
 #           Stop the services first (restore.sh --recovery-kit does).
+#           --into DIR puts them into that empty folder instead, and changes
+#           nothing of the Coordinator.
 #   check   decrypts the kit and checks every entry, writing nothing: a
 #           kit and passphrase that pass will open. Test kits with it now
 #           and then.
@@ -69,6 +71,7 @@ cmd="$1"; shift
 kit=""
 out_dir="$HOME/.nettrades/backups"
 pass_file=""
+into=""
 case "$cmd" in
     open|check|info)
         [[ $# -ge 1 ]] || usage
@@ -83,6 +86,7 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
         --output-dir) out_dir="${2:?--output-dir needs a folder}"; shift 2 ;;
         --passphrase-file) pass_file="${2:?--passphrase-file needs a file}"; shift 2 ;;
+        --into) into="${2:?--into needs a folder}"; [[ "$cmd" == open ]] || usage; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -157,12 +161,18 @@ case "$cmd" in
         echo "Keep it apart from the backups (offline, for example), and the passphrase apart from both."
         ;;
     open)
+        if [[ -n "$into" ]]; then
+            [[ -d "$into" && -z "$(ls -A "$into")" ]] || die "--into needs an empty folder: $into"
+            DOCKER_TARGET="$(cd "$into" && pwd)"
+        else
+            DOCKER_TARGET="$DOCKER_DIR"
+        fi
         read_passphrase
-        KIT_ROOT="$DOCKER_DIR" KIT_IN="$(dirname "$kit")"
+        KIT_ROOT="$DOCKER_TARGET" KIT_IN="$(dirname "$kit")"
         stamp="$(date -u +%Y%m%d_%H%M%S)"
         run_kit open --kit "/kit-in/$(basename "$kit")" --root /kit-root \
             --passphrase-file /kit-pass/pass --keep-suffix ".pre-kit-$stamp" >/dev/null
-        echo "Recovery kit opened into $DOCKER_DIR (the previous files, if any: *.pre-kit-$stamp)."
+        echo "Recovery kit opened into $DOCKER_TARGET (the previous files, if any: *.pre-kit-$stamp)."
         ;;
     check)
         read_passphrase

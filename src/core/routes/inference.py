@@ -90,6 +90,31 @@ class _Stream(StreamingResponse):
             await _finish(self._cleanup)
 
 
+class _Gone(Exception):
+    """The caller has closed the connection."""
+
+
+async def _unless_gone(request: Request, answer):
+    """The answer, or _Gone as soon as the caller has left: then the work for
+    it stops, and its place at the engine is free. The body was read before, so
+    the only thing that can still arrive is that the caller has left."""
+
+    async def left():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    working, leaving = asyncio.create_task(answer), asyncio.create_task(left())
+    try:
+        await asyncio.wait({working, leaving}, return_when=asyncio.FIRST_COMPLETED)
+        if not working.done() and leaving.exception() is None:
+            raise _Gone
+        return await working  # also when it can't be seen whether they left
+    finally:
+        for task in (working, leaving):
+            task.cancel()
+        await asyncio.wait({working, leaving})
+
+
 @router.post("/v1/chat/completions")
 async def chat_completions(
     request: Request,
@@ -143,14 +168,14 @@ async def chat_completions(
             headers=headers,
         )
     if turn is None:
-        return await _answer(pool, caller, body, record, headers, None)
+        return await _answer(request, pool, caller, body, record, headers, None)
 
     # However this ends, the conversation says how.
     async def no_answer():
         await turn.keep({"content": "", "request": request_id}, "failed")
 
     try:
-        response = await _answer(pool, caller, body, record, headers, turn)
+        response = await _answer(request, pool, caller, body, record, headers, turn)
     except BaseException:
         await _finish(no_answer)
         raise
@@ -159,7 +184,9 @@ async def chat_completions(
     return response
 
 
-async def _answer(pool, caller, body: dict, record, headers: dict, turn) -> Response:
+async def _answer(
+    request: Request, pool, caller, body: dict, record, headers: dict, turn
+) -> Response:
     """The answer to a checked body. turn: the conversation it belongs to."""
     request_id, stream = record.request_id, record.stream
 
@@ -234,6 +261,17 @@ async def _answer(pool, caller, body: dict, record, headers: dict, turn) -> Resp
             ),
             403,
         )
+    except placement.ModelNotFound as e:
+        # OpenAI's answer for a name that it doesn't know.
+        record.status, record.http_status = "no_placement", 404
+        await inference_api.write(pool, record)
+        there = inference_api.models_to_ask_for(caller.workspace_id)
+        return refusal(
+            engine_errors.error_body(
+                f"{e.message}. {there}", "invalid_request_error", e.code
+            ),
+            404,
+        )
     except placement.NoPlacement as e:
         logger.warning("inference request %s: no placement: %s", request_id, e)
         record.status, record.http_status = "no_placement", 503
@@ -246,7 +284,15 @@ async def _answer(pool, caller, body: dict, record, headers: dict, turn) -> Resp
 
     if not stream:
         try:
-            result = await exchange.complete()
+            result = await _unless_gone(request, exchange.complete())
+        except _Gone:
+            record.status, record.http_status = "interrupted", 499
+            record.estimate(exchange.prompt_tokens, None)
+            await inference_api.write(pool, record)
+            if turn is not None:
+                said = {"content": "", "request": request_id}
+                await turn.keep(said, "stopped")
+            return Response(status_code=499, headers=headers)  # nobody reads it
         except engine_errors.EngineFailure as e:
             await inference_api.write(pool, record)
             return refusal(e.error, e.status, **e.headers())

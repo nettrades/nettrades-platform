@@ -17,7 +17,7 @@ _SERVICE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,62}$")
 # restic-style repository strings: /abs/path, s3:host/bucket, sftp:user@host:/p, rest:https://h/
 _REPO = re.compile(r"^[A-Za-z0-9/][A-Za-z0-9_@:./+=%~-]{0,511}$")
 _CRON_FIELD = re.compile(r"^[0-9*/,\-]{1,40}$")
-_BACKUP_NAME = re.compile(r"^nettrades-backup-[A-Za-z0-9_.-]+\.tar\.gz$")
+_BACKUP_NAME = re.compile(r"^nettrades-backup-[A-Za-z0-9_.-]+\.tar\.gz(\.gpg)?$")
 
 
 def validate_action(action):
@@ -49,7 +49,7 @@ def resolve_backup_path(base_dir, user_path):
     """Return the real path of a backup archive inside ``base_dir`` or raise.
 
     Accepts a bare file name or a path; rejects traversal, symlink escapes,
-    anything not named nettrades-backup-*.tar.gz, and non-regular files.
+    anything not named nettrades-backup-*.tar.gz or .tar.gz.gpg, and non-regular files.
     """
     if not isinstance(user_path, str) or "\x00" in user_path:
         raise ValueError("Invalid backup path")
