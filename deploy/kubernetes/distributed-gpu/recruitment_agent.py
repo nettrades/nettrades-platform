@@ -6,16 +6,21 @@
 # matching freelancers/job-seekers, calls the LLM for ranking, and creates
 # CRM leads for the top matches.
 # =============================================================================
-import json, logging
-from langgraph.graph import StateGraph, END, START
+import json
+import logging
+
 from langchain_openai import ChatOpenAI
+from langgraph.graph import END, START, StateGraph
+
 from ..tools.inference_tools import get_inference_backend
-from ..tools.odoo_tools import hr_job_search, res_partner_search, crm_lead_create
+from ..tools.odoo_tools import crm_lead_create, hr_job_search, res_partner_search
 
 _logger = logging.getLogger(__name__)
 
+
 class RecruitmentState(dict):
     """State carried through the recruitment workflow."""
+
     pass
 
 
@@ -41,7 +46,9 @@ def create_recruitment_agent() -> StateGraph:
         job = state.get("job", {})
         required_skills = job.get("required_skills", "")
         # Search freelancers/job-seekers with matching skills (simplified)
-        candidates = await res_partner_search([("user_type", "in", ["freelancer", "job_seeker"])])
+        candidates = await res_partner_search(
+            [("user_type", "in", ["freelancer", "job_seeker"])]
+        )
         state["candidates"] = candidates
         return state
 
@@ -59,11 +66,13 @@ def create_recruitment_agent() -> StateGraph:
 
     async def create_leads(state: RecruitmentState):
         for match in state.get("rankings", []):
-            await crm_lead_create({
-                "name": f"Match for {state['job'].get('name','Unknown')}: {match.get('reasoning','')}",
-                "partner_id": match.get("partner_id"),
-                "description": match.get("reasoning", ""),
-            })
+            await crm_lead_create(
+                {
+                    "name": f"Match for {state['job'].get('name','Unknown')}: {match.get('reasoning','')}",
+                    "partner_id": match.get("partner_id"),
+                    "description": match.get("reasoning", ""),
+                }
+            )
         return state
 
     workflow = StateGraph(RecruitmentState)
