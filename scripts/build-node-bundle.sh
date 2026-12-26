@@ -107,6 +107,9 @@ vc_runtime() {
     echo "${newest#*$'\t'}"
 }
 
+# go.mod names the Go that the NODE needs. With GOTOOLCHAIN=auto an older Go
+# fetches that one and checks it against Go's public checksum list, also where
+# the person's own setting is "local". install-spoke.sh does the same.
 build_one() {
     local target="$1" goos goarch exe="" vcrt=""
     case "$target" in
@@ -122,7 +125,7 @@ build_one() {
         # Engine built from pinned source (linux-arm64, see the lock file note).
         echo "== $target (engine from source)"
         rm -rf "$out" && mkdir -p "$out"
-        (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+        (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOTOOLCHAIN=auto \
             go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
         if [[ -n "${LLAMA_ARM64_BUILD:-}" ]]; then
             # Reuse an output of scripts/build-llama-arm64.sh (CI caching).
@@ -154,7 +157,7 @@ build_one() {
     rm -rf "$out" && mkdir -p "$out" "$CACHE"
 
     # 1. Daemon
-    (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+    (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOTOOLCHAIN=auto \
         go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
 
     # 2. llama.cpp, hash-checked
@@ -202,6 +205,9 @@ build_one() {
 }
 
 [[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all|vc-runtime> [version]"
+if [[ "$TARGET" != vc-runtime ]]; then
+    command -v go >/dev/null || die "Go is needed to build the NODE. Install it (Ubuntu: sudo apt install golang-go; others: https://go.dev/dl) and start again."
+fi
 if [[ "$TARGET" == vc-runtime ]]; then
     vc_runtime
 elif [[ "$TARGET" == all ]]; then
