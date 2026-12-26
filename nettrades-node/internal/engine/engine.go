@@ -88,6 +88,8 @@ type Model struct {
 	ContextLength uint64 `json:"context_length,omitempty"`
 	ToolCalls     bool   `json:"tool_calling"`
 	Vision        bool   `json:"vision"`
+	// Thinking is what the model does when a request doesn't say (gguf.Info).
+	Thinking string `json:"thinking,omitempty"`
 }
 
 // metaKey identifies one version of a model file, so its metadata is read
@@ -330,11 +332,31 @@ func (m *Manager) Models() ([]Model, error) {
 		}
 		md := Model{Name: e.Name(), Size: fi.Size()}
 		info := m.metadata(metaKey{e.Name(), fi.Size(), fi.ModTime().UnixNano()})
-		md.ContextLength, md.ToolCalls = info.ContextLength, info.ToolCalls
+		md.ContextLength, md.ToolCalls, md.Thinking = info.ContextLength, info.ToolCalls, info.Thinking
 		out = append(out, md)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
+}
+
+// maxThinking is how many tokens a model may think before it has to answer.
+// Without a limit a model that thinks in circles never answers, and keeps
+// the graphics card busy. A request can choose another limit
+// (reasoning_budget_tokens), and so can --llama-args.
+const maxThinking = 4096
+
+// thinkingArgs lets a model think as its maker chose, and never without end.
+// A request can still switch thinking on or off (enable_thinking).
+func (m *Manager) thinkingArgs(path string) []string {
+	args := []string{
+		"--reasoning-budget", strconv.Itoa(maxThinking),
+		"--reasoning-budget-message", " I have thought about this long enough, so I answer now.",
+	}
+	if fi, err := os.Stat(path); err == nil &&
+		m.metadata(metaKey{filepath.Base(path), fi.Size(), fi.ModTime().UnixNano()}).Thinking == "off" {
+		args = append(args, "--reasoning", "off")
+	}
+	return args
 }
 
 // metadata returns a model's GGUF metadata, read once per version of the
@@ -446,7 +468,8 @@ func (m *Manager) Ensure(ctx context.Context, model string) (string, error) {
 		// The daemon is the only client; llama.cpp's built-in web chat would
 		// otherwise be served on the engine port.
 		"--no-ui",
-	}, m.cfg.ExtraArgs...)
+	}, m.thinkingArgs(path)...)
+	args = append(args, m.cfg.ExtraArgs...)
 
 	if sup == nil {
 		sc := m.cfg.Super

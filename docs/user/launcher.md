@@ -13,7 +13,7 @@ At first you see what you need on your own computer. **Show all screens**, at th
 | Screen | What you do there |
 |---|---|
 | **Home** | See whether your AI is ready, what needs your attention, and choose the [operational mode](getting-started.md) |
-| **Chat** | Ask. Your questions stay on this computer |
+| **Chat** | Ask. Your questions stay on this computer. *Think first*, for a model that can: better at hard questions, and slower |
 | **Models** | Get a model. The one that suits your computer best comes first, and each says how well it runs here |
 | **Connect apps** | Use your models from other programs: the address, a key and the name of the model |
 | **Library** | Install NETTRADES for a team, add modules, and look after its services, backups and private network |

@@ -34,9 +34,11 @@ const empty = () => Promise.resolve({ success: true, data: [], models: [], items
 const api = {};
 for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = empty;
 
+// known.gguf thinks unless it is told not to; other.gguf can't be told.
+const THINKING = { 'known.gguf': 'on' };
 const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
-    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined })) });
+    models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id] })) });
 api.isPlatformSetup = () => Promise.resolve(false);
 api.nodePolicyGet = () => Promise.resolve({ success: true, data: { enrolled: process.env.NT_TEST_ENROLLED === '1' } });
 api.chatInvoke = (body) => { record('chatInvoke', [body]); return Promise.resolve({ success: true, reply: 'From the **Coordinator**.', active_track: 'rpc', intent: 'general' }); };

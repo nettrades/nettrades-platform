@@ -129,6 +129,23 @@ func TestUint64ContextAndNoTools(t *testing.T) {
 	}
 }
 
+func TestThinkingIsWhatTheMakerChose(t *testing.T) {
+	for template, want := range map[string]string{
+		"{{ messages }}": "",
+		// Qwen3.5 0.8B and 2B, and Gemma 4.
+		"{%- if enable_thinking is defined and enable_thinking is true %}<think>{% endif %}": "off",
+		"{%- set enable_thinking = enable_thinking | default(false) -%}":                     "off",
+		// Qwen3.5 4B and 9B.
+		"{%- if enable_thinking is defined and enable_thinking is false %}</think>{% endif %}": "on",
+		"{%- set enable_thinking = enable_thinking | default(true) -%}":                        "on",
+	} {
+		b := (&builder{}).String("general.architecture", "x").String("tokenizer.chat_template", template).Bytes()
+		if info, err := ReadFile(write(t, b)); err != nil || info.Thinking != want {
+			t.Errorf("%q: %q %v, want %q", template, info.Thinking, err, want)
+		}
+	}
+}
+
 func TestNotAGGUFFile(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"empty":     nil,
