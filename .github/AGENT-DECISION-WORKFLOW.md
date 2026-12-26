@@ -32,7 +32,8 @@ Any of the following:
 | CI change | `.github/workflows/**` |
 | Dependency major bump | `requirements/*.in`, `launcher/package.json` major version |
 | Connector contract | `src/core/odoo_proxy/**`, `src/mcp/**` |
-| **Node daemon change** | **`nettrades-netsvc/**`** (Go daemon ships to millions of users) |
+| **Node daemon change** | **`nettrades-node/**`** (Go daemon ships to millions of users) |
+| Updater change | `nettrades-updater/**` (installs releases on the Coordinator's host) |
 
 The PR cannot leave draft until a maintainer adds the `human:approved` label.
 The maintainer reviews the PR body and the diff.

@@ -21,10 +21,10 @@ echo "[windows-service] Registering NETTRADES Networking Service..."
 # Copy the service binary and supporting scripts to a Windows-accessible path.
 WIN_SERVICE_DIR="/mnt/c/ProgramData/NETTRADES/service"
 mkdir -p "$WIN_SERVICE_DIR"
-cp "$PROJECT_ROOT/launcher/service/nettrades-netsvc.exe" "$WIN_SERVICE_DIR/"
-cp "$PROJECT_ROOT/launcher/service/install-netsvc.ps1" "$WIN_SERVICE_DIR/"
+cp "$PROJECT_ROOT/launcher/service/nettrades-node.exe" "$WIN_SERVICE_DIR/"
+cp "$PROJECT_ROOT/launcher/service/install-node.ps1" "$WIN_SERVICE_DIR/"
 
-powershell.exe -ExecutionPolicy Bypass -File "$WIN_SERVICE_DIR/install-netsvc.ps1"
+powershell.exe -ExecutionPolicy Bypass -File "$WIN_SERVICE_DIR/install-node.ps1"
 
 # Copy the WireGuard DLLs. The architecture must match the Windows host.
 # On WSL2, the architecture is determined by the Windows host, not WSL.
@@ -37,7 +37,7 @@ case "$ARCH" in
     *)       WG_ARCH="amd64" ;;
 esac
 
-WG_SRC_DIR="$PROJECT_ROOT/nettrades-netsvc/$WG_ARCH"
+WG_SRC_DIR="$PROJECT_ROOT/nettrades-node/$WG_ARCH"
 if [[ -d "$WG_SRC_DIR" ]]; then
     cp "$WG_SRC_DIR/tunnel.dll" "$WIN_SERVICE_DIR/" 2>/dev/null || \
         echo "[windows-service] WARNING: tunnel.dll not found for $WG_ARCH"

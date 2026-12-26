@@ -23,7 +23,14 @@ REPO = Path(__file__).resolve().parents[3]
 THIS_FILE = Path(__file__).resolve()
 
 # Folders that hold code: what runs, what installs and what is installed.
-CODE_DIRS = ("scripts", "src", "launcher", "nettrades-netsvc", "deploy")
+CODE_DIRS = (
+    "scripts",
+    "src",
+    "launcher",
+    "nettrades-node",
+    "nettrades-updater",
+    "deploy",
+)
 CODE_SUFFIXES = {
     ".py",
     ".sh",

@@ -44,21 +44,21 @@ function bundle(files) {
 }
 
 test('checkBundle accepts a complete bundle for the packaged arch', () => {
-    const d = bundle({ 'nettrades-netsvc': elf(0x3e), 'llama-server': elf(0x3e), VERSION: 'v1\n' });
+    const d = bundle({ 'nettrades-node': elf(0x3e), 'llama-server': elf(0x3e), VERSION: 'v1\n' });
     assert.deepStrictEqual(vb.checkBundle(d, { platform: 'linux', arch: 'x64' }), []);
-    const w = bundle({ 'nettrades-netsvc.exe': pe(0x8664), 'llama-server.exe': pe(0x8664), VERSION: 'v1' });
+    const w = bundle({ 'nettrades-node.exe': pe(0x8664), 'llama-server.exe': pe(0x8664), VERSION: 'v1' });
     assert.deepStrictEqual(vb.checkBundle(w, { platform: 'win32', arch: 'x64' }), []);
 });
 
 test('checkBundle refuses a missing directory, missing files, wrong arch and a non-executable', () => {
     assert.match(vb.checkBundle('/nonexistent/node', { platform: 'linux', arch: 'x64' })[0], /does not exist/);
-    const missing = bundle({ 'nettrades-netsvc': elf(0x3e) });
+    const missing = bundle({ 'nettrades-node': elf(0x3e) });
     const p1 = vb.checkBundle(missing, { platform: 'linux', arch: 'x64' });
     assert.ok(p1.includes('missing llama-server'), p1.join('; '));
     assert.ok(p1.includes('missing or empty VERSION'), p1.join('; '));
-    const wrong = bundle({ 'nettrades-netsvc': elf(0xb7), 'llama-server': elf(0x3e), VERSION: 'v1' });
-    assert.deepStrictEqual(vb.checkBundle(wrong, { platform: 'linux', arch: 'x64' }), ['nettrades-netsvc is built for arm64, but this package is x64']);
-    const noexec = bundle({ 'nettrades-netsvc': elf(0x3e), 'llama-server': elf(0x3e), VERSION: 'v1' });
+    const wrong = bundle({ 'nettrades-node': elf(0xb7), 'llama-server': elf(0x3e), VERSION: 'v1' });
+    assert.deepStrictEqual(vb.checkBundle(wrong, { platform: 'linux', arch: 'x64' }), ['nettrades-node is built for arm64, but this package is x64']);
+    const noexec = bundle({ 'nettrades-node': elf(0x3e), 'llama-server': elf(0x3e), VERSION: 'v1' });
     fs.chmodSync(path.join(noexec, 'llama-server'), 0o644);
     assert.deepStrictEqual(vb.checkBundle(noexec, { platform: 'linux', arch: 'x64' }), ['llama-server is not executable']);
 });

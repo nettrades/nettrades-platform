@@ -50,11 +50,20 @@ updates:
 
   # The NODE daemon.
   - package-ecosystem: gomod
-    directory: /nettrades-netsvc
+    directory: /nettrades-node
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
     groups:
-      netsvc-minor-patch:
+      node-minor-patch:
+        update-types: [minor, patch]
+
+  # The Coordinator's updater.
+  - package-ecosystem: gomod
+    directory: /nettrades-updater
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      updater-minor-patch:
         update-types: [minor, patch]
 
   # The WireGuard peer manager for the Kubernetes deployment.

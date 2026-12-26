@@ -5,7 +5,7 @@
 #   Builds the per-platform Node bundle the Launcher ships (issue #70):
 #
 #     launcher/resources/node/<os>-<arch>/
-#       nettrades-netsvc[.exe]     Go daemon (static, CGO_ENABLED=0)
+#       nettrades-node[.exe]     Go daemon (static, CGO_ENABLED=0)
 #       llama-server[.exe] + libs  pinned llama.cpp release, SHA-256 checked
 #       wireguard.dll, tunnel.dll  Windows only, if fetched
 #       VERSION
@@ -122,8 +122,8 @@ build_one() {
         # Engine built from pinned source (linux-arm64, see the lock file note).
         echo "== $target (engine from source)"
         rm -rf "$out" && mkdir -p "$out"
-        (cd "$ROOT/nettrades-netsvc" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
-            go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-netsvc$exe" .)
+        (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+            go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
         if [[ -n "${LLAMA_ARM64_BUILD:-}" ]]; then
             # Reuse an output of scripts/build-llama-arm64.sh (CI caching).
             cp -P "$LLAMA_ARM64_BUILD"/* "$out/"
@@ -154,8 +154,8 @@ build_one() {
     rm -rf "$out" && mkdir -p "$out" "$CACHE"
 
     # 1. Daemon
-    (cd "$ROOT/nettrades-netsvc" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
-        go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-netsvc$exe" .)
+    (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch \
+        go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
 
     # 2. llama.cpp, hash-checked
     local archive="$CACHE/$file"
@@ -188,7 +188,7 @@ build_one() {
     # 4. WireGuard (Windows only; optional)
     if [[ "$goos" == windows ]]; then
         for d in wireguard.dll tunnel.dll; do
-            if [[ -f "$ROOT/nettrades-netsvc/amd64/$d" ]]; then cp "$ROOT/nettrades-netsvc/amd64/$d" "$out/"
+            if [[ -f "$ROOT/nettrades-node/amd64/$d" ]]; then cp "$ROOT/nettrades-node/amd64/$d" "$out/"
             else echo "WARN: $d missing (run scripts/windows/fetch-wireguard-dlls.sh); WireGuard will be unavailable"; fi
         done
     fi

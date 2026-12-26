@@ -4,7 +4,7 @@
 //   electron-builder `afterPack` hook (issue #99). Fails the build when the
 //   packed app does not carry a usable Node bundle in <resources>/node:
 //
-//     nettrades-netsvc[.exe]   the Go daemon       (node-daemon.js daemonBinary)
+//     nettrades-node[.exe]   the Go daemon       (node-daemon.js daemonBinary)
 //     llama-server[.exe]       the inference engine (found next to the daemon)
 //     VERSION                  bundle version       (node-daemon.js bundledVersion)
 //
@@ -69,7 +69,7 @@ function checkBundle(nodeDir, { platform, arch }) {
     if (!fs.existsSync(nodeDir)) {
         return [`${nodeDir} does not exist: run scripts/build-node-bundle.sh for this target first`];
     }
-    for (const name of [`nettrades-netsvc${exe}`, `llama-server${exe}`]) {
+    for (const name of [`nettrades-node${exe}`, `llama-server${exe}`]) {
         const file = path.join(nodeDir, name);
         let st;
         try { st = fs.statSync(file); } catch (_) { problems.push(`missing ${name}`); continue; }

@@ -107,6 +107,8 @@ jobs:
       - name: Classifier tests (agent-guard computes PR classes with this script)
         run: python3 -m unittest scripts/agent-framework/test_compute_class.py
 
+  # The Go programs. The names of this job and of netsvc-windows are required
+  # checks of main, so they stay.
   netsvc:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -114,10 +116,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: nettrades-netsvc/go.mod
-          cache-dependency-path: nettrades-netsvc/go.sum
+          go-version-file: nettrades-node/go.mod
+          cache-dependency-path: nettrades-node/go.sum
       - name: Build the Windows service (catches unused imports)
-        working-directory: nettrades-netsvc
+        working-directory: nettrades-node
         env:
           GOOS: windows
           GOARCH: amd64
@@ -127,7 +129,7 @@ jobs:
       # Issue #70: the daemon is cross-platform. Every release target must
       # vet and build, and the static (cgo-free) build must work.
       - name: Vet and build every release target
-        working-directory: nettrades-netsvc
+        working-directory: nettrades-node
         env:
           CGO_ENABLED: "0"
         run: |
@@ -137,7 +139,19 @@ jobs:
             GOOS="${t%/*}" GOARCH="${t#*/}" go build ./...
           done
       - name: Unit, supervision, API and end-to-end tests
-        working-directory: nettrades-netsvc
+        working-directory: nettrades-node
+        run: go test -race -count=1 ./...
+      - name: The Coordinator's updater, for the processors it runs on
+        working-directory: nettrades-updater
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for arch in amd64 arm64; do
+            GOARCH="$arch" go vet ./...
+            GOARCH="$arch" go build -o /dev/null .
+          done
+      - name: The updater's tests
+        working-directory: nettrades-updater
         run: go test -race -count=1 ./...
 
   # The Windows-only code (service host, DPAPI, token ACLs, WireGuard
@@ -151,8 +165,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: nettrades-netsvc/go.mod
-          cache-dependency-path: nettrades-netsvc/go.sum
+          go-version-file: nettrades-node/go.mod
+          cache-dependency-path: nettrades-node/go.sum
       - name: go test (Windows)
-        working-directory: nettrades-netsvc
+        working-directory: nettrades-node
         run: go test -count=1 ./...

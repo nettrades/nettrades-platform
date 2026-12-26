@@ -184,7 +184,7 @@ nettrades-connectors/
 
 **Why top level:**
 - **It's a separately deployable component**, like `launcher/` and
-  `nettrades-netsvc/` already are: its own image, dependencies, release
+  `nettrades-node/` already are: its own image, dependencies, release
   cadence and tests.
 - **The boundary is enforced by layout.** The control plane talks to it over
   HTTP only and can't import it; ADR-029's boundary becomes a folder boundary.
@@ -196,10 +196,10 @@ nettrades-connectors/
   at a predictable level.
 
 This repository already follows "one deployable, one top-level folder" for
-`launcher/` and `nettrades-netsvc/`.
+`launcher/` and `nettrades-node/`.
 
 **Names:**
-- **Folder:** `nettrades-connectors`, matching `nettrades-netsvc`.
+- **Folder:** `nettrades-connectors`, matching `nettrades-node`.
 - **Service and container:** `connector-gateway`, not `odoo-proxy`. Vendor
   names belong only to adapters (`adapters/odoo`), never to platform
   services.

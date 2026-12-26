@@ -38,9 +38,9 @@ rules:
     domains: [launcher-tests, launcher-package]
     reason: "Launcher code and packaging"
 
-  - paths: ["nettrades-netsvc/**"]
-    domains: [netsvc-build]
-    reason: "Go Windows service"
+  - paths: ["nettrades-node/**", "nettrades-updater/**"]
+    domains: [node-build]
+    reason: "Go: the NODE daemon and the Coordinator's updater"
 
   - paths: ["requirements/**", "src/core/requirements.txt"]
     domains: [core-python, requirements-install]

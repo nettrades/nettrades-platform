@@ -27,7 +27,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-SERVICE_DIR="$PROJECT_ROOT/nettrades-netsvc"
+SERVICE_DIR="$PROJECT_ROOT/nettrades-node"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/nettrades/wireguard-dlls"
 BUILDER_IMAGE="nettrades/wireguard-dll-builder:latest"
 BUILDER_DIR="$SCRIPT_DIR/builder"

@@ -9,7 +9,7 @@ const GiB = 1024 * 1024 * 1024;
 const MiB = 1024 * 1024;
 const T = 'c'.repeat(64);
 
-// Fake gpu.Result payloads (shape of nettrades-netsvc/internal/gpu Info).
+// Fake gpu.Result payloads (shape of nettrades-node/internal/gpu Info).
 const nvidia = (totalMiB, freeMiB, extra = {}) => ({ vendor: 'nvidia', index: 0, name: 'RTX', vram_total_mib: totalMiB,
     vram_free_mib: freeMiB, util_percent: 3, temp_c: 40, unified_memory: false, ...extra });
 const apple = (freeMiB = -1) => ({ vendor: 'apple', index: 0, name: 'Apple M2', vram_total_mib: 16384,

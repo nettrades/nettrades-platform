@@ -3,7 +3,7 @@
 <!--
   macOS hardened-runtime entitlements for the NETTRADES Launcher (issue #99).
   Used for the app and, through entitlementsInherit, for every nested
-  executable: Electron helpers, the Node daemon (nettrades-netsvc) and
+  executable: Electron helpers, the Node daemon (nettrades-node) and
   llama-server in Contents/Resources/node.
 
   allow-jit / allow-unsigned-executable-memory: required by Electron's V8.

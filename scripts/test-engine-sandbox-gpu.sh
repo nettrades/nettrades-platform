@@ -5,7 +5,7 @@
 #   Shows that the NODE's inference engine still finds and uses the GPU when
 #   it runs with reduced rights (issue #190, Linux Landlock).
 #
-#   It starts the NODE daemon (nettrades-netsvc) on a spare loopback port,
+#   It starts the NODE daemon (nettrades-node) on a spare loopback port,
 #   with its own temporary data folder, loads one model, asks for a short
 #   answer, and then checks:
 #     1. /health reports engine_sandbox = full or partial;
@@ -19,7 +19,7 @@
 #   private file in the temporary folder.
 #
 # USAGE:
-#   scripts/test-engine-sandbox-gpu.sh --netsvc PATH --server-bin PATH --model FILE.gguf
+#   scripts/test-engine-sandbox-gpu.sh --node PATH --server-bin PATH --model FILE.gguf
 #   --model must be on the same file system as $HOME (the model is linked,
 #   not copied, into the temporary models folder), or it is copied.
 #
@@ -33,10 +33,10 @@ set -euo pipefail
 
 usage() { sed -n '/^# USAGE:/,/^# SPDX/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2; }
 
-NETSVC="" SERVER="" MODEL=""
+NODE_BIN="" SERVER="" MODEL=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --netsvc) NETSVC="${2:-}"; shift ;;
+        --node) NODE_BIN="${2:-}"; shift ;;
         --server-bin) SERVER="${2:-}"; shift ;;
         --model) MODEL="${2:-}"; shift ;;
         -h|--help) usage ;;
@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ -x "$NETSVC" && -x "$SERVER" && -f "$MODEL" ]] || usage
+[[ -x "$NODE_BIN" && -x "$SERVER" && -f "$MODEL" ]] || usage
 for t in curl python3; do
     command -v "$t" >/dev/null || { echo "$t is required" >&2; exit 2; }
 done
@@ -66,7 +66,7 @@ ln "$MODEL" "$WORK/models/$NAME" 2>/dev/null || cp "$MODEL" "$WORK/models/$NAME"
 
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 BASE="http://127.0.0.1:$PORT"
-"$NETSVC" run --addr "127.0.0.1:$PORT" --data-dir "$WORK" --token-file "$WORK/token" \
+"$NODE_BIN" run --addr "127.0.0.1:$PORT" --data-dir "$WORK" --token-file "$WORK/token" \
     --server-bin "$SERVER" > "$WORK/daemon.log" 2>&1 &
 DAEMON_PID=$!
 

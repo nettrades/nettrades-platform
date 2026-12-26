@@ -13,7 +13,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICE_DIR="$SCRIPT_DIR/../../nettrades-netsvc"
+SERVICE_DIR="$SCRIPT_DIR/../../nettrades-node"
 
 NEEDED=("$@")
 (( $# )) || NEEDED=(amd64 x86 arm64)

@@ -3,7 +3,7 @@
 // PURPOSE:
 //   Launcher side of the Node daemon (issue #70, ADR-030, node-architecture.md).
 //
-//   The Launcher spawns the Go daemon (`nettrades-netsvc[.exe] run`); the
+//   The Launcher spawns the Go daemon (`nettrades-node[.exe] run`); the
 //   daemon spawns llama-server. This module:
 //     - finds the daemon binary shipped in the installer;
 //     - spawns it with an ARGUMENT ARRAY (never a shell string, README-AGENT
@@ -31,7 +31,7 @@ const http = require('http');
 const childProcess = require('child_process');
 
 const DEFAULT_ADDR = '127.0.0.1:47800';
-// Must match nettrades-netsvc/internal/secrets (and testdata/contract.json).
+// Must match nettrades-node/internal/secrets (and testdata/contract.json).
 const KEYCHAIN_SERVICE = 'ai.nettrades.node';
 const KEYCHAIN_ACCOUNT = 'daemon-api-token';
 
@@ -64,16 +64,16 @@ const BUNDLE_OS = { linux: 'linux', darwin: 'mac', win32: 'win' };
  *  2. packaged app: <resources>/node/;
  *  3. `npm start` after scripts/build-node-bundle.sh:
  *     launcher/resources/node/<os>-<arch>/ (has llama-server next to it);
- *  4. a bare `go build` in nettrades-netsvc/ (no llama-server).
+ *  4. a bare `go build` in nettrades-node/ (no llama-server).
  */
 function daemonBinary({ platform = process.platform, arch = process.arch, resourcesPath = process.resourcesPath,
     env = process.env, exists = fs.existsSync, dirname = __dirname } = {}) {
-    const exe = platform === 'win32' ? 'nettrades-netsvc.exe' : 'nettrades-netsvc';
+    const exe = platform === 'win32' ? 'nettrades-node.exe' : 'nettrades-node';
     const candidates = [];
     if (env.NETTRADES_NODE_BIN) candidates.push(env.NETTRADES_NODE_BIN);
     if (resourcesPath) candidates.push(path.join(resourcesPath, 'node', exe));
     if (BUNDLE_OS[platform]) candidates.push(path.join(dirname, 'resources', 'node', `${BUNDLE_OS[platform]}-${arch}`, exe));
-    candidates.push(path.join(dirname, '..', 'nettrades-netsvc', exe));
+    candidates.push(path.join(dirname, '..', 'nettrades-node', exe));
     for (const c of candidates) if (exists(c)) return c;
     return null;
 }
@@ -124,7 +124,7 @@ const DPAPI_SCRIPT =
 
 /**
  * Every token location for one OS. Mirrors secrets.LocationsFor in Go; both
- * are tested against nettrades-netsvc/internal/secrets/testdata/contract.json.
+ * are tested against nettrades-node/internal/secrets/testdata/contract.json.
  * `goos` uses Go names (linux | darwin | windows).
  */
 function tokenLocations({ goos, home = '', xdgConfig = '', localAppData = '', programData = '' }) {
@@ -481,12 +481,12 @@ async function selectToken(addr, candidates, { httpImpl } = {}) {
  * "address already in use").
  */
 function startDaemon({ bin, addr = DEFAULT_ADDR, extraArgs = [], spawn = childProcess.spawn, timeoutMs = 15000, onLog = () => { } } = {}) {
-    if (!bin) return Promise.reject(new Error('nettrades-netsvc binary not found'));
+    if (!bin) return Promise.reject(new Error('nettrades-node binary not found'));
     return new Promise((resolve, reject) => {
         // --exit-with-parent + a stdin pipe that is never written or closed:
         // when this process ends for any reason (crash, kill -9, closed
         // AppImage), the OS closes the pipe and the daemon shuts down, stopping
-        // llama-server and freeing its GPU memory (nettrades-netsvc/parentwatch.go).
+        // llama-server and freeing its GPU memory (nettrades-node/parentwatch.go).
         const child = spawn(bin, ['run', '--exit-with-parent', '--addr', addr, ...extraArgs], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
         let buf = '', tail = '', settled = false;
         const finish = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v); } };
@@ -577,7 +577,7 @@ const USER_RE = /^[A-Za-z0-9._ -]{1,64}$/;
  */
 function installService({ bin = daemonBinary(), platform = process.platform, env = process.env,
     user = os.userInfo().username, run = runCapture } = {}) {
-    if (!bin) return Promise.reject(new Error('nettrades-netsvc binary not found'));
+    if (!bin) return Promise.reject(new Error('nettrades-node binary not found'));
     if (platform !== 'win32') return run(bin, ['install']);
     const domain = env.USERDOMAIN || '';
     if (!USER_RE.test(user) || (domain && !USER_RE.test(domain))) {

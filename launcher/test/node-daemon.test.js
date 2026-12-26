@@ -13,26 +13,26 @@ const T2 = 'b'.repeat(64);
 // ---- binary location ----
 test('daemonBinary prefers env override, then packaged resources, then the dev build', () => {
     const exists = (set) => (p) => set.includes(p);
-    const dev = path.join('/repo/launcher', '..', 'nettrades-netsvc', 'nettrades-netsvc');
-    const pkg = path.join('/res', 'node', 'nettrades-netsvc');
+    const dev = path.join('/repo/launcher', '..', 'nettrades-node', 'nettrades-node');
+    const pkg = path.join('/res', 'node', 'nettrades-node');
     assert.strictEqual(nd.daemonBinary({ platform: 'linux', env: { NETTRADES_NODE_BIN: '/x/bin' }, resourcesPath: '/res', dirname: '/repo/launcher', exists: exists(['/x/bin', pkg, dev]) }), '/x/bin');
     assert.strictEqual(nd.daemonBinary({ platform: 'linux', env: {}, resourcesPath: '/res', dirname: '/repo/launcher', exists: exists([pkg, dev]) }), pkg);
     assert.strictEqual(nd.daemonBinary({ platform: 'linux', env: {}, resourcesPath: undefined, dirname: '/repo/launcher', exists: exists([dev]) }), dev);
     assert.strictEqual(nd.daemonBinary({ platform: 'linux', env: {}, resourcesPath: undefined, dirname: '/repo/launcher', exists: () => false }), null);
-    assert.match(nd.daemonBinary({ platform: 'win32', env: {}, resourcesPath: 'C:\\res', dirname: 'C:\\repo', exists: () => true }), /nettrades-netsvc\.exe$/);
+    assert.match(nd.daemonBinary({ platform: 'win32', env: {}, resourcesPath: 'C:\\res', dirname: 'C:\\repo', exists: () => true }), /nettrades-node\.exe$/);
 });
 
 test('daemonBinary finds the dev bundle from build-node-bundle.sh before a bare go build', () => {
     const exists = (set) => (p) => set.includes(p);
-    const dev = path.join('/repo/launcher', '..', 'nettrades-netsvc', 'nettrades-netsvc');
-    const pkg = path.join('/res', 'node', 'nettrades-netsvc');
-    const bundle = (dir, exe = 'nettrades-netsvc') => path.join('/repo/launcher', 'resources', 'node', dir, exe);
+    const dev = path.join('/repo/launcher', '..', 'nettrades-node', 'nettrades-node');
+    const pkg = path.join('/res', 'node', 'nettrades-node');
+    const bundle = (dir, exe = 'nettrades-node') => path.join('/repo/launcher', 'resources', 'node', dir, exe);
     const o = { env: {}, dirname: '/repo/launcher' };
     // npm start: Electron's own resources folder has no node/ in it.
     assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'x64', resourcesPath: '/electron/resources', exists: exists([bundle('linux-x64'), dev]) }), bundle('linux-x64'));
     assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'arm64', resourcesPath: undefined, exists: exists([bundle('linux-arm64')]) }), bundle('linux-arm64'));
     assert.strictEqual(nd.daemonBinary({ ...o, platform: 'darwin', arch: 'arm64', resourcesPath: undefined, exists: exists([bundle('mac-arm64')]) }), bundle('mac-arm64'));
-    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'win32', arch: 'x64', resourcesPath: undefined, exists: exists([bundle('win-x64', 'nettrades-netsvc.exe')]) }), bundle('win-x64', 'nettrades-netsvc.exe'));
+    assert.strictEqual(nd.daemonBinary({ ...o, platform: 'win32', arch: 'x64', resourcesPath: undefined, exists: exists([bundle('win-x64', 'nettrades-node.exe')]) }), bundle('win-x64', 'nettrades-node.exe'));
     // Only the bundle for this machine's os/arch counts.
     assert.strictEqual(nd.daemonBinary({ ...o, platform: 'linux', arch: 'x64', resourcesPath: undefined, exists: exists([bundle('linux-arm64'), dev]) }), dev);
     // The packaged app still wins, and the env override wins over everything.
@@ -57,7 +57,7 @@ test('the client refuses a non-loopback daemon address', async () => {
 
 // ---- token contract (shared with Go) ----
 test('token locations match the Go contract vectors', () => {
-    const file = path.join(__dirname, '..', '..', 'nettrades-netsvc', 'internal', 'secrets', 'testdata', 'contract.json');
+    const file = path.join(__dirname, '..', '..', 'nettrades-node', 'internal', 'secrets', 'testdata', 'contract.json');
     const c = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.strictEqual(c.service, nd.KEYCHAIN_SERVICE);
     assert.strictEqual(c.account, nd.KEYCHAIN_ACCOUNT);
@@ -211,7 +211,7 @@ function fakeSpawn(onSpawn = () => { }) {
 test('startDaemon spawns with an argument array, no shell, and resolves on the listening line', async () => {
     const { spawn, calls } = fakeSpawn();
     const logs = [];
-    const p = nd.startDaemon({ bin: '/opt/nettrades-netsvc', addr: '127.0.0.1:0', extraArgs: ['--data-dir', '/d d'], spawn, onLog: (l) => logs.push(l) });
+    const p = nd.startDaemon({ bin: '/opt/nettrades-node', addr: '127.0.0.1:0', extraArgs: ['--data-dir', '/d d'], spawn, onLog: (l) => logs.push(l) });
     const { child, args, opts } = calls[0];
     assert.deepStrictEqual(args, ['run', '--exit-with-parent', '--addr', '127.0.0.1:0', '--data-dir', '/d d']);
     assert.ok(!opts.shell, 'must not use a shell');
@@ -305,12 +305,12 @@ test('installService: per-user on Linux/macOS, one elevation prompt on Windows, 
     await nd.installService({ bin: '/opt/n', platform: 'linux', run });
     assert.deepStrictEqual(calls[0], { cmd: '/opt/n', args: ['install'], opts: undefined });
 
-    await nd.installService({ bin: 'C:\\Program Files\\N\\nettrades-netsvc.exe', platform: 'win32', env: { USERDOMAIN: 'ACME' }, user: 'ada', run });
+    await nd.installService({ bin: 'C:\\Program Files\\N\\nettrades-node.exe', platform: 'win32', env: { USERDOMAIN: 'ACME' }, user: 'ada', run });
     const w = calls[1];
     assert.strictEqual(w.cmd, 'powershell.exe');
     assert.ok(w.args.includes(nd.ELEVATE_SCRIPT));
     assert.ok(!w.args.join(' ').includes('Program Files'), 'paths travel in the environment, not the script');
-    assert.strictEqual(w.opts.env.NT_EXE, 'C:\\Program Files\\N\\nettrades-netsvc.exe');
+    assert.strictEqual(w.opts.env.NT_EXE, 'C:\\Program Files\\N\\nettrades-node.exe');
     assert.strictEqual(w.opts.env.NT_ARGLINE, 'install --grant-user ACME\\ada');
     await assert.rejects(() => nd.installService({ bin: 'x', platform: 'win32', env: {}, user: 'a;b&c', run }), /unexpected Windows user/);
 });
@@ -333,7 +333,7 @@ test('node-daemon.js and preload.js never use a shell or exec() on a string', ()
 });
 
 test('service update is offered only for an installed service with a different version', () => {
-    assert.strictEqual(nd.bundledVersion('/r/node/nettrades-netsvc', { readFile: (p) => { assert.strictEqual(p, path.join('/r/node', 'VERSION')); return '1.2.0\n'; } }), '1.2.0');
+    assert.strictEqual(nd.bundledVersion('/r/node/nettrades-node', { readFile: (p) => { assert.strictEqual(p, path.join('/r/node', 'VERSION')); return '1.2.0\n'; } }), '1.2.0');
     assert.strictEqual(nd.bundledVersion(null), '');
     assert.strictEqual(nd.bundledVersion('/x/b', { readFile: () => { throw new Error('none'); } }), '');
     assert.strictEqual(nd.serviceUpdateAvailable({ service: true, version: '1.1.0' }, '1.2.0'), true);

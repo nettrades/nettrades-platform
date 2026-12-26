@@ -151,7 +151,7 @@ unusable. The design is `node-host-safety.md` (PR #170; ADR-046).
 ## Current implementation notes (issue #70, December 2026)
 
 The sections above describe the target design. This section records what the
-code in `nettrades-netsvc/` and `launcher/` does **today**, so nobody relies
+code in `nettrades-node/` and `launcher/` does **today**, so nobody relies
 on a capability that does not exist yet. Where the two disagree, this section
 is correct for the current code.
 
@@ -159,8 +159,8 @@ is correct for the current code.
 
 | Item | Today |
 |---|---|
-| Daemon binary | `nettrades-netsvc` (`.exe` on Windows). The rename to `nettrades-node` is not done; installer scripts still use the old name. |
-| Windows service | SCM name `NETTRADESNetSvc` (kept for the installer scripts), display name "NETTRADES Node". |
+| Daemon binary | `nettrades-node` (`.exe` on Windows). |
+| Windows service | SCM name `NETTRADESNode`, display name "NETTRADES Node". |
 | Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\NODE` (Windows service). Not `~/.nettrades/bin`. |
 | Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
 | SQLite `node.db` | **Not implemented.** The daemon keeps no database. |
@@ -207,7 +207,7 @@ falls back to a 0600 file and the Launcher shows a warning. The Windows
 service, which runs as LocalSystem, uses `C:\ProgramData\NETTRADES\node\token`
 in a directory locked to SYSTEM, Administrators and the `--grant-user`
 account. The locations are one contract shared by Go and the Launcher
-(`nettrades-netsvc/internal/secrets/testdata/contract.json`).
+(`nettrades-node/internal/secrets/testdata/contract.json`).
 
 ### GPU telemetry
 
@@ -363,7 +363,7 @@ generated on the NODE" — that is **not** how it works today.
 
 ### Service install and update
 
-The Launcher's "Run at startup" button (or `nettrades-netsvc install`) copies
+The Launcher's "Run at startup" button (or `nettrades-node install`) copies
 the bundle to the stable location above and registers:
 
 - **Linux:** a systemd **user** unit. It stops at logout unless
@@ -385,7 +385,7 @@ certificate authority (its certificate, about 550 characters) (#192). The
 answer also gives `ca_pin`, the authority's fingerprint. On the NODE:
 
 ```bash
-nettrades-netsvc enrol --coordinator https://10.44.0.1:8443 < join-token.txt
+nettrades-node enrol --coordinator https://10.44.0.1:8443 < join-token.txt
 ```
 
 The token is read from standard input (or `--token-file`), never from the
@@ -577,7 +577,7 @@ hand, for a computer someone signs in to, `install` writes a per-user
 service:
 
 ```bash
-nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
+nettrades-node install --role worker --rpc-host 10.8.0.2 \
     --rpc-bin /opt/llama-rpc/rpc-server
 ```
 
@@ -597,7 +597,7 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   firewall closes, and changes nothing for other ports. Once, as root:
 
   ```bash
-  sudo nettrades-netsvc firewall apply --allow 10.44.0.1 --persist
+  sudo nettrades-node firewall apply --allow 10.44.0.1 --persist
   ```
 
   `--persist` saves the rule in `/etc/nettrades/rpc-firewall.nft`, with the
@@ -620,7 +620,7 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   the log say why. Restore the rule and restart the service to start them
   again.
 - **Stopping (#322).** On a stop (SIGTERM, Ctrl+C or `POST /v1/shutdown`)
-  an enrolled worker first *drains* (`nettrades-netsvc/drain.go`): it waits
+  an enrolled worker first *drains* (`nettrades-node/drain.go`): it waits
   for the heartbeat loop to end, sends one heartbeat marked `draining`, so
   the Coordinator marks it unavailable and sends it no new work, and keeps
   `rpc-server` running for `--drain-seconds` (default 30, at most 40) so
@@ -675,7 +675,6 @@ The following are not implemented:
 
 - Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
   files must be signed with the app.
-- The `nettrades-node` rename.
 - The SQLite store, so the Launcher's chat keeps no history yet.
 - The Coordinator's NODE-policy setting for the memory check.
 - WireGuard on Linux and macOS.

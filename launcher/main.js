@@ -237,7 +237,7 @@ function execPromise(cmd) {
 // It does not exist on Windows 10.  On Windows 10, WSL2 is locked into NAT mode.
 // -----------------------------------------------------------------------------
 
-// (sendServiceCommand and the \\.\pipe\NETTRADESNetSvc client were removed
+// (sendServiceCommand and the \\.\pipe\NETTRADESNode client were removed
 // with issue #70: the Go side never accepted pipe connections. WireGuard is now
 // driven through the daemon's authenticated /v1/wireguard/* API below.)
 
@@ -693,7 +693,7 @@ function installUpdateNow(reason) {
     updateInstalling = true;
     logInfo(`[updater] installing ${updateReadyVersion || 'the downloaded update'} (${reason})`);
     // Stop the Node daemon this Launcher spawned first: on Windows the
-    // installer cannot replace nettrades-netsvc.exe or llama-server.exe
+    // installer cannot replace nettrades-node.exe or llama-server.exe
     // while they run. An installed service is a separate copy and keeps
     // running.
     nodeQuitting = true;
@@ -1454,7 +1454,7 @@ registerSafe('install-update-now', async () => {
 // setting, stored in <userData>/config.json, off by default.
 // ──────────────────────────────────────────────────────────────────────────
 
-// Same rule as the daemon (nettrades-netsvc/internal/engine modelNameRE).
+// Same rule as the daemon (nettrades-node/internal/engine modelNameRE).
 const NODE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,200}\.[gG][gG][uU][fF]$/;
 
 function nodeAdmissionOverride() {

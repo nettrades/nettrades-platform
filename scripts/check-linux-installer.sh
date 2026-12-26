@@ -47,7 +47,7 @@ asar_list() { (cd "$ROOT/launcher" && npx --no-install asar list "$1"); }
 
 check_resources() { # <label> <resources dir>
     local label="$1" res="$2" f
-    for f in node/nettrades-netsvc node/llama-server; do
+    for f in node/nettrades-node node/llama-server; do
         if [[ -f "$res/$f" && -x "$res/$f" ]]; then ok "$label: $f"; else bad "$label: $f missing or not executable"; fi
     done
     if [[ -s "$res/node/VERSION" ]]; then ok "$label: node/VERSION = $(cat "$res/node/VERSION")"; else bad "$label: node/VERSION missing"; fi

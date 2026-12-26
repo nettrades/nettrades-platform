@@ -48,12 +48,12 @@ The rules this rests on, all proposed in the DECISIONS.md update:
 
 | Area | What exists | Where | Use for selling |
 |---|---|---|---|
-| NODE engine | The daemon starts `llama-server` bound to 127.0.0.1, with its own API key file and no web UI, from the bundle's directory | `nettrades-netsvc/internal/engine/engine.go` | The selling engine is a second, separate instance of the same manager, always started in gVisor |
-| Safety limits | Always on: a GPU memory reserve, short GPU batches when a display is driven, low priority, a memory cap | `nettrades-netsvc/internal/hostsafety/` | Applied to the selling engine too |
+| NODE engine | The daemon starts `llama-server` bound to 127.0.0.1, with its own API key file and no web UI, from the bundle's directory | `nettrades-node/internal/engine/engine.go` | The selling engine is a second, separate instance of the same manager, always started in gVisor |
+| Safety limits | Always on: a GPU memory reserve, short GPU batches when a display is driven, low priority, a memory cap | `nettrades-node/internal/hostsafety/` | Applied to the selling engine too |
 | Host-safety modes | Paused, Shared and Available, with quiet hours: designed, not built | `node-host-safety.md`, ADR-046, #173 to #175 | For computers people use, which are never sold |
-| GPU detection | NVIDIA, AMD, Apple and Intel, with the NVIDIA driver version | `nettrades-netsvc/internal/gpu/` | Tells the daemon whether the computer can be sold at all (section 6) |
-| Model downloads | A SHA-256 is required | `nettrades-netsvc/internal/models/download.go` | Catalogue models with a model identity (ADR-045 decision 2) |
-| WireGuard | Configuration limited to the Coordinator's network unless a full tunnel is chosen | `nettrades-netsvc/internal/wgconf/` (PR #198) | Sold work never uses the organisation's tunnel |
+| GPU detection | NVIDIA, AMD, Apple and Intel, with the NVIDIA driver version | `nettrades-node/internal/gpu/` | Tells the daemon whether the computer can be sold at all (section 6) |
+| Model downloads | A SHA-256 is required | `nettrades-node/internal/models/download.go` | Catalogue models with a model identity (ADR-045 decision 2) |
+| WireGuard | Configuration limited to the Coordinator's network unless a full tunnel is chosen | `nettrades-node/internal/wgconf/` (PR #198) | Sold work never uses the organisation's tunnel |
 | Separate accounts | `rpc-server` runs under its own account | #163 | The pattern for the selling engine's account |
 | Buying side | Failover tier 4 (`remote_marketplace`) | `src/core/supervisor.py` (the LLM factory has had no marketplace path since #25) | Unchanged: selling is a separate path |
 | Operational mode | Stored on the Coordinator and applied to routing | PR #202 | Unchanged; the selling setting sits next to it |

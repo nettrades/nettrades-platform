@@ -25,7 +25,7 @@ const nd = require('../launcher/node-daemon');
 const serviceMode = process.argv[2] === '--service';
 const [bundle, model, port = '47899'] = process.argv.slice(serviceMode ? 3 : 2);
 if (!bundle || (!model && !serviceMode)) { console.error('usage: node-smoke.js <bundle-dir> <model.gguf> [port] | --service <bundle-dir>'); process.exit(2); }
-const exe = path.join(bundle, process.platform === 'win32' ? 'nettrades-netsvc.exe' : 'nettrades-netsvc');
+const exe = path.join(bundle, process.platform === 'win32' ? 'nettrades-node.exe' : 'nettrades-node');
 let data = '';
 if (!serviceMode) {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'nt-smoke-'));

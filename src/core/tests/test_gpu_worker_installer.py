@@ -1,7 +1,7 @@
 """#322 (ADR-047): GPU workers are installed with the Go NODE daemon.
 
 scripts/install-spoke.sh builds rpc-server (pinned llama.cpp) and the
-daemon (nettrades-netsvc), enrols the computer with its Coordinator
+daemon (nettrades-node), enrols the computer with its Coordinator
 (`nettrades-node enrol`, the token on standard input, the Coordinator's
 certificate pinned at enrolment), and runs the daemon as a system service
 in the worker role: one rpc-server per GPU, under its own account, on one
@@ -298,7 +298,7 @@ def test_the_daemon_is_built_from_this_repository_with_a_verified_toolchain():
         assert weaker not in INSTALLER, weaker
     assert "go build -trimpath" in INSTALLER
     assert "-X main.Version=" in INSTALLER
-    assert "nettrades-netsvc" in INSTALLER
+    assert "nettrades-node" in INSTALLER
 
 
 def test_enrolment_reads_the_token_from_standard_input_and_is_kept_on_rerun():
@@ -358,7 +358,7 @@ def test_installer_unit_has_memory_and_priority_limits():
 def test_the_unit_gives_the_worker_time_to_drain():
     # On stop the daemon tells the Coordinator it is draining and keeps
     # rpc-server running up to --drain-seconds (default 30, at most 40) for
-    # work already on it (nettrades-netsvc/drain.go), then stops as usual.
+    # work already on it (nettrades-node/drain.go), then stops as usual.
     # systemd must not kill it first.
     unit = _unit()
     assert "KillSignal=SIGTERM" in unit
