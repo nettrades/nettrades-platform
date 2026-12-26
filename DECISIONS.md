@@ -596,8 +596,8 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
   - Accredited schools, colleges, universities, registered charities, non-profit research institutes, and public/non-profit hospitals (including NHS bodies) at **unlimited scale**.
   - Independent developers building and packaging AI agents for the official NETTRADES Marketplace.
 - **Commercial License (`COMMERCIAL-LICENSE.md`):** Everybody above a limit of the free grant requires a paid licence from **NETTRADES LIMITED**. It has two tiers:
-  - **Growth, $199/month:** a flat fee for **1 Coordinator and up to 100 Nodes/Computers**, for organisations above a limit of the free grant (26 or more Nodes/Computers, annual revenue of $1M or more, or external funding of $2M or more) that have less than **$25M (£20M) annual revenue** and less than **$25M (£20M) external funding**.
-  - **Enterprise:** a Commercial EULA with its own terms, for **101 or more Nodes/Computers**, for **more than 1 Coordinator**, from **$25M annual revenue or $25M external funding**, and at any size for **hosted solutions** that offer NETTRADES to others, such as public AI websites, SaaS and hosting providers. Coordinators of one organisation that federate (ADR-040) are several Coordinators.
+  - **Growth, $199/month:** a flat fee for **1 Coordinator and up to 100 Nodes/Computers**, for organisations above a limit of the free grant (26 or more Nodes/Computers, annual revenue of $1M or more, or external funding of $2M or more) that have less than **$25M (£20M) annual revenue** and less than **$25M (£20M) external funding**. A **second Coordinator** is included when it only keeps a public website apart from confidential work, isn't connected to the first and shares no data, keys or jobs with it. ADR-053 advises this, and the safer set-up shouldn't need the Enterprise tier. The free grant stays at one Coordinator. The limit of 100 Nodes/Computers is for both together. Coordinators that are connected to each other (ADR-040), and more than these two, are Enterprise.
+  - **Enterprise:** a Commercial EULA with its own terms, for **101 or more Nodes/Computers**, for **more Coordinators than Growth includes**, from **$25M annual revenue or $25M external funding**, and at any size for **hosted solutions** that offer NETTRADES to others, such as public AI websites, SaaS and hosting providers. Coordinators of one organisation that federate (ADR-040) are several Coordinators.
   - **Counting:** revenue is the gross revenue of the last completed financial year, funding is all external equity funding so far; both include affiliates, and the organisation declares them itself once a year. An organisation that exceeds a limit on Nodes/Computers, revenue or funding has 90 days to move to the next tier.
 - **Mandatory CLA:** Every contributor must sign `Contributor-License-Agreement.md` before any PR is merged.
 - **Patent Strategy:** Patent applications have been filed by **NETTRADES LIMITED**. Users receive only a narrow, revocable conditional patent license.
@@ -2093,7 +2093,7 @@ In addition:
 >
 > **Change accepted (2026-12-18):** A **small** profile for offices: no monitoring stack by default (a status page instead), Valkey only on the high-availability tier, speech and training services off; a published memory budget per profile; and the NODE host-safety limits (ADR-046) applied to the Coordinator's containers.
 
-> **Change accepted (2026-12-26, with ADR-053):** For the high-availability tier, Patroni and `pg_auto_failover` are both tried with a test that kills servers, before one is chosen. `pg_auto_failover` had its last release in April 2025 and can't fail over while its monitor is down; Patroni is released regularly and is the usual choice without Kubernetes. The tier needs **three** computers, of which the third can be small, because two alone can't tell a failed partner from a broken line. The database's log is saved all the time for the 15-minute target, behind NETTRADES' own backup commands, so the tool can change. The trial counts how many confirmed transactions are missing afterwards, not only the time: a limit on how far a replica may be behind doesn't protect them, so the tier confirms a transaction only when a second server has it.
+> **Change accepted (2026-12-26, with ADR-053):** For the high-availability tier, Patroni and `pg_auto_failover` are both tried with a test that kills servers, before one is chosen. `pg_auto_failover` had its last release in April 2025 and can't fail over while its monitor is down; Patroni is released regularly and is the usual choice without Kubernetes. The tier needs **three** computers, of which the third can be small, because two alone can't tell a failed partner from a broken line. The database's log is saved all the time for the 15-minute target, behind NETTRADES' own backup commands, so the tool can change. The trial counts how many confirmed transactions are missing afterwards, not only the time: a limit on how far a replica may be behind doesn't protect them, so the tier confirms a transaction only when a second server has it. A server never takes over when it can't be told how far it is behind, or when the numbers contradict each other.
 
 ### Context
 
@@ -2508,6 +2508,10 @@ rewriting the whole log, so the external checkpoints matter.
 **Status:** **Accepted — revised (2026-12-18)**
 
 > **The rule in one line:** Work on the core path and the expert loop first; the loop runs on the organisation's own computing in every operational mode; other features are parked.
+
+> **Change accepted (2026-12-26, #640):**
+> - **Medical and legal questions.** When the check before such a question can't be made, the question isn't answered. The person is told so, and to try again or ask somebody qualified.
+> - **Learning from conversations** is off until the organisation turns it on **and** the person agrees. Either can take it back. A rating of an answer isn't an agreement to use its text.
 
 > **Revision note.** The first version parked self-improvement, data
 > collection and fine-tuning until M4, and put "Ask Someone" with the other
@@ -4776,7 +4780,7 @@ People start with one NODE, then add a Coordinator, more computers, a data centr
    4. a changed copy of the platform, as far as the licence allows. Its owner builds, signs and corrects it. The updater doesn't update it.
 4. **Kubernetes is an option, not the base.** It is a Helm chart from the same signed release, for organisations that run Kubernetes already. No smaller installation needs it. People's computers are NODEs, never members of the cluster.
 5. **Different risk, different Coordinator.** A public website and confidential work get a Coordinator each, with their own administrators, keys and backups. Workspaces separate departments, not these. They lend each other capacity through federation (ADR-040).
-   A site that must work when its line is down has a Coordinator of its own (ADR-040). A small second office doesn't need one: its NODEs join the first Coordinator over the VPN. Several Coordinators are the Enterprise tier (ADR-016).
+   A site that must work when its line is down has a Coordinator of its own (ADR-040). A small second office doesn't need one: its NODEs join the first Coordinator over the VPN. The Growth tier includes the second Coordinator for a public website; more are the Enterprise tier (ADR-016).
 6. **Public sign-up** exists, is off at first, and needs a confirmed e-mail address and limits for each person. Payments go through a provider that the organisation connects; NETTRADES keeps no card data.
 7. **Sizes are measured.** How many people an installation serves is published from a repeatable load test, not from an estimate.
 

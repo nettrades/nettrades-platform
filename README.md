@@ -486,7 +486,7 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | :--- | :--- |
 | **SLA** | Standard or premium SLA options available |
 | **Incident Response** | Critical issue response within hours |
-| **Commercial License** | Scale beyond the limits of the free tier (25 Nodes/computers, 1 Coordinator, $1M ARR, $2M funding), host commercial services, and keep modifications proprietary |
+| **Commercial License** | Scale beyond the limits of the free tier (25 Nodes/computers, 1 Coordinator, $1M annual revenue, $2M funding), host commercial services, and keep modifications proprietary |
 | **Custom Features** | Feature development roadmap prioritisation |
 | **Security Audits** | Regular security review and updates |
 
@@ -494,15 +494,15 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 
 NETTRADES wants AI to be used ethically and responsibly. The platform is dual-licensed under the **NETTRADES Source-Available 1.0** (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) **or** the **NETTRADES Commercial License** (`SPDX-License-Identifier: LicenseRef-NETTRADES-Commercial`). Third-party components are governed by their respective upstream licenses in [OPEN-SOURCE-NOTICES.txt](OPEN-SOURCE-NOTICES.txt):
 
-- **Households, Developers & Small Companies:** **100% Free** to download, modify, and run in production (up to **1 Coordinator + 25 Nodes/computers**, under **$1M ARR / £800k** and **$2M funding / £1.6M**), including building and hosting your own end-user apps or agents (no raw GPU/inference resale).
-- **Schools, Colleges, Universities, Charities & Hospitals:** **100% Free** at unlimited scale (unlimited Coordinator and Nodes/computers).
-- **Growth Companies (1 Coordinator + up to 100 Nodes/computers, above a limit of the free tier, under $25M ARR / £20M and $25M funding / £20M):** **$199/month** flat Commercial License ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
-- **Large Enterprises (101 or more Nodes/computers, more than 1 Coordinator, or from $25M ARR or $25M funding) & Hosted Solutions that offer NETTRADES to others (public AI websites, cloud and GPU hosting providers), at any size:** Custom flat-rate Enterprise EULA — contact **legal@nettrades.ai**.
+- **Households, Developers & Small Companies:** **100% Free** to download, modify, and run in production (up to **1 Coordinator + 25 Nodes/computers**, under **$1M annual revenue / £800k** and **$2M funding / £1.6M**), including building and hosting your own end-user apps or agents (no raw GPU/inference resale).
+- **Schools, Colleges, Universities, Charities, Non-Profit Research & Public or Non-Profit Hospitals:** **100% Free** at unlimited scale (unlimited Coordinator and Nodes/computers).
+- **Growth Companies (1 Coordinator + up to 100 Nodes/computers, above a limit of the free tier, under $25M annual revenue / £20M and $25M funding / £20M):** **$199/month** flat Commercial License ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)). A second Coordinator is included when it only keeps a public website apart from confidential work, isn't connected to the first and shares no data, keys or jobs with it. The limit of 100 is for both together.
+- **Large Enterprises (101 or more Nodes/computers, more Coordinators than the Growth tier includes, or from $25M annual revenue or $25M funding) & Hosted Solutions that offer NETTRADES to others (public AI websites, cloud and GPU hosting providers), at any size:** Custom flat-rate Enterprise EULA — contact **legal@nettrades.ai**.
 - **Your IP Stays Yours:** All model weights fine-tuned on your private data and all custom AI agents you build remain **100% your sole IP** (unless voluntarily contributed to `https://github.com` under our [CLA](Contributor-License-Agreement.md)).
 - **Ethical Commitment:** All free, institutional, and commercial deployments are strictly bound by our [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).
 - **Contributors:** Developers are welcome to submit pull requests via our Contributor License Agreement ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
-For enterprise license keys (101 or more Nodes/computers, more than 1 Coordinator, from $25M ARR or $25M funding, or hosted solutions), contact **legal@nettrades.ai**.
+For enterprise license keys (101 or more Nodes/computers, more Coordinators than the Growth tier includes, from $25M annual revenue or $25M funding, or hosted solutions), contact **legal@nettrades.ai**.
 
 ### Commercial Edition (Paid)
 * **Proprietary Autonomy:** Maintain your modifications, custom agent configurations, and proprietary enterprise database schemas as private assets across unlimited Coordinators and Nodes/computers.
@@ -514,7 +514,7 @@ For enterprise pricing matrices or to apply for a commercial deployment key, con
 
 **Patent Pending.** The distributed inferencing architecture, heterogeneous GPU/CPU orchestration, and deterministic failover methods implemented in the **NETTRADES Sovereign AI Platform** are protected by pending patent applications owned by **NETTRADES LIMITED** (UK Company No. 08160657). For current patent status, see [nettrades.com](https://nettrades.com) and [LEGAL/IP-AND-PATENTS.md](LEGAL/IP-AND-PATENTS.md).
 
-Use of this software under the **NETTRADES Source-Available License 1.0** receives only a limited, conditional, revocable patent license strictly restricted to the permitted non-production and Additional Use Grant scopes in [LICENSE.txt](LICENSE.txt) (up to **1 Coordinator and 25 Nodes/computers** for households and small businesses under $1M ARR / $2M funding, or unlimited scale for accredited educational institutions, charities, and hospitals) and strictly conditioned upon continuous compliance with [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md). Any commercial deployment exceeding **1 Coordinator or 25 Nodes/computers**, exceeding the small-business revenue/funding thresholds, offering cloud/SaaS hosting, or performing unlicensed re-implementation receives **no express or implied patent license** and requires a separate [Commercial License](COMMERCIAL-LICENSE.md) from NETTRADES LIMITED.
+Use of this software under the **NETTRADES Source-Available License 1.0** receives only a limited, conditional, revocable patent license strictly restricted to the permitted non-production and Additional Use Grant scopes in [LICENSE.txt](LICENSE.txt) (up to **1 Coordinator and 25 Nodes/computers** for households and small businesses under $1M annual revenue / $2M funding, or unlimited scale for accredited educational institutions, charities, and hospitals) and strictly conditioned upon continuous compliance with [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md). Any commercial deployment exceeding **1 Coordinator or 25 Nodes/computers**, exceeding the small-business revenue/funding thresholds, offering cloud/SaaS hosting, or performing unlicensed re-implementation receives **no express or implied patent license** and requires a separate [Commercial License](COMMERCIAL-LICENSE.md) from NETTRADES LIMITED.
 
 ## Ethical Commitment
 
