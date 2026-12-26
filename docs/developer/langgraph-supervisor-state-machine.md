@@ -7,7 +7,9 @@ This document provides a comprehensive overview of the NETTRADES.AI platform arc
 
 ```mermaid
 stateDiagram-v2
-    [*] --> classify
+    [*] --> bridge_route
+    bridge_route --> classify: inference track chosen
+    bridge_route --> [*]: its RPC cluster is away, try again later
     classify --> medical_screening: intent=medical/legal
     classify --> route: else
     

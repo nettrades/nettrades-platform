@@ -3,7 +3,7 @@
 // PURPOSE:
 //   One request from the main process to the Coordinator's API, with the
 //   service key from the .env file, for the screens of an administrator:
-//   enrolment-tokens.js and mode-control.js.
+//   enrolment-tokens.js, mode-control.js and cluster-control.js.
 //
 //   The page never receives the key. An error is a short message that never
 //   repeats a request header: the Coordinator's own words, or the kind of
@@ -15,17 +15,26 @@
 
 const NO_ANSWER_AFTER_MS = 10_000;
 
+// Why the Coordinator refuses, in its own words. FastAPI puts them in
+// "detail": a text, or { error: text } from the routes that say more.
+function reason(data) {
+    const detail = data && data.detail;
+    const said = detail && typeof detail === 'object' ? detail.error : detail;
+    return typeof said === 'string' ? said.slice(0, 300) : '';
+}
+
 /**
- * deps: { fetch, baseUrl, apiKey }. A promise of { ok: true, status, data },
- * or { ok: false, error, status, data } where status and data are missing
- * when the Coordinator didn't answer.
+ * deps: { fetch, baseUrl, apiKey, waitMs }; waitMs is for a request that takes
+ * longer than others. A promise of { ok: true, status, data }, or
+ * { ok: false, error, status, data } where status and data are missing when
+ * the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
     if (!deps.apiKey) {
         return { ok: false, error: 'The Coordinator\'s service key is not set (LANGGRAPH_API_KEY in the .env file).' };
     }
     const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
-    const init = { method, headers, signal: AbortSignal.timeout(NO_ANSWER_AFTER_MS) };
+    const init = { method, headers, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS) };
     if (body !== undefined) {
         headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(body);
@@ -44,8 +53,7 @@ async function call(deps, method, path, body) {
         data = null;
     }
     if (!resp.ok) {
-        const detail = data && typeof data.detail === 'string' ? data.detail.slice(0, 300) : '';
-        return { ok: false, status: resp.status, data, error: detail || `The Coordinator answered HTTP ${resp.status}.` };
+        return { ok: false, status: resp.status, data, error: reason(data) || `The Coordinator answered HTTP ${resp.status}.` };
     }
     return { ok: true, status: resp.status, data };
 }

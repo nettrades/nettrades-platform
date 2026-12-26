@@ -18,8 +18,9 @@
 #   This file was previously a PLACEHOLDER stub. It has been replaced
 #   with the full implementation from src/agent/freelance_agent.py.
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation inside rank_freelancers().
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 # =============================================================================
 
 import json
@@ -27,7 +28,7 @@ import logging
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (
     project_match_create,
     project_search,
@@ -61,8 +62,7 @@ def create_freelance_agent() -> StateGraph:
     3. rank_freelancers - Rank freelancers using LLM
     4. create_matches - Create project matches in Odoo
 
-    The LLM is constructed per invocation in rank_freelancers() based on
-    state["inference_track"].
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -122,10 +122,6 @@ def create_freelance_agent() -> StateGraph:
     async def rank_freelancers(state: FreelanceState):
         """
         Rank freelancers using the LLM.
-
-        The LLM is constructed per invocation from the track chosen by the
-        supervisor so that requests actually go to Dynamo, RPC, or local
-        as decided at routing time.
         """
         project = state.get("project", {})
         freelancers = state.get("freelancers", [])
@@ -154,21 +150,21 @@ def create_freelance_agent() -> StateGraph:
         """
 
         try:
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            _logger.debug(f"LLM response: {response.content}")
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
 
             import re
 
-            json_match = re.search(r"\[.*\]", response.content, re.DOTALL)
+            json_match = re.search(r"\[.*\]", reply, re.DOTALL)
             if json_match:
                 rankings = json.loads(json_match.group())
             else:
-                rankings = json.loads(response.content)
+                rankings = json.loads(reply)
 
             state["rankings"] = rankings
             _logger.info(f"Ranked {len(rankings)} freelancers")
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Ranking failed: {e}")
             state["rankings"] = []

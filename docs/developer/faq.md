@@ -74,6 +74,10 @@ Full template: [Building Odoo Modules](building-odoo-modules.md).
 
 Register it as a [data-centre engine](inference-providers.md): its address, its key and the models it serves. The [AI Router](ai-router.md) then sends it the requests for these models. vLLM and SGLang servers work the same way.
 
+### Who chooses the model?
+
+The administrator, a person or the AI Router. It depends on how the models run: [Which model answers](model-rules.md#who-chooses-the-model).
+
 ### How do I add another inference engine?
 
 An engine with OpenAI's API can be registered as it is, with the kind `openai-compatible` ([Inference providers](inference-providers.md)). That needs no change to the code.

@@ -49,7 +49,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | File | Purpose |
 |---|---|
 | `app.py` | FastAPI application. Lifespan starts the health monitor. `/nodes`, `/nodes/{id}/health` endpoints. |
-| `supervisor.py` | LangGraph supervisor graph. `classify`, `medical_screening`, `routing` (legacy node name `bridge_route`), `route`, `post_process`. |
+| `supervisor.py` | LangGraph supervisor graph: `bridge_route` (chooses the inference track; the name is from a retired bridge), `classify`, `medical_screening`, `route`, `post_process`. |
 | `scripts/lib/detect.py` + `scripts/vendor/*` | Installer-time hardware detection. Writes the hub manifest. Two-phase PCI/software probe. |
 | `nettrades-netsvc/internal/gpu` + `internal/worker` | Runtime NODE detection in the Go NODE daemon (ADR-047): `gpu` finds the GPUs (nvidia-smi, rocm-smi, sysfs, system_profiler); `worker` gives each GPU its own `rpc-server` port and device pinning, and the HSA override. |
 | `node_health.py` | `NodeHealthMonitor` — asyncio, Prometheus metrics, hysteresis. |
@@ -77,9 +77,9 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migration 0015). |
 | `notifications.py`, `routes/notifications.py` | Notifications in `nettrades_infra` (migration 0016); `/notifications` for the signed-in principal. |
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
-| `tools/__init__.py` | Exports `get_inference_backend`. |
-| `tools/inference.py` | Detects Dynamo health in a background thread; returns GPU or CPU. |
-| `tools/llm_factory.py` | `LLMFactory.get_llm(company_id, intent)` — reads from `nettrades.llm.company.config`. |
+| `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
+| `engine_kinds.py` | What each kind of engine can do with models, in words for the administrator. |
+| `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
 | `tools/odoo_tools.py` | Async JSON-RPC helpers for Odoo models. |
 | `tools/ros2_tools.py` | ROS2 telemetry. **Uses `self.env` outside a model — needs restructuring.** |
 | `odoo_proxy/main.py` | FastAPI proxy. **Whitelist not enforced in `/jsonrpc`.** |
@@ -121,15 +121,13 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `odoo-proxy` | `odoo-proxy` | 8090 | Enterprise Gateway |
 | `dynamo` | `dynamo` | 8001 | NVIDIA Dynamo frontend |
 | `llama-cpp` | `llama-cpp` | 8080 | Single-node llama.cpp |
+| `llama-rpc-master` | `llama-rpc-master` | internal 8082, 8083 | Engine of the RPC cluster; idle until one is started |
 | `self-improving` | `self-improving` | (profile) | Unsloth training |
 | `prometheus` | `prometheus` | 9090 | Metrics |
 | `alertmanager` | `alertmanager` | 127.0.0.1:9093 | Alerts |
 | `asr`, `llama-asr` | the same | 127.0.0.1:9000, 127.0.0.1:8083 | Speech to text |
 | `grafana` | `grafana` | 3001 | Dashboards |
 | `node_exporter` | `node_exporter` | internal 9100 | System metrics |
-
-**Not yet in docker-compose:** `llama-rpc-master`, `llama-rpc-worker-cuda`.
-Planned under `--profile rpc`.
 
 ---
 
@@ -177,7 +175,7 @@ Planned under `--profile rpc`.
   `src/core/node_enrolment.py`.
 - **"Where does the health monitor run?"** → `src/core/node_health.py`,
   started in `src/core/app.py` lifespan.
-- **"How does the supervisor choose a backend?"** → `_select_inference_track()`
+- **"Which model answers, and on which engine?"** → `placement.py` (`plan()`), under the rule of `model_rules.py`
   in `src/core/supervisor.py`.
 - **"Where is the self-improving loop?"** → `odoo-modules/nettrades_self_improving/`,
   primarily `models/loop_orchestrator.py`.

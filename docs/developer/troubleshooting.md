@@ -484,6 +484,7 @@ Cheat sheet for the most common issues.
 
 | Symptom | Quick Check | Likely Fix |
 |---------|-------------|------------|
+| The installation stops with "Port 443 is used by …" | `sudo ss -ltnp "sport = :443"` | Another web server runs on this computer. Stop it, or move it to another port, then run the installation again: it goes on where it stopped |
 | SSL certificate error | `curl -v https://domain` | Ensure port 80 is open, DNS correct |
 | PostgreSQL connection refused | `sudo systemctl status postgresql` | Start PostgreSQL |
 | Redis/Valkey connection | `docker compose exec valkey redis-cli ping` | Restart Valkey |

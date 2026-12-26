@@ -111,8 +111,8 @@ is generated on first Coordinator start. They are **not** the same value.
 | `KEYCLOAK_ADMIN_PORT` | Host port of Keycloak's admin console, bound to 127.0.0.1 only | `8081` | `docker-compose.yaml` |
 | `LLAMA_ASR_HOST_PORT` | Host port of the speech-to-text server, bound to 127.0.0.1 only, for debugging; the `asr` service reaches it inside the network on 8081 | `8083` | `docker-compose.yaml` |
 | `NETTRADES_LOCAL_QUEUE_TARGET` | Requests in flight on the NODEs (per service replica) from which they count as busy, so the [AI Router](ai-router.md) sends further requests to a registered data-centre engine first (#250); a positive whole number, or the service does not start | `4` | `src/core/placement.py` |
-| `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the NODEs serve whatever is asked, and in the automatic choice (`auto`) only their default model counts | empty | `src/core/placement.py` |
-| `NETTRADES_DEFAULT_MODEL` | The model a request uses when it names none, so an engine that has it can serve it too (#250). `auto` lets the router choose. Unset: such requests stay on the NODEs | empty | `src/core/placement.py` |
+| `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the service asks the NODEs' engine every five seconds (`GET /v1/models`); until it answers, `MODEL_NAME` counts. Set it only if the engine can't list its models | empty | `src/core/placement.py` |
+| `NETTRADES_DEFAULT_MODEL` | The model a request uses when it names none, so any engine that has it can answer (#250). `auto` lets the router choose. Unset: the model of the [RPC cluster](rpc-clusters.md) that is started, or else the one the NODEs have loaded. The administrator's [rule](model-rules.md) comes first | empty | `src/core/placement.py` |
 
 ### 2.4 Inference engine env vars
 
@@ -120,7 +120,7 @@ is generated on first Coordinator start. They are **not** the same value.
 | :--- | :--- | :--- | :--- |
 | `DYNAMO_API_KEY` | NVIDIA Dynamo auth | — | `dynamo`, `langgraph` |
 | `LLM_BASE_URL` | Primary inference endpoint | `http://dynamo:8000/v1` | `src/core/` |
-| `MODEL_NAME` | Default model | `Qwen2.5-1.5B-Instruct` | `dynamo`, `vllm` |
+| `MODEL_NAME` | The model the engine is started with, and the name it serves it under | `fanar-9b` in compose | `llama-cpp`, `dynamo`, `vllm`, `langgraph-server` |
 | `VLLM_BASE_URL` | vLLM endpoint (second priority) | — | inference tools |
 | `VLLM_API_KEY` | vLLM auth | `dummy` | inference tools |
 | `VLLM_TARGET_DEVICE` | `cuda` / `cpu` | `cuda` | vLLM |
@@ -213,7 +213,8 @@ variables in §2.6.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `DEFAULT_LANDING_PAGE` | `odoo` / `ui` / `custom` | `odoo` | redirector |
+| `DEFAULT_LANDING_PAGE` | `page`, `odoo` or an `https://` address: what people see at `https://DOMAIN/` | `page` | redirector |
+| `LANDING_PAGE_DIR` | A folder with your own `index.html` | `./redirector/landing-page` | redirector |
 | `USE_UV` | Use `uv` for Python installs | `true` | setup scripts |
 
 ---

@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 import engine_errors
 import inference_api
+import model_rules
 import placement
 from identity import access as identity_access
 
@@ -140,6 +141,16 @@ async def chat_completions(
         return refusal(
             engine_errors.error_body(e.message, "invalid_request_error"), 422
         )
+    except model_rules.NotAllowed as e:
+        # OpenAI's answer for a model that a project may not use.
+        record.status, record.http_status = "no_placement", 403
+        await inference_api.write(pool, record)
+        return refusal(
+            engine_errors.error_body(
+                e.message, "invalid_request_error", "model_not_allowed"
+            ),
+            403,
+        )
     except placement.NoPlacement as e:
         logger.warning("inference request %s: no placement: %s", request_id, e)
         record.status, record.http_status = "no_placement", 503
@@ -194,4 +205,11 @@ async def chat_completions(
 
 @router.get("/v1/models")
 async def models(caller: identity_access.Caller = Depends(_models_read)):
-    return inference_api.model_list()
+    try:
+        return inference_api.model_list(caller.workspace_id)
+    except placement.NoPlacement as e:
+        return JSONResponse(
+            engine_errors.error_body(e.message, "no_placement"),
+            status_code=503,
+            headers={"Retry-After": str(inference_api.NO_PLACEMENT_RETRY_AFTER)},
+        )

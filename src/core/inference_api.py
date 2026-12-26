@@ -19,16 +19,20 @@
 #        object, 1 to MAX_MESSAGES messages, each with a known role; an
 #        optional model name of safe characters; stream a boolean. A bad body
 #        is 422 and reaches no engine.
-#     2. placement.plan() decides which engines may serve it and in which
-#        order they are tried (#250, #435): this Coordinator's NODEs, and
-#        the registered data-centre engines (#180) for their own models at or
-#        below their data-class ceiling. The model "auto" lets the router
-#        choose from the administrator's list. The data class comes from the
+#     2. placement.plan() decides which model answers, which engines may
+#        serve it and in which order they are tried (#250, #435): this
+#        Coordinator's NODEs, the RPC cluster while the administrator runs
+#        one (#480), and the registered data-centre engines (#180) for their
+#        own models at or below their data-class ceiling. The model is the
+#        one asked for, unless the administrator's rule says otherwise
+#        (model_rules.py, #437): a model the rule refuses is 403. The model
+#        "auto" lets the router choose. The data class comes from the
 #        X-NETTRADES-Data-Class header; missing or unknown means "network",
 #        the most restricted class. No external API and no marketplace is
 #        ever used here. Nothing may serve: 503 with Retry-After.
 #     3. The body is sent on unchanged (only the model's name is filled in
-#        when the caller left the choice open), to that endpoint only, with
+#        when it is not the one in the body, and the settings of the
+#        administrator's rule), to that endpoint only, with
 #        only its own key: the caller's key, cookies and other headers never
 #        go further, and redirects are not followed. Just before it is sent,
 #        placement.address() checks once more that the engine is still in use
@@ -45,15 +49,16 @@
 #     5. The engine's answer comes back unchanged; streamed pieces are passed
 #        on as they arrive. An engine error is reported without the engine's
 #        internals: its own message for a 4xx (shortened), a plain 502 or 504
-#        otherwise, or an error event once a stream has begun. While no
-#        engine has answered a streamed request yet, the caller gets a
-#        comment line now and then, so nothing in between gives up on the
-#        connection.
+#        otherwise, or an error event once a stream has begun. The RPC
+#        cluster starts again by itself when it breaks, so the caller gets a
+#        503 with Retry-After for it. While no engine has answered a
+#        streamed request yet, the caller gets a comment line now and then,
+#        so nothing in between gives up on the connection.
 #     6. One nettrades_inference_request row records the request (migrations
-#        0014 and 0017): who, which model, where it ran, the data class, the
-#        status, the token counts, the attempts and the timings. Never the
-#        prompt, the answer or a key. A failure to write it is logged and
-#        does not fail the request.
+#        0014, 0017 and 0020): who, which model, where it ran, the data
+#        class, the status, the token counts, the attempts and the timings.
+#        Never the prompt, the answer or a key. A failure to write it is
+#        logged and does not fail the request.
 #
 #   The local endpoint is placement.local_endpoint(). Requests placed there
 #   hold a slot in placement's local queue while they run, so overflow to a
@@ -82,6 +87,7 @@ from engine_errors import (
     EngineFailure,
     broken,
     cannot_answer,
+    comes_back,
     error_event,
     refused,
     reported_in_the_answer,
@@ -351,7 +357,8 @@ class Exchange:
     def __init__(self, body: dict, record: Record, caller: Optional[str] = None):
         """Decides where a checked body may run. ``caller`` tells the
         conversations of different callers apart. Raises
-        placement.NoPlacement, placement.Unsuitable or BadRequest."""
+        placement.NoPlacement, placement.Unsuitable, model_rules.NotAllowed
+        or BadRequest."""
         self._since = time.perf_counter()
         self.body, self.record = body, record
         self.policy = router_policy.current()
@@ -362,7 +369,7 @@ class Exchange:
         self.plan = placement.plan(
             model=body.get("model"),
             data_class=record.data_class,
-            now=placement.situation(),
+            now=placement.situation(record.workspace_id),
             needs=needs_of(body),
             previous=conversations.engine(self._conversation),
         )
@@ -381,12 +388,13 @@ class Exchange:
         self._held = b""
 
     def _payload(self, model: Optional[str]) -> bytes:
-        """The body for an engine: as it came, with the model's name when the
-        caller left the choice to the router."""
+        """The body for an engine: as it came, with the model's name when it
+        is another one than in the body, and the settings that the
+        administrator's rule gives every answer."""
         if model not in self._payloads:
-            body = self.body
-            if model is not None and body.get("model") != model:
-                body = {**body, "model": model}
+            body = {**self.body, **self.plan.settings}
+            if model is not None:
+                body["model"] = model
             self._payloads[model] = json.dumps(
                 body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
             ).encode()
@@ -406,6 +414,7 @@ class Exchange:
         record = self.record
         tries = self.plan.tries(self.policy)
         failure: Optional[EngineFailure] = None
+        back_soon = ""
         for n, p in enumerate(tries, 1):
             record.placement, record.provider = p.kind, p.provider
             record.served_model, record.attempts = p.model, n
@@ -420,6 +429,7 @@ class Exchange:
                 attempt.end()
                 self._failed(p, attempt, e)
                 failure = e
+                back_soon = back_soon or placement.lost(p, e)
                 if not e.elsewhere or self._left() < ANOTHER_TRY_SECONDS:
                     break
                 continue
@@ -429,6 +439,8 @@ class Exchange:
             if n > 1:
                 router_metrics.FAILOVERS.inc()
             return result
+        if back_soon and failure.elsewhere:
+            failure = comes_back(back_soon, NO_PLACEMENT_RETRY_AFTER)
         record.status, record.http_status = "engine_error", failure.status
         raise failure
 
@@ -467,7 +479,8 @@ class Exchange:
             except httpx.HTTPError as e:
                 raise broken(e) from None
             stack.push_async_callback(response.aclose)
-            if not (again and p.provider and response.status_code in (401, 403)):
+            refuses_the_key = response.status_code in (401, 403)
+            if not (again and refuses_the_key and p.kind == "provider"):
                 break
             key = await inference_providers.renewed_api_key(p.provider, p.endpoint, key)
             if key is None:
@@ -605,7 +618,11 @@ class Exchange:
         if failure is None or events.done:
             record.status = "ok"
             return
-        self._failed(self._tried(), self._attempt, failure)
+        engine = self._tried()
+        self._failed(engine, self._attempt, failure)
+        back_soon = placement.lost(engine, failure)
+        if back_soon:
+            failure = comes_back(back_soon, NO_PLACEMENT_RETRY_AFTER)
         yield error_event(failure.error)
 
     def _tried(self) -> placement.Placement:
@@ -624,17 +641,15 @@ class Exchange:
         await stack.aclose()
 
 
-def model_list() -> dict:
-    """GET /v1/models: the NODEs' models and the models of registered
-    engines that may serve now, and "auto" when the administrator has made a
-    list for it. Engines' names and endpoints are not shown."""
-    names = placement.served_models()
-    if any(e["model"] in names for e in router_policy.current()["auto_models"]):
-        names.add(placement.AUTO)
+def model_list(workspace_id: Optional[str] = None) -> dict:
+    """GET /v1/models: the models that something can serve now and that the
+    administrator's rule allows this caller's workspace, and "auto" when it
+    stands for one of them. Engines' names and endpoints are not shown.
+    Raises placement.NoPlacement while the rule isn't known."""
     return {
         "object": "list",
         "data": [
             {"id": n, "object": "model", "created": 0, "owned_by": "organisation"}
-            for n in sorted(names)
+            for n in sorted(placement.allowed_models(workspace_id))
         ],
     }

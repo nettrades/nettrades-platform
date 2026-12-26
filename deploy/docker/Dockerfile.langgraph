@@ -9,17 +9,11 @@ FROM python:3.12.13-slim
 
 WORKDIR /app
 
-# Install system dependencies.
-# Note: Debian Trixie ships docker.io but NOT docker-compose-plugin.
-# We install the Compose v2 plugin binary directly from GitHub instead.
+# Install system dependencies. There is no Docker client among them: the
+# Coordinator has no access to Docker.
 RUN apt-get update && apt-get install -y \
-    curl git gcc libpq-dev docker.io \
+    curl git gcc libpq-dev \
     && rm -rf /var/lib/apt/lists/*
-
-RUN mkdir -p /usr/local/lib/docker/cli-plugins \
-    && curl -SL "https://github.com/docker/compose/releases/download/v5.5.1/docker-compose-linux-x86_64" \
-        -o /usr/local/lib/docker/cli-plugins/docker-compose \
-    && chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
 
 # The libraries first: Docker repeats every step after the first one whose
 # files changed, and the code changes more often than requirements.txt.

@@ -356,6 +356,11 @@
                     refreshDemoStatus();
                 }
             }, 10000);
+            // A cluster changes by itself: it loads its model, and computers
+            // come and go.
+            setInterval(() => {
+                if (state.currentView === 'cluster' && shownCluster && shownCluster.running) refreshCluster();
+            }, 3000);
 
             // Start container auto-refresh
             startContainerAutoRefresh();
@@ -1893,66 +1898,27 @@
         };
 
         // ─── Cluster ───
-
-
-
-
-
         views.cluster = function() {
-		    const container = document.createElement('div');
-
-		    // Header
-		    const header = document.createElement('div');
-		    header.className = 'header-actions';
-		    header.innerHTML = `
-		        <div>
-		            <h2>🕸️ RPC Cluster Topology</h2>
-		            <p style="font-size:13px;color:#8a9bb5;margin-top:4px;">
-		                Layer assignment and pipeline parallelism across spoke GPUs.
-		            </p>
-		        </div>
-		        <div class="actions">
-		            <button class="btn btn-secondary" data-action="refreshCluster">🔄 Refresh</button>
-		            <button class="btn btn-primary" data-action="relaunchCluster">🚀 Relaunch Cluster</button>
-		        </div>
-		    `;
-		    container.appendChild(header);
-
-		    // Inference config banner
-		    const configBanner = document.createElement('div');
-		    configBanner.className = 'card';
-		    configBanner.id = 'cluster-inference-config';
-		    configBanner.innerHTML = `<p style="color:#6a7f9a;">Loading inference config...</p>`;
-		    container.appendChild(configBanner);
-
-		    // Cluster status banner
-		    const statusBanner = document.createElement('div');
-		    statusBanner.className = 'card';
-		    statusBanner.id = 'cluster-status';
-		    statusBanner.style.marginTop = '16px';
-		    statusBanner.innerHTML = `<p style="color:#6a7f9a;">Loading cluster state...</p>`;
-		    container.appendChild(statusBanner);
-
-		    // Layer assignment table
-		    const tableCard = document.createElement('div');
-		    tableCard.className = 'card';
-		    tableCard.style.marginTop = '16px';
-		    tableCard.id = 'layer-assignment-card';
-		    tableCard.innerHTML = `<p style="color:#6a7f9a;">Loading layer assignment...</p>`;
-		    container.appendChild(tableCard);
-
-		    // Live nodes preview
-		    const nodesCard = document.createElement('div');
-		    nodesCard.className = 'card';
-		    nodesCard.style.marginTop = '16px';
-		    nodesCard.id = 'cluster-live-nodes';
-		    nodesCard.innerHTML = `<p style="color:#6a7f9a;">Loading live nodes...</p>`;
-		    container.appendChild(nodesCard);
-
-		    // Trigger initial load
-		    setTimeout(refreshCluster, 50);
-
-		    return container;
+            const container = document.createElement('div');
+            container.innerHTML = `
+                <div class="header-actions">
+                    <div>
+                        <h2>🕸️ RPC Cluster</h2>
+                        <p style="font-size:13px;color:#8a9bb5;margin-top:4px;">
+                            One model, split across the graphics cards of several computers.
+                        </p>
+                    </div>
+                    <div class="actions">
+                        <button class="btn btn-secondary" data-action="refreshCluster">🔄 Refresh</button>
+                        <button class="btn btn-secondary" id="cluster-stop" data-action="stopCluster" hidden>⏹ Stop</button>
+                        <button class="btn btn-primary" id="cluster-start" data-action="startCluster" hidden>▶ Start</button>
+                    </div>
+                </div>
+                <div class="card" id="cluster-status"><p style="color:#6a7f9a;">Asking the Coordinator...</p></div>
+                <div class="card" id="cluster-computers" style="margin-top:16px;" hidden></div>
+                <div class="card" id="layer-assignment-card" style="margin-top:16px;" hidden></div>
+            `;
+            return container; // switchTab() fills it (refreshCluster)
         };
 
 
@@ -2103,165 +2069,133 @@
         }
 
         // ─── Refresh Cluster ───
+        // What has become of the cluster's engine (src/core/rpc_scheduler.py).
+        const CLUSTER_STATES = {
+            off: 'Off',
+            waiting: 'Waiting for its computers',
+            starting: 'Loading the model',
+            ready: 'Ready',
+            failed: 'Not running, it is tried again by itself',
+        };
+        let shownCluster = null; // the cluster on the screen, for the buttons
+        let clusterLook = 0; // an answer that comes after a newer question is dropped
+
         async function refreshCluster() {
-		    // Inference config
-		    try {
-		        const cfg = await window.api.getInferenceConfig();
-		        const el = document.getElementById('cluster-inference-config');
-		        if (el && cfg.success) {
-		            const d = cfg.data;
-		            el.innerHTML = `
-		                <h4 style="margin-bottom:12px;">🎯 Inference Configuration</h4>
-		                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
-		                    <div><span style="color:#6a7f9a;">LLM_BASE_URL:</span>
-		                         <code style="color:#4a8aff;">${escapeHtml(d.llm_base_url)}</code></div>
-		                    <div><span style="color:#6a7f9a;">MODEL_NAME:</span> ${escapeHtml(d.model_name)}</div>
-		                    <div><span style="color:#6a7f9a;">MODEL_SIZE_BYTES:</span>
-		                         ${escapeHtml(d.model_size_bytes.toLocaleString())} B
-		                         (${(d.model_size_bytes / 1024 / 1024 / 1024).toFixed(2)} GB)</div>
-		                    <div><span style="color:#6a7f9a;">MODEL_LAYERS:</span> ${escapeHtml(d.model_layers)}</div>
-		                    <div style="grid-column:1/-1;">
-		                        <span style="color:#6a7f9a;">RPC_MASTER_MODEL:</span>
-		                        <code style="font-size:12px;">${escapeHtml(d.rpc_master_model)}</code>
-		                    </div>
-		                </div>
-		            `;
-		        }
-		    } catch (e) {
-		        console.error('getInferenceConfig failed:', e);
-		    }
+            const look = ++clusterLook;
+            const res = await window.api.getClusterState();
+            const statusCard = document.getElementById('cluster-status');
+            if (look !== clusterLook || !statusCard) return;
 
-		    // Cluster state
-		    let clusterState = null;
-		    try {
-		        const res = await window.api.getClusterState(1);
-		        if (res.success) {
-		            clusterState = res.data;
-		        } else {
-		            const el = document.getElementById('cluster-status');
-		            if (el) el.innerHTML = `<p style="color:#ffbd2e;">⚠️ ${escapeHtml(res.error || 'Cluster state unavailable')}</p>`;
-		        }
-		    } catch (e) {
-		        console.error('getClusterState failed:', e);
-		    }
+            shownCluster = res.success ? res.data : null;
+            const startButton = document.getElementById('cluster-start');
+            const stopButton = document.getElementById('cluster-stop');
+            startButton.hidden = !shownCluster;
+            startButton.textContent = shownCluster && shownCluster.running ? '🔄 Start again' : '▶ Start';
+            stopButton.hidden = !(shownCluster && shownCluster.running);
+            const computersCard = document.getElementById('cluster-computers');
+            const layersCard = document.getElementById('layer-assignment-card');
+            computersCard.hidden = layersCard.hidden = !shownCluster;
+            if (!shownCluster) {
+                statusCard.innerHTML = res.success
+                    ? '<p style="color:#6a7f9a;">No cluster yet. An administrator creates one on the Coordinator.</p>'
+                    : `<p style="color:#ffbd2e;">⚠️ ${escapeHtml(res.error || 'The Coordinator said nothing about its cluster.')}</p>`;
+                return;
+            }
+            const engine = shownCluster.engine;
+            const fallbacks = [
+                shownCluster.allow_dynamo_fallback ? 'Dynamo' : null,
+                shownCluster.allow_rpc_partial_fallback ? 'Partial RPC' : null,
+                shownCluster.allow_marketplace_fallback ? 'Marketplace' : null,
+                shownCluster.allow_external_api_fallback ? 'External API' : null,
+            ].filter(Boolean);
+            const facts = [
+                ['Status', CLUSTER_STATES[engine.state] || 'Unknown'],
+                ['Model', shownCluster.model || 'None chosen yet'],
+                ['Enabled fallbacks', fallbacks.join(', ') || 'None (fail-loud only)'],
+            ];
+            if (engine.places) facts.push(['Answers at once', engine.places]);
+            if (engine.context_tokens) facts.push(['Longest conversation', `${engine.context_tokens.toLocaleString()} tokens`]);
+            statusCard.innerHTML = `
+                <h4 style="margin-bottom:12px;">🏢 ${escapeHtml(shownCluster.name)}</h4>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
+                    ${facts.map(([name, value]) => `<div><span style="color:#6a7f9a;">${escapeHtml(name)}:</span> ${escapeHtml(value)}</div>`).join('')}
+                </div>
+                ${engine.why ? `<p style="color:#ffbd2e;margin-top:12px;font-size:13px;">${escapeHtml(engine.why)}</p>` : ''}
+            `;
+            showClusterComputers(computersCard, shownCluster);
+            showClusterLayers(layersCard, Object.values(shownCluster.layer_assignment || {}));
+        }
 
-		    if (clusterState) {
-		        const c = clusterState.cluster;
-		        const statusEl = document.getElementById('cluster-status');
-		        if (statusEl) {
-		            const fallbacks = [
-		                c.allow_dynamo_fallback ? 'Dynamo' : null,
-		                c.allow_rpc_partial_fallback ? 'Partial RPC' : null,
-		                c.allow_marketplace_fallback ? 'Marketplace' : null,
-		                c.allow_external_api_fallback ? 'External API' : null,
-		            ].filter(Boolean);
-		            statusEl.innerHTML = `
-		                <h4 style="margin-bottom:12px;">🏢 Cluster: ${escapeHtml(c.name)}</h4>
-		                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 24px;font-size:13px;">
-		                    <div><span style="color:#6a7f9a;">ID:</span> ${escapeHtml(c.id)}</div>
-		                    <div><span style="color:#6a7f9a;">GPU workers:</span>
-		                         <span style="color:#4a8aff;">${escapeHtml((c.members || []).length)}</span></div>
-		                    <div><span style="color:#6a7f9a;">Status:</span> ${escapeHtml(c.health_status)}</div>
-		                    <div><span style="color:#6a7f9a;">Enabled Fallbacks:</span>
-		                         ${escapeHtml(fallbacks.length ? fallbacks.join(', ') : 'None (fail-loud only)')}</div>
-		                </div>
-		            `;
-		        }
+        function showClusterComputers(card, cluster) {
+            const doing = (c) => (!c.online ? 'Offline' : c.in_use ? 'In use' : cluster.running ? 'Joins at the next start' : 'Online');
+            const colour = (c) => (!c.online ? '#6a6a7a' : c.in_use || !cluster.running ? '#28c840' : '#ffbd2e');
+            card.innerHTML = `
+                <h4 style="margin-bottom:12px;">🖥️ Computers
+                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
+                        (${escapeHtml(cluster.computers.filter((c) => c.online).length)} of ${cluster.computers.length} online, ${(cluster.memory_mb / 1024).toFixed(1)} GB)
+                    </span>
+                </h4>
+                ${cluster.computers.length === 0 ? '<p style="color:#6a7f9a;">None yet. A GPU worker is added on the Coordinator.</p>' : `
+                    <div style="display:flex;flex-direction:column;gap:6px;">
+                        ${cluster.computers.map((c) => `
+                            <div style="display:flex;align-items:center;gap:12px;padding:6px 12px;background:rgba(255,255,255,0.03);border-radius:6px;">
+                                <span style="width:8px;height:8px;border-radius:50%;background:${escapeHtml(colour(c))};"></span>
+                                <span style="flex:1;font-size:14px;font-weight:500;">${escapeHtml(c.name)}</span>
+                                <span style="font-size:12px;color:#8a9bb5;">${escapeHtml(doing(c))}</span>
+                                <span style="font-size:12px;color:#4a8aff;">${(c.memory_mb / 1024).toFixed(1)} GB</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                `}
+            `;
+        }
 
-		        // Layer assignment table
-		        const la = c.layer_assignment || {};
-		        const entries = Object.entries(la);
-		        const tableEl = document.getElementById('layer-assignment-card');
-		        if (tableEl) {
-		            if (entries.length === 0) {
-		                tableEl.innerHTML = `
-		                    <h4 style="margin-bottom:12px;">🧩 Layer Assignment</h4>
-		                    <p style="color:#6a7f9a;">No layer assignment recorded. Launch the RPC cluster to populate this table.</p>
-		                `;
-		            } else {
-		                tableEl.innerHTML = `
-		                    <h4 style="margin-bottom:12px;">🧩 Layer Assignment
-		                        <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
-		                            (${entries.length} worker${entries.length === 1 ? '' : 's'})
-		                        </span>
-		                    </h4>
-		                    <div style="overflow-x:auto;">
-		                        <table style="width:100%;border-collapse:collapse;font-size:13px;">
-		                            <thead>
-		                                <tr style="border-bottom:1px solid rgba(255,255,255,0.1);text-align:left;">
-		                                    <th style="padding:8px 12px;">Key</th>
-		                                    <th style="padding:8px 12px;">Hostname</th>
-		                                    <th style="padding:8px 12px;">RPC Address</th>
-		                                    <th style="padding:8px 12px;">Layers</th>
-		                                    <th style="padding:8px 12px;">Share</th>
-		                                </tr>
-		                            </thead>
-		                            <tbody>
-		                                ${entries.map(([k, v]) => `
-		                                    <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
-		                                        <td style="padding:8px 12px;font-family:monospace;color:#6a7f9a;">${escapeHtml(k)}</td>
-		                                        <td style="padding:8px 12px;">${escapeHtml(v.hostname || '—')}</td>
-		                                        <td style="padding:8px 12px;font-family:monospace;color:#4a8aff;">
-		                                            ${escapeHtml(v.wg_ip || '')}:${escapeHtml(v.rpc_port || '')}
-		                                        </td>
-		                                        <td style="padding:8px 12px;">${escapeHtml(v.start_layer ?? '?')} → ${escapeHtml(v.end_layer ?? '?')}</td>
-		                                        <td style="padding:8px 12px;">${v.share != null ? (v.share * 100).toFixed(1) + '%' : '—'}</td>
-		                                    </tr>
-		                                `).join('')}
-		                            </tbody>
-		                        </table>
-		                    </div>
-		                `;
-		            }
-		        }
+        function showClusterLayers(card, parts) {
+            card.innerHTML = `
+                <h4 style="margin-bottom:12px;">🧩 Layers of the model
+                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">(at the last start)</span>
+                </h4>
+                ${parts.length === 0 ? '<p style="color:#6a7f9a;">Shown once the cluster has been ready.</p>' : `
+                    <div style="overflow-x:auto;">
+                        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                            <thead>
+                                <tr style="border-bottom:1px solid rgba(255,255,255,0.1);text-align:left;">
+                                    <th style="padding:8px 12px;">Computer</th>
+                                    <th style="padding:8px 12px;">Address</th>
+                                    <th style="padding:8px 12px;">Layers</th>
+                                    <th style="padding:8px 12px;">Share</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${parts.map((v) => `
+                                    <tr style="border-bottom:1px solid rgba(255,255,255,0.05);">
+                                        <td style="padding:8px 12px;">${escapeHtml(v.hostname)}</td>
+                                        <td style="padding:8px 12px;font-family:monospace;color:#4a8aff;">${escapeHtml(v.wg_ip)}:${escapeHtml(v.rpc_port)}</td>
+                                        <td style="padding:8px 12px;">${v.end_layer < v.start_layer ? 'none' : `${escapeHtml(v.start_layer)} → ${escapeHtml(v.end_layer)}`}</td>
+                                        <td style="padding:8px 12px;">${(v.share * 100).toFixed(1)}%</td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                `}
+            `;
+        }
 
-		        // Live nodes
-		        const nodesEl = document.getElementById('cluster-live-nodes');
-		        if (nodesEl) {
-		            const nodes = clusterState.live_nodes || [];
-		            nodesEl.innerHTML = `
-		                <h4 style="margin-bottom:12px;">📡 Live Nodes
-		                    <span style="font-size:12px;color:#6a7f9a;font-weight:400;">
-		                        (${escapeHtml(nodes.filter(n => n.is_healthy).length)} healthy / ${nodes.length} total)
-		                    </span>
-		                </h4>
-		                ${nodes.length === 0 ? '<p style="color:#6a7f9a;">No nodes registered with the health monitor.</p>' : `
-		                    <div style="display:flex;flex-direction:column;gap:6px;">
-		                        ${nodes.map(n => `
-		                            <div style="display:flex;align-items:center;gap:12px;padding:6px 12px;background:rgba(255,255,255,0.03);border-radius:6px;">
-		                                <span style="width:8px;height:8px;border-radius:50%;background:${n.is_healthy ? '#28c840' : '#6a6a7a'};"></span>
-		                                <span style="flex:1;font-weight:500;">${escapeHtml(n.hostname)}</span>
-		                                <span style="font-size:12px;color:#6a7f9a;">${escapeHtml(n.role)}</span>
-		                                <span style="font-size:12px;color:#4a8aff;">${n.vram_total_mb ? (n.vram_total_mb / 1024).toFixed(0) + ' GB' : '—'}</span>
-		                                <span style="font-size:12px;color:${n.model_cached ? '#28c840' : '#6a7f9a'};">
-		                                    ${n.model_cached ? '✓ cached' : '✗ not cached'}
-		                                </span>
-		                            </div>
-		                        `).join('')}
-		                    </div>
-		                `}
-		            `;
-		        }
-		    }
-		}
-
-		async function relaunchCluster() {
-		    if (!confirm('Relaunch the RPC cluster?\n\nThe master container will be recreated with the current layer assignment. In-flight requests will be interrupted.')) return;
-		    showToast('Relaunching RPC cluster...', 'info');
-		    try {
-		        const res = await window.api.relaunchCluster({ cluster_id: 1 });
-		        if (res.success) {
-		            showToast('Cluster relaunched successfully.', 'success');
-		            await refreshCluster();
-		        } else {
-		            showToast(`Relaunch failed: ${res.data?.error || res.error || res.status}`, 'error');
-		        }
-		    } catch (e) {
-		        showToast(`Relaunch failed: ${e.message}`, 'error');
-		    }
-		}
-		window.refreshCluster = refreshCluster;
-        window.relaunchCluster = relaunchCluster;
+        async function switchCluster(on) {
+            if (!shownCluster) return;
+            const lost = 'Answers that are being written now are lost.';
+            const question = on ? `Start the cluster again, with every computer that is online now? ${lost}` : `Stop the cluster? ${lost}`;
+            if (shownCluster.running && !confirm(question)) return;
+            const res = await window.api.switchCluster({ id: shownCluster.id, on });
+            if (!res.success) showToast(`Not ${on ? 'started' : 'stopped'}: ${res.error}`, 'error');
+            else if (on) showToast('The cluster is starting. Loading the model takes a while.', 'info');
+            else showToast('The cluster is off.', 'success');
+            await refreshCluster();
+        }
+        window.refreshCluster = refreshCluster;
+        window.startCluster = () => switchCluster(true);
+        window.stopCluster = () => switchCluster(false);
 
 
 
@@ -2363,12 +2297,12 @@
 
 		    // Failover policy from cluster state
 		    try {
-		        const cluster = await window.api.getClusterState(1);
+		        const cluster = await window.api.getClusterState();
 		        const el = document.getElementById('routing-policy');
 		        if (el && !cluster.success) {
 		            el.innerHTML = `<p style="color:#6a7f9a;">The failover policy needs a Coordinator (${escapeHtml(cluster.error || 'not reachable')}).</p>`;
 		        } else if (el) {
-		            const c = cluster.data.cluster;
+		            const c = cluster.data || {}; // no cluster: every fallback is off
 		            const policy = [
 		                { tier: 1, name: 'Warm Spare',           enabled: true,  note: 'Automatic when a spare is available' },
 		                { tier: 2, name: 'Dynamo Fallback',      enabled: c.allow_dynamo_fallback,        note: 'Route to the data-centre tier (vLLM on V100 / Blackwell)' },

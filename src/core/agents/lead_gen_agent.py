@@ -18,8 +18,9 @@
 #   This file was previously a PLACEHOLDER stub. It has been replaced
 #   with the full implementation from src/agent/lead_gen_agent.py.
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation inside generate_leads().
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 # =============================================================================
 
 import json
@@ -27,7 +28,7 @@ import logging
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (
     crm_lead_create,
     crm_lead_search,
@@ -61,8 +62,7 @@ def create_lead_gen_agent() -> StateGraph:
     2. generate_leads - Generate leads from the source
     3. create_leads - Create leads in Odoo CRM
 
-    The LLM is constructed per invocation inside generate_leads() based on
-    state["inference_track"].
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -105,10 +105,8 @@ def create_lead_gen_agent() -> StateGraph:
 
     async def generate_leads(state: LeadGenState):
         """
-        Generate leads from the source using the LLM.
-
-        The LLM is constructed per invocation from the supervisor's track
-        selection. Slightly higher temperature for creativity.
+        Generate leads from the source using the LLM, with a slightly higher
+        temperature for creativity.
         """
         source = state.get("source_data", {})
         source_type = state.get("source_type", "job")
@@ -131,21 +129,21 @@ def create_lead_gen_agent() -> StateGraph:
         """
 
         try:
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.2)
-            response = await llm.ainvoke(prompt)
-            _logger.debug(f"LLM response: {response.content}")
+            reply = await placement.ask(state, prompt, {"temperature": 0.2})
 
             import re
 
-            json_match = re.search(r"\[.*\]", response.content, re.DOTALL)
+            json_match = re.search(r"\[.*\]", reply, re.DOTALL)
             if json_match:
                 leads = json.loads(json_match.group())
             else:
-                leads = json.loads(response.content)
+                leads = json.loads(reply)
 
             state["leads"] = leads
             _logger.info(f"Generated {len(leads)} leads")
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Lead generation failed: {e}")
             state["leads"] = []

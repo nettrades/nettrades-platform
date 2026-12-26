@@ -37,9 +37,16 @@ if [[ "$OS" == "Linux" ]]; then
     # --- Linux: gVisor installation check ---
     if ! command -v runsc &>/dev/null; then
         echo "gVisor not found. Installing runsc..."
-        curl -fsSL https://gvisor.dev/archive/runsc | sudo tee /usr/local/bin/runsc >/dev/null
-        sudo chmod +x /usr/local/bin/runsc
-        sudo runsc install
+        # The release archive, checked against its published SHA-512. runsc
+        # needs the programs in gvisor-bin/ next to it.
+        gvisor_url="https://storage.googleapis.com/gvisor/releases/release/latest/$(uname -m)"
+        gvisor_dir="$(mktemp -d)"
+        curl -fsSL -o "$gvisor_dir/gvisor.tar.bz2" "$gvisor_url/gvisor.tar.bz2"
+        curl -fsSL -o "$gvisor_dir/gvisor.tar.bz2.sha512" "$gvisor_url/gvisor.tar.bz2.sha512"
+        (cd "$gvisor_dir" && sha512sum -c gvisor.tar.bz2.sha512)
+        sudo tar -xjf "$gvisor_dir/gvisor.tar.bz2" --no-same-owner -C /usr/local/bin
+        rm -rf "$gvisor_dir"
+        sudo /usr/local/bin/runsc install
         sudo systemctl restart docker
         echo "gVisor installed. GPU support via --nvproxy."
     else
