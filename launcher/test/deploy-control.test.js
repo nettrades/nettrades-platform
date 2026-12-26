@@ -233,9 +233,10 @@ test('without a way to ask for the password it starts nothing and gives the comm
 test('a backup is brought back by its name, and only from the usual folder', () => {
     const name = 'nettrades-backup-2026-12-26_02-00-00.tar.gz';
     assert.strictEqual(text(HAS, { action: 'restore', backup: name }).split(' && ').at(-1), `./scripts/restore.sh ~/.nettrades/backups/${name} --auto`);
-    for (const bad of [undefined, '', '../x.tar.gz', `../${name}`, `/tmp/${name}`, `${name};id`, 'nettrades-backup-$(id).tar.gz', `${name}\n`, 'other.tar.gz', [name]]) {
+    for (const bad of [undefined, '', '../x.tar.gz', `../${name}`, `/tmp/${name}`, `${name};id`, 'nettrades-backup-$(id).tar.gz', `${name}\n`, 'other.tar.gz', `${name}.gpg.sh`, [name]]) {
         assert.throws(() => text(HAS, { action: 'restore', backup: bad }), undefined, JSON.stringify(bad));
     }
+    assert.ok(text(HAS, { action: 'restore', backup: `${name}.gpg` }).includes(`${name}.gpg --auto`));
     assert.throws(() => text(NEW, { action: 'restore', backup: name }));
     assert.match(read('scripts', 'restore.sh'), /--auto/);
 });

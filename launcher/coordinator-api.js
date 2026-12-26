@@ -123,6 +123,8 @@ const PASSED_ON = Object.freeze([
     ['POST', 'conversation-rules/preview'],
     ['POST', 'conversation-rules/holds'],
     ['POST', 'conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)'],
+    ['GET', 'node-policy'],
+    ['PUT', 'node-policy'],
     ['GET', 'updates'],
     ['PUT', 'updates/settings'],
     ['PUT', 'updates/approval'],

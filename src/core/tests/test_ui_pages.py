@@ -222,6 +222,7 @@ class _Page(HTMLParser):
 def test_there_are_pages_and_scripts_to_check():
     assert [p.name for p in PAGES] == [
         "admin.html",
+        "api-docs.html",
         "documents.html",
         "experts.html",
         "first.html",
@@ -296,6 +297,8 @@ def test_the_image_shares_files_with_the_launcher():
         "conversations-admin.js",
         "conversations-admin.css",
         "conversations-access.js",
+        "nodes-admin.js",
+        "nodes-admin.css",
         "updates-admin.js",
         "updates-admin.css",
         "usage-view.js",

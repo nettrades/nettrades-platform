@@ -270,6 +270,8 @@ PASSED_ON = [
     ("POST", r"conversation-rules/preview"),
     ("POST", r"conversation-rules/holds"),
     ("POST", r"conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)"),
+    ("GET", r"node-policy"),
+    ("PUT", r"node-policy"),
     ("GET", r"updates"),
     ("PUT", r"updates/settings"),
     ("PUT", r"updates/approval"),
@@ -649,7 +651,9 @@ async def list_backups(user=Depends(require_admin)):
     backups = []
     if os.path.exists(backup_dir):
         for f in os.listdir(backup_dir):
-            if f.startswith("nettrades-backup-") and f.endswith(".tar.gz"):
+            if f.startswith("nettrades-backup-") and f.endswith(
+                (".tar.gz", ".tar.gz.gpg")
+            ):
                 path = os.path.join(backup_dir, f)
                 stat = os.stat(path)
                 backups.append(

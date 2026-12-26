@@ -18,6 +18,7 @@ const { read, command, fits } = require('../deploy-control');
 const { rulesCoordinator } = require('./rules-stand-in');
 const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
+const nodesStandIn = require('./nodes-stand-in');
 const catalog = require('../model-catalog');
 const fit = require('../model-fit');
 const { recommend, hardwareSummary } = require('../first-run');
@@ -108,6 +109,7 @@ if (WORLD !== 'down') {
     api.coordinatorRequest = async ({ method, path: address, body }) => {
         if (address === '/conversation-access') return { ok: true, status: 200, data: { access: [], max_days: 90, may_change: true } };
         if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (address === '/node-policy') return { ok: true, status: 200, data: nodesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);

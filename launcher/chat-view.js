@@ -256,7 +256,8 @@
     }
 
     function drawModels(r) {
-        const local = r.success && Array.isArray(r.models) ? r.models : [];
+        // One that the organisation doesn't allow would only answer with a refusal (#616).
+        const local = r.success && Array.isArray(r.models) ? r.models.filter((m) => m.allowed !== false) : [];
         const options = local.map((m) => [`node:${m.id}`, `💻 ${nameOf(m)}${r.loaded === m.id ? ' (loaded)' : ''}${m.badge === 'red' ? ' (too large)' : ''}`]);
         if (r.coordinator) options.push(['coordinator', '🤖 Coordinator agent']);
         if (!options.length) options.push(['', 'No model yet']);

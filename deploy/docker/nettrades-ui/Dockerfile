@@ -51,6 +51,9 @@ COPY launcher/connections-admin.css ./static/
 COPY launcher/conversations-admin.js ./static/
 COPY launcher/conversations-admin.css ./static/
 COPY launcher/conversations-access.js ./static/
+COPY launcher/nodes-admin.js ./static/
+COPY launcher/nodes-admin.css ./static/
+COPY launcher/model-catalog.json ./static/
 COPY launcher/updates-admin.js ./static/
 COPY launcher/updates-admin.css ./static/
 COPY launcher/usage-view.js ./static/

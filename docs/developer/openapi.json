@@ -1154,6 +1154,16 @@
             ],
             "title": "Model Source",
             "type": "string"
+          },
+          "own_models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_OwnModels"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1196,6 +1206,56 @@
           "mode"
         ],
         "title": "_OperationalModeRequest",
+        "type": "object"
+      },
+      "_OwnModel": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-fA-F]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sha256"
+        ],
+        "title": "_OwnModel",
+        "type": "object"
+      },
+      "_OwnModels": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "any",
+              "listed",
+              "fixed"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/_OwnModel"
+            },
+            "maxItems": 200,
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "choice",
+          "models"
+        ],
+        "title": "_OwnModels",
         "type": "object"
       },
       "_Revoke": {

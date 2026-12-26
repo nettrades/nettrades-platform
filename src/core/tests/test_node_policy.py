@@ -40,11 +40,13 @@ DEFAULT = {
     "api_formats": {"chat_completions": True, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
     "model_source": "catalogue",
+    "own_models": {"choice": "any", "models": []},
 }
 STRICTEST = {
     "api_formats": {"chat_completions": False, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
     "model_source": "cache",
+    "own_models": {"choice": "listed", "models": []},
 }
 
 FREE_CHATS = {

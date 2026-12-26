@@ -133,6 +133,7 @@ from node_health import get_health_monitor
 # Route modules (preserved from original)
 # -----------------------------------------------------------------------------
 from routes import (
+    api_description_router,
     application_keys_router,
     assistants_router,
     audit_router,
@@ -581,6 +582,12 @@ app = FastAPI(
     description="AI orchestration service for autonomous enterprise platform",
     version="1.0.0",
     lifespan=lifespan,
+    # FastAPI's own pages load their scripts from another site. The web
+    # interface has a page for this (/developer), and routes/api_description.py
+    # decides who may read what is on it.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # Middleware.  Starlette's add_middleware() makes the LAST one added the
@@ -652,6 +659,8 @@ app.include_router(key_files_router)
 app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(settings_router)
+# What this API can do (#637): the route declares require_principal.
+app.include_router(api_description_router)
 app.include_router(first_page_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)
@@ -1292,12 +1301,15 @@ async def put_operational_mode(
 # NODE POLICY (issue #184, ADR-045 decision 8)
 # =============================================================================
 #   GET /node-policy   {api_formats: {chat_completions, responses, messages},
-#                       mode_lapse_seconds, model_source, changed_by,
-#                       changed_at}
+#                       mode_lapse_seconds, model_source, own_models,
+#                       changed_by, changed_at}
 #   PUT /node-policy   {api_formats: {...all three...}, mode_lapse_seconds,
-#                       model_source}
+#                       model_source, own_models}
 #                      model_source (#310): internet, catalogue or cache,
 #                      where the NODEs may get models.
+#                      own_models (#616): which models people may run there,
+#                      {choice: any, listed or fixed, models: [{name,
+#                      sha256}]}. Left out, it stays as it is.
 #                      Stores the policy and a change record in one
 #                      transaction; 503 if it could not be saved.
 # The NODEs receive it with each heartbeat answer and apply "stricter wins"
@@ -1310,11 +1322,24 @@ class _APIFormats(BaseModel):
     messages: bool
 
 
+class _OwnModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=200)
+    sha256: str = Field(pattern="^[0-9a-fA-F]{64}$")
+
+
+class _OwnModels(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    choice: Literal["any", "listed", "fixed"]
+    models: List[_OwnModel] = Field(max_length=node_policy.OWN_MODELS_MAX)
+
+
 class _NodePolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     api_formats: _APIFormats
     mode_lapse_seconds: int = Field(ge=node_policy.LAPSE_MIN, le=node_policy.LAPSE_MAX)
     model_source: Literal["internet", "catalogue", "cache"]
+    own_models: Optional[_OwnModels] = None
 
 
 def _node_policy_body(p: dict) -> dict:
@@ -1323,6 +1348,7 @@ def _node_policy_body(p: dict) -> dict:
         "api_formats": p["api_formats"],
         "mode_lapse_seconds": p["mode_lapse_seconds"],
         "model_source": p["model_source"],
+        "own_models": p["own_models"],
         "changed_by": p.get("changed_by", ""),
         "changed_at": at.isoformat() if at else None,
     }
@@ -1353,6 +1379,8 @@ async def put_node_policy(
         row = await node_policy.set_policy(
             pool, req.model_dump(), changed_by=caller.changed_by
         )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
     except Exception as e:
         _logger.error("NODE policy change not saved: %s", e)
         raise HTTPException(

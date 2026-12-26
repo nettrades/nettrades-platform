@@ -31,7 +31,7 @@ The model is the one the request names, unless the administrator's [rule](model-
 1. This Coordinator's NODEs serve the request, when they have the model and are free and quick enough.
 2. Otherwise the [RPC cluster](rpc-clusters.md) that is started, or a registered data-centre engine (#180), the quickest first. An engine is used only for its own models, and a registered one only up to its data-class ceiling.
 3. If an engine fails before it has sent any of its answer, the next one is asked.
-4. With nothing qualifying, the answer is 503 with `Retry-After: 30`.
+4. With nothing qualifying, the answer is 503 with `Retry-After: 30`. When nothing here has the model at all, it is 404.
 
 Without a model name, the [installation's default](model-rules.md#when-a-request-names-no-model) answers, for example the model of the RPC cluster while one is started.
 
@@ -43,7 +43,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 
 ## What is sent on
 
-- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. No text in it is filtered or replaced (#447). Only the model's name is filled in when it is another one than in the body, and the temperature and seed when the administrator's [rule](model-rules.md) sets them. The caller's key, cookies and other headers never go further, and redirects are not followed.
+- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. No text in it is filtered or replaced (#447), with one addition: a streamed request also asks the engine for the number of tokens (`stream_options.include_usage`), and the caller gets that last event only when they asked for it themselves. Also, the model's name is filled in when it is another one than in the body, and the temperature and seed when the administrator's [rule](model-rules.md) sets them. The caller's key, cookies and other headers never go further, and redirects are not followed.
 - **Answer:** the engine's answer comes back unchanged, and streamed chunks are passed on as they arrive. The engine's key never reaches the caller.
 - **Waiting:** if no engine has begun a streamed answer after 10 seconds, the answer's headers are sent. A comment line (`: waiting for the model`) then follows every 15 seconds, so that nothing in between closes the connection. OpenAI clients skip comment lines.
 
@@ -54,6 +54,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 | 200 | The engine's answer |
 | 401, 403, 429 | The key: missing or invalid, without the scope, over quota ([Application keys](application-keys.md)). It is checked before the body is read |
 | 403, code `model_not_allowed` | The administrator's [rule](model-rules.md) refuses the model; the message says what to ask for |
+| 404, code `model_not_found` | Nothing here has the model: no NODE, no cluster, and no registered engine, not even one that is switched off, and the administrator's rule doesn't name it either. The message names up to ten models to ask for. Asking again doesn't help |
 | 413 | The body is larger than 32 MB (`NETTRADES_MAX_CHAT_BODY_MB`). Pictures count as the base64 text they are sent as |
 | 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
 | 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |
@@ -67,10 +68,12 @@ Errors are in the OpenAI shape: `{"error": {"message", "type", "code"}}`. Once a
 
 ## Records
 
-When a request ends, it writes one row in `nettrades_inference_request` (migrations 0014, 0017 and 0020):
+When a request ends, it writes one row in `nettrades_inference_request` (migrations 0014, 0017, 0020 and 0045):
 - **who:** the key ID, its owner and workspace;
 - **what and where:** the model asked for and the one that answered (`served_model`), where it ran (`local`, `cluster`, or `provider` with the engine's name), how many engines were tried (`attempts`), and the data class;
 - **outcome:** whether it was streamed, the status (`ok`, `engine_error`, `interrupted`, `no_placement`) and the HTTP status;
-- **usage:** the token counts the engine reports, the router's own time in microseconds (`route_us`), the time to the first streamed chunk, and the duration.
+- **usage:** the token counts the engine reports, or an estimate when it reports none (`usage_estimated`), the router's own time in microseconds (`route_us`), the time to the first streamed chunk, and the duration.
+
+**When the caller leaves** before the answer is complete, the engine stops working on it, streamed or not. The record says `interrupted`, with HTTP status 499 when nothing had been sent. What was used until then still counts, as an estimate.
 
 No row holds the prompt, the answer or a key, and neither does the service log. Inside one workspace (`tenancy.workspace_scope`), sessions read only that workspace's rows.
