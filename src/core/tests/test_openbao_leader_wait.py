@@ -61,6 +61,8 @@ FAKE_BAO = textwrap.dedent(r"""
         st["sealed"] = False
     elif a[:2] == ["secrets", "enable"]:
         write("secrets enable")
+    elif a[:1] == ["write"]:
+        write("write " + next(x for x in a[1:] if "/" in x))
     elif a[:2] == ["policy", "write"]:
         sys.stdin.read(); write("policy " + a[2])
     elif a[:2] == ["token", "create"]:
@@ -112,6 +114,7 @@ def test_first_run_waits_until_the_node_is_active(tmp_path):
         "policy nettrades-read",
         "policy nettrades-recover",
     ]
+    assert "write transit/keys/nettrades-files" in st["writes"]
     assert (secrets / "app" / "openbao_token").read_text() == "s.token"
     assert "initialisation complete" in r.stdout
 

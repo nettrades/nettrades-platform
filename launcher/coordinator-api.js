@@ -68,8 +68,21 @@ async function call(deps, method, path, body) {
 // What passOn() passes on, and nothing else. The admin console has the same
 // list (PASSED_ON in deploy/docker/nettrades-ui/app/admin.py).
 const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
+const FIELD = 'fld_[0-9A-Z]{26}';
+const PERSON = 'prn_[0-9A-Z]{26}';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
+    ['GET', 'audit'],
+    ['GET', 'settings'],
+    ['PUT', 'settings/[a-z][a-z0-9_.]{2,99}'],
+    ['GET', 'identity/people'],
+    ['GET', 'review-fields/overview'],
+    ['POST', 'review-fields'],
+    ['PUT', `review-fields/${FIELD}`],
+    ['DELETE', `review-fields/${FIELD}`],
+    ['GET', `review-fields/${FIELD}/reviewers`],
+    ['PUT', `review-fields/${FIELD}/reviewers/${PERSON}`],
+    ['DELETE', `review-fields/${FIELD}/reviewers/${PERSON}`],
     ['GET', 'jobs'],
     ['PUT', 'jobs/[a-z][a-z0-9_.]{2,63}'],
     ['POST', 'jobs/[a-z][a-z0-9_.]{2,63}/run'],

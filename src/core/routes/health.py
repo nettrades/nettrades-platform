@@ -29,6 +29,8 @@ async def readiness_check(request: Request):
     only "ok" or "unavailable" per database, never connection details.
     """
     databases = await db.check_pools(getattr(request.app.state, "db", None))
+    listener = getattr(request.app.state, "change_listener", None)
+    heard = listener is not None and listener.listening
     ok = all(v == "ok" for v in databases.values())
     return JSONResponse(
         status_code=200 if ok else 503,
@@ -36,5 +38,9 @@ async def readiness_check(request: Request):
             "status": "ok" if ok else "degraded",
             "service": "langgraph",
             "databases": databases,
+            # Whether changes made on another replica arrive at once. When
+            # not, they arrive when the settings are read again, so this
+            # replica is ready all the same.
+            "changes": "listening" if heard else "reconnecting",
         },
     )

@@ -23,8 +23,7 @@
 #   mark_read(), mark_all_read()
 #                 one read row per principal: a workspace or role
 #                 notification read by one member stays unread for the rest.
-#   prune()       deletes notifications older than NETTRADES_NOTIFICATION_DAYS
-#                 (default 90, at least 1). app.py runs it daily.
+#   prune()       deletes old notifications; retention.py calls it daily.
 #
 #   NODE health: watch_node_health(monitor) registers, once, the callbacks
 #   that tell admins and operators when a NODE goes offline, and when a NODE
@@ -37,7 +36,6 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-import os
 import re
 from typing import Any, Iterable, Optional
 
@@ -56,10 +54,12 @@ KINDS = (
     "invitation_accepted",
     "security",
     "job_failed",
+    "review_asked",
+    "review_answered",
+    "review_unanswered",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")
-DEFAULT_DAYS = 90
 MAX_LIST = 200
 _LINK = re.compile(r"^/[A-Za-z0-9/_.~?=&%-]{0,199}$")
 # Control characters. A title is one line, so it loses line breaks and tabs
@@ -88,19 +88,6 @@ def configure(pool) -> None:
     """The pool the NODE health callbacks write with (app.py lifespan)."""
     global _pool
     _pool = pool
-
-
-def retention_days() -> int:
-    raw = os.environ.get("NETTRADES_NOTIFICATION_DAYS", "").strip()
-    if not raw:
-        return DEFAULT_DAYS
-    try:
-        days = int(raw)
-    except ValueError:
-        raise Invalid("NETTRADES_NOTIFICATION_DAYS must be a whole number") from None
-    if not 1 <= days <= 3650:
-        raise Invalid("NETTRADES_NOTIFICATION_DAYS must be from 1 to 3650")
-    return days
 
 
 def _text(
@@ -338,10 +325,9 @@ async def mark_all_read(pool, principal_id: str) -> int:
                 return cur.rowcount
 
 
-async def prune(pool, *, days: Optional[int] = None) -> int:
-    """Delete notifications older than the retention, in short transactions,
+async def prune(pool, *, days: int) -> int:
+    """Delete notifications older than so many days, in short transactions,
     so that nobody waits however many there are. Returns how many."""
-    days = retention_days() if days is None else days
     deleted, portion = 0, 5000
     while True:
         async with pool.connection() as conn:

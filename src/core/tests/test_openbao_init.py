@@ -750,3 +750,82 @@ def test_admin_secret_names_are_checked(ready):
     for bad in ("1bad", "a b", "x;y", ""):
         r = ready.script("admin-put", bad, stdin="v")
         assert r.returncode != 0 and "invalid" in r.stderr
+
+
+# ---- the key of the file store (#274) ----------------------------------------
+FILES_KEY = "transit/{}/nettrades-files"
+
+
+def test_the_coordinator_can_use_the_key_of_the_files_and_no_more(ready):
+    """Through the code of the file store, and with the CLI for the rest."""
+    import asyncio
+
+    import file_store
+
+    address = ready.env["BAO_ADDR"]
+    token_file = ready.secrets / "provider" / "openbao_provider_token"
+
+    async def use():
+        keys = file_store.Transit(address, token_file)
+        wrapped = await keys.new_key("tnt_a")
+        key = await keys.open("tnt_a", wrapped)
+        again = file_store.Transit(address, token_file)
+        assert await again.open("tnt_a", wrapped) == key and len(key) == 32
+        with pytest.raises(file_store.Unavailable):
+            await again.open("tnt_b", wrapped)
+
+    asyncio.run(use())
+
+    tok = provider_token(ready)
+    for args in (
+        ("read", FILES_KEY.format("keys")),
+        ("read", "transit/export/encryption-key/nettrades-files"),
+        ("delete", FILES_KEY.format("keys")),
+        ("write", "-f", "transit/keys/another"),
+        ("write", "transit/keys/nettrades-files/config", "deletion_allowed=true"),
+    ):
+        r = ready.bao(*args, token=tok)
+        assert "permission denied" in r.stderr, args
+    # The services' token can't open a data key.
+    r = ready.bao(
+        "write",
+        FILES_KEY.format("decrypt"),
+        "ciphertext=vault:v1:AAAA",
+        token=ready.token(),
+    )
+    assert "permission denied" in r.stderr
+
+
+def test_an_existing_install_gets_the_key_once_and_keeps_it(ready, tmp_path):
+    """A token from before the file store: the next `ensure` prepares the key.
+    Another `ensure` changes neither the key nor the token."""
+    import asyncio
+
+    import file_store
+
+    token_file = ready.secrets / "provider" / "openbao_provider_token"
+    keys = file_store.Transit(ready.env["BAO_ADDR"], token_file)
+    wrapped = asyncio.run(keys.new_key("tnt_a"))
+
+    # As it was: a policy without the key. The script's own functions write it.
+    (tmp_path / "lib").symlink_to(SCRIPT.parent / "lib")
+    functions = SCRIPT.read_text().split('\ncase "${1:-ensure}" in')[0]
+    policy = 'path "secret/data/nettrades-providers/*" { capabilities = ["read"] }'
+    old = tmp_path / "old.sh"
+    old.write_text(
+        f"{functions}\nacquire_root\nprintf '%s' '{policy}' | bao env"
+        ' BAO_TOKEN="$ROOT_TOKEN" bao policy write nettrades-providers -\n'
+        "release_root\n"
+    )
+    r = subprocess.run(["bash", old], env=ready.env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    with pytest.raises(file_store.Unavailable):
+        asyncio.run(keys.new_key("tnt_a"))
+
+    r = ready.script("ensure")
+    assert "preparing the key of the file store" in r.stdout + r.stderr
+    token = provider_token(ready)
+    r = ready.script("ensure")
+    assert "preparing the key" not in r.stdout + r.stderr
+    assert provider_token(ready) == token
+    assert len(asyncio.run(keys.open("tnt_a", wrapped))) == 32

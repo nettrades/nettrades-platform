@@ -1371,13 +1371,15 @@
 
         // ─── Which model answers in the organisation (#445) ───
         // Only in a Launcher that administers a Coordinator: the panel
-        // (model-rule.js) comes after the given element when it does.
+        // (model-rule.js) comes after the given element when it does, and
+        // then the other settings of the Coordinator (settings-list.js).
         async function modelRulePanel(after) {
             const r = await window.api.operationalModeGet();
             if (!r || r.scope !== 'organisation') return;
-            const panel = ModelRule.panel({ call: (method, path, body) => window.api.coordinatorRequest({ method, path, body }) });
-            after.after(panel);
-            panel.refresh();
+            const call = (method, path, body) => window.api.coordinatorRequest({ method, path, body });
+            const panels = [ModelRule.panel({ call }), ExpertsAdmin.panel({ call }), SettingsList.panel({ call })];
+            after.after(...panels);
+            for (const panel of panels) panel.refresh();
         }
 
         // ─── The API formats of the NODE (#184) ───

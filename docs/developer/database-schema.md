@@ -93,7 +93,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_failure_log` | One row each time a failover tier fires | Shipped (0001) |
 | `nettrades_secrets`, `nettrades_secrets_audit` | Operator-configurable secrets (ADR-015) and each access to them | Shipped (0001) |
 | `nettrades_admin_audit` | One row per state-changing admin-console action, with before and after | Shipped (0001) |
-| `nettrades_egress_audit` | One row per outbound connection to a system outside the tenant's network | Shipped (0001) |
+| `nettrades_egress_audit` | One row per outbound connection to a system outside the tenant's network; [by month](settings-and-retention.md#records-by-the-month) | Shipped (0001) |
 | `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed), revocable before use (#337, 0011), and each NODE's own credential (#162) | Shipped (0003, 0011) |
 | `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
 | `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010); a record per change | Shipped (0005, 0010) |
@@ -110,12 +110,17 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_signin_event` | Sign-ins and refusals with the principal ID and a reason; no token, no Keycloak ID (#261) | Shipped (0009) |
 | `nettrades_application_key`, `nettrades_application_key_change` | Application keys for the public API: SHA-256 hash and last 4 characters only, owner, workspace, scopes, expiry, quotas and usage; a record per change (#179) | Shipped (0013) |
 | `nettrades_wireguard_peer`, `nettrades_wireguard_change` | WireGuard peers: a principal's device or a NODE, its public key (never a private key), its address in `NETTRADES_WG_SUBNET` and its allowed networks, revoked or not; a record per add and revoke (#265) | Shipped (0015) |
-| `nettrades_notification`, `nettrades_notification_read` | Notifications for one principal, a workspace's members or tenant roles (admin and operator for NODEs, the mode and providers); one read row per principal; deleted after `NETTRADES_NOTIFICATION_DAYS` (#266) | Shipped (0016) |
+| `nettrades_notification`, `nettrades_notification_read` | Notifications for one principal, a workspace's members or tenant roles (admin and operator for NODEs, the mode and providers); one read row per principal; deleted after `retention.notifications_days` (#266) | Shipped (0016) |
 | `nettrades_inference_request` | One row per request to the OpenAI-compatible API: key, owner, workspace, model asked for and served, where it ran (NODEs, RPC cluster or registered engine), engines tried, data class, status, tokens and timings; never the prompt, the answer or a key (#26, #435, #437) | Shipped (0014, 0017, 0020) |
 | `nettrades_router_policy`, `nettrades_router_policy_change` | The [AI Router](ai-router.md)'s settings, one row: failover, attempts, wait target, time to begin, the list for `auto`; a record per change (#435) | Shipped (0017) |
 | `nettrades_model_rule`, `nettrades_model_rule_change` | [Which model answers](model-rules.md): one rule for the organisation (no workspace) and one for each workspace that has its own; a record per change, with the rule before and after (#437) | Shipped (0019) |
 | `nettrades_key_file_event` | When a [recovery kit](backup-and-restore.md#5-recovery-kit-key-files) was made (its time and SHA-256) and when the key files last changed; never a key, a passphrase or a place (#240) | Shipped (0022) |
 | `nettrades_job`, `nettrades_job_change`, `nettrades_job_run` | [Background jobs](background-jobs.md): settings of each job, a record per change, and the queue with its history (#273) | Shipped (0023) |
+| `nettrades_node_change` | A record per change of who may join as a NODE: token made or revoked, NODE let in or revoked (#275) | Shipped (0024) |
+| `nettrades_audit` (view) | [Every change record](changes-and-audit.md) of the tables above, with the same columns (#275) | Shipped (0024) |
+| `nettrades_setting`, `nettrades_setting_change` | [Settings](settings-and-retention.md) that an administrator changed, and a record per change (#277) | Shipped (0025) |
+| `nettrades_file`, `nettrades_file_key`, `nettrades_file_change` | [Files](files.md) of a workspace: name, kind, type, size, SHA-256, who and when, never the content; the tenant's data keys, wrapped by OpenBao; a record per upload, refusal and deletion, without names (#274) | Shipped (0026) |
+| `nettrades_review_field`, `nettrades_reviewer`, `nettrades_field_reviewer`, `nettrades_review_item`, `nettrades_review_ask`, `nettrades_review_change` | [Questions to the organisation's experts](expert-review.md): subjects, who answers for them, the questions with their answers, who was asked, and a record per change without the texts (#238) | Shipped (0027) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

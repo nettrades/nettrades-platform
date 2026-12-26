@@ -62,7 +62,6 @@ def execute(dsn, sql, *args):
 
 @pytest.fixture
 def infra(pg_database, monkeypatch):
-    monkeypatch.delenv("NETTRADES_NOTIFICATION_DAYS", raising=False)
     monkeypatch.setattr(nt, "_reported_offline", set())
     dsn = pg_database()
     sm.migrate(dsn, INFRA, log=lambda *_: None)
@@ -260,7 +259,7 @@ def test_reading_is_per_principal(infra):
     assert seen(infra, p["rex"], unread_only=True) == [other]
 
 
-def test_prune_deletes_old_notifications_and_their_reads(infra, monkeypatch):
+def test_prune_deletes_old_notifications_and_their_reads(infra):
     p = people(infra)
     old = notify(infra, principal_id=p["ada"])
     new = notify(infra, principal_id=p["ada"])
@@ -271,13 +270,10 @@ def test_prune_deletes_old_notifications_and_their_reads(infra, monkeypatch):
         " WHERE notification_id = %s",
         old,
     )
-    assert run(infra, nt.prune) == 1
+    assert run(infra, lambda pool: nt.prune(pool, days=92)) == 0
+    assert run(infra, lambda pool: nt.prune(pool, days=90)) == 1
     assert seen(infra, p["ada"]) == [new]
     assert rows(infra, "SELECT count(*) FROM nettrades_notification_read") == [(0,)]
-
-    monkeypatch.setenv("NETTRADES_NOTIFICATION_DAYS", "0")
-    with pytest.raises(nt.Invalid):
-        nt.retention_days()
 
 
 # -----------------------------------------------------------------------------

@@ -1,6 +1,7 @@
-"""The Coordinator's web pages (nettrades-ui): the chat, the sign-in page and the
-admin console run only the scripts this app serves, load nothing from another
-site, and show what they get from a model, a NODE or a person as text.
+"""The Coordinator's web pages (nettrades-ui): the chat, the pages around the
+sign-in and the admin console run only the scripts this app serves, load nothing
+from another site, and show what they get from a model, a NODE or a person as
+text.
 
 Part of this is a rule for the browser (the Content Security Policy that
 app/headers.py sends) and part is how the pages are written. Both are checked
@@ -26,6 +27,7 @@ import pytest
 from conftest import REPO
 
 UI = REPO / "deploy" / "docker" / "nettrades-ui"
+TESTS = REPO / "src" / "core" / "tests"
 PAGES = sorted((UI / "templates").glob("*.html"))
 SCRIPTS = sorted((UI / "static").glob("*.js"))
 STYLES = sorted((UI / "static").glob("*.css"))
@@ -38,23 +40,24 @@ SHARED = [
         re.M,
     )
 ]
-ADMIN = {"uid": 2, "username": "ada", "name": "Ada", "is_admin": True}
+ADMIN = {"id": "prn_ada", "name": "Ada", "roles": ["admin"], "is_admin": True}
+MEMBER = {**ADMIN, "roles": ["member"], "is_admin": False}
+AUDITOR = {**ADMIN, "roles": ["auditor"], "is_admin": False}
 
 _DRIVER = textwrap.dedent("""
-    import base64, json, os, sys
+    import json, sys
     sys.path.insert(0, {ui!r})
+    sys.path.append({tests!r})
     from fastapi.testclient import TestClient
-    from itsdangerous import TimestampSigner
     import app.main as m
+    import ui_session
 
     c = TestClient(m.app, client=("127.0.0.1", 5000), raise_server_exceptions=False)
     out = []
     for path, user in json.loads(sys.argv[1]):
         headers = {{"accept": "text/html"}}
         if user:
-            raw = base64.b64encode(json.dumps({{"user": user}}).encode())
-            cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(raw).decode()
-            headers["cookie"] = "nettrades_admin_session=" + cookie
+            headers["cookie"] = ui_session.cookie(m, user)
         r = c.get(path, headers=headers, follow_redirects=False)
         out.append([r.status_code, dict(r.headers), r.text])
     print("RESULT" + json.dumps(out))
@@ -71,7 +74,12 @@ def get(*requests, env=None):
         **(env or {}),
     }
     r = subprocess.run(
-        [sys.executable, "-c", _DRIVER.format(ui=str(UI)), json.dumps(requests)],
+        [
+            sys.executable,
+            "-c",
+            _DRIVER.format(ui=str(UI), tests=str(TESTS)),
+            json.dumps(requests),
+        ],
         env=full_env,
         capture_output=True,
         text=True,
@@ -96,12 +104,12 @@ def rules(headers):
 def answers():
     asked = {
         "chat": ("/", None),
-        "sign-in": ("/admin/login", None),
+        "sign-in": ("/auth/signed-out", None),
         "admin": ("/admin", ADMIN),
-        "refused": ("/admin", {**ADMIN, "is_admin": False}),
+        "refused": ("/admin", MEMBER),
         "to sign-in": ("/admin", None),
         "missing": ("/no-such-page", None),
-        "api": ("/api/health", None),
+        "api": ("/ui/health", None),
         "script": ("/static/chat.js", None),
     }
     return dict(zip(asked, get(*asked.values())))
@@ -164,9 +172,25 @@ def test_only_the_studio_that_was_set_up_may_be_shown_inside_the_console():
         assert frames(odd) is None, odd
 
 
+def test_the_console_shows_each_role_what_it_can_use():
+    (_, _, admin), (status, _, auditor) = get(("/admin", ADMIN), ("/admin", AUDITOR))
+    assert status == 200
+    tabs = [set(re.findall(r'data-tab="(\w+)"', page)) for page in (admin, auditor)]
+    # Who answers for a subject, and what this app does itself, such as a
+    # backup, is for administrators.
+    assert tabs[0] - tabs[1] == {"backup", "containers", "experts", "studio", "voice"}
+    assert {"changes", "settings"} <= tabs[1]
+
+
+def test_a_page_that_needs_a_person_leads_to_the_sign_in_and_back():
+    ((status, headers, _),) = get(("/admin?tab=nodes", None))
+    assert status == 303
+    assert headers["location"] == "/auth/login?next=%2Fadmin%3Ftab%3Dnodes"
+
+
 def test_names_are_put_into_the_pages_as_text():
     name = '"><script src=//x.example></script>'
-    user = {**ADMIN, "username": name, "name": name}
+    user = {**ADMIN, "name": name}
     for status, _, text in get(("/", user), ("/admin", user)):
         assert status == 200
         assert name not in text and html.escape(name, quote=False)[2:] in text
@@ -196,7 +220,12 @@ class _Page(HTMLParser):
 
 
 def test_there_are_pages_and_scripts_to_check():
-    assert [p.name for p in PAGES] == ["admin.html", "index.html", "login.html"]
+    assert [p.name for p in PAGES] == [
+        "admin.html",
+        "experts.html",
+        "index.html",
+        "signin.html",
+    ]
     assert {"admin.js", "chat.js", "theme.js"} <= {p.name for p in SCRIPTS}
 
 
@@ -235,7 +264,7 @@ def test_a_script_never_reads_text_as_html_and_names_no_other_site(path):
 
 def test_the_image_shares_files_with_the_launcher():
     # How a page is built, the formatter of the answers, the buttons of the
-    # operational mode, and which model answers.
+    # operational mode, which model answers, and the other settings.
     assert [p.name for p in SHARED] == [
         "dom.js",
         "markdown.js",
@@ -243,6 +272,10 @@ def test_the_image_shares_files_with_the_launcher():
         "mode-switch.css",
         "model-rule.js",
         "model-rule.css",
+        "settings-list.js",
+        "settings-list.css",
+        "experts-admin.js",
+        "experts-admin.css",
     ]
     dockerfile = (UI / "Dockerfile").read_text(encoding="utf-8")
     assert "\nCOPY deploy/docker/nettrades-ui/static/ ./static/\n" in dockerfile

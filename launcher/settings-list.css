@@ -1,0 +1,28 @@
+/* =============================================================================
+   FILE: launcher/settings-list.css
+   PURPOSE:
+     How the settings of the Coordinator look (settings-list.js), in the
+     Launcher and in the admin console, light and dark. The colours of the
+     page are used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.settings-list { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.settings-list h3, .settings-list p, .settings-list ul { margin: 0; }
+.settings-list ul { padding: 0; list-style: none; }
+.settings-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 14px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.settings-list h3 + ul { margin-top: 12px; }
+.settings-list-about { flex: 1 1 22em; }
+.settings-list-about label { display: block; margin: 0; font-size: inherit; color: inherit; }
+.settings-list small { font-size: 12px; color: var(--muted, #8a9bb5); }
+.settings-list-value { display: flex; align-items: center; gap: 8px; }
+.settings-list input[type="number"] {
+    width: 6.5em; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit; text-align: end;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.settings-list :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.settings-list button:disabled { opacity: 0.45; cursor: default; }
+.settings-list-status { flex-basis: 100%; font-size: 13px; }
+.settings-list-status:empty { display: none; }
+.settings-list-answers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.settings-list .failed { color: var(--danger, #ff7b72); }
