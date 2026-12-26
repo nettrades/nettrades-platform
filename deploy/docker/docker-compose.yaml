@@ -77,6 +77,7 @@ volumes:
   odoo_data:
   prometheus_data:
   grafana_data:
+  alertmanager_data:
   langgraph_data:
   # Uploaded files, encrypted (#274), and the signatures of the scanner.
   files_data:
@@ -94,7 +95,7 @@ services:
   # 1. TRAEFIK - Reverse Proxy with Automatic Let's Encrypt SSL
   # =========================================================================
   traefik:
-    image: traefik:v3.6.13@sha256:34d5089d0b414945342848518b383f11f5b3a645504ed87b77ffeb9d683d0e48
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     command:
       - --providers.docker=true
       - --providers.docker.endpoint=unix:///var/run/docker.sock
@@ -183,7 +184,7 @@ services:
   # 4. VALKEY - BSD-licensed in-memory store (sessions, ORM cache, bus)
   # =========================================================================
   valkey:
-    image: valkey/valkey:8.1.13-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     container_name: valkey
     # Valkey MUST use runc - performance critical for caching
     runtime: ${RUNTIME_VALKEY:-}
@@ -828,7 +829,7 @@ services:
     # If you do, stop vllm-demo first:
     #   docker rm -f vllm-demo
     profiles: ["dynamo"]
-    image: nvcr.io/nvidia/ai-dynamo/dynamo-frontend:1.3.1@sha256:5a5eac97d20a539de242faa4b14ef0083730e525769068e52041d1da66c3dec6
+    image: nvcr.io/nvidia/ai-dynamo/dynamo-frontend:1.8.0@sha256:5076ba9adca051e464ad28778695be124a89fad318d467c9a5aedf67b13385eb
     container_name: dynamo
     # GPU requires runc - gVisor does not support GPU passthrough
     runtime: ${RUNTIME_DYNAMO:-}
@@ -1074,6 +1075,8 @@ services:
       - "127.0.0.1:9093:9093"
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # Silences and which alerts were sent
+      - alertmanager_data:/alertmanager
     security_opt:
       - no-new-privileges:true
     logging:
@@ -1295,7 +1298,7 @@ services:
   # in a different form.
   # =========================================================================
   openbao:
-    image: ghcr.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
     container_name: openbao
     restart: unless-stopped
     networks:
@@ -1355,7 +1358,7 @@ services:
   #   deploy/docker/secrets/app/openbao_token             -> here and the services that read secrets
   # =========================================================================
   openbao-unseal:
-    image: ghcr.io/openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    image: ghcr.io/openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
     container_name: openbao-unseal
     restart: unless-stopped
     # Must be able to read the 0600 files: they are owned by whoever ran the

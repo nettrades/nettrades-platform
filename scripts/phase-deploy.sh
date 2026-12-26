@@ -3,13 +3,12 @@
 # FILE: scripts/phase-deploy.sh
 # =============================================================================
 # PURPOSE:
-#   Phase 2: Single-VM Docker deployment with Hub/Spoke/Addon detection.
-#   This script detects the environment and deploys appropriately:
-#     - HUB   : Full NETTRADES stack (Odoo, Dynamo, LangGraph, etc.)
-#     - SPOKE : Lightweight agent only (no Odoo, no DB)
-#     - ADDON : Add NETTRADES to an existing Odoo installation
+#   Phase 2: installs what the chosen profile says, and guesses nothing:
+#     - a GPU worker (profile "node", formerly "spoke"): install-spoke.sh.
+#       It needs no Docker.
+#     - everything else: the Coordinator's services on this computer.
 #
-#   When in HUB mode, it performs the full original deployment steps:
+#   For the Coordinator:
 #   1. Create required directories.
 #   2. Download models (ModelScope first, then Hugging Face; the Dynamo
 #      model only with an NVIDIA GPU or --with-dynamo).
@@ -23,20 +22,6 @@
 #   10. Verify service health.
 #   11. Ensure Let's Encrypt certificate.
 #   12. Display final status.
-#
-# UPDATES (2026-08):
-#   - Added Hub/Spoke/Addon detection logic.
-#   - Spoke nodes install only lightweight agent (no Odoo, no DB).
-#   - Detection of existing Odoo installations.
-#   - Detection of existing NETTRADES sub-hubs on the network.
-#   - Support for adding NETTRADES to existing Odoo installations.
-#   - All original deployment steps preserved for HUB mode.
-#
-#   UPDATES (2026-08):
-#   - Improved Hub/Spoke/Addon detection:
-#     * If --force and .env is missing, force HUB mode (fresh install).
-#     * If Odoo is running in a Docker container, treat as HUB (not ADDON).
-#   - All original deployment steps preserved for HUB mode.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -67,13 +52,19 @@ ENVIRONMENT="${ENVIRONMENT:-development}"
 # even though the operator asked for --force. Diagnosed 2026-11-16.
 #
 # Precedence: argv overrides env. If both set FORCE, FORCE=true.
+#
+# RESET_DATA deletes data, so a variable that happens to be set isn't enough:
+# it counts here as --reset-data, or from nettrades-setup.sh, which has asked
+# for the confirmation (RESET_DATA_CONFIRMED).
 # -----------------------------------------------------------------------------
+[[ "${RESET_DATA_CONFIRMED:-false}" == true ]] || RESET_DATA=false
 for _arg in "$@"; do
     case "$_arg" in
         --force)   FORCE=true ;;
         --auto)    AUTO=true ;;
         --upgrade) UPGRADE=true ;;
         --with-dynamo) WITH_DYNAMO=true ;;
+        --reset-data) RESET_DATA=true ;;
     esac
 done
 unset _arg
@@ -81,6 +72,8 @@ export FORCE AUTO UPGRADE
 
 REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
 RESET_DATA="${RESET_DATA:-false}"
+# What --reset-data deletes has to be set up again, by all of this phase.
+[[ "$RESET_DATA" != true ]] || FORCE=true
 WITH_CUVS="${WITH_CUVS:-false}"
 # --with-dynamo: download the Dynamo (vLLM) model even without an NVIDIA GPU.
 WITH_DYNAMO="${WITH_DYNAMO:-false}"
@@ -93,13 +86,6 @@ export FORCE WITH_CUVS WITH_DYNAMO WITH_FINETUNE WITH_GROVE WITH_KAI WITH_ROUTER
 
 WITH_WINDOWS_LAUNCHER="${WITH_WINDOWS_LAUNCHER:-false}"
 export WITH_WINDOWS_LAUNCHER
-
-# -----------------------------------------------------------------------------
-# Network setup (needed for both hub and spoke)
-# -----------------------------------------------------------------------------
-if ! grep -q "^web$" < <(docker network ls --format '{{.Name}}'); then
-    docker network create web
-fi
 
 # Set PROJECT_ROOT if not already set
 if [ -z "${PROJECT_ROOT:-}" ]; then
@@ -119,6 +105,8 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/installation-data.sh
+source "$SCRIPT_DIR/lib/installation-data.sh"
 # shellcheck source=lib/published-host.sh
 source "$SCRIPT_DIR/lib/published-host.sh"
 # shellcheck source=lib/ports.sh
@@ -134,135 +122,28 @@ if [[ "$(detect_wsl)" == true ]]; then
 fi
 export IS_WSL
 
-# -----------------------------------------------------------------------------
-# Auto-detect GPU and pick the compose invocation (shared helper)
-# -----------------------------------------------------------------------------
-# shellcheck source=lib/compose-gpu.sh
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
-
 # =============================================================================
-# HUB / SPOKE / ADDON DETECTION (IMPROVED)
+# WHAT TO INSTALL
 # =============================================================================
-DETECTION_MODE="${DETECTION_MODE:-auto}"  # auto, hub, coordinator (sub-hub), spoke, addon
-
-detect_environment() {
-    log_step "Detecting deployment environment..."
-
-    local is_hub=false
-    local has_odoo=false
-    local has_nettrades=false
-    local sub_hub_found=false
-    local odoo_in_docker=false
-
-    # ---- Check if we should force HUB mode ----
-    # If FORCE is true, assume HUB deployment (fresh install)
-    if [[ "$FORCE" == true ]]; then
-        log_info "Force mode – forcing HUB deployment."
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB (forced)"
-        export DEPLOYMENT_MODE
-        return
-    fi
-
-    # ---- Check if Odoo is installed locally (on the host) ----
-    if command -v odoo &>/dev/null || pgrep -f odoo >/dev/null; then
-        has_odoo=true
-        log_info "Odoo detected locally (process)"
-    fi
-
-    # ---- Check if Odoo port 8069 is open ----
-    if nc -z "$(published_host)" 8069 2>/dev/null || curl -s --connect-timeout 2 "http://$(published_host):8069" >/dev/null 2>&1; then
-        # Check if the process listening on 8069 is a Docker container
-        if command -v docker &>/dev/null; then
-            # Find the container that exposes port 8069
-            CONTAINER_ID=$(docker ps --filter "publish=8069" --format "{{.ID}}" 2>/dev/null | head -1)
-            if [[ -n "$CONTAINER_ID" ]]; then
-                # Check if this container is part of the current compose project (by label)
-                PROJECT_NAME=$(basename "$PROJECT_ROOT" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]//g')
-                COMPOSE_PROJECT=$(docker inspect "$CONTAINER_ID" --format '{{index .Config.Labels "com.docker.compose.project"}}' 2>/dev/null)
-                if [[ "$COMPOSE_PROJECT" == "$PROJECT_NAME" ]]; then
-                    odoo_in_docker=true
-                    log_info "Odoo is running in a Docker container from the current compose project – not an external installation."
-                else
-                    # It's a Docker container but not from our project – treat as external.
-                    has_odoo=true
-                    log_info "Odoo detected on port 8069 (external Docker container)."
-                fi
-            else
-                # Port open but not a Docker container – could be a native service.
-                has_odoo=true
-                log_info "Odoo detected on port 8069 (native process)."
-            fi
-        else
-            # Docker not available – assume it's a native service.
-            has_odoo=true
-            log_info "Odoo detected on port 8069."
-        fi
-    fi
-
-    # ---- Check if NETTRADES tables exist ----
-    if [[ "$has_odoo" == true ]] && command -v psql &>/dev/null; then
-        # Try to connect to the database (may need password)
-        if grep -q 1 < <(PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -t -c "SELECT 1 FROM information_schema.tables WHERE table_name='nettrades_users'" 2>/dev/null); then
-            has_nettrades=true
-            log_info "NETTRADES tables detected in Odoo database"
-        fi
-    fi
-
-    # ---- Check for sub-hub on the network (mDNS) ----
-    if command -v avahi-browse &>/dev/null; then
-        if grep -q "NETTRADES" < <(avahi-browse -t _nettrades._tcp -r 2>/dev/null); then
-            sub_hub_found=true
-            log_info "NETTRADES sub-hub found on the network"
-        fi
-    fi
-
-    # ---- Check for .nettrades_hub marker file ----
-    if [[ -f "$PROJECT_ROOT/.nettrades_hub" ]]; then
-        is_hub=true
-        log_info "Hub marker file found"
-    fi
-
-    # ---- Determine deployment mode ----
-    if [[ "$DETECTION_MODE" == "hub" ]] || [[ "$is_hub" == true ]]; then
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB"
-    elif [[ "$DETECTION_MODE" == "sub-hub" ]] || [[ "$DETECTION_MODE" == "coordinator" ]] || [[ "${SUB_HUB_MODE:-false}" == "true" ]]; then
-        # A Coordinator (formerly "sub-hub") runs the full stack: the same
-        # deployment as "hub", below. Without this it matched no deployment
-        # block and Phase 2 deployed nothing unless --force was given.
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: Coordinator (full stack)"
-    elif [[ "$DETECTION_MODE" == "spoke" ]] || [[ -n "${HUB_HOST:-}" ]]; then
-        DEPLOYMENT_MODE="spoke"
-        log_success "Deployment mode: SPOKE"
-    elif [[ "$sub_hub_found" == true ]]; then
-        DEPLOYMENT_MODE="spoke"
-        log_success "Deployment mode: SPOKE (sub-hub found on network)"
-    elif [[ "$has_odoo" == true ]] && [[ "$has_nettrades" == true ]]; then
-        DEPLOYMENT_MODE="addon"
-        log_success "Deployment mode: ADDON (Odoo + NETTRADES tables exist)"
-    elif [[ "$has_odoo" == true ]] && [[ "$has_nettrades" == false ]] && [[ "$odoo_in_docker" == false ]]; then
-        # Odoo exists but no NETTRADES tables, and it's NOT a container from our stack – likely an external Odoo.
-        DEPLOYMENT_MODE="addon"
-        log_success "Deployment mode: ADDON (external Odoo exists, NETTRADES tables missing)"
-    elif [[ "$has_odoo" == true ]] && [[ "$odoo_in_docker" == true ]]; then
-        # Odoo is in a container from our project, but no NETTRADES tables – treat as HUB (we are doing a fresh install).
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB (Odoo container from this project, fresh install)"
-    else
-        DEPLOYMENT_MODE="hub"
-        log_success "Deployment mode: HUB (no Odoo or NETTRADES found)"
-    fi
-
-    export DEPLOYMENT_MODE
-}
-
-# Run detection
-detect_environment
+# nettrades-setup.sh says it: DETECTION_MODE is "spoke" for the profile node,
+# and "hub" for the others. When this script is run by itself, a GPU worker is
+# recognised by the address of its Coordinator (HUB_HOST). What else runs on
+# this computer or on the network never changes what is installed.
+# =============================================================================
+case "${DETECTION_MODE:-auto}" in
+    spoke | node) DEPLOYMENT_MODE="spoke" ;;
+    hub | coordinator | sub-hub) DEPLOYMENT_MODE="hub" ;;
+    auto) DEPLOYMENT_MODE="hub"
+        [[ -n "${HUB_HOST:-}" && "${SUB_HUB_MODE:-false}" != true ]] && DEPLOYMENT_MODE="spoke" ;;
+    *)
+        log_error "Unknown DETECTION_MODE '$DETECTION_MODE' (hub, coordinator or spoke)."
+        exit 1
+        ;;
+esac
+export DEPLOYMENT_MODE
 
 # -----------------------------------------------------------------------------
-# SPOKE DEPLOYMENT (Lightweight)
+# GPU WORKER
 # -----------------------------------------------------------------------------
 if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     log_header "SPOKE Deployment - Lightweight Node"
@@ -283,74 +164,22 @@ if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
         --token-file="$TOKEN_FILE"
 fi
 
+# Nothing below works without Docker.
+check_docker || exit 1
+
 # -----------------------------------------------------------------------------
-# ADDON DEPLOYMENT (Add to existing Odoo)
+# Auto-detect GPU and pick the compose invocation (shared helper)
 # -----------------------------------------------------------------------------
-if [[ "$DEPLOYMENT_MODE" == "addon" ]]; then
-    log_header "ADDON Deployment - Adding NETTRADES to Existing Odoo"
+# shellcheck source=lib/compose-gpu.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
 
-    # Detect Odoo installation path
-    ODOO_PATH=""
-    if command -v odoo &>/dev/null; then
-        ODOO_PATH=$(which odoo)
-    elif [[ -d "/usr/lib/python3/dist-packages/odoo" ]]; then
-        ODOO_PATH="/usr/lib/python3/dist-packages/odoo"
-    elif [[ -d "/usr/local/lib/python3.12/dist-packages/odoo" ]]; then
-        ODOO_PATH="/usr/local/lib/python3.12/dist-packages/odoo"
-    fi
-
-    if [[ -z "$ODOO_PATH" ]]; then
-        log_error "Could not detect Odoo installation path. ADDON mode requires Odoo installed on the host."
-        log_info "If you want a full platform deployment, use HUB mode (remove existing containers or set FORCE_HUB=true)."
-        exit 1
-    fi
-
-    log_info "Odoo installation found at: $ODOO_PATH"
-
-    # Copy NETTRADES modules to Odoo addons path
-    ADDONS_PATH="$ODOO_PATH/addons"
-    if [[ -d "$ADDONS_PATH" ]]; then
-        log_step "Copying NETTRADES modules to Odoo addons..."
-        cp -R "$PROJECT_ROOT/odoo-modules/nettrades_"* "$ADDONS_PATH/"
-        log_success "Modules copied"
-    else
-        log_error "Odoo addons path not found: $ADDONS_PATH"
-        exit 1
-    fi
-
-    # Create or update the database schema
-    log_step "Creating NETTRADES tables in existing Odoo database..."
-    DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
-    if [[ -f "$DEPLOY_DIR/init-db.sql" ]]; then
-        # Try to run SQL directly (requires password from .env)
-        if [[ -f "$DEPLOY_DIR/.env" ]]; then
-            # shellcheck source=/dev/null
-            source "$DEPLOY_DIR/.env"
-            PGPASSWORD="$POSTGRES_PASSWORD" psql -h localhost -U odoo -d odoo -f "$DEPLOY_DIR/init-db.sql" 2>/dev/null || {
-                log_warning "Could not execute SQL directly. Trying via Odoo module installation..."
-            }
-        else
-            log_warning ".env not found – skipping direct SQL"
-        fi
-    fi
-
-    # Install NETTRADES modules via Odoo
-    log_step "Installing NETTRADES Odoo modules..."
-    if command -v odoo &>/dev/null; then
-        sudo odoo -d odoo -i nettrades_core --stop-after-init --log-level=info || {
-            log_warning "Odoo module installation failed. Please install manually."
-        }
-    fi
-
-    log_success "Addon deployment completed"
-    exit 0
+# The network that the proxy shares with the services it serves.
+if ! grep -q "^web$" < <(docker network ls --format '{{.Name}}'); then
+    docker network create web
 fi
 
 # =============================================================================
-# HUB DEPLOYMENT – FULL ORIGINAL PHASE-DEPLOY LOGIC
-# =============================================================================
-# The following code is the original phase-deploy.sh, preserved in its entirety.
-# It runs only when DEPLOYMENT_MODE is "hub".
+# THE COORDINATOR'S SERVICES
 # =============================================================================
 
 if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
@@ -370,8 +199,6 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # shellcheck source=lib/env-file.sh
     source "$SCRIPT_DIR/lib/env-file.sh"
     nettrades_ensure_env "$PROJECT_ROOT" || { log_error "Cannot continue without deploy/docker/.env"; exit 1; }
-
-    check_docker || exit 1
 
     # -------------------------------------------------------------------------
     # Set up paths
@@ -394,13 +221,15 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         exit 1
     fi
 
+    # nettrades-setup.sh has asked already. Started on its own, this phase asks.
+    if [[ "$RESET_DATA" == true && "${RESET_DATA_CONFIRMED:-false}" != true ]]; then
+        nettrades_confirm_reset_data "$ENV_FILE" || exit 1
+    fi
+
     # -------------------------------------------------------------------------
     # Source .env to get runtime configuration
     # -------------------------------------------------------------------------
-    set -a
-    # shellcheck source=/dev/null
-    source "$ENV_FILE"
-    set +a
+    nettrades_load_env "$ENV_FILE"
 
     # -------------------------------------------------------------------------
     # Ensure VENV_DIR is available and activate the virtual environment
@@ -431,7 +260,10 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
         local delay=2
         log_step "Waiting for PostgreSQL to become ready..."
         for i in $(seq 1 $retries); do
-            if docker compose exec -T postgres psql -U odoo -d odoo -c "SELECT 1" &>/dev/null; then
+            # Over TCP, like the health check in docker-compose.yaml: while the
+            # image prepares a new volume, a temporary server answers on the
+            # local socket, and it stops again.
+            if docker compose exec -T postgres psql -h 127.0.0.1 -U odoo -d postgres -c "SELECT 1" &>/dev/null; then
                 log_success "PostgreSQL is ready"
                 return 0
             fi
@@ -806,61 +638,9 @@ EOF
         log_info ".env already has LF line endings – skipping dos2unix"
     fi
 
-    set -a
-    # shellcheck source=/dev/null
-    source "$ENV_FILE"
-    set +a
+    nettrades_load_env "$ENV_FILE"
 
     configure_domain
-
-    check_postgres_password() {
-        local pg_container
-        pg_container=$(docker compose ps -q postgres 2>/dev/null)
-        if [[ -n "$pg_container" ]] && grep -q true < <(docker inspect -f '{{.State.Running}}' "$pg_container" 2>/dev/null); then
-            local actual_pass
-            actual_pass=$(docker exec "$pg_container" env | grep POSTGRES_PASSWORD | cut -d= -f2)
-            # TRIM whitespace and newlines
-            actual_pass=$(echo -n "$actual_pass" | tr -d '\n\r')
-            # Force alphanumeric only to prevent corruption
-            actual_pass=$(echo -n "$actual_pass" | tr -cd 'a-zA-Z0-9')
-            if [[ -n "$actual_pass" && "$actual_pass" != "$POSTGRES_PASSWORD" ]]; then
-                log_warning "PostgreSQL password mismatch."
-                log_warning "  .env password: $POSTGRES_PASSWORD"
-                log_warning "  Container password: $actual_pass"
-                if [[ "$FORCE" == true ]] || [[ "$AUTO" == true ]]; then
-                    log_info "Updating .env to match the container's password (trimmed)."
-                    safe_sed_replace "$ENV_FILE" "POSTGRES_PASSWORD" "$actual_pass"
-                    export POSTGRES_PASSWORD="$actual_pass"
-                else
-                    log_error "Please either set the correct password in .env or use --force to update .env."
-                    exit 1
-                fi
-            fi
-        fi
-    }
-    check_postgres_password
-
-    POSTGRES_PRESERVED=false
-    PG_CONTAINER=$(docker compose -f "$COMPOSE_FILE" ps -q postgres 2>/dev/null)
-    if [[ -n "$PG_CONTAINER" ]]; then
-        if grep -q true < <(docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null); then
-            CURRENT_PG_PASS=$(docker exec "$PG_CONTAINER" env | grep POSTGRES_PASSWORD | cut -d= -f2)
-            # TRIM whitespace and newlines
-            CURRENT_PG_PASS=$(echo -n "$CURRENT_PG_PASS" | tr -d '\n\r')
-            # Force alphanumeric only to prevent corruption
-            CURRENT_PG_PASS=$(echo -n "$CURRENT_PG_PASS" | tr -cd 'a-zA-Z0-9')
-            if [[ -n "$CURRENT_PG_PASS" ]]; then
-                log_info "PostgreSQL container is running. Using its password: $CURRENT_PG_PASS"
-                safe_sed_replace "$ENV_FILE" "POSTGRES_PASSWORD" "$CURRENT_PG_PASS"
-                export POSTGRES_PASSWORD="$CURRENT_PG_PASS"
-                POSTGRES_PRESERVED=true
-            fi
-        else
-            log_info "PostgreSQL container exists but is not running. Skipping password preservation."
-        fi
-    else
-        log_info "PostgreSQL container does not exist. Will generate password if weak."
-    fi
 
     generate_secret() {
         generate_safe_password
@@ -901,11 +681,6 @@ EOF
         fi
 
         for VAR in "${SECRET_VARS[@]}"; do
-            if [[ "$VAR" == "POSTGRES_PASSWORD" ]] && [[ "$POSTGRES_PRESERVED" == true ]]; then
-                log_info "POSTGRES_PASSWORD preserved from container – skipping regeneration."
-                continue
-            fi
-
             if grep -q "^${VAR}=" "$ENV_FILE"; then
                 CURRENT_VALUE=$(env_get "$VAR" "$ENV_FILE")
                 if [[ -z "$CURRENT_VALUE" || "$CURRENT_VALUE" == "changeit" ]]; then
@@ -1032,43 +807,26 @@ EOF
         log_success "Prometheus web.yml generated with bcrypt hash"
     fi
 
-    REMOVE_VOLUME=false
-    if [[ "$RESET_DATA" == true ]]; then
-        if [[ "$AUTO" == true ]]; then
-            REMOVE_VOLUME=true
-            log_info "Auto mode: will remove dynamo_data volume without prompt."
-        else
-            echo ""
-            echo -e "${YELLOW}WARNING: You are about to DELETE ALL Dynamo data (models, configurations).${NC}"
-            echo "This action is irreversible."
-            read -rp "Are you sure you want to remove the dynamo_data volume? (y/N): " confirm
-            if [[ "$confirm" =~ ^[Yy]$ ]]; then
-                REMOVE_VOLUME=true
-            else
-                log_info "Skipping volume removal."
-            fi
-        fi
-    fi
-
+    # --force repeats this phase: the services stop and start again, and their
+    # data stays. Only --reset-data deletes it.
     if [[ "$FORCE" == true ]]; then
-        log_info "Force mode – recreating containers..."
+        # Until this phase ends, the installation is incomplete. Without the
+        # marker the next run goes on with it, also without --force.
+        rm -f "$PROJECT_ROOT/.phase-2-complete"
 
         nettrades_remove_retired_containers "$DEPLOY_DIR"
         if [[ "$RESET_DATA" == true ]]; then
-            docker compose down -v
-            log_info "Removed all containers and volumes (--reset-data)"
+            log_info "Deleting the containers and the data of the installation (--reset-data)..."
+            # What Phases 4 and 5 set up is in the volumes too.
+            rm -f "$PROJECT_ROOT/.phase-4-complete" "$PROJECT_ROOT/.phase-5-complete"
+            # The services of every profile: an optional one that runs would
+            # keep its volume.
+            docker compose --profile "*" down --volumes
+            log_info "Deleted: every container and every volume of the installation"
         else
+            log_info "Repeating the deployment (--force)..."
             docker compose down
-            log_info "Removed containers (data preserved)"
-        fi
-
-        if [[ "$REMOVE_VOLUME" == true ]] && [[ "$RESET_DATA" != true ]]; then
-            if grep -q "dynamo_data" < <(docker volume ls -q); then
-                docker volume rm dynamo_data 2>/dev/null || true
-                log_info "Removed dynamo_data volume"
-            else
-                log_info "dynamo_data volume not found"
-            fi
+            log_info "Stopped the services; their data stays"
         fi
     fi
 
@@ -1090,19 +848,26 @@ EOF
         exit 1
     }
 
-    DB_INITIALISED=false
-    if grep -q "ir_module_module" < <(docker compose exec -T postgres psql -U odoo -d odoo -c "\dt" 2>/dev/null); then
-        DB_INITIALISED=true
-    fi
+    nettrades_set_database_password || {
+        log_error "The database account didn't get the password in deploy/docker/.env."
+        log_error "Its log says why: cd deploy/docker && docker compose logs postgres"
+        exit 1
+    }
 
-    TABLE_COUNT=$(docker compose exec -T postgres psql -U odoo -d odoo -t -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';" 2>/dev/null | tr -d ' ')
+    # Odoo's database is set up once, when its base module isn't installed
+    # yet. That is also how an interrupted first installation goes on. An
+    # existing database is never dropped here.
+    DB_STATE="$(nettrades_odoo_database_state)" || {
+        log_error "PostgreSQL doesn't say whether Odoo's database is set up. The data was not touched."
+        log_error "Its log says why: cd deploy/docker && docker compose logs postgres"
+        exit 1
+    }
 
-    if [ "$DB_INITIALISED" = false ] || [ "$TABLE_COUNT" -lt 10 ] || [[ "$FORCE" == true ]]; then
-        log_info "Database not properly initialised or --force used. Running full initialisation..."
-
-        if [[ "$FORCE" == true ]]; then
-            log_info "Force mode: dropping and recreating database..."
-            docker compose exec -T postgres dropdb -U odoo odoo 2>/dev/null || true
+    if [[ "$DB_STATE" == new ]]; then
+        log_info "The Odoo database is not set up yet. Running full initialisation..."
+        # The postgres image creates it; an administrator may have removed it.
+        if ! grep -qx 1 < <(docker compose exec -T postgres psql -U odoo -d postgres -tAc \
+                "SELECT 1 FROM pg_database WHERE datname = 'odoo'" 2>/dev/null); then
             docker compose exec -T postgres createdb -U odoo odoo
         fi
 
@@ -1130,7 +895,7 @@ EOF
             -i base --stop-after-init --log-level=info
         log_success "Base modules installed"
     else
-        log_success "Database already initialised – skipping init."
+        log_success "Database already initialised – its data is kept."
     fi
 
     enable_pgcrypto || true
@@ -1400,9 +1165,17 @@ EOF
     # -----------------------------------------------------------------------------
     # Determine inference backend
     # -----------------------------------------------------------------------------
+    # LLM_BASE_URL and OPENAI_API_KEY in .env say which model server answers.
+    # When an administrator has entered their own, both stay. Otherwise the
+    # setup writes the engine it has started (nettrades_own_model_server).
     log_step "Determining inference backend..."
 
-    if [[ "$DYNAMO_HEALTHY" == true ]]; then
+    if OWN_MODEL_SERVER="$(nettrades_own_model_server "$ENV_FILE")"; then
+        LLM_BASE_URL="$OWN_MODEL_SERVER"
+        OPENAI_API_KEY="$(env_get OPENAI_API_KEY "$ENV_FILE")" || OPENAI_API_KEY=""
+        log_success "Your own model server stays: $LLM_BASE_URL"
+        log_info "For the built-in engine, set LLM_BASE_URL=http://llama-cpp:8080/v1 in $ENV_FILE"
+    elif [[ "$DYNAMO_HEALTHY" == true ]]; then
         log_success "Dynamo is healthy. Using Dynamo as the primary inference backend."
         LLM_BASE_URL="http://dynamo:8000/v1"
         OPENAI_API_KEY="$DYNAMO_API_KEY"
@@ -1412,10 +1185,12 @@ EOF
         OPENAI_API_KEY="dummy"
     fi
 
-    safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
-    safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
+    if [[ -z "$OWN_MODEL_SERVER" ]]; then
+        safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
+        safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
+        log_success ".env updated with inference backend settings"
+    fi
     safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
-    log_success ".env updated with inference backend settings"
 
     log_step "Restarting LangGraph to apply new inference settings..."
 
@@ -1433,7 +1208,7 @@ EOF
 
     # After restarting LangGraph, re-check Dynamo and update .env if needed
     log_step "Re-verifying inference backend after LangGraph restart..."
-    if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
+    if [[ -z "$OWN_MODEL_SERVER" ]] && grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
            -H "Authorization: Bearer $DYNAMO_API_KEY"); then
         MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
         if grep -q '"data":\[\]' <<<"$MODEL_LIST"; then
@@ -1445,56 +1220,6 @@ EOF
             safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
             docker compose restart langgraph-server
         fi
-    fi
-
-    # -----------------------------------------------------------------------------
-    # Update .env with inference backend settings — PRESERVING operator overrides.
-    # -----------------------------------------------------------------------------
-    # 2026-10-22: The previous version unconditionally overwrote LLM_BASE_URL
-    # with either 'http://dynamo:8000/v1' or 'http://llama-cpp:8080/v1'.
-    # That is fine for a fresh install, but for an operator who has set
-    # 'http://192.168.1.212:8001/v1' to point at their real vLLM, the
-    # overwrite silently kills the setup on the next re-run.
-    #
-    # We now distinguish between installer-owned values (safe to overwrite)
-    # and operator-owned values (leave alone). The installer-owned values
-    # are exactly the two strings this script itself would produce.
-    # -----------------------------------------------------------------------------
-    log_step "Updating .env with inference backend settings..."
-    _CURRENT_LLM_BASE_URL="$(grep -E '^LLM_BASE_URL=' "$ENV_FILE" 2>/dev/null \
-        | tail -1 | cut -d= -f2- | tr -d '\r' | tr -d "'" || true)"
-
-    case "$_CURRENT_LLM_BASE_URL" in
-        ""|http://dynamo:8000/v1|http://llama-cpp:8080/v1|changeit)
-            # Installer-owned (or missing). Safe to overwrite.
-            if [[ "$DYNAMO_HEALTHY" == true ]]; then
-                LLM_BASE_URL="http://dynamo:8000/v1"
-                OPENAI_API_KEY="$DYNAMO_API_KEY"
-            else
-                LLM_BASE_URL="http://llama-cpp:8080/v1"
-                OPENAI_API_KEY="dummy"
-            fi
-            safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
-            safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
-            log_success ".env updated with installer-chosen inference backend: $LLM_BASE_URL"
-            ;;
-        *)
-            # Operator-owned. Do NOT overwrite.
-            LLM_BASE_URL="$_CURRENT_LLM_BASE_URL"
-            log_info "Preserving operator-set LLM_BASE_URL=$LLM_BASE_URL"
-            log_info "To reset to the installer default, remove LLM_BASE_URL from $ENV_FILE"
-            ;;
-    esac
-
-    log_step "Restarting LangGraph..."
-    if ! timeout 120s docker compose restart langgraph-server; then
-        log_warning "Timeout or failure restarting langgraph-server. Attempting to recreate..."
-        docker compose stop langgraph-server
-        docker compose rm -f langgraph-server
-        nettrades_compose up -d langgraph-server
-        log_info "LangGraph container recreated."
-    else
-        log_success "LangGraph restarted successfully."
     fi
 
     # -------------------------------------------------------------------------
@@ -1592,7 +1317,7 @@ EOF
     log_info "Testing database connection..."
     if ! docker compose exec -T odoo odoo -d odoo --db_host=postgres --db_port=5432 --db_user=odoo --db_password="$POSTGRES_PASSWORD" --stop-after-init --log-level=error 2>/dev/null; then
         log_error "Odoo cannot connect to PostgreSQL. Please check the password."
-        log_error "Current .env password: $POSTGRES_PASSWORD"
+        log_error "The password in deploy/docker/.env (POSTGRES_PASSWORD) was refused."
         log_error "Try: docker compose exec odoo odoo -d odoo --db_host=postgres --db_user=odoo --db_password=... --stop-after-init"
         exit 1
     fi
@@ -1752,9 +1477,8 @@ EOF
     # =============================================================================
     ensure_letsencrypt_certificate() {
         local domain="${DOMAIN:-nettrades.ai}"
-        local acme_file="$DEPLOY_DIR/traefik-data/acme.json"
         local max_attempts=6
-        local attempt=1
+        local attempt=1 end=""
 
         log_step "Certificate for https://$domain"
 
@@ -1764,75 +1488,58 @@ EOF
             return 0
         fi
 
-        if [[ -f "$acme_file" ]] && grep -q '"Certificate"' "$acme_file"; then
-            log_success "Certificate already exists in $acme_file"
-            expire_date=$(grep -o '"notAfter":"[^"]*"' "$acme_file" | head -1 | cut -d'"' -f4 | cut -d'T' -f1)
-            if [[ -n "$expire_date" ]]; then
-                log_info "Certificate expires on: $expire_date"
-            fi
+        # Traefik keeps the certificate in traefik-data/acme.json and renews it
+        # by itself. The file stays: Let's Encrypt gives only a few new
+        # certificates a week for the same name.
+        if end="$(nettrades_certificate_end "$domain")"; then
+            log_success "The certificate is valid until $end"
             return 0
         fi
 
-        log_info "Certificate not found or invalid. Triggering certificate request..."
-        mkdir -p "$DEPLOY_DIR/traefik-data"
-        chmod 755 "$DEPLOY_DIR/traefik-data"
-
-        if [[ -f "$acme_file" ]]; then
-            sudo rm -f "$acme_file"
-            log_info "Removed old acme.json"
-        fi
-
+        log_info "No certificate yet. Traefik asks Let's Encrypt for one when it starts."
         docker compose restart traefik
 
         while [[ $attempt -le $max_attempts ]]; do
             log_info "Checking for certificate (attempt $attempt/$max_attempts)..."
             sleep 15
 
-            if [[ -f "$acme_file" ]] && grep -q '"Certificate"' "$acme_file"; then
-                log_success "Certificate successfully obtained!"
-                docker compose restart traefik
+            if end="$(nettrades_certificate_end "$domain")"; then
+                log_success "The certificate is here, valid until $end"
                 return 0
             fi
 
-            if grep -q "acme: error" < <(docker compose logs traefik 2>/dev/null); then
-                log_error "ACME error detected. Check Traefik logs for details."
-                log_info "Common issues: domain not resolving, port 80 blocked, rate limiting."
-                log_info "You may need to accept the self-signed certificate in your browser for now."
+            if grep -q "acme: error" < <(docker compose logs --since 5m traefik 2>/dev/null); then
+                log_error "Let's Encrypt refused. The reason is in: cd $DEPLOY_DIR && docker compose logs traefik"
+                log_info "Often the domain name doesn't lead to this computer yet, or port 80 isn't open."
                 break
             fi
 
             attempt=$((attempt + 1))
         done
 
-        log_warning "Certificate could not be obtained after $max_attempts attempts."
-        log_warning "The site will still work with the self-signed certificate, but your browser will show a warning."
-        log_info "You can manually force a renewal by running:"
-        echo "  cd $DEPLOY_DIR && sudo rm -f traefik-data/acme.json && docker compose restart traefik"
+        log_warning "There is no certificate from Let's Encrypt yet. https works with one that this"
+        log_warning "computer made; browsers show a warning. To ask again:"
+        echo "  cd $DEPLOY_DIR && docker compose restart traefik"
     }
 
     ensure_letsencrypt_certificate
 
     # -----------------------------------------------------------------------------
-    # 16. Reset Grafana admin password
+    # 16. The password of Grafana's administrator
     # -----------------------------------------------------------------------------
-    log_step "Resetting Grafana admin password..."
-    if [[ -n "${GRAFANA_PASSWORD:-}" ]]; then
-        for i in {1..30}; do
-            if curl -s -f -o /dev/null http://localhost:3001/api/health; then
-                break
-            fi
-            sleep 2
-        done
-        for i in {1..5}; do
-            if docker exec grafana grafana cli admin reset-admin-password "$GRAFANA_PASSWORD" &>/dev/null; then
-                log_success "Grafana password reset successfully"
-                break
-            fi
-            sleep 3
-        done
-    else
-        log_warning "GRAFANA_PASSWORD not set – skipping password reset"
-    fi
+    # A new one in .env is set. One that was chosen in Grafana stays.
+    log_step "Checking the password of Grafana's administrator..."
+    for i in {1..30}; do
+        if curl -s -f -o /dev/null http://localhost:3001/api/health; then
+            break
+        fi
+        sleep 2
+    done
+    case "$(nettrades_set_grafana_password || true)" in
+        set) log_success "Grafana's administrator has the password in .env (GRAFANA_PASSWORD)" ;;
+        kept) log_success "The password of Grafana's administrator stays as it is" ;;
+        *) log_warning "Grafana's administrator didn't get the password in .env. Run this phase again, or see: docker logs grafana" ;;
+    esac
 
     # -----------------------------------------------------------------------------
     # Install Wine for Windows launcher builds (with 32‑bit support)
@@ -1890,14 +1597,11 @@ EOF
         fi
     
         log_info "Configuring a fresh 32‑bit Wine prefix..."
-        # Remove any existing prefix to avoid conflicts
-        if [[ -d "$HOME/.wine" ]]; then
-            log_info "Removing old Wine prefix..."
-            rm -rf "$HOME/.wine"
-        fi
-    
+        # A folder of its own: ~/.wine belongs to the person's own programs.
         export WINEARCH=win32
-        export WINEPREFIX="$HOME/.wine"
+        export WINEPREFIX="$HOME/.local/share/nettrades/wine"
+        rm -rf "$WINEPREFIX"
+        mkdir -p "$(dirname "$WINEPREFIX")"
     
         # Initialise Wine – this downloads and configures 32‑bit components
         log_info "Initialising Wine (this may take a moment)..."

@@ -1,51 +1,33 @@
-## `docs/developer/overview.md`
-
 # NETTRADES Developer Documentation
 
-**Audience:** A fresh LLM session or human developer picking up this project with no prior context.
+**Audience:** anyone who starts working on NETTRADES without knowing it, a person or an AI agent.
 
-**Purpose:** The authoritative index of NETTRADES developer documentation. Every other document in this directory is a leaf of this index. Everything else in the repository is either historical or superseded.
+**Purpose:** which page answers which question. The pages hold the details.
 
 ---
 
-## The three-state model
+## Where to look for the truth
 
-| State | Document | What it covers |
-|---|---|---|
-| **Current** | `CURRENT-STATE.md` | What exists today  |
-| **Demo** | `DEMO-STATE.md` | V100 Coordinator + dynamo, AMD NODE. |
-| **Future** | `FUTURE-STATE.md` | The product roadmap beyond the demo: data separation, federation, marketplace, multi-tenancy, certification. |
-
-The bridge documents are:
-
-| Document | Purpose |
+| Question | Where |
 |---|---|
-| `TRANSITIONS.md` | Numbered checklists for T1 (Current→Demo), T2 (Demo→Future Phase 1), T3 (Future Phase 1→Phase 2+) |
-| `ROLES.md` | The four deployment roles and their one-command installers. |
-| `FAILOVER-HIERARCHY.md` | The six failover tiers, three VRAM checks, and the routing event ring buffer. |
+| What does the platform do today? | The code on `main`. [Capabilities and use cases](capabilities-and-use-cases.md) lists what works, what is partly there and what is planned. |
+| What has been decided, and why? | [`DECISIONS.md`](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md). Each decision (ADR) has a status line: accepted, proposed or superseded. |
+| What is built next, and in which order? | [Strategic roadmap](STRATEGIC-ROADMAP.md), and the [issues](https://github.com/nettrades/nettrades-platform/issues). |
+| What is somebody working on right now? | The assigned issues and the open pull requests. |
+| How was it in the demo of autumn 2026? | [`docs/archive/`](https://github.com/nettrades/nettrades-platform/tree/main/docs/archive). Records of that time, not a description of today. |
 
-The current handoff is at the **repository root**, not in this directory:
-
-| Document | Purpose |
-|---|---|
-| `HANDOFF-YYYY-MM-DD.md` (root) | The current state of work. Which session did what, what is deployed, what is next. |
+A page that shows an earlier design says so in a **Status** note at its top.
 
 ---
 
 ## Reading order
 
-Read in this order, every session:
+1. [Handoff](HANDOFF.md): how the work is organised, and the rules that every change must keep.
+2. [Architecture](architecture.md): the tiers, the parts, and how they talk to each other. Its section 0 says what has changed since the diagrams were drawn.
+3. The issue you work on, and the ADRs of its area.
+4. The page for that area, from the table below.
 
-1. **`HANDOFF-YYYY-MM-DD.md`** at the repository root. The single most current document.
-2. **This file.**
-3. **`CURRENT-STATE.md`** — what exists right now.
-4. **`DEMO-STATE.md`** — the target for the current milestone.
-5. **`TRANSITIONS.md`** — the checklist for the current transition.
-6. **The specific file named for the work item you are tackling.**
-
-Do not read `ARCHITECTURE-AND-PLAN.md` first. It is superseded by this directory.
-
-Do not read the whole codebase before acting. Read the specific files named for the work item you are tackling.
+Do not read the whole codebase before acting. Read the files that the issue and these pages name.
 
 ---
 
@@ -53,24 +35,28 @@ Do not read the whole codebase before acting. Read the specific files named for 
 
 | Goal | Read |
 |---|---|
-| Know what was done last session | `HANDOFF-YYYY-MM-DD.md` (root) |
-| Know what exists today | `CURRENT-STATE.md` |
-| Understand the demo architecture | `DEMO-STATE.md` |
-| Understand the long-term roadmap | `FUTURE-STATE.md` |
-| Know the current milestone's checklist | `TRANSITIONS.md` § T1 |
-| Install the V100 Coordinator and dynamo | `scripts/deploy-v100-hub.sh` (one command), then `ROLES.md` § V100 for diagnosis |
-| Install a GPU worker | `scripts/configure-hub-for-spokes.sh` on the Coordinator, then `scripts/install-spoke.sh` on the worker ([gpu-worker.md](gpu-worker.md)) |
-| Understand failover | `FAILOVER-HIERARCHY.md` |
-| Find a specific bug | [GitHub Issues](https://github.com/nettrades/nettrades-platform/issues) (historical reasoning: `docs/archive/BUG-CATALOG-2026-12-07.md`) |
-| Find a design decision | `../../DECISIONS.md` |
+| Install NETTRADES | [Getting started](getting-started.md) |
+| Know which computer does what | [Deployment roles](ROLES.md) |
+| Check that an installation works | [`VERIFICATION.md`](https://github.com/nettrades/nettrades-platform/blob/main/VERIFICATION.md) |
+| Add computers with GPUs | [Adding computers with GPUs](gpu-node-deployment.md) |
+| Split a big model across computers | [RPC clusters](rpc-clusters.md) |
+| Understand which engine answers | [AI Router](ai-router.md) |
+| Understand failover | [Failover hierarchy](FAILOVER-HIERARCHY.md) |
+| Call the platform from an application | [Inference API](inference-api.md), [Application keys](application-keys.md) |
+| Work on the NODE | [NODE architecture](node-architecture.md), [Launcher architecture](launcher-architecture.md) |
+| Work on the database | [Database schema](database-schema.md) |
+| Work on sign-in and rights | [Identity and sign-in](identity.md) |
+| Build an agent | [Building agents](building-agents.md) |
+| Bring a change into `main` | [Workflow](WORKFLOW.md), [`CONTRIBUTING.md`](https://github.com/nettrades/nettrades-platform/blob/main/CONTRIBUTING.md) |
+| Find a known fault | [Issues with the label `bug`](https://github.com/nettrades/nettrades-platform/issues?q=is%3Aissue+is%3Aopen+label%3Abug) |
+
+[Developer documentation](index.md) has the pages sorted by what you build.
 
 ---
 
 ## Path convention
 
 The canonical path for developer docs is `docs/developer/`.
-
-The directory `docs/developers/` (plural) is deprecated. Do not add new files there.
 
 ---
 
@@ -85,40 +71,25 @@ The directory `docs/developers/` (plural) is deprecated. Do not add new files th
 7. **No manual steps in the build.** Every artifact the installer depends on is produced by a script that runs as part of the build.
 8. **The administrator has the last word on the model.** The [rule for the models](model-rules.md) holds for every request, on every way in, and no preference, `auto` included, goes past it.
 
-If a design decision is not covered by this directory or by the most recent handoff, ask the developer before implementing.
+If an ADR doesn't cover a design decision, ask in the issue before implementing it.
 
 ---
 
 ## Anti-patterns to avoid
 
-- **Documentation that drifts from code.** Update the doc in the same commit as the fix.
-- **Assuming a service is healthy because the container started.** Run `scripts/test-system.sh`.
+- **Documentation that drifts from code.** Update the page in the same pull request as the code.
+- **Assuming a service is healthy because the container started.** Run `scripts/verify-deployment.sh`.
 - **Treating `.env.example` as authoritative.** The live `.env` plus the code that reads it is authoritative.
 - **Hardcoding service names or URLs.** Read from environment variables.
 - **Catching broad exceptions to hide failures.** Every `except` clause either handles its specific exception or re-raises.
-- **Writing new code before fixing the known bugs.** The handoff's blocker list is the priority queue.
+- **Writing new code before fixing the known bugs.** Issues labelled `p0` and `bug` come first.
 - **Adding features on top of a broken foundation.** Prove the current milestone before extending.
 
 ---
 
-## What "done" looks like
+## When you complete work
 
-| Milestone | Definition of done |
-|---|---|
-| **Current** | `CURRENT-STATE.md` matches reality. No claim in it is unverified. |
-| **Demo** | `scripts/rehearse-demo.sh` exits 0 with all four claims passing in a single session. |
-| **Future Phase 1** | `test-swap-erp.sh` proves the database separation is real. |
-| **Future Phase 2+** | Federation, marketplace, multi-tenancy, certification — see `FUTURE-STATE.md`. |
-
----
-
-## Committing to this structure
-
-When you complete work:
-
-1. Update `HANDOFF-YYYY-MM-DD.md` at the repository root with the session summary.
-2. If a claim in `CURRENT-STATE.md` changed, update it.
-3. If a step in `TRANSITIONS.md` was completed, tick it and record the completion.
-4. If a design decision was made, add it to `DECISIONS.md`.
-
-The handoff is the working document. The others are the reference.
+1. Correct every page that describes what you changed, in the same pull request.
+2. Write the progress into the issue, not into a page. The next person reads the issue.
+3. A new decision about the architecture is a proposal in the issue. Only the maintainer changes `DECISIONS.md`.
+4. A milestone is done when its exit criteria in the [roadmap](STRATEGIC-ROADMAP.md) are met.

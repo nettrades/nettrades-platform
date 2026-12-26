@@ -15,7 +15,7 @@ docker logs docker-postgres-1 --tail 50 2>&1
 
 Look for:
 
-* syncing data directory (fsync) — PG17 recovery fsync, can take hours on WSL2
+* syncing data directory (fsync) — recovery after a crash, can take hours on WSL2
 
 * PANIC: could not locate a valid checkpoint record — WAL corrupted
 
@@ -33,7 +33,7 @@ If ro is in the options, the filesystem is read-only. Stop and recover the files
 
 3. If fsync is the cause, wait
 
-PG17 recovery fsync can take 4+ hours on WSL2. Do not kill it. Check progress:
+The fsync during recovery can take more than 4 hours on WSL2. Do not kill it. Check progress:
 
 ```bash
 

@@ -1,5 +1,11 @@
 ## Technical Solution Architecture
 
+> **Status (ADR-043).** The diagrams on this page show an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
+
 ```mermaid
 
 flowchart TD
@@ -104,7 +110,7 @@ flowchart TD
         %% ========================================================================
         subgraph DataLayer[" Data Layer"]
             subgraph PostgresContainer["Container: postgres (Port 5432 internal)"]
-                Postgres["PostgreSQL 17 + pgvector
+                Postgres["PostgreSQL 16 + pgvector
                 ━━━━━━━━━━━━━━━━
                 • Business data (Odoo)
                 • Vector embeddings (pgvector)

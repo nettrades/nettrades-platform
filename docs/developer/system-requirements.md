@@ -24,7 +24,7 @@ NETTRADES.AI can be deployed in two configurations:
 |-----------|---------|-------------|
 | **CPU** | 4 cores | 8+ cores (AMD Ryzen 9 / Intel Xeon) |
 | **RAM** | 16 GB | 32+ GB |
-| **Storage** | 100 GB (NVMe SSD) | 200+ GB (NVMe SSD) |
+| **Storage** | 150 GB (NVMe SSD) | 250+ GB (NVMe SSD) |
 | **Network** | 100 Mbps | 1 Gbps |
 | **GPU (Optional)** | NVIDIA GPU (RTX 4090, A100, etc.) | 2+ NVIDIA GPUs |
 
@@ -208,4 +208,4 @@ And the note: "V100-PCIE-16GB has **no NVLink**. Multi-GPU on V100 is PCIe Gen3 
 
 - [Single VM Deployment →](single-vm-deployment.md)
 - [Kubernetes Deployment →](kubernetes-deployment.md)
-- [GPU Node Deployment →](gpu-node-deployment.md)
+- [Adding computers with GPUs →](gpu-node-deployment.md)

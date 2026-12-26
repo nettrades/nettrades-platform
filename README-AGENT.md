@@ -14,9 +14,9 @@ The NETTRADES Sovereign AI Platform. A distributed, self-hosted AI platform for 
 ## Reading order
 
 1. **`README.md`** — what the platform does, who it's for
-2. **`HANDOFF.md`**  — The verified current state and immediate next steps.
+2. **`docs/developer/HANDOFF.md`** — how the work is organised, and the rules every change must keep.
 3. **`docs/developer/STRATEGIC-ROADMAP.md`** — The phased execution plan you must follow.
-4. **`docs/developer/Architecture.md`** — canonical architecture
+4. **`docs/developer/architecture.md`** — canonical architecture
          (Mermaid diagrams, physical topology, invariants)
 5. **`DECISIONS.md`** — architectural decisions with reasons
 6. **[GitHub Issues](https://github.com/nettrades/nettrades-platform/issues)** — says what is broken and what is planned.
@@ -153,7 +153,7 @@ Also
 #### Docker / deployment
 
 - **Base image**: `odoo:19.0` (Debian-based).
-- **Postgres**: `pgvector/pgvector:pg17`.
+- **Postgres**: `pgvector/pgvector:pg16`.
 - **Compose project name**: `docker` (so containers are `docker-odoo`,
   `docker-postgres-1`, etc.).
 - **Compose file**: `deploy/docker/docker-compose.yaml`.
@@ -782,7 +782,7 @@ For other issues it is:
 
 * Edit source.
 
-* Run a full redeploy using ./scripts/nettrades-setup.sh all --force 
+* Repeat the installation with `./scripts/nettrades-setup.sh coordinator --force`. It brings the code that is here now and keeps the data, the passwords and `.env`. Only `--reset-data` deletes data; use it only when the owner asks for that.
 
 * Read the output. If any check fails. 
 
@@ -933,10 +933,10 @@ The Launcher's **Deploy** tab offers five profiles (Sovereign in a Box, Sovereig
 | Topic | Where to Look |
 |---|---|
 | Odoo module structure | `docs/developer/building-odoo-modules.md` |
-| Bridge architecture | `docs/developer/bridge-architecture.md` |
+| Connectors to business systems | `docs/developer/connector-architecture.md` |
 | LangGraph supervisor | `src/core/supervisor.py, docs/developer/langgraph-supervisor-state-machine.md` |
-| Enterprise gateway | `src/core/odoo_proxy/main.py, src/connectors/*.py` |
-| HUB/NODE topology | `docs/operations/deployment-perspective-network-diagram.md` |
+| Enterprise gateway | `src/core/odoo_proxy/main.py`, `src/core/odoo_proxy/connectors/` |
+| HUB/NODE topology | `docs/developer/ROLES.md`, `docs/developer/architecture.md` |
 | GPU admin | `odoo-modules/nettrades_gpu_admin/, docs/developer/nvidia-dynamo-integration.md` |
 | Self-improving loop | `docs/developer/self-improving-loop.md` |
 | Overall deployment | `deploy/docker/docker-compose.yaml`, `deploy/docker/Dockerfile.odoo` |

@@ -10,8 +10,8 @@ infrastructure, compiler, routing, or failover problems can find the fix without
 rediscovering it from scratch.
 
 **These are not authoritative for current code.** They record what was true at
-the time of writing. See `docs/developer/CURRENT-STATE.md` for the latest
-snapshot.
+the time of writing. [`docs/developer/overview.md`](../developer/overview.md) says
+where to look for the state of today.
 
 ---
 
@@ -19,7 +19,8 @@ snapshot.
 
 | File | Date | Supersedes | Notes |
 |---|---|---|---|
-| `../developer/CURRENT-STATE.md` | 2026-11-29 | all handoffs (for current state) | Authoritative "what runs today" snapshot. Dated **after** the last handoff. |
+| `TRANSITIONS-2026-12.md` | 2026-12 | — | The checklists of the demo (done), and an earlier plan for what came next. |
+| `CURRENT-STATE-2026-11-29.md` | 2026-11-29 | all handoffs | What ran on that day. Dated **after** the last handoff. |
 | `HANDOFF-2026-10-31.md` | 2026-10-31 | HANDOFF-2026-10-29 | Most recent handoff. Records the demo as 3/4 verified, with Claim 2 blocked by a PCIe D3hot hardware fault. |
 | `HANDOFF-2026-10-29.md` | 2026-10-29 | HANDOFF-2026-10-27 | ROCm header patches and the AMD RPC rebuild. |
 | `HANDOFF-2026-10-27.md` | 2026-10-27 | HANDOFF-2026-10-24 | The `install-spoke.sh` "landmine" list (11 hardening items). |

@@ -1,9 +1,9 @@
 # Database Schema
 
-**Status:** Verified 2026-12-05 — matches `verify-deployment.sh` Milestone 2.
+**Status:** the tables of `nettrades_infra` as of migration 0028. A migration that adds a table adds it here.
 
 The Coordinator runs a **single PostgreSQL 16 instance** with **three isolated
-logical databases**. The Node runs **SQLite** (WAL mode) locally — see §4.
+logical databases**. The NODE has no database yet; one is planned (§4).
 
 Do not merge these databases. They have different access patterns, backup
 schedules, and (for `checkpoints`) lifecycles.
@@ -167,9 +167,10 @@ transcript. An interrupted request is recorded as `interrupted` in
 
 ---
 
-## 4. Node-local store — SQLite
+## 4. Node-local store — SQLite (planned, #9)
 
-The Node tier has **no PostgreSQL**. It runs:
+The Node tier has **no PostgreSQL**. Today the NODE's daemon keeps its settings
+in files, and the Launcher's chat keeps no history. Planned:
 - `~/.nettrades/node.db` — SQLite WAL mode
   - local user identity, API keys, chat history, model catalogue cache
   - `PRAGMA journal_mode = WAL`
@@ -208,7 +209,7 @@ fails the build (Invariant #3).
 | `nettrades_infra`	| Nightly + pre-phase	`pg_dump -Fc`	| 30 d |
 | `checkpoints`	| Not backed up	—	| — |
 | OpenBao	| Hourly |	`bao operator raft snapshot save`	| 7 d |
-| `node.db` (per Node)	| On graceful shutdown	SQLite `.backup`	| user-defined |
+| `node.db` (per Node; planned)	| On graceful shutdown	SQLite `.backup`	| user-defined |
 
 See `backup-and-restore.md` for the scripts.
 

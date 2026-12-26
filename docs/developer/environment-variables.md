@@ -152,9 +152,9 @@ Set only when this Coordinator is federating with nettrades.ai.
 
 | Variable | Purpose | Default | Used by |
 | :--- | :--- | :--- | :--- |
-| `NETTRADES_HUB_URL` | Hub API endpoint | `https://api.nettrades.ai` | `src/core/federation` |
-| `NETTRADES_HUB_API_KEY` | Hub-issued tenant API key (**OpenBao**) | — | `src/core/federation` |
-| `NETTRADES_HUB_MODE` | `off` / `marketplace` / `full` | `off` | `src/core/federation` |
+| `NETTRADES_HUB_URL` | Hub API endpoint | `https://api.nettrades.ai` | Planned: `src/core/federation` (M5) |
+| `NETTRADES_HUB_API_KEY` | Hub-issued tenant API key (**OpenBao**) | — | Planned: `src/core/federation` (M5) |
+| `NETTRADES_HUB_MODE` | `off` / `marketplace` / `full` | `off` | Planned: `src/core/federation` (M5) |
 
 `off` = no federation. `marketplace` = publish GPU inventory + receive jobs.
 `full` = also route Ask Someone / Job Matching traffic through Hub.

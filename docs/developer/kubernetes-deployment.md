@@ -1,5 +1,10 @@
-
 # Kubernetes on Talos Deployment
+
+> **Status (ADR-043).** This page describes an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
 
 This guide walks you through deploying the NETTRADES.AI platform on a production-grade Kubernetes cluster using **Talos Linux** as the operating system and **Proxmox** as the hypervisor.
 
