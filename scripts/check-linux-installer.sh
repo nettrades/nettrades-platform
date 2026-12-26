@@ -8,7 +8,9 @@
 #   (node-daemon.js, updater.js) in app.asar, and the auto-update feed
 #   (app-update.yml). The .deb must keep electron-builder's default
 #   post-install script (chrome-sandbox mode + AppArmor profile, without
-#   which Electron does not start on Ubuntu 24.04).
+#   which Electron does not start on Ubuntu 24.04), and it must depend on the
+#   system libraries Electron and llama-server load ("depends" in package.json replaces
+#   electron-builder's own list, so a short list there leaves them out).
 #
 # USAGE:
 #   scripts/check-linux-installer.sh launcher/dist
@@ -78,6 +80,14 @@ if grep -q "chrome-sandbox" "$work/ctl/postinst" && grep -q "apparmor" "$work/ct
 else
     bad ".deb: postinst does not set up chrome-sandbox/AppArmor (Electron will not start on Ubuntu 24.04)"
 fi
+depends="$(dpkg-deb -f "${debs[0]}" Depends)"
+for lib in libasound2 libatspi2.0-0 libgbm1 libgomp1 libgtk-3-0 libnotify4 libnss3 libsecret-1-0 libuuid1 libxss1 libxtst6; do
+    if grep -qE "(^|[ ,|])${lib}(t64)?([ ,|]|\$)" <<<"$depends"; then
+        ok ".deb: depends on $lib"
+    else
+        bad ".deb: does not depend on $lib (the Launcher or llama-server will not start without it)"
+    fi
+done
 
 (( fail == 0 )) || die "Linux installer check failed"
 echo "Linux installers OK: ${appimages[0]##*/}, ${debs[0]##*/}"
