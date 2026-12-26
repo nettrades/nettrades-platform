@@ -11,6 +11,8 @@
 //       says, or the page says why not;
 //     - the operational mode is switched with one press when the new mode is
 //       stricter, and only after a "yes" when it is looser;
+//     - an administrator invites people, gives them roles and closes accounts,
+//       and a first password is shown once;
 //     - an administrator decides which model answers (the panel itself is
 //       tested in model-rule.js).
 //   The files here belong to the app, but the tools to open a page in a
@@ -74,9 +76,44 @@ const LISTS = {
 const FIRST_PAGE = '/admin/api/coordinator/first-page';
 LISTS[FIRST_PAGE] = { version: 3, choice: 'nettrades', name: `Example ${EVIL}`, welcome: 'Hello', address: '', page: null, logo: null, logo_type: null, changed_by: 'prn_1', changed_at: null, changed_by_name: 'Ada' };
 
+// The people, as src/core/routes/people.py answers.
+const PEOPLE = '/admin/api/coordinator/identity';
+const [ADA, MIA, OLGA] = ['1', '2', '3'].map((n) => `prn_${n.repeat(26)}`);
+const NEW = `inv_${'4'.repeat(26)}`;
+const PASSWORD = 'k7mfp-2wxyz-abcde-fghjk';
+const somebody = (id, name, roles) => ({ principal_id: id, name, email: `${name.split(' ')[0].toLowerCase()}@example.org`, roles, created_at: '2026-12-20T10:00:00Z', last_signin_at: '2026-12-24T10:00:00Z', disabled_at: null, disabled_by: null, disabled_by_name: '', disabled_reason: null });
+const everybody = [somebody(ADA, 'Ada', ['admin']), somebody(MIA, `Mia ${EVIL}`, ['member']), somebody(OLGA, 'Olga', ['owner'])];
+let invitations = [];
+const peopleAsked = [];
+
+function people(method, url, body) {
+    const u = new URL(url, 'http://coordinator');
+    const [, , , , , what, id, action] = u.pathname.split('/');
+    const sent = body ? JSON.parse(body) : null;
+    peopleAsked.push([method, u.pathname.slice(PEOPLE.length) + u.search, sent]);
+    if (what === 'invitations') {
+        if (method === 'GET') return [{ invitations, next: null }];
+        if (method === 'DELETE') { invitations = []; return [{}]; }
+        if (action) return [{ account: 'ready', first_password: PASSWORD.toUpperCase(), sign_in_at: '' }];
+        if (sent.email === 'mia@example.org') return [{ detail: `already here ${EVIL}` }, 409];
+        invitations = [{ invitation_id: NEW, email: sent.email, role: sent.role, expires_at: '2027-01-02T10:00:00Z', invited_by_name: EVIL }];
+        return [{ ...invitations[0], account: 'ready', first_password: PASSWORD, sign_in_at: 'https://ai.example.org/chat' }, 201];
+    }
+    const who = everybody.find((p) => p.principal_id === id);
+    if (action === 'roles') who.roles = sent.roles;
+    if (action === 'disable') Object.assign(who, { disabled_at: '2026-12-26T10:00:00Z', disabled_reason: sent.reason, disabled_by_name: 'Ada' });
+    if (action === 'enable') who.disabled_at = null;
+    if (who) return [{ ...who, account: 'unavailable' }];
+    const p = u.searchParams;
+    const found = everybody.filter((x) => Boolean(x.disabled_at) === p.has('closed') && x.name.toLowerCase().includes((p.get('q') || '').toLowerCase()) && (!p.get('role') || x.roles.includes(p.get('role'))));
+    const from = p.get('after') ? found.findIndex((x) => x.principal_id === p.get('after')) + 1 : 0;
+    const page = found.slice(from, from + 2);
+    return [{ people: page, next: found.length > from + 2 ? page[1].principal_id : null, me: ADA, may_change: true, is_owner: false }];
+}
+
 const PAGES = {
     '/': ['first.html', { name: `Example ${EVIL}`, welcome: `Two\nlines ${EVIL}`, sign_in: '/auth/login?next=/chat' }],
-    '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', asr_service_url: 'http://asr:9000' }],
+    '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', sees_people: 'yes', asr_service_url: 'http://asr:9000' }],
     '/auth/callback': ['signin.html', { title: 'You are signed in', text: EVIL, action: '/chat', label: 'Continue', go_on: 'yes' }],
     '/auth/signed-out': ['signin.html', { title: 'You are signed out', text: EVIL, action: '/auth/login', label: 'Sign in again' }],
     '/chat': ['index.html', {}],
@@ -104,6 +141,7 @@ function answer({ method, url, pathname, body, json, stream }) {
             all.settings[0].value = JSON.parse(body).value ?? 365;
             return json(all);
         }
+        if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
     }
@@ -321,6 +359,61 @@ app.whenReady().then(async () => {
     await put('#first-page-address', '/odoo');
     await press(inFirst('.btn-primary'));
     await p.until('that somebody else changed it', `${firstSays}.includes('somebody else changed the first page')`);
+
+    // The people: inviting, roles, closing and opening.
+    await press("document.querySelector('[data-tab=people]')");
+    const panel = "document.querySelector('.people-admin')";
+    const inPeople = (what) => `${panel}.querySelector('${what}')`;
+    const rows = `[...${panel}.querySelectorAll('.people-list:last-of-type > li')]`;
+    const rowOf = (name) => `${rows}.find((li) => li.textContent.includes('${name}'))`;
+    const inRowOf = (name, label) => `[...${rowOf(name)}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
+    const peopleSay = `${inPeople('.people-status')}.textContent`;
+    const typeIn = (what, text) => p.js(`{ const i = ${what}; i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); }`);
+    const lastChange = () => JSON.stringify(peopleAsked.findLast(([m]) => m !== 'GET'));
+    await p.until('the people', `${rows}.length === 2`);
+    checks.peopleAreText = await p.js(`${harmless} && ${rowOf('Mia')}.textContent.includes('Mia <img') && !!${inPeople('.people-invite')}`);
+    checks.notOnesOwnAccount = await p.js(`!!${inRowOf('Ada', 'Roles')} && !${inRowOf('Ada', 'Close account')}`);
+    await press(`[...${panel}.querySelectorAll('button')].find((b) => b.textContent === 'Show more')`);
+    await p.until('the next page', `${rows}.length === 3`);
+    checks.anOwnerIsLeftAlone = await p.js(`!${rowOf('Olga')}.querySelector('button') && ![...${inPeople('.people-invite')}.querySelectorAll('option')].some((o) => o.value === 'owner')`);
+
+    const inviteThem = async (address) => { await typeIn(inPeople('[type=email]'), address); await press(inPeople('.people-invite .btn-primary')); };
+    await inviteThem('mia@example.org');
+    await p.until('why not', `${peopleSay}.startsWith('Not done: already here <img')`);
+    await p.js(`{ const s = ${inPeople('.people-invite select')}; s.value = 'operator'; s.dispatchEvent(new Event('change')); }`);
+    await inviteThem('new@example.org');
+    await p.until('the first password', `${inPeople('.people-secret')}.textContent.includes('First password: ${PASSWORD}')`);
+    checks.invites = lastChange() === '["POST","/invitations",{"email":"new@example.org","role":"operator","account":true}]' && await p.js(`${harmless} && ${panel}.textContent.includes('Invited, not signed in yet')`);
+    await p.js(`${panel}.scrollIntoView(); new Promise((r) => setTimeout(r, process.env.SHOTS ? 900 : 50))`.replace('process.env.SHOTS', String(Boolean(process.env.SHOTS))));
+    if (process.env.SHOTS) require('node:fs').writeFileSync(`${process.env.SHOTS}/people.png`, (await p.win.webContents.capturePage()).toPNG());
+    await press(`[...${inPeople('.people-secret')}.querySelectorAll('button')].find((b) => b.textContent === 'Hide')`);
+    checks.thePasswordIsGone = await p.js(`!document.documentElement.outerHTML.includes('${PASSWORD}')`);
+    await press(`[...${panel}.querySelectorAll('button')].find((b) => b.textContent === 'Withdraw')`);
+    await p.until('that it is withdrawn', `${peopleSay} === 'The invitation of new@example.org is withdrawn.' && !${panel}.textContent.includes('not signed in yet')`);
+
+    await press(inRowOf('Mia', 'Roles'));
+    await press(`${rowOf('Mia')}.querySelector('[value=auditor]')`);
+    await press(`${rowOf('Mia')}.querySelector('[value=member]')`);
+    if (process.env.SHOTS) {
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/people-roles.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(`${rowOf('Mia')}.querySelector('.btn-primary')`);
+    await p.until('the new role', `${rowOf('Mia')}?.querySelector('.people-role')?.textContent === 'Auditor'`);
+    checks.givesRoles = lastChange() === `["PUT","/people/${MIA}/roles",{"roles":["auditor"]}]`;
+    await press(inRowOf('Mia', 'Close account'));
+    checks.closingAsksFirst = lastChange().includes('/roles') && await p.js(`${rowOf('Mia')}.textContent.includes('signed out everywhere at once')`);
+    await typeIn(`${rowOf('Mia')}.querySelector('input')`, 'left');
+    await press(`${rowOf('Mia')}.querySelector('.btn-danger')`);
+    await p.until('that it is closed', `${peopleSay}.includes('is closed here. The sign-in service does not answer') && !${rowOf('Mia')}`);
+    checks.closes = lastChange() === `["POST","/people/${MIA}/disable",{"reason":"left"}]`;
+    await press(inPeople('.people-search [type=checkbox]'));
+    await p.until('the closed accounts', `${rows}.length === 1 && ${rowOf('Mia')}?.textContent.includes('by Ada: left')`);
+    await press(inRowOf('Mia', 'Open again'));
+    await p.until('that nobody is closed', `${rows}[0].textContent === 'Nobody found.'`);
+    await press(inPeople('.people-search [type=checkbox]'));
+    await typeIn(inPeople('[type=search]'), 'olg');
+    await p.until('who was looked for', `${rows}.length === 1 && !!${rowOf('Olga')}`);
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";

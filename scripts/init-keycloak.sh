@@ -15,8 +15,10 @@
 #     3. A permanent break-glass administrator is generated, stored in
 #        OpenBao FIRST, then created.
 #     4. The temporary administrator is deleted from Keycloak and OpenBao.
-#     5. The nettrades-ui client secret is stored in OpenBao, and in
-#        deploy/docker/secrets/ui for the web interface.
+#     5. Two client secrets are stored in OpenBao, and each in a file for the
+#        service that uses it: nettrades-ui in deploy/docker/secrets/ui for the
+#        web interface, nettrades-people in deploy/docker/secrets/people for the
+#        Coordinator, which makes the accounts of the people it invites.
 #     6. While the platform has no owner: an account for ADMIN_EMAIL (or
 #        admin@nettrades.internal) and an invitation as owner. `nettrades first-sign-in` shows the password,
 #        which is changed at the first sign-in.
@@ -123,14 +125,21 @@ bootstrap_admin() {  # user password
     wait_ready
 }
 
-# The web interface reads its client secret from a file that only it mounts.
-write_ui_secret() {
-    local dir="${NETTRADES_SECRETS_DIR:-$DEPLOY_DIR/secrets}/ui"
+# A service reads the secret of its Keycloak client from a file that only it
+# mounts. OpenBao keeps a copy.
+hand_over_secret() {  # client, folder, name in OpenBao, for whom
+    local dir="${NETTRADES_SECRETS_DIR:-$DEPLOY_DIR/secrets}/$2" secret
+    secret="$(adapter client-secret "$1")"
+    [[ -n "$secret" ]] || die "could not read the $1 client secret"
+    if [[ "$secret" != "$(admin_get "$3" || true)" ]]; then
+        admin_put "$3" "$secret"
+        log "stored the $1 client secret in OpenBao"
+    fi
     mkdir -p "$dir"
     chmod 700 "$dir"
-    [[ "$(cat "$dir/keycloak_client_secret" 2>/dev/null)" == "$1" ]] && return 0
-    ( umask 077; printf '%s' "$1" > "$dir/keycloak_client_secret" )
-    log "the web interface has its client secret"
+    [[ "$(cat "$dir/keycloak_client_secret" 2>/dev/null)" == "$secret" ]] && return 0
+    ( umask 077; printf '%s' "$secret" > "$dir/keycloak_client_secret" )
+    log "$4 has its client secret"
 }
 
 # The person who administers the platform, while there is no owner yet: an
@@ -159,7 +168,7 @@ first_administrator() {
 }
 
 main() {
-    local d glass_password tmp_user tmp_password secret old_secret
+    local d glass_password tmp_user tmp_password
     d="$(domain)"
     dc up -d keycloak >/dev/null
     wait_ready
@@ -207,14 +216,8 @@ main() {
         log "break-glass administrator $GLASS_USER created; its password is only in OpenBao"
     fi
 
-    secret="$(adapter client-secret nettrades-ui)"
-    [[ -n "$secret" ]] || die "could not read the nettrades-ui client secret"
-    old_secret="$(admin_get KEYCLOAK_UI_CLIENT_SECRET || true)"
-    if [[ "$secret" != "$old_secret" ]]; then
-        admin_put KEYCLOAK_UI_CLIENT_SECRET "$secret"
-        log "stored the nettrades-ui client secret in OpenBao"
-    fi
-    write_ui_secret "$secret"
+    hand_over_secret nettrades-ui ui KEYCLOAK_UI_CLIENT_SECRET "the web interface"
+    hand_over_secret nettrades-people people KEYCLOAK_PEOPLE_CLIENT_SECRET "the Coordinator"
     first_administrator
     log "ready: sign-in at https://$(id_host "$d")/realms/nettrades"
 }
@@ -229,6 +232,6 @@ case "${1:-}" in
             die "break-glass administrator cannot sign in"
         fi
         ;;
-    -h|--help) sed -n '3,36p' "$0" ;;
+    -h|--help) sed -n '3,38p' "$0" ;;
     *)        die "usage: $0 [--check]" ;;
 esac

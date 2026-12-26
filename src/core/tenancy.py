@@ -475,38 +475,41 @@ async def disable_principal(
     """Disable the principal. Disabling it again keeps the first time and
     reason, and writes no second record."""
     principal_id = _check_id(principal_id, "prn", "principal_id")
-    reason = _text(reason, "the reason", 500)
     async with pool.connection() as conn:
         async with conn.transaction():
             async with conn.cursor() as cur:
-                await cur.execute(
-                    "UPDATE nettrades_principal SET disabled_at = now(), disabled_by = %s,"
-                    " disabled_reason = %s WHERE principal_id = %s AND disabled_at IS NULL"
-                    " RETURNING principal_id",
-                    (changed_by, reason, principal_id),
+                await disable_in(
+                    cur, principal_id, reason=reason, changed_by=changed_by
                 )
-                if await cur.fetchone() is None:
-                    await cur.execute(
-                        "SELECT 1 FROM nettrades_principal WHERE principal_id = %s",
-                        (principal_id,),
-                    )
-                    if await cur.fetchone() is None:
-                        raise NotFound(f"no principal {principal_id}")
-                    return
-                await _record(
-                    cur,
-                    "disable_principal",
-                    principal_id,
-                    {"reason": reason},
-                    changed_by,
-                )
-                # Its application keys stop with it, in the same transaction
-                # (#179): a key never outlives its owner's access.
-                import application_keys
 
-                await application_keys.revoke_for_principal(
-                    cur, principal_id, reason="owner disabled", changed_by=changed_by
-                )
+
+async def disable_in(cur, principal_id: str, *, reason: str, changed_by: str) -> None:
+    """disable_principal() in the transaction of the cursor."""
+    reason = _text(reason, "the reason", 500)
+    await cur.execute(
+        "UPDATE nettrades_principal SET disabled_at = now(), disabled_by = %s,"
+        " disabled_reason = %s WHERE principal_id = %s AND disabled_at IS NULL"
+        " RETURNING principal_id",
+        (changed_by, reason, principal_id),
+    )
+    if await cur.fetchone() is None:
+        await cur.execute(
+            "SELECT 1 FROM nettrades_principal WHERE principal_id = %s",
+            (principal_id,),
+        )
+        if await cur.fetchone() is None:
+            raise NotFound(f"no principal {principal_id}")
+        return
+    await _record(
+        cur, "disable_principal", principal_id, {"reason": reason}, changed_by
+    )
+    # Its application keys stop with it, in the same transaction (#179): a key
+    # never outlives its owner's access.
+    import application_keys
+
+    await application_keys.revoke_for_principal(
+        cur, principal_id, reason="owner disabled", changed_by=changed_by
+    )
     _logger.warning("principal %s disabled by %s", principal_id, changed_by)
 
 

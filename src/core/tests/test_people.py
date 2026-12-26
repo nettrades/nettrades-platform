@@ -64,12 +64,12 @@ def test_a_person_is_found_by_any_word(coordinator):
     assert [p["name"] for p in r.json()["people"]] == ["Grace Hopper"]
 
 
-def test_only_an_administrator_finds_people(coordinator):
+def test_only_an_administrator_or_auditor_finds_people(coordinator):
     client, dsn = coordinator
     member, _ = sign_in(client, dsn, "mia", "member")
     auditor, _ = sign_in(client, dsn, "otto", "auditor")
     assert client.get("/identity/people", headers=member).status_code == 403
-    assert client.get("/identity/people", headers=auditor).status_code == 403
+    assert client.get("/identity/people", headers=auditor).status_code == 200
     assert client.get("/identity/people").status_code == 401
     assert client.get("/identity/people", headers=SERVICE).status_code == 200
 

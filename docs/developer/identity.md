@@ -55,15 +55,26 @@ The chat (`/chat`) and the administration (`/admin`) are one app, `nettrades-ui`
 - **The administration works as the person**: its requests carry the person's own access token, so the Coordinator applies their role and records their name. Operators and auditors see the pages their role can use. Backups, containers and voice settings, which the app does itself, are for administrators.
 - **The chat asks as the person** too, with their access token, so the rule for the models of their workspace applies and the record of a request names both. Somebody in more than one workspace has a menu for it. Without a sign-in, which only works on the computer itself or with `ALLOW_ANONYMOUS_UI=true`, the app asks with its service key.
 
-## Signing in for the first time: invitations
+## People, invitations and roles
 
-There is no self-registration. An administrator invites an e-mail address with a tenant role:
+For the administrator there is a [guide](../user/people-and-roles.md). The panel is `launcher/people-admin.js`, in the admin console and in the Launcher. The routes are in `src/core/routes/people.py`, the rules in `identity/people.py` and the accounts in `identity/accounts.py`.
+
+There is no self-registration. An administrator invites an e-mail address with a role:
 
 ```bash
 curl -X POST https://<domain>/api/identity/invitations \
-  -H "Authorization: Bearer <admin token>" \
+  -H "Authorization: Bearer <admin token>" -H "Content-Type: application/json" \
   -d '{"email": "ada@example.org", "role": "operator", "days": 7}'
 ```
+
+The Coordinator makes the account in Keycloak and answers with a `first_password`, once. `account` in the answer says what became of it:
+
+| `account` | Meaning |
+|---|---|
+| `ready` | There is a first password. Keycloak asks for an own one at the first sign-in |
+| `elsewhere` | The person signs in with a connected provider or directory, or the request had `"account": false`. No password |
+| `unavailable` | Keycloak didn't answer. The invitation counts; `POST /identity/invitations/{id}/password` makes the password later |
+| `not_set_up` | There is no `nettrades-people` client secret yet: run `scripts/init-keycloak.sh` |
 
 The invited person signs in through Keycloak. On their first request, a matching **verified** e-mail address uses the invitation. A single transaction then:
 - creates the principal;
@@ -72,7 +83,18 @@ The invited person signs in through Keycloak. On their first request, a matching
 - adds the principal to the default workspace as a member;
 - records each change.
 
-An invitation can be used once. A new invitation for the same address replaces the open one. `DELETE /identity/invitations/{id}` revokes an invitation. Only an owner may invite another owner.
+An invitation can be used once. A new invitation for the same address replaces the open one. An address whose account belongs to somebody of the organisation is refused (409), and their password stays.
+
+**Rules for every change**, whoever asks:
+- Only an owner makes, changes, closes or gives a password to an owner (403 otherwise).
+- There is always an owner who can sign in (409). Changes to people wait for each other (an advisory lock), so two at once can't remove the last two.
+- Nobody closes their own account.
+
+**Closing an account** counts for the next request, because the Coordinator looks the person up each time. Their application keys are revoked in the same transaction. Keycloak is told at once: the account is disabled and its sessions end. A job queued in that transaction (`identity.end_signin`) does it again, up to 24 times over most of a day, for when Keycloak was away. Opening an account again needs Keycloak (503 without it), and brings no old session back.
+
+**The list** is made for very many people: pages by name (`after`), a search by the start of any word, by role, and closed accounts apart. A search looks at 2,000 people at most and then says `many`. With a million people, a page takes about 3 ms and the broadest search about 75 ms.
+
+**What the Coordinator may do in Keycloak.** It signs in as the client `nettrades-people`, whose one right is `manage-users` of the realm `nettrades`. It can't read or change clients, the realm's settings or identity providers, and can't give anybody rights in Keycloak. `init-keycloak.sh` takes any other right away from it again. `test_keycloak_integration.py` checks this with a real Keycloak.
 
 ## Roles on the administration routes
 
@@ -85,7 +107,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `POST /inference-providers/{name}/test`, `GET`/`POST /nodes/enrolment-tokens`, `POST /nodes/enrolment-tokens/{id}/revoke`, `POST /nodes/{node_key}/revoke`, `POST /jobs/{name}/run` | yes | admin or operator |
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
-| `GET/POST/DELETE /identity/invitations`, `GET /identity/people` | yes | admin |
+| `GET /identity/people`, `GET /identity/invitations` | yes | admin or auditor |
+| `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |
 | `GET /identity/service-accounts` | yes | admin or auditor |
@@ -141,11 +164,11 @@ Run it after `init-openbao.sh`. It is idempotent; a second run reports `no chang
 1. It creates a temporary bootstrap administrator and stores it in OpenBao, so a run that stops half-way can resume. The administrator is made with Keycloak's own `bootstrap-admin` command; Keycloak stops for a few seconds meanwhile.
 2. It configures Keycloak through `identity/keycloak_admin.py`, the only code that calls Keycloak's Admin API:
    - realm `nettrades`: no self-registration, brute-force protection, a password policy, TOTP available, access tokens of 5 minutes, refresh tokens that rotate;
-   - clients `nettrades-api` (the audience), `nettrades-ui` (confidential, PKCE) and `nettrades-launcher` (public, PKCE, loopback redirects);
+   - clients `nettrades-api` (the audience), `nettrades-ui` (confidential, PKCE), `nettrades-launcher` (public, PKCE, loopback redirects) and `nettrades-people` ([the accounts of people](#people-invitations-and-roles));
    - anonymous client registration refused.
 3. It creates the **break-glass administrator** `nettrades-break-glass`. Its password is stored in OpenBao *before* the account exists, so it can't be lost.
 4. It deletes the temporary administrator.
-5. It stores the `nettrades-ui` client secret in OpenBao, and in `deploy/docker/secrets/ui/` (0600), which only the web interface mounts.
+5. It stores two client secrets in OpenBao, and each in a file (0600) that only the service using it mounts: `nettrades-ui` in `deploy/docker/secrets/ui/` for the web interface, and `nettrades-people` in `deploy/docker/secrets/people/` for the Coordinator.
 6. While the platform has no owner, it makes the [first administrator](#the-first-administrator) (`identity/first_administrator.py`).
 
 Administrator secrets are under `secret/nettrades-admin/keycloak`, which no service token can read:
@@ -192,8 +215,9 @@ If Keycloak itself is unavailable, the service key still administers the Coordin
 | `NETTRADES_OIDC_ISSUER` | The realm URL tokens are issued by, e.g. `https://id.<domain>/realms/nettrades` (https; http only for localhost). Unset: service key only |
 | `NETTRADES_OIDC_AUDIENCE` | The audience accepted: `nettrades-api` |
 | `NETTRADES_OIDC_JWKS_URL` | Where to fetch the keys if not the issuer's public URL (compose: `http://keycloak:8080/...`) |
+| `NETTRADES_KEYCLOAK_URL`, `NETTRADES_PEOPLE_SECRET_FILE` | Keycloak on the internal network, and the file with the secret of `nettrades-people`. Without them no accounts are made for invited people |
 | `NETTRADES_ID_HOST` | The host of the sign-in pages (see above) |
-| `NETTRADES_WEB_URL` | Web interface: its own address, `https://<domain>`. Another address leads there to sign in |
+| `NETTRADES_WEB_URL` | The web interface's own address, `https://<domain>`. Another address leads there to sign in, and an invited person is told it |
 | `NETTRADES_OIDC_INTERNAL_URL` | Web interface: the realm on the internal network |
 | `NETTRADES_UI_CLIENT_SECRET_FILE` | Web interface: the file with its client secret |
 | `NETTRADES_SESSIONS_URL` | Web interface: the Valkey for the sessions. Unset: in memory, for development |

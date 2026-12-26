@@ -16,7 +16,7 @@ import pytest
 
 from conftest import REPO
 
-SECRET = "the-client-secret"
+SECRETS = {"ui": "the-client-secret", "people": "another-secret"}
 
 # Answers as the containers would; keeps the arguments and the first password.
 DOCKER = textwrap.dedent("""
@@ -24,6 +24,7 @@ DOCKER = textwrap.dedent("""
     echo "$*" >> "$STAND_IN/calls"
     case "$*" in
         *"client-secret nettrades-ui"*) echo the-client-secret ;;
+        *"client-secret nettrades-people"*) echo another-secret ;;
         *identity.first_administrator*)
             [[ -z "${FAIL:-}" ]] || exit 1
             printf '%s\\n' "$KC_FIRST_PASSWORD" >> "$STAND_IN/first-passwords" ;;
@@ -76,12 +77,16 @@ def _calls(root):
     return (root / "calls").read_text().splitlines()
 
 
-def test_the_web_interface_gets_its_secret_in_a_file_of_its_own(install):
+@pytest.mark.parametrize("folder", ["ui", "people"])
+def test_each_service_gets_its_secret_in_a_file_of_its_own(install, folder):
     r = install("init-keycloak.sh")
     assert r.returncode == 0, r.stderr
-    folder = install.root / "deploy" / "docker" / "secrets" / "ui"
+    assert SECRETS[folder] not in r.stdout + r.stderr
+    kept = install.root / "bao" / f"KEYCLOAK_{folder.upper()}_CLIENT_SECRET"
+    assert kept.read_text() == SECRETS[folder]
+    folder_name, folder = folder, install.root / "deploy/docker/secrets" / folder
     file = folder / "keycloak_client_secret"
-    assert file.read_text() == SECRET
+    assert file.read_text() == SECRETS[folder_name]
     assert stat.S_IMODE(file.stat().st_mode) == 0o600
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     before = file.stat().st_mtime_ns

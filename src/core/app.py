@@ -111,8 +111,7 @@ import router_policy
 import rpc_scheduler
 import tenancy
 from identity import access as identity_access
-from identity import people as identity_people
-from identity import principals as identity_principals
+from identity import accounts as identity_accounts
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
@@ -139,6 +138,7 @@ from routes import (
     metrics_router,
     model_rules_router,
     notifications_router,
+    people_router,
     ratings_router,
     reviews_router,
     routing_router,
@@ -282,7 +282,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 
 # The modules whose background jobs (@jobs.job) this service does. Importing
 # one makes its jobs known.
-JOB_MODULES = (retention, files, reviews, ratings)
+JOB_MODULES = (retention, files, reviews, ratings, identity_accounts)
 
 
 def _infra_pool():
@@ -620,6 +620,9 @@ app.include_router(ratings_router)
 # Service accounts, the owners of machines' application keys (#378): each
 # route declares require_principal.
 app.include_router(service_accounts_router)
+# The people, their roles and invitations (#272): each route declares
+# require_principal.
+app.include_router(people_router)
 
 
 # =============================================================================
@@ -1487,36 +1490,8 @@ async def revoke_node(
 #                                             name, roles, workspaces with
 #                                             their names. 403 for
 #                                             the service key (no principal).
-#   GET    /identity/people?q=ada             active people by name or address
-#                                             (admin)
-#   GET    /identity/invitations              open invitations (admin)
-#   POST   /identity/invitations              {email, role, days?} -> 201
-#                                             (admin). Replaces an open
-#                                             invitation for the same address.
-#   DELETE /identity/invitations/{id}         revoke an open one -> 204, or 404
-# An invited person signs in through Keycloak; their first request with a
-# verified e-mail address that matches uses the invitation (identity/
-# principals.py). There is no automatic sign-up.
+# The people, their roles and their invitations are in routes/people.py.
 # =============================================================================
-class _InvitationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    email: str = Field(min_length=3, max_length=320)
-    role: Literal[
-        "owner", "admin", "operator", "developer", "reviewer", "member", "auditor"
-    ]
-    days: int = Field(
-        default=identity_principals.INVITATION_DAYS,
-        ge=1,
-        le=identity_principals.MAX_INVITATION_DAYS,
-    )
-
-
-def _invitation_body(row: dict) -> dict:
-    return {
-        k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in row.items()
-    }
-
-
 @app.get("/identity/me")
 async def identity_me(
     request: Request,
@@ -1534,61 +1509,6 @@ async def identity_me(
             "default_workspace_id"
         ],
     }
-
-
-@app.get("/identity/people")
-async def find_people(
-    q: str = Query("", max_length=200),
-    limit: int = Query(20, ge=1, le=identity_people.MAX_FOUND),
-    caller: identity_access.Caller = Depends(_admin),
-):
-    """People by the start of a word of their name, or of their address."""
-    return {"people": await identity_people.find(_require_infra_pool(), q, limit)}
-
-
-@app.get("/identity/invitations")
-async def list_invitations(caller: identity_access.Caller = Depends(_admin)):
-    rows = await identity_principals.list_invitations(_require_infra_pool())
-    return [_invitation_body(r) for r in rows]
-
-
-@app.post("/identity/invitations", status_code=status.HTTP_201_CREATED)
-async def create_invitation(
-    req: _InvitationRequest, caller: identity_access.Caller = Depends(_admin)
-):
-    # Only an owner may invite another owner.
-    if (
-        req.role == "owner"
-        and "owner" not in caller.roles
-        and caller.kind == "principal"
-    ):
-        raise HTTPException(status_code=403, detail="only an owner may invite an owner")
-    try:
-        row = await identity_principals.create_invitation(
-            _require_infra_pool(),
-            req.email,
-            req.role,
-            invited_by=caller.changed_by,
-            days=req.days,
-        )
-    except tenancy.Invalid as e:
-        raise HTTPException(status_code=422, detail=str(e)) from None
-    _logger.info("invitation %s created by %s", row["invitation_id"], caller.changed_by)
-    return _invitation_body(row)
-
-
-@app.delete(
-    "/identity/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT
-)
-async def revoke_invitation(
-    invitation_id: str, caller: identity_access.Caller = Depends(_admin)
-):
-    try:
-        await identity_principals.revoke_invitation(
-            _require_infra_pool(), invitation_id, revoked_by=caller.changed_by
-        )
-    except (tenancy.NotFound, tenancy.Invalid):
-        raise HTTPException(status_code=404, detail="no open invitation") from None
 
 
 # =============================================================================

@@ -14,12 +14,14 @@
     <link rel="stylesheet" href="/static/model-rule.css">
     <link rel="stylesheet" href="/static/settings-list.css">
     <link rel="stylesheet" href="/static/first-page.css">
+    <link rel="stylesheet" href="/static/people-admin.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
     <script defer src="/static/dom.js"></script>
     <script defer src="/static/mode-switch.js"></script>
     <script defer src="/static/model-rule.js"></script>
     <script defer src="/static/settings-list.js"></script>
     <script defer src="/static/first-page.js"></script>
+    <script defer src="/static/people-admin.js"></script>
     <script defer src="/static/experts-admin.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
@@ -29,6 +31,9 @@
         <div class="logo"><span>🧠</span> NETTRADES <span class="badge">ADMIN</span></div>
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
         <button class="nav-item" data-tab="models">🧠 AI models</button>
+        {% if sees_people %}
+        <button class="nav-item" data-tab="people">👥 People</button>
+        {% endif %}
         {% if is_admin %}
         <button class="nav-item" data-tab="experts">🙋 Experts</button>
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
@@ -62,6 +67,9 @@
 
         <!-- ── Which model answers (model-rule.js) ── -->
         <div class="tab-content" id="tab-models"></div>
+
+        <!-- ── The people of the organisation (people-admin.js) ── -->
+        <div class="tab-content" id="tab-people"></div>
 
         <!-- ── Who answers people's questions (experts-admin.js) ── -->
         <div class="tab-content" id="tab-experts"></div>

@@ -47,7 +47,7 @@ from .admin_validation import (
     write_env_atomic,
 )
 from .headers import web_origin
-from .signin import ADMIN_ROLES, CONSOLE_ROLES
+from .signin import ADMIN_ROLES, CONSOLE_ROLES, PEOPLE_ROLES
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 templates = Jinja2Templates(
@@ -125,6 +125,7 @@ async def admin_index(request: Request, user=Depends(require_console)):
         {
             "user_name": user["name"],
             "is_admin": user["is_admin"],
+            "sees_people": bool(PEOPLE_ROLES & set(user["roles"])),
             "asr_service_url": ASR_SERVICE_URL,
             "studio_url": (
                 LANGGRAPH_STUDIO_URL if web_origin(LANGGRAPH_STUDIO_URL) else ""
@@ -216,6 +217,7 @@ async def put_operational_mode(
 _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
 _FIELD = r"fld_[0-9A-Z]{26}"
 _PERSON = r"prn_[0-9A-Z]{26}"
+_INVITATION = r"inv_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
     ("GET", r"audit"),
@@ -224,6 +226,12 @@ PASSED_ON = [
     ("GET", r"settings"),
     ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
     ("GET", r"identity/people"),
+    ("PUT", rf"identity/people/{_PERSON}/roles"),
+    ("POST", rf"identity/people/{_PERSON}/(disable|enable|password)"),
+    ("GET", r"identity/invitations"),
+    ("POST", r"identity/invitations"),
+    ("POST", rf"identity/invitations/{_INVITATION}/password"),
+    ("DELETE", rf"identity/invitations/{_INVITATION}"),
     ("GET", r"ratings/models"),
     ("GET", r"review-fields/overview"),
     ("POST", r"review-fields"),

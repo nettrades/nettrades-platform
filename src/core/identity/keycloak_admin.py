@@ -15,6 +15,11 @@ What it sets up:
     (S256), exact redirect URIs;
   - client `nettrades-launcher`: public, PKCE (S256), loopback redirects
     (RFC 8252); used later by the Launcher;
+  - client `nettrades-people`: no sign-in flows; with its own secret the
+    Coordinator makes accounts for the people it invites, and closes them
+    (identity/accounts.py). Its one right is `manage-users` of this realm: it
+    can't read or change clients, the realm's settings or identity providers,
+    and can't give anybody rights in Keycloak;
   - an audience mapper on both sign-in clients, so their access tokens
     carry aud=nettrades-api;
   - anonymous Dynamic Client Registration refused (no trusted hosts).
@@ -53,6 +58,8 @@ REALM = "nettrades"
 API_CLIENT = "nettrades-api"
 UI_CLIENT = "nettrades-ui"
 LAUNCHER_CLIENT = "nettrades-launcher"
+PEOPLE_CLIENT = "nettrades-people"
+PEOPLE_RIGHT = "manage-users"
 AUDIENCE_MAPPER = "nettrades-api-audience"
 LAUNCHER_REDIRECTS = ["http://127.0.0.1/callback", "http://[::1]/callback"]
 
@@ -115,7 +122,7 @@ class KeycloakError(Exception):
 
 
 def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str, dict]:
-    """The three clients as NETTRADES wants them, by clientId."""
+    """The clients as NETTRADES wants them, by clientId."""
     pkce = {"pkce.code.challenge.method": "S256"}
     return {
         API_CLIENT: {
@@ -155,6 +162,26 @@ def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str
             "redirectUris": sorted(LAUNCHER_REDIRECTS),
             "webOrigins": [],
             "attributes": dict(pkce),
+        },
+        PEOPLE_CLIENT: {
+            **_CLIENT_COMMON,
+            "clientId": PEOPLE_CLIENT,
+            "name": "NETTRADES Coordinator, accounts of people",
+            "publicClient": False,
+            "clientAuthenticatorType": "client-secret",
+            "standardFlowEnabled": False,
+            "serviceAccountsEnabled": True,
+            "redirectUris": [],
+            "webOrigins": [],
+            # Keycloak's Admin API takes only tokens with kc-admin-api.
+            # Keycloak adds service_account by itself.
+            "defaultClientScopes": [
+                "basic",
+                "kc-admin-api",
+                "roles",
+                "service_account",
+            ],
+            "optionalClientScopes": [],
         },
     }
 
@@ -198,15 +225,32 @@ class KeycloakAdmin:
         username: str,
         password: str,
         *,
+        client_id: str = "",
         transport: Optional[httpx.BaseTransport] = None,
         log: Callable[[str], None] = print,
         timeout: float = 15.0,
         start_wait: float = 120.0,
     ):
-        if not username or not password:
+        """Signs in as an administrator of the master realm; with client_id, as
+        that client of the nettrades realm, whose secret is the password."""
+        if not (username or client_id) or not password:
             raise KeycloakError("administrator credentials are required")
         self.base = base_url.rstrip("/")
-        self._user, self._password = username, password
+        if client_id:
+            self._realm = REALM
+            self._credentials = {
+                "grant_type": "client_credentials",
+                "client_id": client_id,
+                "client_secret": password,
+            }
+        else:
+            self._realm = "master"
+            self._credentials = {
+                "grant_type": "password",
+                "client_id": "admin-cli",
+                "username": username,
+                "password": password,
+            }
         self._http = httpx.Client(
             base_url=self.base,
             transport=transport,
@@ -233,13 +277,8 @@ class KeycloakAdmin:
         while True:
             try:
                 r = self._http.post(
-                    "/realms/master/protocol/openid-connect/token",
-                    data={
-                        "grant_type": "password",
-                        "client_id": "admin-cli",
-                        "username": self._user,
-                        "password": self._password,
-                    },
+                    f"/realms/{self._realm}/protocol/openid-connect/token",
+                    data=self._credentials,
                 )
             except (httpx.ConnectError, httpx.RemoteProtocolError) as e:
                 if time.monotonic() >= deadline:
@@ -354,6 +393,31 @@ class KeycloakAdmin:
             "GET", f"/realms/{REALM}/clients/{c['id']}/client-secret"
         ).json()["value"]
 
+    def ensure_people_right(self, client: dict) -> None:
+        """The client may manage the people of this realm, and nothing else.
+        The right is on its service account, and in its scope so that its
+        tokens carry it."""
+        manager = self._client("realm-management")
+        realm = f"/realms/{REALM}"
+        account = self._call(
+            "GET", f"{realm}/clients/{client['id']}/service-account-user"
+        ).json()
+        for path in (
+            f"{realm}/users/{account['id']}/role-mappings/clients/{manager['id']}",
+            f"{realm}/clients/{client['id']}/scope-mappings/clients/{manager['id']}",
+        ):
+            have = self._call("GET", path).json()
+            extra = [x for x in have if x["name"] != PEOPLE_RIGHT]
+            if extra:
+                self._call("DELETE", path, json=extra)
+                self._changed(f"client {PEOPLE_CLIENT}: only {PEOPLE_RIGHT}")
+            if len(extra) == len(have):
+                right = self._call(
+                    "GET", f"{realm}/clients/{manager['id']}/roles/{PEOPLE_RIGHT}"
+                ).json()
+                self._call("POST", path, json=[right])
+                self._changed(f"client {PEOPLE_CLIENT}: given {PEOPLE_RIGHT}")
+
     # -- Dynamic Client Registration -----------------------------------------
     def refuse_anonymous_registration(self) -> None:
         """Anonymous registration is allowed only from trusted hosts; trust
@@ -411,6 +475,7 @@ class KeycloakAdmin:
         made = {cid: self.ensure_client(spec) for cid, spec in clients.items()}
         self.ensure_audience_mapper(made[UI_CLIENT])
         self.ensure_audience_mapper(made[LAUNCHER_CLIENT])
+        self.ensure_people_right(made[PEOPLE_CLIENT])
         self.refuse_anonymous_registration()
         if not self.changes:
             self.log("[keycloak] no changes")
@@ -472,16 +537,33 @@ class KeycloakAdmin:
             self._changed(f"deleted user {username} from the master realm")
 
     # -- people of the nettrades realm ----------------------------------------
+    def person_by_email(self, email: str) -> Optional[dict]:
+        """The account with this address, or None."""
+        r = self._call(
+            "GET", f"/realms/{REALM}/users", params={"email": email, "exact": "true"}
+        )
+        return next((u for u in r.json() if u.get("email", "").lower() == email), None)
+
+    def person_has_password(self, user: dict) -> bool:
+        """Whether the account is Keycloak's own. One that comes from a
+        directory, or signs in through another provider, has its password
+        there."""
+        if user.get("federationLink"):
+            return False
+        path = f"/realms/{REALM}/users/{quote(user['id'])}/federated-identity"
+        return not self._call("GET", path).json()
+
+    def person(self, user_id: str) -> Optional[dict]:
+        r = self._call("GET", f"/realms/{REALM}/users/{quote(user_id)}", ok=(200, 404))
+        return r.json() if r.status_code == 200 else None
+
     def ensure_person(self, email: str, password: str) -> bool:
         """An account for this e-mail address. A new one gets a password that
         has to be changed at the first sign-in, and counts as verified: who
         makes it vouches for the address. One that is there stays as it is.
         Returns whether it is new."""
         email = email.strip().lower()
-        r = self._call(
-            "GET", f"/realms/{REALM}/users", params={"email": email, "exact": "true"}
-        )
-        if any(u.get("email", "").lower() == email for u in r.json()):
+        if self.person_by_email(email):
             return False
         self._call(
             "POST",
@@ -497,8 +579,29 @@ class KeycloakAdmin:
                 ],
             },
         )
-        self._changed("created the account of the first administrator")
+        self._changed("created the account of a person")
         return True
+
+    def set_first_password(self, user_id: str, password: str) -> None:
+        """A password that has to be changed at the next sign-in. Sessions with
+        the old one end."""
+        self._call(
+            "PUT",
+            f"/realms/{REALM}/users/{quote(user_id)}/reset-password",
+            json={"type": "password", "value": password, "temporary": True},
+        )
+        self.end_sessions(user_id)
+
+    def end_sessions(self, user_id: str) -> None:
+        self._call("POST", f"/realms/{REALM}/users/{quote(user_id)}/logout")
+
+    def set_enabled(self, user_id: str, enabled: bool) -> None:
+        """Lets the person sign in, or not. Either way their sessions end: one
+        that is older than the decision never goes on."""
+        path = f"/realms/{REALM}/users/{quote(user_id)}"
+        self.end_sessions(user_id)
+        self._call("PUT", path, json={"enabled": enabled})
+        self.end_sessions(user_id)
 
 
 def main(argv=None) -> int:

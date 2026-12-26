@@ -1,0 +1,44 @@
+/* =============================================================================
+   FILE: launcher/people-admin.css
+   PURPOSE:
+     How the people of the organisation look (people-admin.js), in the
+     Launcher and in the admin console, light and dark. The colours of the
+     page are used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.people-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.people-admin h3, .people-admin h4, .people-admin p, .people-admin ul { margin: 0; padding: 0; }
+.people-admin h4 { margin-top: 20px; font-size: 14px; }
+.people-admin ul { list-style: none; }
+.people-admin small { display: block; font-size: 12px; color: var(--muted, #8a9bb5); }
+.people-hint { font-size: 13px; color: var(--muted, #8a9bb5); }
+.people-list { margin: 8px 0 12px !important; }
+.people-list > li { padding: 10px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.people-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.people-row > span:first-child { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+.people-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.people-search { margin-top: 20px; }
+.people-role {
+    display: inline-block; margin: 0 4px 0 2px; padding: 0 8px; border-radius: 10px; font-size: 12px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.25));
+}
+.people-invite { margin-top: 12px; }
+.people-invite label, .people-search label { font-size: 13px; }
+.people-admin input:not([type="checkbox"]), .people-admin select {
+    width: auto; min-width: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.people-admin input:not([type="checkbox"]) { flex: 1 1 16em; }
+.people-admin input[type="checkbox"] { width: auto; margin: 0 4px 0 0; }
+.people-roles, .people-close {
+    display: grid; gap: 8px; margin-top: 10px; padding-inline-start: 16px;
+    border-inline-start: 2px solid var(--border, rgba(255, 255, 255, 0.18));
+}
+.people-roles label { display: flex; align-items: baseline; gap: 6px; }
+.people-secret:not(:empty) { margin-top: 12px; padding: 12px; border: 1px solid var(--blue, #4a8aff); border-radius: 8px; }
+.people-secret pre { margin: 8px 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; user-select: all; background: var(--bg, #14141f); border-radius: 6px; }
+.people-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.people-status { margin-top: 12px !important; font-size: 13px; }
+.people-status:empty { display: none; }
+.people-admin .failed { color: var(--danger, #ff7b72); }

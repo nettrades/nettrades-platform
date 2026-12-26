@@ -14,7 +14,10 @@ Covered here:
     app's /node-policy (403 without an invitation, 200 with one);
   - a code request without PKCE is refused;
   - the first administrator of an installation signs in to the web interface,
-    chooses a password, administers the Coordinator, and signs out (#555).
+    chooses a password, administers the Coordinator, and signs out (#555);
+  - the Coordinator's own client makes accounts for people, gives first
+    passwords and closes accounts, which ends the sessions, and may do nothing
+    else in Keycloak (#272).
 """
 
 from __future__ import annotations
@@ -530,3 +533,199 @@ def test_the_first_administrator_signs_in_to_the_web_interface(
         assert page.get("/who").json() == {"token": ""} and valkey.kept == {}
         text, _ = person.go(page.get("/auth/login").headers["location"], [])
         assert 'name="password"' in text
+
+
+# ---------------------------------------------------------------------------
+# The accounts of people (#272)
+# ---------------------------------------------------------------------------
+def _session(configured, email, password, own=None):
+    """Signs in, choosing the password own when asked. The tokens."""
+    verifier, challenge = _pkce()
+    params = {
+        "client_id": "nettrades-ui",
+        "response_type": "code",
+        "scope": "openid email",
+        "redirect_uri": REDIRECT,
+        "state": secrets.token_hex(8),
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
+    realm = f"{configured['base']}/realms/nettrades/protocol/openid-connect"
+    back, forms = _Browser().go(
+        str(httpx.URL(f"{realm}/auth", params=params)),
+        [
+            {"username": email, "password": password},
+            {"password-new": own, "password-confirm": own},
+            {"email": email, "firstName": "Mia", "lastName": "Test"},
+        ],
+    )
+    if not back.startswith(REDIRECT):
+        return None, forms
+    r = httpx.post(
+        f"{realm}/token",
+        data={
+            "grant_type": "authorization_code",
+            "code": parse_qs(urlparse(back).query)["code"][0],
+            "redirect_uri": REDIRECT,
+            "client_id": "nettrades-ui",
+            "client_secret": configured["ui_secret"],
+            "code_verifier": verifier,
+        },
+        timeout=ANSWER_SECONDS,
+    )
+    assert r.status_code == 200, r.text
+    return r.json(), forms
+
+
+def _renews(configured, tokens_):
+    return httpx.post(
+        f"{configured['base']}/realms/nettrades/protocol/openid-connect/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": tokens_["refresh_token"],
+            "client_id": "nettrades-ui",
+            "client_secret": configured["ui_secret"],
+        },
+        timeout=ANSWER_SECONDS,
+    ).is_success
+
+
+@pytest.fixture
+def people_client(configured, monkeypatch, tmp_path):
+    a = _admin(configured, *configured["glass"])
+    secret = tmp_path / "secret"
+    secret.write_text(a.client_secret("nettrades-people"))
+    a.close()
+    monkeypatch.setenv("NETTRADES_KEYCLOAK_URL", configured["base"])
+    monkeypatch.setenv("NETTRADES_PEOPLE_SECRET_FILE", str(secret))
+    from identity import accounts
+
+    monkeypatch.setattr(accounts, "ANSWER_SECONDS", ANSWER_SECONDS)
+    return accounts
+
+
+@docker_required
+def test_an_invited_person_signs_in_and_a_closed_one_does_not(
+    configured, people_client, monkeypatch, pg_database
+):
+    from fastapi.testclient import TestClient
+
+    import schema_migrate as sm
+    from identity import access, tokens
+
+    infra, ckpt = pg_database(), pg_database()
+    sm.migrate(
+        infra, REPO / "deploy/docker/migrations/nettrades_infra", log=lambda *_: None
+    )
+    for k, v in {
+        "INFRA_DATABASE_URL": infra,
+        "CHECKPOINT_DATABASE_URL": ckpt,
+        "ODOO_URL": "http://127.0.0.1:9",
+        "ODOO_PROXY_URL": "http://127.0.0.1:9",
+        "LANGGRAPH_API_KEY": "test-service-key-0123456789",
+        "ENVIRONMENT": "production",
+    }.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("AUTH_ENABLED", raising=False)
+    monkeypatch.delenv("NETTRADES_OIDC_ISSUER", raising=False)
+    monkeypatch.setattr(access, "_recorder", access._Recorder())
+    import app as app_module
+
+    service = {"X-API-Key": "test-service-key-0123456789"}
+    email, own = "mia@example.org", secrets.token_urlsafe(18) + "aA1!"
+    with TestClient(app_module.app, raise_server_exceptions=False) as client:
+        monkeypatch.setattr(
+            app_module.app.state,
+            "token_verifier",
+            tokens.TokenVerifier(
+                issuer=f"{configured['base']}/realms/nettrades",
+                audience="nettrades-api",
+            ),
+        )
+        r = client.post(
+            "/identity/invitations",
+            headers=service,
+            json={"email": email, "role": "member"},
+        )
+        assert r.status_code == 201 and r.json()["account"] == "ready", r.text
+        first = r.json()["first_password"]
+        signed_in, forms = _session(configured, email, first, own)
+        assert ["password-confirm", "password-new"] in forms and signed_in
+
+        def me(t):
+            h = {"Authorization": f"Bearer {t['access_token']}"}
+            return client.get("/identity/me", headers=h)
+
+        mia = me(signed_in).json()["principal_id"]
+        path = f"/identity/people/{mia}"
+
+        # Closed: no access at once, no renewal, no sign-in.
+        r = client.post(f"{path}/disable", headers=service)
+        assert r.json()["account"] == "done", r.text
+        assert me(signed_in).status_code == 401
+        assert not _renews(configured, signed_in)
+        assert _session(configured, email, own)[0] is None
+
+        # Open again: the old session stays ended, and the password is theirs.
+        r = client.post(f"{path}/enable", headers=service)
+        assert r.json()["account"] == "done", r.text
+        assert not _renews(configured, signed_in)
+        signed_in, forms = _session(configured, email, own)
+        assert me(signed_in).status_code == 200
+        assert forms == [["password", "username"]]
+
+        # Forgotten: a new first password, and the sessions end.
+        r = client.post(f"{path}/password", headers=service)
+        assert r.json()["account"] == "ready", r.text
+        assert not _renews(configured, signed_in)
+        assert _session(configured, email, own)[0] is None
+        again = secrets.token_urlsafe(18) + "aA1!"
+        signed_in, _ = _session(configured, email, r.json()["first_password"], again)
+        assert me(signed_in).json()["principal_id"] == mia
+
+        # Invited again by mistake: nothing changes for them.
+        r = client.post(
+            "/identity/invitations",
+            headers=service,
+            json={"email": email, "role": "admin"},
+        )
+        assert r.status_code == 409 and _renews(configured, signed_in)
+
+
+@docker_required
+def test_the_people_client_may_do_nothing_else(configured, people_client):
+    from identity.keycloak_admin import KeycloakError
+
+    k = people_client._keycloak()
+    k.ensure_person("eve@example.org", people_client.new_password())
+    eve = k.person_by_email("eve@example.org")
+    assert k.person_has_password(eve) is True
+    a = _admin(configured, *configured["glass"])
+    manager = a._client("realm-management")["id"]
+    realm = "/realms/nettrades"
+    right = a._call("GET", f"{realm}/clients/{manager}/roles/realm-admin").json()
+    own = a._client("nettrades-people")["id"]
+    grant = f"{realm}/users/{eve['id']}/role-mappings/clients/{manager}"
+    for method, path, body in (
+        ("GET", f"{realm}/clients", None),
+        ("GET", f"{realm}/clients/{own}/client-secret", None),
+        ("PUT", realm, {"registrationAllowed": True}),
+        ("GET", f"{realm}/identity-provider/instances", None),
+        ("GET", "/realms/master/users", None),
+        ("POST", grant, [right]),
+    ):
+        with pytest.raises(KeycloakError, match="403"):
+            k._call(method, path, json=body)
+
+    # A right that somebody added by hand is taken away again.
+    account = a._call("GET", f"{realm}/clients/{own}/service-account-user").json()
+    a._call(
+        "POST",
+        f"{realm}/users/{account['id']}/role-mappings/clients/{manager}",
+        json=[right],
+    )
+    assert a.configure([REDIRECT, WEB_REDIRECT], ["http://127.0.0.1"]) == [
+        "client nettrades-people: only manage-users"
+    ]
+    a.close()
+    k.close()

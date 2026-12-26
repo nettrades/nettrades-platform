@@ -118,23 +118,51 @@ async def create_invitation(
     return row
 
 
-async def list_invitations(pool, *, include_closed: bool = False) -> list[dict]:
+_OPEN = "accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()"
+
+
+async def list_invitations(
+    pool,
+    *,
+    include_closed: bool = False,
+    limit: Optional[int] = None,
+    after: Optional[str] = None,
+) -> list[dict]:
     """Open invitations (not used, revoked or expired), newest first; with
-    include_closed, every invitation."""
-    where = (
-        ""
-        if include_closed
-        else (
-            " WHERE accepted_at IS NULL AND revoked_at IS NULL AND expires_at > now()"
+    include_closed, every invitation. after: the ID of the last one of the
+    page before."""
+    where = ["true" if include_closed else _OPEN]
+    if after is not None:
+        after = tenancy._check_id(after, "inv", "after")
+        where.append(
+            "(created_at, invitation_id) < (SELECT created_at, invitation_id"
+            " FROM nettrades_invitation WHERE invitation_id = %(after)s)"
         )
-    )
     async with pool.connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
-                f"SELECT {_INVITATION_COLUMNS} FROM nettrades_invitation{where}"
-                " ORDER BY created_at DESC, invitation_id DESC"
+                f"SELECT {_INVITATION_COLUMNS} FROM nettrades_invitation"
+                f" WHERE {' AND '.join(where)}"
+                " ORDER BY created_at DESC, invitation_id DESC LIMIT %(limit)s",
+                {"after": after, "limit": limit},
             )
             return await cur.fetchall()
+
+
+async def open_invitation(pool, invitation_id: str) -> dict:
+    """The invitation while it can still be used, else NotFound."""
+    invitation_id = tenancy._check_id(invitation_id, "inv", "invitation_id")
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            await cur.execute(
+                f"SELECT {_INVITATION_COLUMNS} FROM nettrades_invitation"
+                f" WHERE invitation_id = %s AND {_OPEN}",
+                (invitation_id,),
+            )
+            row = await cur.fetchone()
+    if row is None:
+        raise tenancy.NotFound("no open invitation")
+    return row
 
 
 async def revoke_invitation(pool, invitation_id: str, *, revoked_by: str) -> None:

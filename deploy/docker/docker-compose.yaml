@@ -390,6 +390,13 @@ services:
       - NETTRADES_OIDC_ISSUER=https://${NETTRADES_ID_HOST:-id.${DOMAIN}}/realms/nettrades
       - NETTRADES_OIDC_AUDIENCE=nettrades-api
       - NETTRADES_OIDC_JWKS_URL=http://keycloak:8080/realms/nettrades/protocol/openid-connect/certs
+      # Accounts for the people who are invited (#272): the secret of the
+      # Keycloak client nettrades-people, which may manage people and nothing
+      # else (scripts/init-keycloak.sh writes it), and the address that a new
+      # person is told.
+      - NETTRADES_KEYCLOAK_URL=http://keycloak:8080
+      - NETTRADES_PEOPLE_SECRET_FILE=/run/people/keycloak_client_secret
+      - NETTRADES_WEB_URL=https://${DOMAIN}
     ports:
       # NODEs on this computer send their signed /nodes/heartbeat here. Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
       # join token use 8443 below; on this port their requests are refused
@@ -410,6 +417,8 @@ services:
       - ./secrets/node-tls:/run/node-tls:ro
       # nettrades_app's database password (#262), written by infra-migrate.
       - ./secrets/db:/run/db:ro
+      # The secret of its Keycloak client, for people's accounts (#272).
+      - ./secrets/people:/run/people:ro
       # Mounted into this service only: the Coordinator stores provider
       # credentials with it.
       - ./secrets/provider:/run/provider:ro

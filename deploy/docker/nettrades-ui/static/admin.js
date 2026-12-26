@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, ExpertsAdmin, FirstPage, ModeSwitch, ModelRule, SettingsList */
+/* global h, ExpertsAdmin, FirstPage, ModeSwitch, ModelRule, PeopleAdmin, SettingsList */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -88,6 +88,8 @@ async function loadRatings() {
 const settingsPanel = SettingsList.panel({ call: askCoordinator });
 const firstPagePanel = FirstPage.panel({ call: askCoordinator });
 byId('tab-settings').append(firstPagePanel, settingsPanel);
+const peoplePanel = PeopleAdmin.panel({ call: askCoordinator });
+byId('tab-people').append(peoplePanel);
 const expertsPanel = ExpertsAdmin.panel({ call: askCoordinator });
 byId('tab-experts').append(expertsPanel);
 
@@ -443,7 +445,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: peoplePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

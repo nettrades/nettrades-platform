@@ -279,6 +279,8 @@ def test_the_image_shares_files_with_the_launcher():
         "settings-list.css",
         "first-page.js",
         "first-page.css",
+        "people-admin.js",
+        "people-admin.css",
         "experts-admin.js",
         "experts-admin.css",
     ]
