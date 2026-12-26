@@ -8,7 +8,7 @@
 //   If the OS store is unavailable (headless Linux, no secret service) the
 //   token falls back to a 0600 file, and the backend name says so, so the
 //   Launcher and the logs can tell the user the token is not in a keychain.
-//   The token is never written to .env (README-AGENT rules 18 and 24).
+//   The token is never written to .env.
 //
 //   CONTRACT WITH THE LAUNCHER: the service/account names and every path in
 //   Locations() must match launcher/node-daemon.js exactly. Both sides are

@@ -53,10 +53,10 @@
 //
 //   Security:
 //     - Listen() refuses any address that is not a loopback IP, so the API can
-//       never be bound to 0.0.0.0 by mistake (README-AGENT rule 21).
+//       never be bound to 0.0.0.0 by mistake.
 //     - Every /v1 route needs "Authorization: Bearer <token>" (constant-time
 //       compare). Default-deny: the token check wraps the whole mux and only
-//       /health is exempt (rule 19).
+//       /health is exempt.
 //     - Application keys (internal/appkeys, issue #178) are accepted on the
 //       inference routes (inference scope: chat completions, responses,
 //       messages) and GET /v1/models (models:read). On any other route a

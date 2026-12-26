@@ -81,7 +81,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 - `GET /v1/selling/eligibility` — whether this computer can be sold on the marketplace, and every reason why not (read only; #214).
 - `POST /v1/shutdown` — graceful shutdown of the daemon and `llama-server`.
 
-The Launcher never runs `bash -c` and never interpolates user input into shell commands (README-AGENT rule 20).
+The Launcher never runs `bash -c` and never interpolates user input into shell commands.
 
 ## Data
 - SQLite at `~/.nettrades/node.db`, WAL mode.
