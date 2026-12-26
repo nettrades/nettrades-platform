@@ -163,7 +163,8 @@ _DRIVER = textwrap.dedent("""
 
     m.templates.get_template = boom
     m.httpx.AsyncClient = Boom
-    m.extract_pdf_text = boom
+    async def away(*a, **k): raise m.httpx.ConnectError(SECRET)
+    m.coordinator.client.post = away
     m.app.dependency_overrides[m.require_chat_access] = lambda: None
     c = TestClient(m.app, raise_server_exceptions=False)
     out = {{}}

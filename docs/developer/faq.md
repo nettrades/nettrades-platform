@@ -27,6 +27,7 @@ Follow the [Developer Getting Started Guide](getting-started.md). It has the ste
 - `src/core/` – The Coordinator: API, AI Router, supervisor and sub-agents
 - `nettrades-node/` – The NODE daemon (Go)
 - `nettrades-connectors/` – The Connector Gateway to an organisation's business systems
+- `nettrades-reader/` – The document reader: text of PDF and office documents
 - `odoo-modules/`, `third-party/` – Earlier prototypes. Nothing runs or builds them; they leave the repository (ADR-043)
 - `deploy/` – Deployment scripts and configurations
 - `launcher/` – NETTRADES Launcher (Electron)

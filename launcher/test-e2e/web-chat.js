@@ -41,7 +41,7 @@ async function question() {
 function answer({ method, pathname, body, json, stream, res }) {
     if (pathname === '/ui/health') return json({ status: 'ok' });
     if (pathname === '/ui/models') return json(...models);
-    if (pathname === '/ui/attachments/extract') return /name="broken/.test(body) ? json({ text: '', error: 'Could not read the file' }) : json({ text: 'The code word is heron.' });
+    if (pathname === '/ui/attachments/extract') return /name="broken/.test(body) ? json({ text: '', error: 'this PDF is damaged' }) : /name="scan/.test(body) ? json({ text: '[Page 1]\nA plan', note: 'no text on page 2' }) : json({ text: 'The code word is heron.' });
     if (method !== 'POST' || pathname !== '/ui/chat') return false;
     const write = (piece) => (res.headersSent ? res : stream()).write(`data: ${JSON.stringify(piece)}\n\n`);
     const say = (delta, more) => write({ model: OWN, choices: [{ delta: typeof delta === 'string' ? { content: delta } : delta }], ...more });
@@ -183,9 +183,12 @@ app.whenReady().then(async () => {
     await attach(['plan.pdf', 'application/pdf'], ['bird.png', 'image/png']);
     await p.until('both files', "document.querySelectorAll('.attachment-chip').length === 2");
     await attach(['broken.pdf', 'application/pdf']);
-    await p.until('why it cannot be used', `${hint}.textContent === "broken.pdf can't be used: Could not read the file"`);
+    await p.until('why it cannot be used', `${hint}.textContent === "broken.pdf can't be used: this PDF is damaged"`);
     await attach(['song.mp3', 'audio/mpeg']);
-    await p.until('why it cannot be used', `${hint}.textContent === "song.mp3 can't be used: only pictures, PDF and text files"`);
+    await p.until('why it cannot be used', `${hint}.textContent === "song.mp3 can't be used: only pictures, PDF, office documents and text files"`);
+    await attach(['scan.docx', 'application/msword'], ['broken.xlsx', '']);
+    await p.until('what is missing in it', `${hint}.textContent === "scan.docx: no text on page 2. broken.xlsx can't be used: this PDF is damaged"`);
+    await press("document.querySelectorAll('.attachment-chip button')[2]");
     q = await ask('What is it?');
     const sent = [{ type: 'text', text: 'What is it?' }, { type: 'text', text: 'File: plan.pdf\nThe code word is heron.' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,YWJj' } }];
     checks.filesAreSent = JSON.stringify(q.asked.messages) === JSON.stringify([{ role: 'user', content: sent }]);

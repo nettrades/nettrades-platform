@@ -384,15 +384,18 @@ el.fileInput.addEventListener('change', handleFiles);
 async function handleFiles(e) {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
+    const notes = [];
     for (const file of files) {
         el.inputHint.textContent = `Reading ${file.name}…`;
         try {
-            state.attachments.push(await readFile(file));
-            el.inputHint.textContent = '';
+            const read = await readFile(file);
+            state.attachments.push(read);
+            if (read.note) notes.push(`${file.name}: ${read.note}`);
         } catch (err) {
-            el.inputHint.textContent = `${file.name} can't be used: ${err.message}`;
+            notes.push(`${file.name} can't be used: ${err.message}`);
         }
     }
+    el.inputHint.textContent = notes.join('. ');
     renderAttachments();
 }
 
@@ -400,13 +403,13 @@ async function handleFiles(e) {
 async function readFile(file) {
     const { name } = file;
     if (file.type.startsWith('image/')) return { name, dataUrl: await readAsDataURL(file) };
-    if (!/\.(pdf|txt|md|csv|json|py|js|ts|html|css|yaml|yml|xml)$/i.test(name)) throw new Error('only pictures, PDF and text files');
+    if (!/\.(pdf|docx|xlsx|pptx|odt|ods|odp|txt|md|csv|json|py|js|ts|html|css|yaml|yml|xml)$/i.test(name)) throw new Error('only pictures, PDF, office documents and text files');
     const body = new FormData();
     body.append('file', file);
     const r = await fetch('/ui/attachments/extract', { method: 'POST', body });
-    const { text, error, detail } = await r.json();
+    const { text, error, detail, note } = await r.json();
     if (!text) throw new Error(error || detail || 'there is no text in it');
-    return { name, text };
+    return { name, text, note };
 }
 
 function readAsDataURL(file) {

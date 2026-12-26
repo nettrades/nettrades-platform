@@ -90,6 +90,50 @@ async def relay(
     return _Answer(answer)
 
 
+def _pages(numbers: list) -> str:
+    shown = ", ".join(str(n) for n in numbers[:10])
+    return shown + (" and others" if len(numbers) > 10 else "")
+
+
+async def text_of(name: str, data: bytes, *, person: Optional[str] = None, **_) -> dict:
+    """The text of a document, with the pages and headings in it, so that an
+    answer can say where something is. note: what isn't in it; error: why
+    there is none."""
+    try:
+        r = await client.post(
+            f"{URL}/documents/read",
+            params={"name": name},
+            content=data,
+            headers=asking(person, {"Content-Type": "application/octet-stream"}),
+            timeout=httpx.Timeout(310, connect=5),
+        )
+        if r.status_code != 200:
+            logger.warning("a document was not read: HTTP %s", r.status_code)
+            if r.status_code == 401 and not person:  # about this app's own key
+                return {"error": "it can't be read now"}
+            return {"error": reason(r)}
+        found = r.json()
+    except (httpx.HTTPError, ValueError) as e:
+        logger.error("a document was not read: %s", type(e).__name__)
+        return {"error": "it can't be read now"}
+    where = {"application/pdf": "Page"}.get(found["media_type"])
+    if "presentation" in found["media_type"]:
+        where = "Slide"
+    texts = []
+    for part in found["parts"]:
+        place = f"{where} {part['page']}" if where and part["page"] else ""
+        above = ": ".join(filter(None, (place, part["heading"])))
+        texts.append(f"[{above}]\n{part['text']}" if above else part["text"])
+    if not texts:
+        return {"error": "there is no text in it. Is it a scan?"}
+    notes = []
+    if found["without_text"]:
+        notes.append(f"no text on page {_pages(found['without_text'])}")
+    if found["cut"]:
+        notes.append("it is too long: the end is missing")
+    return {"text": "\n\n".join(texts), "note": "; ".join(notes)}
+
+
 def signed_in(request: Request) -> dict:
     user = request.session.get("user")
     if not user:

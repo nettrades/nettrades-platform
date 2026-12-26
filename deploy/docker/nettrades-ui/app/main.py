@@ -32,7 +32,6 @@ import httpx
 import uvicorn
 import valkey.asyncio
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
@@ -48,7 +47,6 @@ from app import coordinator, signin
 from app.guards import (
     cookie_secure,
     declared_length_too_large,
-    extract_pdf_text,
     max_upload_bytes,
     read_limited,
     require_chat_access,
@@ -426,14 +424,16 @@ async def chat_with_agents(request: ChatRequest, who: Dict[str, Any]):
 # -----------------------------------------------------------------------------
 # Attachments
 # -----------------------------------------------------------------------------
-@app.post("/ui/attachments/extract", dependencies=[Depends(require_chat_access)])
-async def extract_attachment(file: UploadFile = File(...)):
-    """
-    Extract plain text from a PDF or text file.
+DOCUMENTS = (".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp")
 
-    Images are handled client-side (read as DataURL and sent inline).
-    PDFs are sent here so the browser does not need pdf.js.
-    """
+
+@app.post("/ui/attachments/extract", dependencies=[Depends(require_chat_access)])
+async def extract_attachment(http: Request, file: UploadFile = File(...)):
+    """The text of a document, for the question it goes with.
+
+    Pictures don't come here: the browser puts them in the question. Text is
+    text. Anything else is opened by the document reader, not in this app: the
+    Coordinator asks it."""
     suffix = os.path.splitext(file.filename or "")[1].lower()
     data = await read_limited(file)
 
@@ -462,24 +462,11 @@ async def extract_attachment(file: UploadFile = File(...)):
                 "error": "Could not read the file",
             }
 
-    if suffix == ".pdf":
-        try:
-            # CPU-bound: keep it off the event loop; in-memory, so no temp file to leak
-            text = await run_in_threadpool(extract_pdf_text, data)
-            return {"text": text, "filename": file.filename}
-        except Exception:
-            logger.exception("PDF extraction failed")
-            return {
-                "text": "",
-                "filename": file.filename,
-                "error": "Could not extract text from this PDF",
-            }
-
-    return {
-        "text": "",
-        "filename": file.filename,
-        "error": f"Unsupported file type: {suffix}",
-    }
+    answer = {"text": "", "filename": file.filename}
+    if suffix not in DOCUMENTS:
+        return answer | {"error": f"Unsupported file type: {suffix}"}
+    found = await coordinator.text_of(file.filename, data, **_as(http))
+    return answer | found
 
 
 # -----------------------------------------------------------------------------

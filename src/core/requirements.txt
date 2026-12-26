@@ -88,7 +88,5 @@ tenacity>=9.2.1
 # -----------------------------------------------------------------------------
 hvac>=2.4.0,<3.0
 
-pdfplumber>=0.11.11
-
 # The sessions of the web interface (deploy/docker/nettrades-ui/app/sessions.py)
 valkey>=6.2.0,<7.0

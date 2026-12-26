@@ -213,3 +213,7 @@ accepted:
       changes a secret of the Coordinator
   - test: launcher/test/spoke-install.test.js
     reason: it is launcher/test/worker-install.test.js now, with the same tests (#673)
+  - test: src/core/tests/test_ui_access.py::test_pdf_parsing_runs_off_the_event_loop
+    reason: &r19 >-
+      the web server doesn't read PDFs any more: a service of its own does
+      (#281). test_document_reader.py and test_ui_documents.py run it
