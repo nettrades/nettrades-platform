@@ -46,7 +46,7 @@ BACKUP_PROM="$DEPLOY_DIR/node-exporter-textfile/nettrades_backup.prom"
 MAX_AGE_H="${NETTRADES_BACKUP_MAX_AGE_HOURS:-24}"
 
 # The services verify-deployment.sh checks in Milestone 1, plus OpenBao.
-CORE_SERVICES=(postgres langgraph-server nettrades-ui valkey llama-cpp openbao connector-gateway)
+CORE_SERVICES=(postgres langgraph-server nettrades-ui valkey llama-cpp openbao connector-gateway document-reader)
 
 if [[ -n "${NO_COLOR:-}" || ! -t 1 ]]; then
     G=""; Y=""; R=""; N=""

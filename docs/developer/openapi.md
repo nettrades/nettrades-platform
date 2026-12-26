@@ -661,6 +661,59 @@ Validation Error
 
 
 
+## POST /documents/read
+
+Read Document
+
+The text of the document in the body. cut: there was more text than is
+read. without_text: the pages that have none, such as scans.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Request Body
+
+string
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /files
 
 List Files

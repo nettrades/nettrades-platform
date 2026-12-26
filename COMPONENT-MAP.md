@@ -66,6 +66,8 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | `gateway/` | The service: what may be asked, limits, errors |
 | `adapters/` | One file for each kind of business system |
 
+`nettrades-reader/` is the document reader, also a container of its own: it opens the PDF and office documents that people upload, and gives back their text ([documents.md](docs/developer/documents.md)).
+
 ---
 
 ## 4. Docker Compose Services

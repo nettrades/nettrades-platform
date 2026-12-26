@@ -31,6 +31,7 @@ The platform needs no Odoo (ADR-043). `odoo-modules/` and `third-party/` hold ea
 | The NODE's program | `nettrades-node/`, [NODE architecture](docs/developer/node-architecture.md) |
 | Updates of the Coordinator | `nettrades-updater/`, [Coordinator updates](docs/developer/coordinator-updates.md) |
 | Installation | `scripts/nettrades-setup.sh`, `scripts/phase-*.sh` |
+| Text of documents | `nettrades-reader/`, `src/core/documents.py`, [Reading documents](docs/developer/documents.md) |
 | Connected business systems | `nettrades-connectors/`, [Connector architecture](docs/developer/connector-architecture.md) |
 
 The whole picture: [Architecture](docs/developer/architecture.md). Words: [Glossary](docs/developer/glossary.md). Every file: [Component map](COMPONENT-MAP.md).

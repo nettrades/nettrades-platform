@@ -49,6 +49,9 @@ class ComputeClassTest(unittest.TestCase):
             "nettrades-connectors/requirements.txt",
             "nettrades-connectors/gateway/access.py",
             "nettrades-connectors/adapters/odoo.py",
+            "nettrades-reader/Dockerfile",
+            "nettrades-reader/requirements.txt",
+            "nettrades-reader/reader/child.py",
         ]:
             self.assertEqual(self.c(f), 3, f)
 

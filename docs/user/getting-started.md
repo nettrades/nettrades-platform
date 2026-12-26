@@ -80,7 +80,7 @@ An organisation that runs a Coordinator also has a chat in the browser. The menu
 - **⚡ Automatic** appears when the administrator lets the AI Router choose the best free model for each question.
 - **🤖 Agents** work on your request instead of a model.
 
-The line under an answer names the model that wrote it. Files you attach stay part of the conversation while the page is open, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
+The line under an answer names the model that wrote it. You can attach pictures, PDF, Word, Excel, PowerPoint and OpenDocument files, and text. If a page has no text, for example a scan, the chat says which. Files you attach stay part of the conversation while the page is open, so you can ask more about them. If there is no answer, the page says why; press **Try again** when it is solved.
 
 ---
 

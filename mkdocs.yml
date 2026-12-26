@@ -160,6 +160,7 @@ nav:
       - Fairness Checks: developer/fairness.md
       - Usage: developer/usage.md
       - Files: developer/files.md
+      - Reading Documents: developer/documents.md
       - Questions to Experts: developer/expert-review.md
       - AI Router: developer/ai-router.md
       - Which model answers: developer/model-rules.md

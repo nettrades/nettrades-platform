@@ -17,6 +17,7 @@ graph LR
         UI --> API
         API --> Engine["llama-cpp or another engine"]
         API --> Gateway["connector-gateway"]
+        API --> Reader["document-reader"]
         API --> PG["postgres"]
         API --> Valkey["valkey"]
         API --> OpenBao["openbao: secrets"]
@@ -34,6 +35,7 @@ graph LR
 | `nettrades-ui` | 127.0.0.1:3002 | Chat, questions to experts and administration in the browser |
 | `keycloak` | 127.0.0.1:8081 | [Sign-in](identity.md), also through your own identity provider |
 | `connector-gateway` | none | Asks the [business systems](connector-architecture.md) that you connect |
+| `document-reader` | none | Makes [text of documents](documents.md). It has no way to the internet |
 | `postgres` | none | PostgreSQL 16 with [the databases](database-schema.md) |
 | `valkey` | none | Short-lived data |
 | `openbao`, `openbao-unseal` | none | Keys and passwords of other systems |

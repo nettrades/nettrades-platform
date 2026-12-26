@@ -59,6 +59,10 @@ networks:
     external: true
   internal:
     driver: bridge
+  # Only the Coordinator and the document reader. "internal": no way out.
+  documents:
+    driver: bridge
+    internal: true
 
 # -----------------------------------------------------------------------------
 # Volumes – all persistent data uses named volumes
@@ -219,6 +223,7 @@ services:
     networks:
       - web
       - internal
+      - documents
     environment:
       - DISABLE_AUTH=${DISABLE_AUTH:-false}
       # The control plane connects as nettrades_app, a role with no special
@@ -292,6 +297,8 @@ services:
       # The organisation's business systems (#267) are asked through the
       # Connector Gateway below. Nothing here waits for it.
       - NETTRADES_GATEWAY_URL=http://connector-gateway:8080
+      # The document reader (#281).
+      - NETTRADES_READER_URL=http://document-reader:8080
       - NETTRADES_GATEWAY_KEY_FILE=/run/gateway/key
     ports:
       # NODEs on this computer send their signed /nodes/heartbeat here. HUB_BIND_IP is
@@ -656,6 +663,46 @@ services:
       - ALL
     mem_limit: 512m
     pids_limit: 200
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # THE DOCUMENT READER (nettrades-reader/, #281)
+  # =========================================================================
+  # Makes text of the PDF and office documents that people upload. A document
+  # can be made to attack the program that opens it, so this service has no
+  # secret, no volume, no way to the internet and one neighbour: the
+  # Coordinator. /tmp is memory and holds a document while it is read.
+  # READER_AT_ONCE documents are read at the same time, each in a process with
+  # its own limits (nettrades-reader/reader/child.py): up to 200 MB for the
+  # document and 768 MB to read it. For more at once, raise mem_limit and the
+  # size of /tmp with it.
+  # =========================================================================
+  document-reader:
+    build: ../../nettrades-reader
+    container_name: document-reader
+    restart: unless-stopped
+    networks:
+      - documents
+    environment:
+      - READER_AT_ONCE=${READER_AT_ONCE:-2}
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,mode=1777,noexec,nosuid,nodev
+    cap_drop:
+      - ALL
+    mem_limit: 2304m
+    pids_limit: 100
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
       interval: 30s

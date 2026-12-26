@@ -93,6 +93,7 @@ import cluster_models
 import cluster_store
 import connections
 import db
+import documents
 import files
 import inference_providers
 import jobs
@@ -131,6 +132,7 @@ from routes import (
     assistants_router,
     audit_router,
     connections_router,
+    documents_router,
     fairness_router,
     files_router,
     first_page_router,
@@ -373,6 +375,8 @@ async def lifespan(app: FastAPI):
     # The organisation's business systems (#267), asked through the Connector
     # Gateway. Nothing waits for it here.
     connections.configure_from(os.environ)
+    # The document reader (#281). Nothing waits for it here either.
+    documents.configure_from(os.environ)
     # The AI Router (#250, #435): a wrong NETTRADES_LOCAL_QUEUE_TARGET stops
     # the start. What it needs for a decision (the registered engines and
     # their keys, the routing policy, the administrator's rules for the
@@ -539,6 +543,7 @@ async def lifespan(app: FastAPI):
         cluster_store.configure(None)
         inference_providers.configure(None)
         await connections.close()
+        await documents.close()
         files.configure(None)
         router_policy.reset()
         model_rules.reset()
@@ -633,6 +638,8 @@ app.include_router(settings_router)
 app.include_router(first_page_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)
+# The text of a document (#281): the route declares require_principal.
+app.include_router(documents_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)

@@ -32,6 +32,7 @@ SHIPPED = [
     ("pip", "/src/core"),
     ("pip", "/requirements"),
     ("pip", "/nettrades-connectors"),
+    ("pip", "/nettrades-reader"),
     ("npm", "/launcher"),
     ("gomod", "/nettrades-node"),
     ("gomod", "/nettrades-updater"),
@@ -39,6 +40,7 @@ SHIPPED = [
     ("docker", "/deploy/docker"),
     ("docker", "/deploy/docker/nettrades-ui"),
     ("docker", "/nettrades-connectors"),
+    ("docker", "/nettrades-reader"),
     ("docker-compose", "/deploy/docker"),
     ("github-actions", "/"),
 ]

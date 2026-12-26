@@ -2,12 +2,10 @@
 
 The chat, uploads and voice need a signed-in person, unless the request comes
 from this machine or the operator allows everybody (ALLOW_ANONYMOUS_UI).
-Uploads have a size limit, and a PDF is read in memory, away from the event
-loop. SESSION_SECRET has to be a strong one, and the cookie's Secure flag
+Uploads have a size limit. SESSION_SECRET has to be a strong one, and the cookie's Secure flag
 follows the address.
 """
 
-import io
 import ipaddress
 import os
 import secrets
@@ -29,7 +27,6 @@ _PLACEHOLDER_SECRETS = frozenset(
 )
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 DEFAULT_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-MAX_PDF_PAGES = 200
 
 
 def resolve_session_secret(value: Optional[str], log) -> str:
@@ -116,14 +113,3 @@ async def read_limited(upload, limit: Optional[int] = None) -> bytes:
             status_code=413, detail=f"File too large (max {limit // (1024 * 1024)} MB)"
         )
     return data
-
-
-def extract_pdf_text(data: bytes, max_pages: int = MAX_PDF_PAGES) -> str:
-    """Synchronous (call via run_in_threadpool). In-memory: no temp file to leak."""
-    import pdfplumber
-
-    parts = []
-    with pdfplumber.open(io.BytesIO(data)) as pdf:
-        for page in pdf.pages[:max_pages]:
-            parts.append(page.extract_text() or "")
-    return "\n\n".join(parts)

@@ -294,6 +294,7 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/identity/people/{principal_id}/password"),
             ("GET", "/recovery-kit"),
             ("GET", "/audit"),
+            ("POST", "/documents/read"),
             ("POST", "/files"),
             ("GET", "/files"),
             ("GET", "/files/{file_id}"),

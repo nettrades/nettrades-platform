@@ -7,6 +7,7 @@ main.py is exercised in a subprocess because the UI's package is also called
 import importlib.util
 import json
 import logging
+import re
 import subprocess
 import sys
 import tempfile
@@ -175,10 +176,12 @@ def test_invalid_pdf_returns_an_error_and_leaves_no_temp_file():
     assert leaked == []
 
 
-def test_pdf_parsing_runs_off_the_event_loop():
-    src = (UI / "app" / "main.py").read_text()
-    assert "run_in_threadpool(extract_pdf_text" in src
-    assert "delete=False" not in src
+def test_this_app_opens_no_document_itself():
+    """The document reader does: this app has people's sessions (#281)."""
+    for file in (UI / "app").glob("*.py"):
+        text = file.read_text()
+        assert not re.search("import (pdf|pypdf|docx|openpyxl|zipfile)", text), file
+        assert "delete=False" not in text
 
 
 # ---- pure helpers ----------------------------------------------------------

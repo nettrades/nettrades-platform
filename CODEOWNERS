@@ -11,6 +11,7 @@
 # Core runtime and connector boundary.
 /src/core/                   @nettrades
 /nettrades-connectors/       @nettrades
+/nettrades-reader/           @nettrades
 
 # Deployment and CI — a change here affects every Coordinator.
 /deploy/docker/              @nettrades
