@@ -27,6 +27,7 @@ LABEL = "traefik.http.routers."
 PAGES = {
     "/chat": "nettrades-ui",
     "/experts": "nettrades-ui",
+    "/workspaces": "nettrades-ui",
     "/admin": "nettrades-ui",
     "/admin/api/backups": "nettrades-ui",
     "/auth/callback?code=x": "nettrades-ui",

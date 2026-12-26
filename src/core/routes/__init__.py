@@ -24,6 +24,7 @@ from .settings import router as settings_router
 from .threads import router as threads_router
 from .threads import runs_router
 from .wireguard import router as wireguard_router
+from .workspaces import router as workspaces_router
 
 __all__ = [
     "first_page_router",
@@ -48,4 +49,5 @@ __all__ = [
     "ratings_router",
     "settings_router",
     "service_accounts_router",
+    "workspaces_router",
 ]

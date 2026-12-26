@@ -94,6 +94,7 @@ class Caller:
     workspace_id: Optional[str] = None
     key_id: Optional[str] = None
     scopes: tuple = ()
+    administers: tuple = ()  # the workspaces a person is the administrator of
     on_behalf_of: str = ""
 
     @property
@@ -275,7 +276,12 @@ def require_principal(*roles: str):
             )
         if not has_role(p["roles"], roles):
             raise HTTPException(status_code=403, detail="this needs another role")
-        caller = Caller("principal", p["principal_id"], tuple(p["roles"]))
+        caller = Caller(
+            "principal",
+            p["principal_id"],
+            tuple(p["roles"]),
+            administers=tuple(w for w, r in p["workspaces"].items() if r == "admin"),
+        )
         request.state.caller = caller
         request.state.workspaces = tuple(p["workspaces"])
         return caller

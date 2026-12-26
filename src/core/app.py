@@ -147,6 +147,7 @@ from routes import (
     settings_router,
     threads_router,
     wireguard_router,
+    workspaces_router,
 )
 from routes.inference import finish_cleanups
 from security.prompt_injection import PromptInjectionMiddleware
@@ -623,6 +624,7 @@ app.include_router(service_accounts_router)
 # The people, their roles and invitations (#272): each route declares
 # require_principal.
 app.include_router(people_router)
+app.include_router(workspaces_router)
 
 
 # =============================================================================

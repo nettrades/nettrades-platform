@@ -217,6 +217,7 @@ async def put_operational_mode(
 _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
 _FIELD = r"fld_[0-9A-Z]{26}"
 _PERSON = r"prn_[0-9A-Z]{26}"
+_WORKSPACE = r"wsp_[0-9A-Z]{26}"
 _INVITATION = r"inv_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
@@ -232,6 +233,13 @@ PASSED_ON = [
     ("POST", r"identity/invitations"),
     ("POST", rf"identity/invitations/{_INVITATION}/password"),
     ("DELETE", rf"identity/invitations/{_INVITATION}"),
+    ("GET", r"workspaces"),
+    ("POST", r"workspaces"),
+    ("PUT", rf"workspaces/{_WORKSPACE}"),
+    ("POST", rf"workspaces/{_WORKSPACE}/(archive|restore)"),
+    ("GET", rf"workspaces/{_WORKSPACE}/(members|candidates)"),
+    ("PUT", rf"workspaces/{_WORKSPACE}/members/{_PERSON}"),
+    ("DELETE", rf"workspaces/{_WORKSPACE}/members/{_PERSON}"),
     ("GET", r"ratings/models"),
     ("GET", r"review-fields/overview"),
     ("POST", r"review-fields"),

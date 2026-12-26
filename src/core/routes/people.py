@@ -148,7 +148,9 @@ async def find_people(
         )
     except tenancy.TenancyError as e:
         raise _refusal(e) from None
-    many = any([r.pop("many") for r in rows])
+    many = any([r["many"] for r in rows])
+    for r in rows:
+        del r["many"], r["workspace_role"]
     return {
         "people": await _shown(pool, rows[:limit]),
         # The text fits more people than a search looks at.
