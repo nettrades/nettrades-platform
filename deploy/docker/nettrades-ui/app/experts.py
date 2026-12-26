@@ -10,10 +10,9 @@
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
-import re
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
 
@@ -44,17 +43,10 @@ PASSED_ON = [
 MAX_BODY = 2 * 1024 * 1024  # more than the Coordinator takes for all texts
 
 
-def _person(request: Request) -> dict:
-    user = request.session.get("user")
-    if not user:
-        raise HTTPException(status_code=401, detail="Please sign in")
-    return user
-
-
 @router.get("/experts", response_class=HTMLResponse)
 async def experts_page(request: Request):
     """What this person asked, and what they are asked."""
-    user = _person(request)
+    user = coordinator.signed_in(request)
     return templates.TemplateResponse(
         request, "experts.html", {"user_name": user["name"]}
     )
@@ -62,21 +54,4 @@ async def experts_page(request: Request):
 
 @router.api_route("/ui/experts/{path:path}", methods=sorted({m for m, _ in PASSED_ON}))
 async def ask_the_coordinator(path: str, request: Request) -> Response:
-    _person(request)
-    if not any(m == request.method and re.fullmatch(p, path) for m, p in PASSED_ON):
-        raise HTTPException(status_code=404, detail="Not found")
-    declared = request.headers.get("content-length", "0")
-    if not declared.isdigit() or int(declared) > MAX_BODY:
-        raise HTTPException(status_code=413, detail="This is too long")
-    headers = {"Content-Type": "application/json"}
-    workspace = request.headers.get("x-nettrades-workspace")
-    if workspace:
-        headers["X-NETTRADES-Workspace"] = workspace
-    return await coordinator.relay(
-        request.method,
-        f"/{path}",
-        person=request.state.token,
-        params=request.query_params,
-        headers=headers,
-        content=await request.body(),
-    )
+    return await coordinator.pass_on(request, path, PASSED_ON, max_body=MAX_BODY)

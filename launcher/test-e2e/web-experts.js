@@ -51,7 +51,7 @@ const review = (more) => ({
 const taken = { state: 'asked', assigned_to_name: `Rita ${EVIL}`, due_at: '2026-12-26T14:00:00Z' };
 
 function ofPeople(method, where, query, body, json) {
-    if (where === 'identity/me') return json({ workspace_names: workspaces, default_workspace_id: 'wsp_a' });
+    if (where === 'identity/me') return json({ workspaces: Object.fromEntries(Object.keys(workspaces).map((id) => [id, id === 'wsp_a' ? 'admin' : 'member'])), workspace_names: workspaces, default_workspace_id: 'wsp_a' });
     if (where === 'review-fields') return json({ fields });
     if (where === 'knowledge/search') return json({ found: known });
     if (where === 'reviews/me') {
@@ -154,7 +154,7 @@ app.whenReady().then(async () => {
     // ── In the chat ──
     let p = await visit(`${site.base}/nobody`, { prepare });
     await p.until('the page', "document.getElementById('status-text').textContent === 'Online'");
-    checks.nobodyIsNotOfferedIt = await p.js("document.getElementById('experts-link').hidden");
+    checks.nobodyIsNotOfferedIt = await p.js("document.getElementById('experts-link').hidden && document.getElementById('workspaces-link').hidden");
     violations.push(...p.violations);
     p.win.destroy();
 
@@ -163,6 +163,7 @@ app.whenReady().then(async () => {
     await p.js(`document.getElementById('message-input').value = ${JSON.stringify(`Is it valid? ${EVIL}`)}; document.getElementById('send-btn').click(); 0;`);
     await p.until('the answer', "document.querySelector('.message.assistant strong')");
     await p.until('its end', "document.getElementById('send-btn').title === 'Send'");
+    checks.whoManagesAWorkspaceFindsThePage = await p.js("!document.getElementById('workspaces-link').hidden");
     // Did it help?
     const thumb = (title) => p.js(`document.querySelector(${JSON.stringify(`.message.assistant [title="${title}"]`)}).click(); 0;`);
     const pressed = (text) => `[...document.querySelectorAll('.rating [aria-pressed=true]')].map((b) => b.textContent).join() === ${JSON.stringify(text)} && !document.querySelector('.thumb').disabled`;

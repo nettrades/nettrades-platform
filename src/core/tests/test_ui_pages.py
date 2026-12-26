@@ -226,6 +226,7 @@ def test_there_are_pages_and_scripts_to_check():
         "first.html",
         "index.html",
         "signin.html",
+        "workspaces.html",
     ]
     assert {"admin.js", "chat.js", "theme.js"} <= {p.name for p in SCRIPTS}
 
@@ -281,6 +282,8 @@ def test_the_image_shares_files_with_the_launcher():
         "first-page.css",
         "people-admin.js",
         "people-admin.css",
+        "workspaces-admin.js",
+        "workspaces-admin.css",
         "experts-admin.js",
         "experts-admin.css",
     ]

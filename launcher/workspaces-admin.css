@@ -1,0 +1,35 @@
+/* =============================================================================
+   FILE: launcher/workspaces-admin.css
+   PURPOSE:
+     How the workspaces and their people look (workspaces-admin.js), in the
+     Launcher and on the Coordinator's web pages, light and dark. The colours
+     of the page are used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.workspaces-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.workspaces-admin h3, .workspaces-admin p, .workspaces-admin ul { margin: 0; padding: 0; }
+.workspaces-admin ul { list-style: none; }
+.workspaces-admin small { display: block; font-size: 12px; color: var(--muted, #8a9bb5); }
+.workspaces-hint { margin-bottom: 12px !important; font-size: 13px; color: var(--muted, #8a9bb5); }
+.workspaces-list { margin: 8px 0 12px !important; }
+.workspaces-list > li { padding: 10px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.workspaces-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.workspaces-row > span:first-child { flex: 1 1 14em; min-width: 0; overflow-wrap: anywhere; }
+.workspaces-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.workspaces-search { margin-top: 16px; }
+.workspaces-search label { font-size: 13px; }
+.workspaces-people {
+    display: grid; gap: 8px; margin-top: 10px; padding-inline-start: 16px;
+    border-inline-start: 2px solid var(--border, rgba(255, 255, 255, 0.18));
+}
+.workspaces-people li { padding: 4px 0; }
+.workspaces-admin input:not([type="checkbox"]) {
+    flex: 1 1 14em; width: auto; min-width: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.workspaces-admin input[type="checkbox"] { width: auto; margin: 0 4px 0 0; }
+.workspaces-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.workspaces-status { margin-top: 12px !important; font-size: 13px; }
+.workspaces-status:empty { display: none; }
+.workspaces-admin .failed { color: var(--danger, #ff7b72); }

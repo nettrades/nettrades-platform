@@ -1377,7 +1377,7 @@
             const r = await window.api.operationalModeGet();
             if (!r || r.scope !== 'organisation') return;
             const call = (method, path, body) => window.api.coordinatorRequest({ method, path, body });
-            const panels = [ModelRule.panel({ call }), PeopleAdmin.panel({ call }), ExpertsAdmin.panel({ call }), FirstPage.panel({ call }), SettingsList.panel({ call })];
+            const panels = [ModelRule.panel({ call }), PeopleAdmin.panel({ call }), WorkspacesAdmin.panel({ call }), ExpertsAdmin.panel({ call }), FirstPage.panel({ call }), SettingsList.panel({ call })];
             after.after(...panels);
             for (const panel of panels) panel.refresh();
         }

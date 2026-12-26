@@ -94,6 +94,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 
 **The list** is made for very many people: pages by name (`after`), a search by the start of any word, by role, and closed accounts apart. A search looks at 2,000 people at most and then says `many`. With a million people, a page takes about 3 ms and the broadest search about 75 ms.
 
+**Workspaces** (`src/core/workspaces.py`, `src/core/routes/workspaces.py`, panel `launcher/workspaces-admin.js`): an administrator of the organisation makes, renames, archives and restores them, and an auditor reads them. The administrator of a workspace (role `admin` in `nettrades_workspace_membership`) manages its members only, on the web page `/workspaces`; every other workspace is a 404 for them. To add somebody they search `GET /workspaces/{id}/candidates` with at least two letters, which gives 8 people at most, with name and address. An archived workspace keeps its content and its members, but the membership and the application keys don't count until it is back.
+
 **What the Coordinator may do in Keycloak.** It signs in as the client `nettrades-people`, whose one right is `manage-users` of the realm `nettrades`. It can't read or change clients, the realm's settings or identity providers, and can't give anybody rights in Keycloak. `init-keycloak.sh` takes any other right away from it again. `test_keycloak_integration.py` checks this with a real Keycloak.
 
 ## Roles on the administration routes
@@ -111,6 +113,9 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `POST /identity/invitations`, `DELETE /identity/invitations/{id}`, `POST /identity/invitations/{id}/password`, `PUT /identity/people/{id}/roles`, `POST /identity/people/{id}/disable`, `/enable` and `/password` | yes | admin; for an owner, an owner |
 | `/review-fields` | yes | any for the list; admin for the rest |
 | `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |
+| `GET /workspaces`, `GET /workspaces/{id}/members` | yes | admin or auditor; the administrator of a workspace for that one |
+| `POST /workspaces`, `PUT /workspaces/{id}`, `POST /workspaces/{id}/archive` and `/restore` | yes | admin |
+| `GET /workspaces/{id}/candidates`, `PUT`/`DELETE /workspaces/{id}/members/{person}` | yes | admin; the administrator of a workspace for that one |
 | `GET /identity/service-accounts` | yes | admin or auditor |
 | `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |

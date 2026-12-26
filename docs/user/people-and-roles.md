@@ -32,6 +32,17 @@ Press **Roles** next to a person to change them. The new roles count for their n
 
 There is always an owner who can sign in, so the last one can't be removed. Make a second person owner, so that your organisation doesn't depend on one.
 
+## Workspaces
+
+A workspace is for a team or a project. Its files, conversations and API keys are for its members only. A small organisation needs just the one that is there: everybody who is invited is in it.
+
+Below the people you can **add**, **rename** and **archive** workspaces, and choose who is in each:
+
+- Press **People** next to a workspace, type a name and choose the person. Somebody can be in several workspaces, and then has a menu for them in the chat.
+- **Let them manage it** makes a person the administrator of that workspace. They add and remove people there, on the page **👥 My workspaces** in the chat's sidebar, and can do nothing outside it.
+- **Remove** takes a person out of a workspace. Their API keys for it are revoked. What they wrote there stays.
+- **Archive** puts a workspace away: nobody gets into it, and its API keys stop. Tick **Archived** to find it and bring it back, with everybody who was in it.
+
 ## When somebody leaves
 
 Press **Close account**. At once:

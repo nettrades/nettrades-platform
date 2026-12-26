@@ -13,6 +13,8 @@
 //       stricter, and only after a "yes" when it is looser;
 //     - an administrator invites people, gives them roles and closes accounts,
 //       and a first password is shown once;
+//     - workspaces are made, renamed and archived, and somebody who manages
+//       one adds people to it on a page of its own;
 //     - an administrator decides which model answers (the panel itself is
 //       tested in model-rule.js).
 //   The files here belong to the app, but the tools to open a page in a
@@ -111,7 +113,37 @@ function people(method, url, body) {
     return [{ people: page, next: found.length > from + 2 ? page[1].principal_id : null, me: ADA, may_change: true, is_owner: false }];
 }
 
+// The workspaces, as src/core/routes/workspaces.py answers. manages: somebody who manages the second one only.
+const [WS, WS2] = ['7', '8'].map((n) => `wsp_${n.repeat(26)}`);
+const inOne = [{ principal_id: ADA, name: 'Ada', email: null, workspace_role: 'admin' }];
+const all = [{ workspace_id: WS, name: 'Default', is_default: true, archived_at: null, members: 1001 }, { workspace_id: WS2, name: `Research ${EVIL}`, is_default: false, archived_at: null, members: 1 }];
+const workspacesAsked = [];
+
+function workspaces(method, path, body, manages) {
+    const [, , id, what, person] = path.split('?')[0].split('/');
+    const sent = body ? JSON.parse(body) : null;
+    workspacesAsked.push([method, path, sent]);
+    const ws = all.find((w) => w.workspace_id === id);
+    if (!id && method === 'POST') { all.push({ workspace_id: `wsp_${'9'.repeat(26)}`, name: sent.name, is_default: false, archived_at: null, members: 0 }); return [all.at(-1), 201]; }
+    if (!id) {
+        const archived = path.includes('archived=true');
+        const found = all.filter((w) => Boolean(w.archived_at) === archived && (!manages || w === all[1]));
+        return [{ workspaces: found, next: null, count_max: 1000, me: ADA, may_change: !manages, administers: manages ? [WS2] : [] }];
+    }
+    if (what === 'members' && method === 'GET') return [{ members: inOne, next: null }];
+    if (what === 'candidates') return [{ people: [...inOne, { principal_id: MIA, name: `Mia ${EVIL}`, email: null, workspace_role: null }] }];
+    if (what === 'members') {
+        const at = inOne.findIndex((p) => p.principal_id === person);
+        if (at >= 0) inOne.splice(at, 1);
+        if (method === 'PUT') inOne.push({ principal_id: person, name: `Mia ${EVIL}`, email: null, workspace_role: sent.role });
+        return [{}];
+    }
+    if (sent) ws.name = sent.name; else ws.archived_at = what === 'archive' ? '2026-12-26T10:00:00Z' : null;
+    return [ws];
+}
+
 const PAGES = {
+    '/workspaces': ['workspaces.html', { user_name: `wim ${EVIL}` }],
     '/': ['first.html', { name: `Example ${EVIL}`, welcome: `Two\nlines ${EVIL}`, sign_in: '/auth/login?next=/chat' }],
     '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', sees_people: 'yes', asr_service_url: 'http://asr:9000' }],
     '/auth/callback': ['signin.html', { title: 'You are signed in', text: EVIL, action: '/chat', label: 'Continue', go_on: 'yes' }],
@@ -120,6 +152,7 @@ const PAGES = {
 };
 
 function answer({ method, url, pathname, body, json, stream }) {
+    if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
     const passedOn = '/admin/api/coordinator';
     if (pathname === `${passedOn}/audit`) lastAudit = url.slice(url.indexOf('?'));
     if (pathname.startsWith(`${passedOn}/`) && !(method === 'GET' && pathname in LISTS)) {
@@ -141,6 +174,7 @@ function answer({ method, url, pathname, body, json, stream }) {
             all.settings[0].value = JSON.parse(body).value ?? 365;
             return json(all);
         }
+        if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
@@ -415,6 +449,30 @@ app.whenReady().then(async () => {
     await typeIn(inPeople('[type=search]'), 'olg');
     await p.until('who was looked for', `${rows}.length === 1 && !!${rowOf('Olga')}`);
 
+    // The workspaces, below the people.
+    const spaces = "document.querySelector('.workspaces-admin')";
+    const space = (name) => `[...${spaces}.querySelectorAll('.workspaces-list > li')].find((li) => li.textContent.includes('${name}'))`;
+    const inSpace = (name, label) => `[...${space(name)}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
+    const spacesSay = `${spaces}.querySelector('.workspaces-status').textContent`;
+    const spaceAsked = () => JSON.stringify(workspacesAsked.findLast(([m]) => m !== 'GET'));
+    checks.workspacesAreText = await p.js(`${harmless} && ${space('Default')}.textContent.includes('more than 1,000 people') && ${space('Research')}.textContent.includes('Research <img') && !${inSpace('Default', 'Archive')}`);
+    await typeIn(`${spaces}.querySelector('input[type=text]')`, 'Sales');
+    await press(`${spaces}.querySelector('.btn-primary')`);
+    await p.until('the new one, open', `${spacesSay}.startsWith('Sales is added.') && !!${inSpace('Sales', 'Close')} && !!${space('Sales')}.querySelector('input[type=search]')`);
+    await press(inSpace('Sales', 'Rename'));
+    await typeIn(`${space('')}.parentElement.querySelector('form input')`, 'Sales team');
+    await press(`${spaces}.querySelector('.workspaces-list form .btn-primary')`);
+    await p.until('the new name', `${spacesSay} === 'Saved.' && !!${space('Sales team')}`);
+    await press(inSpace('Sales team', 'Archive'));
+    checks.archivingAsksFirst = !spaceAsked().includes('archive') && await p.js(`${space('Sales team')}.textContent.includes('Nobody gets into it then')`);
+    await press(inSpace('Sales team', 'Archive it'));
+    await p.until('that it is away', `${spacesSay} === 'Sales team is archived.' && !${space('Sales team')}`);
+    await press(`${spaces}.querySelector('.workspaces-search [type=checkbox]')`);
+    await p.until('the archived one', `!!${space('Sales team')}`);
+    await press(inSpace('Sales team', 'Bring back'));
+    await p.until('that it is back', `${spacesSay}.startsWith('Sales team is back')`);
+    checks.bringsBack = spaceAsked() === `["POST","/workspaces/wsp_${'9'.repeat(26)}/restore",null]`;
+
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";
     await p.until('the recovery kit', `${kit}.includes('out of date')`);
@@ -430,6 +488,33 @@ app.whenReady().then(async () => {
     LISTS['/admin/api/nodes'] = { nodes: [], error: 'LangGraph HTTP 500' };
     await press("document.querySelector('[data-tab=nodes]')");
     await p.until('why there is no list', "document.querySelector('#nodes-list .failed')?.textContent === 'LangGraph HTTP 500'");
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    // The page of somebody who manages one workspace.
+    p = await visit(`${base}/workspaces`);
+    await p.until('the one workspace', `!!${space('Research')}`);
+    checks.onlyTheirOwn = await p.js(`${harmless} && ${spaces}.querySelectorAll('.workspaces-list > li').length === 1 && !${inSpace('Research', 'Archive')} && !${spaces}.querySelector('form')`);
+    await p.js(`${inSpace('Research', 'People')}.click()`);
+    await p.until('who is in it', `${space('Research')}.textContent.includes('Ada (you)')`);
+    checks.notLockedOut = await p.js(`!${inSpace('Research', 'Remove')}`);
+    const adding = `${space('Research')}.querySelector('input[type=search]')`;
+    const typed = (text) => p.js(`{ const i = ${adding}; i.value = '${text}'; i.dispatchEvent(new Event('input')); }`);
+    await typed('m');
+    checks.asksFromTwoLetters = !workspacesAsked.some(([, path]) => path.includes('candidates'));
+    await typed('mi');
+    await p.until('who can be added', `${space('Research')}.querySelector('.workspaces-people ul button')?.textContent.startsWith('Mia <img')`);
+    await p.js(`${space('Research')}.querySelector('.workspaces-people ul button').click()`);
+    await p.until('that they are in it', `${spacesSay}.includes('is in Research') && !!${inSpace('Research', 'Remove')}`);
+    checks.addsAMember = spaceAsked() === `["PUT","/workspaces/${WS2}/members/${MIA}",{"role":"member"}]`;
+    if (process.env.SHOTS) {
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/workspaces.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await p.js(`${inSpace('Research', 'Let them manage it')}.click()`);
+    await p.until('that they manage it', `!!${inSpace('Research', 'Only a member')}`);
+    await p.js(`${inSpace('Research', 'Remove')}.click()`);
+    await p.until('that they are gone', `${spacesSay}.includes('no longer in Research') && !${inSpace('Research', 'Remove')}`);
     violations.push(...p.violations);
     p.win.destroy();
 

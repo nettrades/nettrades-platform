@@ -11,10 +11,12 @@
 # =============================================================================
 import logging
 import os
+import re
 from typing import Optional
 
 import anyio
 import httpx
+from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 logger = logging.getLogger(__name__)
@@ -86,6 +88,39 @@ async def relay(
             " can correct it"
         )
     return _Answer(answer)
+
+
+def signed_in(request: Request) -> dict:
+    user = request.session.get("user")
+    if not user:
+        raise HTTPException(status_code=401, detail="Please sign in")
+    return user
+
+
+async def pass_on(
+    request: Request, path: str, allowed: list, *, max_body: int
+) -> Response:
+    """The Coordinator's answer to a request of a page, as the person who is
+    signed in. allowed: the requests that this page makes, as (method, pattern
+    of the path). Nothing else is passed on."""
+    signed_in(request)
+    if not any(m == request.method and re.fullmatch(p, path) for m, p in allowed):
+        raise HTTPException(status_code=404, detail="Not found")
+    declared = request.headers.get("content-length", "0")
+    if not declared.isdigit() or int(declared) > max_body:
+        raise HTTPException(status_code=413, detail="This is too long")
+    headers = {"Content-Type": "application/json"}
+    workspace = request.headers.get("x-nettrades-workspace")
+    if workspace:
+        headers["X-NETTRADES-Workspace"] = workspace
+    return await relay(
+        request.method,
+        f"/{path}",
+        person=request.state.token,
+        params=request.query_params,
+        headers=headers,
+        content=await request.body(),
+    )
 
 
 class _Answer(StreamingResponse):

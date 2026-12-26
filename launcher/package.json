@@ -104,6 +104,8 @@
       "first-page.css",
       "people-admin.js",
       "people-admin.css",
+      "workspaces-admin.js",
+      "workspaces-admin.css",
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",

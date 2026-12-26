@@ -4331,6 +4331,374 @@ Successful Response
 
 
 
+## GET /workspaces
+
+Find Workspaces
+
+The workspaces that the caller manages, or may read.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+| archived | boolean | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /workspaces
+
+Create Workspace
+
+Make a workspace. Nobody is in it yet.
+
+
+
+
+### Request Body
+
+[_Name](#_name)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /workspaces/{workspace_id}
+
+Rename Workspace
+
+Give a workspace another name.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+
+
+### Request Body
+
+[_Name](#_name)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /workspaces/{workspace_id}/candidates
+
+Find Candidates
+
+Up to 8 people of the organisation, to add one. workspace_role is null
+for those who are not in the workspace.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+| q | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /workspaces/{workspace_id}/members
+
+List Members
+
+The people in a workspace, by name.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+| q | string | False |  |
+| after |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /workspaces/{workspace_id}/members/{principal_id}
+
+Remove Member
+
+Remove a person from the workspace. What they wrote there stays.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /workspaces/{workspace_id}/members/{principal_id}
+
+Set Member
+
+Add a person, or change what they are in the workspace.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+| principal_id | string | True |  |
+
+
+### Request Body
+
+[_Role](#_role)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /workspaces/{workspace_id}/{action}
+
+Archive Or Restore
+
+Put a workspace away with everything in it, or bring it back.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| workspace_id | string | True |  |
+| action | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 # Components
 
 
@@ -4596,6 +4964,15 @@ exactly one of the two.
 | role | string |  |
 
 
+## _Name
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+
+
 ## _NodePolicyRequest
 
 
@@ -4624,6 +5001,15 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason | string |  |
+
+
+## _Role
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| role | string |  |
 
 
 ## _Roles
