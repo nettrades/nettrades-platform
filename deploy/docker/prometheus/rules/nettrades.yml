@@ -23,8 +23,16 @@ groups:
         for: 1h
         labels: { severity: critical, team: infra }
         annotations:
-          summary: "No successful off-host backup in 24 hours"
+          summary: "No complete backup in 24 hours"
           description: "Last successful backup was {{ $value | humanizeDuration }} ago."
+
+      - alert: NoBackupYet
+        expr: absent(nettrades_backup_last_success_timestamp) and on() (up{job="node"} == 1)
+        for: 26h
+        labels: { severity: critical, team: infra }
+        annotations:
+          summary: "There is no backup of this platform yet"
+          description: "Make one with: nettrades backup. One is made every night when the timer nettrades-backup.timer is on."
 
       - alert: PostgresDown
         expr: pg_up == 0
@@ -40,6 +48,23 @@ groups:
         annotations:
           summary: "PostgreSQL restarted in the last 15 minutes"
           description: "Check logs for the cause."
+
+      - alert: CoordinatorNotFound
+        expr: absent(up{job="langgraph"})
+        for: 5m
+        labels: { severity: critical, team: infra }
+        annotations:
+          summary: "No Coordinator is running"
+          description: "Prometheus finds no langgraph-server. See: docker compose ps langgraph-server"
+
+      - alert: EngineGone
+        expr: absent(up{job="llama-cpp"}) and on() count(present_over_time(up{job="llama-cpp"}[6h])) > 0
+        for: 5m
+        labels: { severity: warning, team: infra }
+        annotations:
+          summary: "The engine on the Coordinator's computer has stopped"
+          description: "See: docker compose logs llama-cpp. If somebody removed it on purpose, this alert ends by itself within 6 hours."
+
       - alert: TargetDown
         expr: up == 0
         for: 5m

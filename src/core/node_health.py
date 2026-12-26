@@ -14,8 +14,7 @@
 #   A job every few minutes would be too slow to notice a NODE that is
 #   switched off in the middle of an answer. Here we can:
 #     1. Poll every 5-10 seconds (configurable)
-#     2. Push metrics to Prometheus via the pushgateway
-#     3. Trigger the supervisor's drain-and-restart logic immediately
+#     2. Trigger the supervisor's drain-and-restart logic immediately
 #
 # TWO HEALTH SIGNALS (2026-10):
 #   This monitor supports two complementary health signals:
@@ -41,9 +40,10 @@
 #   nettrades_node_gpu_utilization{node_id, gpu_index}
 #   nettrades_node_gpu_memory_used_mb{node_id, gpu_index}
 #   nettrades_node_cpu_utilization{node_id}
+#   nettrades_node_gpu_memory_total_mb{node_id}
 #   nettrades_node_heartbeat_age_seconds{node_id}
-#   nettrades_node_inference_requests_total{node_id, status}
-#   nettrades_node_inference_latency_ms{node_id, quantile}
+#   They are read when Prometheus asks. Requests and their times are in
+#   router_metrics.py.
 #
 # INTEGRATION:
 #   The supervisor's `bridge_route` node calls `is_node_healthy()` before
@@ -66,68 +66,11 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, Dict, List, Optional
 
-try:
-    from prometheus_client import REGISTRY, Counter, Gauge, Histogram
-
-    HAS_PROMETHEUS = True
-except ImportError:
-    HAS_PROMETHEUS = False
+from prometheus_client import REGISTRY
+from prometheus_client.core import GaugeMetricFamily
+from prometheus_client.registry import Collector
 
 _logger = logging.getLogger(__name__)
-
-
-# =============================================================================
-# 1. Prometheus metrics (only registered once)
-# =============================================================================
-
-if HAS_PROMETHEUS:
-    try:
-        NODE_UP = Gauge(
-            "nettrades_node_up",
-            "Whether a NETTRADES node is healthy (1) or not (0)",
-            ["node_id", "hostname", "role"],
-        )
-        NODE_GPU_UTIL = Gauge(
-            "nettrades_node_gpu_utilization",
-            "GPU utilization percentage on a NETTRADES node",
-            ["node_id", "gpu_index"],
-        )
-        NODE_GPU_MEM_USED = Gauge(
-            "nettrades_node_gpu_memory_used_mb",
-            "GPU memory used in MB on a NETTRADES node",
-            ["node_id", "gpu_index"],
-        )
-        NODE_GPU_MEM_TOTAL = Gauge(
-            "nettrades_node_gpu_memory_total_mb",
-            "GPU memory total in MB on a NETTRADES node",
-            ["node_id"],
-        )
-        NODE_CPU_UTIL = Gauge(
-            "nettrades_node_cpu_utilization",
-            "CPU utilization percentage on a NETTRADES node",
-            ["node_id"],
-        )
-        NODE_HEARTBEAT_AGE = Gauge(
-            "nettrades_node_heartbeat_age_seconds",
-            "Seconds since the last heartbeat from a NETTRADES node",
-            ["node_id"],
-        )
-        NODE_INFERENCE_TOTAL = Counter(
-            "nettrades_node_inference_requests_total",
-            "Total inference requests served by a NETTRADES node",
-            ["node_id", "status"],
-        )
-        NODE_INFERENCE_LATENCY = Histogram(
-            "nettrades_node_inference_latency_ms",
-            "Inference latency in milliseconds on a NETTRADES node",
-            ["node_id"],
-            buckets=(10, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000),
-        )
-    except ValueError:
-        # Metrics already registered (e.g. module re-imported in tests)
-        pass
-else:
-    _logger.warning("prometheus_client not installed — metrics will be no-ops")
 
 
 # =============================================================================
@@ -191,8 +134,7 @@ class NodeHealthMonitor:
       2. Also accepts inbound heartbeats via `record_heartbeat()` (push
          model — works for any node that can dial out, including spokes
          behind NAT and freelancer machines off the network).
-      3. Updates the Prometheus metrics.
-      4. Calls registered callbacks when a node transitions between
+      3. Calls registered callbacks when a node transitions between
          healthy and unhealthy states.
 
     The callbacks are how the supervisor's drain-and-restart logic is
@@ -384,16 +326,6 @@ class NodeHealthMonitor:
                 node.gpu_memory_used_mb[0] = int(
                     vram_total_mb * memory_utilization / 100
                 )
-
-        # Prometheus
-        if HAS_PROMETHEUS:
-            NODE_UP.labels(node.node_id, node.hostname, node.role).set(1)
-            NODE_GPU_MEM_TOTAL.labels(node.node_id).set(node.vram_total_mb)
-            for gpu_idx, util in node.gpu_utilization.items():
-                NODE_GPU_UTIL.labels(node.node_id, str(gpu_idx)).set(util)
-            for gpu_idx, mem in node.gpu_memory_used_mb.items():
-                NODE_GPU_MEM_USED.labels(node.node_id, str(gpu_idx)).set(mem)
-            pass
 
         return node
 
@@ -588,21 +520,6 @@ class NodeHealthMonitor:
                     else:
                         node.is_healthy = False
 
-            # Update Prometheus metrics
-            if HAS_PROMETHEUS:
-                NODE_UP.labels(node.node_id, node.hostname, node.role).set(
-                    1 if node.is_healthy else 0
-                )
-                NODE_GPU_MEM_TOTAL.labels(node.node_id).set(node.vram_total_mb)
-                for gpu_idx, util in node.gpu_utilization.items():
-                    NODE_GPU_UTIL.labels(node.node_id, str(gpu_idx)).set(util)
-                for gpu_idx, mem in node.gpu_memory_used_mb.items():
-                    NODE_GPU_MEM_USED.labels(node.node_id, str(gpu_idx)).set(mem)
-                NODE_CPU_UTIL.labels(node.node_id).set(node.cpu_utilization)
-                if node.last_heartbeat:
-                    age = (now - node.last_heartbeat).total_seconds()
-                    NODE_HEARTBEAT_AGE.labels(node.node_id).set(age)
-
             # Fire transition callbacks
             if was_healthy and not node.is_healthy:
                 _logger.warning(
@@ -675,3 +592,49 @@ def get_health_monitor() -> NodeHealthMonitor:
     if _health_monitor is None:
         _health_monitor = NodeHealthMonitor()
     return _health_monitor
+
+
+# =============================================================================
+# Measurements for Prometheus
+# =============================================================================
+
+
+class _Nodes(Collector):
+    """The state of every NODE, read when Prometheus asks. So a NODE that was
+    removed is gone from the measurements too."""
+
+    def collect(self):
+        def gauge(name, text, *labels):
+            return GaugeMetricFamily(f"nettrades_node_{name}", text, labels=labels)
+
+        up = gauge("up", "1 while a NODE is healthy", "node_id", "hostname", "role")
+        use = gauge(
+            "gpu_utilization", "Use of a GPU in percent", "node_id", "gpu_index"
+        )
+        used = gauge(
+            "gpu_memory_used_mb", "GPU memory in use in MB", "node_id", "gpu_index"
+        )
+        total = gauge("gpu_memory_total_mb", "GPU memory in MB", "node_id")
+        cpu = gauge("cpu_utilization", "Use of the processor in percent", "node_id")
+        age = gauge(
+            "heartbeat_age_seconds", "Time since the last sign of life", "node_id"
+        )
+        now = datetime.now(timezone.utc)
+        for node in list(_health_monitor._nodes.values()) if _health_monitor else ():
+            i = node.node_id
+            up.add_metric([i, node.hostname, node.role], int(node.is_healthy))
+            total.add_metric([i], node.vram_total_mb)
+            for gpu, percent in node.gpu_utilization.items():
+                use.add_metric([i, str(gpu)], percent)
+            for gpu, mb in node.gpu_memory_used_mb.items():
+                used.add_metric([i, str(gpu)], mb)
+            # Only a NODE that is asked for its state tells this. A sign of
+            # life doesn't have it.
+            if node.endpoint:
+                cpu.add_metric([i], node.cpu_utilization)
+            if node.last_heartbeat:
+                age.add_metric([i], (now - node.last_heartbeat).total_seconds())
+        yield from (up, use, used, total, cpu, age)
+
+
+REGISTRY.register(_Nodes())

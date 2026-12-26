@@ -9,7 +9,7 @@
 #   - Prometheus for metrics collection
 #   - Grafana for visualisation
 #   - Alertmanager for alerting
-#   - Pre-configured dashboards for NETTRADES
+#   - The dashboards of NETTRADES (deploy/docker/grafana)
 #
 # UPDATES (2026-07-29):
 #   - Removed GPUStack scrape targets (replaced by Dynamo, no native metrics yet).
@@ -121,17 +121,8 @@ if [[ "$DEPLOYMENT_TYPE" == "docker" ]]; then
         fi
     fi
 
-    log_step "Configuring Grafana datasource..."
-    # Wait for Grafana to be ready (using port 3001 as exposed in docker-compose.yaml)
-    sleep 10
-    # The datasource is already configured via provisioning (datasources.yaml).
-    # The API call below is redundant and may fail; we keep it commented for reference.
-    # curl -X POST http://localhost:3001/api/datasources \
-    #     -H "Content-Type: application/json" \
-    #     -d '{"name":"Prometheus","type":"prometheus","url":"http://prometheus:9090","access":"proxy"}' \
-    #     2>/dev/null || log_warning "Failed to configure Grafana datasource"
-    # Instead, we rely on the provisioning file.
-    log_success "Grafana datasource is provisioned via datasources.yaml"
+    # Grafana reads its data source (grafana-datasources, written by
+    # phase-deploy.sh) and its dashboards (grafana) when it starts.
 
     cd "$PROJECT_ROOT"
 fi
@@ -150,35 +141,9 @@ if [[ "$DEPLOYMENT_TYPE" == "kubernetes" ]]; then
     fi
 fi
 
-# -----------------------------------------------------------------------------
-# Import NETTRADES dashboards
-# -----------------------------------------------------------------------------
-log_step "Importing NETTRADES dashboards..."
-DASHBOARD_DIR="$PROJECT_ROOT/docs/operations/dashboards"
-
-if [[ -d "$DASHBOARD_DIR" ]]; then
-    for dashboard in "$DASHBOARD_DIR"/*.json; do
-        if [[ -f "$dashboard" ]]; then
-            log_info "Importing dashboard: $(basename "$dashboard")"
-
-            # Import via Grafana API (using port 3001 for Docker)
-            if [[ "$DEPLOYMENT_TYPE" == "docker" ]]; then
-                curl -X POST http://localhost:3001/api/dashboards/db \
-                    -H "Content-Type: application/json" \
-                    -d @"$dashboard" 2>/dev/null || log_warning "Failed to import dashboard"
-            elif [[ "$DEPLOYMENT_TYPE" == "kubernetes" ]]; then
-                kubectl port-forward svc/grafana -n monitoring 3000:3000 &
-                sleep 5
-                curl -X POST http://localhost:3000/api/dashboards/db \
-                    -H "Content-Type: application/json" \
-                    -d @"$dashboard" 2>/dev/null || log_warning "Failed to import dashboard"
-                kill %1 2>/dev/null || true
-            fi
-        fi
-    done
-    log_success "Dashboards imported"
-else
-    log_warning "Dashboard directory not found at $DASHBOARD_DIR – skipping import"
+# The dashboards are files that Grafana reads itself (deploy/docker/grafana).
+if [[ "$DEPLOYMENT_TYPE" == "kubernetes" ]]; then
+    log_warning "The dashboards of NETTRADES come with an installation in Docker only, so far."
 fi
 
 # -----------------------------------------------------------------------------

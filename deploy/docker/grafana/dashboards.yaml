@@ -1,0 +1,20 @@
+# =============================================================================
+# FILE: deploy/docker/grafana/dashboards.yaml
+# =============================================================================
+# The dashboards that come with the platform, in Grafana's folder "NETTRADES".
+# They are files of the release (dashboards/*.json): an update replaces them,
+# so Grafana doesn't let them be changed there. To change one, save it under a
+# new name in a folder of your own. Those are in Grafana's own storage, and no
+# update touches them.
+# =============================================================================
+apiVersion: 1
+providers:
+  - name: nettrades
+    folder: NETTRADES
+    folderUid: nettrades
+    type: file
+    allowUiUpdates: false
+    disableDeletion: true
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/nettrades/dashboards
