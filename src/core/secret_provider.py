@@ -55,6 +55,7 @@ class KeychainSecretProvider(SecretProvider):
 
     def __init__(self, service: str = "nettrades"):
         import keyring
+
         self._kr = keyring
         self._service = service
 
@@ -79,9 +80,14 @@ class OpenBaoSecretProvider(SecretProvider):
     per tenant at ``nettrades/<tenant>`` holding ``{secret_name: value}``.
     """
 
-    def __init__(self, addr: str | None = None, token: str | None = None,
-                 mount_point: str | None = None):
+    def __init__(
+        self,
+        addr: str | None = None,
+        token: str | None = None,
+        mount_point: str | None = None,
+    ):
         import hvac
+
         self._hvac = hvac
         self._explicit_token = token
         self._token_file = os.environ.get("OPENBAO_TOKEN_FILE")
@@ -111,7 +117,11 @@ class OpenBaoSecretProvider(SecretProvider):
         try:
             return op()
         except self._hvac.exceptions.Forbidden:
-            if self._explicit_token or not self._token_file or not os.path.exists(self._token_file):
+            if (
+                self._explicit_token
+                or not self._token_file
+                or not os.path.exists(self._token_file)
+            ):
                 raise
             with open(self._token_file) as f:
                 fresh = f.read().strip()
@@ -127,8 +137,11 @@ class OpenBaoSecretProvider(SecretProvider):
     def get(self, name: str, tenant_id: str | None = None) -> str:
         _check_name(name)
         try:
-            data = self._with_token_reload(lambda: self._client.secrets.kv.v2.read_secret_version(
-                path=self._path(tenant_id), mount_point=self._mount))
+            data = self._with_token_reload(
+                lambda: self._client.secrets.kv.v2.read_secret_version(
+                    path=self._path(tenant_id), mount_point=self._mount
+                )
+            )
         except self._hvac.exceptions.InvalidPath as e:
             raise KeyError(f"Secret not found: {name}") from e
         try:
@@ -142,12 +155,18 @@ class OpenBaoSecretProvider(SecretProvider):
         kv = self._client.secrets.kv.v2
         try:
             # Merge: leaves the tenant's other secrets untouched.
-            self._with_token_reload(lambda: kv.patch(path=path, secret={name: value},
-                                                     mount_point=self._mount))
+            self._with_token_reload(
+                lambda: kv.patch(
+                    path=path, secret={name: value}, mount_point=self._mount
+                )
+            )
         except self._hvac.exceptions.InvalidPath:
             # First write for this tenant: the document does not exist yet.
-            self._with_token_reload(lambda: kv.create_or_update_secret(
-                path=path, secret={name: value}, mount_point=self._mount))
+            self._with_token_reload(
+                lambda: kv.create_or_update_secret(
+                    path=path, secret={name: value}, mount_point=self._mount
+                )
+            )
 
 
 def default_provider() -> SecretProvider:

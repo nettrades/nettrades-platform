@@ -7,8 +7,7 @@ import time
 from prometheus_client import Histogram
 
 REQUEST_DURATION = Histogram(
-    'langgraph_request_duration_seconds',
-    'Time taken to process a LangGraph request'
+    "langgraph_request_duration_seconds", "Time taken to process a LangGraph request"
 )
 
 

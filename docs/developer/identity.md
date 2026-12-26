@@ -48,6 +48,8 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
 | `GET/POST/DELETE /identity/invitations` | yes | admin |
+| `GET /identity/service-accounts` | yes | admin or auditor |
+| `POST /identity/service-accounts`, `POST /identity/service-accounts/{id}/disable` | yes | admin |
 | `GET /identity/me` | no (403) | any |
 | `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key |
 
@@ -56,6 +58,29 @@ An invitation can be used once. A new invitation for the same address replaces t
 Change records name the principal ID (`changed_by`), or `service` for the service key. A screen that uses the service key, such as the admin console, says for whom it works: the header `X-NETTRADES-On-Behalf-Of` holds the person's name (UTF-8, percent-encoded, at most 120 characters), and the record says `service:<name>`. Only the service key may send it; with an access token the answer is 403, because the token already says who it is.
 
 Every administration route answers **403** to an application key (`ntk_c_...`), whether the key is valid or not. Application keys work only on the public routes (see [Application keys](application-keys.md)).
+
+## Service accounts
+
+A script, a service or another application is a **service account**, not a person. It can't sign in, and it holds no role. It uses the public API with an [application key](application-keys.md), in the workspaces it is a member of.
+
+```bash
+# Make one. Without "workspace_ids" it is a member of the default workspace.
+curl -X POST https://<domain>/api/identity/service-accounts \
+  -H "Authorization: Bearer <admin token>" -H "Content-Type: application/json" \
+  -d '{"name": "Nightly report"}'
+
+# Make its key, with the principal_id of the answer. The key is shown once.
+curl -X POST https://<domain>/api/application-keys \
+  -H "Authorization: Bearer <admin token>" -H "Content-Type: application/json" \
+  -d '{"name": "report server", "scopes": ["inference"], "principal_id": "prn_..."}'
+
+# Stop it: its keys are revoked in the same step.
+curl -X POST https://<domain>/api/identity/service-accounts/prn_.../disable \
+  -H "Authorization: Bearer <admin token>" -H "Content-Type: application/json" \
+  -d '{"reason": "replaced"}'
+```
+
+An account that is disabled stays in the list, with who disabled it, when and why. It can't be enabled again: make a new one.
 
 ## Audit
 

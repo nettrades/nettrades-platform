@@ -2,13 +2,17 @@
 # Freelance Agent - matches freelancers to projects, generates proposals.
 # FILE: deploy/kubernetes/distributed-gpu/freelance_agent.py
 # =============================================================================
-import json, logging
-from langgraph.graph import StateGraph, END, START
+import json
+import logging
+
 from langchain_openai import ChatOpenAI
+from langgraph.graph import END, START, StateGraph
+
 from ..tools.inference_tools import get_inference_backend
 from ..tools.odoo_tools import project_search, res_partner_search
 
 _logger = logging.getLogger(__name__)
+
 
 class FreelanceState(dict):
     pass

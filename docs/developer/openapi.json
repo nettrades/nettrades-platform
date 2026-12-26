@@ -269,6 +269,51 @@
         "title": "_AutoModel",
         "type": "object"
       },
+      "_Create": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Ids"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "_Create",
+        "type": "object"
+      },
+      "_Disable": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "_Disable",
+        "type": "object"
+      },
       "_EnrolRequest": {
         "properties": {
           "hostname": {
@@ -1237,6 +1282,122 @@
           }
         },
         "summary": "Identity Me"
+      }
+    },
+    "/identity/service-accounts": {
+      "get": {
+        "description": "Every service account, with its workspaces.",
+        "operationId": "list_service_accounts_identity_service_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Service Accounts",
+        "tags": [
+          "identity"
+        ]
+      },
+      "post": {
+        "description": "Make a service account, for the application keys of a machine.",
+        "operationId": "create_service_account_identity_service_accounts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Create"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Service Account",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/service-accounts/{principal_id}/disable": {
+      "post": {
+        "description": "Disable a service account and revoke its application keys.",
+        "operationId": "disable_service_account_identity_service_accounts__principal_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/_Disable"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Service Account",
+        "tags": [
+          "identity"
+        ]
       }
     },
     "/inference-providers": {
