@@ -81,9 +81,10 @@ def test_there_are_pages_to_check():
 
 # --- PostgreSQL -------------------------------------------------------------
 
-# "PostgreSQL 16", "PostgreSQL + pgvector | 16", "postgres:16", "pgvector:pg16"
+# "PostgreSQL 16", "PostgreSQL + pgvector | 16", "postgres:16", "pgvector:pg16",
+# "pgvector:1.0.0-pg16"
 POSTGRES = re.compile(
-    r"\b(?:postgres(?:ql)?(?:\s*\+\s*pgvector)?[*`\s|]{1,6}|postgres:|pgvector:pg)(1\d)\b",
+    r"\b(?:postgres(?:ql)?(?:\s*\+\s*pgvector)?[*`\s|]{1,6}|postgres:|pgvector:(?:[\d.]+-)?pg)(1\d)\b",
     re.I,
 )
 
@@ -100,12 +101,15 @@ def test_the_pattern_finds_each_way_to_write_the_version():
         "`pgvector/pgvector:pg17`\n"
         "Container: postgres:17<br>\n"
         "PostgreSQL 15.4 with pgvector\n"
+        "`pgvector/pgvector:1.0.0-pg17@sha256:0123`\n"
     )
-    assert [n for n, _ in postgres_versions(text)] == [1, 2, 3, 4, 5, 6]
+    assert [n for n, _ in postgres_versions(text)] == [1, 2, 3, 4, 5, 6, 7]
 
 
 def test_every_page_names_the_postgres_version_that_runs():
-    runs = re.search(r"image:\s*pgvector/pgvector:pg(\d+)", COMPOSE.read_text("utf-8"))
+    runs = re.search(
+        r"image:\s*pgvector/pgvector:(?:[\d.]+-)?pg(\d+)", COMPOSE.read_text("utf-8")
+    )
     assert runs, "docker-compose.yaml no longer names a pgvector image"
     wrong = [
         f"{page}:{line}: PostgreSQL {version}, but {runs.group(1)} runs"
