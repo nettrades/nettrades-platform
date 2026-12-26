@@ -994,7 +994,11 @@ async def delete(pool, principal_id: str, conversation_id: Optional[str] = None)
         count = cur.rowcount
         if count:
             target = conversation_id or principal_id
-            await _record(cur, "delete", target, {"conversations": count}, principal_id)
+            detail = {"conversations": count}
+            if not conversation_id:
+                # So that a restored backup deletes the same ones again.
+                detail["places"] = sorted(may)
+            await _record(cur, "delete", target, detail, principal_id)
     if count:
         await jobs.run_now(pool, "conversations.clean")  # one that waits is enough
     return count

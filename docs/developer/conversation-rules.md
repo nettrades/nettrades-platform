@@ -111,4 +111,4 @@ Measured in a database in memory, with 300,000 runs of five steps each: 60,000 o
 
 ## Not there yet
 
-These are the next parts of #622: answering a person's request to delete their data, and applying deletions again to a restored backup.
+This is the next part of #622: answering a person's request to delete their data.
