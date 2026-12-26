@@ -462,38 +462,52 @@ async def get_nodes(user=Depends(require_admin)):
         return {"nodes": [], "error": _log_failure("Fetching nodes from LangGraph")}
 
 
+async def _rpc_clusters(method: str, path: str = "") -> dict:
+    """The Coordinator's answer about its RPC clusters (#480), or
+    {"error": ...} with its own reason, which is for administrators."""
+    try:
+        # A start waits for the scheduler's current look at the engine, and
+        # that one waits for an engine that hangs.
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            r = await client.request(
+                method,
+                f"{LANGGRAPH_URL}/rpc-clusters{path}",
+                headers={"X-API-Key": LANGGRAPH_API_KEY},
+            )
+        answer = r.json()
+    except Exception:
+        return {"error": _log_failure("Asking the Coordinator about its cluster")}
+    if r.is_success:
+        return answer
+    problem = answer.get("detail") if isinstance(answer, dict) else None
+    why = problem.get("error") if isinstance(problem, dict) else None
+    return {"error": why or f"The Coordinator answered HTTP {r.status_code}."}
+
+
 @router.get("/api/cluster")
 async def get_cluster(user=Depends(require_admin)):
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            r = await client.get(
-                f"{LANGGRAPH_URL}/cluster/1", headers={"X-API-Key": LANGGRAPH_API_KEY}
-            )
-            if r.status_code == 200:
-                return r.json()
-            return {"error": f"LangGraph HTTP {r.status_code}"}
-    except Exception:
-        return {"error": _log_failure("Fetching the cluster from LangGraph")}
+    """The cluster that the console shows: the one that is started, otherwise
+    the first one, and null while there is none."""
+    answer = await _rpc_clusters("GET")
+    if "error" in answer:
+        return answer
+    clusters = answer["clusters"]
+    started = [c for c in clusters if c["running"]]
+    return {"cluster": next(iter(started + clusters), None)}
 
 
-@router.post("/api/cluster/relaunch")
-async def relaunch_cluster(user=Depends(require_admin)):
-    """Trigger a cluster relaunch via LangGraph."""
-    try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            r = await client.post(
-                f"{LANGGRAPH_URL}/rpc/relaunch",
-                headers={"X-API-Key": LANGGRAPH_API_KEY},
-                json={"cluster_id": 1},
-            )
-            if r.status_code == 200:
-                return r.json()
-            return {
-                "success": False,
-                "error": f"LangGraph HTTP {r.status_code}: {r.text}",
-            }
-    except Exception:
-        return {"success": False, "error": _log_failure("Cluster relaunch")}
+@router.post("/api/cluster/{cluster_id}/{action}")
+async def switch_cluster(
+    cluster_id: int,
+    action: Literal["start", "stop"],
+    user=Depends(require_admin),
+):
+    """Start a cluster, start it again with every computer that is online
+    now, or stop it."""
+    answer = await _rpc_clusters("POST", f"/{cluster_id}/{action}")
+    if "error" not in answer:
+        logger.warning("RPC cluster %s: %s by %r", cluster_id, action, user["username"])
+    return answer
 
 
 @router.get("/api/routing")

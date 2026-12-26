@@ -19,7 +19,7 @@
 #   verify_phase "phase_service" \
 #       "six RPC sockets"  "ss -ltn | grep -cE ':5005[2-7]'" "6" \
 #       "port 8080 open"   "ss -ltn | grep -cE ':8080'"      "1" \
-#       "master healthy"   "curl -sf http://localhost:8082/health" "exit:0"
+#       "engine healthy"   "curl -sf http://localhost:8080/health" "exit:0"
 #
 # The third argument to verify_gate is a shell command. The fourth is:
 #   - a plain string: compared against command stdout (whitespace-trimmed)

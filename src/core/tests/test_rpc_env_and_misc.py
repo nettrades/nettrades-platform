@@ -1,4 +1,4 @@
-"""rpc.env hygiene, detect.py, ROS2Tools and a no-undefined-names gate."""
+"""detect.py, ROS2Tools and a no-undefined-names gate."""
 
 import importlib.util
 import os
@@ -10,47 +10,6 @@ from pathlib import Path
 import pytest
 
 from conftest import REPO
-from rpc_scheduler import sanitize_rpc_backends, sanitize_rpc_split, set_env_key
-
-
-# ---- rpc.env ---------------------------------------------------------------
-def test_backends_keep_only_ipv4_port():
-    good = ["10.8.0.2:50052", "192.168.1.5:50053"]
-    bad = [
-        "evil.example:50052",
-        "10.8.0.2:99999",
-        "10.8.0.2",
-        "10.8.0.2:50052\nX=1",
-        "10.8.0.2:50052:1",
-        "$(id):1",
-        "10.8.0.2:abc",
-        "::1:50052",
-        "10.8.0.2:0",
-    ]
-    assert sanitize_rpc_backends(good + bad) == good
-
-
-def test_split_keeps_only_numbers():
-    assert sanitize_rpc_split(["0.5", "0.25", "x", "nan", "inf", "1;rm"]) == [
-        "0.5",
-        "0.25",
-    ]
-
-
-def test_set_env_key_replaces_and_appends():
-    assert set_env_key("A=1\nB=2\n", "A", "9") == "A=9\nB=2\n"
-    assert set_env_key("A=1", "B", "2") == "A=1\nB=2\n"
-
-
-def test_set_env_key_backslashes_are_literal():
-    # re.sub with a plain replacement string would treat \1 / \g<0> as references
-    assert set_env_key("A=1\n", "A", r"x\1\g<0>y") == "A=x\\1\\g<0>y\n"
-
-
-@pytest.mark.parametrize("v", ["a\nB=evil", "a\rb"])
-def test_set_env_key_rejects_multiline(v):
-    with pytest.raises(ValueError):
-        set_env_key("A=1\n", "A", v)
 
 
 # ---- scripts/lib/detect.py -------------------------------------------------

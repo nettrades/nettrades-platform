@@ -8,9 +8,9 @@
 # PURPOSE:
 #   The chat model for the Coordinator's own local engine: the llama.cpp,
 #   vLLM or Dynamo server that phase-deploy.sh configures in .env
-#   (LLM_BASE_URL, MODEL_NAME, DYNAMO_API_KEY). The supervisor uses it for
-#   classification, screening and, through placement.answer(), for general
-#   requests served on this Coordinator.
+#   (LLM_BASE_URL, MODEL_NAME, DYNAMO_API_KEY). Only the AI Router uses it
+#   (placement.nodes_model()), for the questions of the supervisor graph and
+#   its agents that this engine is to answer.
 #
 #   It reads nothing from Odoo (#25, ADR-043). Every other provider, a
 #   data-centre engine or an external API, is registered on the Coordinator

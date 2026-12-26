@@ -8,7 +8,7 @@ Why this replaced the old ``auth_middleware`` function
 The previous implementation was skipped entirely when ``AUTH_ENABLED`` was
 false (the default) and raised ``HTTPException(501)`` for *every* route when it
 was true.  Raising inside ``@app.middleware("http")`` surfaces as HTTP 500, so
-there was no working way to protect routes such as ``/rpc/relaunch``,
+there was no working way to protect routes such as ``/rpc-clusters``,
 ``/threads`` or ``/nodes``.
 
 Behaviour

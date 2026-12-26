@@ -121,12 +121,14 @@ source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/web-address.sh"
 # shellcheck source=lib/published-host.sh
 source "$SCRIPT_DIR/lib/published-host.sh"
+# shellcheck source=lib/ports.sh
+source "$SCRIPT_DIR/lib/ports.sh"
 
 # -----------------------------------------------------------------------------
 # Detect WSL2 (needed later)
 # -----------------------------------------------------------------------------
 IS_WSL=false
-if grep -q Microsoft /proc/version 2>/dev/null || grep -q WSL /proc/sys/fs/binfmt_misc/WSLInterop 2>/dev/null; then
+if [[ "$(detect_wsl)" == true ]]; then
     IS_WSL=true
     log_info "WSL2 detected – gVisor will be disabled for compatibility."
 fi
@@ -452,7 +454,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
             log_success "pgcrypto extension enabled"
             return 0
         else
-            log_warning "Could not enable pgcrypto – emergency user creation may fail"
+            log_warning "Could not enable the pgcrypto extension"
             return 1
         fi
     }
@@ -611,14 +613,17 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     log_info "  PostgreSQL: ${RUNTIME_POSTGRES:-runc}"
     log_info "  Valkey: ${RUNTIME_VALKEY:-runc}"
 
+    # Before anything is downloaded or built: a web server that already runs
+    # here would otherwise end the installation at its last step.
+    nettrades_ports_free 80 443 || exit 1
+
     # -------------------------------------------------------------------------
-    # 1. Create required directories (including redirector landing page)
+    # 1. Create required directories
     # -------------------------------------------------------------------------
     log_step "Creating required directories..."
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
-    mkdir -p "redirector/landing-page"
 
     # Host folders under the home directory that docker-compose.yaml
     # bind-mounts (~/.nettrades/backups). They are made here, as the
@@ -627,36 +632,22 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # and the installer's own writes under it fail with "Permission denied".
     mkdir -p "$HOME/.nettrades/backups"
 
-    # Ensure rpc.env exists BEFORE docker compose up. If this file is
-    # missing, Docker creates it as a directory when binding the mount
-    # into the master container, which breaks the RPC track and leaves a
-    # stale directory behind after `docker compose down`. The file is
-    # written with safe defaults: no backends, no split, master runs
-    # single-node. The scheduler overwrites it the first time a cluster
-    # is launched.
+    # rpc.env carries the Coordinator's orders to the engine of its RPC
+    # cluster (src/core/cluster_engine.py). It must exist BEFORE docker
+    # compose up: when it is missing, Docker makes a folder of that name for
+    # the mount. It starts without an order, and has no secrets: the engine
+    # reads it under an account of its own.
     RPC_ENV_FILE="$DEPLOY_DIR/rpc.env"
     if [[ ! -f "$RPC_ENV_FILE" ]]; then
-        log_info "Creating default rpc.env (RPC_BACKENDS empty)"
         cat > "$RPC_ENV_FILE" << 'RPC_ENV_EOF'
-# =============================================================================
-# llama.cpp RPC pipeline configuration
-# =============================================================================
-# This file is written by src/core/rpc_scheduler.py whenever the RPC
-# cluster topology changes. Do not edit it manually — the scheduler
-# will overwrite your changes on the next launch_cluster() or
-# restart_without_node() call.
-#
-# The master container reads this file at startup. When RPC_BACKENDS
-# is empty, the master runs single-node (no distributed offload).
-# =============================================================================
+# The Coordinator writes its orders for the RPC cluster's engine here
+# (docs/developer/rpc-clusters.md). None yet: no engine runs.
 RPC_BACKENDS=
-RPC_SPLIT=
-RPC_MASTER_MODEL=/models/deepseek-r1-distill-qwen-7b-q4_k_m.gguf
-RPC_N_GPU_LAYERS=0
 RPC_ENV_EOF
-        log_success "rpc.env created with safe defaults"
+        chmod 644 "$RPC_ENV_FILE"
+        log_success "rpc.env created (no RPC cluster yet)"
     else
-        log_info "rpc.env already exists — preserving operator configuration"
+        log_info "rpc.env already exists"
     fi
 
     # The hub's own hardware manifest, which langgraph-server bind-mounts
@@ -684,64 +675,7 @@ RPC_ENV_EOF
     fi
     chmod 644 "$HUB_MANIFEST_FILE"
 
-    if [[ ! -f "redirector/landing-page/index.html" ]]; then
-        cat > "redirector/landing-page/index.html" << 'EOF'
-<!DOCTYPE html>
-<html>
-<head><title>NETTRADES Platform</title></head>
-<body>
-<h1>NETTRADES Platform</h1>
-<p>Welcome to the NETTRADES AI Marketplace.</p>
-<p><a href="/odoo">Odoo</a> | <a href="http://localhost:3002">AI Chat UI</a></p>
-</body>
-</html>
-EOF
-        log_success "Default landing page created"
-    fi
     log_success "Directories created"
-
-    # -----------------------------------------------------------------------------
-    # Create redirector nginx.conf.template if missing
-    # -----------------------------------------------------------------------------
-    log_step "Ensuring redirector nginx.conf.template exists..."
-    NGINX_TEMPLATE="$DEPLOY_DIR/redirector/nginx.conf.template"
-    if [[ ! -f "$NGINX_TEMPLATE" ]]; then
-        log_info "nginx.conf.template not found. Creating default template..."
-        mkdir -p "$DEPLOY_DIR/redirector"
-        cat > "$NGINX_TEMPLATE" << 'EOF'
-events {
-    worker_connections 1024;
-}
-http {
-    include       /etc/nginx/mime.types;
-    default_type  application/octet-stream;
-
-    server {
-        listen 80;
-        server_name _;
-
-        set $landing_page "${DEFAULT_LANDING_PAGE:-odoo}";
-
-        if ($landing_page = "odoo") {
-            return 302 https://${DOMAIN}/odoo;
-        }
-
-        if ($landing_page = "ui") {
-            return 302 http://${DOMAIN}:3002;
-        }
-
-        location / {
-            root   /usr/share/nginx/html;
-            index  index.html;
-            try_files $uri $uri/ /index.html;
-        }
-    }
-}
-EOF
-        log_success "Created default nginx.conf.template"
-    else
-        log_success "nginx.conf.template already exists"
-    fi
 
     # =============================================================================
     # EARLY: Download GGUF model for llama.cpp fallback
@@ -1215,7 +1149,7 @@ EOF
 
     # NODE TLS certificate (#192): made or renewed before langgraph-server
     # starts, because it is read at startup. Without a NODE address in .env
-    # this does nothing, and NODEs can only enrol from this computer.
+    # it is valid for this computer only, so only a NODE here can enrol.
     if [[ -f "$SCRIPT_DIR/init-node-tls.sh" ]]; then
         bash "$SCRIPT_DIR/init-node-tls.sh" \
             || log_warning "NODE TLS certificate could not be made: NODEs on other computers cannot enrol. Run scripts/init-node-tls.sh to see why."
@@ -1230,6 +1164,8 @@ EOF
     # `docker compose up` relied on $COMPOSE_FILE, which this script overwrites above
     # (COMPOSE_FILE="$DEPLOY_DIR/docker-compose.yaml"), so the overlay was never applied.
     # The images are here already (nettrades_fetch_images above).
+    # Building took a while, so the ports are looked at once more.
+    nettrades_ports_free 80 443 || exit 1
     nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
@@ -1730,71 +1666,25 @@ EOF
     fi
 
     # -----------------------------------------------------------------------------
-    # Create emergency Odoo user and multiple fallback options
+    # The ways back in
     # -----------------------------------------------------------------------------
-    log_step "Creating emergency access options..."
+    # Left by earlier versions, and used by nothing.
+    docker compose exec -T postgres psql -qX -U odoo -d odoo \
+        -c "DROP TABLE IF EXISTS nettrades_emergency_users, nettrades_emergency_audit" 2>/dev/null || true
+    for old_dir in "/root/emergency_access" "$HOME/.nettrades/emergency"; do
+        rm -f "$old_dir/credentials.txt" "$old_dir/reset_admin_password.sh" 2>/dev/null || true
+    done
 
-    if [ "$EUID" -eq 0 ]; then
-        EMERGENCY_DIR="/root/emergency_access"
-    else
-        EMERGENCY_DIR="$HOME/.nettrades/emergency"
-    fi
-
-    mkdir -p "$EMERGENCY_DIR"
-    EMERGENCY_PASSWORD=$(openssl rand -base64 24 | tr -d '+/=' | cut -c1-24)
-    VALID_UNTIL=$(date -d "+${EMERGENCY_ACCESS_DURATION} hours" '+%Y-%m-%d %H:%M:%S')
-
-    docker compose exec -T postgres psql -U odoo -d odoo <<EOF
-CREATE TABLE IF NOT EXISTS nettrades_emergency_users (
-    id SERIAL PRIMARY KEY,
-    login VARCHAR(64) UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    valid_until TIMESTAMP NOT NULL,
-    last_used TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS nettrades_emergency_audit (
-    id SERIAL PRIMARY KEY,
-    login VARCHAR(64) NOT NULL,
-    action TEXT NOT NULL,
-    ip_address INET,
-    performed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-
-INSERT INTO nettrades_emergency_users (login, password_hash, valid_until)
-VALUES ('emergency', crypt('$EMERGENCY_PASSWORD', gen_salt('bf')), '$VALID_UNTIL')
-ON CONFLICT (login) DO NOTHING;
-EOF
-
-    echo "ODOO_EMERGENCY_PASSWORD=$EMERGENCY_PASSWORD" > "$EMERGENCY_DIR/credentials.txt"
-    chmod 600 "$EMERGENCY_DIR/credentials.txt"
-
-    log_success "Emergency credentials stored in: $EMERGENCY_DIR/credentials.txt"
-    log_info "Emergency user 'emergency' is valid for ${EMERGENCY_ACCESS_DURATION} hours (until: $VALID_UNTIL)"
-
-    cat > "$EMERGENCY_DIR/reset_admin_password.sh" << 'EOF'
-#!/bin/bash
-read -sp "Enter new admin password: " new_password
-docker compose exec -T postgres psql -U odoo -d odoo <<SQL
-UPDATE res_users SET password = crypt('$new_password', gen_salt('bf'))
-WHERE login = 'admin';
-SQL
-echo "Admin password updated successfully"
-EOF
-    chmod +x "$EMERGENCY_DIR/reset_admin_password.sh"
-    chmod 600 "$EMERGENCY_DIR/reset_admin_password.sh"
-
-    log_success "Emergency access configured:"
     echo ""
     echo "============================================================"
-    echo " EMERGENCY ACCESS OPTIONS"
+    echo " IF NOBODY CAN SIGN IN"
     echo "============================================================"
-    echo "1. Odoo Emergency User:      login='emergency'"
-    echo "   Password: $EMERGENCY_DIR/credentials.txt"
-    echo "   Valid until: $VALID_UNTIL"
-    echo "2. Rescue SSH:               connect the WireGuard admin VPN, then ssh <user>@10.10.10.1 (password allowed there)"
-    echo "3. Admin Password Reset:     $EMERGENCY_DIR/reset_admin_password.sh"
+    echo "1. Odoo's administrator:     ./scripts/reset-odoo-admin-password.sh"
+    echo "                             gives the login 'admin' a new password"
+    echo "2. Keycloak's administrator: ./scripts/init-openbao.sh admin-get KEYCLOAK_BREAK_GLASS_PASSWORD"
+    echo "                             shows the password of the login 'nettrades-break-glass'"
+    echo "3. This computer (SSH):      connect the WireGuard admin VPN, then ssh <user>@10.10.10.1"
+    echo "                             (it accepts a password there)"
     echo "============================================================"
 
     # -----------------------------------------------------------------------------
@@ -1933,17 +1823,6 @@ EOF
         done
     else
         log_warning "GRAFANA_PASSWORD not set – skipping password reset"
-    fi
-
-    # -----------------------------------------------------------------------------
-    # 17. Start Self-Improving Service
-    # -----------------------------------------------------------------------------
-    log_step "Starting self-improving service..."
-    if docker compose ps -q self-improving &>/dev/null; then
-        nettrades_compose up -d self-improving
-        log_success "Self-improving service started"
-    else
-        log_warning "Self-improving service not defined in docker-compose.yaml – skipping"
     fi
 
     # -----------------------------------------------------------------------------
@@ -2116,8 +1995,7 @@ EOF
         echo "  Training Worker: http://localhost:8002  (fine-tuning API)"
     fi
     echo ""
-    echo "Emergency Odoo user: emergency (password in /root/emergency_password.txt)"
-    echo "Use this if you get locked out of admin."
+    echo "If nobody can sign in to Odoo: ./scripts/reset-odoo-admin-password.sh"
     if [[ "$ENVIRONMENT" == "production" ]]; then
         echo ""
         echo "Production mode: SSH on port 22 needs a key, except from the WireGuard admin VPN and the private LAN."

@@ -280,7 +280,7 @@ if [[ -f "$TOKEN_FILE" ]]; then
     pass "OpenBao scoped token file exists"
     # Existence is not enough: a token created as a child of the root token is revoked
     # the moment root is revoked, and a non-periodic token silently expires after ~32 days.
-    TOKEN_INFO="$(docker compose exec -T -e BAO_TOKEN="$(cat "$TOKEN_FILE")" openbao \
+    TOKEN_INFO="$(BAO_TOKEN="$(cat "$TOKEN_FILE")" docker compose exec -T -e BAO_TOKEN openbao \
         bao token lookup -format=json 2>/dev/null || true)"
     if [[ -n "$TOKEN_INFO" ]]; then
         pass "OpenBao scoped token is valid"
@@ -322,7 +322,7 @@ RECOVER_FILE="$PROJECT_ROOT/deploy/docker/secrets/unseal/openbao_recover_token"
 if [[ -f "$RECOVER_FILE" ]]; then
     pass "OpenBao recovery token file exists"
     # Needed on 2.7.3+ for `rotate-token` and `put` (generate-root requires auth).
-    RECOVER_INFO="$(docker compose exec -T -e BAO_TOKEN="$(cat "$RECOVER_FILE")" openbao \
+    RECOVER_INFO="$(BAO_TOKEN="$(cat "$RECOVER_FILE")" docker compose exec -T -e BAO_TOKEN openbao \
         bao token lookup -format=json 2>/dev/null || true)"
     if [[ -n "$RECOVER_INFO" ]]; then
         pass "OpenBao recovery token is valid (used by rotate-token and put)"

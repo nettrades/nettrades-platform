@@ -74,11 +74,11 @@ const { isPermissionAllowed } = require('./permission-policy');
 const { requiredSetting, odooProxyCall } = require('./coordinator-settings');
 const policyView = require('./policy-view');
 const modeControl = require('./mode-control');
+const clusterControl = require('./cluster-control');
 const modeView = require('./mode-view');
 const modelSource = require('./model-source');
 const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
-const emergencyAccess = require('./emergency-access');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
 const enrolmentTokens = require('./enrolment-tokens');
@@ -3812,14 +3812,14 @@ registerSafe('system-health', async () => {
 // CLUSTER, ROUTING, HEALTH, TOKENS — 2026-10 handlers
 // =============================================================================
 // These handlers surface state that the backend produces:
-//   - The RPC scheduler's layer assignment (Cluster tab)
+//   - The RPC cluster: its computers, model and engine (Cluster tab)
 //   - The health monitor's live node state (enhanced Nodes tab)
 //   - The supervisor's routing decisions and failover events (Routing tab)
 //   - Coordinator enrolment tokens for NODEs (Tokens tab, #337)
 //
-// The four helpers below (fetchHealthNodes, fetchRoutingEvents,
-// fetchClusterState, fetchActiveTrack) are plain functions. They are
-// called by the IPC handlers below. Never call ipcMain.handle from inside a
+// The three helpers below (fetchHealthNodes, fetchRoutingEvents,
+// fetchActiveTrack) are plain functions. They are called by the IPC
+// handlers below. Never call ipcMain.handle from inside a
 // handler: a second registration of the same channel throws.
 // =============================================================================
 
@@ -3876,22 +3876,6 @@ async function fetchRoutingEvents(limit = 100) {
     }
 }
 
-async function fetchClusterState(clusterId = 1) {
-    try {
-        const resp = await fetch(`${getLangGraphUrl()}/cluster/${clusterId}`, {
-            headers: { 'X-API-Key': getLangGraphApiKey() },
-            signal: AbortSignal.timeout(5000)
-        });
-        if (!resp.ok) return { success: false, error: `HTTP ${resp.status}` };
-        const data = await resp.json();
-        pollLog.ok('fetchClusterState');
-        return { success: true, data };
-    } catch (e) {
-        pollLog.fail('fetchClusterState', e.message);
-        return { success: false, error: e.message };
-    }
-}
-
 async function fetchActiveTrack() {
     try {
         const resp = await fetch(`${getLangGraphUrl()}/routing/events?limit=1`, {
@@ -3913,41 +3897,14 @@ async function fetchActiveTrack() {
 
 registerSafe('get-health-nodes', async () => fetchHealthNodes());
 registerSafe('get-routing-events', async (_evt, limit = 100) => fetchRoutingEvents(limit));
-registerSafe('get-cluster-state', async (_evt, clusterId = 1) => fetchClusterState(clusterId));
 registerSafe('get-active-track', async () => fetchActiveTrack());
 
 // -----------------------------------------------------------------------------
-// relaunch-cluster
+// The RPC cluster (#480, cluster-control.js)
 // -----------------------------------------------------------------------------
-// Triggers RPCScheduler.launch_cluster() or restart_without_node() via
-// POST /rpc/relaunch. The options object may carry:
-//   - cluster_id (required)
-//   - exclude_node_id (optional; triggers restart_without_node)
-//   - exclude_port (optional; per-GPU failure)
-registerSafe('relaunch-cluster', async (_evt, opts = {}) => {
-    const url = `${getLangGraphUrl()}/rpc/relaunch`;
-    const body = {
-        cluster_id: opts.cluster_id || 1,
-    };
-    if (opts.exclude_node_id != null) body.exclude_node_id = opts.exclude_node_id;
-    if (opts.exclude_port != null) body.exclude_port = opts.exclude_port;
-
-    try {
-        const resp = await fetch(url, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-API-Key': getLangGraphApiKey(),
-            },
-            body: JSON.stringify(body),
-        });
-        const data = await resp.json().catch(() => ({}));
-        return { success: resp.ok, data, status: resp.status };
-    } catch (e) {
-        logError(`relaunch-cluster failed: ${e.message}`);
-        return { success: false, error: e.message };
-    }
-});
+const clusterDeps = () => ({ fetch, baseUrl: getLangGraphUrl(), apiKey: getLangGraphApiKey() });
+registerSafe('get-cluster-state', async () => clusterControl.readCluster(clusterDeps()));
+registerSafe('switch-cluster', async (_evt, cluster) => clusterControl.switchCluster(clusterDeps(), cluster));
 
 // -----------------------------------------------------------------------------
 // get-node-health
@@ -3960,38 +3917,6 @@ registerSafe('get-node-health', async (_evt, nodeId) => {
         });
         if (!resp.ok) return { success: false, error: `HTTP ${resp.status}` };
         return { success: true, data: await resp.json() };
-    } catch (e) {
-        return { success: false, error: e.message };
-    }
-});
-
-// -----------------------------------------------------------------------------
-// get-inference-config
-// -----------------------------------------------------------------------------
-// Returns the LLM_BASE_URL, MODEL_NAME, and model sizing env vars so the
-// Routing tab can show which endpoint the "dynamo" track is currently
-// pointing at (Contabo, V100, or a local mock).
-registerSafe('get-inference-config', () => {
-    try {
-        const envContent = fs.existsSync(ENV_FILE)
-            ? fs.readFileSync(ENV_FILE, 'utf8')
-            : '';
-        const pick = (key, fallback = '') => {
-            const m = envContent.match(new RegExp(`^${key}=['"]?([^'"\\n]+)['"]?`, 'm'));
-            return m ? m[1] : fallback;
-        };
-        return {
-            success: true,
-            data: {
-                llm_base_url: pick('LLM_BASE_URL', '(not set)'),
-                model_name: pick('MODEL_NAME', '(not set)'),
-                model_size_bytes: parseInt(pick('MODEL_SIZE_BYTES', '0')) || 0,
-                model_layers: parseInt(pick('MODEL_LAYERS', '0')) || 0,
-                rpc_master_model: pick('RPC_MASTER_MODEL', '(not set)'),
-                rpc_backends: pick('RPC_BACKENDS', ''),
-                rpc_split: pick('RPC_SPLIT', ''),
-            },
-        };
     } catch (e) {
         return { success: false, error: e.message };
     }
@@ -4441,78 +4366,6 @@ async function getServerUrlInternal() {
     }
     return 'http://localhost';
 }
-
-
-// =============================================================================
-// EMERGENCY ACCESS (SQL injection fix)
-// =============================================================================
-// SECURITY: no user-supplied string is pasted into SQL. Create and revoke
-// send their SQL on stdin with psql variables (see emergency-access.js):
-// psql does not expand :'var' inside -c, so those statements used to fail
-// with a syntax error every time.
-// =============================================================================
-
-// input: optional psql script written to stdin.
-function _psql(args, input) {
-    return new Promise((resolve) => {
-        const proc = spawn('docker', [
-            'compose', '-f', COMPOSE_FILE, 'exec', '-T', 'postgres',
-            'psql', '-U', 'odoo', '-d', 'odoo', ...args,
-        ], {
-            cwd: path.dirname(COMPOSE_FILE),
-            shell: false,
-        });
-        let output = '';
-        proc.stdout.on('data', d => { output += d.toString(); });
-        proc.stderr.on('data', d => { output += d.toString(); });
-        proc.on('error', err => resolve({ code: -1, output: err.message }));
-        proc.on('close', code => resolve({ code, output }));
-        proc.stdin.on('error', () => {});
-        proc.stdin.end(input || '');
-    });
-}
-
-registerSafe('list-emergency-audit', async () => {
-    const result = await _psql([
-        '-t', '-c',
-        'SELECT login, action, ip_address, performed_at FROM nettrades_emergency_audit ORDER BY performed_at DESC LIMIT 50;',
-    ]);
-    return result.code === 0
-        ? { success: true, data: result.output }
-        : { success: false, error: result.output };
-});
-
-registerSafe('list-emergency-users', async () => {
-    const result = await _psql([
-        '-t', '-c',
-        'SELECT login, valid_until, last_used FROM nettrades_emergency_users ORDER BY created_at DESC;',
-    ]);
-    return result.code === 0
-        ? { success: true, data: result.output }
-        : { success: false, error: result.output };
-});
-
-registerSafe('revoke-emergency-user', async (event, login) => {
-    if (!emergencyAccess.validateLogin(login)) {
-        return { success: false, error: `Invalid login: ${login}` };
-    }
-    const result = await _psql(['-X', '-q'], emergencyAccess.revokeScript(login));
-    return result.code === 0
-        ? { success: true }
-        : { success: false, error: result.output };
-});
-
-registerSafe('create-emergency-user', async (event, duration) => {
-    const password = emergencyAccess.generatePassword();
-    const hours = emergencyAccess.clampHours(duration);
-    const validUntil = new Date(Date.now() + hours * 3600000)
-        .toISOString().replace('T', ' ').slice(0, 19);
-
-    const result = await _psql(['-X', '-q'], emergencyAccess.createScript(password, validUntil));
-    return result.code === 0
-        ? { success: true, password, validUntil }
-        : { success: false, error: result.output };
-});
 
 
 // ─────────────────────────────────────────────────────────────────────────────

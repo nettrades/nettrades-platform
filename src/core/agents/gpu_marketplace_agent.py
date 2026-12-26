@@ -25,8 +25,9 @@
 #       * gpu.node (was nettrades_gpu_admin.node)
 #       * gpu_sharing_schedule (was nettrades_gpu_admin.booking)
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation inside select_gpu().
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 #
 # UPDATES (2026-11-16):
 #   - Fixed TypeError in create_booking when start_time/end_time arrive
@@ -54,7 +55,7 @@ from typing import Any, Dict, List, Optional
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (
     gpu_marketplace_create_booking,
     gpu_marketplace_get_nodes,
@@ -132,8 +133,7 @@ def create_gpu_marketplace_agent() -> StateGraph:
     4. process_payment - Process payment for the booking
     5. release_gpu - Release the GPU after use
 
-    The LLM is constructed per invocation inside select_gpu() based on
-    state["inference_track"].
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -184,10 +184,6 @@ def create_gpu_marketplace_agent() -> StateGraph:
     async def select_gpu(state: GPUMarketplaceState) -> GPUMarketplaceState:
         """
         Select a GPU node for booking based on user criteria.
-
-        The LLM is constructed per invocation from the track the supervisor
-        chose. Different tracks may have different latency/cost profiles,
-        which matters for interactive marketplace browsing.
         """
         nodes = state.get("gpu_nodes", [])
         user_criteria = state.get("criteria", {})
@@ -210,9 +206,8 @@ def create_gpu_marketplace_agent() -> StateGraph:
             Respond with the ID of the selected GPU node, or "none" if no suitable node is found.
             """
 
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            selected_id = response.content.strip()
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
+            selected_id = reply.strip()
 
             if selected_id != "none":
                 selected_node = next(
@@ -231,6 +226,8 @@ def create_gpu_marketplace_agent() -> StateGraph:
             else:
                 state["analysis"] = "No suitable GPU node found matching your criteria."
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"GPU selection failed: {e}")
             state["analysis"] = "Failed to select a GPU node."

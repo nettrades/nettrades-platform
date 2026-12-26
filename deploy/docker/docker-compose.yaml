@@ -96,6 +96,9 @@ services:
       - --providers.docker=true
       - --providers.docker.endpoint=unix:///var/run/docker.sock
       - --providers.docker.exposedbydefault=false
+      # Traefik is only on "web". Several services are on "internal" too, and
+      # without this Traefik may pick that address, which it cannot reach.
+      - --providers.docker.network=web
       - --entrypoints.web.address=:80
       - --entrypoints.websecure.address=:443
       # Redirect all HTTP traffic to HTTPS
@@ -213,7 +216,9 @@ services:
     # with it the database manager) is off. The installer's first set-up
     # runs its own command (odoo -d odoo -i base), unaffected by this one.
     # "$$" is Compose for a literal "$": the filter is ^odoo$.
-    command: ["--database=odoo", "--db-filter=^odoo$$", "--no-database-list"]
+    # --proxy-mode: Traefik ends the TLS, so Odoo has to read the visitor's
+    # address and "https" from Traefik's headers (its live updates need it).
+    command: ["--database=odoo", "--db-filter=^odoo$$", "--no-database-list", "--proxy-mode"]
     # Odoo is the trusted governance layer - always use runc for performance
     runtime: ${RUNTIME_ODOO:-}
     ports:
@@ -247,15 +252,19 @@ services:
       - NUMEXPR_NUM_THREADS=1
     labels:
       - traefik.enable=true
-      # Route to /odoo path on the main domain
-      - traefik.http.routers.odoo.rule=Host(`${DOMAIN}`) && PathPrefix(`/odoo`)
+      # Odoo's pages are at /odoo, and they load and call the other paths below
+      # by their own names (/web/login, /web/assets, /mail, /websocket ...), so
+      # the path goes to Odoo unchanged. Not routed: the database manager and
+      # the remote-procedure interfaces (/jsonrpc, /xmlrpc, /json), which
+      # services reach inside the Docker network.
+      - "traefik.http.routers.odoo.rule=Host(`${DOMAIN}`) && !PathPrefix(`/web/database`) && PathRegexp(`^/((odoo|web|websocket|bus|mail|discuss|report|website|my|portal|html_editor|web_editor|web_unsplash|base_import|base_setup|auth_oauth|digest|llm|scoped_app|logo)(/|$$)|logo[.]png$$|[a-z0-9_]+/static/)`)"
+      # above the landing page (10), below the API (100)
+      - traefik.http.routers.odoo.priority=50
       - traefik.http.services.odoo.loadbalancer.server.port=8069
-      # Strip the /odoo prefix before forwarding to Odoo
-      - traefik.http.middlewares.odoo-strip.stripprefix.prefixes=/odoo
+      # burst: one page of Odoo loads dozens of files at once
       - traefik.http.middlewares.odoo-ratelimit.ratelimit.average=100
-      # one label only: a second 'routers.odoo.middlewares' silently replaced the first,
-      # which dropped the /odoo prefix strip
-      - traefik.http.routers.odoo.middlewares=odoo-strip,odoo-ratelimit
+      - traefik.http.middlewares.odoo-ratelimit.ratelimit.burst=200
+      - traefik.http.routers.odoo.middlewares=odoo-ratelimit
     networks:
       - web
       - internal
@@ -321,6 +330,14 @@ services:
       # other dotted host is external (src/core/operational_mode.py, #185).
       - NETTRADES_LOCAL_INFERENCE_HOSTS=${NETTRADES_LOCAL_INFERENCE_HOSTS:-}
       - DYNAMO_API_KEY=${DYNAMO_API_KEY:-dummy}
+      # The model the NODEs' engine was started with (its -a below), until
+      # the service has asked the engine itself (src/core/placement.py), and
+      # the AI Router's settings. Who may use which model is not decided
+      # here but by the administrator (docs/developer/model-rules.md).
+      - MODEL_NAME=${MODEL_NAME:-fanar-9b}
+      - NETTRADES_DEFAULT_MODEL=${NETTRADES_DEFAULT_MODEL:-}
+      - NETTRADES_LOCAL_MODELS=${NETTRADES_LOCAL_MODELS:-}
+      - NETTRADES_LOCAL_QUEUE_TARGET=${NETTRADES_LOCAL_QUEUE_TARGET:-}
       - ODOO_URL=${ODOO_URL:-http://odoo:8069}
       - ODOO_DB=${ODOO_DB:-odoo}
       # The scoped Odoo service user only, never the administrator (#3).
@@ -338,12 +355,12 @@ services:
       # LANGGRAPH_API_URL is used for URL generation (workaround for #7390)
       - LANGGRAPH_API_URL=https://${DOMAIN}/api
       - LANGGRAPH_TRUST_X_FORWARDED_HEADERS=true
-      # Model sizing — consumed by rpc_scheduler.py's VRAM sufficiency
-      # checks (_find_warm_spare and pre_generation_check).
+      # The size of the model on the data-centre engine: supervisor.py
+      # compares it with the memory there. An RPC cluster's model is chosen
+      # with /rpc-clusters and read from its file.
       - MODEL_SIZE_BYTES=${MODEL_SIZE_BYTES:-4683073248}
-      - MODEL_LAYERS=${MODEL_LAYERS:-28}
+      # The orders for the RPC cluster's engine (llama-rpc-master below).
       - RPC_ENV_FILE=/app/deploy/docker/rpc.env
-      - RPC_COMPOSE_FILE=/app/deploy/docker/docker-compose.yaml
       - OPENBAO_ADDR=http://openbao:8200
       - OPENBAO_TOKEN_FILE=/run/secrets/openbao_token
       # NODE TLS listener (#192, node_tls.py): enrolment and signed
@@ -370,7 +387,6 @@ services:
       - ./dynamo-data/models:/app/deploy/docker/dynamo-data/models:ro
       - langgraph_data:/app/.langgraph
       - ./rpc.env:/app/deploy/docker/rpc.env
-      - ./docker-compose.yaml:/app/deploy/docker/docker-compose.yaml:ro
       #- ./.env:/app/deploy/docker/.env:ro
       - ./hub-manifest.json:/app/hub-manifest.json:ro
       # token only. The unseal key lives in ./secrets/unseal and is mounted nowhere else: with
@@ -646,23 +662,18 @@ services:
     restart: unless-stopped
     volumes:
       - ./redirector/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
-      - ./redirector/landing-page:/usr/share/nginx/html:ro
+      - ${LANDING_PAGE_DIR:-./redirector/landing-page}:/usr/share/nginx/html:ro
     environment:
-      - DOMAIN=${DOMAIN}
-      - DEFAULT_LANDING_PAGE=${DEFAULT_LANDING_PAGE:-odoo}
+      - DEFAULT_LANDING_PAGE=${DEFAULT_LANDING_PAGE:-page}
     command: >
       sh -c "
-        if [ ! -f /usr/share/nginx/html/index.html ]; then
-          echo '<html><body><h1>NETTRADES Platform</h1><p>Landing page not configured.</p></body></html>' > /usr/share/nginx/html/index.html
-        fi
-        envsubst '\$DOMAIN \$DEFAULT_LANDING_PAGE' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
+        envsubst '$$DEFAULT_LANDING_PAGE' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
         nginx -g 'daemon off;'
       "
     networks:
       - web
     depends_on:
       - traefik
-      - odoo
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.redirector.rule=PathPrefix(`/`)"
@@ -1071,73 +1082,54 @@ services:
       options: { max-size: 10m, max-file: 3 }
 
   # =========================================================================
-  # 19. LLAMA.CPP RPC MASTER (behind --profile rpc)
+  # 19. LLAMA-RPC-MASTER: the engine of the RPC cluster (#480)
   # =========================================================================
-  # The coordinator. Reads RPC_BACKENDS and RPC_SPLIT from rpc.env,
-  # which is written by src/core/rpc_scheduler.py whenever the topology
-  # changes.
+  # llama.cpp's server, which splits one model across the GPU workers of
+  # several computers (ADR-024). It needs no GPU here: the workers compute.
   #
-  # Only start with: docker compose --profile rpc up -d
+  # It follows the Coordinator's orders in rpc.env: cluster_engine.py writes
+  # them, cluster-engine/run.py carries them out. So the Coordinator can
+  # start, change and stop the engine without access to Docker. Until an
+  # administrator starts a cluster (docs/developer/rpc-clusters.md) no engine
+  # runs, only the small program that waits for an order.
   # =========================================================================
   llama-rpc-master:
-    image: nettrades-rpc-master:latest
+    build:
+      context: ../../
+      dockerfile: deploy/docker/Dockerfile.cluster-engine
     container_name: llama-rpc-master
-    profiles: ["rpc"]
-    # A coordinator that cannot reach its workers should fail once and
-    # be visible. It should not restart 32 times in the background and
-    # fill every worker's 1-deep accept queue on the way down. Restart
-    # policy was the direct cause of the 2026-10-28 crash loop.
-    restart: "no"
+    restart: unless-stopped
     networks:
       - internal
-    ports:
-    # If the RPC master must be reachable by spokes, bind it to the WireGuard interface address (e.g., 10.44.0.1:8082:8082)
-      - "127.0.0.1:8082:8082"
-      - "127.0.0.1:50052:50052"
+    # No published port: only the Coordinator asks it, on the internal
+    # network (8082 the engine, 8083 what has become of the last order).
     volumes:
-      - ${HOST_MODELS_DIR:-./dynamo-data/models}:/models:ro
-      - ${HOST_RPC_ENV_FILE:-./rpc.env}:/etc/nettrades/rpc.env:ro
-    environment:
-      - RPC_BACKENDS=${RPC_BACKENDS:-}
-      - RPC_SPLIT=${RPC_SPLIT:-}
-      - RPC_MASTER_MODEL=${RPC_MASTER_MODEL:-/models/deepseek-r1-distill-qwen-7b-q4_k_m.gguf}
-      - RPC_N_GPU_LAYERS=${RPC_N_GPU_LAYERS:-0}
-      - RPC_WORKER_PORT=50052      
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        set -e
-        . /etc/nettrades/rpc.env 2>/dev/null || true
-        if [ -z "$$RPC_BACKENDS" ]; then
-          echo "RPC_BACKENDS empty — running master single-node"
-          exec /app/build/bin/llama-server \
-            -m "$$RPC_MASTER_MODEL" \
-            --host 0.0.0.0 --port 8082 \
-            -ngl "$$RPC_N_GPU_LAYERS"
-        fi
-        echo "RPC cluster: backends=$$RPC_BACKENDS split=$$RPC_SPLIT"
-        exec /app/build/bin/llama-server \
-          -m "$$RPC_MASTER_MODEL" \
-          --rpc "$$RPC_BACKENDS" \
-          --tensor-split "$$RPC_SPLIT" \
-          --split-mode layer \
-          --host 0.0.0.0 --port 8082 \
-          -ngl "$$RPC_N_GPU_LAYERS"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 90s
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
+      - ./dynamo-data/models:/models:ro
+      - ./rpc.env:/etc/nettrades/rpc.env:ro
+    sysctls:
+      # A computer that loses its power closes no connection. Linux would
+      # wait about 15 minutes for its answer, and the engine with it; with
+      # this it gives up after about 15 seconds.
+      - net.ipv4.tcp_retries2=5
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      # Whether the program answers, not whether a model is loaded: the
+      # Coordinator watches the engine itself and says why one doesn't run.
+      test:
+        - CMD
+        - python3
+        - -c
+        - import urllib.request as u; u.urlopen("http://127.0.0.1:8083/", timeout=5)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
     logging:
       driver: json-file
       options:
@@ -1186,40 +1178,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 60s
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: 3
-
-  # =========================================================================
-  # 21. LLAMA.CPP RPC WORKER (local CUDA worker, behind --profile rpc)
-  # =========================================================================
-  # A same-host worker so you can develop and test the master/worker
-  # pair before deploying any spoke. Remote spokes run rpc-server.exe
-  # (Windows) or rpc-server (Linux/macOS) natively and connect over
-  # WireGuard — they do not use this container.
-  # =========================================================================
-  llama-rpc-worker-cuda:
-    image: ghcr.io/ggml-org/llama.cpp:full-cuda
-    container_name: llama-rpc-worker-cuda
-    profiles: ["rpc"]
-    restart: unless-stopped
-    networks:
-      - internal
-    ports:
-      - "127.0.0.1:50053:50052"  # unauthenticated llama.cpp RPC: never publish on all interfaces
-    entrypoint: ["/app/rpc-server"]
-    command: ["-H", "0.0.0.0", "-p", "50052"]
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [gpu]
     security_opt:
       - no-new-privileges:true
     logging:
@@ -1386,7 +1344,8 @@ services:
              && bao status 2>&1 | grep -q "Sealed.*true"; then
             if [ -f /openbao/unseal/openbao_unseal ]; then
               echo "[openbao-unseal] sealed - unsealing"
-              bao operator unseal "$$(cat /openbao/unseal/openbao_unseal)" || true
+              # bao reads the key from standard input
+              tr -d '\n' < /openbao/unseal/openbao_unseal | bao write sys/unseal key=- || true
             else
               echo "[openbao-unseal] sealed but /openbao/unseal/openbao_unseal is missing"
             fi

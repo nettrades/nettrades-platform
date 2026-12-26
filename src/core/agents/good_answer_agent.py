@@ -37,9 +37,9 @@
 #   - Added track system (regulated vs community)
 #   - Added resolution detection integration
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation in every node that uses it:
-#     collect_answers, calculate_quality, verify_answer.
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 # =============================================================================
 
 import json
@@ -50,7 +50,7 @@ from typing import Any, Dict, List, Optional
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (
     good_answer_create_vote,
     good_answer_get_best_answer,
@@ -145,8 +145,7 @@ def create_good_answer_agent() -> StateGraph:
     6. record_best_answer - Record the best answer in Odoo
     7. audit_trail - Record audit trail for compliance
 
-    The LLM is constructed per invocation in collect_answers,
-    calculate_quality, and verify_answer based on state["inference_track"].
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -160,8 +159,8 @@ def create_good_answer_agent() -> StateGraph:
         """
         Collect multiple answers to the question from various sources.
 
-        Uses the LLM (constructed per invocation) only when no existing
-        answers are found in Odoo; the LLM generates 3 perspectives.
+        Uses the LLM only when no existing answers are found in Odoo; the
+        LLM generates 3 perspectives.
         """
         question = state.get("question", "")
         if not question:
@@ -208,9 +207,8 @@ def create_good_answer_agent() -> StateGraph:
                 }}
                 """
 
-                llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-                response = await llm.ainvoke(prompt)
-                generated = json.loads(response.content)
+                reply = await placement.ask(state, prompt, {"temperature": 0.1})
+                generated = json.loads(reply)
 
                 # Store generated answers in Odoo using llm_feedback
                 for answer_text in generated.get("answers", []):
@@ -246,6 +244,8 @@ def create_good_answer_agent() -> StateGraph:
             state["answers"] = existing_answers
             _logger.info(f"Collected {len(existing_answers)} answers")
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Answer collection failed: {e}")
             state["answers"] = []
@@ -340,9 +340,6 @@ def create_good_answer_agent() -> StateGraph:
     async def calculate_quality(state: GoodAnswerState) -> GoodAnswerState:
         """
         Calculate quality scores for each answer using AI analysis.
-
-        The LLM is constructed per invocation from the supervisor's track
-        selection.
         """
         answers = state.get("answers", [])
         question = state.get("question", "")
@@ -354,7 +351,6 @@ def create_good_answer_agent() -> StateGraph:
         _logger.info(f"Calculating quality scores for {len(answers)} answers")
 
         try:
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
             for answer in answers:
                 # Build a prompt to score the answer
                 prompt = f"""
@@ -375,8 +371,8 @@ def create_good_answer_agent() -> StateGraph:
                 }}
                 """
 
-                response = await llm.ainvoke(prompt)
-                scores = json.loads(response.content)
+                reply = await placement.ask(state, prompt, {"temperature": 0.1})
+                scores = json.loads(reply)
 
                 # Calculate overall quality score (weighted average)
                 quality_score = (
@@ -397,6 +393,8 @@ def create_good_answer_agent() -> StateGraph:
                     f"Answer {answer.get('id')} quality score: {quality_score:.2f}"
                 )
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Quality calculation failed: {e}")
 
@@ -409,9 +407,6 @@ def create_good_answer_agent() -> StateGraph:
     async def verify_answer(state: GoodAnswerState) -> GoodAnswerState:
         """
         Verify the best answer using AI or human review.
-
-        The LLM is constructed per invocation from the supervisor's track
-        selection.
         """
         answers = state.get("answers", [])
         question = state.get("question", "")
@@ -461,9 +456,8 @@ def create_good_answer_agent() -> StateGraph:
                 Respond with only one word: verified, needs_review, or incorrect.
                 """
 
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            verification = response.content.strip().lower()
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
+            verification = reply.strip().lower()
 
             is_verified = verification == "verified"
             state["is_verified"] = is_verified
@@ -500,6 +494,8 @@ def create_good_answer_agent() -> StateGraph:
 
             _logger.info(f"Answer verification result: {verification}")
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Answer verification failed: {e}")
             state["analysis"] = "Answer verification failed. Please review manually."

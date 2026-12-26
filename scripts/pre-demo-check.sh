@@ -118,11 +118,9 @@ check "langgraph up" \
     bash -c "docker compose -f '$COMPOSE_FILE' ps langgraph-server --format json | grep -q '\"State\":\"running\"'"
 check "vllm-demo up" \
     bash -c "docker ps --filter name=vllm-demo --format '{{.Status}}' | grep -q 'Up'"
-# The RPC master is required for Claim 2 (distributed RPC) and Claim 4b
-# (fail-loud). A crashing master produces a container whose .Status is
-# "Restarting (127) N seconds ago", which does not contain "Up", so the
-# check fails and surfaces the compose path bug at pre-flight rather
-# than mid-rehearsal.
+# The RPC cluster's engine service is required for Claim 2 (distributed RPC)
+# and Claim 4b (fail-loud). It is always up; its engine runs while a cluster
+# is started (POST /rpc-clusters/{id}/start).
 check "llama-rpc-master up" \
     bash -c "docker ps --filter name=llama-rpc-master --format '{{.Status}}' | grep -q 'Up'"
 
