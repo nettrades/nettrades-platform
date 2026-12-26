@@ -97,7 +97,7 @@ function setupAutoUpdater() {
         logInfo(`Auto-update off: ${support.reason}`);
         return false;
     }
-    autoUpdater.autoDownload = true;
+    autoUpdater.autoDownload = false; // 'update-available' starts it
     // Linux: nothing installs on quit until the signed metadata has been
     // checked in 'update-downloaded' (#193).
     autoUpdater.autoInstallOnAppQuit = process.platform !== 'linux';
@@ -114,12 +114,16 @@ function setupAutoUpdater() {
     });
 
     autoUpdater.on('update-available', (info) => {
-        Object.assign(updateState, { status: 'downloading', version: info && info.version, percent: 0 });
-        send('update-status', {
-            status: 'available',
-            version: info.version,
-            releaseNotes: info.releaseNotes,
-        });
+        const version = info && info.version;
+        const { approvedMajor, majorTold } = readConfig();
+        if (updater.askFirst({ current: app.getVersion(), version, approved: approvedMajor })) {
+            Object.assign(updateState, { status: 'waiting', version, percent: null });
+            // The message comes once; Home, Downloads and Settings keep it.
+            send('update-status', { status: 'waiting', version, tell: majorTold !== version });
+            if (majorTold !== version) changeConfig({ majorTold: version });
+            return;
+        }
+        download(version);
     });
 
     autoUpdater.on('update-not-available', () => {
@@ -180,6 +184,13 @@ function setupAutoUpdater() {
     return true;
 }
 
+// A failure is told by the 'error' event.
+function download(version) {
+    Object.assign(updateState, { status: 'downloading', version, percent: 0, error: null });
+    send('update-status', { status: 'available', version });
+    autoUpdater.downloadUpdate().catch((e) => logError(`The download of the update failed: ${e.message}`));
+}
+
 // checkForUpdates() rejects on network errors; the 'error' event already
 // reports them, so only log here instead of leaving an unhandled rejection.
 function checkForUpdatesSafe() {
@@ -209,6 +220,15 @@ registerSafe('update-state-get', async () => ({
 registerSafe('check-for-update', async () => {
     if (!updateState.enabled) return { success: false, error: updateState.reason };
     if (updateDownloadedAt === null) checkForUpdatesSafe();
+    return { success: true };
+});
+
+// "Get version 2": the person's word for this major version (#602).
+registerSafe('update-approve', (_, version) => {
+    if (updateState.status !== 'waiting' || version !== updateState.version) return { success: false, error: 'That version is not there any more. Look for updates again.' };
+    changeConfig({ approvedMajor: updater.majorOf(version) });
+    logInfo(`[updater] the person wants version ${version}`);
+    download(version);
     return { success: true };
 });
 

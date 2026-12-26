@@ -37,6 +37,7 @@ const REQUESTS = {
     updateStateGet: 'update-state-get',
     checkForUpdate: 'check-for-update',
     installUpdateNow: 'install-update-now',
+    updateApprove: 'update-approve',
     updatePlanGet: 'update-plan-get',
     updatePlanSet: 'update-plan-set',
 

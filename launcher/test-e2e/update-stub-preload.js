@@ -27,5 +27,22 @@ api.updateStateGet = () => Promise.resolve({
 });
 api.installUpdateNow = () => { restarts += 1; return Promise.resolve({ success: true }); };
 api.onUpdateStatus = () => {};
+// With NT_MAJOR: a new major version waits for the person's word instead.
+if (process.env.NT_MAJOR) {
+    let update = { success: true, current: '1.4.0', enabled: true, reason: '', status: 'waiting', version: '2.0.0', downloaded: false, notice: false, checkedAt: '2026-12-24T09:00:00Z' };
+    const listeners = [];
+    const wanted = [];
+    api.getUpdateStatus = () => Promise.resolve({ downloaded: false, version: null, notice: false });
+    api.updateStateGet = () => Promise.resolve({ ...update });
+    api.onUpdateStatus = (f) => { listeners.push(f); };
+    api.updateApprove = (version) => {
+        wanted.push(version);
+        update = { ...update, status: 'downloading', percent: 12 };
+        for (const f of listeners) f({ status: 'available', version });
+        return Promise.resolve({ success: true });
+    };
+    api.testTell = (tell) => { for (const f of listeners) f({ status: 'waiting', version: '2.0.0', tell }); };
+    api.testWanted = () => [...wanted];
+}
 api.testRestarts = () => restarts;
 contextBridge.exposeInMainWorld('api', api);
