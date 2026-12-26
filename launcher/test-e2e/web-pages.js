@@ -387,7 +387,7 @@ app.whenReady().then(async () => {
     await p.js(`${panel}.scrollIntoView(); new Promise((r) => setTimeout(r, process.env.SHOTS ? 900 : 50))`.replace('process.env.SHOTS', String(Boolean(process.env.SHOTS))));
     if (process.env.SHOTS) require('node:fs').writeFileSync(`${process.env.SHOTS}/people.png`, (await p.win.webContents.capturePage()).toPNG());
     await press(`[...${inPeople('.people-secret')}.querySelectorAll('button')].find((b) => b.textContent === 'Hide')`);
-    checks.thePasswordIsGone = await p.js(`!document.documentElement.outerHTML.includes('${PASSWORD}')`);
+    checks.nothingOfItIsLeftOnThePage = await p.js(`!document.documentElement.outerHTML.includes('${PASSWORD}')`);
     await press(`[...${panel}.querySelectorAll('button')].find((b) => b.textContent === 'Withdraw')`);
     await p.until('that it is withdrawn', `${peopleSay} === 'The invitation of new@example.org is withdrawn.' && !${panel}.textContent.includes('not signed in yet')`);
 
