@@ -122,6 +122,7 @@ class Job:
     every: Optional[int]
     timeout: float
     attempts: int
+    wait_first: bool = False
 
 
 _jobs: dict[str, Job] = {}
@@ -134,16 +135,21 @@ def job(
     every: Optional[int] = None,
     timeout: float = 600,
     attempts: int = 3,
+    wait_first: bool = False,
 ):
     """Register an async function as a job. every: seconds between two runs of
-    a regular job; without it, only enqueue() starts the job."""
+    a regular job; without it, only enqueue() starts the job. wait_first: in a
+    new installation the first run is after that time, not at once."""
     if not _NAME.match(name) or name in _jobs:
         raise ValueError(f"bad or repeated job name {name!r}")
     if every is not None and not MIN_EVERY <= every <= MAX_EVERY:
         raise ValueError(f"every must be {MIN_EVERY} to {MAX_EVERY} seconds")
 
+    if wait_first and every is None:
+        raise ValueError("wait_first is for regular jobs")
+
     def register(fn):
-        _jobs[name] = Job(name, about, fn, every, timeout, attempts)
+        _jobs[name] = Job(name, about, fn, every, timeout, attempts, wait_first)
         return fn
 
     return register
@@ -330,12 +336,17 @@ class Runner:
         await asyncio.gather(*self._tasks[1:], return_exceptions=True)
 
     async def _know_the_jobs(self) -> None:
-        """A row for each job that has none; a regular one is due at once."""
+        """A row for each job that has none; a regular one is due at once, or
+        after its first interval (wait_first)."""
+        names = sorted(_jobs)
+        waits = [_jobs[n].every if _jobs[n].wait_first else 0 for n in names]
         async with self.pool.connection() as conn:
             await conn.execute(
-                "INSERT INTO nettrades_job (name) SELECT unnest(%s::text[])"
+                "INSERT INTO nettrades_job (name, next_run_at)"
+                " SELECT name, now() + make_interval(secs => wait)"
+                " FROM unnest(%s::text[], %s::int[]) AS j(name, wait)"
                 " ON CONFLICT DO NOTHING",
-                (sorted(_jobs),),
+                (names, waits),
             )
         self._known = True
 

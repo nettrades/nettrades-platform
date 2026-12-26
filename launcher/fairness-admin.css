@@ -1,0 +1,39 @@
+/* =============================================================================
+   FILE: launcher/fairness-admin.css
+   PURPOSE:
+     How the fairness checks look (fairness-admin.js), in the Launcher and on
+     the Coordinator's web pages, light and dark. The colours of the page are
+     used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.fairness-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.fairness-admin h3, .fairness-admin h4, .fairness-admin p, .fairness-admin ul { margin: 0; padding: 0; }
+.fairness-admin h4 { font-size: 14px; }
+.fairness-admin > h4 { margin-top: 24px; }
+.fairness-admin ul { list-style: none; }
+.fairness-admin small { display: block; font-size: 12px; font-weight: normal; color: var(--muted, #8a9bb5); }
+.fairness-hint { margin-bottom: 12px !important; font-size: 13px; color: var(--muted, #8a9bb5); }
+.fairness-model { margin-top: 20px; }
+.fairness-list { margin: 8px 0 12px !important; }
+.fairness-list > li { padding: 10px 0; border-top: 1px solid var(--border, rgba(255, 255, 255, 0.12)); }
+.fairness-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
+.fairness-row > :first-child { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
+.fairness-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fairness-detail, .fairness-form {
+    display: grid; gap: 10px; justify-items: start; margin-top: 10px; padding-inline-start: 16px; font-size: 13px;
+    border-inline-start: 2px solid var(--border, rgba(255, 255, 255, 0.18)); overflow-wrap: anywhere;
+}
+.fairness-form > * { width: 100%; }
+.fairness-cases > li { padding: 6px 0; }
+.fairness-admin summary { cursor: pointer; }
+.fairness-admin input, .fairness-admin textarea {
+    box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.fairness-admin textarea { resize: vertical; }
+.fairness-admin input[type="number"] { width: 5em; }
+.fairness-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.fairness-status { margin-top: 12px !important; font-size: 13px; }
+.fairness-status:empty { display: none; }
+.fairness-admin .failed { color: var(--danger, #ff7b72); }

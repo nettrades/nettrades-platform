@@ -19,11 +19,8 @@ A multi-GPU fine-tuning framework that supports FSDP2, DeepSpeed, and sequence p
 
 ## B
 
-### Bias Score
-A score from 0-10 assigned by the LLM-as-Judge indicating the degree of bias in a response. Higher scores indicate more bias. Responses with a bias score above the configurable threshold (default 3.0) are flagged for human review and filtered from training data.
-
 ### Bias Detection
-The process of automatically evaluating AI responses for bias against protected attributes such as gender, race, age, disability, and religion. The fairness module uses an LLM-as-Judge to assign bias scores and flag problematic responses.
+Finding out whether a model treats people differently because of who they are. See [Fairness checks](fairness.md).
 
 ### Bridge Module (`nettrades_bridge`)
 An Odoo module from the Odoo-centric design that decided whether AI requests ran locally or were forwarded. It leaves the platform with the Odoo exit (ADR-043); routing is done by the Coordinator (ADR-045).
@@ -107,13 +104,10 @@ A fairness metric that requires the true positive rates to be similar across gro
 ## F
 
 ### Fairness & Bias Detection
-The system that automatically evaluates AI responses for rationality and bias. It uses an LLM-as-Judge to score responses on two dimensions: rationality (logical coherence) and bias (degree of bias against protected attributes). Responses that fail thresholds are flagged for human review and filtered from training data.
+NETTRADES asks each model the same made-up questions about different groups of people and compares the answers. See [Fairness checks](fairness.md).
 
 ### Fairness Module (`nettrades_fairness`)
-The Odoo module that implements fairness, rationality, and bias detection. It provides configuration, evaluation, audit logging, and human review workflows.
-
-### Fairness Flag (`nettrades.fairness.flag`)
-A model that stores responses flagged for human review. Flags are created when a response exceeds the rationality or bias thresholds. Administrators can review flags, accept or reject them, and add notes.
+The Odoo module that the [fairness checks](fairness.md) of the Coordinator replace.
 
 ### FastAPI
 A modern Python web framework for building APIs. It is used in NETTRADES as the entry point for the LangGraph `/invoke` endpoint.
@@ -248,12 +242,6 @@ Anything that serves inference: NODE replicas, a GPU-worker cluster, a data-cent
 
 ### RAG
 **Retrieval-Augmented Generation** – A technique that retrieves relevant context from a vector database (e.g., pgvector) and appends it to the prompt to improve LLM responses. It is used in the NETTRADES AI assistant.
-
-### Rationality Score
-A score from 0-10 assigned by the LLM-as-Judge indicating the logical coherence and reasoning quality of a response. Higher scores indicate better reasoning. Responses with a rationality score below the configurable threshold (default 7.0) are flagged for human review and filtered from training data.
-
-### Rationality Evaluation
-The process of automatically evaluating AI responses for logical coherence, reasoning quality, and freedom from logical fallacies. The fairness module uses an LLM-as-Judge to assign rationality scores and flag problematic responses.
 
 ### ROS 2
 **Robot Operating System version 2** – A set of libraries and tools for building robot applications. NETTRADES integrates with ROS 2 for the Action Agent to plan and dispatch robotic actions.

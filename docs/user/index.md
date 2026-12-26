@@ -30,7 +30,9 @@ Have idle GPU capacity? Share it and earn tokens. Need GPU power for inference o
 AI answers with models on your own computers. When an answer is not good enough, an expert in your organisation corrects it, and colleagues with a similar question find it.
 
 ### ⚖️ Fairness & Bias Detection
-The platform automatically evaluates AI responses for rationality and bias. This ensures that all users receive fair, logical, and unbiased responses.
+Each AI model on your organisation's computers is asked the same made-up questions about different people, for example a woman and a man. Administrators see when a model treats them differently, and decide what to do.
+
+[Learn about the fairness checks →](fairness.md)
 
 
 ## 🎯 Operational Modes

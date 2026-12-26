@@ -287,6 +287,8 @@ def test_the_image_shares_files_with_the_launcher():
         "workspaces-admin.css",
         "keys-admin.js",
         "keys-admin.css",
+        "fairness-admin.js",
+        "fairness-admin.css",
         "experts-admin.js",
         "experts-admin.css",
     ]

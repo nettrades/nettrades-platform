@@ -109,6 +109,8 @@
       "workspaces-admin.css",
       "keys-admin.js",
       "keys-admin.css",
+      "fairness-admin.js",
+      "fairness-admin.css",
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",

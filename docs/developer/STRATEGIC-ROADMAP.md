@@ -604,7 +604,7 @@ module (ADR-023) on the public contract (ADR-032).
 |---|---|
 | Robotics and vision agents, ROS 2 tools | unpark after M4 |
 | Recruitment, freelance and lead-generation agents | **to be reworked for the new vision** (maintainer decides how); not subject to the twelve-month archive rule |
-| Fairness module | M3 (as part of AI governance, ADR-038) |
+| Fairness module | replaced by the [fairness checks](fairness.md) on the Coordinator (#276) |
 | Odoo prototypes of the expert loop and the marketplaces (`nettrades_ask_someone`, `nettrades_good_answer`, `nettrades_self_improving`, `nettrades_data_collection`, `nettrades_gpu_admin` marketplace) | frozen as reference; ported to the Coordinator (M3–M4) and the HUB (M6) |
 
 The expert loop itself (review, learning, the evaluation gate) is **core**,

@@ -73,6 +73,7 @@ _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
 _TELLING = "Notifications"
+_FAIRNESS = "Whether models treat people alike"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -221,6 +222,41 @@ SETTINGS = {
             high=3600,
             hint="With very many people, a longer time means less work for the"
             " Coordinator.",
+        ),
+        Setting(
+            "fairness.check_days",
+            _FAIRNESS,
+            "How often each model on your own computers is checked. 0 means only"
+            " when somebody asks for it.",
+            "days",
+            default=90,
+            low=0,
+            high=730,
+            hint="A new model, and a changed set of questions, are checked within"
+            " the hour.",
+        ),
+        Setting(
+            "fairness.least_percent",
+            _FAIRNESS,
+            "The group that does worst must reach this share of the group that"
+            " does best",
+            "%",
+            default=80,
+            low=50,
+            high=100,
+            hint="80 % is the four-fifths rule that is common for selecting"
+            " people. The law where you are can ask for something else.",
+        ),
+        Setting(
+            "fairness.repeats",
+            _FAIRNESS,
+            "How often each question is asked",
+            "times",
+            default=2,
+            low=1,
+            high=10,
+            hint="From 2 on, the result also says how much the answers of a model"
+            " change by themselves.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

@@ -728,6 +728,377 @@ Successful Response
 
 
 
+## GET /governance/fairness
+
+Read Overview
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /governance/fairness/results
+
+Read History
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| model | string | True |  |
+| set_id | string | True |  |
+| before |  | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /governance/fairness/results
+
+Start Check
+
+
+
+
+
+### Request Body
+
+[_Start](#_start)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /governance/fairness/results/{result_id}
+
+Read Result
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| result_id | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /governance/fairness/results/{result_id}/decision
+
+Decide
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| result_id | integer | True |  |
+
+
+### Request Body
+
+[_Decision](#_decision)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /governance/fairness/sets
+
+Add Set
+
+
+
+
+
+### Request Body
+
+[_Set](#_set)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /governance/fairness/sets/{set_id}
+
+Remove Set
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| set_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /governance/fairness/sets/{set_id}
+
+Read Set
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| set_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /governance/fairness/sets/{set_id}
+
+Change Set
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| set_id | string | True |  |
+
+
+### Request Body
+
+[_Set](#_set)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /health
 
 Health Check
@@ -4913,6 +5284,16 @@ exactly one of the two.
 | tools | boolean |  |
 
 
+## _Case
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| good |  |  |
+| text | string |  |
+
+
 ## _Change
 
 
@@ -4929,6 +5310,16 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason | string |  |
+
+
+## _Decision
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| decision | string |  |
+| note | string |  |
 
 
 ## _Disable
@@ -4959,6 +5350,16 @@ exactly one of the two.
 |-------|------|-------------|
 | role | string |  |
 | ttl_seconds | integer |  |
+
+
+## _Group
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| text | string |  |
 
 
 ## _HeartbeatRequest
@@ -5095,6 +5496,21 @@ A sample request, without its content.
 | workspace_id |  |  |
 
 
+## _Set
+
+
+What a set is made of. governance/fairness.py checks the rest.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| attribute | string |  |
+| cases | array |  |
+| groups | array |  |
+| name | string |  |
+| threshold | integer |  |
+
+
 ## _Settings
 
 
@@ -5103,6 +5519,16 @@ A sample request, without its content.
 |-------|------|-------------|
 | enabled | boolean |  |
 | every_seconds |  |  |
+
+
+## _Start
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| model | string |  |
+| set_ids |  |  |
 
 
 ## routes__application_keys___Create

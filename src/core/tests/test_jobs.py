@@ -135,6 +135,43 @@ def test_a_due_job_runs_once_and_is_due_again_later(infra, add):
     assert again
 
 
+def test_a_job_can_wait_before_its_first_run(infra, add):
+    done = []
+
+    @add("test.later", "", every=3600, wait_first=True)
+    async def later(w):
+        done.append("later")
+
+    @add("test.now", "", every=3600)
+    async def now(w):
+        done.append("now")
+
+    async def main(pool):
+        # A restart doesn't make it wait again.
+        for _ in range(2):
+            r = runner(pool)
+            await r.start()
+            await until(lambda: done)
+            await asyncio.sleep(1.2)
+            await r.stop()
+        assert done == ["now"]
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT next_run_at - now() BETWEEN interval '59 minutes'"
+                " AND interval '1 hour' FROM nettrades_job WHERE name = 'test.later'"
+            )
+            assert await cur.fetchone() == (True,)
+            await conn.execute("UPDATE nettrades_job SET next_run_at = now()")
+        r = runner(pool)
+        await r.start()
+        await until(lambda: "later" in done)
+        await r.stop()
+
+    with_pool(infra, main)
+    with pytest.raises(ValueError, match="wait_first"):
+        jobs.job("test.none", "", wait_first=True)
+
+
 def test_a_regular_job_never_overlaps_itself(infra, add):
     @add("test.job", "", every=10)
     async def work(w):

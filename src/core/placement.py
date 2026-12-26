@@ -1150,12 +1150,16 @@ def _tokens(prompt: Any) -> int:
     return sum(estimate_tokens(text_of(m["content"])) for m in prompt)
 
 
-def look(state: dict, prompt: Any = None) -> tuple[Plan, Situation]:
+def look(
+    state: dict, prompt: Any = None, *, checking: bool = False
+) -> tuple[Plan, Situation]:
     """Where a prompt of the supervisor graph would be answered now; without
     one, the conversation of this state. The model is the one the state
     names, as far as the rule of the state's workspace allows. Raises what
     plan() raises."""
     now = situation(state.get("workspace_id"))
+    if checking:
+        now = replace(now, rule=dict(model_rules.OPEN))
     if state.get("without_cluster"):  # the supervisor's failover, tier 2
         now = replace(now, cluster=None)
     prompt = conversation(state) if prompt is None else prompt
@@ -1169,12 +1173,34 @@ def look(state: dict, prompt: Any = None) -> tuple[Plan, Situation]:
     return decided, now
 
 
-async def ask(state: dict, prompt: Any, settings: Optional[dict] = None) -> str:
+def own_models() -> list[str]:
+    """The models that may answer now with the most protected data (the class
+    "network"): those on the organisation's own computers, and on an engine
+    that an administrator has cleared for that. Whether people may ask for them
+    doesn't matter here."""
+    now = replace(situation(), rule=dict(model_rules.OPEN))
+    found = []
+    for name in sorted(served_models()):
+        with contextlib.suppress(NoPlacement):
+            plan(model=name, data_class=NETWORK, now=now)
+            found.append(name)
+    return found
+
+
+async def ask(
+    state: dict,
+    prompt: Any,
+    settings: Optional[dict] = None,
+    *,
+    checking: bool = False,
+) -> str:
     """The answer to one prompt of the supervisor graph (a text, or a
     conversation), by the first engine of its plan that can give one (look()).
     Every question of the graph and of its agents to a model goes through
     here, so the administrator's rule holds for all of them. ``settings`` go
-    with the request; those of the rule come first.
+    with the request; those of the rule come first. ``checking``: the platform
+    checks a model, maybe before people may ask for it, so the rule doesn't
+    bind it.
 
     Records in the state the ADR-037 data class, the engine's name (None for
     a NODE) and the model that has answered, never a key. Raises what plan()
@@ -1183,7 +1209,7 @@ async def ask(state: dict, prompt: Any, settings: Optional[dict] = None) -> str:
     tried has failed.
     """
     state["data_class"] = normalise_data_class(state.get("data_class"))
-    decided, now = look(state, prompt)
+    decided, now = look(state, prompt, checking=checking)
     tries = decided.tries(now.policy)
     settings = {**(settings or {}), **decided.settings}
     back_soon = ""

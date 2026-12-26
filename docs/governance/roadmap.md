@@ -41,7 +41,8 @@ training data, and its model improves only after passing an evaluation gate.
 The loop is built on the Coordinator (M3–M4), with outside experts through
 the HUB (M6).
 
-Parked (ADR-039): robotics and vision agents, and the fairness module (until
-M3). The recruitment, freelance and lead-generation agents are kept, to be
+Parked (ADR-039): robotics and vision agents. The Coordinator now has its own
+[fairness checks](../developer/fairness.md) of the models (#276), in place of the
+Odoo module. The recruitment, freelance and lead-generation agents are kept, to be
 reworked for this vision. The Odoo prototypes of the loop and the
 marketplaces are frozen as reference and ported.
