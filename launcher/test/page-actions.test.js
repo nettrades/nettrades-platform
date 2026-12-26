@@ -84,10 +84,11 @@ test('window.api actions use the fixed table', () => {
 test('every data-action in the page is allowed, and every allowed action is used', () => {
     const html = require('./page-source').pageSource();
     const used = new Set([...html.matchAll(/data-action="([^"]+)"/g)].map((m) => m[1]));
-    assert.ok(used.size > 50, `found only ${used.size} actions`);
     const notAllowed = [...used].filter((n) => !PAGE_ACTIONS.has(n) && !(n in API_ACTIONS)).sort();
     assert.deepStrictEqual(notAllowed, []);
-    const unused = [...PAGE_ACTIONS].filter((n) => !used.has(n)).sort();
+    // Both tables, so a search that finds too little fails here.
+    const unused = [...PAGE_ACTIONS, ...Object.keys(API_ACTIONS)].filter((n) => !used.has(n)).sort();
+    assert.ok(PAGE_ACTIONS.size > 0);
     assert.deepStrictEqual(unused, []);
 });
 

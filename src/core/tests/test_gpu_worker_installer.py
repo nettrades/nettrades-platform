@@ -505,11 +505,15 @@ def test_the_installer_waits_for_a_signed_heartbeat():
 # ---- the callers ------------------------------------------------------------
 def test_phase_deploy_passes_the_coordinator_and_the_token_file():
     phase = (REPO / "scripts" / "phase-deploy.sh").read_text()
-    block = phase[phase.index('exec bash "$SCRIPT_DIR/install-node.sh"') :]
+    block = phase[
+        phase.index('exec "${as_root[@]}" bash "$SCRIPT_DIR/install-node.sh"') :
+    ]
     block = block[: block.index("\nfi\n")]
     assert '--coordinator="$HUB_HOST"' in block
     assert '--token-file="$TOKEN_FILE"' in block
     assert "--inference-capability" not in block
+    # A person who isn't the administrator is asked for the password.
+    assert "[[ $EUID -eq 0 ]] || as_root=(sudo)" in phase
 
 
 @normal_user

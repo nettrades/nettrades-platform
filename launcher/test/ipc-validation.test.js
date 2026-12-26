@@ -4,7 +4,7 @@
 //   Security review H3: IPC handlers that act on their arguments must check
 //   them. Unit tests for ipc-validate.js, plus checks that main.js wires the
 //   validators into delete-model, load-model, the .env writers, the URL
-//   handlers, and that run-install always resolves (L4).
+//   handlers. What the Deploy tab accepts is in deploy-control.test.js.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -170,20 +170,13 @@ test('main.js wires the validators into the handlers', () => {
     const load = handlerBody('load-model');
     assert.match(load, /realPathInside\(/);
     assert.match(load, /isSafeModelName\(/);
-    for (const ch of ['save-hub-config', 'save-server-url', 'run-install']) {
+    for (const ch of ['save-hub-config', 'save-server-url']) {
         assert.match(handlerBody(ch), /approveServiceUrl\(/, ch);
     }
     // Every write of .env content goes through setEnvValue.
     assert.doesNotMatch(mainSrc, /(content|envContent)\s*\+=\s*`/, 'no hand-appended .env lines');
     assert.doesNotMatch(mainSrc, /(content|envContent)\.replace\(/, 'no hand-replaced .env lines');
 });
-
-test('run-install resolves when the profile or domain is invalid (L4)', () => {
-    const body = handlerBody('run-install');
-    const promise = body.slice(body.indexOf('new Promise('));
-    assert.doesNotMatch(promise, /return \{ success: false/, 'a bare return inside the Promise never resolves it');
-});
-
 
 test('N1: *.localhost and localhost are resolved, not trusted by name', async () => {
     const to = (...ips) => async () => ips.map((address) => ({ address }));

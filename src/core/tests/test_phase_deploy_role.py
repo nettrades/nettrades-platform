@@ -44,6 +44,8 @@ def phase2(tmp_path):
         (bin_ / name).chmod(0o755)
     (bin_ / "docker").write_text(DOCKER)
     (bin_ / "docker").chmod(0o755)
+    (bin_ / "sudo").write_text('#!/bin/bash\necho "sudo" >> "$CALLS"\nexec "$@"\n')
+    (bin_ / "sudo").chmod(0o755)
 
     def run(*args, says=NOT_ALLOWED, **env):
         calls.write_text("")
@@ -74,7 +76,10 @@ def phase2(tmp_path):
 def test_a_gpu_worker_is_a_gpu_worker_and_needs_no_docker(phase2, args, mode):
     code, out, calls = phase2(*args, **WORKER, **mode)
     assert code == 0, out
-    assert calls == "install-node --coordinator=192.0.2.10 --token-file=/token\n"
+    # It installs programs and a service, so it runs as the administrator.
+    asked = "sudo\n" if os.geteuid() else ""
+    installed = "install-node --coordinator=192.0.2.10 --token-file=/token\n"
+    assert calls == asked + installed
 
 
 @pytest.mark.parametrize(

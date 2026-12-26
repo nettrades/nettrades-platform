@@ -17,6 +17,9 @@
 #       modules.py is-on NAME        exit code 0 when it is on
 #       modules.py known LIST        exit code 0 when there are such modules
 #       modules.py catalogue         the setups and the modules, as JSON
+#       modules.py overview          what is installed here, as JSON, for the
+#                                    Launcher's Deploy tab: the address, whether
+#                                    it runs, and the modules. No secrets.
 #
 #   What there is stands in deploy/docker/catalogue.json. A module is a
 #   profile of Docker Compose, and the profiles that are on stand in .env as
@@ -54,6 +57,8 @@ READERS = ("langgraph-server", "nettrades-ui")
 # A model has to be loaded, and the scanner gets its signatures first.
 START_SECONDS = 900
 RESTART_SECONDS = 300
+# Without one of these nobody can use the Coordinator.
+ALWAYS = ("traefik", "postgres", "langgraph-server", "nettrades-ui", "keycloak")
 GB = 1024**3
 
 
@@ -272,11 +277,16 @@ def add(names, anyway=False):
     starting = [s for name in known(names) for s in there[name]["services"]]
     profiles = [f"--profile={name}" for name in wanted]
     up = ["up", "--detach", "--wait", f"--wait-timeout={START_SECONDS}"]
-    if compose(*profiles, *up, *starting).returncode:
+    why = "It didn't start; the messages above say why."
+    try:
+        works = compose(*profiles, *up, *starting).returncode == 0
+    except KeyboardInterrupt:
+        works, why = False, "Stopped."
+    if not works:
         off = [s for name in new for s in there[name]["services"]]
         if off:
             compose("--profile", "*", "rm", "--stop", "--force", *off)
-        raise Refused("It didn't start; the messages above say why. It is off again.")
+        raise Refused(f"{why} It is off again.")
     record(wanted)
     use()
     return new
@@ -319,6 +329,23 @@ def listing():
     ]
 
 
+def overview():
+    running = services() if installed() else {}
+    if running is None:
+        state = "unknown"
+    elif not any(name in running for name in ALWAYS):
+        state = "none"
+    elif all(running.get(name) == "running" for name in ALWAYS):
+        state = "running"
+    else:
+        state = "stopped"
+    return {
+        "address": read_env("DOMAIN") or "",
+        "state": state,
+        "modules": listing(),
+    }
+
+
 def show(rows):
     if not installed():
         print("There is no Coordinator here. With one, you can choose from:\n")
@@ -356,6 +383,7 @@ def main(arguments=None):
     checking = commands.add_parser("known", help="whether there are such modules")
     checking.add_argument("list", metavar="NAME,NAME")
     commands.add_parser("catalogue", help="the setups and the modules, as JSON")
+    commands.add_parser("overview", help="what is installed here, as JSON")
     given = sys.argv[1:] if arguments is None else arguments
     if not given or given == ["--json"]:
         given = ["list", *given]
@@ -367,6 +395,8 @@ def main(arguments=None):
             print(json.dumps(rows)) if options.json else show(rows)
         elif options.command == "catalogue":
             print(json.dumps(catalogue()))
+        elif options.command == "overview":
+            print(json.dumps(overview()))
         elif options.command == "profiles":
             print(",".join([*on(), *others()]))
         elif options.command == "known":
@@ -403,6 +433,9 @@ def main(arguments=None):
     except Refused as problem:
         print(problem, file=sys.stderr)
         return 1
+    except KeyboardInterrupt:  # Ctrl+C
+        print("Stopped. The same command again finishes it.", file=sys.stderr)
+        return 130
     return 0
 
 

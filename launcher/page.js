@@ -35,7 +35,6 @@
             isLoading: false,
             chatStreamId: null, // the streamed answer being written (#347)
             setupProgress: 0,
-            setupRunning: false,
             nodes: [],
             wireguardRunning: false,
             wireguardPeers: 0,
@@ -45,10 +44,7 @@
             version: '1.0.0',
             logs: '',
             isPlatformSetup: false,
-            selectedProfile: null,
             selectedPhases: [],
-            selectedTenantType: 'enterprise',
-            isInstalling: false,
             wslStatus: { installed: false, distro: false },
             mode: 'hub', // 'hub', 'spoke', 'development'
             // NEW (2026-10): consumed by the Cluster, Routing, and Tokens views.
@@ -133,21 +129,12 @@
                 if (mode) {
                     state.deploymentMode = mode;
                     updateDeploymentModeBadge(mode);
-                    state.mode = mode;
                 }
             } catch (e) { console.error('Failed to get deployment mode:', e); }
 
             // Check if platform is set up
             try {
                 state.isPlatformSetup = await window.api.isPlatformSetup();
-                if (state.isPlatformSetup) {
-                    const btn = document.getElementById('btn-quick-setup');
-                    if (btn) {
-                        btn.textContent = '✅ Already Set Up';
-                        btn.style.background = 'linear-gradient(135deg, #22c55e, #16a34a)';
-                        btn.disabled = true;
-                    }
-                }
             } catch (e) { console.error('Failed to check platform setup:', e); }
 
             // Load initial data
@@ -158,9 +145,6 @@
             // Setup IPC listeners
             setupIpcListeners();
 
-            // Render deployment cards
-            renderDeploymentCards();
-
             // Tab navigation
             document.querySelectorAll('.nav-item[data-tab]').forEach(item => {
                 item.addEventListener('click', () => {
@@ -168,110 +152,9 @@
                 });
             });
 
-            // Deployment navigation
-            document.getElementById('btn-deploy-next')?.addEventListener('click', () => {
-                if (!state.selectedProfile) return;
-                document.getElementById('deploy-step-1').style.display = 'none';
-                document.getElementById('deploy-step-2').style.display = 'block';
-                updateModuleRecommendations();
-                updateDeploySummary();
-            });
-
-            document.getElementById('btn-deploy-back')?.addEventListener('click', () => {
-                document.getElementById('deploy-step-2').style.display = 'none';
-                document.getElementById('deploy-step-1').style.display = 'block';
-            });
-
-            document.getElementById('btn-deploy-start')?.addEventListener('click', () => {
-                // SPOKE MODE: delegate to the Launcher's IPC handler for
-                // install-node.sh. This bypasses the generic run-install
-                // path entirely, because the spoke installer is a different
-                // script with a different contract.
-                if (state.mode === 'spoke') {
-                    // A GPU worker (#322): the Coordinator's address and the
-                    // join token from create-join-token.sh. The token
-                    // goes to the installer's standard input (main.js).
-                    const coordinator = document.getElementById('spoke-hub-host')?.value?.trim();
-                    const token = document.getElementById('spoke-token')?.value?.trim();
-                    const nodeName = document.getElementById('spoke-node-name')?.value?.trim();
-
-                    if (!coordinator || !token) {
-                        showToast('The Coordinator address and the enrolment token are required for a GPU worker', 'warning');
-                        return;
-                    }
-
-                    document.getElementById('deploy-step-3').style.display = 'block';
-                    document.getElementById('install-status-badge').textContent = '⏳ Installing spoke...';
-                    document.getElementById('install-status-badge').className = 'status-badge status-unknown';
-
-                    window.api.runWorkerInstall({ coordinator, token, nodeName })
-                        .then((result) => {
-                            if (result.success) {
-                                showToast('✅ Spoke installed successfully', 'success');
-                                document.getElementById('install-status-badge').textContent = '✅ Complete';
-                                document.getElementById('install-status-badge').className = 'status-badge status-running';
-                                document.getElementById('install-progress-fill').style.width = '100%';
-                                document.getElementById('install-progress-label').textContent = '✅ Spoke installation complete';
-                            } else {
-                                showToast(`❌ Spoke install failed: ${result.error}`, 'error');
-                                document.getElementById('install-status-badge').textContent = '❌ Failed';
-                                document.getElementById('install-status-badge').className = 'status-badge status-stopped';
-                            }
-                        });
-                    return;
-                }
-
-                // HUB / DEVELOPMENT / CUSTOM: existing behaviour.
-                startDeployment();
-            });
-
-            document.getElementById('btn-install-cancel')?.addEventListener('click', cancelInstallation);
-
-            // Tenant selection
-            document.querySelectorAll('.select-tenant').forEach(btn => {
-                btn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    const type = this.dataset.type;
-                    const option = this.closest('.tenant-option');
-                    document.querySelectorAll('.tenant-option').forEach(el => el.classList.remove('selected'));
-                    option.classList.add('selected');
-                    document.getElementById('tenant-details').style.display = 'block';
-                    const typeNames = { enterprise: 'Enterprise', freelancer: 'Freelancer', home: 'Home User' };
-                    document.getElementById('selected-tenant-type').textContent = typeNames[type] || type;
-                    document.getElementById('selected-tenant-description').textContent =
-                        option.querySelector('.desc')?.textContent || '';
-                    state.selectedTenantType = type;
-                });
-            });
-
-            document.getElementById('deploy-tenant-btn')?.addEventListener('click', deployWithTenantConfig);
-            document.getElementById('btn-quick-setup')?.addEventListener('click', runQuickSetup);
-
             // WSL Install button
             document.getElementById('btn-install-wsl')?.addEventListener('click', installWSL);
             document.getElementById('btn-install-ubuntu')?.addEventListener('click', installUbuntu);
-
-            // Mode selector
-            document.querySelectorAll('.mode-btn').forEach(btn => {
-                btn.addEventListener('click', () => {
-                    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-                    btn.classList.add('active');
-                    state.mode = btn.dataset.mode;
-                    updateModeUI(state.mode);
-                });
-            });
-
-            // Environment toggle
-            document.querySelectorAll('input[name="env"]').forEach(radio => {
-                radio.addEventListener('change', () => {
-                    const isProduction = radio.value === 'production';
-                    const domainInput = document.getElementById('domain-input');
-                    if (domainInput) {
-                        domainInput.style.display = isProduction ? 'inline-block' : 'none';
-                    }
-                    document.getElementById('config-env').textContent = isProduction ? 'Production' : 'Development';
-                });
-            });
 
             // Load server URL
             const urlInput = document.getElementById('settings-server-url');
@@ -486,31 +369,6 @@
             badge.style.display = 'inline-block';
         }
 
-        // ─── Mode UI ───
-        function updateModeUI(mode) {
-            const deployStep2 = document.getElementById('deploy-step-2');
-            const deployStep3 = document.getElementById('deploy-step-3');
-            const tenantSection = document.querySelector('.tenant-section');
-
-            if (mode === 'spoke') {
-                // Spoke mode: lightweight, no admin required
-                if (deployStep2) deployStep2.style.display = 'none';
-                if (deployStep3) deployStep3.style.display = 'none';
-                if (tenantSection) tenantSection.style.display = 'none';
-                showToast('🔄 Spoke mode selected – lightweight agent installation (no admin required)', 'info');
-            } else if (mode === 'hub') {
-                // Hub/Sub-Hub mode: full stack
-                if (deployStep2) deployStep2.style.display = 'block';
-                if (tenantSection) tenantSection.style.display = 'block';
-                showToast('🌐 Hub mode selected – full stack deployment (admin required)', 'info');
-            } else if (mode === 'development') {
-                // Development mode
-                if (deployStep2) deployStep2.style.display = 'block';
-                if (tenantSection) tenantSection.style.display = 'block';
-                showToast('🛠️ Development mode selected – setup development environment', 'info');
-            }
-        }
-
         // ─── Tab Switching ───
         function switchTab(tabName) {
             state.currentView = tabName;
@@ -542,11 +400,9 @@
 			    logs: refreshLogs,
 			    backup: refreshBackups,
 			    marketplace: refreshMarketplace,
-			    deploy: detectHardware,
 			    containers: refreshContainers,
 			    settings: loadSettings,
 			    'system-check': runSystemCheck,
-			    'install-log': refreshInstallLog,
             };
             if (refreshMap[tabName]) refreshMap[tabName]();
         }
@@ -699,22 +555,6 @@
                 </div>
             `;
             container.appendChild(actions);
-
-            // Quick setup card
-            if (!state.isPlatformSetup) {
-                const setupCard = document.createElement('div');
-                setupCard.className = 'card';
-                setupCard.style.marginBottom = '20px';
-                setupCard.innerHTML = `
-                    <h3 style="margin-bottom:8px;">🚀 Set Up Your Development Environment</h3>
-                    <p style="color:#8a9bb5;margin-bottom:12px;">One click installs everything you need — Docker, WSL, Python, AI models, and more.</p>
-                    <button class="btn btn-primary" data-action="runQuickSetup" id="quick-setup-btn">
-                        ${state.setupRunning ? 'Setting up...' : 'Set Up Development Environment'}
-                    </button>
-                    <span style="margin-left:12px;font-size:12px;color:#6a7f9a;">Safe to run again — it will only install what's missing</span>
-                `;
-                container.appendChild(setupCard);
-            }
 
             // Recent activity
             // ─── Active inference track + recent activity ───
@@ -3049,235 +2889,7 @@
         };
 
         // ─── Deploy ───
-        views.deploy = function() {
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <div class="dashboard-header">
-                    <div>
-                        <h2>🚀 Deploy Platform</h2>
-                        <div class="subtitle">One-click deployment with profile selection</div>
-                    </div>
-                </div>
-
-                <!-- Mode Selection -->
-                <div class="mode-selector">
-                    <button class="mode-btn ${state.mode === 'hub' ? 'active' : ''}" data-mode="hub">
-                        <span class="mode-icon">🌐</span> Hub (Full Stack)
-                    </button>
-                    <button class="mode-btn ${state.mode === 'spoke' ? 'active' : ''}" data-mode="spoke">
-                        <span class="mode-icon">🔄</span> Spoke (Lightweight)
-                    </button>
-                    <button class="mode-btn ${state.mode === 'development' ? 'active' : ''}" data-mode="development">
-                        <span class="mode-icon">🛠️</span> Development
-                    </button>
-                </div>
-
-                <!-- SPOKE INPUTS — shown only when mode === 'spoke' -->
-                <div id="spoke-config-panel" style="display:none;margin-bottom:16px;padding:16px;background:rgba(255,255,255,0.04);border-radius:12px;border:1px solid rgba(255,255,255,0.06);">
-                    <h4 style="margin-bottom:12px;">🔄 GPU worker</h4>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                        <div class="form-group">
-                            <label for="spoke-hub-host">Coordinator address</label>
-                            <input type="text" id="spoke-hub-host" placeholder="192.168.1.10 or https://coordinator.example.org:8443" />
-                        </div>
-                        <div class="form-group">
-                            <label for="spoke-node-name">Name on the Coordinator (optional)</label>
-                            <input type="text" id="spoke-node-name" placeholder="Defaults to the host name" />
-                        </div>
-                        <div class="form-group" style="grid-column:1 / -1;">
-                            <label for="spoke-token">Enrolment token</label>
-                            <textarea id="spoke-token" style="min-height:4.5em;width:100%;" spellcheck="false" autocomplete="off" placeholder="Paste the whole token (it starts with nte2.)"></textarea>
-                        </div>
-                    </div>
-                    <p class="helper-text" style="margin-top:8px;">
-                        On the Coordinator, run <code>./scripts/create-join-token.sh</code>: it writes a single-use token to a private file.
-                        The token is passed to the installer on its standard input, never as an argument.
-                    </p>
-                </div>
-
-                <div id="deploy-step-1">
-                    <h3 style="margin-bottom:12px;">Step 1: Choose Your Deployment Type</h3>
-                    <!-- =========================================================================
-                         HARDWARE PROFILE PANEL
-                         =========================================================================
-                         Shows the detected hardware for this machine and the recommended
-                         role. Populated by refreshHardwareProfile() in the script section.
-                         Placed here (above the deployment cards) so the user sees their
-                         machine's capabilities before choosing a deployment type.
-                         ========================================================================= -->
-                    <div class="card" id="hardware-profile-card" style="margin-bottom:16px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;">
-                            <h3 style="margin:0;">💻 Hardware Profile</h3>
-                            <button class="btn btn-secondary" data-action="refreshHardwareProfile" style="padding:4px 12px;font-size:12px;">
-                                🔄 Refresh
-                            </button>
-                        </div>
-                        <div id="hardware-profile-content" style="margin-top:12px;">
-                            <p style="color:#6a7f9a;">Click refresh to detect this machine's hardware capabilities.</p>
-                        </div>
-                    </div>
-                    <div id="deployment-cards" class="deployment-cards"></div>
-                    <div id="custom-phases" style="display:none;">
-                        <h4 style="margin-top:16px;">Select Phases for Custom Deployment</h4>
-                        <div id="phase-picker" class="phase-picker"></div>
-                        <p style="font-size:12px;color:#6a6a7a;margin-top:8px;">⚠️ Phase 1 (venv) is mandatory and cannot be deselected.</p>
-                    </div>
-                    <div class="btn-group" style="display:flex;gap:12px;margin-top:16px;">
-                        <button class="btn btn-primary" id="btn-deploy-next" disabled>Next →</button>
-                    </div>
-                </div>
-
-                <div id="deploy-step-2" style="display:none;">
-                    <h3 style="margin-bottom:12px;">Step 2: Settings</h3>
-                    <div style="margin:12px 0;">
-                        <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;">
-                            <input type="radio" name="env" value="development" checked> 🛠️ Development
-                        </label>
-                        <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;margin-left:16px;">
-                            <input type="radio" name="env" value="production"> 🔒 Production
-                        </label>
-                    </div>
-                    <div style="margin:8px 0;">
-                        <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;">
-                            <input type="text" id="domain-input" placeholder="Enter domain (e.g., ai.company.com)" style="display:none;padding:6px 12px;background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);border-radius:6px;color:#e8e8e8;width:260px;">
-                        </label>
-                    </div>
-                    <div style="margin:8px 0;">
-                        <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;margin-right:16px;">
-                            <input type="checkbox" id="deploy-force"> ⚡ Force re-run
-                        </label>
-                        <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;margin-right:16px;">
-                            <input type="checkbox" id="deploy-upgrade"> 🔄 Upgrade
-                        </label>
-                        <label style="font-size:14px;display:inline-flex;align-items:center;gap:8px;">
-                            <input type="checkbox" id="deploy-auto" checked> 🤖 Auto
-                        </label>
-                    </div>
-                    <div id="hardware-info" class="hardware-info"></div>
-                    <h4 style="margin-top:16px;">Summary</h4>
-                    <div id="config-summary" style="background:rgba(255,255,255,0.04);border-radius:12px;padding:16px 20px;margin:16px 0;border:1px solid rgba(255,255,255,0.06);">
-                        <div class="config-row" style="padding:4px 0;font-size:14px;">
-                            <strong>Profile:</strong> <span id="summary-profile">None selected</span>
-                        </div>
-                        <div class="config-row" style="padding:4px 0;font-size:14px;">
-                            <strong>Phases:</strong> <span id="summary-phases">-</span>
-                        </div>
-                        <div class="config-row" style="padding:4px 0;font-size:14px;">
-                            <strong>Environment:</strong> <span id="config-env">Development</span>
-                        </div>
-                        <div class="config-row" style="color:#6a6a7a;font-size:0.85rem;margin-top:0.5rem;">
-                            Phase 1 (venv) is always included as it's required by all other phases.
-                        </div>
-                    </div>
-                    <div style="display:flex;gap:12px;margin-top:16px;flex-wrap:wrap;">
-                        <button class="btn btn-secondary" id="btn-deploy-back">← Back</button>
-                        <button class="btn btn-primary" id="btn-deploy-start">🚀 Install</button>
-                    </div>
-                    <div class="tenant-section" style="margin-top:24px;border-top:1px solid rgba(255,255,255,0.05);padding-top:20px;">
-                        <h3>Step 4: Tenant Configuration</h3>
-                        <p class="subtitle">Select the type of tenant you are deploying. This determines runtime isolation and security settings.</p>
-                        <div class="tenant-options">
-                            <div class="tenant-option" data-type="enterprise">
-                                <h3>🏢 Enterprise</h3>
-                                <div class="desc">Full performance, trusted workload</div>
-                                <ul>
-                                    <li>Uses <code>runc</code> runtime for all services</li>
-                                    <li>Maximum performance for production workloads</li>
-                                    <li>Recommended for companies with trusted code</li>
-                                </ul>
-                                <button class="select-tenant" data-type="enterprise">Select</button>
-                            </div>
-                            <div class="tenant-option" data-type="freelancer">
-                                <h3>💼 Freelancer</h3>
-                                <div class="desc">gVisor isolation for untrusted code</div>
-                                <ul>
-                                    <li>Uses <code>runsc</code> (gVisor) for AI agents</li>
-                                    <li>Isolates untrusted agent code from host</li>
-                                    <li>Recommended for freelancers and contractors</li>
-                                </ul>
-                                <button class="select-tenant" data-type="freelancer">Select</button>
-                            </div>
-                            <div class="tenant-option" data-type="home">
-                                <h3>🏠 Home User</h3>
-                                <div class="desc">gVisor isolation for personal use</div>
-                                <ul>
-                                    <li>Uses <code>runsc</code> (gVisor) for AI agents</li>
-                                    <li>Strong isolation for personal projects</li>
-                                    <li>Recommended for home users and hobbyists</li>
-                                </ul>
-                                <button class="select-tenant" data-type="home">Select</button>
-                            </div>
-                        </div>
-                        <div id="tenant-details" style="display:none;">
-                            <div class="tenant-details">
-                                <div class="selected-label">Selected Tenant: <strong id="selected-tenant-type"></strong></div>
-                                <div class="selected-desc" id="selected-tenant-description"></div>
-                                <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px;">
-                                    <div class="form-group" style="margin-bottom:0;">
-                                        <label for="tenant-name">Tenant Name</label>
-                                        <input type="text" id="tenant-name" placeholder="My Company">
-                                    </div>
-                                    <div class="form-group" style="margin-bottom:0;">
-                                        <label for="tenant-domain">Domain</label>
-                                        <input type="text" id="tenant-domain" placeholder="ai.mycompany.com">
-                                    </div>
-                                </div>
-                                <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;margin-top:12px;">
-                                    <div class="form-group" style="margin-bottom:0;">
-                                        <label for="tenant-email">Admin Email</label>
-                                        <input type="email" id="tenant-email" placeholder="admin@mycompany.com">
-                                    </div>
-                                    <div class="form-group" style="margin-bottom:0;">
-                                        <label for="tenant-password">PostgreSQL Password</label>
-                                        <input type="password" id="tenant-password" placeholder="Enter strong password">
-                                    </div>
-                                    <div class="form-group" style="margin-bottom:0;display:flex;align-items:center;padding-top:20px;">
-                                        <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;">
-                                            <input type="checkbox" id="tenant-wireguard" checked> Enable WireGuard VPN
-                                        </label>
-                                    </div>
-                                </div>
-                                <div class="help-text" style="margin-top:8px;">Creates an isolated VPN subnet for this tenant</div>
-                                <button id="deploy-tenant-btn" class="btn btn-primary" style="margin-top:16px;width:100%;justify-content:center;">🚀 Deploy Platform with Tenant Configuration</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div id="deploy-step-3" style="display:none;">
-                    <h3 style="margin-bottom:12px;">Installing...</h3>
-                    <div id="install-status-badge" class="status-badge status-unknown" style="padding:4px 14px;border-radius:20px;font-size:13px;font-weight:600;background:rgba(255,149,0,0.2);color:#ff9500;">⏳ Installing...</div>
-                    <div class="progress-container" style="margin-top:12px;">
-                        <div class="progress-bar" id="install-progress-fill" style="width:0%;"></div>
-                    </div>
-                    <div style="font-size:13px;color:#8a8a9a;margin-top:8px;" id="install-progress-label">Starting installation...</div>
-                    <div id="install-log-output" class="install-log">
-                        <div class="log-placeholder">Waiting for output...</div>
-                    </div>
-                    <div style="display:flex;gap:12px;margin-top:12px;">
-                        <button class="btn btn-danger" id="btn-install-cancel" style="display:none;">✖ Cancel</button>
-                    </div>
-                </div>
-            `;
-
-            // Render cards and phase picker after DOM
-            setTimeout(() => {
-                renderDeploymentCards();
-                renderPhasePicker();
-
-                // Bind mode selector events
-                container.querySelectorAll('.mode-btn').forEach(btn => {
-                    btn.addEventListener('click', () => {
-                        container.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
-                        btn.classList.add('active');
-                        state.mode = btn.dataset.mode;
-                        updateModeUI(state.mode);
-                    });
-                });
-            }, 50);
-
-            return container;
-        };
+        views.deploy = () => window.DeployView.render();
 
         // ─── Queue ───
         views.queue = function() {
@@ -3349,62 +2961,8 @@
             return container;
         };
 
-        // ─── Install Log ───
-        views['install-log'] = function() {
-            const container = document.createElement('div');
-            container.innerHTML = `
-                <div class="header-actions">
-                    <h2>📄 Installation Log</h2>
-                    <div class="actions">
-                        <button class="btn btn-secondary" data-action="clearInstallLog">🗑️ Clear</button>
-                        <button class="btn btn-secondary" data-action="copyInstallLog">📋 Copy</button>
-                    </div>
-                </div>
-                <div id="install-log-output" class="install-log" style="height:400px;">
-                    ${state.logs ? escapeHtml(state.logs) : '<div class="log-placeholder">Waiting for installation output...</div>'}
-                </div>
-            `;
-            return container;
-        };
-
         // ─── IPC Listeners ───
         function setupIpcListeners() {
-            window.api.onInstallOutput((data) => {
-                const logContainer = document.getElementById('install-log-output');
-                if (logContainer) {
-                    const placeholder = logContainer.querySelector('.log-placeholder');
-                    if (placeholder) placeholder.remove();
-                    const line = document.createElement('div');
-                    line.className = `log-line ${data.type === 'stderr' ? 'error' : 'info'}`;
-                    line.textContent = data.data.trim();
-                    logContainer.appendChild(line);
-                    logContainer.scrollTop = logContainer.scrollHeight;
-                }
-                // Update progress
-                const progress = document.getElementById('install-progress-fill');
-                const label = document.getElementById('install-progress-label');
-                if (data.data.includes('Phase 0')) { progress.style.width = '10%'; label.textContent = 'Phase 0: System Preparation...'; }
-                else if (data.data.includes('Phase 1')) { progress.style.width = '30%'; label.textContent = 'Phase 1: Environment Setup...'; }
-                else if (data.data.includes('Phase 2')) { progress.style.width = '50%'; label.textContent = 'Phase 2: Deployment...'; }
-                else if (data.data.includes('Phase 3')) { progress.style.width = '70%'; label.textContent = 'Phase 3: Kubernetes...'; }
-                else if (data.data.includes('Phase 4')) { progress.style.width = '85%'; label.textContent = 'Phase 4: Module Installation...'; }
-                else if (data.data.includes('Phase 5')) { progress.style.width = '95%'; label.textContent = 'Phase 5: Monitoring Setup...'; }
-                else if (data.data.includes('Setup Complete')) {
-                    progress.style.width = '100%';
-                    label.textContent = '✅ Installation complete!';
-                    document.getElementById('install-status-badge').textContent = '✅ Complete';
-                    document.getElementById('install-status-badge').className = 'status-badge status-running';
-                    state.isInstalling = false;
-                    document.getElementById('btn-install-cancel').style.display = 'none';
-                }
-            });
-
-            window.api.onInstallProgress((data) => {
-                if (data.progress !== undefined) {
-                    document.getElementById('install-progress-fill').style.width = `${data.progress}%`;
-                }
-            });
-
             window.api.onNodeDiscovered((node) => {
                 showToast(`Node discovered: ${node.name}`, 'info');
                 discoverNodes();
@@ -3987,356 +3545,6 @@
             }
         };
 
-        window.runQuickSetup = async function() {
-            if (state.setupRunning) return;
-            state.setupRunning = true;
-            const btn = document.getElementById('quick-setup-btn');
-            if (btn) btn.textContent = 'Setting up...';
-            try {
-                const result = await window.api.runQuickSetup();
-                if (result.success) {
-                    state.isPlatformSetup = true;
-                    showToast('✅ Setup completed successfully!', 'success');
-                    if (btn) { btn.textContent = '✅ Already Set Up'; btn.style.background = 'linear-gradient(135deg, #22c55e, #16a34a)'; btn.disabled = true; }
-                } else {
-                    showToast(`❌ Setup failed: ${result.error}`, 'error');
-                    if (btn) btn.textContent = '⚠️ Retry';
-                }
-            } catch (error) {
-                showToast(`❌ Setup error: ${error.message}`, 'error');
-                if (btn) btn.textContent = '⚠️ Retry';
-            }
-            state.setupRunning = false;
-            if (btn && !state.isPlatformSetup) btn.textContent = 'Set Up Development Environment';
-        };
-
-        window.deployWithTenantConfig = async function() {
-            const tenantType = state.selectedTenantType || 'enterprise';
-            const tenantName = document.getElementById('tenant-name')?.value || 'default';
-            const domain = document.getElementById('tenant-domain')?.value || 'localhost';
-            const adminEmail = document.getElementById('tenant-email')?.value || 'admin@localhost';
-            const postgresPassword = document.getElementById('tenant-password')?.value || generatePassword();
-            const environment = document.querySelector('input[name="env"]:checked')?.value || 'development';
-            if (environment === 'production' && (!domain || domain === 'localhost')) {
-                showToast('For production deployments, please enter a valid domain name.', 'warning');
-                return;
-            }
-            if (!postgresPassword || postgresPassword.length < 8) {
-                showToast('Please enter a PostgreSQL password (minimum 8 characters).', 'warning');
-                return;
-            }
-            const deployBtn = document.getElementById('deploy-tenant-btn');
-            if (deployBtn) { deployBtn.disabled = true; deployBtn.textContent = '⏳ Configuring...'; }
-            try {
-                const configResult = await window.api.setTenantConfig({ tenantType, tenantName });
-                if (!configResult.success) {
-                    showToast(`Failed to set tenant config: ${configResult.error}`, 'error');
-                    if (deployBtn) { deployBtn.disabled = false; deployBtn.textContent = '🚀 Deploy Platform with Tenant Configuration'; }
-                    return;
-                }
-                showToast(`Tenant configured as ${tenantType}`, 'success');
-                const options = {
-                    profile: state.selectedProfile || 'all',
-                    environment: environment,
-                    force: document.getElementById('deploy-force')?.checked || false,
-                    auto: document.getElementById('deploy-auto')?.checked || false,
-                    upgrade: document.getElementById('deploy-upgrade')?.checked || false,
-                    domain: domain,
-                    phases: state.selectedPhases || [],
-                    resetData: false,
-                    tenantType,
-                    tenantName,
-                    proxyUrl: state.proxyUrl,
-                    mode: state.mode,
-                };
-                document.getElementById('deploy-step-2').style.display = 'none';
-                document.getElementById('deploy-step-3').style.display = 'block';
-                state.isInstalling = true;
-                document.getElementById('btn-install-cancel').style.display = 'inline-block';
-                const result = await window.api.runInstall(options);
-                state.isInstalling = false;
-                document.getElementById('btn-install-cancel').style.display = 'none';
-                if (deployBtn) { deployBtn.disabled = false; deployBtn.textContent = '🚀 Deploy Platform with Tenant Configuration'; }
-                if (result.success) {
-                    showToast('Deployment completed successfully!', 'success');
-                    document.getElementById('install-progress-fill').style.width = '100%';
-                    document.getElementById('install-progress-label').textContent = '✅ Installation complete!';
-                    document.getElementById('install-status-badge').textContent = '✅ Complete';
-                    document.getElementById('install-status-badge').className = 'status-badge status-running';
-                } else {
-                    showToast(`Deployment failed: ${result.error}`, 'error');
-                    document.getElementById('install-progress-fill').style.width = '100%';
-                    document.getElementById('install-progress-fill').style.background = '#ff5f57';
-                    document.getElementById('install-progress-label').textContent = '❌ Installation failed';
-                    document.getElementById('install-status-badge').textContent = '❌ Failed';
-                    document.getElementById('install-status-badge').className = 'status-badge status-stopped';
-                }
-            } catch (error) {
-                state.isInstalling = false;
-                document.getElementById('btn-install-cancel').style.display = 'none';
-                if (deployBtn) { deployBtn.disabled = false; deployBtn.textContent = '🚀 Deploy Platform with Tenant Configuration'; }
-                showToast(`Deployment error: ${error.message}`, 'error');
-            }
-        };
-
-        window.cancelInstallation = function() {
-            if (state.isInstalling) {
-                window.api.cancelInstall().then(() => {
-                    state.isInstalling = false;
-                    document.getElementById('btn-install-cancel').style.display = 'none';
-                    document.getElementById('install-progress-label').textContent = '⏹ Installation cancelled';
-                    document.getElementById('install-status-badge').textContent = '⏹ Cancelled';
-                    const logOutput = document.getElementById('install-log-output');
-                    if (logOutput) logOutput.innerHTML += '\n\n⏹ Installation cancelled.';
-                });
-            }
-        };
-
-        // ─── Deploy Cards ───
-        const deploymentProfiles = [
-            { id: 'sovereign', name: '🏠 Sovereign AI in a Box', description: 'All AI services on a single server. Perfect for getting started.', phases: [0, 1, 2, 5], recommended: true, endpoint: 'Internal address (e.g., https://192.168.1.100)', features: ['Web interface', 'LangGraph', 'Dynamo', 'llama.cpp'] },
-            { id: 'router', name: '🔀 Sovereign AI Router', description: 'Routes requests to multiple GPU nodes. No inference.', phases: [0, 1, 2], recommended: false, endpoint: 'Internal address (e.g., https://192.168.1.100)', features: ['Request Routing', 'Node Discovery'] },
-            { id: 'production', name: '🌐 Production [External] Website', description: 'Same as "Box" but with public HTTPS access and domain.', phases: [0, 1, 2, 5], recommended: false, endpoint: 'https://your-domain.com', features: ['SSL Certificates', 'Domain DNS', 'Security Hardening', 'Public Access'], advanced: true },
-            { id: 'k8s', name: '☸️ Kubernetes Cluster', description: 'Multi-node enterprise deployment with auto-scaling.', phases: [0, 1, 3, 5], recommended: false, endpoint: 'Load balancer IP or domain', features: ['Talos Linux', 'Argo CD', 'KAI Scheduler', 'High Availability'], advanced: true },
-            { id: 'custom', name: '⚙️ Custom Deployment', description: 'Select individual phases and components. For experts.', phases: [], recommended: false, endpoint: 'Varies', features: ['Phase Selection', 'Component Control', 'Testing & Debugging'], advanced: true },
-        ];
-
-        function renderDeploymentCards() {
-            const container = document.getElementById('deployment-cards');
-            if (!container) return;
-            container.innerHTML = '';
-            deploymentProfiles.forEach(profile => {
-                const card = document.createElement('div');
-                card.className = 'deployment-card';
-                if (profile.recommended) card.classList.add('recommended');
-                if (profile.advanced) card.classList.add('advanced');
-                card.dataset.id = profile.id;
-                const badge = profile.recommended ? '<span class="badge-recommended">Recommended</span>' : profile.advanced ? '<span class="badge-advanced">Advanced</span>' : '';
-                card.innerHTML = `
-                    <div class="card-header">
-                        <h4>${escapeHtml(profile.name)}</h4>
-                        ${badge}
-                    </div>
-                    <p class="card-description">${escapeHtml(profile.description)}</p>
-                    <div class="card-endpoint">📍 Access: ${escapeHtml(profile.endpoint)}</div>
-                    <ul class="card-features">${profile.features.map(f => `<li>✓ ${escapeHtml(f)}</li>`).join('')}</ul>
-                `;
-                card.addEventListener('click', () => {
-                    document.querySelectorAll('.deployment-card').forEach(c => c.classList.remove('selected'));
-                    card.classList.add('selected');
-                    state.selectedProfile = profile.id;
-                    document.getElementById('btn-deploy-next').disabled = false;
-                    if (profile.id === 'custom') {
-                        document.getElementById('custom-phases').style.display = 'block';
-                        renderPhasePicker();
-                    } else {
-                        document.getElementById('custom-phases').style.display = 'none';
-                        state.selectedPhases = profile.phases;
-                    }
-                    updateDeploySummary();
-                });
-                container.appendChild(card);
-            });
-            const defaultCard = container.querySelector('.deployment-card.recommended');
-            if (defaultCard) defaultCard.click();
-        }
-
-        function renderPhasePicker() {
-            const container = document.getElementById('phase-picker');
-            if (!container) return;
-            const phases = [
-                { id: 0, name: 'System Preparation & Hardening', desc: 'Docker, UFW, WireGuard, SSH hardening', time: '5-10 min' },
-                { id: 1, name: 'Development Environment (MANDATORY)', desc: 'Python venv, pip, uv, dependencies', time: '2-5 min', mandatory: true },
-                { id: 2, name: 'Single-VM Deployment', desc: 'NVIDIA Dynamo, llama.cpp, Docker Compose', time: '10-20 min' },
-                { id: 3, name: 'Kubernetes Scaling', desc: 'Talos Linux, Argo CD, KAI Scheduler', time: '15-30 min' },
-                { id: 5, name: 'Monitoring Setup', desc: 'Prometheus, Grafana', time: '3-5 min' },
-            ];
-            container.innerHTML = phases.map(phase => `
-                <div class="phase-item">
-                    <label class="phase-label ${phase.mandatory ? 'mandatory' : ''}">
-                        <input type="checkbox" name="phase-${escapeHtml(phase.id)}" ${phase.mandatory ? 'checked disabled' : 'checked'} data-phase="${escapeHtml(phase.id)}">
-                        <span class="phase-name">${escapeHtml(phase.name)}</span>
-                        ${phase.mandatory ? '<span class="phase-mandatory">(Required)</span>' : ''}
-                        <span class="phase-time">⏱ ${escapeHtml(phase.time)}</span>
-                    </label>
-                    <div class="phase-desc">${escapeHtml(phase.desc)}</div>
-                </div>
-            `).join('');
-            container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
-                cb.addEventListener('change', () => {
-                    const id = parseInt(cb.dataset.phase);
-                    if (cb.checked) { if (!state.selectedPhases.includes(id)) state.selectedPhases.push(id); }
-                    else { state.selectedPhases = state.selectedPhases.filter(p => p !== id); }
-                    updateDeploySummary();
-                });
-            });
-            if (!state.selectedPhases.includes(1)) state.selectedPhases.push(1);
-            updateDeploySummary();
-        }
-
-        function updateDeploySummary() {
-            const profile = deploymentProfiles.find(p => p.id === state.selectedProfile);
-            const phases = profile && profile.id !== 'custom' ? profile.phases : state.selectedPhases;
-            const sorted = [...phases].sort((a, b) => a - b);
-            document.getElementById('summary-profile').textContent = profile ? profile.name : 'None selected';
-            document.getElementById('summary-phases').textContent = sorted.length > 0 ? sorted.join(' → ') : 'None selected';
-        }
-
-        function updateModuleRecommendations() { detectHardware(); }
-
-        window.startDeployment = function() {
-            const environment = document.querySelector('input[name="env"]:checked')?.value || 'development';
-            const force = document.getElementById('deploy-force')?.checked || false;
-            const auto = document.getElementById('deploy-auto')?.checked || false;
-            const upgrade = document.getElementById('deploy-upgrade')?.checked || false;
-            const domain = document.getElementById('domain-input')?.value || '';
-            if (environment === 'production' && !domain) { showToast('For production deployments, please enter a domain name.', 'warning'); return; }
-            const options = {
-                profile: state.selectedProfile,
-                environment,
-                force,
-                auto,
-                upgrade,
-                domain,
-                phases: state.selectedPhases || [],
-                resetData: false,
-                tenantType: state.selectedTenantType || 'enterprise',
-                tenantName: document.getElementById('tenant-name')?.value || 'default',
-                proxyUrl: state.proxyUrl,
-                mode: state.mode,
-            };
-            document.getElementById('deploy-step-2').style.display = 'none';
-            document.getElementById('deploy-step-3').style.display = 'block';
-            state.isInstalling = true;
-            document.getElementById('btn-install-cancel').style.display = 'inline-block';
-            window.api.runInstall(options).then((result) => {
-                state.isInstalling = false;
-                document.getElementById('btn-install-cancel').style.display = 'none';
-                if (result.success) {
-                    showToast('Deployment completed successfully!', 'success');
-                    document.getElementById('install-progress-fill').style.width = '100%';
-                    document.getElementById('install-progress-label').textContent = '✅ Installation complete!';
-                    document.getElementById('install-status-badge').textContent = '✅ Complete';
-                    document.getElementById('install-status-badge').className = 'status-badge status-running';
-                } else {
-                    showToast(`Deployment failed: ${result.error}`, 'error');
-                    document.getElementById('install-progress-fill').style.width = '100%';
-                    document.getElementById('install-progress-fill').style.background = '#ff5f57';
-                    document.getElementById('install-progress-label').textContent = '❌ Installation failed';
-                    document.getElementById('install-status-badge').textContent = '❌ Failed';
-                    document.getElementById('install-status-badge').className = 'status-badge status-stopped';
-                }
-            });
-        };
-
-        // ─── Hardware Detection ───
-        window.detectHardware = async function() {
-            const hardware = await window.api.detectHardware();
-            const container = document.getElementById('hardware-info');
-            if (!container) return;
-            let html = '';
-            if (hardware.gpuAvailable && hardware.gpus.length > 0) {
-                const gpuSummary = hardware.gpus.map(g => `✅ ${escapeHtml(g.name)} (${escapeHtml(g.memoryTotal)} VRAM)`).join('<br>');
-                html += `<div class="hardware-item success">${gpuSummary}</div>`;
-            } else {
-                html += `<div class="hardware-item warning">⚠️ No GPU detected (CPU mode only)</div>`;
-            }
-            html += `<div class="hardware-item">💾 ${escapeHtml(hardware.totalMemory)} RAM</div>`;
-            html += `<div class="hardware-item">🖥️ ${escapeHtml(hardware.cpuCores)} cores</div>`;
-            html += hardware.k8sDetected ? `<div class="hardware-item success">☸️ Kubernetes cluster detected</div>` : `<div class="hardware-item warning">⚠️ No Kubernetes cluster detected</div>`;
-            html += hardware.dockerInstalled ? `<div class="hardware-item success">🐳 Docker installed</div>` : `<div class="hardware-item error">❌ Docker not installed</div>`;
-            container.innerHTML = html;
-            safeSetText('gpu-count', hardware.gpus.length);
-            safeSetText('dashboard-gpu-count', hardware.gpus.length);
-        };
-
-        // =========================================================================
-        // HARDWARE PROFILE PANEL
-        // =========================================================================
-        // Populated by calling the Python hardware detection module via IPC
-        // (window.api.detectHardwareProfile()). Shows CPU, RAM, GPU(s), and
-        // the recommended role for this machine (dynamo_worker, rpc_worker,
-        // rpc_master, or local_only).
-        //
-        // The panel is rendered into #hardware-profile-content, which is a
-        // <div> in the Deploy tab (see the HTML below).
-        //
-        // NOTE: this function is intentionally separate from window.detectHardware().
-        //   - detectHardware()  (legacy) calls the OLD IPC handler and is used
-        //                       by the Deploy tab's hardware-info summary.
-        //   - refreshHardwareProfile() calls the NEW IPC handler that shells
-        //                       out to src/core/hardware_detection.py, which is
-        //                       the single source of truth for hardware detection.
-        //   Once the legacy path is retired, they can be merged.
-        // =========================================================================
-        window.refreshHardwareProfile = async function() {
-            const container = document.getElementById('hardware-profile-content');
-            if (!container) return;
-            container.innerHTML = '<p style="color:#6a7f9a;">Detecting hardware...</p>';
-
-            try {
-                const result = await window.api.detectHardwareProfile();
-                if (!result.success) {
-                    container.innerHTML = `<p style="color:#ff5f57;">Detection failed: ${escapeHtml(result.error)}</p>`;
-                    return;
-                }
-
-                const p = result.data;
-                const roleLabels = {
-                    dynamo_worker: '🚀 Dynamo Worker (NVIDIA + NVLink)',
-                    rpc_worker:    '🔄 llama.cpp RPC Worker',
-                    rpc_master:    '🎛️ RPC Master (Coordinator)',
-                    local_only:    '💻 Local Inference Only',
-                };
-
-                let gpuHtml = '<em style="color:#6a7f9a;">No GPU detected — CPU-only mode</em>';
-                if (p.gpus && p.gpus.length > 0) {
-                    gpuHtml = p.gpus.map(g => `
-                        <div style="padding:4px 0;">
-                            <strong>GPU ${escapeHtml(g.index)}:</strong> ${escapeHtml(g.model)}
-                            — ${Math.round(g.memory_mb / 1024)} GB
-                            ${g.compute_capability ? `(CC ${escapeHtml(g.compute_capability)})` : ''}
-                            ${g.supports_tensor_parallel ? '<span style="color:#28c840;">[NVLink]</span>' : ''}
-                        </div>
-                    `).join('');
-                }
-
-                container.innerHTML = `
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;">
-                        <div><strong>Hostname:</strong> ${escapeHtml(p.hostname)}</div>
-                        <div><strong>Platform:</strong> ${escapeHtml(p.platform)}${p.is_wsl ? ' (WSL2)' : ''}</div>
-                        <div><strong>CPU:</strong> ${escapeHtml(p.cpu.model)}</div>
-                        <div><strong>Cores:</strong> ${escapeHtml(p.cpu.cores)}</div>
-                        <div><strong>Total RAM:</strong> ${Math.round(p.total_ram_mb / 1024)} GB</div>
-                        <div><strong>Available RAM:</strong> ${Math.round(p.available_ram_mb / 1024)} GB</div>
-                        <div><strong>Disk free:</strong> ${p.disk_free_gb.toFixed(1)} GB</div>
-                        <div><strong>Docker:</strong> ${p.has_docker ? '✅' : '❌'}</div>
-                        <div><strong>WireGuard:</strong> ${p.has_wireguard ? '✅' : '❌'}</div>
-                        <div><strong>RPC server:</strong> ${p.has_rpc_server ? '✅' : '❌'}</div>
-                    </div>
-                    <hr style="border-color:#1e2a3a;margin:12px 0;">
-                    <div>
-                        <strong>GPUs:</strong>
-                        ${gpuHtml}
-                    </div>
-                    <hr style="border-color:#1e2a3a;margin:12px 0;">
-                    <div>
-                        <strong>Recommended role:</strong>
-                        <span style="color:#4a8aff;">${escapeHtml(roleLabels[p.recommended_role] || p.recommended_role)}</span>
-                    </div>
-                `;
-            } catch (e) {
-                container.innerHTML = `<p style="color:#ff5f57;">Error: ${escapeHtml(e.message)}</p>`;
-            }
-        };
-
-        // Auto-run when the app finishes loading.
-        // Note: this is separate from the main DOMContentLoaded listener above,
-        // so it does not interfere with the initial tab render.
-        document.addEventListener('DOMContentLoaded', () => {
-            setTimeout(refreshHardwareProfile, 1000);
-        });
-
         // ─── Modals ───
         // A function to run once when the open window closes, or another one
         // replaces it (the Tokens tab forgets a new token then).
@@ -4503,36 +3711,12 @@
             return `${(bytes / 1073741824).toFixed(2)} GB`;
         }
 
-        function generatePassword() {
-            const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-            let password = '';
-            for (let i = 0; i < 24; i++) { password += chars.charAt(Math.floor(Math.random() * chars.length)); }
-            return password;
-        }
 
         function loadSettings() {
             window.api.getServerUrl().then(url => {
                 const input = document.getElementById('settings-server-url');
                 if (input) input.value = url || 'http://localhost';
             });
-        }
-
-        function refreshInstallLog() {
-            const container = document.getElementById('install-log-output');
-            if (container) {
-                container.innerHTML = state.logs ? escapeHtml(state.logs) : '<div class="log-placeholder">No logs available</div>';
-            }
-        }
-
-        function clearInstallLog() {
-            state.logs = '';
-            const container = document.getElementById('install-log-output');
-            if (container) container.innerHTML = '<div class="log-placeholder">Logs cleared</div>';
-        }
-
-        function copyInstallLog() {
-            const text = state.logs || '';
-            navigator.clipboard.writeText(text).then(() => showToast('Logs copied to clipboard', 'success'));
         }
 
         // ─── Toggles ───
@@ -4577,10 +3761,7 @@
         window.showToast = showToast;
         window.formatSize = formatSize;
         window.escapeHtml = escapeHtml;
-        window.detectHardware = detectHardware;
         window.toggleContainerAutoRefresh = toggleContainerAutoRefresh;
-        window.clearInstallLog = clearInstallLog;
-        window.copyInstallLog = copyInstallLog;
 
         // ─── Show the window if not already visible ───
         if (window.api.showWindow) {

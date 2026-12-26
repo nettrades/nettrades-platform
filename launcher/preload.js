@@ -48,16 +48,10 @@ contextBridge.exposeInMainWorld('api', {
     showWindow: () => ipcRenderer.invoke('show-window'),
 
     // ──────────────────────────────────────────────────────────────────────────
-    // Platform Setup Status (For Quick Setup)
+    // Whether this folder has an installation
     // ──────────────────────────────────────────────────────────────────────────
 
     isPlatformSetup: () => ipcRenderer.invoke('is-platform-setup'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Quick Setup – One-click development environment
-    // ──────────────────────────────────────────────────────────────────────────
-
-    runQuickSetup: () => ipcRenderer.invoke('run-quick-setup'),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Feature Flags
@@ -94,34 +88,17 @@ contextBridge.exposeInMainWorld('api', {
     // Installation / Deployment
     // ──────────────────────────────────────────────────────────────────────────
 
-    runInstall: (options) => ipcRenderer.invoke('run-install', {
-        profile: options?.profile,
-        force: options?.force,
-        auto: options?.auto,
-        production: options?.production,
-        upgrade: options?.upgrade,
-        domain: options?.domain,
-        phases: options?.phases,
-        resetData: options?.resetData,
-        tenantType: options?.tenantType,
-        tenantName: options?.tenantName,
-        proxyUrl: options?.proxyUrl,
-    }),
-    cancelInstall: () => ipcRenderer.invoke('cancel-install'),
-    getInstallStatus: () => ipcRenderer.invoke('get-install-status'),
-    onInstallOutput: (callback) => {
-        ipcRenderer.on('install-output', (event, data) => callback(data));
+    // The Deploy tab (#590, deploy-control.js)
+    deployLook: () => ipcRenderer.invoke('deploy-look'),
+    deployPlan: (request) => ipcRenderer.invoke('deploy-plan', request),
+    deployGo: (request) => ipcRenderer.invoke('deploy-go', request),
+    deployCancel: () => ipcRenderer.invoke('deploy-cancel'),
+    deployStatus: () => ipcRenderer.invoke('deploy-status'),
+    deploySaveChoice: (modules) => ipcRenderer.invoke('deploy-save-choice', modules),
+    deployLoadChoice: () => ipcRenderer.invoke('deploy-load-choice'),
+    onDeployEvent: (callback) => {
+        ipcRenderer.on('deploy-event', (event, data) => callback(data));
     },
-    onInstallProgress: (callback) => {
-        ipcRenderer.on('install-progress', (event, data) => callback(data));
-    },
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Run Spoke Install / Run Blackwell Install
-    // ──────────────────────────────────────────────────────────────────────────
-
-    runWorkerInstall: (options) => ipcRenderer.invoke('run-worker-install', options),
-    runBlackwellInstall: (options) => ipcRenderer.invoke('run-blackwell-install', options),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Platform Control (Docker Compose)
@@ -159,8 +136,6 @@ contextBridge.exposeInMainWorld('api', {
     // ──────────────────────────────────────────────────────────────────────────
 
     detectGpu: () => ipcRenderer.invoke('detect-gpu'),
-    detectHardware: () => ipcRenderer.invoke('detect-hardware'),
-    detectHardwareProfile: () => ipcRenderer.invoke('detect-hardware-profile'),
     getPlatformGPUs: () => ipcRenderer.invoke('get-platform-gpus'),
 
     // ──────────────────────────────────────────────────────────────────────────
@@ -286,8 +261,6 @@ contextBridge.exposeInMainWorld('api', {
     // Tenant Configuration
     // ──────────────────────────────────────────────────────────────────────────
 
-    getTenantConfig: () => ipcRenderer.invoke('get-tenant-config'),
-    setTenantConfig: (config) => ipcRenderer.invoke('set-tenant-config', config),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Developer Tools – Wine Installer

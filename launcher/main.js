@@ -43,6 +43,7 @@
 
 const { app, BrowserWindow, ipcMain, shell, dialog, powerMonitor, net, session } = require('electron');
 const { coordinatorUrl, seg } = require('./coordinator-url');
+const { createDeploy, asFile, fromFile, Refused } = require('./deploy-control');
 const { autoUpdater } = require('electron-updater');
 const updateSignature = require('./update-signature');
 const { UPDATE_SIGNING_PUBLIC_KEY } = require('./update-signing-key');
@@ -70,7 +71,6 @@ const modeControl = require('./mode-control');
 const clusterControl = require('./cluster-control');
 const modeView = require('./mode-view');
 const modelSource = require('./model-source');
-const { validateWorkerInstall, workerInstallArgs } = require('./worker-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
@@ -90,12 +90,9 @@ app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL
 // -----------------------------------------------------------------------------
 
 let mainWindow = null;
-let installProcess = null;
 let downloadProcess = null;
 let logFile = null;
 let discoveredNodes = new Map();
-let isDeploying = false;
-let deploymentProgress = 0;
 
 // Determine project root – CRITICAL FIX for packaged app and development
 // When running from source (npm start), __dirname is /path/to/repo/installer
@@ -234,34 +231,6 @@ function execPromise(cmd) {
 // (sendServiceCommand and the \\.\pipe\NETTRADESNode client were removed
 // with issue #70: the Go side never accepted pipe connections. WireGuard is now
 // driven through the daemon's authenticated /v1/wireguard/* API below.)
-
-// -----------------------------------------------------------------------------
-// Tenant Types and Runtime Configuration
-// -----------------------------------------------------------------------------
-
-const TENANT_TYPES = {
-    ENTERPRISE: 'enterprise',
-    FREELANCER: 'freelancer',
-    HOME: 'home'
-};
-
-const RUNTIME_CONFIG = {
-    [TENANT_TYPES.ENTERPRISE]: {
-        langgraph: '',
-        ui: '',
-        description: 'Full performance, trusted workload'
-    },
-    [TENANT_TYPES.FREELANCER]: {
-        langgraph: 'runsc',
-        ui: 'runsc',
-        description: 'gVisor isolation for untrusted code'
-    },
-    [TENANT_TYPES.HOME]: {
-        langgraph: 'runsc',
-        ui: 'runsc',
-        description: 'gVisor isolation for home users'
-    }
-};
 
 // -----------------------------------------------------------------------------
 // Logging
@@ -987,7 +956,6 @@ registerSafe('get-platform', () => {
         venvDir: VENV_DIR,
         envFile: ENV_FILE,
         isPackaged: isPackaged,
-        tenantTypes: Object.values(TENANT_TYPES),
         proxyUrl: PROXY_URL,
         deploymentMode: detectDeploymentMode(),
     };
@@ -1016,94 +984,6 @@ registerSafe('save-server-url', async (event, url) => {
     return { success: true };
 });
 
-// ─────────────────────────────────────────────────────────────────────────────
-// QUICK SETUP
-// ─────────────────────────────────────────────────────────────────────────────
-
-registerSafe('run-quick-setup', async (event) => {
-    if (installProcess) {
-        return { success: false, error: 'Setup already in progress' };
-    }
-
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'nettrades-setup.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `Setup script not found: ${scriptPath}` };
-    }
-
-    // Check if already set up – if so, just run the upgrade/repair
-    const alreadySetup = isPlatformSetup();
-
-    return new Promise((resolve) => {
-        // Build the command: always run with --force --auto for idempotency
-        // If already setup, we still run to ensure everything is up-to-date (safe to re-run)
-        logInfo(`Starting quick setup: ${scriptPath} all --force --auto`);
-        logInfo(`Platform previously setup: ${alreadySetup}`);
-
-        installProcess = spawn('bash', [scriptPath, 'all', '--force', '--auto'], {
-            cwd: PROJECT_ROOT,
-            env: { ...process.env },
-            shell: false,
-        });
-
-        let output = '';
-        let errorOutput = '';
-
-        installProcess.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stdout', data: text });
-            // Parse progress from phase names
-            if (text.includes('Phase 0')) {
-                deploymentProgress = 10;
-                mainWindow?.webContents.send('install-progress', { progress: 10, phase: 'System Preparation' });
-            } else if (text.includes('Phase 1')) {
-                deploymentProgress = 30;
-                mainWindow?.webContents.send('install-progress', { progress: 30, phase: 'Development Environment' });
-            } else if (text.includes('Phase 2')) {
-                deploymentProgress = 50;
-                mainWindow?.webContents.send('install-progress', { progress: 50, phase: 'Deployment' });
-            } else if (text.includes('Phase 3')) {
-                deploymentProgress = 70;
-                mainWindow?.webContents.send('install-progress', { progress: 70, phase: 'Kubernetes Scaling' });
-            } else if (text.includes('Phase 4')) {
-                deploymentProgress = 85;
-                mainWindow?.webContents.send('install-progress', { progress: 85, phase: 'Module Installation' });
-            } else if (text.includes('Phase 5')) {
-                deploymentProgress = 95;
-                mainWindow?.webContents.send('install-progress', { progress: 95, phase: 'Monitoring Setup' });
-            } else if (text.includes('Setup Complete')) {
-                deploymentProgress = 100;
-                mainWindow?.webContents.send('install-progress', { progress: 100, phase: 'Complete!' });
-            }
-        });
-
-        installProcess.stderr.on('data', (data) => {
-            const text = data.toString();
-            errorOutput += text;
-            mainWindow?.webContents.send('install-output', { type: 'stderr', data: text });
-        });
-
-        installProcess.on('close', (code) => {
-            installProcess = null;
-            isDeploying = false;
-            deploymentProgress = 100;
-            if (code === 0) {
-                logSuccess('Quick setup completed successfully');
-                resolve({ success: true, output, alreadySetup });
-            } else {
-                logError(`Quick setup failed with code ${code}`);
-                resolve({ success: false, error: errorOutput || `Process exited with code ${code}` });
-            }
-        });
-
-        installProcess.on('error', (err) => {
-            installProcess = null;
-            isDeploying = false;
-            logError(`Quick setup error: ${err.message}`);
-            resolve({ success: false, error: err.message });
-        });
-    });
-});
 
 
 // ──────────────────────────────────────────────────────────────────────────
@@ -2041,344 +1921,61 @@ registerSafe('get-platform-status', async () => {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Installation / Deployment
+// Deploy tab (#590): deploy-control.js looks, plans and runs
 // ─────────────────────────────────────────────────────────────────────────────
 
-registerSafe('run-install', async (event, options) => {
-    if (installProcess) {
-        return { success: false, error: 'Installation already in progress' };
-    }
-
-    const {
-        profile = 'all',
-        force = false,
-        auto = true,
-        production = false,
-        upgrade = false,
-        domain = '',
-        phases = null,
-        resetData = false,
-        tenantType = 'enterprise',
-        tenantName = 'default',
-        proxyUrl = null,
-    } = options || {};
-
-    // Update proxy URL if provided
-    if (proxyUrl) {
-        const approved = await approveServiceUrl('server URL', PROXY_URL, proxyUrl);
-        if (approved.error) return { success: false, error: approved.error };
-        PROXY_URL = approved.url;
-        saveProxyUrlToConfig(PROXY_URL);
-    }
-
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'nettrades-setup.sh');
-
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `Deployment script not found: ${scriptPath}` };
-    }
-
-    // Ensure the virtual environment exists
-    const venvActivate = path.join(VENV_DIR, 'bin', 'activate');
-    if (!fs.existsSync(venvActivate)) {
-        logError('Virtual environment not found. Please run Phase 1 first.');
-        return { success: false, error: 'Virtual environment not found. Please run Phase 1 first.' };
-    }
-
-    // Set tenant configuration in .env
-    // FIX (2026-10): Call the extracted function directly.
-    // see the comment above _setTenantConfig.
-    const tenantResult = await _setTenantConfig({ tenantType, tenantName });
-    if (!tenantResult.success) {
-        return { success: false, error: `Failed to set tenant config: ${tenantResult.error}` };
-    }
-
-    return new Promise((resolve) => {
-        // SECURITY: build an argument array, never a shell string.
-        // `domain` and `phases` come from the renderer, so they must be validated
-        // and passed as separate arguments (no shell interpolation).
-        const args = [scriptPath];
-
-        if (profile === 'custom' && Array.isArray(phases) && phases.length > 0) {
-            const safePhases = phases.filter(p => /^[a-z0-9-]+$/i.test(String(p)));
-            args.push(`--phases=${safePhases.join(',')}`);
-        } else if (profile && profile !== 'custom') {
-            if (!/^[a-z0-9-]+$/i.test(profile)) {
-                return resolve({ success: false, error: `Invalid profile: ${profile}` });
-            }
-            args.push(profile);
-        } else {
-            args.push('all');
-        }
-
-        if (force) args.push('--force');
-        if (auto) args.push('--auto');
-        if (production) args.push('--production');
-        if (upgrade) args.push('--upgrade');
-        if (resetData) args.push('--reset-data');
-        if (domain) {
-            if (!/^[A-Za-z0-9.-]+$/.test(domain)) {
-                return resolve({ success: false, error: `Invalid domain: ${domain}` });
-            }
-            args.push(`--domain=${domain}`);
-        }
-
-        const env = {
-            ...process.env,
-            VIRTUAL_ENV: VENV_DIR,
-            TENANT_TYPE: tenantType,
-        };
-
-        logInfo(`Starting deployment: bash ${args.join(' ')}`);
-        logInfo(`Tenant type: ${tenantType}`);
-
-        installProcess = spawn('bash', args, {
-            cwd: PROJECT_ROOT,
-            env: env,
-            shell: false,
-        });
-
-        let output = '';
-        let errorOutput = '';
-
-        installProcess.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stdout', data: text });
-
-            // Parse progress
-            const progressMatch = text.match(/\[([0-9]+)%\]/);
-            if (progressMatch) {
-                deploymentProgress = parseInt(progressMatch[1]);
-                mainWindow?.webContents.send('install-progress', { progress: deploymentProgress });
-            }
-        });
-
-        installProcess.stderr.on('data', (data) => {
-            const text = data.toString();
-            errorOutput += text;
-            mainWindow?.webContents.send('install-output', { type: 'stderr', data: text });
-        });
-
-        installProcess.on('close', (code) => {
-            installProcess = null;
-            isDeploying = false;
-            deploymentProgress = 100;
-            if (code === 0) {
-                logSuccess('Deployment completed successfully');
-                resolve({ success: true, output });
-            } else {
-                logError(`Deployment failed with code ${code}`);
-                resolve({ success: false, error: errorOutput || `Process exited with code ${code}` });
-            }
-        });
-
-        installProcess.on('error', (err) => {
-            installProcess = null;
-            isDeploying = false;
-            logError(`Deployment error: ${err.message}`);
-            resolve({ success: false, error: err.message });
-        });
-    });
+const CATALOGUE = path.join('deploy', 'docker', 'catalogue.json');
+const deploy = createDeploy({
+    platform: process.platform,
+    spawn,
+    home: os.homedir(),
+    // A Launcher that runs from a checkout installs that checkout.
+    root: isPackaged ? null : PROJECT_ROOT,
+    shipped: () => JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, CATALOGUE), 'utf8')),
+    send: (event) => mainWindow?.webContents.send('deploy-event', event),
 });
+let deploySeen = null; // what the page shows
 
-// =============================================================================
-// SPOKE INSTALL
-// =============================================================================
-registerSafe('run-worker-install', async (event, options) => {
-    // Validation and arguments live in worker-install.js (#189): the token is
-    // written to the installer's standard input, never passed as an argument.
-    const invalid = validateWorkerInstall(options);
-    if (invalid) {
-        return { success: false, error: invalid };
-    }
-
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-node.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `GPU worker installer not found: ${scriptPath}` };
-    }
-
-    const { args, stdin } = workerInstallArgs(scriptPath, options);
-
-    logInfo(`Starting spoke install: ${args.join(' ')}`);
-
-    return new Promise((resolve) => {
-        const proc = spawn('bash', args, {
-            cwd: PROJECT_ROOT,
-            env: { ...process.env },
-            shell: false,
-        });
-        // The installer reads the token from its first line of input. If it
-        // exits before reading it (bad arguments, not root), the write fails
-        // with EPIPE; the exit code below already reports that failure.
-        proc.stdin.on('error', () => {});
-        proc.stdin.end(stdin);
-        let output = '';
-        proc.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stdout', data: text });
-        });
-        proc.stderr.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stderr', data: text });
-        });
-        proc.on('close', (code) => {
-            if (code === 0) {
-                logSuccess('Spoke install completed');
-                resolve({ success: true, output });
-            } else {
-                logError(`Spoke install failed with code ${code}`);
-                resolve({ success: false, error: output });
-            }
-        });
-    });
+registerSafe('deploy-look', async () => {
+    deploySeen = await deploy.look();
+    return deploySeen;
 });
-
-// =============================================================================
-// BLACKWELL vLLM INSTALL
-// =============================================================================
-registerSafe('run-blackwell-install', async (event, options) => {
-    const { modelName = 'deepseek-7b', tensorParallel = 4 } = options || {};
-
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-blackwell-vllm.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `Blackwell installer not found: ${scriptPath}` };
-    }
-
-    if (!/^[A-Za-z0-9._:/-]+$/.test(modelName)) {
-        return { success: false, error: `Invalid model name: ${modelName}` };
-    }
-    const tp = parseInt(tensorParallel, 10);
-    if (!Number.isInteger(tp) || tp < 1 || tp > 64) {
-        return { success: false, error: `Invalid tensor parallel: ${tensorParallel}` };
-    }
-
-    const args = [
-        scriptPath,
-        `--model=${modelName}`,
-        `--tensor-parallel=${tp}`,
-    ];
-
-    logInfo(`Starting Blackwell install: ${args.join(' ')}`);
-
-    // FIX (2026-12): only ONE spawn. The previous version spawned the
-    // script twice: once outside the Promise (output discarded) and once
-    // inside with args.slice(1), which tried to execute the .sh directly
-    // (fails on Windows, and only works on Linux with a shebang).
-    return new Promise((resolve) => {
-        const proc = spawn('bash', args, {
-            cwd: PROJECT_ROOT,
-            env: { ...process.env },
-            shell: false,
-        });
-
-        let output = '';
-        proc.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stdout', data: text });
-        });
-        proc.stderr.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stderr', data: text });
-        });
-        proc.on('close', (code) => {
-            resolve(code === 0 ? { success: true, output } : { success: false, error: output });
-        });
-    });
+registerSafe('deploy-plan', (_, request) => (deploySeen ? deploy.plan(deploySeen, request) : { refused: 'Look at this computer first.' }));
+registerSafe('deploy-go', async (_, request) => {
+    logInfo(`Deploy: ${String(request.action)} ${String(request.setup || request.module || '')}`);
+    const r = await deploy.go(request);
+    logInfo(`Deploy ended: ${r.refused || (r.window ? 'in its own window' : `code ${r.code}`)}`);
+    return r;
 });
+registerSafe('deploy-cancel', () => deploy.cancel());
+registerSafe('deploy-status', () => deploy.status());
 
-registerSafe('cancel-install', () => {
-    if (installProcess) {
-        installProcess.kill('SIGTERM');
-        installProcess = null;
-        isDeploying = false;
-        logInfo('Deployment cancelled');
-        return { success: true };
-    }
-    return { success: false, error: 'No installation in progress' };
-});
-
-registerSafe('get-install-status', () => {
-    return {
-        isRunning: !!installProcess,
-        progress: deploymentProgress,
-    };
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Tenant Configuration
-// ─────────────────────────────────────────────────────────────────────────────
-
-registerSafe('get-tenant-config', () => {
+// A choice of modules as a file; the person chooses the place here, in the
+// main process, so the page can't name one.
+const CHOICE_FILE = [{ name: 'NETTRADES choice', extensions: ['json'] }];
+registerSafe('deploy-save-choice', async (_, modules) => {
     try {
-        if (fs.existsSync(ENV_FILE)) {
-            const content = fs.readFileSync(ENV_FILE, 'utf8');
-            const tenantType = content.match(/^TENANT_TYPE=(\w+)/m)?.[1] || 'enterprise';
-            const tenantName = content.match(/^TENANT_NAME=(.+)/m)?.[1] || 'default';
-            return {
-                tenantType,
-                tenantName,
-                runtimeConfig: RUNTIME_CONFIG[tenantType] || RUNTIME_CONFIG[TENANT_TYPES.ENTERPRISE]
-            };
-        }
-    } catch (error) {
-        logError(`Error reading tenant config: ${error.message}`);
+        const text = asFile(fromFile(asFile(modules), deploySeen.catalogue));
+        const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+            title: 'Save this choice', defaultPath: path.join(app.getPath('documents'), 'nettrades-modules.json'), filters: CHOICE_FILE,
+        });
+        if (canceled) return { saved: false };
+        await fs.promises.writeFile(filePath, text);
+        return { saved: true };
+    } catch (e) {
+        return { refused: e instanceof Refused ? e.message : `It could not be saved: ${e.message}` };
     }
-    return {
-        tenantType: 'enterprise',
-        tenantName: 'default',
-        runtimeConfig: RUNTIME_CONFIG[TENANT_TYPES.ENTERPRISE]
-    };
 });
-
-// FIX (2026-10): Extract the set-tenant-config body into a plain async
-// function. The previous version registered this as an ipcMain handler
-// and then called ipcMain.handle('set-tenant-config', ...) from inside
-// run-install. ipcMain.handle registers a handler; it does not invoke
-// one. On the second call it threw "Attempted to register a second
-// handler for 'set-tenant-config'", and on the first call it returned
-// undefined, so tenantResult.success threw TypeError.
-async function _setTenantConfig(config) {
-    const { tenantType, tenantName } = config;
-
-    if (!Object.values(TENANT_TYPES).includes(tenantType)) {
-        return { success: false, error: `Invalid tenant type: ${tenantType}` };
-    }
-
+registerSafe('deploy-load-choice', async () => {
     try {
-        let content = '';
-        if (fs.existsSync(ENV_FILE)) {
-            content = fs.readFileSync(ENV_FILE, 'utf8');
-        }
-
-        content = ipcValidate.setEnvValue(content, 'TENANT_TYPE', tenantType);
-        content = ipcValidate.setEnvValue(content, 'TENANT_NAME', tenantName || 'default');
-
-        const runtime = RUNTIME_CONFIG[tenantType];
-        const runtimeVars = [
-            { key: 'RUNTIME_LANGGRAPH', value: runtime.langgraph },
-            { key: 'RUNTIME_UI', value: runtime.ui },
-        ];
-
-        for (const { key, value } of runtimeVars) {
-            content = ipcValidate.setEnvValue(content, key, value);
-        }
-
-        fs.writeFileSync(ENV_FILE, content, 'utf8');
-        logSuccess(`Tenant configuration updated: ${tenantType} (${tenantName || 'default'})`);
-
-        return { success: true };
-    } catch (error) {
-        logError(`Error setting tenant config: ${error.message}`);
-        return { success: false, error: error.message };
+        const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, { title: 'Load a choice', filters: CHOICE_FILE, properties: ['openFile'] });
+        if (canceled) return {};
+        if ((await fs.promises.stat(filePaths[0])).size > 65536) throw new Refused("This file isn't a saved choice of modules.");
+        return { modules: fromFile(await fs.promises.readFile(filePaths[0], 'utf8'), deploySeen.catalogue) };
+    } catch (e) {
+        return { refused: e instanceof Refused ? e.message : `It could not be read: ${e.message}` };
     }
-}
-
-// Register the IPC handler using the extracted function.
-registerSafe('set-tenant-config', (event, config) => _setTenantConfig(config));
+});
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Feature Flags
@@ -2670,102 +2267,6 @@ function getDirectorySize(dirPath) {
 
 registerSafe('detect-gpu', () => {
     return detectGPUs();
-});
-
-registerSafe('detect-hardware', async () => {
-    const gpus = detectGPUs();
-    const totalMemory = os.totalmem();
-    const cpus = os.cpus();
-
-    // Check for Kubernetes.
-    // FIX (2026-10): The previous version used the callback form of
-    // exec(), so this handler returned before the callback fired and
-    // k8sDetected was always false. Must await.
-    let k8sDetected = false;
-    try {
-        const result = await execPromise('kubectl cluster-info 2>/dev/null');
-        k8sDetected = result.stdout.length > 0;
-    } catch (e) { k8sDetected = false; }
-
-    // Check for Docker.
-    let dockerInstalled = false;
-    try {
-        const result = await execPromise('docker --version 2>/dev/null');
-        dockerInstalled = result.stdout.length > 0;
-    } catch (e) { dockerInstalled = false; }
-
-    return {
-        gpus: gpus,
-        gpuAvailable: gpus.length > 0,
-        totalMemory: `${Math.round(totalMemory / 1024 / 1024 / 1024)} GB`,
-        freeMemory: `${Math.round(os.freemem() / 1024 / 1024 / 1024)} GB`,
-        cpuCores: cpus.length,
-        cpuModel: cpus.length > 0 ? cpus[0].model : 'Unknown',
-        k8sDetected: k8sDetected,
-        dockerInstalled: dockerInstalled,
-        platform: process.platform,
-        isWSL: process.platform === 'linux' && fs.existsSync('/proc/sys/fs/binfmt_misc/WSLInterop'),
-    };
-});
-
-// =============================================================================
-// HARDWARE DETECTION (src/core/hardware_detection.py)
-// =============================================================================
-// The Python hardware detection module is invoked as a subprocess from the
-// Launcher, so people see what their computer can do before anything is
-// installed, on Linux and on Windows.
-// =============================================================================
-
-// FIX (2026-12): extracted the detection body into a plain async function.
-// get-recommended-role used to call `ipcMain.handle('detect-hardware-profile')`
-// from inside its own handler. ipcMain.handle REGISTERS a handler; it does
-// not invoke one. The await returned undefined, so `result.success` threw
-// TypeError, and the call also triggered "Attempted to register a second
-// handler". The fix is to call the plain function directly.
-async function _detectHardwareProfile() {
-    const scriptPath = path.join(PROJECT_ROOT, 'src', 'core', 'hardware_detection.py');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: `Hardware detection script not found: ${scriptPath}` };
-    }
-
-    // Use the venv Python if it exists, otherwise fall back to system Python
-    const venvPython = path.join(VENV_DIR, 'bin', 'python');
-    const pythonBin = fs.existsSync(venvPython) ? venvPython : 'python3';
-
-    return new Promise((resolve) => {
-        exec(`${pythonBin} "${scriptPath}"`, { cwd: PROJECT_ROOT, maxBuffer: 10 * 1024 * 1024 }, (error, stdout, stderr) => {
-            if (error) {
-                logError(`Hardware detection failed: ${stderr || error.message}`);
-                resolve({ success: false, error: stderr || error.message });
-                return;
-            }
-            try {
-                const profile = JSON.parse(stdout);
-                logInfo(`Hardware profile: ${profile.hostname}, ${profile.gpus.length} GPU(s), recommended role: ${profile.recommended_role || 'unknown'}`);
-                resolve({ success: true, data: profile });
-            } catch (e) {
-                logError(`Failed to parse hardware profile JSON: ${e.message}`);
-                resolve({ success: false, error: `Invalid JSON output: ${stdout.substring(0, 500)}` });
-            }
-        });
-    });
-}
-
-registerSafe('detect-hardware-profile', async () => {
-    return await _detectHardwareProfile();
-});
-
-registerSafe('get-recommended-role', async () => {
-    /**
-     * Convenience handler that returns only the recommended role for this
-     * machine (dynamo_worker / rpc_worker / local_only). This is used by
-     * the Spoke installer to decide which software to install.
-     */
-    const result = await _detectHardwareProfile();
-    if (result.success && result.data) {
-        return { success: true, role: result.data.recommended_role || 'local_only' };
-    }
-    return { success: false, role: 'local_only', error: result.error };
 });
 
 function detectGPUs() {

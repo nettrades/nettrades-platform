@@ -147,9 +147,21 @@
   "planned": [
     {
       "id": "kubernetes",
-      "name": "Kubernetes",
+      "name": "Several servers, also with Kubernetes",
       "summary": "Several servers for one Coordinator, so that one of them can fail.",
       "decision": "ADR-036"
+    },
+    {
+      "id": "sites",
+      "name": "Several sites",
+      "summary": "A Coordinator in each place, with one administration and work that goes where there is room.",
+      "issue": 591
+    },
+    {
+      "id": "sign-up",
+      "name": "Sign-up on a public website",
+      "summary": "People make their own account, with a limit for each person and a way to pay.",
+      "issue": 591
     },
     {
       "id": "fine-tuning",
