@@ -447,6 +447,220 @@ Validation Error
 
 
 
+## GET /connections
+
+Read All
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /connections
+
+Connect
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /connections/{name}
+
+Disconnect
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /connections/{name}
+
+Change
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Request Body
+
+[_Use](#_use)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /connections/{name}/access
+
+Renew
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /connections/{name}/test
+
+Test
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /files
 
 List Files
@@ -5613,6 +5827,18 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | model | string |  |
 | set_ids |  |  |
+
+
+## _Use
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| capabilities | array |  |
+| enabled | boolean |  |
+| title | string |  |
+| workspaces |  |  |
 
 
 ## routes__application_keys___Create

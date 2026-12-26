@@ -68,7 +68,7 @@ cd "$DEPLOY_DIR" || { echo "Cannot cd to $DEPLOY_DIR"; exit 1; }
 
 # ─── Milestone 1: Core containers up ────────────────────────────────────────
 section "Milestone 1: Core containers up and healthy"
-for svc in postgres odoo langgraph-server odoo-proxy nettrades-ui valkey llama-cpp; do
+for svc in postgres odoo langgraph-server odoo-proxy nettrades-ui valkey llama-cpp connector-gateway; do
     if grep -q '"State":"running"' < <(docker compose ps "$svc" --format json 2>/dev/null); then
         pass "$svc container is running"
     elif [[ "$svc" == "odoo-proxy" ]]; then

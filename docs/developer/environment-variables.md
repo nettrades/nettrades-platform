@@ -80,8 +80,8 @@ into containers at runtime via AppRole (Phase 3) or a scoped token (current).
 | `secret/nettrades/db/infra_dsn` | PostgreSQL DSN for `nettrades_infra` | `src/core/` |
 | `secret/nettrades/db/checkpoint_dsn` | PostgreSQL DSN for `checkpoints` | `langgraph-server` |
 | `secret/nettrades-providers/<name>` | A registered inference provider's API key (ADR-045); its endpoint and models are in `nettrades_infra` | `src/core/inference_providers.py` |
+| `secret/nettrades-connections/<name>/access`, `…/rules` | The address and credential of a connected [business system](connector-architecture.md), and what may be asked of it. The Coordinator writes them and can't read them | `connector-gateway` |
 | `secret/nettrades/connectors/odoo` | `odoo-proxy` API key (`PROXY_API_KEY`) | `src/core/`, `nettrades-ui` |
-| `secret/nettrades/connectors/mcp/*` | MCP connector credentials (Phase 4) | MCP Gateway |
 | `secret/nettrades/langgraph/api_key` | `LANGGRAPH_API_KEY` | `src/core/app.py` |
 | `secret/nettrades/wireguard/*` | WireGuard mesh keys | `wireguard` container |
 
@@ -143,8 +143,14 @@ is generated on first Coordinator start. They are **not** the same value.
 | `PROXY_API_KEY` | API key for callers of `odoo-proxy` (**OpenBao**) | — | `src/core/`, `nettrades-ui` |
 | `ODOO_PROXY_URL` | Proxy URL | `http://odoo-proxy:8080` | LangGraph, UI |
 | `USE_ODOO_PROXY` | Use `odoo-proxy` (default fast path) | `true` | LangGraph |
-| `USE_MCP_ODOO` | Use MCP adapter for Odoo (opt-in, slower) | `false` | `src/core/` |
-| `MCP_GATEWAY_URL` | MCP Gateway URL (Phase 4) | — | `src/core/` |
+
+The [Connector Gateway](connector-architecture.md) needs no setting: an administrator connects the systems on the screen. These are set in `docker-compose.yaml`:
+
+| Variable | Purpose | Value | Used by |
+| :--- | :--- | :--- | :--- |
+| `NETTRADES_GATEWAY_URL` | Where the gateway is | `http://connector-gateway:8080` | `langgraph-server` |
+| `NETTRADES_GATEWAY_KEY_FILE`, `GATEWAY_KEY_FILE` | File with the key that opens the gateway, made by `init-openbao.sh` | `/run/gateway/key` | `langgraph-server`, `connector-gateway` |
+| `OPENBAO_TOKEN_FILE` | File with the gateway's own OpenBao token | `/run/connectors/openbao_token` | `connector-gateway` |
 
 ### 2.6 Hub federation env vars (optional)
 
@@ -197,7 +203,6 @@ keychain — **not** here.
 | `FEATURE_GPU_MARKETPLACE` | GPU marketplace | `true` |
 | `FEATURE_GPU_ADMIN` | GPU administration | `true` |
 | `FEATURE_CONNECTORS` | Connector layer | `true` |
-| `FEATURE_MCP_GATEWAY` | MCP Gateway (Phase 4) | `false` |
 | `FEATURE_GOOD_ANSWER` | Good Answer | `true` |
 | `FEATURE_SELF_IMPROVING` | Self-improving loop | `true` |
 | `FEATURE_TRAINING` | Training pipeline | `true` |

@@ -43,6 +43,15 @@ class ComputeClassTest(unittest.TestCase):
         for f in ["nettrades-updater/main.go", "nettrades-updater/go.mod"]:
             self.assertEqual(self.c(f), 3, f)
 
+    def test_connector_gateway_is_class3(self):
+        for f in [
+            "nettrades-connectors/Dockerfile",
+            "nettrades-connectors/requirements.txt",
+            "nettrades-connectors/gateway/access.py",
+            "nettrades-connectors/adapters/odoo.py",
+        ]:
+            self.assertEqual(self.c(f), 3, f)
+
     def test_launcher_surface_is_class3(self):
         for f in [
             "launcher/main.js",

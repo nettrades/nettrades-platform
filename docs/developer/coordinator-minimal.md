@@ -24,11 +24,8 @@ No `odoo` container. No `odoo-proxy`. No `llama-cpp` unless the operator chooses
 - Admin console and audit (ADR-013).
 - Chat UI.
 
-## Adding Odoo later
-The `odoo-proxy` connector is opt-in. The operator supplies URL, database, and credentials; the Coordinator stores the mapping privately per ADR-028. Core inference is unaffected whether the connector is present, absent, or unreachable.
-
-## Adding SAP / Salesforce / n8n later
-Via the MCP gateway. Same pattern—opt-in, private mapping, no effect on core inference.
+## Adding a business system later
+An administrator [connects an ERP or CRM](../user/business-systems.md) on the screen, at any time and without a restart. Core inference is unaffected whether one is connected, absent or unreachable. Odoo is supported today; the [Connector Gateway](connector-architecture.md) takes an adapter for each other system.
 
 ## Deployment targets
 - **Ubuntu (native):** Docker Engine or Podman. Direct host networking. **No port forwarding needed.**

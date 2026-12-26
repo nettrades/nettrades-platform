@@ -122,6 +122,7 @@ nav:
       - People and Roles: user/people-and-roles.md
       - API Keys: user/api-keys.md
       - Fairness of AI Models: user/fairness.md
+      - Connect Your ERP or CRM: user/business-systems.md
       - GPU Marketplace: user/gpu-marketplace.md
       - FAQ: user/faq.md
 

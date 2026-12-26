@@ -134,7 +134,7 @@ The order follows dependencies. Each line is one PR, or a few small ones.
 | 6 | **Routing mode** (Red/Yellow/Green) as Coordinator policy, tied to ADR-037 data classes | `odoo_proxy/mode.py` (removed in #185: the mode is in `nettrades_infra`, `src/core/operational_mode.py`; data classes still to come) | M2 |
 | 7 | **WireGuard peers** in a Coordinator table | `nettrades.wireguard`: **done** (#265; `wireguard_peers.py`, migration 0015) | M2 |
 | 8 | **Notifications** in a Coordinator table | `user.notification`: **done** (#266; `notifications.py`, migration 0016) | M2 |
-| 9 | **Connector Gateway** (§6): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
+| 9 | **Connector Gateway** (§6), **built** for reading ([how it works](connector-architecture.md)); writing comes with the ADR-029 kernel (#293): new top-level folder, Odoo adapter on JSON-2 (with JSON-RPC for Odoo 18 and older until Odoo 22), the ADR-029 transaction kernel, allow-lists | `src/core/odoo_proxy/` | M2–M4 |
 | 10 | **Agent tools** use the gateway (`crm`, `partner` and other tools become connector tools) | `odoo_tools.py`, direct-Odoo fallbacks (C7.1) | M4 |
 | 11 | **Remove Odoo from the stack:** Compose, scripts, CI, Launcher Odoo features, `third-party/` | — | M2 exit |
 | 12 | **Expert loop and fairness** rebuilt per ADR-039 | the Odoo prototypes | M3–M4 |

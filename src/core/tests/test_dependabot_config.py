@@ -31,12 +31,14 @@ MANIFESTS = {
 SHIPPED = [
     ("pip", "/src/core"),
     ("pip", "/requirements"),
+    ("pip", "/nettrades-connectors"),
     ("npm", "/launcher"),
     ("gomod", "/nettrades-node"),
     ("gomod", "/nettrades-updater"),
     ("gomod", "/deploy/kubernetes/distributed-gpu/controller/wg-peer-manager"),
     ("docker", "/deploy/docker"),
     ("docker", "/deploy/docker/nettrades-ui"),
+    ("docker", "/nettrades-connectors"),
     ("docker-compose", "/deploy/docker"),
     ("github-actions", "/"),
 ]

@@ -92,6 +92,7 @@ import application_keys
 import changes
 import cluster_models
 import cluster_store
+import connections
 import db
 import files
 import inference_providers
@@ -130,6 +131,7 @@ from routes import (
     application_keys_router,
     assistants_router,
     audit_router,
+    connections_router,
     fairness_router,
     files_router,
     first_page_router,
@@ -297,6 +299,7 @@ JOB_MODULES = (
     application_keys,
     fairness,
     usage,
+    connections,
 )
 
 
@@ -368,6 +371,9 @@ async def lifespan(app: FastAPI):
     inference_providers.configure(
         inference_providers.OpenBaoCredentialStore.from_env(os.environ)
     )
+    # The organisation's business systems (#267), asked through the Connector
+    # Gateway. Nothing waits for it here.
+    connections.configure_from(os.environ)
     # The AI Router (#250, #435): a wrong NETTRADES_LOCAL_QUEUE_TARGET stops
     # the start. What it needs for a decision (the registered engines and
     # their keys, the routing policy, the administrator's rules for the
@@ -533,6 +539,7 @@ async def lifespan(app: FastAPI):
         node_policy.configure(None)
         cluster_store.configure(None)
         inference_providers.configure(None)
+        await connections.close()
         files.configure(None)
         router_policy.reset()
         model_rules.reset()
@@ -645,6 +652,9 @@ app.include_router(workspaces_router)
 app.include_router(fairness_router)
 # How much the models are used (#272): each route declares require_principal.
 app.include_router(usage_router)
+# The organisation's business systems (#267): each route declares
+# require_principal.
+app.include_router(connections_router)
 
 
 # =============================================================================

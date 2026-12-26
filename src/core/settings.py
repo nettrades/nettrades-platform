@@ -112,7 +112,7 @@ SETTINGS = {
         Setting(
             "retention.egress_days",
             _KEEPING,
-            "Connections to systems outside the organisation",
+            "Questions to the connected business systems",
             "days",
             default=365,
             low=30,

@@ -36,6 +36,10 @@
 #                                                       mounted ONLY into langgraph-server
 #                                                       (the Coordinator) and the
 #                                                       openbao-unseal sidecar (renewal)
+#   deploy/docker/secrets/connectors/openbao_token      mounted ONLY into connector-gateway
+#                                                       and the openbao-unseal sidecar
+#   deploy/docker/secrets/gateway-key/key               what langgraph-server shows the
+#                                                       connector-gateway; both mount it
 #
 #   The provider token (#180) may create, read, update and delete only
 #   secret/nettrades-providers/*: the credentials of the inference providers
@@ -43,6 +47,11 @@
 #   the data keys of the file store (#274) with transit/nettrades-files. The
 #   services' token stays read-only and cannot do either; the provider token
 #   cannot read anything else.
+#
+#   The credentials of the business systems (#267) are split further. The
+#   provider token may write and delete secret/nettrades-connections/* and
+#   can't read it. The gateway's token may read it and nothing else. So only
+#   the Connector Gateway ever has such a credential.
 #
 #   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
 #   unseal key, so anything that could read that key could mint a new root
@@ -92,6 +101,10 @@ RECOVER_FILE="$UNSEAL_DIR/openbao_recover_token"
 TOKEN_FILE="$TOKEN_DIR/openbao_token"
 PROVIDER_DIR="$SECRETS_DIR/provider"
 PROVIDER_TOKEN_FILE="$PROVIDER_DIR/openbao_provider_token"
+GATEWAY_DIR="$SECRETS_DIR/connectors"
+GATEWAY_TOKEN_FILE="$GATEWAY_DIR/openbao_token"
+GATEWAY_KEY_DIR="$SECRETS_DIR/gateway-key"
+GATEWAY_KEY_FILE="$GATEWAY_KEY_DIR/key"
 TOKEN_PERIOD="${OPENBAO_TOKEN_PERIOD:-720h}"
 
 # -----------------------------------------------------------------------------
@@ -139,8 +152,11 @@ json() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 # Directories, legacy migration, host uid
 # -----------------------------------------------------------------------------
 prepare_dirs() {
-    mkdir -p "$UNSEAL_DIR" "$TOKEN_DIR" "$PROVIDER_DIR"
-    chmod 700 "$SECRETS_DIR" "$UNSEAL_DIR" "$TOKEN_DIR" "$PROVIDER_DIR"
+    mkdir -p "$UNSEAL_DIR" "$TOKEN_DIR" "$PROVIDER_DIR" "$GATEWAY_DIR" "$GATEWAY_KEY_DIR"
+    chmod 700 "$SECRETS_DIR" "$UNSEAL_DIR" "$TOKEN_DIR" "$PROVIDER_DIR" "$GATEWAY_DIR" \
+        "$GATEWAY_KEY_DIR"
+    [[ -s "$GATEWAY_KEY_FILE" ]] \
+        || write_secret_file "$GATEWAY_KEY_FILE" "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
 }
 
 migrate_legacy() {
@@ -192,6 +208,16 @@ path "transit/encrypt/nettrades-files" {
 }
 path "transit/decrypt/nettrades-files" {
   capabilities = ["update"]
+}
+path "secret/data/nettrades-connections/*" {
+  capabilities = ["create", "update"]
+}
+path "secret/metadata/nettrades-connections/*" {
+  capabilities = ["list", "delete"]
+}'
+
+GATEWAY_POLICY='path "secret/data/nettrades-connections/*" {
+  capabilities = ["read"]
 }'
 
 # Narrow recovery policy. On OpenBao 2.7.3+ the `generate-root` flow requires
@@ -228,6 +254,7 @@ create_policy_token() {  # root_token policy display_name
 create_service_token()  { create_policy_token "$1" nettrades-read    nettrades-services; }
 create_recovery_token() { create_policy_token "$1" nettrades-recover nettrades-recover; }
 create_provider_token() { create_policy_token "$1" nettrades-providers nettrades-providers; }
+create_gateway_token()  { create_policy_token "$1" nettrades-connectors nettrades-connectors; }
 
 token_is_periodic() {  # token -> exit 0 if it has a period (renewable forever)
     local p
@@ -331,11 +358,14 @@ ensure_files_key() {  # root_token
         || die "making the key of the file store failed"
 }
 
-# Exit 0 when the Coordinator's token may use the key of the file store.
-files_key_usable() {
+# Exit 0 when the Coordinator's token may do all that PROVIDER_POLICY says: use
+# the key of the file store, and store the credentials of connections.
+provider_policy_current() {
     local can
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/decrypt/nettrades-files 2>/dev/null)" || return 1
-    [[ "$can" == *update* ]]
+    [[ "$can" == *update* ]] || return 1
+    can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities secret/data/nettrades-connections/any 2>/dev/null)" || return 1
+    [[ "$can" == *create* ]]
 }
 
 # Writes the provider policy and issues a fresh provider token, revoking the
@@ -353,6 +383,23 @@ issue_provider_token() {
         revoke_token "$root" "$old" || true
     fi
     log "issued a periodic provider credential token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
+    [[ $own -eq 1 ]] && release_root
+    return 0
+}
+
+# The Connector Gateway's token: it reads the credentials of the connected
+# business systems, and nothing else.
+issue_gateway_token() {
+    local root="${1:-}" own=0 old="" new
+    if [[ -z "$root" ]]; then acquire_root; root="$ROOT_TOKEN"; own=1; fi
+    printf '%s\n' "$GATEWAY_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-connectors - >/dev/null
+    [[ -f "$GATEWAY_TOKEN_FILE" ]] && old="$(cat "$GATEWAY_TOKEN_FILE")"
+    new="$(create_gateway_token "$root")"
+    write_secret_file "$GATEWAY_TOKEN_FILE" "$new"
+    if [[ -n "$old" ]]; then
+        revoke_token "$root" "$old" || true
+    fi
+    log "issued a periodic token for the Connector Gateway (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
     [[ $own -eq 1 ]] && release_root
     return 0
 }
@@ -493,6 +540,7 @@ ensure() {
         write_secret_file "$RECOVER_FILE" "$(create_recovery_token "$root")"
         log "writing nettrades-providers policy and its token"
         issue_provider_token "$root"
+        issue_gateway_token "$root"
         log "revoking root token"
         bao env BAO_TOKEN="$root" bao token revoke -self >/dev/null 2>&1 || \
             warn "root token could not be revoked; revoke manually"
@@ -520,9 +568,13 @@ ensure() {
     if [[ ! -f "$PROVIDER_TOKEN_FILE" ]] || ! token_is_periodic "$(cat "$PROVIDER_TOKEN_FILE")"; then
         warn "provider credential token is missing or not periodic: issuing one"
         issue_provider_token
-    elif ! files_key_usable; then
-        log "preparing the key of the file store"
+    elif ! provider_policy_current; then
+        log "bringing the Coordinator's rights in OpenBao up to date"
         issue_provider_token
+    fi
+    if [[ ! -f "$GATEWAY_TOKEN_FILE" ]] || ! token_is_periodic "$(cat "$GATEWAY_TOKEN_FILE")"; then
+        log "the Connector Gateway has no valid token yet: issuing one"
+        issue_gateway_token
     fi
 
     if [[ ! -f "$RECOVER_FILE" ]]; then
@@ -539,11 +591,12 @@ case "${1:-ensure}" in
     rotate-token)   prepare_dirs; migrate_legacy; rotate_token ;;
     rotate-recover) prepare_dirs; migrate_legacy; rotate_recover ;;
     rotate-provider-token) prepare_dirs; migrate_legacy; issue_provider_token ;;
+    rotate-gateway-token)  prepare_dirs; migrate_legacy; issue_gateway_token ;;
     put)            shift; put_secret "$@" ;;
     admin-put)      shift; admin_put "$@" ;;
     admin-get)      shift; admin_get "$@" ;;
     admin-delete)   shift; admin_delete "$@" ;;
-    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]]" ;;
+    *)              die "usage: $0 [ensure|prepare|renew|rotate-token|rotate-recover|rotate-provider-token|rotate-gateway-token|put NAME [TENANT]|admin-put NAME [GROUP]|admin-get NAME [GROUP]|admin-delete NAME [GROUP]]" ;;
 esac
 
 # These may have changed the key files, which the administrator screen

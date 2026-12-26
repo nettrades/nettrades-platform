@@ -487,6 +487,7 @@ def _sidecar_script(vault, sleep="1"):
         body.replace("/openbao/unseal", str(vault.secrets / "unseal"))
         .replace("/openbao/token", str(vault.secrets / "app"))
         .replace("/openbao/provider", str(vault.secrets / "provider"))
+        .replace("/openbao/connectors", str(vault.secrets / "connectors"))
         .replace("sleep 30", f"sleep {sleep}")
     )
 
@@ -528,20 +529,21 @@ def test_sidecar_unseals_after_a_restart_and_renews_the_tokens(ready):
     ready.stop()
     ready.start()
     assert ready.bao("status").returncode == 2  # sealed
-    out = _run_sidecar(ready, until="provider token renewed")
+    out = _run_sidecar(ready, until="gateway token renewed")
     assert "unsealing" in out
     assert ready.bao("status").returncode == 0  # unsealed by the sidecar loop
-    for name in ("service", "recovery", "provider"):
+    for name in ("service", "recovery", "provider", "gateway"):
         assert f"{name} token renewed" in out, out
     assert ready.lookup(ready.token())["period"] == 720 * 3600
 
 
 def test_sidecar_reports_a_failed_renewal_instead_of_hiding_it(ready):
     (ready.secrets / "app" / "openbao_token").write_text("s.dead")
-    out = _run_sidecar(ready, until="provider token renewed")
+    out = _run_sidecar(ready, until="gateway token renewed")
     assert "service token renewal failed" in out and "rotate-token" in out
     # The other tokens are renewed all the same.
-    assert "recovery token renewed" in out and "provider token renewed" in out
+    for name in ("recovery", "provider", "gateway"):
+        assert f"{name} token renewed" in out, out
 
 
 def test_sidecar_tries_again_when_the_vault_has_only_just_been_unsealed(tmp_path):
@@ -556,9 +558,10 @@ def test_sidecar_tries_again_when_the_vault_has_only_just_been_unsealed(tmp_path
         ("unseal", "openbao_recover_token"),
         ("app", "openbao_token"),
         ("provider", "openbao_provider_token"),
+        ("connectors", "openbao_token"),
     ):
         (vault.secrets / folder).mkdir(parents=True, exist_ok=True)
-        (vault.secrets / folder / name).write_text(f"{name}-value")
+        (vault.secrets / folder / name).write_text(f"{folder}-{name}-value")
     stand_in = tmp_path / "bin"
     stand_in.mkdir()
     (stand_in / "bao").write_text(f"""#!/bin/sh
@@ -577,8 +580,8 @@ case "$1 $2" in
 esac
 """)
     (stand_in / "bao").chmod(0o755)
-    out = _run_sidecar(vault, until="provider token renewed", timeout=15, path=stand_in)
-    for name in ("service", "recovery", "provider"):
+    out = _run_sidecar(vault, until="gateway token renewed", timeout=15, path=stand_in)
+    for name in ("service", "recovery", "provider", "gateway"):
         assert f"{name} token renewed" in out, out
     assert "rotate" not in out and "unexpected" not in out, out
     # The tokens themselves never reach the log.
@@ -597,6 +600,7 @@ def test_sidecar_never_needs_anything_from_the_application_directory_but_the_tok
         "/openbao/unseal/openbao_recover_token",
         "/openbao/token/openbao_token",
         "/openbao/provider/openbao_provider_token",
+        "/openbao/connectors/openbao_token",
     }
 
 
@@ -688,6 +692,82 @@ def test_rotate_provider_token_revokes_the_old_one(ready):
     assert ready.lookup(old) is None
     assert ready.lookup(new) is not None
     assert old not in r.stdout + r.stderr and new not in r.stdout + r.stderr
+
+
+# ---- the credentials of business systems (#267) -------------------------------
+def gateway_token(v):
+    return (v.secrets / "connectors" / "openbao_token").read_text()
+
+
+def test_the_coordinator_writes_and_only_the_gateway_reads(ready, monkeypatch):
+    """Through the code of both, against a real OpenBao."""
+    import asyncio
+
+    import connections
+
+    monkeypatch.syspath_prepend(str(REPO / "nettrades-connectors"))
+    from gateway.access import Connections
+
+    address = ready.env["BAO_ADDR"]
+    writer = ready.secrets / "provider" / "openbao_provider_token"
+    reader = ready.secrets / "connectors" / "openbao_token"
+    kept = {"kind": "odoo", "endpoint": "https://erp.example.org", "api_key": "k-1"}
+
+    async def use():
+        store = connections.Store(address, writer)
+        await store.put("erp", "access", kept, new=True)
+        await store.put("erp", "rules", {"enabled": True, "capabilities": []})
+        with pytest.raises(connections.Exists):
+            await store.put("erp", "access", kept, new=True)
+        found = Connections(address, reader)
+        assert (await found._read("erp", "access"))[0] == kept
+        await found.close()
+        await store.forget("erp")
+
+    asyncio.run(use())
+
+
+def test_the_rights_of_the_two_tokens(ready):
+    path = "nettrades-connections/erp/access"
+    writer, reader = provider_token(ready), gateway_token(ready)
+
+    def kv(token, *args):
+        r = ready.bao("kv", *args, token=token)
+        assert r.returncode == 0 or "permission denied" in r.stderr, r.stderr
+        return r.returncode == 0
+
+    assert kv(writer, "put", "-mount=secret", path, "api_key=k-1")
+    assert not kv(writer, "get", "-mount=secret", path)
+    assert kv(reader, "get", "-mount=secret", path)
+    assert not kv(ready.token(), "get", "-mount=secret", path)
+    assert not kv(reader, "put", "-mount=secret", path, "api_key=k-2")
+    assert not kv(reader, "metadata", "delete", "-mount=secret", path)
+    for other in ("nettrades/global", "nettrades-providers/dc1", "other/path"):
+        assert not kv(reader, "get", "-mount=secret", other), other
+
+
+def test_the_files_of_the_gateway(ready):
+    s = ready.secrets
+    key = s / "gateway-key" / "key"
+    assert mode(s / "connectors") == mode(s / "gateway-key") == 0o700
+    assert mode(key) == mode(s / "connectors" / "openbao_token") == 0o600
+    assert re.fullmatch("[0-9a-f]{64}", key.read_text())
+    before = key.read_text(), gateway_token(ready)
+    assert ready.script("ensure").returncode == 0
+    assert (key.read_text(), gateway_token(ready)) == before
+
+
+def test_an_existing_install_gets_the_gateways_token(ready):
+    (ready.secrets / "connectors" / "openbao_token").unlink()
+    r = ready.script("ensure")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert ready.lookup(gateway_token(ready))["policies"].count("nettrades-connectors")
+    old = gateway_token(ready)
+    r = ready.script("rotate-gateway-token")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert ready.lookup(old) is None and ready.lookup(gateway_token(ready))
+    assert old not in r.stdout + r.stderr
+    assert gateway_token(ready) not in r.stdout + r.stderr
 
 
 # -----------------------------------------------------------------------------
@@ -796,9 +876,21 @@ def test_the_coordinator_can_use_the_key_of_the_files_and_no_more(ready):
     assert "permission denied" in r.stderr
 
 
-def test_an_existing_install_gets_the_key_once_and_keeps_it(ready, tmp_path):
-    """A token from before the file store: the next `ensure` prepares the key.
-    Another `ensure` changes neither the key nor the token."""
+OLD_POLICIES = {
+    # From before the file store (#274), and from before the connections (#267).
+    "no_files": 'path "secret/data/nettrades-providers/*" { capabilities = ["read"] }',
+    "no_connections": """path "transit/datakey/plaintext/nettrades-files" {
+        capabilities = ["update"] }
+        path "transit/decrypt/nettrades-files" { capabilities = ["update"] }""",
+}
+
+
+@pytest.mark.parametrize("before", OLD_POLICIES)
+def test_an_existing_install_gets_the_rights_once_and_keeps_the_key(
+    ready, tmp_path, before
+):
+    """The next `ensure` gives the Coordinator the rights that are new. Another
+    `ensure` changes neither the key of the files nor the token."""
     import asyncio
 
     import file_store
@@ -810,7 +902,7 @@ def test_an_existing_install_gets_the_key_once_and_keeps_it(ready, tmp_path):
     # As it was: a policy without the key. The script's own functions write it.
     (tmp_path / "lib").symlink_to(SCRIPT.parent / "lib")
     functions = SCRIPT.read_text().split('\ncase "${1:-ensure}" in')[0]
-    policy = 'path "secret/data/nettrades-providers/*" { capabilities = ["read"] }'
+    policy = OLD_POLICIES[before]
     old = tmp_path / "old.sh"
     old.write_text(
         f"{functions}\nacquire_root\nprintf '%s' '{policy}' | bao env"
@@ -819,13 +911,18 @@ def test_an_existing_install_gets_the_key_once_and_keeps_it(ready, tmp_path):
     )
     r = subprocess.run(["bash", old], env=ready.env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    with pytest.raises(file_store.Unavailable):
-        asyncio.run(keys.new_key("tnt_a"))
+    if before == "no_files":
+        with pytest.raises(file_store.Unavailable):
+            asyncio.run(keys.new_key("tnt_a"))
+    connection = ("kv", "put", "-mount=secret", "nettrades-connections/a/rules", "a=1")
+    r = ready.bao(*connection, token=provider_token(ready))
+    assert "Code: 403" in r.stderr, r.stderr
 
     r = ready.script("ensure")
-    assert "preparing the key of the file store" in r.stdout + r.stderr
+    assert "rights in OpenBao up to date" in r.stdout + r.stderr
     token = provider_token(ready)
+    assert ready.bao(*connection, token=token).returncode == 0
     r = ready.script("ensure")
-    assert "preparing the key" not in r.stdout + r.stderr
+    assert "rights in OpenBao" not in r.stdout + r.stderr
     assert provider_token(ready) == token
     assert len(asyncio.run(keys.open("tnt_a", wrapped))) == 32

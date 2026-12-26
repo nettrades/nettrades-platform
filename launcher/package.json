@@ -111,6 +111,8 @@
       "keys-admin.css",
       "fairness-admin.js",
       "fairness-admin.css",
+      "connections-admin.js",
+      "connections-admin.css",
       "usage-view.js",
       "usage-view.css",
       "experts-admin.js",

@@ -1,95 +1,127 @@
-
-## Connector Architecture
-
-
-
 # Connector Architecture
 
-**Status:** This document replaces `bridge-architecture.md`. It supersedes
-the previous guidance that recommended retiring `odoo-proxy` in favour of MCP.
+How NETTRADES asks an organisation's business systems, such as its ERP or CRM. NETTRADES needs none of them: with no system connected, everything else works ([ADR-043](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md)).
 
-The "Bridge" is now called the **Connector layer**. It is the boundary between
-NETTRADES and any external business system (Odoo, SAP, Salesforce, n8n).
+For administrators: [Connect your ERP or CRM](../user/business-systems.md).
 
-> **Direction (ADR-043, accepted; plan in
-> [odoo-exit-plan.md](odoo-exit-plan.md)).** The platform's core leaves Odoo,
-> and Odoo becomes one connected business system.
-> - `odoo-proxy` becomes the **`connector-gateway`**: a separate deployable in
->   the top-level folder `nettrades-connectors/`. It has one adapter per system
->   (`adapters/odoo`, `adapters/sap`, …).
-> - Every connector gets the same rules: ADR-029's transaction control, one
->   error model, tenant mapping, allow-lists of models and methods, and audit.
-> - The fast direct Odoo path (JSON-2) stays as the Odoo adapter, and MCP
->   serves the long tail.
-> - The routing mode and the Odoo login move out of the proxy.
-> - NODEs never use Odoo.
+## The parts
 
----
+```mermaid
+flowchart LR
+    A[Agent or route] -->|"connections.ask('crm.leads.search', …)"| C[Coordinator<br/>src/core/connections.py]
+    C -->|internal network, shared key| G[Connector Gateway<br/>nettrades-connectors/]
+    G -->|HTTPS, the system's API key| S[Business system<br/>Odoo 18, 19, 20 …]
+    C -.->|writes credentials, can't read them| O[(OpenBao)]
+    O -.->|reads credentials| G
+    C --- D[(nettrades_connection<br/>nettrades_egress_audit)]
+```
 
-## Performance constraint — why odoo-proxy exists
+- **The Coordinator** knows the person, the workspace and the operational mode. It decides who may ask what, and records it. It has no vendor's name in it.
+- **The Connector Gateway** is a small service of its own. It holds the credentials and speaks to the systems. It keeps no state, so more of them can run side by side, and it needs no database.
+- **An adapter** in the gateway knows one kind of system. Today there is one: Odoo.
 
-The 2026-11 pilot tested replacing `odoo-proxy` with a direct MCP-to-Odoo
-bridge. The result was unacceptable:
+## Capabilities
 
-| Path | p50 latency per tool call | Notes |
-| :--- | :--- | :--- |
-| `odoo-proxy` (JSON-2, pooled) | baseline | Direct HTTP, connection reuse, model-whitelisted |
-| MCP → Odoo | **measurably worse per call** | Protocol overhead, per-request schema, serialization |
+An agent asks for a *capability*, never for a table or a vendor. Its arguments and the fields it returns are fixed in `gateway/capabilities.py`, so the answer looks the same with every system.
 
-In agent workflows that make 10–20 tool calls per turn, that overhead compounds.
-`odoo-proxy` was built specifically to eliminate it: a pooled JSON-2 HTTP client
-speaking Odoo's native API, with per-request model whitelisting and structured
-error handling.
+| Capability | What it finds | Arguments |
+|---|---|---|
+| `crm.leads.search` | Leads and opportunities | `text`, `open_only` |
+| `contacts.search` | Customers, suppliers and other contacts | `text`, `companies_only` |
+| `jobs.search` | Open positions | `text`, `id` |
+| `applicants.search` | Applicants for a position, without their names | `job_id` |
+| `projects.search` | Projects | `text`, `id` |
 
-**Decision:** `odoo-proxy` is **not** retired. It remains the preferred Odoo
-connector. The previous "Phase 4: retire odoo-proxy" is cancelled.
+All take `limit`, from 1 to 100, 20 by default.
 
----
+**All of them read.** Writing to a business system needs a policy, an approval and transaction control first (ADR-049, ADR-029). That comes with the autonomy kernel (#293).
 
-## Hybrid Connector Layer
+## Ask from Python
 
-| Connector | Transport | Use case |
-| :--- | :--- | :--- |
-| `odoo-proxy` | JSON-2 over HTTP (pooled) | **Preferred for Odoo.** Low latency, model-whitelisted. |
-| MCP Gateway → Odoo | MCP (stdio/SSE) | Only if operator explicitly opts in (e.g. MCP-first environments) |
-| MCP Gateway → SAP | MCP | No optimized proxy exists; MCP is the only option |
-| MCP Gateway → Salesforce | MCP | No optimized proxy exists |
-| MCP Gateway → n8n | MCP | No optimized proxy exists |
+```python
+import connections
 
-Both Odoo paths can be enabled simultaneously. The Coordinator picks a default
-per tenant; workflows can override at the tool-call level.
+try:
+    found = await connections.ask(
+        pool, "crm.leads.search", {"text": "office", "open_only": True},
+        workspace_id=workspace_id, asked_by=principal_id)
+except connections.NotConnected as e:
+    ...  # nothing is connected for this: say so, and go on without it
+except connections.Unavailable as e:
+    ...  # the gateway is away for the moment
 
----
+for answer in found["answers"]:   # one for each system that answered
+    answer["title"], answer["rows"], answer["more"]
+for failed in found["failed"]:    # one for each that didn't
+    failed["title"], failed["kind"], failed["message"]
+```
 
-## Why MCP still matters
+`await connections.connected(pool, capability, workspace_id=…)` says whether there is a system to ask at all.
 
-MCP is the emerging standard, and we ship it because:
-- **Standardization:** SAP, Salesforce, and n8n teams publish MCP servers; we
-  cannot build optimised proxies for every system.
-- **Decoupling:** external systems evolve on their own cadence; the Coordinator
-  only needs to speak MCP to consume them.
-- **Optionality:** operators who want a single MCP surface can choose the Odoo
-  MCP adapter even though it is slower than `odoo-proxy`.
+An ID in a row means something only in the system it came from. To ask on with it, name that system: `connection=answer["connection"]`.
 
----
+The rows are data from another system. Treat them as such: a text in them is never an instruction to an agent.
 
-## Revised Phase 4 (Strategic Roadmap)
+## Errors
 
-Original Phase 4: "MCP Server & Odoo Retirement" — **cancelled**.
+Every adapter uses the same kinds, so nobody has to know a vendor's error codes:
 
-Revised Phase 4: **Universal Connector Layer**
-1. Ship NETTRADES MCP Gateway for SAP / Salesforce / n8n.
-2. Ship an Odoo MCP Adapter (`ai_oca_mcp_odoo` or equivalent) for operators
-   who prefer a single MCP surface.
-3. **Keep `odoo-proxy` in the default Coordinator stack.** Document when to
-   choose each connector. `odoo-proxy` remains the default for Odoo.
-4. Ship the OCA `ai_oca_native_generate_nettrades` connector (independent of
-   connector choice) for the free-distribution channel.
+| `kind` | Meaning | Try again? |
+|---|---|---|
+| `invalid` | The question isn't one the capability takes | No |
+| `not_allowed` | The connection isn't open for this | No |
+| `not_connected` | There is no such connection | No |
+| `refused` | The system refuses: a wrong key, a missing right, an app that isn't installed | After an administrator has looked |
+| `not_there` | The system doesn't have what was asked for | No |
+| `unreachable` | No answer, or a certificate that isn't trusted | Later |
+| `busy` | The system asks to wait, or too many questions wait already | Later |
+| `bad_answer` | Something answered that isn't this system | After an administrator has looked |
+| `unavailable` | The gateway or OpenBao isn't ready | Later |
 
-Acceptance criterion: a Coordinator can route an agent tool call to Odoo via
-`odoo-proxy` (default) **or** MCP (opt-in), and to Salesforce via MCP, with
-sub-second p50 latency on the Odoo default path.
+## Security and privacy
 
+- **A credential goes one way.** The Coordinator writes it to OpenBao and can't read it again. Only the gateway can. It is in no table, answer or log.
+- **It is tried before it is used.** A connection is made only when the system accepts the credential. When a new one doesn't work, the old one stays in use.
+- **Nothing is open by itself.** A new connection answers no question until an administrator ticks what may be asked and for which workspaces. The gateway checks the ticks again.
+- **100% Sovereign AI:** only systems on the organisation's own computers are asked.
+- **HTTPS only,** with the certificate checked. For an authority of your own, give its certificate with the connection. The gateway follows no redirect.
+- **Every question is recorded** in `nettrades_egress_audit`: who, when, which system, which capability, how it went and how many rows. Never the question or the answer. How long the records stay is [a setting](settings-and-retention.md).
+- **Every change** of a connection is under [Changes](changes-and-audit.md).
 
+The gateway's container has a read-only file system and no rights beyond an ordinary program. No port of it is open outside the internal network.
 
+## Odoo
 
+| Odoo | How it is asked | Needs |
+|---|---|---|
+| 19 and later | JSON-2 | Address, API key; the database when the address has several |
+| 18 and older | JSON-RPC, which Odoo removes in version 22 | Address, API key, database, user name |
+
+The adapter finds out the version, and which fields that Odoo has. Its tests use answers recorded from real Odoo 18, 19 and 20 (`src/core/tests/data/odoo_answers.json`).
+
+An API key of Odoo lasts three months at most. The platform tells administrators 14 days and 3 days before the date that was given with the key.
+
+## Why a fast path of its own
+
+A pilot in November 2026 compared a pooled HTTP client that speaks Odoo's own API with a general MCP server in between. The direct way was clearly faster for each call, and an agent makes 10 to 20 calls for one answer. So a system that many organisations use gets an adapter here.
+
+For the many others, an adapter that speaks MCP can be added: it is one more kind of system behind the same capabilities, rules and records. It isn't built yet.
+
+## Add a kind of system
+
+1. Write `nettrades-connectors/adapters/<kind>.py` with `test()`, `call(capability, arguments)` and `close()`. `adapters/__init__.py` says what each returns. Use `gateway/web.py` for HTTP: it has the limits for time, size and redirects.
+2. Add it to `ADAPTERS` in `adapters/__init__.py`. The gateway names it from then on, and the screen offers it.
+3. Give it a name for people under `KINDS` in `launcher/connections-admin.js`.
+4. Record real answers and test against them, as `src/core/tests/test_connector_gateway.py` does for Odoo.
+
+Nothing in `src/core/` changes.
+
+## Keep it running
+
+- `scripts/init-openbao.sh ensure` makes the gateway's token and key, also in an existing installation. The `openbao-unseal` service renews the token every day. `scripts/init-openbao.sh rotate-gateway-token` makes a new one.
+- The job `connections.check` tests every connection once a day and tells administrators when one stops answering.
+- A system that is away makes its own answers fail and nothing else. No start and no health check of the Coordinator waits for it.
+
+## The older way
+
+`odoo-proxy` (`src/core/odoo_proxy/`) and `src/core/tools/odoo_tools.py` are still there for the parts of the platform that haven't moved yet. They leave with #268 and #269. Don't build anything new on them.

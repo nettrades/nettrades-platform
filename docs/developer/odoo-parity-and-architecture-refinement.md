@@ -128,7 +128,8 @@ The 2026-12-17 review found the direction right; that still holds. These refinem
 | #275 | Changes reach every replica at once, and one audit view (R17, R18) |
 | #276 | Fairness checks, from `nettrades_fairness`: done |
 | #277 | Settings in one place, and retention of event tables (R20, R21) |
-| #265, #266, #267, #268, #269 | WireGuard peers, notifications, Connector Gateway, agent tools, removing Odoo from the stack |
+| #267 | [Connector Gateway](connector-architecture.md): done for reading |
+| #265, #266, #268, #269 | WireGuard peers, notifications, agent tools, removing Odoo from the stack |
 
 R19 (routes out of `app.py`), R22 (PgBouncer), R23 (HUB tenancy), R24 (one setup entry point) and R25 (generated clients) are follow-ups for the issues they touch. R24 starts in #261: `phase-deploy.sh` runs `init-keycloak.sh` after `init-openbao.sh`.
 

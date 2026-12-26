@@ -1,0 +1,720 @@
+# =============================================================================
+# FILE: src/core/connections.py
+# PURPOSE:
+#   The organisation's business systems, such as its ERP or CRM, as the
+#   platform sees them (#267, ADR-043). They are asked through the Connector
+#   Gateway (nettrades-connectors/), a service of its own; nothing here speaks
+#   to such a system or knows a vendor's name.
+#
+#       found = await connections.ask(pool, "crm.leads.search",
+#                                     {"text": "office"}, workspace_id=...,
+#                                     asked_by=...)
+#       found["answers"]   [{"connection", "title", "rows", "more"}]
+#       found["failed"]    [{"connection", "title", "kind", "message"}]
+#
+#   WHERE THINGS ARE. The address, what may be asked and by which workspaces:
+#   in nettrades_connection (migration 0037). The credential: in OpenBao. This
+#   service can write it there and can't read it again, so it can't lose it
+#   either. Address and credential are changed together or not at all.
+#
+#   WHO MAY ASK. A connection answers only when it is switched on, for the
+#   capabilities that an administrator has ticked, and for the workspaces it is
+#   for. In 100% Sovereign AI only systems in the organisation's own place are
+#   asked. The gateway checks the first two again.
+#
+#   ONLY QUESTIONS. No capability writes. That needs the policies, approvals
+#   and transactions of ADR-049 and ADR-029.
+#
+#   A system that is away makes one answer fail, and nothing else: no start, no
+#   health check and no route waits for it.
+#
+#   ORDER. OpenBao is written before the database, and never while a transaction
+#   is open. A question has to pass the rules in both, so whatever stops in
+#   between, nothing is open that shouldn't be. test() writes the rules again.
+#
+#   Every question is recorded in nettrades_egress_audit: who, when, which kind
+#   of question and how it went. Never the question or the answer.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+import re
+import secrets
+import ssl
+import time
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import urlsplit
+
+import httpx
+from psycopg.errors import UniqueViolation
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+import inference_providers
+import jobs
+import notifications
+import operational_mode
+
+_logger = logging.getLogger(__name__)
+
+PLACES = ("own", "cloud")  # the organisation's own computers, or a provider's
+# The gateway gives an answer or a reason within its own limits (20 seconds for
+# its turn, 20 for the answer); this is the end of all patience.
+TIMEOUT = httpx.Timeout(60.0, connect=3.0)
+AT_ONCE = 5  # systems asked at the same time for one question
+WARN_DAYS = (14, 3)  # before a credential ends
+MAX_CONNECTIONS = 100
+_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+_CAPABILITY = re.compile(r"[a-z]+(\.[a-z_]+){1,3}")
+_CHECK = "check-"  # the credential of a connection that is being tried
+
+
+class ConnectionProblem(Exception):
+    """Base class; the message is safe to show."""
+
+
+class Invalid(ConnectionProblem):
+    """A value is not valid (422)."""
+
+
+class Refused(ConnectionProblem):
+    """The system, or the mode, doesn't allow it (422)."""
+
+
+class Exists(ConnectionProblem):
+    """The name is taken (409)."""
+
+
+class NotFound(ConnectionProblem):
+    """There is no such connection (404)."""
+
+
+class Unavailable(ConnectionProblem):
+    """The gateway or OpenBao can't be reached (503)."""
+
+
+class NotConnected(ConnectionProblem):
+    """No connection answers this kind of question for this workspace."""
+
+
+class _Failed(Exception):
+    """What the gateway says about one system."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(message)
+        self.kind = kind
+
+
+# -----------------------------------------------------------------------------
+# OpenBao: written, never read
+# -----------------------------------------------------------------------------
+class Store(inference_providers.OpenBaoCredentialStore):
+    """secret/nettrades-connections/<name>/access and /rules."""
+
+    async def put(self, name: str, part: str, data: dict, *, new: bool = False):
+        """new: nothing may be there yet (check-and-set 0)."""
+        r = await self._call(
+            "POST",
+            f"/v1/{self._mount}/data/nettrades-connections/{name}/{part}",
+            json={"data": data} | ({"options": {"cas": 0}} if new else {}),
+        )
+        if new and r.status_code == 400 and "check-and-set" in r.text:
+            raise Exists(f"there is a credential for {name!r} already")
+        if r.status_code not in (200, 204):
+            raise Unavailable(f"OpenBao refused the write (HTTP {r.status_code})")
+
+    async def forget(self, name: str) -> None:
+        for part in ("rules", "access"):
+            r = await self._call(
+                "DELETE",
+                f"/v1/{self._mount}/metadata/nettrades-connections/{name}/{part}",
+            )
+            if r.status_code not in (200, 204, 404):
+                raise Unavailable(f"OpenBao refused the delete (HTTP {r.status_code})")
+
+    async def _call(self, method: str, path: str, **kw) -> httpx.Response:
+        try:
+            return await super()._call(method, path, **kw)
+        except inference_providers.CredentialStoreError as e:
+            raise Unavailable(str(e)) from None
+
+
+# -----------------------------------------------------------------------------
+# The gateway
+# -----------------------------------------------------------------------------
+class Gateway:
+    def __init__(self, url: str, key_file: str, *, transport=None):
+        self._key_file = Path(key_file) if key_file else None
+        self._client = httpx.AsyncClient(
+            base_url=url, transport=transport, timeout=TIMEOUT, follow_redirects=False
+        )
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+    async def _ask(self, method: str, path: str, body: Optional[dict] = None) -> dict:
+        try:
+            key = self._key_file.read_text().strip() if self._key_file else ""
+        except OSError:
+            key = ""
+        if not key:
+            raise Unavailable("the Connector Gateway isn't set up")
+        try:
+            r = await self._client.request(
+                method, path, json=body, headers={"Authorization": f"Bearer {key}"}
+            )
+            answer = r.json()
+        except (httpx.HTTPError, ValueError):
+            raise Unavailable("the Connector Gateway can't be reached") from None
+        if r.status_code == 200:
+            return answer
+        error = answer.get("error") if isinstance(answer, dict) else None
+        if r.status_code == 401 or not isinstance(error, dict):
+            raise Unavailable("the Connector Gateway refuses the Coordinator")
+        if error.get("kind") == "unavailable":
+            raise Unavailable(str(error.get("message")))
+        raise _Failed(str(error.get("kind")), str(error.get("message")))
+
+    async def capabilities(self) -> dict:
+        return await self._ask("GET", "/v1/capabilities")
+
+    async def test(self, name: str) -> dict:
+        return await self._ask("POST", f"/v1/connections/{name}/test")
+
+    async def call(self, name: str, capability: str, arguments: dict) -> dict:
+        body = {"capability": capability, "arguments": arguments}
+        return await self._ask("POST", f"/v1/connections/{name}/call", body)
+
+
+_store: Optional[Store] = None
+_gateway: Optional[Gateway] = None
+
+
+def configure(store: Optional[Store], gateway: Optional[Gateway]) -> None:
+    global _store, _gateway
+    _store, _gateway = store, gateway
+
+
+def configure_from(env) -> None:
+    configure(
+        Store.from_env(env),
+        Gateway(
+            env.get("NETTRADES_GATEWAY_URL") or "http://connector-gateway:8080",
+            env.get("NETTRADES_GATEWAY_KEY_FILE", ""),
+        ),
+    )
+
+
+async def close() -> None:
+    if _gateway is not None:
+        await _gateway.close()
+    configure(None, None)
+
+
+def _ready() -> tuple[Store, Gateway]:
+    if _store is None or _gateway is None:
+        raise Unavailable("connections aren't set up on this server")
+    return _store, _gateway
+
+
+# -----------------------------------------------------------------------------
+# What an administrator gives
+# -----------------------------------------------------------------------------
+def _text(value: Any, what: str, most: int, *, empty: bool = False) -> str:
+    text = value.strip() if isinstance(value, str) else None
+    if text is None or len(text) > most or not (text or empty):
+        raise Invalid(f"{what} must be a text of up to {most} characters")
+    if any(ord(c) < 32 for c in text):
+        raise Invalid(f"{what} must be one line")
+    return text
+
+
+def _access(spec: dict) -> dict:
+    """The address with the credential, checked."""
+    try:
+        endpoint = inference_providers.normalise_endpoint(spec.get("endpoint"))
+    except inference_providers.Invalid as e:
+        raise Invalid(str(e)) from None
+    key = spec.get("api_key")
+    if not isinstance(key, str) or not 8 <= len(key) <= 4096 or key != key.strip():
+        raise Invalid("api_key must be 8 to 4096 characters, without spaces around it")
+    ca = spec.get("ca") or ""
+    if ca:
+        if not isinstance(ca, str) or len(ca) > 20_000:
+            raise Invalid("ca must be a certificate in PEM")
+        try:
+            ssl.create_default_context(cadata=ca)
+        except (ssl.SSLError, ValueError):
+            raise Invalid("ca must be a certificate in PEM") from None
+    return {
+        "kind": _text(spec.get("kind"), "kind", 40),
+        "endpoint": endpoint,
+        "database": _text(spec.get("database") or "", "database", 100, empty=True),
+        "user": _text(spec.get("user") or "", "user", 200, empty=True),
+        "api_key": key,
+        "ca": ca,
+    }
+
+
+def _day(value: Any) -> Optional[dt.date]:
+    if value in (None, ""):
+        return None
+    try:
+        return dt.date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise Invalid("key_ends_on must be a date, such as 2027-03-31") from None
+
+
+async def _use_of(cur, spec: dict) -> dict:
+    """Who may ask what: capabilities, workspaces, enabled."""
+    capabilities = spec.get("capabilities")
+    if (
+        not isinstance(capabilities, list)
+        or len(capabilities) > 100
+        or not all(
+            isinstance(c, str) and _CAPABILITY.fullmatch(c) for c in capabilities
+        )
+    ):
+        raise Invalid("capabilities must be a list of names")
+    workspaces = spec.get("workspaces")
+    if workspaces is not None:
+        if (
+            not isinstance(workspaces, list)
+            or not 1 <= len(workspaces) <= 1000
+            or not all(isinstance(w, str) for w in workspaces)
+        ):
+            raise Invalid("workspaces must be a list of IDs, or null for all")
+        workspaces = sorted(set(workspaces))
+        await cur.execute(
+            "SELECT count(*) AS n FROM nettrades_workspace WHERE workspace_id = ANY(%s)",
+            (workspaces,),
+        )
+        if (await cur.fetchone())["n"] != len(workspaces):
+            raise Invalid("one of the workspaces doesn't exist")
+    if not isinstance(spec.get("enabled"), bool):
+        raise Invalid("enabled must be true or false")
+    return {
+        "title": _text(spec.get("title"), "title", 100),
+        "capabilities": sorted(set(capabilities)),
+        "workspaces": workspaces,
+        "enabled": spec["enabled"],
+    }
+
+
+# -----------------------------------------------------------------------------
+# Database
+# -----------------------------------------------------------------------------
+_COLUMNS = (
+    "name, title, kind, endpoint, place, capabilities, workspaces, enabled, available,"
+    " version, status, last_test_at, last_test_error, key_ends_on, created_by,"
+    " created_at, changed_by, changed_at"
+)
+
+
+async def _record(cur, action: str, name: str, detail: dict, changed_by: str) -> None:
+    await cur.execute(
+        "INSERT INTO nettrades_connection_change (action, target, detail, changed_by)"
+        " VALUES (%s, %s, %s, %s)",
+        (action, name, Jsonb(detail), changed_by),
+    )
+
+
+async def listed(pool) -> list[dict]:
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            f"SELECT {_COLUMNS} FROM nettrades_connection ORDER BY title, name"
+        )
+        return await cur.fetchall()
+
+
+async def _get(cur, name: str) -> dict:
+    await cur.execute(
+        f"SELECT {_COLUMNS} FROM nettrades_connection WHERE name = %s FOR UPDATE",
+        (name,),
+    )
+    found = await cur.fetchone()
+    if found is None:
+        raise NotFound("there is no such connection")
+    return found
+
+
+async def _put_rules(store: Store, name: str, row: dict) -> None:
+    rules = {k: row[k] for k in ("enabled", "capabilities")}
+    await store.put(name, "rules", rules)
+
+
+async def _forget(store: Store, name: str) -> None:
+    try:
+        await store.forget(name)
+    except Unavailable:
+        _logger.error("the credential of the connection %s was not removed", name)
+
+
+async def _allowed_place(pool, place: str) -> None:
+    """100% Sovereign AI: nothing leaves the organisation's own computers."""
+    mode = operational_mode.normalise((await operational_mode.read(pool))["mode"])
+    if place != "own" and mode == operational_mode.SOVEREIGN:
+        raise Refused(
+            "in the mode 100% Sovereign AI only systems on the organisation's own"
+            " computers are asked"
+        )
+
+
+async def _tried(store: Store, gateway: Gateway, access: dict) -> dict:
+    """What the system answers with this credential, before anything that is in
+    use changes. Raises Refused with the reason."""
+    name = _CHECK + secrets.token_hex(12)
+    await store.put(name, "access", access)
+    try:
+        return await gateway.test(name)
+    except _Failed as e:
+        raise Refused(str(e)) from None
+    finally:
+        await _forget(store, name)
+
+
+async def add(pool, spec: Any, *, changed_by: str) -> dict:
+    """Connect a system. Its credential is tried first."""
+    store, gateway = _ready()
+    if not isinstance(spec, dict):
+        raise Invalid("the connection must be an object")
+    name = spec.get("name")
+    if (
+        not isinstance(name, str)
+        or not _NAME.fullmatch(name)
+        or name.startswith(_CHECK)
+    ):
+        raise Invalid("name: lower-case letters, digits and '-', up to 63 characters")
+    if spec.get("place") not in PLACES:
+        raise Invalid(f"place must be one of {', '.join(PLACES)}")
+    title = _text(spec.get("title"), "title", 100)
+    access, ends = _access(spec), _day(spec.get("key_ends_on"))
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT count(*) AS n, count(*) FILTER (WHERE name = %s) AS taken"
+            " FROM nettrades_connection",
+            (name,),
+        )
+        there = await cur.fetchone()
+    if there["taken"]:
+        raise Exists(f"there is a connection named {name!r} already")
+    if there["n"] >= MAX_CONNECTIONS:
+        raise Refused(f"there are {MAX_CONNECTIONS} connections already")
+    await _allowed_place(pool, spec["place"])
+    found = await _tried(store, gateway, access)
+    await store.put(name, "access", access, new=True)
+    try:
+        async with pool.connection() as conn, conn.transaction():
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                "INSERT INTO nettrades_connection (name, title, kind, endpoint, place,"
+                " available, version, last_test_at, key_ends_on, created_by, changed_by)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, now(), %s, %s, %s)"
+                f" RETURNING {_COLUMNS}",
+                (name, title, access["kind"], access["endpoint"], spec["place"])
+                + (Jsonb(found["capabilities"]), found["version"], ends)
+                + (changed_by, changed_by),
+            )
+            row = await cur.fetchone()
+            detail = {k: access[k] for k in ("kind", "endpoint")}
+            await _record(
+                cur, "connect", name, detail | {"place": spec["place"]}, changed_by
+            )
+    except Exception as e:
+        await _forget(store, name)
+        if isinstance(e, UniqueViolation):
+            raise Exists(f"there is a connection named {name!r} already") from None
+        raise
+    return row
+
+
+async def change(pool, name: str, spec: Any, *, changed_by: str) -> dict:
+    """What may be asked, by which workspaces, and whether it is on."""
+    store, _ = _ready()
+    if not isinstance(spec, dict):
+        raise Invalid("the change must be an object")
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        old = await _get(cur, name)
+        new = await _use_of(cur, spec)
+    cannot = [c for c in new["capabilities"] if old["available"].get(c) != ""]
+    if cannot:
+        reason = old["available"].get(cannot[0]) or "this system doesn't have it"
+        raise Refused(f"{cannot[0]}: {reason}")
+    await _put_rules(store, name, new)
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        old = await _get(cur, name)
+        await cur.execute(
+            "UPDATE nettrades_connection SET title = %s, capabilities = %s,"
+            " workspaces = %s, enabled = %s, changed_by = %s, changed_at = now()"
+            f" WHERE name = %s RETURNING {_COLUMNS}",
+            (new["title"], new["capabilities"], new["workspaces"], new["enabled"])
+            + (changed_by, name),
+        )
+        row = await cur.fetchone()
+        differs = {k: v for k, v in new.items() if old[k] != v}
+        if differs:
+            await _record(cur, "change", name, differs, changed_by)
+    return row
+
+
+async def renew(pool, name: str, spec: Any, *, changed_by: str) -> dict:
+    """Another credential, with the address it is for. The old one goes on
+    being used when the new one doesn't work."""
+    store, gateway = _ready()
+    if not isinstance(spec, dict):
+        raise Invalid("the credential must be an object")
+    access, ends = _access(spec), _day(spec.get("key_ends_on"))
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        old = await _get(cur, name)
+    if access["kind"] != old["kind"]:
+        raise Invalid("a connection keeps its kind; add another one instead")
+    await _allowed_place(pool, old["place"])
+    found = await _tried(store, gateway, access)
+    await store.put(name, "access", access)
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        await _get(cur, name)
+        await cur.execute(
+            "UPDATE nettrades_connection SET endpoint = %s, available = %s, version = %s,"
+            " status = 'ok', last_test_error = '', last_test_at = now(),"
+            " key_ends_on = %s, changed_by = %s, changed_at = now()"
+            f" WHERE name = %s RETURNING {_COLUMNS}",
+            (access["endpoint"], Jsonb(found["capabilities"]), found["version"], ends)
+            + (changed_by, name),
+        )
+        row = await cur.fetchone()
+        await _record(
+            cur, "new_credential", name, {"endpoint": access["endpoint"]}, changed_by
+        )
+    return row
+
+
+async def remove(pool, name: str, *, changed_by: str) -> None:
+    """Forget the credential and the connection."""
+    store, _ = _ready()
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        await _get(cur, name)
+        await cur.execute("DELETE FROM nettrades_connection WHERE name = %s", (name,))
+        await _record(cur, "remove", name, {}, changed_by)
+    await _forget(store, name)
+
+
+async def test(pool, name: str) -> dict:
+    """Ask the system now whether it answers, and keep the result."""
+    store, gateway = _ready()
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        old = await _get(cur, name)
+    await _allowed_place(pool, old["place"])
+    await _put_rules(store, name, old)
+    try:
+        found, error = await gateway.test(name), ""
+    except _Failed as e:
+        found, error = None, str(e)
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "UPDATE nettrades_connection SET status = %s, last_test_error = %s,"
+            " last_test_at = now(), available = coalesce(%s, available),"
+            " version = coalesce(%s, version)"
+            f" WHERE name = %s RETURNING {_COLUMNS}",
+            ("failed" if error else "ok", error)
+            + (
+                (Jsonb(found["capabilities"]), found["version"])
+                if found
+                else (None,) * 2
+            )
+            + (name,),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise NotFound("there is no such connection")
+        if error and old["status"] == "ok" and row["enabled"]:
+            await notifications.notify(
+                cur,
+                kind="connection",
+                severity="warning",
+                title=f"{row['title']} doesn't answer",
+                body=error,
+                link="/admin?tab=connections",
+                roles=["admin"],
+            )
+    return row
+
+
+# -----------------------------------------------------------------------------
+# Asking
+# -----------------------------------------------------------------------------
+async def _note(
+    pool,
+    connection: dict,
+    capability: str,
+    *,
+    workspace_id: Optional[str],
+    asked_by: str,
+    result: str,
+    records: Optional[int],
+    ms: int,
+) -> None:
+    u = urlsplit(connection["endpoint"])
+    async with pool.connection() as conn:
+        await conn.execute(
+            "INSERT INTO nettrades_egress_audit (destination, port, protocol,"
+            " initiated_by, failed, workspace_id, connection, purpose, result, records,"
+            " duration_ms) VALUES (%s, %s, 'https', %s, %s, %s, %s, %s, %s, %s, %s)",
+            ((u.hostname or "")[:255], u.port or 443, asked_by[:255], result != "ok")
+            + (workspace_id, connection["name"], capability, result, records, ms),
+        )
+
+
+async def _fitting(
+    pool, capability: str, workspace_id: Optional[str]
+) -> tuple[list[dict], bool]:
+    """The connections that may be asked, and whether the mode excludes others."""
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT name, title, endpoint, place FROM nettrades_connection"
+            " WHERE enabled AND %s = ANY(capabilities)"
+            " AND (workspaces IS NULL OR %s = ANY(workspaces)) ORDER BY name",
+            (capability, workspace_id or ""),
+        )
+        found = await cur.fetchall()
+    if any(c["place"] != "own" for c in found):
+        try:
+            await _allowed_place(pool, "cloud")
+        except Refused:
+            return [c for c in found if c["place"] == "own"], True
+    return found, False
+
+
+async def what_can_be_asked() -> tuple[dict, str]:
+    """The capabilities and the kinds of system that the gateway has, and what
+    is wrong with it."""
+    try:
+        _, gateway = _ready()
+        return await gateway.capabilities(), ""
+    except (Unavailable, _Failed) as e:
+        return {"kinds": [], "capabilities": {}}, str(e)
+
+
+async def connected(pool, capability: str, *, workspace_id: Optional[str]) -> bool:
+    """Whether there is a system to ask."""
+    return _gateway is not None and bool(
+        (await _fitting(pool, capability, workspace_id))[0]
+    )
+
+
+async def ask(
+    pool,
+    capability: str,
+    arguments: dict,
+    *,
+    workspace_id: Optional[str],
+    asked_by: str,
+    connection: Optional[str] = None,
+) -> dict:
+    """Ask every system that may answer this, or only the one named: an ID that
+    came from a system means something only there. Raises NotConnected when
+    there is none, and Unavailable when the gateway is away."""
+    fitting, others = await _fitting(pool, capability, workspace_id)
+    if connection is not None:
+        fitting = [c for c in fitting if c["name"] == connection]
+    if not fitting:
+        raise NotConnected(
+            "the connected system isn't on the organisation's own computers, so it"
+            " isn't asked in the mode 100% Sovereign AI"
+            if others
+            else "no business system is connected for this"
+        )
+    _, gateway = _ready()
+    turns = asyncio.Semaphore(AT_ONCE)
+
+    async def one(connection: dict) -> dict:
+        async with turns:
+            began, result, rows = time.monotonic(), "failed", None
+            named = {"connection": connection["name"], "title": connection["title"]}
+            try:
+                answer = await gateway.call(connection["name"], capability, arguments)
+                rows, result = answer["rows"], "ok"
+                return named | {"rows": rows, "more": bool(answer["more"])}
+            except _Failed as e:
+                result = e.kind
+                return named | {"kind": e.kind, "message": str(e)}
+            except Unavailable:
+                result = "unavailable"
+                raise
+            finally:
+                await _note(
+                    pool,
+                    connection,
+                    capability,
+                    workspace_id=workspace_id,
+                    asked_by=asked_by,
+                    result=result,
+                    records=None if rows is None else len(rows),
+                    ms=round((time.monotonic() - began) * 1000),
+                )
+
+    said = await asyncio.gather(*(one(c) for c in fitting), return_exceptions=True)
+    for s in said:
+        if isinstance(s, BaseException):
+            raise s
+    return {
+        "answers": [s for s in said if "rows" in s],
+        "failed": [s for s in said if "rows" not in s],
+    }
+
+
+# -----------------------------------------------------------------------------
+# Every day
+# -----------------------------------------------------------------------------
+async def _tell_of_ending_keys(pool) -> None:
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        await cur.execute(
+            "SELECT name, title, key_ends_on, key_ends_on - current_date AS days"
+            " FROM nettrades_connection WHERE enabled"
+            " AND key_ends_on - current_date = ANY(%s)",
+            (list(WARN_DAYS),),
+        )
+        for c in await cur.fetchall():
+            await notifications.notify(
+                cur,
+                kind="connection",
+                severity="warning",
+                title=f"The credential of {c['title']} ends in {c['days']} days",
+                body=f"It ends on {c['key_ends_on']}. Make a new one in that system"
+                " and give it under Connections.",
+                link="/admin?tab=connections",
+                roles=["admin"],
+            )
+
+
+@jobs.job(
+    "connections.check",
+    "Tests the connected business systems, and tells when a credential ends",
+    every=24 * 3600,
+)
+async def _check_all(work: jobs.Work) -> None:
+    if work.attempt == 1:  # said once, also when the rest is tried again
+        await _tell_of_ending_keys(work.pool)
+    if _gateway is None:
+        return
+    for c in await listed(work.pool):
+        if c["enabled"]:
+            try:
+                await test(work.pool, c["name"])
+            except (Refused, NotFound):
+                continue  # not in this mode, or removed meanwhile

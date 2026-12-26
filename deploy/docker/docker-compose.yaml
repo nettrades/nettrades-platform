@@ -397,6 +397,10 @@ services:
       - NETTRADES_KEYCLOAK_URL=http://keycloak:8080
       - NETTRADES_PEOPLE_SECRET_FILE=/run/people/keycloak_client_secret
       - NETTRADES_WEB_URL=https://${DOMAIN}
+      # The organisation's business systems (#267) are asked through the
+      # Connector Gateway below. Nothing here waits for it.
+      - NETTRADES_GATEWAY_URL=http://connector-gateway:8080
+      - NETTRADES_GATEWAY_KEY_FILE=/run/gateway/key
     ports:
       # NODEs on this computer send their signed /nodes/heartbeat here. Same HUB_BIND_IP rule as Odoo above. NODEs enrolled with a
       # join token use 8443 below; on this port their requests are refused
@@ -422,6 +426,8 @@ services:
       # Mounted into this service only: the Coordinator stores provider
       # credentials with it.
       - ./secrets/provider:/run/provider:ro
+      # What it shows the Connector Gateway (#267).
+      - ./secrets/gateway-key:/run/gateway:ro
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
@@ -755,6 +761,49 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 30s
       timeout: 10s
+      retries: 3
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # 10a. CONNECTOR GATEWAY - the one way to business systems (#267, ADR-043)
+  # =========================================================================
+  # Asks the organisation's ERP or CRM for the Coordinator. The administrator
+  # connects a system under Connections; without one it only waits. It alone can
+  # read those credentials from OpenBao, it has no other secret, and it writes
+  # nothing to its disk.
+  # =========================================================================
+  connector-gateway:
+    build: ../../nettrades-connectors
+    container_name: connector-gateway
+    restart: unless-stopped
+    # Must be able to read the 0600 files, as openbao-unseal does.
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    networks:
+      - internal
+    environment:
+      - OPENBAO_ADDR=http://openbao:8200
+      - OPENBAO_TOKEN_FILE=/run/connectors/openbao_token
+      - GATEWAY_KEY_FILE=/run/gateway/key
+    volumes:
+      - ./secrets/connectors:/run/connectors:ro
+      - ./secrets/gateway-key:/run/gateway:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    mem_limit: 512m
+    pids_limit: 200
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
       retries: 3
     security_opt:
       - no-new-privileges:true
@@ -1344,6 +1393,7 @@ services:
       - ./secrets/unseal:/openbao/unseal:ro
       - ./secrets/app:/openbao/token:ro
       - ./secrets/provider:/openbao/provider:ro
+      - ./secrets/connectors:/openbao/connectors:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -1397,6 +1447,8 @@ services:
             renew recovery /openbao/unseal/openbao_recover_token rotate-recover
             # The Coordinator keeps the providers' credentials with it (#180).
             renew provider /openbao/provider/openbao_provider_token rotate-provider-token
+            # The Connector Gateway reads the business systems' credentials.
+            renew gateway /openbao/connectors/openbao_token rotate-gateway-token
             next_renewal=$$((now + again))
           fi
           sleep 30

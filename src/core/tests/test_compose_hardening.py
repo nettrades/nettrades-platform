@@ -153,6 +153,22 @@ def test_application_services_mount_only_the_read_only_token_directory(services)
         assert mounts == ["./secrets/app:/run/secrets:ro"], (name, mounts)
 
 
+def test_only_the_gateway_can_read_the_credentials_of_connections(services):
+    """And the key that opens the gateway is in it and in its one caller (#267)."""
+
+    def users(folder):
+        return {n for n, s in services.items() for m in _mounts(s) if folder in m}
+
+    assert users("./secrets/connectors") == {"connector-gateway", "openbao-unseal"}
+    assert users("./secrets/gateway-key") == {"connector-gateway", "langgraph-server"}
+    gateway = services["connector-gateway"]
+    assert all(m.endswith(":ro") for m in _mounts(gateway))
+    assert gateway["read_only"] and gateway["cap_drop"] == ["ALL"]
+    assert not gateway.get("ports") and not gateway.get("labels")
+    assert "depends_on" not in gateway
+    assert "connector-gateway" not in services["langgraph-server"].get("depends_on", {})
+
+
 def test_sidecar_mounts_are_read_only_and_uid_is_configurable(services):
     sc = services["openbao-unseal"]
     assert all(m.endswith(":ro") for m in _mounts(sc)), _mounts(sc)

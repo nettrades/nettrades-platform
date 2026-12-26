@@ -1,25 +1,22 @@
 # NETTRADES Odoo Connector — Retired Bridge and Current Connector Path
 
 **Status:** The in-Odoo `nettrades_bridge` addon and the old local/remote routing
-are **retired**. They are not the current Odoo integration and must not receive
-new features. The current path is the **Connector layer**: `odoo-proxy` for Odoo,
-and MCP for SAP, Salesforce and n8n.
-
-This page replaces the earlier “current state” description that presented
-`nettrades_bridge` as the platform switchboard.
+are **retired** and must not receive new features. An organisation's own Odoo is
+asked through the [Connector Gateway](connector-architecture.md), which an
+administrator sets up on the screen
+([how](../user/business-systems.md)). `odoo-proxy`, described below, serves the
+parts of the platform that still use the Odoo installed with it, until #268 and
+#269 remove them.
 
 ## What exists now
 
 | Concern | Current implementation |
 |---|---|
 | Odoo access | `odoo-proxy` — JSON-2 on Odoo 19+, JSON-RPC on Odoo 8–18; pooled, model-whitelisted |
-| Long-tail systems | MCP Gateway — SAP, Salesforce, n8n; Odoo MCP is opt-in and slower |
+| Other systems | An adapter each in the [Connector Gateway](connector-architecture.md); only Odoo has one today |
 | Routing and failover | Coordinator owns routing and the six-tier failover policy; the connector only returns errors |
 | Secrets | `.env` bootstrap plus OpenBao for operator secrets |
 | Audit | Coordinator audit tables, not an Odoo bridge log |
-
-`odoo-proxy` is **not** retired. The earlier “Phase 4: retire odoo-proxy” plan was
-cancelled. See [`connector-architecture.md`](connector-architecture.md).
 
 ## Retired: `nettrades_bridge`
 
@@ -62,21 +59,17 @@ it.
 | Odoo access | Odoo controller, in-process ORM | `odoo-proxy` container, JSON-2 / JSON-RPC |
 | Auth | per-company Odoo API key | scoped service identity / OpenBao-backed secrets |
 | Routing decision | `bridge_mode` on company | Coordinator policy + `ConnectorRegistry` |
-| Long-tail systems | none | MCP servers for SAP, Salesforce, n8n |
-| Endpoint surface | `/api/bridge/*` | `/jsonrpc`, `/json/2/*` on `odoo-proxy`; `/mcp/*` on the gateway |
+| Endpoint surface | `/api/bridge/*` | `/jsonrpc`, `/json/2/*` on `odoo-proxy` |
 | Config | Odoo settings / `ir.config_parameter` | `.env` bootstrap + OpenBao |
 | Audit | `nettrades_bridge_usage_log` | Coordinator audit / egress audit |
 | Session handling | Odoo session | Valkey-backed sessions in `odoo-proxy` |
 
 ## For new code
 
-- **From `src/core/`**: use `src/core/odoo_proxy/` client code. Do not call Odoo
-  directly and do not use `nettrades_bridge`.
-- **From a new Odoo addon**: call `odoo-proxy` over HTTP, not in-process ORM.
-- **From SAP, Salesforce or n8n**: write an MCP server. See the connector
-  architecture.
-- **From the Launcher or `nettrades-ui`**: talk to `odoo-proxy` on port 8090,
-  not to Odoo on 8069.
+Ask by capability through `connections.ask()`; see
+[Ask from Python](connector-architecture.md#ask-from-python). A system other than
+Odoo needs [an adapter](connector-architecture.md#add-a-kind-of-system). Don't
+call Odoo or `odoo-proxy` directly, and don't use `nettrades_bridge`.
 
 ## Historical migration note
 
@@ -88,7 +81,7 @@ deployment instruction.
 ## Cross-references
 
 - [`connector-architecture.md`](connector-architecture.md) — current connector
-  layer, performance constraint, and the cancelled `odoo-proxy` retirement
+  layer
 - [`odoo-exit-plan.md`](odoo-exit-plan.md) — why Odoo leaves the core and how
   the Connector Gateway replaces the old bridge
 - [`architecture.md`](architecture.md) — top-level system architecture
