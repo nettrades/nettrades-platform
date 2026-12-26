@@ -55,6 +55,8 @@ def _installer_and_launcher_files():
     files = sorted((REPO / "scripts").glob("*.sh"))
     files += sorted((REPO / "scripts" / "lib").glob("*.sh"))
     files += sorted((REPO / "launcher").glob("*.js"))
+    files += sorted((REPO / "launcher" / "main").glob("*.js"))
+    files += sorted((REPO / "launcher" / "page").glob("*.js"))
     files += sorted((REPO / "launcher").glob("*.html"))
     return files
 

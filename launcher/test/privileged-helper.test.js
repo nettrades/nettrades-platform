@@ -98,13 +98,38 @@ test('only on Linux', () => {
     assert.strictEqual(r.ok, false);
 });
 
-test('main.js runs sudo only through the helper check, and the helper is packaged', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    assert.ok(!src.includes("path.join(PROJECT_ROOT, 'scripts', 'wireguard-manager.sh')"));
-    const sudoCalls = src.match(/spawn\('sudo', \[/g) || [];
-    const checked = src.match(/spawn\('sudo', \[helper\.path,/g) || [];
-    assert.ok(sudoCalls.length > 0);
-    assert.strictEqual(checked.length, sudoCalls.length);
+test('the main process runs sudo in one place, never with a password, and a script only from the checked folder', () => {
+    const src = require('./page-source').mainSource();
+    assert.ok(!/'scripts'\s*,\s*'wireguard-manager\.sh'/.test(src), 'never from the platform folder');
+    // One call, with -n: where sudo would ask, it fails instead of asking.
+    assert.strictEqual((src.match(/'sudo'/g) || []).length, 1);
+    assert.match(src, /execFile\('sudo', \['-n', \.\.\.words\]/);
+    // Windows has no sudo: WSL and Ubuntu are installed with its own question.
+    assert.match(src, /for \(const \[name, words\] of \[\['install-wsl', '--install --no-distribution'\], \['install-ubuntu', '--install -d Ubuntu-24\.04'\]\]\)/);
+    const uses = [...src.matchAll(/await asAdministrator\(([^)]*)\)/g)].map((m) => m[1]);
+    assert.deepStrictEqual(uses, ['words', "['wg', 'show']", 'words']);
+    assert.match(src, /const helper = resolvePrivilegedHelper\('wireguard-manager\.sh'\);\s*if \(!helper\.ok\) return [^\n]*\n[^\n]*\n\s*const words = \[helper\.path, /);
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
     assert.ok(pkg.build.files.includes('privileged-helper.js'));
+});
+
+test('the computers of the private network come from what `wg show` prints', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'main', 'vpn.js'), 'utf8');
+    const peersOf = require('node:vm').runInNewContext(`(${require('./page-source').part(src, 'function peersOf(')})`);
+    const said = `interface: wg0
+  public key: AAAA=
+  listening port: 51820
+
+peer: BBBB=
+  endpoint: 203.0.113.9:51820
+  allowed ips: 10.10.10.2/32
+  latest handshake: 1 minute, 4 seconds ago
+  transfer: 1.20 MiB received, 3.10 MiB sent
+
+peer: CCCC=
+  allowed ips: 10.10.10.3/32
+`;
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(peersOf(said))), [
+        { key: 'BBBB=', address: '10.10.10.2/32', seen: '1 minute, 4 seconds ago' }, { key: 'CCCC=', address: '10.10.10.3/32', seen: '' }]);
+    assert.strictEqual(peersOf('').length, 0);
 });

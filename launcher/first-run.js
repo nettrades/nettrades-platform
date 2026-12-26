@@ -3,7 +3,7 @@
 // PURPOSE:
 //   The first-run welcome's recommendation (#302, part of #296): the best
 //   model from the catalogue for this computer, and a short description of
-//   the hardware. Pure functions; main.js calls them with the daemon's
+//   the hardware. Pure functions; the main process calls them with the daemon's
 //   GET /v1/gpus answer and os.totalmem(), and the tests with fakes.
 //
 //   Candidates: catalogue entries with recommended: true and a pinned
@@ -34,6 +34,13 @@ const { READ_LIMIT, CPU_RAM_FRACTION, readBytes, unreadable, capacity, needMiB: 
 const MIB = 1024 * 1024;
 const FALLBACK_ID = 'qwen3.5-2b-q4_k_m';
 
+// What stays free on the drive after a download: a full drive stops more
+// than the Launcher.
+const DISK_KEPT = 1024 * MIB;
+
+/** Whether a download has room. A size or a drive that isn't known doesn't stop it. */
+const hasRoom = (sizeBytes, freeBytes) => !(freeBytes >= 0) || !(sizeBytes > 0) || sizeBytes + DISK_KEPT <= freeBytes;
+
 /** The recommended models with a pinned digest, from the simplest to the best. */
 function candidates(catalog) {
     return (Array.isArray(catalog) ? catalog : [])
@@ -41,12 +48,14 @@ function candidates(catalog) {
 }
 
 /**
- * recommend({ catalog, gpuResult, gpuError, totalRamBytes, freeRamBytes })
+ * recommend({ catalog, gpuResult, gpuError, totalRamBytes, freeRamBytes, freeDiskBytes })
  *   -> { entry, fits, reason, now, budgetMiB, kind }
  * entry is null only when the catalogue has no candidate. now is '' or a
- * remark about the memory that is free at this moment.
+ * remark about the memory that is free at this moment. freeDiskBytes is the
+ * room on the drive for models; without it, or below zero, it is not known
+ * and doesn't count.
  */
-function recommend({ catalog, gpuResult, gpuError, totalRamBytes = 0, freeRamBytes } = {}) {
+function recommend({ catalog, gpuResult, gpuError, totalRamBytes = 0, freeRamBytes, freeDiskBytes = -1 } = {}) {
     const list = candidates(catalog);
     if (list.length === 0) {
         return { entry: null, fits: false, reason: 'The catalogue has no recommended model.', now: '', budgetMiB: -1, kind: 'none' };
@@ -68,13 +77,22 @@ function recommend({ catalog, gpuResult, gpuError, totalRamBytes = 0, freeRamByt
         return { entry: list[0], fits: false, now: '', budgetMiB, kind,
             reason: `Even the smallest model may not fit: it needs about ${gb(needMiB(list[0]))} GB. ${has} It is offered anyway; close other programs first.` };
     }
-    const entry = fitting[fitting.length - 1];
+    const best = fitting[fitting.length - 1];
+    const withRoom = fitting.filter((e) => hasRoom(e.approx_size_bytes, freeDiskBytes));
+    const free = `The drive for models has ${gb(Math.floor(freeDiskBytes / MIB))} GB free.`;
+    if (withRoom.length === 0) {
+        return { entry: fitting[0], fits: false, now: '', budgetMiB, kind,
+            reason: `There is too little room for a model. ${free} The smallest one for this computer needs ${gb(Math.ceil(fitting[0].approx_size_bytes / MIB))} GB: make room first.` };
+    }
+    const entry = withRoom[withRoom.length - 1];
     const need = needMiB(entry);
     const now = freeMiB >= 0 && freeMiB < need
         ? `Only ${gb(freeMiB)} GB is free right now. Close other programs that use much ${kind === 'vram' ? 'graphics memory, such as games,' : 'memory'} before you start the model.`
         : '';
     return { entry, fits: true, now, budgetMiB, kind,
-        reason: `The best of our recommended models for this computer: it needs about ${gb(need)} GB. ${has}` };
+        reason: entry === best
+            ? `The best of our recommended models for this computer: it needs about ${gb(need)} GB. ${has}`
+            : `The best one that there is room for. ${free} This computer could also run ${best.name}, a download of ${gb(Math.ceil(best.approx_size_bytes / MIB))} GB.` };
 }
 
 /** { gpu, ram }: one line each, for the welcome's "This computer" step. */
@@ -91,4 +109,4 @@ function hardwareSummary({ gpuResult, gpuError, totalRamBytes = 0 } = {}) {
     return { gpu, ram };
 }
 
-module.exports = { recommend, hardwareSummary, candidates, readBytes, READ_LIMIT, FALLBACK_ID };
+module.exports = { recommend, hasRoom, hardwareSummary, candidates, readBytes, READ_LIMIT, FALLBACK_ID };

@@ -30,14 +30,14 @@ process.env.NT_TEST_PIN = PIN;
 app.whenReady().then(async () => {
     const { js, until, violations } = await open('tokens-stub-preload.js');
     const checks = {};
-    const rows = "[...document.querySelectorAll('#tokens-content .token-table tbody tr')]";
+    const rows = "[...document.querySelectorAll('#tokens-content .token-row')]";
     const calls = async (name) => (await js('window.__tokenCalls()')).filter((c) => c.name === name).map((c) => c.args);
 
-    await js("window.confirm = () => true; switchTab('tokens'); 0;");
+    await js("switchTab('tokens'); 0;");
     await until('the open token', `${rows}.length === 1`);
     checks.listsOpenTokens = await js(`(() => {
         const [row] = ${rows};
-        return row.textContent.includes('GPU worker') && row.textContent.includes('open') && !!row.querySelector('.btn-revoke-token');
+        return row.textContent.includes('GPU worker') && row.querySelector('.chip').textContent === 'Open' && !!row.querySelector('.btn-revoke-token');
     })()`);
 
     await js("document.getElementById('tokens-show-closed').click(); 0;");
@@ -53,15 +53,18 @@ app.whenReady().then(async () => {
     await until('the new token', "(document.getElementById('token-plaintext') || {}).textContent");
     checks.showsTheTokenOnce = await js(`document.getElementById('token-plaintext').textContent === ${JSON.stringify(TOKEN)}
         && document.querySelector('.token-pin').textContent.includes(${JSON.stringify(PIN)})
-        && document.getElementById('btn-token-submit').disabled === true`);
+        && !document.getElementById('btn-token-submit').checkVisibility()`);
     await js("document.getElementById('btn-save-token').click(); 0;");
     await until('the token being saved', "window.__tokenCalls().some((c) => c.name === 'saveEnrolmentToken')");
-    await js("closeModal(); 0;");
+    await js("closeDialog(); 0;");
     await until('the token being forgotten', "window.__tokenCalls().some((c) => c.name === 'forgetEnrolmentToken')");
     checks.tokenGoneFromThePage = await js(`!document.documentElement.outerHTML.includes(${JSON.stringify(TOKEN.slice(5, 40))})`);
 
     await until('the list again', `${rows}.some((r) => r.querySelector('.btn-revoke-token'))`);
     await js("document.querySelector('#tokens-content .btn-revoke-token').click(); 0;");
+    await until('the question', "document.querySelector('.dialog .btn-danger')");
+    checks.revokingAsksFirst = (await calls('revokeToken')).length === 0;
+    await js("document.querySelector('.dialog .btn-danger').click(); 0;");
     await until('the token being revoked', "window.__tokenCalls().some((c) => c.name === 'revokeToken')");
 
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

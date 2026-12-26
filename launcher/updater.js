@@ -22,8 +22,9 @@
 //   (update-signature.js). Until then autoInstallOnAppQuit stays off.
 //
 //   Installing (ADR-041, standalone NODE). A downloaded update installs
-//   silently at the next quit or restart; the Launcher never restarts by
-//   itself and never asks with a dialog. Once an update has waited
+//   silently at the next quit or restart; the Launcher never asks with a
+//   dialog, and restarts by itself only in hours that the person chose for
+//   it, while nobody uses the computer (restartDue). Once an update has waited
 //   NOTICE_AFTER_MS (24 h) without installing, the page shows a
 //   non-blocking "Restart to finish the update" notice (noticeDue); only
 //   the person's "Restart now" installs it before the next quit. ADR-041
@@ -55,6 +56,7 @@ const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const FIRST_CHECK_DELAY_MS = 5000;
 const NOTICE_AFTER_MS = 24 * 60 * 60 * 1000;
 const NOTICE_CHECK_INTERVAL_MS = 10 * 60 * 1000;
+const IDLE_SECONDS = 15 * 60;
 
 /**
  * True when the "Restart to finish the update" notice should show: an
@@ -130,6 +132,23 @@ function packageType(resourcesPath, { readFile = (p) => fs.readFileSync(p, 'utf8
     }
 }
 
+// The hours in which a waiting update may restart the Launcher, when the
+// person asked for that. Off at first (ADR-041: no restart unasked).
+const hourOf = (v) => Number.isInteger(v) && v >= 0 && v <= 23;
+const validPlan = (p) => !!p && typeof p.restart === 'boolean' && hourOf(p.from) && hourOf(p.to) && p.from !== p.to;
+const planOf = (p) => (validPlan(p) ? { restart: p.restart, from: p.from, to: p.to } : { restart: false, from: 2, to: 5 });
+
+/**
+ * True when a waiting update may restart the Launcher now: the person asked
+ * for it, it is one of their hours, and nobody has used the computer for a
+ * while. The hours may go past midnight. now is a Date in local time.
+ */
+function restartDue({ plan, downloadedAt, now, idleSeconds }) {
+    if (!plan.restart || downloadedAt === null || idleSeconds < IDLE_SECONDS) return false;
+    const hour = now.getHours();
+    return plan.from < plan.to ? hour >= plan.from && hour < plan.to : hour >= plan.from || hour < plan.to;
+}
+
 /**
  * Returns { enabled: true } or { enabled: false, reason } for this install.
  * Pure apart from reading <resources>/package-type, so it is unit-tested.
@@ -137,7 +156,7 @@ function packageType(resourcesPath, { readFile = (p) => fs.readFileSync(p, 'utf8
 function updateSupport({ isPackaged, platform = process.platform, env = process.env,
     resourcesPath = process.resourcesPath, readFile,
     signingKey = require('./update-signing-key').UPDATE_SIGNING_PUBLIC_KEY,
-    policy = { autoUpdate: true } } = {}) {
+    policy = { autoUpdate: true }, hasFeed = true } = {}) {
     const off = (reason) => ({ enabled: false, reason });
     if (!isPackaged) return off('development run (the app is not packaged)');
     if (env.NETTRADES_DISABLE_AUTO_UPDATE === '1') return off('turned off by your administrator (NETTRADES_DISABLE_AUTO_UPDATE=1)');
@@ -153,10 +172,21 @@ function updateSupport({ isPackaged, platform = process.platform, env = process.
         // checked (update-signature.js, #193); without a key nothing can be.
         if (!signingKey) return off('no update signing key is built into this Launcher');
     }
+    if (!hasFeed) return off('this copy was not made by an installer, so it does not know where its updates are');
     return { enabled: true };
 }
 
+/** Why looking for an update failed, for a person. The log has the whole error. */
+function plainError(message) {
+    const text = String(message || '').trim();
+    if (/net::ERR_|ENOTFOUND|EAI_AGAIN|ECONN|ETIMEDOUT|ENETUNREACH/.test(text)) return 'the internet, or the page with the updates, could not be reached';
+    if (/\b404\b|No published versions/.test(text)) return 'no new version has been published there yet';
+    const line = text.split('\n')[0].trim();
+    return line.length > 160 ? `${line.slice(0, 159)}…` : line || 'unknown error';
+}
+
 module.exports = {
-    updateSupport, packageType, noticeDue, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
+    IDLE_SECONDS,
+    updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
     CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, NOTICE_AFTER_MS, NOTICE_CHECK_INTERVAL_MS,
 };

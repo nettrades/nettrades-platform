@@ -13,8 +13,8 @@
 //   The mode itself is shown and changed with three buttons, which take what
 //   they need from here (mode-switch.js).
 //
-//   index.html loads it as a plain script (PolicyView), before page.js;
-//   main.js and the tests load it through module.exports.
+//   index.html loads it as a plain script (PolicyView);
+//   the main process and the tests load it through module.exports.
 // =============================================================================
 
 (function (root) {

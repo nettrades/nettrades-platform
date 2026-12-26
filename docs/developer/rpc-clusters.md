@@ -85,8 +85,8 @@ notices it only after about 15 seconds, while it is writing an answer.
       -d '{"node_keys": ["nd_01J...", "nd_01K..."]}'
     ```
 
-5. Start it: **Start** in the admin console (Cluster) or in the Launcher's
-   Cluster tab, or `POST /rpc-clusters/1/start`. The Coordinator refuses at
+5. Start it: **Start** in the admin console (Cluster) or in the Launcher
+   (Computers, Cluster), or `POST /rpc-clusters/1/start`. The Coordinator refuses at
    once (`409`) when the computers couldn't hold the model even all together.
 
 The answer to each request, and `GET /rpc-clusters`, say what the engine is

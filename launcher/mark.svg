@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The N of NETTRADES as three computers that are joined. -->
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4d8bff"/><stop offset="1" stop-color="#2255d6"/></linearGradient></defs>
+  <rect width="32" height="32" rx="8" fill="url(#g)"/>
+  <path d="M10 22.500V9.500l12 13V9.500" fill="none" stroke="#fff" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#fff"><circle cx="10" cy="22.500" r="2.600"/><circle cx="10" cy="9.500" r="2.600"/><circle cx="22" cy="22.500" r="2.600"/><circle cx="22" cy="9.500" r="2.600"/></g>
+</svg>

@@ -121,6 +121,7 @@ app.whenReady().then(async () => {
     await until('the same step again', `(${command} || '').endsWith('modules add scanner')`);
     await press('Add', '.deploy-plan');
     await until('it runs again', 'window.api.testStarted().length === 3');
+    await until('that it can be cancelled', "[...document.querySelectorAll('.deploy-run button')].some((b) => b.textContent === 'Cancel' && !b.disabled)");
     await press('Cancel');
     await until('it is cancelled', "/^Cancelled/.test(document.querySelector('.deploy-result')?.textContent)");
     await press('Close');

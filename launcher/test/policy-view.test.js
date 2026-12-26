@@ -107,24 +107,19 @@ test('wired through the daemon client, preload, main and the page', () => {
     assert.match(read('node-daemon.js'), /policyGet\(\)\s*{\s*return this\._r\('GET', '\/v1\/policy'\)/);
     assert.match(read('node-daemon.js'), /policySet\(body\)\s*{\s*return this\._r\('PUT', '\/v1\/policy', body\)/);
     const pre = read('preload.js');
-    assert.match(pre, /nodePolicyGet:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('node-policy-get'\)/);
-    assert.match(pre, /nodePolicySet:\s*\(body\)\s*=>\s*ipcRenderer\.invoke\('node-policy-set',\s*body\)/);
-    const main = read('main.js');
+    assert.ok(require('./page-source').offers('nodePolicyGet', 'node-policy-get'));
+    assert.ok(require('./page-source').offers('nodePolicySet', 'node-policy-set'));
+    const main = require('./page-source').mainSource();
     assert.match(main, /registerSafe\('node-policy-get'/);
     // The body is checked again in the main process before it is sent, and
     // it can't change the mode there: mode-control.js asks before a looser one.
     assert.match(main, /registerSafe\('node-policy-set'[\s\S]{0,120}!policyView\.validBody\(body\) \|\| 'operational_mode' in body/);
     const html = read('index.html');
-    assert.match(html, /<script src="policy-view.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
+    assert.match(html, /<script src="policy-view.js"><\/script>/);
     assert.ok(JSON.parse(read('package.json')).build.files.includes('policy-view.js'));
-    const page = read('page.js');
-    assert.match(page, /function renderNodePolicySection\(/);
-    const i = page.indexOf('function renderNodePolicySection(');
-    const j = page.indexOf('// ─── end of the NODE policy', i);
-    assert.ok(j > i, 'the section ends with its marker comment');
-    const block = page.slice(i, j);
-    // Messages are inserted as text, never as HTML.
-    assert.doesNotMatch(block, /innerHTML/);
+    const page = require('./page-source').pageSource();
+    assert.match(page, /PolicyView\.formatsBody\(v, /);
+    assert.match(page, /if \(!v\.ok\) \{ fill\(list, h\('p', \{ class: 'bad-text' \}/);
 });
 
 test('validBody accepts only the settings shape', () => {

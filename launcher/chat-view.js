@@ -2,8 +2,8 @@
 // FILE: launcher/chat-view.js
 // PURPOSE:
 //   The AI Chat screen: which model answers, the messages, and the message
-//   box. index.html loads it after page.js, whose state, views and showToast
-//   it uses; page.js opens it as views.chat. The functions that decide what
+//   box. index.html loads it after page/, whose state, views and showToast it
+//   uses; the page opens it as views.chat. The functions that decide what
 //   is sent and what is said about an answer don't touch the page, and the
 //   tests load them through module.exports.
 //
@@ -154,10 +154,10 @@
         const box = make('div', 'chat-input-container');
         box.append(ui.input, ui.send, ui.stop);
 
-        container.append(controls, ui.list, ui.editing, box, ui.where);
+        container.append(make('h2', 'unseen', 'Chat'), controls, ui.list, ui.editing, box, ui.where);
         draw({ toEnd: true });
         listModels();
-        // Once page.js has put the screen in place.
+        // Once the page has put the screen in place.
         setTimeout(() => { if (ui.input.isConnected) { draw({ toEnd: true }); ui.input.focus(); } }, 0);
         return container;
     };
@@ -193,7 +193,7 @@
     // ─── The models ──────────────────────────────────────────────────────────
 
     // The greeting depends on the models: one is being started for this chat
-    // (chatWith in page.js), one is on its way, or one has arrived.
+    // (chatWith in page/models.js), one is on its way, or one has arrived.
     const coming = () => (modelStore.open().find((x) => ['starting', 'running'].includes(modelStore.progressOf(x.filename).is)) || {}).name || '';
     let before = { now: '', files: '' };
     modelStore.watch((s) => {
@@ -210,15 +210,12 @@
     /** Draws the last known list at once, then asks the NODE for a new one. */
     async function listModels() {
         if (state.chatModelList) drawModels(state.chatModelList);
-        const [r, policy] = await Promise.all([
-            window.api.nodeModelAdmission().catch(() => ({ success: false })),
-            window.api.nodePolicyGet().catch(() => ({ success: false })),
-        ]);
+        const no = () => ({ success: false });
+        const [r, policy, mode] = await Promise.all([window.api.nodeModelAdmission().catch(no), window.api.nodePolicyGet().catch(no), window.api.operationalModeGet().catch(no)]);
         // The Coordinator's agent is offered only where there is one: this
-        // computer belongs to it, it is installed here, or the person looks
-        // at all screens.
+        // computer belongs to it, or this Launcher looks after it.
         const enrolled = !!(policy && policy.success && policy.data && policy.data.enrolled);
-        state.chatModelList = { ...r, coordinator: enrolled || !!state.isPlatformSetup || state.viewLevel === 'advanced' };
+        state.chatModelList = { ...r, coordinator: enrolled || (!!mode && mode.scope === 'organisation') };
         drawModels(state.chatModelList);
         draw();
     }
@@ -270,7 +267,7 @@
                 make('p', '', 'This can take a minute. You can write your question already.'));
         } else if (state.chatModelList && !state.selectedModel && coming()) {
             el.append(make('h3', '', `${coming()} is on its way`),
-                make('p', '', 'You can chat as soon as it is here. The bar at the bottom shows how far it is.'));
+                make('p', '', 'You can chat as soon as it is here. Downloads shows how far it is.'));
         } else if (state.chatModelList && !state.selectedModel) {
             el.append(make('h3', '', 'There is no model on this computer yet'),
                 make('p', '', 'A model is the program that answers you. Download one once, and it works without the internet.'),

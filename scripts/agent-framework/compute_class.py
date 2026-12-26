@@ -49,8 +49,8 @@ CLASS3 = [
     # Everything else the Launcher ships runs in the same app, which holds
     # the NODE's token and installs updates; update-signing-key.js decides
     # which Linux updates are trusted (#231). Styles, the README and tests
-    # (launcher/test/) stay class 1.
-    re.compile(r"^launcher/[^/]+\.(js|html)$"),
+    # (launcher/test/, launcher/test-e2e/) stay class 1.
+    re.compile(r"^launcher/((main|page)/)?[^/]+\.(js|html)$"),
     re.compile(r"^launcher/build-scripts/"),
     re.compile(r"^launcher/package(-lock)?\.json$"),
     re.compile(r"^launcher/node-runtime\.lock\.json$"),

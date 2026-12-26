@@ -13,13 +13,13 @@
 //   can't be read, or a value that isn't one of the three, is cache only:
 //   the Launcher never allows more than the organisation chose.
 //
-//   main.js asks allows() before it starts a download (modelSourceGate);
-//   page.js hides the buttons for downloads that aren't allowed. The daemon
+//   the main process asks allows() before it starts a download (modelSourceGate);
+//   the page hides the buttons for downloads that aren't allowed. The daemon
 //   refuses every internet download itself under cache only, so the rule
 //   holds even for a caller that skips the Launcher.
 //
-//   index.html loads it as a plain script (ModelSource), before page.js;
-//   main.js and the tests load it through module.exports.
+//   index.html loads it as a plain script (ModelSource);
+//   the main process and the tests load it through module.exports.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================

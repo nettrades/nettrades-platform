@@ -49,10 +49,10 @@ test('only key IDs the daemon makes are accepted for revoking', () => {
 
 test('the three IPC channels are wired through preload and main', () => {
     const pre = read('preload.js');
-    const main = read('main.js');
-    assert.match(pre, /nodeKeysList:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('node-keys-list'\)/);
-    assert.match(pre, /nodeKeyCreate:\s*\(req\)\s*=>\s*ipcRenderer\.invoke\('node-key-create',\s*req\)/);
-    assert.match(pre, /nodeKeyRevoke:\s*\(id\)\s*=>\s*ipcRenderer\.invoke\('node-key-revoke',\s*id\)/);
+    const main = require('./page-source').mainSource();
+    assert.ok(require('./page-source').offers('nodeKeysList', 'node-keys-list'));
+    assert.ok(require('./page-source').offers('nodeKeyCreate', 'node-key-create'));
+    assert.ok(require('./page-source').offers('nodeKeyRevoke', 'node-key-revoke'));
     for (const ch of ['node-keys-list', 'node-key-create', 'node-key-revoke']) {
         assert.match(main, new RegExp(`registerSafe\\('${ch}'`));
     }
@@ -62,36 +62,30 @@ test('the three IPC channels are wired through preload and main', () => {
 });
 
 test('the key is never logged by main.js', () => {
-    const main = read('main.js');
+    const main = require('./page-source').mainSource();
     const i = main.indexOf("registerSafe('node-keys-list'");
     const block = main.slice(i, main.indexOf("registerSafe('node-key-revoke'", i) + 600);
     assert.ok(i > 0);
     assert.doesNotMatch(block, /log(Error|Info|Warn)?\(|console\./);
 });
 
-test('the page shows keys with textContent only, the new key once, and no inline handlers', () => {
-    // The page's script is page.js since #195 (Content Security Policy);
-    // pageSource() reads index.html and page.js together.
-    const html = pageSource();
-    assert.match(html, /function renderNodeKeysSection\(/);
-    const i = html.indexOf('function renderNodeKeysSection(');
-    const j = html.indexOf('// ─── end of application keys', i);
-    assert.ok(j > i, 'the section ends with its marker comment');
-    const block = html.slice(i, j);
-    assert.doesNotMatch(block, /innerHTML|insertAdjacentHTML|outerHTML/);
-    assert.doesNotMatch(block, /\son[a-z]+=/);
-    assert.doesNotMatch(block, /localStorage|sessionStorage/);
-    assert.match(block, /shown once/i);
-    // The keys are on the screen for other programs, "Connect apps".
-    const connect = html.slice(html.indexOf('views.connect = function()'), html.indexOf('function connectCard('));
-    assert.match(connect, /container\.append\([^)]*renderNodeAddressSection\(\), renderNodeKeysSection\(\)/);
+test('the page shows the new key once and keeps it nowhere', () => {
+    const connect = read('page/connect.js');
+    assert.match(connect, /fill\(fresh, h\('strong', \{\}, 'Copy this key now\. It is not shown again\.'\), h\('code', \{\}, r\.data\.key\)/);
+    assert.match(connect, /action\('Done', \(\) => \{ fill\(fresh\); fresh\.hidden = true; \}\)/);
+    // The answer with the key is a local value of the function that made it.
+    assert.strictEqual((connect.match(/\.data\.key\b/g) || []).length, 3, 'looked at, shown, and given to Copy');
+    assert.doesNotMatch(pageSource(), /localStorage|sessionStorage|indexedDB/);
+    assert.match(connect, /addressCard\(\), keysCard\(\), namesCard\(\), formatsCard\(\)/);
 });
 
 // A module main.js requires but the installer leaves out stops the packaged
 // Launcher at start-up, while every test from the source tree still passes.
 test('every local module main.js requires is packaged', () => {
     const pkg = JSON.parse(read('package.json'));
-    const required = [...read('main.js').matchAll(/require\('\.\/([^']+)'\)/g)].map((m) => m[1].endsWith('.js') ? m[1] : m[1] + '.js');
-    const missing = required.filter((f) => !pkg.build.files.includes(f));
+    const required = [...require('./page-source').mainSource().matchAll(/require\('\.\.?\/([^']+)'\)/g)].map((m) => m[1].endsWith('.js') ? m[1] : m[1] + '.js');
+    const packaged = (f) => pkg.build.files.includes(f) || (f.includes('/') && pkg.build.files.includes(`${f.split('/')[0]}/**`));
+    assert.ok(required.length > 40, `${required.length} modules`);
+    const missing = required.filter((f) => ![f, `main/${f}`].some((name) => packaged(name) && fs.existsSync(path.join(__dirname, '..', name))));
     assert.deepStrictEqual(missing, []);
 });

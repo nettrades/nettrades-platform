@@ -12,6 +12,6 @@ test('the loaded model\'s row offers Stop, wired through preload and main', () =
     assert.match(row, /loaded === m\.id \? 'running'/);
     assert.match(row, /is === 'running' && button\('Stop', 'btn-secondary', \(\) => store\.stop\(\)/);
     assert.match(read('models-store.js'), /async function stop\(\) \{\s*const r = await call\('nodeUnloadModel'\);/);
-    assert.match(read('preload.js'), /nodeUnloadModel:\s*\(\)\s*=>\s*ipcRenderer\.invoke\('node-unload-model'\)/);
-    assert.match(read('main.js'), /registerSafe\('node-unload-model'/);
+    assert.ok(require('./page-source').offers('nodeUnloadModel', 'node-unload-model'));
+    assert.match(require('./page-source').mainSource(), /registerSafe\('node-unload-model'/);
 });

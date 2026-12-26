@@ -80,7 +80,7 @@ Only programs on your own computer can reach this address.
 
 ### Switching the operational mode
 
-The Launcher needs no account and no sign-in. Three buttons under **Settings** decide where your requests may go:
+The Launcher needs no account and no sign-in. Three buttons on **Home**, and under **Settings, Privacy**, decide where your requests may go:
 
 - **🔴 100% Sovereign AI** – everything stays on your own computers. A new installation starts in this mode.
 - **🟡 Hybrid Mode** – your own computers first. When they are busy, requests can go to the GPU marketplace.
@@ -91,7 +91,7 @@ The Launcher needs no account and no sign-in. Three buttons under **Settings** d
 
 The change applies from your next message, also in conversations that are open.
 
-**In an organisation,** the administrator sets the mode for everyone, on the Launcher's **Dashboard** or in the Coordinator's admin console under **Operational mode**. You can make your own computer stricter, never looser: a button that is locked says "Set by your organisation".
+**In an organisation,** the administrator sets the mode for everyone, on the Launcher's **Home** screen or in the Coordinator's admin console under **Operational mode**. You can make your own computer stricter, never looser: a button that is locked says "Set by your organisation".
 
 The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless somebody connected an engine outside your network; the Launcher names it before you switch.
 
@@ -238,14 +238,9 @@ Press **👍** or **👎** under an answer of the AI or of an expert. After 👎
 
 ---
 
-## 8. Exploring the Dashboard
+## 8. Finding your way in the Launcher
 
-Your dashboard gives you an overview of:
-
-- **Jobs** – Your posted jobs and applications
-- **Projects** – Your active projects
-- **Notifications** – Real-time updates
-- **GPU Usage** – Your GPU sharing status and earnings
+**Ctrl+K** finds every screen and setting by a word. [What each screen does](launcher.md) shows them all.
 
 ---
 

@@ -12,7 +12,7 @@
 //       length, then by the text read);
 //     - throws "<siteName> answered HTTP <status>" for a status that is not
 //       2xx.
-//   fetch is Electron's net.fetch in main.js (the computer's proxy
+//   fetch is Electron's net.fetch in the main process (the computer's proxy
 //   settings), or a fake in the tests.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.

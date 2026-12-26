@@ -4,7 +4,7 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "description": "NETTRADES Launcher \u2013 Sovereign AI Control Centre for Autonomous Enterprises",
+  "description": "NETTRADES Launcher – Sovereign AI Control Centre for Autonomous Enterprises",
   "main": "main.js",
   "homepage": "https://nettrades.ai",
   "author": {
@@ -30,6 +30,7 @@
     "release": "electron-builder -mwl --publish always",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test \"test/*.test.js\"",
+    "test:every-screen": "electron test-e2e/every-screen.js",
     "test:csp": "electron test-e2e/csp-smoke.js",
     "test:model-source": "electron test-e2e/model-source-screen.js",
     "test:models": "electron test-e2e/models.js",
@@ -54,10 +55,7 @@
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
-    "sudo-prompt": "^9.2.1",
-    "electron-updater": "^6.8.12",
-    "bonjour": "^3.5.0",
-    "axios": "^1.23.0"
+    "electron-updater": "^6.8.12"
   },
   "build": {
     "appId": "ai.nettrades.launcher",
@@ -69,13 +67,13 @@
     },
     "files": [
       "main.js",
+      "main/**",
+      "page/**",
+      "styles/**",
+      "mark.svg",
       "preload.js",
       "index.html",
       "chat-view.js",
-      "page-actions.js",
-      "page.js",
-      "compose-gpu.js",
-      "log-throttle.js",
       "markdown.js",
       "node-daemon.js",
       "updater.js",
@@ -132,7 +130,6 @@
       "modelscope-mirror.js",
       "policy-view.js",
       "model-source.js",
-      "coordinator-url.js",
       "app-keys.js",
       "worker-install.js",
       "privileged-helper.js",

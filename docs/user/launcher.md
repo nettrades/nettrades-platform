@@ -1,0 +1,42 @@
+# The Launcher
+
+The Launcher is the NETTRADES program on your computer. You chat in it, it brings the models, and it keeps itself up to date. If you look after a Coordinator, you do that here too.
+
+![The Home screen: your AI is ready, the operational mode, this computer, its models and updates](../screenshots/launcher-home.png)
+
+**Ctrl+K** finds every screen and setting: type a word, such as "backup" or "dark".
+
+At first you see what you need on your own computer. **Show all screens**, at the bottom of the menu, adds *Computers* and *Organisation*.
+
+## On your own computer
+
+| Screen | What you do there |
+|---|---|
+| **Home** | See whether your AI is ready, what needs your attention, and choose the [operational mode](getting-started.md) |
+| **Chat** | Ask. Your questions stay on this computer |
+| **Models** | Get a model. The one that suits your computer best comes first, and each says how well it runs here |
+| **Connect apps** | Use your models from other programs: the address, a key and the name of the model |
+| **Library** | Install NETTRADES for a team, add modules, and look after its services, backups and private network |
+| **Downloads** | Everything that is on its way. You can pause it, close the window and go on working |
+| **Settings** | Colours, updates, where models come from, privacy |
+
+![The Models screen, with the model that suits this computer first](../screenshots/launcher-models.png)
+
+## Updates
+
+New versions come by themselves, in the background, and are installed when you close NETTRADES. Your chats, models and settings stay.
+
+If you leave the Launcher open for days, turn on **Settings, Updates, Restart by itself at night**, and choose the hours. It waits while you use the computer, and while an answer, a download or an installation is on its way.
+
+## For a team
+
+![The Library, with the setups to choose from](../screenshots/launcher-library.png)
+
+The **Library** shows what a computer can be for, compares it with yours and shows the command before anything starts. After that you add and turn off modules there, update, check, back up and repair. [More about modules](../developer/modules.md).
+
+| Screen | What you do there |
+|---|---|
+| **Computers** | See which computers answer together, add one with a token, start a cluster for a very large model, and see where the last answers came from |
+| **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, and see how much is used |
+
+*Organisation* needs a Launcher that runs on the Coordinator's computer, from its source. From any other computer, open the web interface of your Coordinator: **Administration** has the same panels.

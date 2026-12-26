@@ -27,7 +27,7 @@ The platform needs no Odoo (ADR-043). `odoo-modules/` and `third-party/` hold ea
 | The database | `deploy/docker/migrations/`, [Schema](docs/developer/database-schema.md) |
 | Jobs, settings, change records | [Background jobs](docs/developer/background-jobs.md), [Settings](docs/developer/settings-and-retention.md), [Changes](docs/developer/changes-and-audit.md) |
 | The web interface | `deploy/docker/nettrades-ui/` |
-| The Launcher | `launcher/main.js`, [Launcher architecture](docs/developer/launcher-architecture.md) |
+| The Launcher | `launcher/main/`, `launcher/page/`, [Launcher architecture](docs/developer/launcher-architecture.md) |
 | The NODE's program | `nettrades-node/`, [NODE architecture](docs/developer/node-architecture.md) |
 | Updates of the Coordinator | `nettrades-updater/`, [Coordinator updates](docs/developer/coordinator-updates.md) |
 | Installation | `scripts/nettrades-setup.sh`, `scripts/phase-*.sh` |

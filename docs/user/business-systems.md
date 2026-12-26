@@ -17,7 +17,7 @@ In Odoo, make a user only for the AI:
 
 You need to be an administrator.
 
-1. Open **🔌 Connections** in the admin console, or the Launcher's Settings.
+1. Open **🔌 Connections** in the admin console, or **Organisation, Connections** in the Launcher.
 2. Press **Connect a system**.
 3. Give it a name, the address (it begins with `https://`) and the API key. Say where it runs, and when the key ends.
     - Odoo 18 and older also needs the database and the user name. They are under **More**.

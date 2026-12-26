@@ -36,7 +36,7 @@ function reason(data) {
  */
 async function call(deps, method, path, body) {
     if (!deps.apiKey) {
-        return { ok: false, error: 'The Coordinator\'s service key is not set (LANGGRAPH_API_KEY in the .env file).' };
+        return { ok: false, error: 'This Launcher has no key of a Coordinator. Only one that was started from the folder of the Coordinator has it.' };
     }
     const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
     // A header holds only ASCII; a name can have any letters.

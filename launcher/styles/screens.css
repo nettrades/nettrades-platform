@@ -1,0 +1,61 @@
+/* =============================================================================
+   FILE: launcher/styles/screens.css
+   PURPOSE:
+     What only one screen has: Home, the welcome, Connect apps, the computers
+     of a Coordinator, and Downloads.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+/* Home */
+.hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 28px; padding: 26px 28px; background: linear-gradient(120deg, var(--tint), transparent 75%), var(--panel); border: 1px solid var(--border); border-radius: 16px; }
+.hero-text { flex: 1; min-width: min(320px, 100%); }
+.hero h2 { display: flex; align-items: center; gap: 12px; font-size: 25px; }
+.hero p { margin-top: 6px; color: var(--muted); }
+.hero .meter { margin-top: 14px; max-width: 420px; }
+.state-dot { flex: none; width: 12px; height: 12px; background: var(--muted); border-radius: 50%; }
+.state-dot.good { background: var(--success); box-shadow: 0 0 0 5px var(--tint-good); }
+.state-dot.warn { background: var(--warning); box-shadow: 0 0 0 5px var(--tint-warn); }
+.state-dot.bad { background: var(--danger); box-shadow: 0 0 0 5px var(--tint-bad); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 16px; }
+.tile { display: flex; flex-direction: column; gap: 10px; }
+.tile h3 { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+.tile h3 .icon { width: 19px; height: 19px; color: var(--blue); }
+.tile .buttons { margin-top: auto; padding-top: 4px; }
+.tile .meter { margin-top: 5px; }
+.attention .row .icon { width: 20px; height: 20px; color: var(--warning); }
+
+/* The welcome */
+.welcome { width: min(560px, 100%); }
+.welcome h3 { margin-top: 20px; font-size: 15px; }
+.welcome p { margin-top: 4px; }
+.welcome-model { font-weight: 600; }
+.welcome-source { width: 100%; margin-top: 12px; }
+.welcome .track { margin-top: 14px; }
+.welcome-status { min-height: 1.5em; }
+
+/* Connect apps */
+.connect-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.connect-what { flex: 0 0 190px; font-size: 13.5px; color: var(--muted); }
+.connect-value { flex: 1; min-width: 200px; padding: 8px 12px; overflow-wrap: anywhere; background: var(--code); border: 1px solid var(--border); border-radius: var(--radius-small); }
+.connect-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin-top: 12px; }
+.connect-form input[type="text"] { flex: 1 1 200px; }
+.connect-form label, .check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.once { margin-top: 12px; padding: 14px 16px; background: var(--tint-good); border-radius: var(--radius-small); }
+.once code { display: block; margin: 8px 0 12px; overflow-wrap: anywhere; user-select: all; }
+
+/* Computers of a Coordinator */
+.gpu { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; font-size: 13.5px; }
+.gpu .meter { grid-column: 1 / -1; margin: 3px 0 8px; }
+.node-use { width: 220px; }
+.events td:first-child { white-space: nowrap; color: var(--muted); }
+
+/* The panels that the web interface has too */
+.organisation label:has(> input[type="checkbox"]) { display: inline-flex; align-items: center; gap: 8px; }
+
+/* A choice between a few, as pictures of the themes or as words */
+.choice { display: inline-flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; }
+.choice label { position: relative; padding: 5px 13px; font-size: 13.5px; border-radius: 6px; cursor: pointer; }
+.choice label:has(:checked) { font-weight: 500; color: var(--on-primary); background: var(--primary); }
+.choice label:has(:focus-visible) { outline: 2px solid var(--blue); outline-offset: 2px; }
+.choice input { position: absolute; opacity: 0; }
+.log { max-height: 56vh; overflow: auto; font-size: 12px; }

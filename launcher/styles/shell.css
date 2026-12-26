@@ -1,0 +1,75 @@
+/* =============================================================================
+   FILE: launcher/styles/shell.css
+   PURPOSE:
+     The frame around every screen: the menu, the head of a screen with its
+     tabs, the search, messages and dialogs.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+#app { display: flex; height: 100vh; }
+
+/* The menu */
+.side { display: flex; flex: none; flex-direction: column; width: var(--side); padding: 14px 10px 10px; overflow-y: auto; background: var(--bg-side); border-inline-end: 1px solid var(--border); }
+.brand { display: flex; align-items: center; gap: 10px; padding: 2px 10px 14px; font-size: 15px; font-weight: 700; letter-spacing: 0.02em; }
+.brand .mark { width: 24px; height: 24px; }
+.find { display: flex; align-items: center; gap: 9px; width: 100%; margin-bottom: 12px; padding: 7px 10px; font: inherit; font-size: 13px; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-small); cursor: pointer; }
+.find:hover { border-color: var(--edge); }
+.find kbd { margin-inline-start: auto; font: inherit; font-size: 11.5px; white-space: nowrap; }
+.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav.end { margin-top: auto; padding-top: 14px; }
+.nav-item { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 11px; font: inherit; font-weight: 500; text-align: start; color: var(--muted); background: none; border: 0; border-radius: var(--radius-small); cursor: pointer; }
+.nav-item:hover { color: var(--text); background: var(--hover); }
+.nav-item.active { color: var(--text); background: var(--tint); }
+.nav-item.active::before { content: ''; position: absolute; inset-block: 9px; inset-inline-start: 0; width: 3px; background: var(--blue); border-radius: 2px; }
+.nav-item .icon { width: 20px; height: 20px; }
+.nav-name { flex: 1; min-width: 0; }
+.nav-count { font-size: 12px; font-weight: 500; color: var(--muted); }
+.nav-item .meter { position: absolute; inset-inline: 11px; bottom: 3px; height: 3px; }
+.nav-dot { width: 8px; height: 8px; background: var(--warning); border-radius: 50%; }
+.level { margin: 8px 11px 2px; font-size: 12.5px; text-align: start; }
+
+/* A screen */
+.content { position: relative; flex: 1; min-width: 0; overflow-y: auto; }
+.screen { max-width: 1080px; min-height: 100%; margin: 0 auto; padding: 26px 32px 40px; }
+.screen.full { display: flex; flex-direction: column; max-width: none; height: 100%; padding: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 20px; margin-bottom: 20px; }
+.head h2 { font-size: 24px; }
+.head p { max-width: 640px; color: var(--muted); }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: -6px 0 22px; border-bottom: 1px solid var(--border); }
+.tabs button { padding: 9px 13px; margin-bottom: -1px; font: inherit; font-weight: 500; color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer; }
+.tabs button:hover { color: var(--text); }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--blue); }
+.tabs button:focus-visible { outline-offset: -2px; }
+
+/* Finding a screen or a setting (Ctrl+K) */
+.veil { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(5, 8, 15, 0.6); }
+.veil.top { align-items: flex-start; padding-top: 12vh; }
+.dialog { width: min(560px, 100%); max-height: 100%; padding: 24px; overflow-y: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow); }
+.dialog h2 { margin-bottom: 12px; font-size: 19px; }
+.dialog > * + * { margin-top: 12px; }
+.dialog .buttons { margin-top: 20px; }
+.finder { padding: 8px; }
+.finder input { width: 100%; font-size: 15px; background: transparent; border-color: transparent; }
+.finder input:focus-visible { outline: none; }
+.finder ul { max-height: 46vh; margin-top: 6px; padding-top: 6px; overflow-y: auto; list-style: none; border-top: 1px solid var(--border); }
+.finder li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: var(--radius-small); cursor: pointer; }
+.finder li[aria-selected="true"] { background: var(--tint); }
+.finder li small { margin-inline-start: auto; }
+
+/* Messages in passing */
+.toasts { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.toast { display: flex; align-items: center; gap: 10px; max-width: 440px; padding: 11px 16px; font-size: 13.5px; background: var(--raised); border: 1px solid var(--border); border-inline-start: 3px solid var(--blue); border-radius: var(--radius-small); box-shadow: var(--shadow); animation: rise 0.2s ease-out; }
+.toast.success { border-inline-start-color: var(--success); }
+.toast.warning { border-inline-start-color: var(--warning); }
+.toast.error { border-inline-start-color: var(--danger); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+.view-simple .advanced-only { display: none !important; }
+
+@media (max-width: 880px) {
+    .side { width: 62px; }
+    .brand { padding-inline: 9px; }
+    .brand span, .find span, .find kbd, .nav-name, .nav-count, .level { display: none; }
+    .find { justify-content: center; }
+    .nav-dot { position: absolute; top: 7px; inset-inline-end: 8px; }
+    .screen { padding: 20px 18px 32px; }
+}

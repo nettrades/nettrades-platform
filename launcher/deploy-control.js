@@ -3,13 +3,17 @@
 // PURPOSE:
 //   What the Deploy tab does (#590): look at this computer and at what is
 //   installed on it, say which command a choice means, and run that command.
-//   deploy-view.js shows it; main.js connects the two.
+//   deploy-view.js shows it; the main process connects the two.
 //
 //   What there is to choose from stands in deploy/docker/catalogue.json, the
 //   list that the installer reads as well. A choice becomes one command of the
 //   platform's own scripts, scripts/nettrades-setup.sh or scripts/nettrades.
 //   The person sees exactly the text that runs, and can run it in a terminal
-//   instead. Nothing here runs Docker Compose or reads .env.
+//   instead. Nothing here reads .env.
+//
+//   What only asks or takes a moment, such as the list of the containers, runs
+//   without that: inside(words) starts a program in the folder of the platform.
+//   Services and backups use it, so they find an installation as this does.
 //
 //   Every word of a command is either fixed here or checked by a pattern, and
 //   quoted for the shell. An enrolment token is never a word of a command: it
@@ -35,9 +39,13 @@ const CLI = './scripts/nettrades';
 const MOST_LINES = 5000;
 const LOOK_MS = 60_000;
 const STOP_MS = 15_000;
+const INSIDE_MS = 15 * 60_000;
 const CTRL_C = '\u0003';
 
 const HOST = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+// A backup is named by its file alone; it is always in the usual folder.
+const BACKUP = /^nettrades-backup-[A-Za-z0-9._-]{1,100}\.tar\.gz$/;
+const BACKUPS = '~/.nettrades/backups';
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 /** Nothing was done; the message says why, for a person. */
@@ -156,7 +164,7 @@ function address(setup, text) {
 
 /**
  * The command for a request, { action, setup, module, modules, address,
- * coordinator, token }: its text, and whether it needs the token file.
+ * coordinator, token, backup }: its text, and whether it needs the token file.
  * Throws Refused.
  */
 function command(catalogue, seen, request) {
@@ -193,6 +201,9 @@ function command(catalogue, seen, request) {
         case 'start': return { text: inside([CLI, 'start']) };
         case 'check': return { text: inside([CLI, 'doctor']) };
         case 'backup': return { text: inside([CLI, 'backup']) };
+        case 'restore':
+            if (typeof request.backup !== 'string' || !BACKUP.test(request.backup)) throw new Refused("That isn't the name of a backup.");
+            return { text: inside(['./scripts/restore.sh', `${BACKUPS}/${request.backup}`, '--auto']) };
         case 'repair': return { text: inside([SETUP, 'coordinator', '--force', '--auto']) };
         case 'update': return {
             text: seen.checkout
@@ -256,6 +267,7 @@ const PHASE = /^\s*Phase (\d) — (.+?)\s*$/;
 function createDeploy(deps) {
     const { platform, spawn, send } = deps;
     let system = null; // the WSL system, on Windows
+    let folder = null; // the platform's, once it was found
     let run = null; // what runs now, or what ran last
 
     const outside = (program, args, options) => spawn(program, args, { cwd: deps.home, shell: false, windowsHide: true, ...options });
@@ -291,6 +303,7 @@ function createDeploy(deps) {
         const text = await answer(start(['sh', '-s', '--', ...folders]), LOOK);
         if (text === null) return { ...elsewhere, host: platform === 'win32' ? 'windows' : 'linux', missing: 'answer' };
         const seen = read(text);
+        folder = seen.folder;
         const here = (seen.sudo || seen.window) && seen.computer.programs.includes('script');
         return {
             ...seen,
@@ -298,6 +311,30 @@ function createDeploy(deps) {
             host: platform === 'win32' ? 'windows' : 'linux',
             how: here ? 'here' : platform === 'win32' ? 'window' : 'copy',
         };
+    }
+
+    /**
+     * Runs a program in the folder of the platform until it ends:
+     * { code, out, err }. The words are the caller's own or checked by it;
+     * no shell reads them.
+     */
+    async function inside(words) {
+        if (!folder) await look();
+        if (!folder) return { code: -1, out: '', err: 'There is no Coordinator on this computer.' };
+        // Through bash: a copy on some drives has lost the mark that lets
+        // a script start by itself.
+        const child = start(['sh', '-c', 'cd "$0" && exec "$@"', folder, ...(/^\.\/scripts\//.test(words[0]) ? ['bash', ...words] : words)]);
+        return new Promise((resolve) => {
+            const said = { out: '', err: '' };
+            const late = setTimeout(() => child.kill(), INSIDE_MS);
+            const end = (code) => { clearTimeout(late); resolve({ code, ...said }); };
+            child.stdout.setEncoding('utf8').on('data', (data) => { said.out += data; });
+            child.stderr.setEncoding('utf8').on('data', (data) => { said.err += data; });
+            child.on('error', (e) => { said.err += e.message; end(-1); });
+            child.on('close', end);
+            child.stdin.on('error', () => {});
+            child.stdin.end();
+        });
     }
 
     /** What a request would do: { text, how, fits } or { refused }. */
@@ -324,7 +361,7 @@ function createDeploy(deps) {
 
     const status = () => run && {
         running: !run.end, cancelled: run.cancelled, code: run.end ? run.end.code : null,
-        action: run.request.action, setup: run.request.setup || null, module: run.request.module || null,
+        action: run.request.action, setup: run.request.setup || null, module: run.request.module || null, backup: run.request.backup || null,
         lines: run.lines, phase: run.phase, text: run.text,
     };
 
@@ -402,7 +439,7 @@ function createDeploy(deps) {
         return true;
     }
 
-    return { look, plan, go, cancel, status };
+    return { look, plan, go, cancel, status, inside };
 }
 
 /** A choice of modules as a file, for another computer. The address isn't in it: each computer has its own. */

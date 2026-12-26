@@ -82,7 +82,7 @@ async function main() {
     proxy.close();
     fs.rmSync(home, { recursive: true, force: true });
 
-    const started = early === 'running' && output.includes('NETTRADES Launcher started');
+    const started = early === 'running' && /NETTRADES Launcher \S+ started/.test(output) && !/circular dependency/.test(output);
     const summary = { started, watchedSeconds: WATCH_MS / 1000, contacted: Object.fromEntries(contacted) };
     console.log(JSON.stringify(summary, null, 2));
     if (!started) console.error(output.slice(-3000));

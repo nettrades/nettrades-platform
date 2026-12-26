@@ -389,7 +389,8 @@ generated on the NODE" — that is **not** how it works today.
 
 ### Service install and update
 
-The Launcher's "Run at startup" button (or `nettrades-node install`) copies
+In the Launcher, **Settings, General, Work while the Launcher is closed** (or
+`nettrades-node install`) copies
 the bundle to the stable location above and registers:
 
 - **Linux:** a systemd **user** unit. It stops at logout unless
@@ -422,17 +423,17 @@ the public key. The Coordinator answers with the NODE's key (`nd-…`) and the
 address it recorded, saved in `<data dir>/coordinator.json`. `--force`
 enrols again, for example after the identity was lost.
 
-**Managing tokens (#337).** On a Coordinator, the Launcher's **Tokens** tab
-makes these tokens (`launcher/enrolment-tokens.js`). You choose the role
+**Managing tokens (#337).** On a Coordinator, the Launcher's screen
+**Computers, Add a computer** makes these tokens (`launcher/enrolment-tokens.js`). You choose the role
 (GPU worker or inference NODE) and how long the token can be used (1 hour,
 24 hours or 7 days). The main process calls the Coordinator with the service
 key, so the page never sees the key. The new token is shown once, with the
-`ca_pin` fingerprint. **Save to file** writes it to a new file that only you
+`ca_pin` fingerprint. **Save to a file** writes it to a new file that only you
 can read (0600), and never overwrites a file. The page asks for the file by
 the token's id, so the token is never sent back from the page, and it is
 never logged. Closing the window forgets the token.
 
-The tab lists the open tokens, or every token with their state (`open`,
+The screen lists the open tokens, or every token with their state (`open`,
 `used`, `expired`, `revoked`) through `GET /nodes/enrolment-tokens`. It
 never shows the token itself, which the Coordinator stores only as a hash.
 An open token can be revoked (`POST /nodes/enrolment-tokens/{id}/revoke`).
@@ -508,8 +509,8 @@ holds a copy of it:
 
 | Where | Whose mode | How it is stored |
 |---|---|---|
-| Launcher, Dashboard, on a computer that administers a Coordinator | the organisation's | `PUT /operational-mode` with the service key |
-| Launcher, Settings, and the Dashboard of any other computer | this computer's | `PUT /v1/policy` of the NODE |
+| Launcher, Home and Organisation, on a computer that administers a Coordinator | the organisation's | `PUT /operational-mode` with the service key |
+| Launcher, Settings (Privacy), and Home on any other computer | this computer's | `PUT /v1/policy` of the NODE |
 | Admin console, Operational mode | the organisation's | `PUT /operational-mode` as the person who is signed in |
 
 - A stricter mode is one press. Before a looser one, the panel says what may
@@ -522,9 +523,6 @@ holds a copy of it:
 - The header `X-NETTRADES-On-Behalf-Of` names the person who pressed the
   button. Only the service key may send it, and the audit log keeps it.
 - What can't be read is shown as an error, never as a mode.
-
-The Launcher's Node panel also shows the mode in force, with "Set by your
-organisation" for an enrolled NODE (`launcher/mode-view.js`).
 
 **API formats and "stricter wins" (#184, ADR-045).** Applications built for
 the OpenAI or Anthropic APIs use the NODE's own models by changing only the
@@ -560,7 +558,7 @@ A looser mode lapses after `mode_lapse_seconds` (15 minutes by default)
 without an answer. The formats keep the last policy, so local models carry
 on serving. A stricter policy applies from the next request.
 
-The Launcher's Node panel shows the formats and the mode
+The Launcher shows the formats under **Connect apps**
 (`launcher/policy-view.js`). For an enrolled NODE, what the organisation
 switched off is greyed out with "Set by your organisation".
 

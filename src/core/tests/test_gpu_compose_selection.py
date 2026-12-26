@@ -1,6 +1,7 @@
-"""scripts/lib/compose-gpu.sh and the Launcher's compose-gpu.js."""
+"""scripts/lib/compose-gpu.sh, and that the Launcher leaves Compose to it."""
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -197,30 +198,22 @@ def test_no_script_defines_log_info_after_using_the_gpu_block():
     assert "SC2218" not in r.stdout, r.stdout
 
 
-# ---- Launcher module --------------------------------------------------------
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_launcher_compose_gpu_node_tests_pass():
-    r = subprocess.run(
-        ["node", "--test", "test/compose-gpu.test.js"],
-        cwd=REPO / "launcher",
-        capture_output=True,
-        text=True,
-    )
-    assert r.returncode == 0, r.stdout + r.stderr
-
-
-def test_launcher_package_allowlist_includes_the_new_module():
-    import json
-
-    files = json.loads((REPO / "launcher" / "package.json").read_text())["build"][
-        "files"
-    ]
-    assert "compose-gpu.js" in files  # otherwise the packaged app crashes at require()
-
-
-def test_launcher_has_no_base_only_compose_spawns():
-    src = (REPO / "launcher" / "main.js").read_text()
-    assert "['compose', '-f', COMPOSE_FILE" not in src
+# ---- Launcher ---------------------------------------------------------------
+def test_the_launcher_leaves_compose_to_the_platform():
+    """scripts/compose.sh chooses the Compose files, with the one for the graphics
+    card. The Launcher starts that script and never Docker itself, so the two can't
+    choose differently."""
+    launcher = REPO / "launcher"
+    sources = [launcher / "main.js", *sorted((launcher / "main").glob("*.js"))]
+    assert len(sources) > 15
+    for path in [*sources, *sorted(launcher.glob("*.js"))]:
+        code = path.read_text(encoding="utf-8")
+        assert not re.search(
+            r"""(spawn|exec|execFile)(Sync)?\(\s*['"]docker""", code
+        ), path
+        assert not re.search(r"""['"]compose['"]\s*,\s*['"]-f['"]""", code), path
+    services = (launcher / "main" / "containers.js").read_text(encoding="utf-8")
+    assert "inside(['bash', 'scripts/compose.sh', ...words])" in services
 
 
 def test_phase_deploy_starts_the_stack_with_the_gpu_aware_wrapper():

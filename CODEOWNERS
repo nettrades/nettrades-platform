@@ -21,3 +21,8 @@
 /requirements/               @nettrades
 /src/core/requirements.txt   @nettrades
 /launcher/package.json       @nettrades
+
+# The Launcher's own process: files, programs, keys and updates.
+/launcher/main.js            @nettrades
+/launcher/main/              @nettrades
+/launcher/preload.js         @nettrades
