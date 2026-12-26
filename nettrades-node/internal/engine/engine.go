@@ -4,8 +4,8 @@
 //   Owns the llama-server process: which model is loaded, on which loopback
 //   port, and whether it is healthy. Everything process-related is delegated
 //   to internal/supervisor; this package decides the argument list.
-//   llama-server always binds 127.0.0.1 (README-AGENT rule 21); only the
-//   daemon's own API is reachable by the Launcher.
+//   llama-server always binds 127.0.0.1; only the daemon's own API
+//   is reachable by the Launcher.
 //   The model is chosen per request (the OpenAI "model" field) from the local
 //   models directory. The daemon never substitutes a different model: an
 //   unknown or missing model is an error (STRATEGIC-ROADMAP invariant).
