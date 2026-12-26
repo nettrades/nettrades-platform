@@ -12,27 +12,31 @@ with the router's own time ("route", in milliseconds) once it was sent to an
 engine.
 
 A question can ask for an answer from the documents of its workspace
-(grounding.py).
+(grounding.py), and can belong to a conversation that is kept here
+(conversations.py).
 """
 
 import asyncio
 import logging
 import time
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.requests import ClientDisconnect
 
+import conversations
 import engine_errors
 import grounding
 import inference_api
 import model_rules
 import placement
 from identity import access as identity_access
+from routes.conversations import conversation_turn
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["inference"])
 
+_INVALID = "invalid_request_error"
 _inference = identity_access.require_access("inference", people=True)
 _models_read = identity_access.require_access("models:read", people=True)
 
@@ -120,6 +124,49 @@ async def chat_completions(
         started=started,
     )
     pool = _pool(request)
+    turn = None
+    try:
+        try:
+            asked = conversations.taken_from(body)
+        except conversations.Invalid as e:
+            raise HTTPException(status_code=422, detail=str(e)) from None
+        if asked is not None:
+            turn = await conversation_turn(pool, caller, asked, body["messages"])
+            body["messages"] = turn.messages
+    except HTTPException as e:
+        kind = "service_unavailable" if e.status_code == 503 else _INVALID
+        return JSONResponse(
+            engine_errors.error_body(e.detail, kind, "conversation"),
+            status_code=e.status_code,
+            headers=headers,
+        )
+    if turn is None:
+        return await _answer(pool, caller, body, record, headers, None)
+
+    # However this ends, the conversation says how.
+    async def no_answer():
+        await turn.keep({"content": "", "request": request_id}, "failed")
+
+    try:
+        response = await _answer(pool, caller, body, record, headers, turn)
+    except BaseException:
+        await _finish(no_answer)
+        raise
+    if not isinstance(response, _Stream):
+        await _finish(no_answer)  # nothing, when the answer is stored
+    return response
+
+
+async def _answer(pool, caller, body: dict, record, headers: dict, turn) -> Response:
+    """The answer to a checked body. turn: the conversation it belongs to."""
+    request_id, stream = record.request_id, record.stream
+
+    def about(sources) -> dict:
+        """What NETTRADES says about an answer, beside it."""
+        return {
+            **({} if turn is None else {"conversation": turn.public()}),
+            **({} if sources is None else {"sources": sources}),
+        }
 
     def timed() -> dict:
         if record.route_us is not None:
@@ -127,6 +174,8 @@ async def chat_completions(
         return headers
 
     def refusal(error: dict, status: int, **more) -> JSONResponse:
+        if turn is not None:
+            error = {**error, conversations.FIELD: about(None)}
         return JSONResponse(error, status_code=status, headers={**timed(), **more})
 
     asked, sources = body["messages"], None
@@ -145,6 +194,8 @@ async def chat_completions(
                     403,
                 )
             sources = await grounding.ground(pool, body, documents, caller.workspace_id)
+            if turn is not None:
+                turn.sources = sources
     except grounding.Invalid as e:
         return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
     except Exception:
@@ -161,7 +212,11 @@ async def chat_completions(
 
     try:
         exchange = inference_api.Exchange(
-            body, record, caller.key_id or caller.principal_id, asked
+            body,
+            record,
+            caller.key_id or caller.principal_id,
+            asked,
+            collect=turn is not None,
         )
     except (inference_api.BadRequest, placement.Unsuitable) as e:
         return refusal(
@@ -194,19 +249,41 @@ async def chat_completions(
             await inference_api.write(pool, record)
             return refusal(e.error, e.status, **e.headers())
         await inference_api.write(pool, record)
-        if sources is not None:
-            result = grounding.beside(result, sources)
+        if turn is not None:
+            said = conversations.answer_of([result]) | {"request": request_id}
+            await turn.keep(said, "complete")
+        if about(sources):
+            result = grounding.beside(result, about(sources))
         return Response(result, media_type="application/json", headers=timed())
 
     # The first piece comes from whichever engine gives one. If it takes
     # long, the answer's headers go out before it (Exchange.stream).
     opening = asyncio.create_task(exchange.open())
 
+    async def keep(state: str) -> None:
+        said = conversations.answer_of(exchange.said()) | {"request": request_id}
+        await turn.keep(said, state)
+
+    async def kept(answer):
+        """The answer, which is stored before the person reads that it is
+        complete: their next question follows it."""
+        async for piece in answer:
+            if exchange.is_complete and turn.kept is None:
+                await keep("complete")
+                yield grounding.event(about(None))
+            yield piece
+
     async def cleanup():
         opening.cancel()
         await asyncio.wait({opening})
         if not opening.cancelled():
             opening.exception()  # looked at here if nobody has
+        if turn is not None and turn.kept is None:
+            if exchange.is_complete:
+                await keep("complete")
+            else:
+                left = record.status == "interrupted" and not exchange.broke
+                await keep("stopped" if left else "failed")
         try:
             await exchange.close()
         finally:
@@ -224,8 +301,10 @@ async def chat_completions(
             raise failed
         return refusal(failed.error, failed.status, **failed.headers())
     answer = exchange.stream(opening)
+    if turn is not None:
+        answer = kept(answer)
     return _Stream(
-        answer if sources is None else grounding.first(sources, answer),
+        grounding.first(about(sources), answer) if about(sources) else answer,
         cleanup,
         media_type="text/event-stream",
         headers={**timed(), "X-Accel-Buffering": "no"},

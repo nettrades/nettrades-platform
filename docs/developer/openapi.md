@@ -661,6 +661,487 @@ Validation Error
 
 
 
+## DELETE /conversations
+
+Delete All Conversations
+
+Delete all of the person's conversations. all=true, so that nobody does
+it by leaving something out.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| all | boolean | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations
+
+List Conversations
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversations
+
+New Conversation
+
+
+
+
+
+### Request Body
+
+[New](#new)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/download
+
+Download All
+
+Everything that is stored of the person's conversations.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+## GET /conversations/search
+
+Search Conversations
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| text | string | True |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversations/upload
+
+Upload Conversation
+
+Store a conversation that a browser kept until now: {"title",
+"created_at", "messages": [{"role", "content", "model"}]}.
+
+
+
+
+### Request Body
+
+object
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /conversations/{conversation_id}
+
+Delete Conversation
+
+Delete a conversation. Nobody can open it from then on.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}
+
+One Conversation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PATCH /conversations/{conversation_id}
+
+Change Conversation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Request Body
+
+[Change](#change)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}/download
+
+Download One
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}/messages/{number}
+
+One Message
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| number | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /conversations/{conversation_id}/messages/{number}/marks
+
+Mark Message
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| number | integer | True |  |
+
+
+### Request Body
+
+[Marks](#marks)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /documents
 
 List Documents
@@ -4902,6 +5383,10 @@ Stub endpoint for agent-chat-ui to create a new run without a pre-existing threa
 This endpoint creates a new thread, runs the supervisor, and returns the
 assistant's response inline. This is the primary endpoint used by the UI.
 
+A question can belong to a conversation that is kept here
+(conversations.py). Its text is there then, so what the agents remembered
+while they worked is removed when they are done.
+
 
 
 
@@ -5847,6 +6332,16 @@ Validation Error
 | capacity | integer |  |
 
 
+## Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| show |  |  |
+| title |  |  |
+
+
 ## FieldBody
 
 
@@ -5864,6 +6359,26 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | detail | array |  |
+
+
+## Marks
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rating |  |  |
+| reason |  |  |
+| review |  |  |
+
+
+## New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| title | string |  |
 
 
 ## PeerRequest

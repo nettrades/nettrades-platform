@@ -6,6 +6,7 @@ from .application_keys import router as application_keys_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .connections import router as connections_router
+from .conversations import router as conversations_router
 from .documents import router as documents_router
 from .fairness import router as fairness_router
 from .files import router as files_router
@@ -50,6 +51,7 @@ __all__ = [
     "jobs_router",
     "audit_router",
     "connections_router",
+    "conversations_router",
     "documents_router",
     "fairness_router",
     "files_router",

@@ -318,7 +318,7 @@ const loadJobs = () => fill('jobs-list', async () => {
 // Changes: what was changed, by whom and when (#275)
 // -----------------------------------------------------------------------------
 const PARTS = {
-    application_key: 'API keys', connection: 'Business systems', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
+    application_key: 'API keys', connection: 'Business systems', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
     model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
     router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', update: 'Updates', wireguard: 'WireGuard',
 };

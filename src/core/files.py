@@ -150,8 +150,8 @@ class Files:
         self._place, self._keys, self._scanner = place, keys, scanner
 
     # -- keys -----------------------------------------------------------------
-    async def _key_in_use(self, pool) -> tuple[str, bytes]:
-        """(key_id, data key) for a new file. Makes the first key."""
+    async def key_in_use(self, pool) -> tuple[str, bytes]:
+        """(key_id, data key) for what is stored now. Makes the first key."""
         tenant = await tenancy.get_tenant(pool)
         tenant_id = tenant["tenant_id"]
         find = (
@@ -172,7 +172,7 @@ class Files:
                 row = await (await conn.execute(find, (tenant_id,))).fetchone()
         return row[0], await self._keys.open(tenant_id, row[1])
 
-    async def _key(self, pool, key_id: str) -> bytes:
+    async def key(self, pool, key_id: str) -> bytes:
         async with pool.connection() as conn:
             row = await (
                 await conn.execute(
@@ -255,7 +255,7 @@ class Files:
             raise Refused("type", f"this type of file is not accepted as {kind}")
         text = file_checks.TextCheck() if file_checks.is_text(found) else None
 
-        key_id, data_key = await self._key_in_use(pool)
+        key_id, data_key = await self.key_in_use(pool)
         async with _in_workspace(pool, workspace_id) as cur:
             await cur.execute(
                 "INSERT INTO nettrades_file"
@@ -395,7 +395,7 @@ class Files:
         and not a download that breaks off."""
         async with _in_workspace(pool, workspace_id) as cur:
             row = await self._row(cur, file_id, ", key_id")
-        data_key = await self._key(pool, row.pop("key_id"))
+        data_key = await self.key(pool, row.pop("key_id"))
         opened = await asyncio.to_thread(self._place.read, file_id)
         pieces = file_store.unseal(opened, data_key, file_id)
         try:

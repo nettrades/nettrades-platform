@@ -2,6 +2,7 @@
 # FILE: src/core/routes/threads.py
 """Thread management endpoints for agent-chat-ui compatibility."""
 
+import asyncio
 import logging
 import traceback
 import uuid
@@ -10,8 +11,10 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, HTTPException, Request
 
+import conversations
 from agents import asker
 from routes._shared import cluster_recovering, get_graph
+from routes.conversations import conversation_turn
 from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
@@ -177,12 +180,22 @@ async def create_run(request: Request):
 
     This endpoint creates a new thread, runs the supervisor, and returns the
     assistant's response inline. This is the primary endpoint used by the UI.
+
+    A question can belong to a conversation that is kept here
+    (conversations.py). Its text is there then, so what the agents remembered
+    while they worked is removed when they are done.
     """
     try:
         body = await request.json()
     except Exception as e:
         raise HTTPException(status_code=400, detail="Invalid JSON")
 
+    try:
+        asked = conversations.taken_from(body) if isinstance(body, dict) else None
+    except conversations.Invalid as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    if asked is not None:
+        return await _run_in_conversation(request, body, asked)
     messages = validate_messages(body)
 
     thread_id = str(uuid.uuid4())
@@ -238,3 +251,70 @@ async def create_run(request: Request):
             status_code=500,
             detail=f"{type(e).__name__}: {e}" if str(e) else type(e).__name__,
         )
+
+
+async def _run_in_conversation(request: Request, body: dict, asked) -> dict:
+    """The agents' answer to a question of a conversation that is kept."""
+    graph = get_graph(request.app)
+    if not graph:
+        raise HTTPException(status_code=503, detail="Graph not ready")
+    messages = body.get("messages")
+    if messages:  # none: a question is answered again
+        validate_messages(body)
+    pools = getattr(request.app.state, "db", None)
+    caller = _caller(request)
+    turn = await conversation_turn(
+        pools.infra if pools is not None else None,
+        caller,
+        asked,
+        messages or [],
+        agents=True,
+    )
+    thread_id, state = str(uuid.uuid4()), "failed"
+    said = {"content": "", "model": "Agents"}
+    try:
+        with asker.asking(caller):
+            result = await invoke_supervisor_with_retry(
+                graph,
+                {
+                    "messages": [
+                        {**m, "content": conversations.text_of(m["content"])}
+                        for m in turn.messages
+                    ],
+                    "thread_id": thread_id,
+                    "workspace_id": caller.workspace_id,
+                },
+                config={"configurable": {"thread_id": thread_id}},
+            )
+        said["content"] = result.get("analysis", "I processed your request.")
+        state = "complete"
+    except asyncio.CancelledError:
+        state = "stopped"
+        raise
+    except ClusterRecovering as e:
+        logger.warning("Cluster recovering: %s", e)
+        raise cluster_recovering(e)
+    except Exception as e:
+        logger.error("The agents gave no answer: %s", type(e).__name__, exc_info=True)
+        raise HTTPException(status_code=500, detail="the agents could not finish it")
+    finally:
+        # Also when the person has gone: a task of its own isn't cancelled.
+        await asyncio.shield(_done(graph, thread_id, turn, said, state))
+    return {
+        "run_id": str(uuid.uuid4()),
+        "thread_id": thread_id,
+        "status": "completed",
+        "messages": [{"role": "assistant", "content": said["content"]}],
+        conversations.FIELD: {"conversation": turn.public()},
+    }
+
+
+async def _done(graph, thread_id: str, turn, said: dict, state: str) -> None:
+    await turn.keep(said, state)
+    remembered = getattr(graph, "checkpointer", None)
+    if remembered is None:
+        return
+    try:
+        await remembered.adelete_thread(thread_id)
+    except Exception as e:
+        logger.error("What the agents remembered is still there: %s", type(e).__name__)
