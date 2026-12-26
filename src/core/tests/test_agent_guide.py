@@ -13,7 +13,7 @@ from conftest import REPO
 
 LONGEST = 150
 # A path in `backticks` has a / in it. A file name alone can be an example.
-PATH = re.compile(r"`(\.?[\w*-][\w.*-]*/(?:[\w.*-]+/?)*)`")
+PATH = re.compile(r"`(\.?[\w*-][\w.*-]*/(?:[\w.*-]+/)*[\w.*-]*)`")
 LINK = re.compile(r"\]\((?!https?://|#|mailto:)([^)#\s]+)")
 
 
