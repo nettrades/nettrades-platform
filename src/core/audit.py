@@ -45,6 +45,7 @@ DOMAINS = (
     "rpc_cluster",
     "setting",
     "tenancy",
+    "update",
     "wireguard",
 )
 

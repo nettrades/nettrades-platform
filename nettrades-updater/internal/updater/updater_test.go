@@ -44,6 +44,7 @@ type fake struct {
 	removed []string
 	onUp    func()
 	free    int64
+	console func(report []byte) ([]byte, error)
 }
 
 func (f *fake) version() string {
@@ -92,6 +93,12 @@ func (f *fake) Up(_ context.Context, services []string) error {
 func (f *fake) RemoveImage(_ context.Context, image string) error {
 	f.removed = append(f.removed, image)
 	return nil
+}
+func (f *fake) Console(_ context.Context, report []byte) ([]byte, error) {
+	if f.console == nil {
+		return nil, errors.New("langgraph-server doesn't run")
+	}
+	return f.console(report)
 }
 func (f *fake) FreeBytes(context.Context) (int64, error) { return f.free, f.call("space") }
 
@@ -350,6 +357,7 @@ func TestAFailedVersionIsTriedOnThreeNights(t *testing.T) {
 	}
 	// A newer version starts afresh.
 	f.publish("1.1.1", nil)
+	f.clock = f.clock.Add(30 * time.Minute)
 	if err := f.Run(t.Context()); err != nil || f.fake.version() != "1.1.1" {
 		t.Fatalf("%v, installed %s", err, f.fake.version())
 	}
@@ -527,8 +535,18 @@ func TestWhenThePreviousVersionDoesNotStartEither(t *testing.T) {
 	if !strings.Contains(f.log.String(), "/backups/1.tar.gz") {
 		t.Fatalf("the log doesn't name the backup: %s", f.log)
 	}
+	// Not at every run of the timer: each try starts all the services.
+	calls := len(f.fake.calls)
+	f.clock = f.clock.Add(5 * time.Minute)
+	if err := f.Run(t.Context()); err != nil || len(f.fake.calls) != calls {
+		t.Fatalf("%v %v", err, f.fake.calls[calls:])
+	}
 	// Tried again, without a new line in the history each time.
+	f.clock = f.clock.Add(30 * time.Minute)
 	_ = f.Run(t.Context())
+	if len(f.fake.calls) == calls {
+		t.Fatal("not tried again")
+	}
 	if h, _ := f.store.history(9); len(h) != 1 {
 		t.Fatalf("%+v", h)
 	}
@@ -605,7 +623,7 @@ func TestAPersonCanGoBackAndTheVersionDoesNotReturn(t *testing.T) {
 	if err := f.Run(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Rollback(t.Context()); err != nil {
+	if err := f.Rollback(t.Context(), "ada"); err != nil {
 		t.Fatal(err)
 	}
 	if !same(before, snapshot(t, f.Root)) {
@@ -615,7 +633,7 @@ func TestAPersonCanGoBackAndTheVersionDoesNotReturn(t *testing.T) {
 	if err := f.Run(t.Context()); err != nil || f.fake.version() != "1.0.0" {
 		t.Fatalf("%v, installed %s", err, f.fake.version())
 	}
-	if err := f.Rollback(t.Context()); err == nil {
+	if err := f.Rollback(t.Context(), "ada"); err == nil {
 		t.Fatal("there is nothing to go back to")
 	}
 }
@@ -637,7 +655,7 @@ func TestThereIsNoWayBackToFilesThatAreGone(t *testing.T) {
 	if err := f.Upgrade(t.Context(), false); err == nil {
 		t.Fatal("the update started")
 	}
-	if err := f.Rollback(t.Context()); err == nil || !strings.Contains(err.Error(), "no previous version") {
+	if err := f.Rollback(t.Context(), "ada"); err == nil || !strings.Contains(err.Error(), "no previous version") {
 		t.Fatal(err)
 	}
 }
@@ -739,10 +757,10 @@ func TestANewMajorVersionWaitsForAnAdministrator(t *testing.T) {
 		t.Fatalf("%+v %+v", st.Approval, st.Next)
 	}
 	// Taken back, the night passes without it; then approved again.
-	if err := f.Withdraw(t.Context()); err != nil {
+	if err := f.Withdraw(t.Context(), "ada"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.Withdraw(t.Context()); err == nil {
+	if err := f.Withdraw(t.Context(), "ada"); err == nil {
 		t.Fatal("nothing was approved any more")
 	}
 	f.clock = night.AddDate(0, 0, 2)

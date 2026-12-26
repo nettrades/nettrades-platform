@@ -3,7 +3,8 @@
 # PURPOSE:
 #   Keeps this Coordinator up to date (#11, ADR-041): looks for a release once
 #   a day and installs one that is due in the hours for it (02:00 to 04:00,
-#   /etc/nettrades/updater.json). Started by nettrades-updater.timer.
+#   the administration or /etc/nettrades/updater.json). Started by
+#   nettrades-updater.timer.
 #   What it did: `journalctl -u nettrades-updater` or `nettrades updates`.
 #
 #   @INSTALL_DIR@ and @USER@ are filled in by scripts/lib/updater-timer.sh.

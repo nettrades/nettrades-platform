@@ -1,6 +1,6 @@
 # Database Schema
 
-**Status:** the tables of `nettrades_infra` as of migration 0038. A migration that adds a table adds it here.
+**Status:** the tables of `nettrades_infra` as of migration 0039. A migration that adds a table adds it here.
 
 The Coordinator runs a **single PostgreSQL 16 instance** with **three isolated
 logical databases**. The NODE has no database yet; one is planned (§4).
@@ -67,6 +67,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_answer_rating`, `nettrades_review_rating`, `nettrades_reputation` | [Whether an answer helped](expert-review.md#ratings): one rating per person and answer, and the sums for each expert and subject; never the question or the answer (#238) | Shipped (0030) |
 | `nettrades_fairness_set`, `nettrades_fairness_result`, `nettrades_fairness_change` | [Fairness checks](fairness.md): the organisation's own sets of questions, each set asked of one model with its scores and what was decided, and a record per change (#276) | Shipped (0035) |
 | `nettrades_usage_day`, `nettrades_usage_counted` | [Usage](usage.md): requests and tokens added up by day, workspace, model, engine and outcome, never by person; and up to which moment they are counted (#272) | Shipped (0036) |
+| `nettrades_update`, `nettrades_update_change` | [Updates of the Coordinator](coordinator-updates.md#in-the-administration): what the updater said last and what the administrator chose (one row), and a record per choice and per update (#602) | Shipped (0039) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

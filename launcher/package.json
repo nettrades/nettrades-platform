@@ -113,6 +113,8 @@
       "fairness-admin.css",
       "connections-admin.js",
       "connections-admin.css",
+      "updates-admin.js",
+      "updates-admin.css",
       "usage-view.js",
       "usage-view.css",
       "deploy-control.js",

@@ -64,6 +64,7 @@ KINDS = (
     "key_ending",
     "fairness_failed",
     "connection",
+    "update",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")

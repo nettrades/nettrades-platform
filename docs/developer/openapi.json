@@ -441,6 +441,22 @@
         "title": "_APIFormats",
         "type": "object"
       },
+      "_Approval": {
+        "additionalProperties": false,
+        "properties": {
+          "major": {
+            "maximum": 999999.0,
+            "minimum": 1.0,
+            "title": "Major",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "major"
+        ],
+        "title": "_Approval",
+        "type": "object"
+      },
       "_AutoModel": {
         "additionalProperties": false,
         "properties": {
@@ -1161,34 +1177,6 @@
         "title": "_Set",
         "type": "object"
       },
-      "_Settings": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "every_seconds": {
-            "anyOf": [
-              {
-                "maximum": 31536000.0,
-                "minimum": 10.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Every Seconds"
-          }
-        },
-        "required": [
-          "enabled",
-          "every_seconds"
-        ],
-        "title": "_Settings",
-        "type": "object"
-      },
       "_Start": {
         "additionalProperties": false,
         "properties": {
@@ -1264,6 +1252,24 @@
           "enabled"
         ],
         "title": "_Use",
+        "type": "object"
+      },
+      "_Wish": {
+        "additionalProperties": false,
+        "properties": {
+          "what": {
+            "enum": [
+              "check",
+              "install"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "title": "_Wish",
         "type": "object"
       },
       "routes__application_keys___Create": {
@@ -1359,6 +1365,34 @@
         "title": "_Create",
         "type": "object"
       },
+      "routes__jobs___Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "every_seconds": {
+            "anyOf": [
+              {
+                "maximum": 31536000.0,
+                "minimum": 10.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Seconds"
+          }
+        },
+        "required": [
+          "enabled",
+          "every_seconds"
+        ],
+        "title": "_Settings",
+        "type": "object"
+      },
       "routes__service_accounts___Create": {
         "additionalProperties": false,
         "properties": {
@@ -1389,6 +1423,77 @@
           "name"
         ],
         "title": "_Create",
+        "type": "object"
+      },
+      "routes__updates___Settings": {
+        "additionalProperties": false,
+        "description": "What is left out stays as it is; null is the default again.",
+        "properties": {
+          "automatic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatic"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stable",
+                  "early"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "defer_days": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defer Days"
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End"
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start"
+          }
+        },
+        "title": "_Settings",
         "type": "object"
       }
     }
@@ -1811,6 +1916,7 @@
                     "rpc_cluster",
                     "setting",
                     "tenancy",
+                    "update",
                     "wireguard"
                   ],
                   "type": "string"
@@ -4099,7 +4205,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Settings"
+                "$ref": "#/components/schemas/routes__jobs___Settings"
               }
             }
           },
@@ -6559,6 +6665,164 @@
         "summary": "Get Thread State",
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/updates": {
+      "get": {
+        "description": "The installed version, what the updater did, and what it waits for.",
+        "operationId": "read_updates_updates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Updates",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/updates/approval": {
+      "delete": {
+        "description": "Takes the approval back, as long as the version isn't installed.",
+        "operationId": "withdraw_approval_updates_approval_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Withdraw Approval",
+        "tags": [
+          "updates"
+        ]
+      },
+      "put": {
+        "description": "Lets the new major version be installed, as every other update.",
+        "operationId": "approve_major_version_updates_approval_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Major Version",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/updates/requests": {
+      "post": {
+        "description": "Look for updates, or install what is there, within a few minutes.",
+        "operationId": "ask_the_updater_updates_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Wish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask The Updater",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/updates/settings": {
+      "put": {
+        "description": "When updates are installed. It counts from the updater's next visit on.",
+        "operationId": "change_settings_updates_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__updates___Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Settings",
+        "tags": [
+          "updates"
         ]
       }
     },

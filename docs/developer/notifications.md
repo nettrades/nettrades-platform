@@ -20,6 +20,7 @@ Each person marks it as read for themselves. A closed account sees nothing.
 | `review_unanswered` | Administrators | Nobody is left who could answer |
 | `key_ending` | The owner of the key; administrators for a machine's key | [Before a key ends](application-keys.md#before-a-key-ends) |
 | `connection` | Administrators | [A business system](connector-architecture.md) stopped answering, or its credential ends soon |
+| `update` | Administrators | A new major version waits for them, or [an update](coordinator-updates.md) didn't work |
 | `fairness_failed` | Administrators | [A model treats people differently](fairness.md) |
 | `invitation_accepted` | Administrators | Somebody signed in for the first time |
 | `node_offline`, `node_online` | Administrators, operators | A computer went away, or is back |

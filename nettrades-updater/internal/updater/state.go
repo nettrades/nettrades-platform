@@ -48,6 +48,14 @@ type State struct {
 	Next     *Next     `json:"next,omitempty"`
 	Approval *Approval `json:"approval,omitempty"`
 
+	// What the administration said last (console.go). It counts also while
+	// the Coordinator doesn't answer.
+	Settings *Settings `json:"settings,omitempty"`
+	AskedAt  time.Time `json:"asked_at,omitzero"` // the last wish that was taken up
+	Unheard  bool      `json:"unheard,omitempty"` // it didn't answer the last time
+
+	Again      bool      `json:"again,omitempty"` // look at the next run
+	StuckAt    time.Time `json:"stuck_at,omitzero"`
 	LastCheck  time.Time `json:"last_check,omitzero"`
 	Available  string    `json:"available,omitempty"`
 	LastResult string    `json:"last_result,omitempty"`
@@ -63,7 +71,7 @@ type Next struct {
 
 // Approval is for one major version. It is over when that is installed.
 type Approval struct {
-	Major int       `json:"major"`
+	Major int       `json:"major"` // 0: somebody took it back
 	At    time.Time `json:"at"`
 	By    string    `json:"by"`
 }

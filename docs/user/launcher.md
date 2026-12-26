@@ -37,6 +37,6 @@ The **Library** shows what a computer can be for, compares it with yours and sho
 | Screen | What you do there |
 |---|---|
 | **Computers** | See which computers answer together, add one with a token, start a cluster for a very large model, and see where the last answers came from |
-| **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, and see how much is used |
+| **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, see how much is used, and choose when the Coordinator updates itself. A new major version waits there until you approve it |
 
 *Organisation* needs a Launcher that runs on the Coordinator's computer, from its source. From any other computer, open the web interface of your Coordinator: **Administration** has the same panels.

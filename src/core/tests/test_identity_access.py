@@ -333,6 +333,12 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/ratings/reviews/{item_id}"),
             ("GET", "/ratings/models"),
             ("DELETE", "/reviews/{item_id}"),
+            # The updates of this Coordinator (#602).
+            ("GET", "/updates"),
+            ("PUT", "/updates/settings"),
+            ("PUT", "/updates/approval"),
+            ("DELETE", "/updates/approval"),
+            ("POST", "/updates/requests"),
             # How much the models are used (#272).
             ("GET", "/usage"),
             ("GET", "/usage/requests"),

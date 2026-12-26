@@ -2481,7 +2481,7 @@ Switch a regular job on or off, and set how often it runs.
 
 ### Request Body
 
-[_Settings](#_settings)
+[routes__jobs___Settings](#routes__jobs___settings)
 
 
 
@@ -5112,6 +5112,193 @@ Validation Error
 
 
 
+## GET /updates
+
+Read Updates
+
+The installed version, what the updater did, and what it waits for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /updates/approval
+
+Withdraw Approval
+
+Takes the approval back, as long as the version isn't installed.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /updates/approval
+
+Approve Major Version
+
+Lets the new major version be installed, as every other update.
+
+
+
+
+### Request Body
+
+[_Approval](#_approval)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /updates/requests
+
+Ask The Updater
+
+Look for updates, or install what is there, within a few minutes.
+
+
+
+
+### Request Body
+
+[_Wish](#_wish)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /updates/settings
+
+Change Settings
+
+When updates are installed. It counts from the updater's next visit on.
+
+
+
+
+### Request Body
+
+[routes__updates___Settings](#routes__updates___settings)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /usage
 
 Read Usage
@@ -5768,6 +5955,15 @@ exactly one of the two.
 | responses | boolean |  |
 
 
+## _Approval
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| major | integer |  |
+
+
 ## _AutoModel
 
 
@@ -6007,16 +6203,6 @@ What a set is made of. governance/fairness.py checks the rest.
 | threshold | integer |  |
 
 
-## _Settings
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| enabled | boolean |  |
-| every_seconds |  |  |
-
-
 ## _Start
 
 
@@ -6039,6 +6225,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspaces |  |  |
 
 
+## _Wish
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| what | string |  |
+
+
 ## routes__application_keys___Create
 
 
@@ -6054,6 +6249,16 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspace_id |  |  |
 
 
+## routes__jobs___Settings
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| every_seconds |  |  |
+
+
 ## routes__service_accounts___Create
 
 
@@ -6062,3 +6267,18 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | name | string |  |
 | workspace_ids |  |  |
+
+
+## routes__updates___Settings
+
+
+What is left out stays as it is; null is the default again.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| automatic |  |  |
+| channel |  |  |
+| defer_days |  |  |
+| window_end |  |  |
+| window_start |  |  |

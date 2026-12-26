@@ -155,6 +155,7 @@ from routes import (
     service_accounts_router,
     settings_router,
     threads_router,
+    updates_router,
     usage_router,
     wireguard_router,
     workspaces_router,
@@ -664,6 +665,8 @@ app.include_router(workspaces_router)
 app.include_router(fairness_router)
 # How much the models are used (#272): each route declares require_principal.
 app.include_router(usage_router)
+# The updates of this Coordinator (#602): each route declares require_principal.
+app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)

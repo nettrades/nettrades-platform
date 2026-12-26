@@ -42,12 +42,17 @@ const (
 	reserveBytes = 5 << 30
 	// One try of a version in a night.
 	retryAfter = 20 * time.Hour
+	// In the window, and with an installation that doesn't start.
+	lookPause = 30 * time.Minute
 )
 
 // Updater works on one installation.
 type Updater struct {
-	Root     string // the installation's folder
-	Policy   Policy
+	Root   string // the installation's folder
+	Policy Policy // the defaults and the policy file
+	// Fixed names what the policy file says. The administration can't change
+	// it (console.go).
+	Fixed    []string
 	Source   Source
 	Platform Platform
 	Log      io.Writer
@@ -148,14 +153,14 @@ type choice struct {
 // major version if there is one. Security updates of the installed version
 // must not depend on the other one, so trouble with that is only said.
 // Where the organisation chose one version (pin), that is the only one.
-func (u *Updater) find(ctx context.Context, current Version) (*choice, error) {
-	if u.Policy.Pin != "" {
-		c, err := u.candidate(ctx, Offer{Version: u.Policy.Pin, Percent: 100})
+func (u *Updater) find(ctx context.Context, policy Policy, current Version) (*choice, error) {
+	if policy.Pin != "" {
+		c, err := u.candidate(ctx, Offer{Version: policy.Pin, Percent: 100})
 		return &choice{own: c}, err
 	}
 	short, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	offers, err := u.Source.Offers(short, u.Policy.Channel)
+	offers, err := u.Source.Offers(short, policy.Channel)
 	if err != nil {
 		return nil, fmt.Errorf("no list of releases: %w", err)
 	}
@@ -193,20 +198,34 @@ func (u *Updater) candidate(ctx context.Context, offer Offer) (*candidate, error
 	return &candidate{Manifest: m, raw: raw, sig: sig, offer: offer}, nil
 }
 
-// Run is what the timer calls: it looks once a day, and installs what is due
-// when the window is open.
+// Run is what the timer calls every few minutes. It asks the administration
+// what its administrator chose, looks for a release once a day, and installs
+// what is due when the window is open.
 func (u *Updater) Run(ctx context.Context) error {
+	now := u.now()
+	if st, err := u.store.load(); err == nil && st.Phase == phaseReturning && recent(st.StuckAt, now, lookPause) {
+		return nil // open would start everything again
+	}
 	st, release, err := u.open(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	now := u.now()
-	open := u.Policy.InWindow(now)
-	if !open && now.Sub(st.LastCheck) < 24*time.Hour && !now.Before(st.LastCheck) {
+	asked := u.console(ctx, st, "")
+	if asked != nil {
+		return u.answer(ctx, st, asked)
+	}
+	policy := u.policy(st)
+	open := policy.Open(now, st.Installation)
+	pause := 24 * time.Hour
+	if open {
+		pause = lookPause
+	}
+	if !st.Again && recent(st.LastCheck, now, pause) {
 		return nil
 	}
 	c, decision, err := u.look(ctx, st)
+	u.console(ctx, st, "")
 	if err != nil {
 		return err
 	}
@@ -218,14 +237,20 @@ func (u *Updater) Run(ctx context.Context) error {
 		}
 		return nil
 	case !open:
-		u.say("Version %s is due. It is installed between %s and %s.", c.Version, u.Policy.WindowStart, u.Policy.WindowEnd)
+		u.say("Version %s is due. It is installed between %s and %s.", c.Version, policy.WindowStart, policy.WindowEnd)
 		return nil
 	}
-	if st.Tried == c.Version && now.Sub(st.TriedAt) < retryAfter && !now.Before(st.TriedAt) {
+	if st.Tried == c.Version && recent(st.TriedAt, now, retryAfter) {
 		u.say("Version %s was tried a short while ago. The next try is in the next night.", c.Version)
 		return nil
 	}
 	return u.install(ctx, st, c, false)
+}
+
+// recent reports whether then is less than d ago. A time in the future, after
+// the clock was wrong, is not.
+func recent(then, now time.Time, d time.Duration) bool {
+	return now.Sub(then) < d && !now.Before(then)
 }
 
 // look finds what there is, decides about it and remembers both. It returns
@@ -236,15 +261,16 @@ func (u *Updater) look(ctx context.Context, st *State) (*candidate, Decision, er
 	if err != nil {
 		return nil, Decision{}, err
 	}
-	found, err := u.find(ctx, version)
-	st.LastCheck = u.now()
+	policy := u.policy(st)
+	found, err := u.find(ctx, policy, version)
+	st.LastCheck, st.Again = u.now(), false
 	if err != nil {
 		st.LastResult = err.Error()
 		_ = u.store.save(st)
 		return nil, Decision{}, err
 	}
 	decide := func(c *candidate) Decision {
-		return u.Policy.Decide(c.Manifest, version, u.now(), st.Installation, c.offer.Percent, st.Failures[c.Version], st.approved())
+		return policy.Decide(c.Manifest, version, u.now(), st.Installation, c.offer.Percent, st.Failures[c.Version], st.approved())
 	}
 	c, decision := found.own, Decision{}
 	if c != nil {
@@ -284,9 +310,14 @@ func (u *Updater) Approve(ctx context.Context, major int, by string) error {
 	if _, _, err := u.look(ctx, st); err != nil { // what it means for this night
 		return err
 	}
+	st.Again = true // also when the updater has looked in this night already
+	if err := u.store.save(st); err != nil {
+		return err
+	}
+	policy := u.policy(st)
 	u.say("Version %d is approved: %s. It is installed between %s and %s, or now with: scripts/nettrades upgrade --major",
-		major, st.Next.Version, u.Policy.WindowStart, u.Policy.WindowEnd)
-	if !u.Policy.Automatic {
+		major, st.Next.Version, policy.WindowStart, policy.WindowEnd)
+	if !policy.Automatic {
 		u.say("Automatic updates are off here, so a person has to start it.")
 	}
 	return nil
@@ -294,32 +325,39 @@ func (u *Updater) Approve(ctx context.Context, major int, by string) error {
 
 // Withdraw takes the approval back. It asks nobody else, so it also works
 // without a connection.
-func (u *Updater) Withdraw(ctx context.Context) error {
+func (u *Updater) Withdraw(ctx context.Context, by string) error {
 	st, release, err := u.open(ctx)
 	if err != nil {
 		return err
 	}
 	defer release()
-	if st.Approval == nil {
+	if st.approved() == 0 {
 		return errors.New("no major version is approved")
 	}
 	u.say("Version %d is not approved any more.", st.Approval.Major)
-	st.Approval = nil
+	u.withdraw(st, Approval{At: u.now(), By: by})
+	return u.store.save(st)
+}
+
+// withdraw remembers that somebody took the approval back, and when: an older
+// approval from the administration doesn't count any more.
+func (u *Updater) withdraw(st *State, decision Approval) {
+	decision.Major = 0
+	st.Approval = &decision
 	if st.Next != nil {
 		st.Next.Result = "it is a new major version, which an administrator approves first"
 	}
-	return u.store.save(st)
 }
 
 // wanted chooses what a person's own upgrade installs: the newest release of
 // the installed major version, or the new major version if they said so.
-func (u *Updater) wanted(ctx context.Context, current Version, approved int, major bool) (*candidate, error) {
-	found, err := u.find(ctx, current)
+func (u *Updater) wanted(ctx context.Context, st *State, current Version, major bool) (*candidate, error) {
+	found, err := u.find(ctx, u.policy(st), current)
 	if err != nil {
 		return nil, err
 	}
 	if n := found.next; n != nil {
-		if v, _ := ParseVersion(n.Version); major || approved == v.Major() {
+		if v, _ := ParseVersion(n.Version); major || st.approved() == v.Major() {
 			return n, nil
 		}
 		u.say("Version %s is a new major version, so something may work differently:", n.Version)
@@ -346,7 +384,7 @@ func (u *Updater) Upgrade(ctx context.Context, major bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := u.wanted(ctx, version, st.approved(), major)
+	c, err := u.wanted(ctx, st, version, major)
 	if err != nil || c == nil {
 		return err
 	}
@@ -370,7 +408,7 @@ func (u *Updater) Plan(ctx context.Context, major bool) error {
 	if err != nil {
 		return err
 	}
-	c, err := u.wanted(ctx, version, st.approved(), major)
+	c, err := u.wanted(ctx, st, version, major)
 	if err != nil {
 		return err
 	}
@@ -412,6 +450,8 @@ func (u *Updater) install(ctx context.Context, st *State, c *candidate, byHand b
 	if err := u.store.save(st); err != nil {
 		return err
 	}
+	u.console(ctx, st, c.Version)
+	defer func() { u.console(ctx, st, "") }()
 	next, err := u.prepare(ctx, c)
 	if err == nil {
 		a.Backup, err = u.Platform.Backup(ctx)
@@ -617,6 +657,7 @@ func (u *Updater) goBack(ctx context.Context, st *State, a Attempt, cause error)
 		// Restoring the backup would throw away what people did since, so a
 		// person decides about that. The phase stays: the next start, or the
 		// next run, tries again.
+		st.StuckAt = u.now()
 		u.say("Version %s doesn't start either. The backup from before the update: %s", st.From, st.Backup)
 		return u.finish(st, a, ResultStuck, fmt.Errorf("%w; going back: %w", cause, err))
 	}
@@ -626,7 +667,7 @@ func (u *Updater) goBack(ctx context.Context, st *State, a Attempt, cause error)
 
 // Rollback goes back to the version before the last update because a person
 // wants to. The version it leaves isn't installed again by itself.
-func (u *Updater) Rollback(ctx context.Context) error {
+func (u *Updater) Rollback(ctx context.Context, by string) error {
 	st, release, err := u.open(ctx)
 	if err != nil {
 		return err
@@ -651,6 +692,7 @@ func (u *Updater) Rollback(ctx context.Context) error {
 		st.Failures = map[string]int{}
 	}
 	st.Failures[text] = maxFailures
+	u.withdraw(st, Approval{At: a.At, By: by}) // what is wanted now is this one
 	st.From, st.To, st.Backup, st.Previous = st.Previous, text, a.Backup, ""
 	if len(st.Services) == 0 {
 		st.Services = running
@@ -761,5 +803,5 @@ func (u *Updater) Status() (Status, error) {
 		return Status{}, err
 	}
 	history, err := u.store.history(10)
-	return Status{Installed: text, State: *st, Policy: u.Policy, History: history}, err
+	return Status{Installed: text, State: *st, Policy: u.policy(st), History: history}, err
 }
