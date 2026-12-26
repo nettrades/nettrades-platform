@@ -22,7 +22,7 @@
 # LangGraph and LangChain for multi-agent orchestration
 langgraph>=1.3.6
 langgraph-checkpoint-postgres>=3.3.0,<4.0.0  # PostgreSQL checkpointer for LangGraph
-langchain-core>=1.4.0
+langchain-core>=1.9.6
 langgraph-sdk>=0.4.0
 
 # The models are asked with OpenAI's API, also the local ones
