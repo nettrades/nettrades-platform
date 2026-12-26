@@ -4,7 +4,7 @@
 //   Getting a model and using it, in the real Launcher page under its Content
 //   Security Policy, with a stand-in for the NODE (models-stub-preload.js):
 //     - the first model: the one that suits this computer comes first, one
-//       click downloads it, and the bar at the bottom shows it on every
+//       click downloads it, and Downloads and the menu show it on every
 //       screen; what a person opened or has the focus on stays;
 //     - pause, continue, cancel (which asks first), and a failure that can go
 //       on from the other site;
@@ -12,6 +12,7 @@
 //     - typing filters our own list and sends nothing; the search on Hugging
 //       Face shows the version for this computer first;
 //     - a small computer: what is too large for it is folded away;
+//     - a full drive: the buttons say so before anybody waits for a download;
 //     - the welcome: it can be hidden while the download goes on, and the
 //       chat starts when the model is here;
 //     - "Connect apps": the address, a key and the model's name.
@@ -35,7 +36,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The page with a stand-in NODE, and short ways to look at it and to press its buttons. */
 async function start(env = {}) {
-    for (const name of ['NT_TEST_FILES', 'NT_TEST_COMPUTER', 'NT_TEST_FIRST', 'NT_TEST_RULE']) delete process.env[name];
+    for (const name of ['NT_TEST_FILES', 'NT_TEST_COMPUTER', 'NT_TEST_FIRST', 'NT_TEST_RULE', 'NT_TEST_FREE_GB']) delete process.env[name];
     Object.assign(process.env, env);
     const page = await open('models-stub-preload.js');
     violations.push(page.violations);
@@ -58,17 +59,29 @@ async function start(env = {}) {
     };
 }
 
+async function aFullDrive() {
+    const { until, js, show } = await start({ NT_TEST_FREE_GB: '9.4' });
+    await show('models');
+    await until('our models', `namesIn('#node-catalog-body').length > 3`);
+    const buttons = `Object.fromEntries([...document.querySelectorAll('#node-catalog-body > li')].map((li) => [li.dataset.id,
+        [li.querySelector('.model-off')?.textContent || '', li.querySelector('.catalog-download').classList.contains('btn-primary')]]))`;
+    const seen = await js(buttons);
+    checks.aFullDriveIsSaidBefore = same(seen[GEMMA_ID], ['Too little room on the drive', false])
+        && same(seen['gemma-4-12b-it-qat-q4_0'], ['', true]);
+}
+
 async function aModel() {
     const { js, until, press, shows, calls, node, show, win } = await start();
     const best = '#node-catalog-body .model-best';
     const track = `${best} .track`;
     const bar = '.downloads-bar .bar-item';
+    const count = '.nav-item[data-tab=downloads] .nav-count';
     await show('models');
     await until('our models', `namesIn('#node-catalog-body').length > 3`);
-    checks.noModelYet = await js(`textOf('.models').includes('No model yet.') && namesIn('#node-models-body').length === 0 && textOf('#model-count') === '0'`);
+    checks.noModelYet = await js(`textOf('.models').includes('No model yet.') && namesIn('#node-models-body').length === 0 `);
     checks.theBestOneIsFirst = await js(`namesIn('#node-catalog-body')[0] === 'Gemma 4 26B A4B' && textOf('${best} .model-tag') === 'Recommended for this computer'
         && textOf('${best} .model-facts') === 'Runs well on this computer · Google (United States)' && !!buttonIn('${best}', 'Download 13.4 GB')`);
-    checks.nothingAtTheBottomYet = await js(`!document.querySelector('.downloads-bar').checkVisibility()`);
+    checks.nothingIsOnItsWay = await js(`textOf('${count}') === ''`);
 
     // Download it, look at its details, and see it from another screen.
     await press(best, 'Download 13.4 GB');
@@ -82,12 +95,15 @@ async function aModel() {
     checks.focusAndDetailsStay = await js(`document.activeElement === window.__pause && window.__pause.textContent === 'Pause' && document.querySelector('${best} .model-details').checkVisibility()`);
     checks.itSaysHowFarItIs = await js(`document.querySelector('${track} [role="progressbar"]').getAttribute('aria-valuenow') === '43'`);
     await show('settings');
+    await shows(count, '43%'); // whichever screen is open
+    await show('downloads');
     await shows(bar, '5.8 GB of 13.4 GB');
-    checks.shownOnEveryScreen = await js(`textOf('${bar} .bar-name') === 'Gemma 4 26B A4B' && textOf('#model-count') === '43%'`);
+    checks.shownOnEveryScreen = await js(`textOf('${bar} .bar-name') === 'Gemma 4 26B A4B' && textOf('${count}') === '43%'`);
     await show('chat');
     await shows('#tab-chat .welcome-message', 'Gemma 4 26B A4B is on its way');
 
-    // Pause and continue, from the bar; cancel asks first.
+    // Pause and continue, from Downloads; cancel asks first.
+    await show('downloads');
     await press(bar, 'Pause');
     await shows(bar, 'Paused · 5.8 GB of 13.4 GB');
     await show('models');
@@ -107,15 +123,19 @@ async function aModel() {
     await shows(track, 'Connecting to ModelScope (China)…');
     checks.theOtherSite = same((await calls('nodeCatalogDownload')).at(-1), [GEMMA_ID, 'modelscope']);
 
-    // It is here. The bar offers the chat, and the chat starts it.
+    // It is here. Downloads offers the chat, and the chat starts it.
     await node(`end('${GEMMA}')`);
     await until('the model on this computer', "namesIn('#node-models-body')[0] === 'Gemma 4 26B A4B'");
-    checks.notOfferedAgain = await js("!namesIn('#node-catalog-body').includes('Gemma 4 26B A4B') && textOf('#model-count') === '1'");
+    checks.notOfferedAgain = await js("!namesIn('#node-catalog-body').includes('Gemma 4 26B A4B')");
+    await show('downloads');
+    await shows(bar, '✓ On this computer');
     checks.theLineIsGone = await js(`!document.querySelector('${bar} .track').checkVisibility()`);
     await press(bar, 'Chat');
     await until('the chat with it', "document.querySelector('#tab-chat.active #chat-input') && state.selectedModel === 'node:" + GEMMA + "'");
     await until('that it was started', "window.__node.calls('nodeLoadModel').length === 1");
-    checks.chatStartsIt = same(await calls('nodeLoadModel'), [[GEMMA]]) && await js("!document.querySelector('.downloads-bar').checkVisibility()");
+    checks.chatStartsIt = same(await calls('nodeLoadModel'), [[GEMMA]]);
+    await show('downloads');
+    checks.nothingIsLeftToSay = await js("!document.querySelector('.downloads-bar').checkVisibility() && document.querySelector('#downloads-page').textContent.includes('Nothing is on its way')");
 
     // Stop it, and delete it.
     const row = '#node-models-body .model-here';
@@ -162,15 +182,16 @@ async function aSearch() {
 async function aSmallComputer() {
     const { js, until, press, shows, calls, node, show, win } = await start({ NT_TEST_COMPUTER: 'small', NT_TEST_FIRST: '1' });
     const file = 'Qwen3.5-4B-Q4_K_M.gguf';
-    const card = '.welcome-card';
+    const card = '.dialog.welcome';
     await shows(card, 'Graphics card: none found, so models run on the processor');
-    checks.theWelcomeSuggestsASmallOne = await js(`textOf('${card} .welcome-model') === 'Qwen3.5 4B, 2.6 GB download'`);
+    checks.theWelcomeSuggestsASmallOne = await js(`textOf('${card} .welcome-model') === 'Qwen3.5 4B, 2.6 GB to download'`);
     await press(card, 'Download and start');
     await node(`move('${file}', ${1.3 * GiB}, ${20 * 1024 * 1024})`);
     await shows(card, '1.3 GB of 2.6 GB');
     await press(card, 'Hide');
+    await show('downloads');
     await shows('.downloads-bar', '1.3 GB of 2.6 GB');
-    checks.hidingKeepsTheDownload = await js("!document.querySelector('.welcome-overlay')") && same(await calls('nodeDownloadRemove'), []) && same(await calls('nodeDownloadPause'), []);
+    checks.hidingKeepsTheDownload = await js("!document.querySelector('.dialog.welcome')") && same(await calls('nodeDownloadRemove'), []) && same(await calls('nodeDownloadPause'), []);
 
     await show('models');
     await until('our models', "namesIn('#node-catalog-body').length > 2");
@@ -183,7 +204,7 @@ async function aSmallComputer() {
     await js('showWelcome(); 0;');
     await shows(card, '1.3 GB of 2.6 GB');
     await node(`end('${file}')`);
-    await until('the chat', `!document.querySelector('.welcome-overlay') && document.querySelector('#tab-chat.active') && state.selectedModel === 'node:${file}'`);
+    await until('the chat', `!document.querySelector('.dialog.welcome') && document.querySelector('#tab-chat.active') && state.selectedModel === 'node:${file}'`);
     await until('that it was started', "window.__node.calls('nodeLoadModel').length === 1");
     checks.theChatStartsByItself = same(await calls('nodeLoadModel'), [[file]]);
     win.destroy();
@@ -210,10 +231,10 @@ async function otherPrograms() {
     await js("document.getElementById('node-key-name').value = 'Editor <b>1</b>'; 0;");
     await press('#node-keys-section', 'Create key');
     await shows('#node-keys-list', 'Editor <b>1</b>');
-    checks.theKeyIsShownOnce = await js("document.querySelector('#node-key-shown input').value.startsWith('ntk_') && !document.querySelector('#node-keys-list b')");
+    checks.theKeyIsShownOnce = await js("document.querySelector('#node-key-shown code').textContent.startsWith('ntk_') && !document.querySelector('#node-keys-list b')");
     checks.askedForTheKey = same(await calls('nodeKeyCreate'), [[{ name: 'Editor <b>1</b>', scopes: ['inference', 'models:read'], expiresInDays: 90 }]]);
     await press('#node-key-shown', 'Done');
-    await until('that it is gone', "!document.querySelector('#node-key-shown input')");
+    await until('that it is gone', "!document.querySelector('#node-key-shown code')");
     checks.goneFromThePage = await js("!document.body.innerHTML.includes('ntk_')");
     await shows('#node-policy-section', 'OpenAI Chat Completions');
     win.destroy();
@@ -223,6 +244,7 @@ app.whenReady().then(async () => {
     await aModel();
     await aSearch();
     await aSmallComputer();
+    await aFullDrive();
     await otherPrograms();
     checks.noCspViolation = violations.flat().length === 0;
     finish(checks, { violations: violations.flat() });

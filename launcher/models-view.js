@@ -63,6 +63,9 @@
         return `about ${count(hours, 'hour')}${rounded % 60 ? ` ${rounded % 60} minutes` : ''} left`;
     }
 
+    // As in first-run.js: 1 GB stays free. What isn't known stops nothing.
+    const hasRoom = (size, free) => !(free >= 0) || !(size > 0) || size + GB <= free;
+
     const count = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
     /** How far a download is, from 0 to 100, or null when the size isn't known. */
@@ -339,13 +342,14 @@
             const is = here ? 'here' : p.is === 'done' ? 'none' : p.is;
             show(line, !here && is !== 'none');
             if (!line.hidden) line.draw(p);
-            setButtons(li.parts.buttons, `${is === 'here' || is === 'none' ? is : 'busy'}${may}`, () => {
+            const room = hasRoom(size, store.state.freeBytes);
+            setButtons(li.parts.buttons, `${is === 'here' || is === 'none' ? is : 'busy'}${may}${room}`, () => {
                 if (is === 'here') return [el('span', 'model-is-here', '✓ On this computer'), button('Chat', 'btn-secondary', () => does.chat(item.filename)), toggle];
                 if (is !== 'none') return [toggle];
                 if (!may) return [el('span', 'model-off catalog-source-off', 'Set by your organisation'), toggle];
-                const get = button(`Download ${sizeText(size)}`, `${good() ? 'btn-primary' : 'btn-secondary'} catalog-download`, () => store.download(item));
+                const get = button(`Download ${sizeText(size)}`, `${room && good() ? 'btn-primary' : 'btn-secondary'} catalog-download`, () => store.download(item));
                 get.setAttribute('aria-label', `Download ${item.name}, ${sizeText(size)}`);
-                return [get, toggle];
+                return [!room && el('span', 'model-off', 'Too little room on the drive'), get, toggle].filter(Boolean);
             });
         };
     }
@@ -493,7 +497,7 @@
             return s;
         };
         const box = el('div', 'models',
-            el('div', 'models-head', el('h2', '', 'Models'), room), trouble,
+            el('div', 'head', el('div', '', el('h2', '', 'Models'), el('p', '', 'A model is what answers you. Each works on this computer, also without the internet.')), room), trouble,
             section('On this computer', gpu, here, none),
             section('Get a model', form, hint, rule, ours, nothing, large, found), ...extra);
 
@@ -562,9 +566,9 @@
         return box;
     }
 
-    // ─── The bar at the bottom of the window ─────────────────────────────────
+    // ─── The downloads ───────────────────────────────────────────────────────
 
-    /** Downloads, on every screen: what is running, waiting or has just arrived. */
+    /** For the Downloads screen: what is running, waiting or has just arrived. */
     function bar(store, does) {
         const list = el('ul', 'bar-list');
         const said = el('p', 'bar-said'); // for screen readers: what has arrived

@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: launcher/deploy-view.js
 // PURPOSE:
-//   The Deploy tab (#590), like a library of programs: what is installed on
+//   Library, NETTRADES (#590), like a library of programs: what is installed on
 //   this computer with one button that fits its state, its modules, the setups
 //   to choose from, and what is planned. The texts come from
 //   deploy/docker/catalogue.json. deploy-control.js finds out what is there
@@ -12,13 +12,13 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h */
+/* global h, head */
 
 (function (root) {
     'use strict';
 
     const CODE = 'https://github.com/nettrades/nettrades-platform';
-    const MINUTES = 'It can take from a few minutes to half an hour, depending on the internet connection. The Launcher has to stay open.';
+    const MINUTES = 'It can take from a few minutes to half an hour, depending on the internet connection. You can go on working, but the Launcher has to stay open.';
 
     // What each step does, in a sentence, and its button.
     const STEPS = {
@@ -26,6 +26,7 @@
         start: ['Start', 'Starts what is installed and waits until it answers.', 'Start'],
         check: ['Check', 'Checks every part and says how to fix what is wrong. It changes nothing.', 'Check now'],
         backup: ['Back up', 'Saves the databases, files and settings now, as every night.', 'Back up now'],
+        restore: ['Restore a backup', 'Everything goes back to how it was at that time: what was added since then is lost. People have to wait some minutes.', 'Restore'],
         repair: ['Repair', 'Repeats the installation with the version that is here. The data, accounts and passwords stay. People have to wait some minutes.', 'Repair'],
         update: ['Update', 'Installs the newest version. The data, accounts and passwords stay. People have to wait some minutes.', 'Update'],
         add: ['Add', 'It is used as soon as it works. If it does not start, everything stays as it was.', 'Add'],
@@ -38,8 +39,13 @@
     let place = null; // the element on the page
     let last = null; // what runs, or ran last
 
+    const titleOf = ({ action, setup, module }) => {
+        const found = seen && ((setup && setupOf(setup)) || (module && moduleOf(module)));
+        return setup ? `Install: ${found ? found.name : 'NETTRADES'}` : module ? `${STEPS[action][0]}: ${found ? found.name : module}` : STEPS[action][0];
+    };
+
     const link = (address, text) => h('button', { type: 'button', class: 'deploy-link', click: () => root.api.openExternal(address) }, text);
-    const button = (text, click, main) => h('button', { type: 'button', class: `btn ${main ? 'btn-primary' : 'btn-secondary'}`, click }, text);
+    const button = (text, click, main) => h('button', { type: 'button', class: `btn ${main ? 'btn-primary' : ''}`, click }, text);
     const setupOf = (id) => seen.catalogue.setups.find((s) => s.id === id);
     const moduleOf = (id) => seen.catalogue.modules.find((m) => m.id === id);
 
@@ -126,12 +132,21 @@
                 p.issue ? link(`${CODE}/issues/${p.issue}`, `Issue #${p.issue}`) : link(`${CODE}/blob/main/DECISIONS.md`, p.decision)))));
     }
 
+    /** Asks Windows to install something; Windows asks for an administrator. */
+    const fromWindows = (request) => async () => {
+        const status = place.querySelector('.deploy-status');
+        status.textContent = 'Windows installs it now. That can take some minutes.';
+        const r = await root.api[request]();
+        await look();
+        place.querySelector('.deploy-status').textContent = r.success ? 'If nothing has changed here, restart Windows and look again.' : `It was not installed: ${r.error}`;
+    };
+
     function elsewhere() {
         const windows = seen.host === 'windows';
         const texts = {
-            wsl: ['A Coordinator needs Linux. Windows has it built in, under the name WSL. It has to be installed once.', button('Install WSL', () => root.installWSL(), true)],
+            wsl: ['A Coordinator needs Linux. Windows has it built in, under the name WSL. It has to be installed once.', button('Install WSL', fromWindows('installWSL'), true)],
             linux: windows
-                ? ['WSL is there, but no Linux system in it.', button('Install Ubuntu', () => root.installUbuntu(), true)]
+                ? ['WSL is there, but no Linux system in it.', button('Install Ubuntu', fromWindows('installUbuntu'), true)]
                 : ['A Coordinator runs on Linux, for example on a small server in your network. On this computer you can use the NODE and connect it to a Coordinator.'],
             answer: ['This computer did not answer. Try "Look again".'],
         };
@@ -178,6 +193,7 @@
         return h('section', { class: 'deploy-step', 'aria-label': title },
             h('h3', { tabindex: '-1' }, module ? `${title}: ${module.name}` : title),
             h('p', {}, text),
+            request.backup && h('p', { class: 'deploy-hint' }, request.backup),
             setup && setup.before && h('p', { class: 'deploy-before' }, setup.before),
             asks.includes('domain') && field('address', 'Domain name', { placeholder: 'ai.example.org' }),
             asks.includes('address') && field('address', 'Web address (you can leave this empty)', { placeholder: '192.168.1.10 or ai.example.org' },
@@ -206,7 +222,9 @@
         const tight = p.fits.some((f) => f.fit === 'tight');
         const anyway = h('input', { type: 'checkbox', change: () => { run.disabled = !anyway.checked; } });
         const copied = h('span', { class: 'deploy-hint', role: 'status' });
-        const copy = button('Copy the command', async () => { await navigator.clipboard.writeText(p.text); copied.textContent = 'Copied.'; }, p.how === 'copy');
+        const copy = button('Copy the command', async () => {
+            try { await navigator.clipboard.writeText(p.text); copied.textContent = 'Copied.'; } catch (e) { copied.textContent = `Not copied: ${e.message}`; }
+        }, p.how === 'copy');
         const run = button(box.dataset.go, go, true);
         run.disabled = !p.possible || tight;
         const token = p.text.includes('TOKEN_FILE');
@@ -229,7 +247,7 @@
 
     async function go() {
         const step = request;
-        last = { running: true, lines: [], action: step.action, setup: step.setup, module: step.module, phase: null };
+        last = { running: true, lines: [], action: step.action, setup: step.setup, module: step.module, backup: step.backup, phase: null };
         request = null;
         draw();
         const r = await root.api.deployGo(step);
@@ -248,8 +266,8 @@
 
     function running() {
         const { action, setup, module, phase, code, cancelled } = last;
-        const name = setup ? `Install: ${setupOf(setup).name}` : module ? `${STEPS[action][0]}: ${moduleOf(module).name}` : STEPS[action][0];
-        const again = { action: ['install', 'continue'].includes(action) && seen.state === 'unfinished' ? 'continue' : action, module, setup };
+        const name = titleOf(last);
+        const again = { action: ['install', 'continue'].includes(action) && seen.state === 'unfinished' ? 'continue' : action, module, setup, ...(last.backup && { backup: last.backup }) };
         const result = last.running ? 'Working…' : cancelled ? (seen.state === 'none' ? 'Cancelled. To go on, choose the setup again.' : 'Cancelled. You can go on later; nothing is lost.')
             : code === 0 ? 'Done.' : 'It did not work. The last lines below say why.';
         const phased = phase && ['install', 'continue', 'repair', 'update'].includes(action);
@@ -303,15 +321,19 @@
             !request && planned(),
         ].filter(Boolean));
         // One thing at a time.
-        if (last && last.running) for (const b of body.querySelectorAll('section:not(.deploy-run) .btn')) b.disabled = true;
+        if (last && last.running) for (const b of body.querySelectorAll(':scope > section:not(.deploy-run) .btn')) b.disabled = true;
         if (request) show();
     }
 
     async function look() {
         const status = place.querySelector('.deploy-status');
         status.textContent = 'Looking at this computer…';
-        const answer = await root.api.deployLook();
-        last = last || await root.api.deployStatus();
+        let answer;
+        try { answer = await root.api.deployLook(); } catch (e) { answer = { error: e.message }; }
+        if (!answer.catalogue) { status.textContent = `This computer could not be looked at: ${answer.error || 'no answer'}`; return; }
+        // Something may have been started while this was looked up.
+        const known = await root.api.deployStatus();
+        last = last || known;
         seen = answer;
         status.textContent = '';
         draw();
@@ -319,9 +341,7 @@
 
     function render() {
         place = h('div', { class: 'deploy-view' },
-            h('div', { class: 'deploy-header' },
-                h('div', {}, h('h2', {}, 'Deploy'), h('div', { class: 'subtitle' }, 'Install NETTRADES, add to it and keep it up to date')),
-                button('Look again', look)),
+            head('NETTRADES', 'Install it, add what you need, and keep it up to date.', button('Look again', look)),
             h('p', { class: 'deploy-status', role: 'status' }),
             h('div', { class: 'deploy-body' }));
         if (!listen.on) { listen.on = true; root.api.onDeployEvent(listen.event); }
@@ -330,5 +350,8 @@
         return place;
     }
 
-    root.DeployView = Object.freeze({ render });
+    /** Shows a step the next time that the screen is opened; one that runs is shown first. */
+    function start(next) { if (!last || !last.running) request = next; }
+
+    root.DeployView = Object.freeze({ render, start, titleOf });
 }(window));

@@ -221,3 +221,45 @@ accepted:
     reason: &r20 >-
       it looked at the text of the script.
       test_phase_env_prints_no_secret.py runs it and reads what was written
+  - test: launcher/test/button-classes.test.js
+    reason: &r21 >-
+      the page they read is gone; the new one is in launcher/page (#599).
+      page.test.js runs its functions, and test-e2e/every-screen.js and
+      csp-smoke.js look at every screen and press every button
+  - test: launcher/test/no-demo-tab.test.js
+    reason: *r21
+  - test: launcher/test/page-actions.test.js
+    reason: *r21
+  - test: launcher/test/version-label.test.js
+    reason: *r21
+  - test: launcher/test/escape-html.test.js
+    reason: &r22 >-
+      they allowed HTML from text if it was escaped, and a number of inline
+      scripts. page.test.js is stricter: nothing is set as HTML, and there is
+      no inline script, style or handler. ipc-validation.test.js and
+      ipc-channels.test.js check what the page may ask for
+  - test: launcher/test/inline-script-ratchet.test.js
+    reason: *r22
+  - test: launcher/test/page-input.test.js
+    reason: *r22
+  - test: launcher/test/compose-gpu.test.js
+    reason: &r23 >-
+      the Launcher doesn't start Docker Compose itself any more (#599).
+      test_the_launcher_leaves_compose_to_the_platform is stricter
+  - test: src/core/tests/test_gpu_compose_selection.py::test_launcher_compose_gpu_node_tests_pass
+    reason: *r23
+  - test: src/core/tests/test_gpu_compose_selection.py::test_launcher_package_allowlist_includes_the_new_module
+    reason: *r23
+  - test: src/core/tests/test_gpu_compose_selection.py::test_launcher_has_no_base_only_compose_spawns
+    reason: *r23
+  - test: launcher/test/coordinator-url.test.js
+    reason: &r24 >-
+      the module or the part of a screen that it tested is gone (#599):
+      addresses are not put together from a server and a port any more, and
+      models in the platform's folder have no state and no button
+  - test: launcher/test/docker-model-list.test.js
+    reason: *r24
+  - test: launcher/test/log-throttle.test.js
+    reason: *r24
+  - test: launcher/test/open-app-url.test.js
+    reason: *r24

@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const up = require('../updater');
+const { part } = require('./page-source');
 
 const noFile = () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); };
 const fileSays = (text) => (p) => {
@@ -57,7 +58,7 @@ test('packageType ignores junk and a missing resources path', () => {
 // ---------------------------------------------------------------------------
 const fs = require('node:fs');
 const HOUR = 60 * 60 * 1000;
-const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const mainSrc = require('./page-source').mainSource();
 
 test('the notice shows once a downloaded update has waited 24 h', () => {
     assert.strictEqual(up.noticeDue({ downloadedAt: 0, now: 23 * HOUR }), false);
@@ -70,22 +71,39 @@ test('no downloaded update, or an unknown time, means no notice', () => {
     assert.strictEqual(up.noticeDue({ downloadedAt: 0, now: undefined }), false);
 });
 
-test('the Launcher never restarts into an update without the person', () => {
+test('the Launcher restarts into an update only when the person said so', () => {
     // quitAndInstall is reached only through installUpdateNow ...
     assert.strictEqual((mainSrc.match(/autoUpdater\.quitAndInstall\(/g) || []).length, 1);
-    const i = mainSrc.indexOf('function installUpdateNow(');
-    const j = mainSrc.indexOf('\n}\n', i);
-    assert.ok(mainSrc.indexOf('autoUpdater.quitAndInstall(') > i && mainSrc.indexOf('autoUpdater.quitAndInstall(') < j);
-    // ... and installUpdateNow only from the "Restart now" handler.
-    const calls = [...mainSrc.matchAll(/installUpdateNow\(/g)].map((m) => m.index).filter((k) => k !== i + 'function '.length);
-    assert.strictEqual(calls.length, 1);
-    const handler = mainSrc.lastIndexOf("registerSafe('install-update-now'", calls[0]);
-    assert.ok(handler > 0 && calls[0] - handler < 600, 'called from install-update-now');
-    // No timer installs: the old idle restart is gone.
-    assert.doesNotMatch(mainSrc, /idleInstallDue|installUpdateIfIdle|getSystemIdleTime/);
+    assert.match(part(mainSrc, 'function installUpdateNow('), /autoUpdater\.quitAndInstall\(/);
+    // ... and that only from "Restart now" and from the hours that the person
+    // chose, which ask what restartDue says and whether something is running.
+    const calls = [...mainSrc.matchAll(/(?<!function )installUpdateNow\(([^)]*)\)/g)].map((m) => m[1]).sort();
+    assert.deepStrictEqual(calls, ["'the hours that the person chose'", "'the user chose Restart now'"]);
+    assert.match(part(mainSrc, "registerSafe('install-update-now'"), /if \(await nodeBusy\(\)\) \{\s*return \{ success: false/);
+    assert.match(part(mainSrc, 'async function installAtNight('), /const due = updater\.restartDue\(\{ plan: readPlan\(\), [^\n]*\n    if \(due && !deployRunning\(\) && !\(await nodeBusy\(\)\)\) installUpdateNow\(/);
     // It installs at the next quit; no "Restart Now / Later" dialog.
     assert.doesNotMatch(mainSrc, /Restart Now/);
     assert.match(mainSrc, /autoInstallOnAppQuit = true/);
+});
+
+test('the hours for a restart: off until chosen, also over midnight, and only while nobody uses the computer', () => {
+    const { restartDue, planOf, validPlan, IDLE_SECONDS } = up;
+    const at = (hour, minute = 0) => new Date(2026, 11, 26, hour, minute);
+    const base = { plan: { restart: true, from: 2, to: 5 }, downloadedAt: 1, idleSeconds: IDLE_SECONDS };
+    const due = (now, change = {}) => restartDue({ ...base, now, ...change });
+    assert.deepStrictEqual([1, 2, 4, 5, 14].map((x) => due(at(x))), [false, true, true, false, false]);
+    assert.strictEqual(due(at(4, 59)), true);
+    const night = { plan: { restart: true, from: 22, to: 3 } };
+    assert.deepStrictEqual([21, 22, 0, 2, 3, 12].map((x) => due(at(x), night)), [false, true, true, true, false, false]);
+    assert.strictEqual(due(at(3), { idleSeconds: IDLE_SECONDS - 1 }), false, 'somebody uses it');
+    assert.strictEqual(due(at(3), { downloadedAt: null }), false, 'nothing to install');
+    assert.strictEqual(due(at(3), { plan: { restart: false, from: 2, to: 5 } }), false, 'not chosen');
+    // What is missing or not right reads as off.
+    for (const bad of [undefined, null, {}, { restart: 'yes', from: 2, to: 5 }, { restart: true, from: 2, to: 2 }, { restart: true, from: -1, to: 5 }, { restart: true, from: 2, to: 24 }, { restart: true, from: 2.5, to: 5 }]) {
+        assert.strictEqual(validPlan(bad), false, JSON.stringify(bad));
+        assert.deepStrictEqual(planOf(bad), { restart: false, from: 2, to: 5 });
+    }
+    assert.deepStrictEqual(planOf({ restart: true, from: 1, to: 4, other: 'x' }), { restart: true, from: 1, to: 4 });
 });
 
 test('Restart now waits for a running chat or model download', () => {
@@ -98,7 +116,7 @@ test('the notice timer only sends the notice', () => {
     const body = f.slice(0, f.indexOf('\n}\n'));
     assert.match(body, /status: 'notice'/);
     assert.doesNotMatch(body, /install|quit/i);
-    assert.match(mainSrc, /setInterval\(sendUpdateNoticeIfDue, updater\.NOTICE_CHECK_INTERVAL_MS\)/);
+    assert.match(mainSrc, /setInterval\(\(\) => \{\s*sendUpdateNoticeIfDue\(\);\s*installAtNight\(\)\.catch\([^\n]*\n\s*\}, updater\.NOTICE_CHECK_INTERVAL_MS\)/);
 });
 
 // ---------------------------------------------------------------------------
@@ -150,10 +168,27 @@ test('updateSupport obeys the managed policy and says who turned it off', () => 
     assert.match(mainSrc, /policy: updater\.managedPolicy\(\{ platform: process\.platform \}\)/);
 });
 
-test('Settings shows the state, read-only: no switch a person can turn off', () => {
-    const page = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
-    assert.doesNotMatch(page, /settings-auto-update/);
-    assert.match(page, /id="settings-update-mode"/);
-    assert.match(page, /Only an administrator can turn them off/);
-    assert.match(fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8'), /updateStateGet: \(\) => ipcRenderer\.invoke\('update-state-get'\)/);
+test('Settings shows the state, and no switch that turns updates off', () => {
+    const { pageSource, offers } = require('./page-source');
+    const screen = part(fs.readFileSync(path.join(__dirname, '..', 'page', 'settings.js'), 'utf8'), "views.updates = page('Updates'");
+    assert.deepStrictEqual([...screen.matchAll(/toggle\('([^']+)'/g)].map((m) => m[1]), ['Restart by itself at night']);
+    assert.match(pageSource(), /Only an administrator can turn them off/);
+    assert.ok(offers('updateStateGet', 'update-state-get'));
+    // What the page may change is when it restarts, never whether it looks.
+    assert.doesNotMatch(mainSrc, /registerSafe\('update-[a-z-]*(off|disable|enable)/);
+});
+
+test('a copy that no installer made does not look for updates, and says why', () => {
+    const r = up.updateSupport({ isPackaged: true, platform: 'win32', env: {}, resourcesPath: 'C:\\res', readFile: noFile, hasFeed: false });
+    assert.strictEqual(r.enabled, false);
+    assert.match(r.reason, /not made by an installer/);
+});
+
+test('why an update failed is one plain sentence', () => {
+    assert.match(up.plainError('net::ERR_INTERNET_DISCONNECTED'), /could not be reached/);
+    assert.match(up.plainError('getaddrinfo ENOTFOUND github.com'), /could not be reached/);
+    assert.match(up.plainError('HttpError: 404 "method: GET url: https://…"\nHeaders: {…}'), /no new version/);
+    assert.strictEqual(up.plainError('sha512 checksum mismatch\n    at x.js:1'), 'sha512 checksum mismatch');
+    assert.strictEqual(up.plainError(`${'a'.repeat(300)}`).length, 160);
+    assert.strictEqual(up.plainError(undefined), 'unknown error');
 });

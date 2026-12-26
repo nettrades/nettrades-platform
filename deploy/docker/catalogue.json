@@ -1,5 +1,5 @@
 {
-  "about": "What can be installed (#589). Read by scripts/modules.py, nettrades-setup.sh and the Launcher's Deploy tab. docs/developer/modules.md explains the fields.",
+  "about": "What can be installed (#589). Read by scripts/modules.py, nettrades-setup.sh and the Launcher's Library. docs/developer/modules.md explains the fields.",
   "version": 1,
   "setups": [
     {

@@ -120,7 +120,7 @@ test('NodeClient.fit asks GET /v1/models/fit with the model in the query', async
 });
 
 test('the override switches the daemon\'s memory check off, and back', () => {
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const main = require('./page-source').mainSource();
     const start = main.indexOf("registerSafe('node-admission-settings-set'");
     assert.ok(start > 0);
     const handler = main.slice(start, main.indexOf('\n});', start));

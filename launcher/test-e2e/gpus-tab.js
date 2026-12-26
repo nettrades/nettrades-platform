@@ -40,9 +40,9 @@ app.whenReady().then(async () => {
     const refresh = () => js("document.getElementById('btn-gpus-refresh').click(); 0;");
 
     // Nothing yet: no card here, and nobody has joined.
-    await js("window.toggleViewLevel(); switchTab('gpus'); 0;");
+    await js("window.toggleViewLevel(); switchTab('nodes'); 0;");
     await until('that nobody has joined', `${text('node-gpus-section')}.includes('No other computer has joined yet')`);
-    checks.saysHowToJoin = await js(`${text('node-gpus-section')}.includes('Tokens')`);
+    checks.saysHowToJoin = await js(`${text('node-gpus-section')}.includes('Add a computer')`);
     checks.processorWorks = await js(`${text('local-gpus-section')}.includes('Models run on its processor')`);
 
     // Cards here and there.
@@ -52,20 +52,16 @@ app.whenReady().then(async () => {
     });
     await refresh();
     await until('the computers', `${text('node-gpus-section')}.includes('2 computers')`);
-    checks.thisComputer = await js(`${text('local-gpus-section')}.includes('GPU 0 — RTX <i>5070</i>') && ${text('local-gpus-section')}.includes('16.0 GB')`);
-    const cards = await js("[...document.querySelectorAll('.node-gpu-card')].map((c) => c.textContent.replace(/\\s+/g, ' '))");
-    checks.itsCards = ['rig <b>one</b>', 'GPU worker · 10.0.0.4:50052', '● Online', '2 GPUs · 48.0 GB', 'GPU 0: 98% · GPU 1: 12%', 'last seen just now'].every((t) => cards[0].includes(t));
-    checks.offlineToo = ['laptop', 'NODE', '● Offline', '0 GPUs'].every((t) => cards[1].includes(t));
-    checks.nothingBecameHtml = await js("!document.querySelector('#tab-gpus .card b, #tab-gpus .gpu-name i')");
-
-    // The dashboard counts the same.
-    await js("switchTab('dashboard'); 0;");
-    await until('the numbers on the dashboard', `${text('demo-status-panel')}.includes('Other computers (2)') && ${text('demo-status-panel')}.includes('2 GPUs · 48 GB')`);
+    checks.thisComputer = await js(`${text('local-gpus-section')}.includes('RTX <i>5070</i>, 16.0 GB') && ${text('local-gpus-section')}.includes('1 graphics card, 16.0 GB')`);
+    const cards = await js("[...document.querySelectorAll('.node-row')].map((c) => c.textContent.replace(/\\s+/g, ' '))");
+    checks.itsCards = ['rig <b>one</b>', 'GPU worker · 10.0.0.4:50052', 'Online', '2 graphics cards, 48.0 GB', 'Card 098%', 'Card 112%', 'heard from just now'].every((t) => cards[0].includes(t));
+    checks.offlineToo = ['laptop', 'NODE', 'Offline', '0 graphics cards'].every((t) => cards[1].includes(t));
+    checks.nothingBecameHtml = await js("!document.querySelector('#tab-nodes b, #tab-nodes i')");
 
     // No answer isn't "no computers".
     await set({ errors: ["The Coordinator can't be reached (ECONNREFUSED)."] });
-    await js("switchTab('gpus'); 0;");
-    await until('why there is no list', `${text('local-gpus-section')}.includes('ECONNREFUSED')`);
+    await js("switchTab('nodes'); 0;");
+    await until('why there is no list', `${text('node-gpus-section')}.includes('ECONNREFUSED')`);
     checks.noAnswerIsNotNone = !(await js(`${text('node-gpus-section')}.includes('No other computer')`));
 
     checks.noCspViolation = violations.length === 0;

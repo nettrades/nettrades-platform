@@ -19,11 +19,14 @@ const path = require('node:path');
 const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const { files } = JSON.parse(read('package.json')).build;
-const shipped = files.filter((f) => typeof f === 'string' && /^[\w-]+\.(js|html)$/.test(f));
+// A whole folder of our own is named as "folder/**".
+const ours = files.filter((f) => typeof f === 'string').flatMap((f) => (f.endsWith('/**') && !f.startsWith('node_modules')
+    ? fs.readdirSync(path.join(ROOT, f.slice(0, -3))).map((name) => `${f.slice(0, -3)}/${name}`) : [f]));
+const shipped = ours.filter((f) => /^([\w-]+\/)?[\w-]+\.(js|html)$/.test(f));
 
 test('the list of shipped files is read', () => {
-    assert.ok(shipped.length > 30, String(shipped.length));
-    for (const f of ['main.js', 'preload.js', 'page.js', 'index.html']) assert.ok(shipped.includes(f), f);
+    assert.ok(shipped.length > 80, String(shipped.length));
+    for (const f of ['main.js', 'main/coordinator.js', 'preload.js', 'page/shell.js', 'index.html']) assert.ok(shipped.includes(f), f);
     for (const f of shipped) assert.ok(fs.existsSync(path.join(ROOT, f)), `${f} exists`);
 });
 

@@ -33,13 +33,12 @@ app.whenReady().then(async () => {
     const status = `${panel}.querySelector('.mode-switch-status').textContent`;
     const show = (tab) => js(`switchTab('${tab}'); 0;`);
 
-    // The administrator of a Coordinator, on the Dashboard.
+    // The administrator of a Coordinator, on Home.
     await js("window.toggleViewLevel(); 0;");
-    await show('dashboard');
+    await show('home');
     await until('the three buttons', `${panel} && ${panel}.querySelectorAll('.mode-switch-button').length === 3`);
     checks.organisationFirst = await js(`${panel}.querySelector('h3').textContent === 'Operational mode of your organisation' && ${pressed} === 'sovereign'`);
     checks.namesAreTheDocumentedOnes = await js(`[...${panel}.querySelectorAll('.mode-switch-name')].map((n) => n.textContent).join() === '🔴 100% Sovereign AI,🟡 Hybrid Mode,🟢 Cloud'`);
-    checks.installationTypeIsNotHere = await js("!document.querySelector('#tab-dashboard .mode-btn')");
     await js(`${button('hybrid')}.click(); 0;`);
     await until('Hybrid Mode in force', `${pressed} === 'hybrid'`);
     await until('what happened', `${status}.startsWith('Switched to 🟡 Hybrid Mode')`);
@@ -58,21 +57,21 @@ app.whenReady().then(async () => {
 
     // A Coordinator that does not answer.
     await js("window.__mode.set({ organisation: { success: false, scope: 'organisation', error: \"The Coordinator can't be reached (ECONNREFUSED).\" } }); 0;");
-    await show('dashboard');
+    await show('home');
     await until('that it can not be reached', `${panel}.querySelector('.mode-switch-detail').textContent.includes('ECONNREFUSED')`);
     checks.noModeWithoutAnAnswer = await js(`${panel}.querySelectorAll('.mode-switch-button').length === 0`);
     await js("window.__mode.set({ organisation: null, answer: { success: true } }); 0;");
     await js(`${panel}.querySelector('.mode-switch-buttons .btn').click(); 0;`);
     await until("this computer's own mode", `${panel}.querySelector('h3').textContent === 'Operational mode of this computer'`);
 
-    // Anyone, in Settings: this computer, on its own and in an organisation.
-    await show('settings');
+    // Anyone, in Settings, Privacy: this computer, on its own and in an organisation.
+    await show('privacy');
     await until('the buttons in Settings', `${panel} && ${button('cloud')}`);
     await js(`${button('cloud')}.click(); 0;`);
     await until('Cloud in force', `${pressed} === 'cloud'`);
     checks.askedForThisComputer = same((await js('window.__mode.asked()')).at(-1), { scope: 'computer', mode: 'cloud' });
     await js("window.__mode.set({ policy: { operational_mode: 'hybrid', enrolled: true, api_formats: {}, local: {}, organisation: { operational_mode: 'hybrid', api_formats: {} } } }); 0;");
-    await show('settings');
+    await show('privacy');
     await until("the organisation's limit", `${button('cloud')} && ${button('cloud')}.disabled`);
     checks.looserIsLocked = await js(`${button('cloud')}.textContent.includes('Set by your organisation') && !${button('sovereign')}.disabled && ${pressed} === 'hybrid'`);
 

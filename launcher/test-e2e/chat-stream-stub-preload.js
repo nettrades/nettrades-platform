@@ -2,7 +2,7 @@
 // FILE: launcher/test-e2e/chat-stream-stub-preload.js
 // PURPOSE:
 //   Preload for the streamed chat test (chat-stream.js, #347). Like
-//   csp-stub-preload.js it exposes every method of the real preload as an
+//   tokens-stub-preload.js it exposes every method of the real preload as an
 //   empty success. It replaces the chat's methods with fakes that answer
 //   like the main process:
 //     - nodeModelAdmission lists the models of NT_TEST_MODELS (names; one

@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: launcher/test-e2e/tokens-stub-preload.js
 // PURPOSE:
-//   Preload for the Tokens tab test (tokens-tab.js). Like csp-stub-preload.js
+//   Preload for the Tokens tab test (tokens-tab.js):
 //   it exposes every method of the real preload as an empty success, and
 //   replaces the Tokens tab's five with fakes that answer like the main
 //   process (enrolment-tokens.js) and record every call and its arguments,

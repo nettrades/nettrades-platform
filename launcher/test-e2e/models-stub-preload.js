@@ -36,7 +36,7 @@ const computer = small
     : { gpuResult: { gpus: [{ vendor: 'nvidia', name: 'NVIDIA GeForce RTX 5070 Ti', unified_memory: false, vram_total_mib: 16376, vram_free_mib: 14900 }], errors: {} }, totalRamBytes: 64 * GiB };
 
 const calls = [];
-const node = { files: new Map(), loaded: '', jobs: [], freeBytes: 412 * GiB, rule: process.env.NT_TEST_RULE || 'internet', search: true, startError: '' };
+const node = { files: new Map(), loaded: '', jobs: [], freeBytes: Number(process.env.NT_TEST_FREE_GB || 412) * GiB, rule: process.env.NT_TEST_RULE || 'internet', search: true, startError: '' };
 const sizes = new Map(catalog.CATALOG.map((e) => [e.filename, e.approx_size_bytes]));
 for (const f of JSON.parse(process.env.NT_TEST_FILES || '[]')) node.files.set(f, sizes.get(f) || 2 * GiB);
 
@@ -80,7 +80,7 @@ const entry = (e) => ({ id: e.id, name: e.name, quant: e.quant, version: fit.ver
     licence: e.licence, sha256: e.sha256, recommended: e.recommended, approx_size_bytes: e.approx_size_bytes, docker: e.docker,
     sources: e.sources.map((s) => ({ id: s.id, label: s.label })) });
 answer('nodeCatalog', () => yes({
-    dockerAvailable: true, dockerOnly: [], modelSource: node.rule, searchEnabled: node.search,
+    dockerOnly: [], modelSource: node.rule, searchEnabled: node.search,
     modelSourceText: modelSource.describe(node.rule),
     recommended: recommend({ catalog: catalog.CATALOG, ...computer }).entry.id,
     entries: catalog.CATALOG.map((e) => ({ ...entry(e), downloaded: node.files.has(e.filename), suit: fit.suit(e, computer), message: 'Fits: needs ~2.2 GB; 14.1 GB available.' })),

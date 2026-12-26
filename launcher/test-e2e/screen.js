@@ -53,7 +53,7 @@ app.on('window-all-closed', () => {});
 
 /** A window that shows a page, and the ways to look at it. */
 async function look(webPreferences, prepare, load) {
-    const win = new BrowserWindow({ show: false, webPreferences });
+    const win = new BrowserWindow({ show: false, width: 1280, height: 840, webPreferences }); // the size that main/window.js opens
     const violations = [];
     win.webContents.on('console-message', (event) => {
         if (/Content Security Policy/i.test(event.message)) violations.push(event.message);
@@ -79,14 +79,15 @@ async function look(webPreferences, prepare, load) {
 
 /**
  * Opens the page with a stand-in for the main process. prepare(win) can set
- * the window up before the page loads.
+ * the window up before the page loads; args are words for the stand-in, which
+ * finds them in process.argv.
  */
-async function open(preloadFile, { prepare = () => {} } = {}) {
-    const page = await look({ preload: path.join(__dirname, preloadFile), contextIsolation: true, sandbox: false },
+async function open(preloadFile, { prepare = () => {}, args = [] } = {}) {
+    const page = await look({ preload: path.join(__dirname, preloadFile), contextIsolation: true, sandbox: false, additionalArguments: args },
         prepare, (win) => win.loadFile(PAGE));
     // The page asks the main process a few things first, and then opens the
-    // tab it starts on: AI Chat, in the Simple view.
-    await page.until('its start tab', "document.querySelector('#tab-chat.active #chat-input')");
+    // screen it starts on: the chat, or Home when all screens are shown.
+    await page.until('its first screen', "document.querySelector('.tab-content.active')?.children.length");
     return page;
 }
 

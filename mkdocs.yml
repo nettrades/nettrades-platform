@@ -117,6 +117,7 @@ nav:
   - 👤 User:
       - Overview: user/index.md
       - Getting Started: user/getting-started.md
+      - The Launcher: user/launcher.md
       - Job Matching: user/job-matching.md
       - Ask Someone: user/ask-someone.md
       - Answers from your documents: user/documents.md

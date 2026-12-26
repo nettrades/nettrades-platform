@@ -1,10 +1,9 @@
 // =============================================================================
 // FILE: launcher/test/ipc-validation.test.js
 // PURPOSE:
-//   Security review H3: IPC handlers that act on their arguments must check
-//   them. Unit tests for ipc-validate.js, plus checks that main.js wires the
-//   validators into delete-model, load-model, the .env writers, the URL
-//   handlers. What the Deploy tab accepts is in deploy-control.test.js.
+//   IPC handlers that act on their arguments must check them. Unit tests for
+//   ipc-validate.js, plus checks that the main process uses the validators in
+//   the handlers of addresses, and takes no path from the page. What the Deploy tab accepts is in deploy-control.test.js.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -12,13 +11,10 @@
 
 const test = require('node:test');
 const assert = require('node:assert');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 
 const v = require('../ipc-validate');
 
-const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const mainSrc = require('./page-source').mainSource();
 
 function handlerBody(channel) {
     const start = mainSrc.indexOf(`registerSafe('${channel}'`);
@@ -26,42 +22,6 @@ function handlerBody(channel) {
     const next = mainSrc.indexOf('\nregisterSafe(', start + 1);
     return mainSrc.slice(start, next < 0 ? undefined : next);
 }
-
-test('realPathInside allows only paths strictly inside the models folder', (t) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nt-ipc-'));
-    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    const models = path.join(root, 'models');
-    const outside = path.join(root, 'precious');
-    fs.mkdirSync(models);
-    fs.mkdirSync(outside);
-    fs.writeFileSync(path.join(models, 'a.gguf'), 'x');
-    fs.mkdirSync(path.join(models, 'hf-model'));
-    fs.symlinkSync(outside, path.join(models, 'escape'));
-
-    assert.strictEqual(v.realPathInside(path.join(models, 'a.gguf'), models), fs.realpathSync(path.join(models, 'a.gguf')));
-    assert.ok(v.realPathInside(path.join(models, 'hf-model'), models));
-    for (const bad of [
-        '/',
-        os.homedir(),
-        models,
-        `${models}/`,
-        path.join(models, '..', 'precious'),
-        path.join(models, 'escape'),
-        path.join(models, 'missing.gguf'),
-        '',
-        null,
-        42,
-    ]) {
-        assert.strictEqual(v.realPathInside(bad, models), null, String(bad));
-    }
-});
-
-test('isSafeModelName refuses names that could break a .env line or a path', () => {
-    for (const ok of ['llama-3.1-8b-instruct.Q4_K_M.gguf', 'Qwen2.5-7B', 'model_1']) assert.ok(v.isSafeModelName(ok), ok);
-    for (const bad of ['a.gguf\nINJECTED=1', 'a.gguf\rX=1', 'A=B.gguf', '../x.gguf', '.hidden', '..', 'a b.gguf', '', 'x'.repeat(201), null]) {
-        assert.ok(!v.isSafeModelName(bad), JSON.stringify(bad));
-    }
-});
 
 test('checkServiceUrl allows http(s) only, and flags plain http to a remote host', () => {
     for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'ftp://x', 'http://', 'not a url', 'http://u:p@host', '', null]) {
@@ -155,25 +115,15 @@ test('plainHttpRefusal: plain http only to this computer (#192)', () => {
     }
 });
 
-test('setEnvValue replaces or appends one line and refuses line breaks', () => {
-    assert.strictEqual(v.setEnvValue('A=1\nMODEL_NAME=old\nB=2\n', 'MODEL_NAME', 'new.gguf'), 'A=1\nMODEL_NAME=new.gguf\nB=2\n');
-    assert.strictEqual(v.setEnvValue('A=1', 'X', 'y'), 'A=1\nX=y\n');
-    assert.strictEqual(v.setEnvValue('', 'X', 'y'), 'X=y\n');
-    assert.strictEqual(v.setEnvValue('X=1\n', 'X', '$&$1'), 'X=$&$1\n', 'no replacement patterns');
-    assert.strictEqual(v.setEnvValue('XY=1\n', 'X', '2'), 'XY=1\nX=2\n', 'whole key only');
-    for (const bad of ['a\nINJECTED=1', 'a\rB=1', 'a\0']) assert.throws(() => v.setEnvValue('', 'X', bad), /line break/);
-    assert.throws(() => v.setEnvValue('', 'x=1\nY', 'v'), /Invalid .env key/);
-});
-
 test('main.js wires the validators into the handlers', () => {
-    assert.match(handlerBody('delete-model'), /realPathInside\(/);
-    const load = handlerBody('load-model');
-    assert.match(load, /realPathInside\(/);
-    assert.match(load, /isSafeModelName\(/);
+    // Nothing deletes or chooses a file by a path that the page sends.
+    assert.doesNotMatch(mainSrc, /registerSafe\('(delete-model|load-model|import-model|show-dialog)'/);
+    assert.match(mainSrc, /registerSafe\('upload-model'/, 'models are added with the file picker of the main process');
     for (const ch of ['save-hub-config', 'save-server-url']) {
         assert.match(handlerBody(ch), /approveServiceUrl\(/, ch);
     }
-    // Every write of .env content goes through setEnvValue.
+    // The Launcher never writes .env: the installer and scripts/modules.py do.
+    assert.doesNotMatch(mainSrc, /writeFile(Sync)?\(\s*ENV_FILE/);
     assert.doesNotMatch(mainSrc, /(content|envContent)\s*\+=\s*`/, 'no hand-appended .env lines');
     assert.doesNotMatch(mainSrc, /(content|envContent)\.replace\(/, 'no hand-replaced .env lines');
 });

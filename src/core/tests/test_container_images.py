@@ -60,5 +60,5 @@ def test_one_image_has_one_version_everywhere():
 
 def test_only_the_compose_files_say_which_engine_runs():
     """A second place with a name would run something else than the file says."""
-    for path in ["scripts/lib/compose-gpu.sh", "launcher/compose-gpu.js"]:
+    for path in ["scripts/lib/compose-gpu.sh"]:
         assert "llama.cpp:server" not in (REPO / path).read_text(), path

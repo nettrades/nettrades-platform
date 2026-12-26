@@ -15,6 +15,11 @@ const empty = () => Promise.resolve({ success: true, data: [], models: [], items
 const api = {};
 for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) api[name] = empty;
 let restarts = 0;
+let plan = { restart: false, from: 2, to: 5 };
+const plans = [];
+api.updatePlanGet = () => Promise.resolve({ success: true, ...plan });
+api.updatePlanSet = (next) => { plan = { ...next }; plans.push(plan); return Promise.resolve({ success: true, ...plan }); };
+api.testPlans = () => plans.map((p) => ({ ...p }));
 api.getUpdateStatus = () => Promise.resolve({ downloaded: true, version: '9.9.9', notice: true });
 api.updateStateGet = () => Promise.resolve({
     success: true, current: '1.0.0', enabled: true, reason: '', status: 'downloaded',
