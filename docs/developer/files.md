@@ -36,7 +36,7 @@ curl -X POST "$COORDINATOR/api/files?kind=document&name=report.pdf" \
 | `audio` | WAV, MP3, Ogg, FLAC, M4A, WebM | 200 MB |
 | `dataset` | Text, CSV, JSON, JSON Lines, Parquet | 2048 MB |
 
-An administrator changes the sizes under [Settings](settings-and-retention.md). The type is found from the content: neither the name nor the browser is believed. A text file has to be UTF-8 up to its last byte. HTML is stored as plain text, and every download is an attachment, so a browser never runs what is in a file. Nothing is unpacked or opened, so a document can still contain macros.
+An administrator changes the sizes under [Settings](settings-and-retention.md). The type is found from the content: neither the name nor the browser is believed. A text file has to be UTF-8 up to its last byte. HTML is stored as plain text, and every download is an attachment, so a browser never runs what is in a file. The file store unpacks and opens nothing, so a document can still contain macros. The text of documents is read by [a service of its own](documents.md).
 
 A file that isn't accepted is refused with 413, 415 or 422, leaves a record and no content.
 

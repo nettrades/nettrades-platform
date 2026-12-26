@@ -1,6 +1,6 @@
 # Database Schema
 
-**Status:** the tables of `nettrades_infra` as of migration 0037. A migration that adds a table adds it here.
+**Status:** the tables of `nettrades_infra` as of migration 0038. A migration that adds a table adds it here.
 
 The Coordinator runs a **single PostgreSQL 16 instance** with **three isolated
 logical databases**. The NODE has no database yet; one is planned (§4).
@@ -60,6 +60,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_setting`, `nettrades_setting_change` | [Settings](settings-and-retention.md) that an administrator changed, and a record per change (#277) | Shipped (0025) |
 | `nettrades_first_page`, `nettrades_first_page_change` | What people see at the [Coordinator's address](settings-and-retention.md#the-first-page), and a record per change (#507) | Shipped (0031) |
 | `nettrades_file`, `nettrades_file_key`, `nettrades_file_change` | [Files](files.md) of a workspace: name, kind, type, size, SHA-256, who and when, never the content; the tenant's data keys, wrapped by OpenBao; a record per upload, refusal and deletion, without names (#274) | Shipped (0026) |
+| `nettrades_document`, `nettrades_document_part`, `nettrades_document_vector` | [Passages of documents](documents.md#what-the-database-holds): how far each document is, its passages (encrypted) with the words they are found by (hashed), and what they mean as numbers. In 16 partitions by workspace (#281) | Shipped (0038) |
 | `nettrades_review_field`, `nettrades_reviewer`, `nettrades_field_reviewer`, `nettrades_review_item`, `nettrades_review_ask`, `nettrades_review_change` | [Questions to the organisation's experts](expert-review.md): subjects, who answers for them, the questions with their answers, who was asked, and a record per change without the texts (#238) | Shipped (0027) |
 | `nettrades_passage` | What a workspace can [find again](expert-review.md#finding-an-answer-again): the answers of its experts, with the words they are found by (#238) | Shipped (0029) |
 | `nettrades_connection`, `nettrades_connection_change` | [Business systems](connector-architecture.md) that are connected: address, what may be asked and by which workspaces, the last test, when the credential ends; never the credential. A record per change (#267) | Shipped (0037) |

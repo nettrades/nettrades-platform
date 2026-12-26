@@ -93,7 +93,9 @@ import cluster_models
 import cluster_store
 import connections
 import db
+import document_search
 import documents
+import embeddings
 import files
 import inference_providers
 import jobs
@@ -301,6 +303,7 @@ JOB_MODULES = (
     fairness,
     usage,
     connections,
+    document_search,
 )
 
 
@@ -377,6 +380,8 @@ async def lifespan(app: FastAPI):
     connections.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.
     documents.configure_from(os.environ)
+    # The engine that finds passages by what they mean, and this one neither.
+    embeddings.configure_from(os.environ)
     # The AI Router (#250, #435): a wrong NETTRADES_LOCAL_QUEUE_TARGET stops
     # the start. What it needs for a decision (the registered engines and
     # their keys, the routing policy, the administrator's rules for the
@@ -544,6 +549,7 @@ async def lifespan(app: FastAPI):
         inference_providers.configure(None)
         await connections.close()
         await documents.close()
+        await embeddings.close()
         files.configure(None)
         router_policy.reset()
         model_rules.reset()

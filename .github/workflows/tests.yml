@@ -46,6 +46,16 @@ jobs:
           tar -xzf bao.tgz bao
           sudo install -m 0755 bao /usr/local/bin/bao
           bao version
+      # The image of docker-compose.yaml, so the tests run on the database that is
+      # shipped, with pgvector.
+      - name: Start the platform's PostgreSQL
+        run: |
+          image=$(grep -oP '(?<=image: )pgvector/pgvector:\S+' deploy/docker/docker-compose.yaml)
+          docker run -d --name test-postgres -p 127.0.0.1:55432:5432 \
+            -e POSTGRES_HOST_AUTH_METHOD=trust --tmpfs /var/lib/postgresql/data \
+            "$image" -c fsync=off -c max_connections=300
+          timeout 60 sh -c 'until docker exec test-postgres pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          echo "NETTRADES_TEST_PG_DSN=postgresql://postgres@127.0.0.1:55432" >> "$GITHUB_ENV"
       - name: Undefined names / syntax errors (each is a latent NameError)
         run: ruff check --select F821,E9 src odoo-modules scripts
       - name: Shell syntax

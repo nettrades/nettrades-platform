@@ -178,7 +178,7 @@ async def forget(cur, source: str, source_id: str) -> None:
     )
 
 
-def _either(word: str, stems: list[str]) -> str:
+def either(word: str, stems: list[str]) -> str:
     """The word or one of its stems, as a tsquery."""
     quoted = (
         "'" + w.replace("\\", "\\\\").replace("'", "''") + "'" for w in (word, *stems)
@@ -239,7 +239,7 @@ async def search(
             )
             # No stem at all, [], is how a dictionary marks a word like "the".
             asked = [
-                _either(r["word"], r["stems"] or [])
+                either(r["word"], r["stems"] or [])
                 for r in await cur.fetchall()
                 if r["stems"] != []
             ][:MAX_WORDS]

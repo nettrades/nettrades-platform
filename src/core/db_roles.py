@@ -54,6 +54,9 @@ MIGRATE_ROLE = "nettrades_migrate"
 SCOPE_ROLE = "nettrades_workspace_scope"
 MIGRATIONS_TABLE = "nettrades_schema_migrations"
 KEYCLOAK_ROLE = "nettrades_keycloak"
+# Extensions that only a superuser can make: vector keeps the meaning of the
+# passages of documents (#281, migration 0038).
+EXTENSIONS = ("vector",)
 
 
 class RoleError(Exception):
@@ -228,6 +231,14 @@ def ensure_roles(
                     sql.Identifier(_database_of(conn)), mig
                 )
             )
+            # An extension that isn't trusted is made here, by the bootstrap
+            # account. The migration that needs it finds it there.
+            for name in EXTENSIONS:
+                conn.execute(
+                    sql.SQL("CREATE EXTENSION IF NOT EXISTS {}").format(
+                        sql.Identifier(name)
+                    )
+                )
             conn.execute(sql.SQL("ALTER SCHEMA public OWNER TO {}").format(mig))
             moved = _reassign(conn, MIGRATE_ROLE)
             if moved:

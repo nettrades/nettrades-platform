@@ -25,6 +25,7 @@ from fastapi.responses import StreamingResponse
 from psycopg.errors import ForeignKeyViolation
 from starlette.requests import ClientDisconnect
 
+import document_search
 import file_checks
 import files
 import tenancy
@@ -41,7 +42,7 @@ _caller = identity_access.require_principal()
 _STATUS = {"size": 413, "scan_size": 413, "type": 415, "empty": 422, "malware": 422}
 
 
-async def _workspace(
+async def workspace_of(
     request: Request, caller: identity_access.Caller = Depends(_caller)
 ) -> str:
     named = request.headers.get(identity_access.WORKSPACE_HEADER, "").strip()
@@ -69,7 +70,7 @@ async def _workspace(
     )
 
 
-def _refusal(e: Exception) -> HTTPException:
+def refusal(e: Exception) -> HTTPException:
     """The answer for what files.py raised."""
     if isinstance(e, files.Refused):
         return HTTPException(status_code=_STATUS[e.reason], detail=str(e))
@@ -115,12 +116,12 @@ async def upload_file(
     name: str = Query(max_length=1000),
     keep_days: int | None = Query(None, ge=1, le=files.MAX_KEEP_DAYS),
     caller: identity_access.Caller = Depends(_caller),
-    workspace_id: str = Depends(_workspace),
+    workspace_id: str = Depends(workspace_of),
 ):
     """Store the body as a file. Its type is found from its content."""
     declared = request.headers.get("content-length", "")
     try:
-        return await files.current().put(
+        stored = await files.current().put(
             infra_pool(request),
             workspace_id,
             kind,
@@ -130,10 +131,13 @@ async def upload_file(
             declared=int(declared) if declared.isdigit() else None,
             keep_days=keep_days,
         )
+        if kind == "document":
+            await document_search.uploaded(infra_pool(request), stored["file_id"])
+        return stored
     except HTTPException:
         raise
     except Exception as e:
-        raise _refusal(e) from None
+        raise refusal(e) from None
 
 
 @router.get("")
@@ -142,7 +146,7 @@ async def list_files(
     kind: str | None = Query(None, max_length=40),
     limit: int = Query(50, ge=1, le=files.MAX_LIST),
     before: str | None = Query(None, max_length=40),
-    workspace_id: str = Depends(_workspace),
+    workspace_id: str = Depends(workspace_of),
 ):
     """The files of the workspace, the newest first."""
     pool = infra_pool(request)
@@ -151,7 +155,7 @@ async def list_files(
             pool, workspace_id, kind=kind, limit=limit, before=before
         )
     except Exception as e:
-        raise _refusal(e) from None
+        raise refusal(e) from None
     names = await tenancy.names_of(pool, {f["created_by"] for f in found})
     return {
         "files": [
@@ -163,18 +167,18 @@ async def list_files(
 
 @router.get("/{file_id}")
 async def file_details(
-    file_id: str, request: Request, workspace_id: str = Depends(_workspace)
+    file_id: str, request: Request, workspace_id: str = Depends(workspace_of)
 ):
     """What is known about a file."""
     try:
         return await files.current().stat(infra_pool(request), workspace_id, file_id)
     except Exception as e:
-        raise _refusal(e) from None
+        raise refusal(e) from None
 
 
 @router.get("/{file_id}/content", response_class=StreamingResponse)
 async def download_file(
-    file_id: str, request: Request, workspace_id: str = Depends(_workspace)
+    file_id: str, request: Request, workspace_id: str = Depends(workspace_of)
 ):
     """The file, as a download: a browser never shows it as a page."""
     try:
@@ -182,7 +186,7 @@ async def download_file(
             infra_pool(request), workspace_id, file_id
         )
     except Exception as e:
-        raise _refusal(e) from None
+        raise refusal(e) from None
     return StreamingResponse(
         content,
         media_type=found["media_type"],
@@ -202,7 +206,7 @@ async def delete_file(
     file_id: str,
     request: Request,
     caller: identity_access.Caller = Depends(_caller),
-    workspace_id: str = Depends(_workspace),
+    workspace_id: str = Depends(workspace_of),
 ):
     """Delete a file. Nobody can open it from then on."""
     try:
@@ -214,4 +218,4 @@ async def delete_file(
             principal_id=caller.principal_id,
         )
     except Exception as e:
-        raise _refusal(e) from None
+        raise refusal(e) from None

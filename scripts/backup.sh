@@ -9,10 +9,10 @@
 #     - Docker volumes of this Compose project (OpenBao, uploaded files,
 #       Grafana, ...), found by their Compose labels. The Postgres volume
 #       is not copied: the dump is its consistent copy.
-#     - Bind-mounted data (dynamo-data except models)
+#     - Bind-mounted data (dynamo-data except the models)
 #     - Configuration (.env, docker-compose.yaml)
 #
-#   NOT backed up: model files (deploy/docker/dynamo-data/models). They are
+#   NOT backed up: model files (dynamo-data/models and dynamo-data/embedder). They are
 #   large and can be downloaded again (ADR-041). The backup records which
 #   models existed (config/models-manifest.tsv), and restore.sh keeps the
 #   models that are on disk and lists the missing ones.
@@ -173,7 +173,7 @@ for key in $(compose_volume_keys); do
     estimate=$(( estimate + ${b:-0} ))
 done
 if [[ -d deploy/docker/dynamo-data ]]; then
-    b=$(du -sb --exclude=models deploy/docker/dynamo-data 2>/dev/null | cut -f1 || true)
+    b=$(du -sb --exclude=models --exclude=embedder deploy/docker/dynamo-data 2>/dev/null | cut -f1 || true)
     estimate=$(( estimate + ${b:-0} ))
 fi
 needed=$(( 2 * estimate + RESERVE_BYTES ))
@@ -256,7 +256,7 @@ mkdir -p "$BACKUP_PATH/config"
 # Model files are excluded and listed in models-manifest.tsv instead.
 if [[ -d deploy/docker/dynamo-data ]]; then
     if docker_cmd run --rm -v "$PROJECT_ROOT/deploy/docker/dynamo-data:/data:ro" alpine \
-        tar czf - -C /data --exclude=./models . > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
+        tar czf - -C /data --exclude=./models --exclude=./embedder . > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
         log_success "  dynamo-data (bind mount) backed up"
     else
         log_error "  Failed to back up dynamo-data. No backup was made."
