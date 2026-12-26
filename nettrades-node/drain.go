@@ -33,7 +33,7 @@ package main
 // generation over to another worker.
 //
 // The service managers allow for it: the systemd units have
-// TimeoutStopSec=90 (install-spoke.sh, internal/svcreg) and the LaunchAgent
+// TimeoutStopSec=90 (install-node.sh, internal/svcreg) and the LaunchAgent
 // ExitTimeOut 90. Worst case: drainLinkWait + drainBeatWait + 30 s grace,
 // then the usual stop budgets (daemon.go) and rpc-server's 15 s.
 //

@@ -704,7 +704,7 @@ validate_domain() {
 
 # -----------------------------------------------------------------------------
 # ROCm gfx target → HSA_OVERRIDE_GFX_VERSION mapping
-# Used by install-spoke.sh and by phase-env.sh when the host is an AMD box.
+# Used by install-node.sh and by phase-env.sh when the host is an AMD box.
 # -----------------------------------------------------------------------------
 hsa_override_for_gfx() {
     local gfx="$1"

@@ -109,7 +109,7 @@ vc_runtime() {
 
 # go.mod names the Go that the NODE needs. With GOTOOLCHAIN=auto an older Go
 # fetches that one and checks it against Go's public checksum list, also where
-# the person's own setting is "local". install-spoke.sh does the same.
+# the person's own setting is "local". install-node.sh does the same.
 build_one() {
     local target="$1" goos goarch exe="" vcrt=""
     case "$target" in

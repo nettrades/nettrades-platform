@@ -360,7 +360,7 @@ ${YELLOW}PROFILES (CLI):${NC}
     coordinator : A Coordinator, the full stack – Phase 0,1,2,5,6 (old name: sub-hub)
     hub         : The same full stack – Phase 0,1,2,5,6 (old name for a Coordinator)
     node        : A GPU-worker NODE (requires --hub-host and --token-file) – delegates to
-                  install-spoke.sh (old name: spoke)
+                  install-node.sh (old name: spoke)
 
 ${YELLOW}OPTIONS (CLI):${NC}
     --force               Repeat phases that are already completed, with the code that is
@@ -438,7 +438,7 @@ run_interactive() {
     if [[ "$PROFILE" == node && ( -z "${HUB_HOST:-}" || -z "${TOKEN_FILE:-}" ) ]]; then
         echo ""
         echo "The Coordinator makes a token file for each GPU worker. On the Coordinator, run"
-        echo "  ./scripts/configure-hub-for-spokes.sh"
+        echo "  ./scripts/create-join-token.sh"
         echo "and copy the file to this computer."
         read -rp "IP address of the Coordinator: " HUB_HOST || HUB_HOST=""
         read -rp "Path of the token file here: " TOKEN_FILE || TOKEN_FILE=""
@@ -1240,7 +1240,7 @@ elif [[ -n "$PROFILE" ]]; then
         dev)       PHASES=(1) ;;
         hub)       PHASES=(0 1 2 5 6) ;;
         coordinator|sub-hub) PHASES=(0 1 2 5 6); export SUB_HUB_MODE=true ;;
-        node|spoke) PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
+        node|spoke) PHASES=(2) ;;  # phase-deploy dispatches to install-node.sh
         deploy)    PHASES=(0 1 2) ;;
         k8s)       PHASES=(0 1 3) ;;
         monitoring) PHASES=(5) ;;
@@ -1440,8 +1440,8 @@ done
 # The install makes no enrolment token: a token lets one computer join, so
 # it is made only when the operator adds a worker, and used once.
 if [[ "${PHASES[*]}" =~ "2" ]]; then
-    log_info "To add a GPU worker: run ./scripts/configure-hub-for-spokes.sh here, copy the"
-    log_info "token file it writes to the worker, and run scripts/install-spoke.sh there."
+    log_info "To add a GPU worker: run ./scripts/create-join-token.sh here, copy the"
+    log_info "token file it writes to the worker, and run scripts/install-node.sh there."
 fi
 
 echo "To activate the Python virtual environment manually:"

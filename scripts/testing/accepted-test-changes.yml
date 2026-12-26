@@ -211,3 +211,5 @@ accepted:
       the settings it was about are gone from the Launcher (#269).
       no-shared-secrets.test.js is stricter: no handler lists, returns or
       changes a secret of the Coordinator
+  - test: launcher/test/spoke-install.test.js
+    reason: it is launcher/test/worker-install.test.js now, with the same tests (#673)

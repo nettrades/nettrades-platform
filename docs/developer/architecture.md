@@ -12,7 +12,7 @@
 
 The decisions are in [`DECISIONS.md`](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md), and the reasoning is in `architecture-review-2026-12.md` and `use-case-large-organisation.md`.
 
-**Names** (ADR-031): the **Coordinator** was called "hub" or "Sub Hub", and the **NODE** "spoke". A GPU worker is a NODE role. Some file and option names, such as `install-spoke.sh` and `HUB_BIND_IP`, keep their old names until they are renamed.
+**Names** (ADR-031): the **Coordinator** was called "hub" or "Sub Hub", and the **NODE** "spoke". A GPU worker is a NODE role. Some file and option names, such as `HUB_BIND_IP`, keep their old names until they are renamed.
 
 | ADR | What it decides |
 |---|---|

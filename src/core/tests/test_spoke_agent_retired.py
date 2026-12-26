@@ -2,7 +2,7 @@
 
 scripts/spoke-agent.py ran rpc-server on a GPU worker and reported to the
 Coordinator. The Go NODE daemon now does both (`nettrades-node run --role
-worker`, installed by scripts/install-spoke.sh), so the Python agent, its
+worker`, installed by scripts/install-node.sh), so the Python agent, its
 tests and everything that describes it as current are removed.
 
 These tests check that the agent is gone and that no code, and no reference

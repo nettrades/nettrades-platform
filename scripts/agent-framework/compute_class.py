@@ -69,7 +69,8 @@ CLASS3 = [
         r"|make-update-signing-key|sign-update-metadata)\.sh$"
     ),
     re.compile(
-        r"^scripts/(nettrades-setup|phase-[a-z-]+|install-spoke|add-wireguard-user)\.sh$"
+        r"^scripts/(nettrades-setup|phase-[a-z-]+|install-node|install-spoke"
+        r"|create-join-token|configure-hub-for-spokes|add-wireguard-user)\.sh$"
     ),
     re.compile(r"^scripts/(backup|restore|recover-hub)\.sh$"),
     # Deployment: published ports and mounted secrets, and the web UI's

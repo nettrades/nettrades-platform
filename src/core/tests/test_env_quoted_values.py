@@ -5,7 +5,7 @@ phase-env.sh writes each generated secret in single quotes
 services see the bare value. A script that reads the same file must strip
 them too, or it presents the key with its quotes and is refused.
 
-configure-hub-for-spokes.sh is run end to end here, with a stand-in curl on
+create-join-token.sh is run end to end here, with a stand-in curl on
 PATH that records the header it is given and answers like the Coordinator.
 """
 
@@ -40,7 +40,7 @@ def _run(tmp_path, env_line):
     docker = tmp_path / "deploy" / "docker"
     scripts.mkdir()
     docker.mkdir(parents=True)
-    src = REPO / "scripts" / "configure-hub-for-spokes.sh"
+    src = REPO / "scripts" / "create-join-token.sh"
     (scripts / src.name).write_text(src.read_text())
     (docker / ".env").write_text(f"{env_line}\nHUB_BIND_IP='10.0.0.5'\n")
     bindir = tmp_path / "bin"

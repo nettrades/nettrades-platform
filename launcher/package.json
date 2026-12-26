@@ -128,7 +128,7 @@
       "model-source.js",
       "coordinator-url.js",
       "app-keys.js",
-      "spoke-install.js",
+      "worker-install.js",
       "privileged-helper.js",
       "enrolment-tokens.js",
       "build-resources/icon.png"

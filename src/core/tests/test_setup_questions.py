@@ -95,7 +95,7 @@ def computer(tmp_path):
     (root / ".phase-1-complete").touch()
     calls = tmp_path / "calls"
     calls.write_text("")
-    for p in [*root.glob("scripts/phase-*.sh"), root / "scripts/install-spoke.sh"]:
+    for p in [*root.glob("scripts/phase-*.sh"), root / "scripts/install-node.sh"]:
         if p.name != "phase-env.sh":
             p.write_text(
                 f'#!/bin/bash\necho "{p.name} DOMAIN=$DOMAIN ADMIN_EMAIL=$ADMIN_EMAIL'

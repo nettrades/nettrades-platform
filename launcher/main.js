@@ -71,7 +71,7 @@ const modeControl = require('./mode-control');
 const clusterControl = require('./cluster-control');
 const modeView = require('./mode-view');
 const modelSource = require('./model-source');
-const { validateSpokeInstall, spokeInstallArgs } = require('./spoke-install');
+const { validateWorkerInstall, workerInstallArgs } = require('./worker-install');
 const { resolvePrivilegedHelper } = require('./privileged-helper');
 const { isSafeExternalUrl } = require('./external-url');
 const appKeys = require('./app-keys');
@@ -2195,20 +2195,20 @@ registerSafe('run-install', async (event, options) => {
 // =============================================================================
 // SPOKE INSTALL
 // =============================================================================
-registerSafe('run-spoke-install', async (event, options) => {
-    // Validation and arguments live in spoke-install.js (#189): the token is
+registerSafe('run-worker-install', async (event, options) => {
+    // Validation and arguments live in worker-install.js (#189): the token is
     // written to the installer's standard input, never passed as an argument.
-    const invalid = validateSpokeInstall(options);
+    const invalid = validateWorkerInstall(options);
     if (invalid) {
         return { success: false, error: invalid };
     }
 
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-spoke.sh');
+    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-node.sh');
     if (!fs.existsSync(scriptPath)) {
         return { success: false, error: `GPU worker installer not found: ${scriptPath}` };
     }
 
-    const { args, stdin } = spokeInstallArgs(scriptPath, options);
+    const { args, stdin } = workerInstallArgs(scriptPath, options);
 
     logInfo(`Starting spoke install: ${args.join(' ')}`);
 

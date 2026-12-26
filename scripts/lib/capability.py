@@ -5,7 +5,7 @@
 # =============================================================================
 # PURPOSE:
 #   Canonical data model for hardware capabilities. This is the contract
-#   between detection (vendor handlers), installation (install-spoke.sh),
+#   between detection (vendor handlers), installation (install-node.sh),
 #   and runtime (rpc_scheduler.py on the Coordinator). On a GPU worker the
 #   Go NODE daemon detects the GPUs itself (internal/gpu, ADR-047).
 #

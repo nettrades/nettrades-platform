@@ -98,9 +98,9 @@ done
 echo -e "\n${GREEN}✅ Successfully converted $FILE_COUNT files to Unix (LF) format.${NC}"
 
 # Explicit verification for critical files
-if [[ -f "$PROJECT_ROOT/scripts/configure-hub-for-spokes.sh" ]]; then
-    if grep -qU $'\r' "$PROJECT_ROOT/scripts/configure-hub-for-spokes.sh"; then
-        echo -e "${RED}ERROR: configure-hub-for-spokes.sh still has CRLF!${NC}"
+if [[ -f "$PROJECT_ROOT/scripts/create-join-token.sh" ]]; then
+    if grep -qU $'\r' "$PROJECT_ROOT/scripts/create-join-token.sh"; then
+        echo -e "${RED}ERROR: create-join-token.sh still has CRLF!${NC}"
         exit 1
     fi
 fi

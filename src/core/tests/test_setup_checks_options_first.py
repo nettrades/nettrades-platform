@@ -3,7 +3,7 @@
 A mistyped command stops with a message and the computer is as it was: no
 package installed, no group changed, no service registered, no phase started.
 
-Every test runs a copy of scripts/ in which the phases, install-spoke.sh and
+Every test runs a copy of scripts/ in which the phases, install-node.sh and
 the commands that change a computer are replaced by ones that only record
 their calls. The real script is never started with these options: without the
 check, "node" would go straight to the deployment phase.
@@ -35,7 +35,7 @@ def setup(tmp_path):
     (root / "deploy" / "docker" / ".env.example").write_text("DOMAIN=example.org\n")
     calls = tmp_path / "calls"
     calls.write_text("")
-    for p in [*root.glob("scripts/phase-*.sh"), root / "scripts" / "install-spoke.sh"]:
+    for p in [*root.glob("scripts/phase-*.sh"), root / "scripts" / "install-node.sh"]:
         p.write_text(RECORD % (p.name, calls, 0))
     stubs = tmp_path / "bin"
     stubs.mkdir()

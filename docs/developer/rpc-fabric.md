@@ -93,7 +93,7 @@ they change together:
 | Who | Where the release is named |
 |---|---|
 | The engine | `deploy/docker/Dockerfile.cluster-engine` (the official build, with its checksum) |
-| GPU workers | `scripts/install-spoke.sh` (`LLAMA_CPP_TAG` and its commit) |
+| GPU workers | `scripts/install-node.sh` (`LLAMA_CPP_TAG` and its commit) |
 | NODEs | `launcher/node-runtime.lock.json` |
 
 `src/core/tests/test_cluster_engine_run.py` and `test_gpu_worker_installer.py`
@@ -139,7 +139,7 @@ speed and the requests it works on now.
 ## Building the worker on ROCm 6.3
 
 A build of an earlier llama.cpp against ROCm 6.3 needed three changes to header
-files. Look here only when `install-spoke.sh` stops with an error in one of
+files. Look here only when `install-node.sh` stops with an error in one of
 them; with ROCm 6.4 or later they should not be needed. In each case a CUDA
 compatible template with two parameters has no counterpart in HIP:
 

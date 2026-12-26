@@ -43,7 +43,7 @@ def _wireguard_installs(path):
 def test_the_scripts_and_docs_install_wireguard_somewhere():
     found = [f for f in FILES if _wireguard_installs(f)]
     assert "scripts/phase-system.sh" in found
-    assert "scripts/install-spoke.sh" in found
+    assert "scripts/install-node.sh" in found
 
 
 @pytest.mark.parametrize("path", [f for f in FILES if _wireguard_installs(f)], ids=str)

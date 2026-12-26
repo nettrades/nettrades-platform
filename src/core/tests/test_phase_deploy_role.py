@@ -1,7 +1,7 @@
 """Phase 2 installs what the profile says, whatever else runs here.
 
 scripts/phase-deploy.sh is run with a docker that gives a prepared answer and
-an install-spoke.sh that only writes down how it was called, in a copy of the
+an install-node.sh that only writes down how it was called, in a copy of the
 scripts, so nothing is installed.
 """
 
@@ -34,8 +34,8 @@ def phase2(tmp_path):
     shutil.copytree(REPO / "scripts", project / "scripts")
     (project / ".nettrades_hub").touch()
     calls = tmp_path / "calls"
-    (project / "scripts" / "install-spoke.sh").write_text(
-        'echo "install-spoke $*" >> "$CALLS"\n'
+    (project / "scripts" / "install-node.sh").write_text(
+        'echo "install-node $*" >> "$CALLS"\n'
     )
     bin_ = tmp_path / "bin"
     bin_.mkdir()
@@ -74,7 +74,7 @@ def phase2(tmp_path):
 def test_a_gpu_worker_is_a_gpu_worker_and_needs_no_docker(phase2, args, mode):
     code, out, calls = phase2(*args, **WORKER, **mode)
     assert code == 0, out
-    assert calls == "install-spoke --coordinator=192.0.2.10 --token-file=/token\n"
+    assert calls == "install-node --coordinator=192.0.2.10 --token-file=/token\n"
 
 
 @pytest.mark.parametrize(

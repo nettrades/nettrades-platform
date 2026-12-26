@@ -1,4 +1,4 @@
-"""scripts/configure-hub-for-spokes.sh accepts --ttl from 60 to 86400 seconds
+"""scripts/create-join-token.sh accepts --ttl from 60 to 86400 seconds
 only, and refuses anything else before it reads the Coordinator's settings.
 """
 
@@ -8,7 +8,7 @@ import pytest
 
 from conftest import REPO
 
-SCRIPT = REPO / "scripts" / "configure-hub-for-spokes.sh"
+SCRIPT = REPO / "scripts" / "create-join-token.sh"
 
 
 def _run(tmp_path, ttl):
