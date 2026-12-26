@@ -325,6 +325,19 @@ func runDaemon(ctx context.Context, o options) error {
 	// setting in force comes from the policy, which is opened below: until
 	// then (and if it can't be read) the default, Balanced, applies.
 	var polForCheck atomic.Pointer[policy.Store]
+	// Which models may run (#616). A NODE of an organisation whose rule can't
+	// be read runs none.
+	var enrolled atomic.Bool
+	own := &ownModels{rule: func() policy.OwnModels {
+		p := polForCheck.Load()
+		switch {
+		case p != nil && p.Enrolled() == enrolled.Load():
+			return p.Effective(time.Now()).OwnModels
+		case enrolled.Load():
+			return policy.KnownOwnModels(nil)
+		}
+		return policy.AnyModel()
+	}}
 	offload, reserve := engineMemoryArgs(llamaArgs)
 	memCheck := &memoryCheck{
 		gpus: gpus.Get,
@@ -374,6 +387,8 @@ func runDaemon(ctx context.Context, o options) error {
 		ReadyWithin: o.ReadyWithin, Logf: logf, Super: scfg,
 		RunDir: filepath.Join(o.DataDir, "run"),
 		Admit:  memCheck.admit,
+		// Which models the organisation allows (#616).
+		Allowed: own.allowed,
 	})
 	dl := models.NewDownloader(modelsDir)
 
@@ -487,6 +502,8 @@ func runDaemon(ctx context.Context, o options) error {
 		pol = nil
 	}
 	polForCheck.Store(pol)
+	enrolled.Store(link != nil || linkErr != "")
+	background.Go(func() { own.enforce(runCtx, eng, logf) })
 	if link != nil {
 		link.Policy = pol
 		organisation = link.Enrolment.Organisation()
@@ -505,6 +522,13 @@ func runDaemon(ctx context.Context, o options) error {
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
 		Keys: keys, Conversations: conversations, Policy: pol,
+		ModelAllowed: func(name string) (bool, bool) {
+			path, err := eng.ModelPath(name)
+			if err != nil {
+				return false, false
+			}
+			return own.isAllowed(path)
+		},
 		SettingsChanged: func() {
 			select {
 			case tidy <- struct{}{}:

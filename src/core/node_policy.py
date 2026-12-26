@@ -16,19 +16,23 @@
 #                         NETTRADES catalogue), catalogue (the catalogue
 #                         only, the default) or cache (the Coordinator's
 #                         model cache only, nothing from the internet).
+#     own_models          which models people may run on their NODE (#616):
+#                         any (the default), listed or fixed (one only), with
+#                         the models as {name, sha256}. The NODE compares the
+#                         SHA-256 of the file, so a name proves nothing.
 #
 #   With it goes the rule for the chats that people save on their NODEs
 #   (#644). It is no part of this policy: it comes from the rules for
 #   conversations (conversation_rules.py), which have a screen of their own.
 #
-#   Stored in nettrades_infra (migrations 0005 and 0010), one row, with a change
+#   Stored in nettrades_infra (migrations 0005, 0010 and 0046), one row, with a change
 #   record written in the same transaction as each change. The heartbeat
 #   answer carries it (for_nodes()); the NODE applies "stricter wins" with
 #   its local settings.
 #
 #   Fail closed: a policy that can't be read is sent as every format off
-#   and models from the cache only, so a NODE never serves or downloads
-#   more than the administrator allowed. While the rule for chats can't be
+#   models from the cache only and none that may run, so a NODE never serves
+#   or downloads more than the administrator allowed. While the rule for chats can't be
 #   read, NODEs remove none. The NODE's
 #   own operational mode fails closed separately (operational_mode.py).
 #
@@ -38,6 +42,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any, Optional
 
@@ -53,7 +58,10 @@ LAPSE_MIN, LAPSE_MAX, LAPSE_DEFAULT = 60, 86400, 900
 # allows exactly these.
 MODEL_SOURCES = ("internet", "catalogue", "cache")
 MODEL_SOURCE_DEFAULT = "catalogue"
-_KEYS = {"api_formats", "mode_lapse_seconds", "model_source"}
+OWN_MODELS = ("any", "listed", "fixed")
+OWN_MODELS_MAX = 200
+ANY_MODEL = {"choice": "any", "models": []}
+_KEYS = {"api_formats", "mode_lapse_seconds", "model_source", "own_models"}
 
 # What NODEs do with chats while the rule can't be read: a person's delete
 # takes a chat off the list, and nothing is removed.
@@ -79,21 +87,54 @@ def configure(pool) -> None:
 
 
 def strictest() -> dict:
-    """Every format off and models from the cache only: what the NODEs get
-    while the policy is unreadable."""
+    """Every format off, models from the cache only and none that may run:
+    what the NODEs get while the policy is unreadable."""
     return {
         "api_formats": {f: False for f in FORMATS},
         "mode_lapse_seconds": LAPSE_DEFAULT,
         "model_source": MODEL_SOURCES[-1],
+        "own_models": {"choice": "listed", "models": []},
     }
+
+
+def _own_models(rule: Any) -> dict:
+    """The rule for people's own models, checked. Raises ValueError."""
+    if not isinstance(rule, dict) or set(rule) != {"choice", "models"}:
+        raise ValueError("own_models needs exactly choice and models")
+    choice, models = rule["choice"], rule["models"]
+    if choice not in OWN_MODELS:
+        raise ValueError(f"choice must be one of {', '.join(OWN_MODELS)}")
+    if not isinstance(models, list) or len(models) > OWN_MODELS_MAX:
+        raise ValueError(f"models is a list of at most {OWN_MODELS_MAX}")
+    checked = []
+    for m in models:
+        if not isinstance(m, dict) or set(m) != {"name", "sha256"}:
+            raise ValueError("each model needs exactly name and sha256")
+        name, digest = m["name"], m["sha256"]
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 200:
+            raise ValueError("the name of a model has 1 to 200 characters")
+        if not name.isprintable():
+            raise ValueError("the name of a model is ordinary text")
+        if not isinstance(digest, str) or not re.fullmatch("[0-9a-fA-F]{64}", digest):
+            raise ValueError(f"{name.strip()}: sha256 has 64 characters, 0-9 and a-f")
+        checked.append({"name": name.strip(), "sha256": digest.lower()})
+    if len({m["sha256"] for m in checked}) != len(checked):
+        raise ValueError("models lists a file twice")
+    if choice == "any" and checked:
+        raise ValueError("a list has no meaning while any model may run")
+    if choice == "fixed" and len(checked) != 1:
+        raise ValueError("choose exactly one model, or a list")
+    return {"choice": choice, "models": checked}
 
 
 def validate(policy: Any) -> dict:
     """The policy, checked: exactly the known formats, each a bool, a lapse
-    time in range and one of the model sources. Raises ValueError otherwise."""
-    if not isinstance(policy, dict) or set(policy) != _KEYS:
+    time in range, one of the model sources, and the rule for people's own
+    models, which may be left out. Raises ValueError otherwise."""
+    if not isinstance(policy, dict) or set(policy) | {"own_models"} != _KEYS:
         raise ValueError(
-            "policy needs exactly api_formats, mode_lapse_seconds and model_source"
+            "policy needs exactly api_formats, mode_lapse_seconds and"
+            " model_source, and may have own_models"
         )
     formats = policy["api_formats"]
     if not isinstance(formats, dict) or set(formats) != set(FORMATS):
@@ -116,7 +157,11 @@ def validate(policy: Any) -> dict:
         "api_formats": {f: formats[f] for f in FORMATS},
         "mode_lapse_seconds": lapse,
         "model_source": source,
-    }
+    } | (
+        {"own_models": _own_models(policy["own_models"])}
+        if policy.get("own_models") is not None
+        else {}
+    )
 
 
 def _from_row(row: dict) -> dict:
@@ -124,6 +169,7 @@ def _from_row(row: dict) -> dict:
         "api_formats": {f: bool(row[f]) for f in FORMATS},
         "mode_lapse_seconds": int(row["mode_lapse_seconds"]),
         "model_source": row["model_source"],
+        "own_models": row["own_models"],
         "changed_by": row.get("changed_by", ""),
         "changed_at": row.get("changed_at"),
     }
@@ -131,7 +177,7 @@ def _from_row(row: dict) -> dict:
 
 _SELECT = (
     "SELECT chat_completions, responses, messages, mode_lapse_seconds,"
-    " model_source, changed_by, changed_at FROM nettrades_node_policy WHERE id = 1"
+    " model_source, own_models, changed_by, changed_at FROM nettrades_node_policy WHERE id = 1"
 )
 
 
@@ -150,6 +196,7 @@ async def read(pool) -> dict:
             },
             "mode_lapse_seconds": LAPSE_DEFAULT,
             "model_source": MODEL_SOURCE_DEFAULT,
+            "own_models": ANY_MODEL,
             "changed_by": "",
             "changed_at": None,
         }
@@ -187,16 +234,22 @@ async def _policy_for_nodes() -> dict:
         p = await read(_pool)
     except Exception as e:  # fail closed on any read problem
         _logger.error(
-            "NODE policy unreadable, sending every API format off and"
-            " models from the cache only: %s",
+            "NODE policy unreadable, sending every API format off, models"
+            " from the cache only and none that may run: %s",
             e,
         )
         return strictest()
     source = p["model_source"]
+    try:
+        own = _own_models(p["own_models"])
+    except ValueError as e:  # a later release's: never passed on as it is
+        _logger.error("the rule for people's own models can't be used: %s", e)
+        own = strictest()["own_models"]
     return {
         "api_formats": p["api_formats"],
         "mode_lapse_seconds": p["mode_lapse_seconds"],
         "model_source": source if source in MODEL_SOURCES else MODEL_SOURCES[-1],
+        "own_models": own,
     }
 
 
@@ -204,7 +257,8 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
     """Store a new policy and its change record in one transaction.
 
     Raises ValueError for a bad policy and psycopg.Error if it could not be
-    saved; in both cases the previous policy stays in force.
+    saved; in both cases the previous policy stays in force. Without own_models
+    that rule stays as it is.
     """
     new = validate(policy)
     f = new["api_formats"]
@@ -213,24 +267,28 @@ async def set_policy(pool, policy: Any, *, changed_by: str) -> dict:
             async with conn.cursor(row_factory=dict_row) as cur:
                 await cur.execute(_SELECT + " FOR UPDATE")
                 prev = await cur.fetchone()
+                new.setdefault("own_models", prev["own_models"] if prev else ANY_MODEL)
                 await cur.execute(
                     "INSERT INTO nettrades_node_policy (id, chat_completions, responses,"
-                    " messages, mode_lapse_seconds, model_source, changed_by, changed_at)"
-                    " VALUES (1, %s, %s, %s, %s, %s, %s, now())"
+                    " messages, mode_lapse_seconds, model_source, own_models,"
+                    " changed_by, changed_at)"
+                    " VALUES (1, %s, %s, %s, %s, %s, %s, %s, now())"
                     " ON CONFLICT (id) DO UPDATE SET"
                     " chat_completions = EXCLUDED.chat_completions,"
                     " responses = EXCLUDED.responses, messages = EXCLUDED.messages,"
                     " mode_lapse_seconds = EXCLUDED.mode_lapse_seconds,"
                     " model_source = EXCLUDED.model_source,"
+                    " own_models = EXCLUDED.own_models,"
                     " changed_by = EXCLUDED.changed_by, changed_at = EXCLUDED.changed_at"
                     " RETURNING chat_completions, responses, messages, mode_lapse_seconds,"
-                    " model_source, changed_by, changed_at",
+                    " model_source, own_models, changed_by, changed_at",
                     (
                         f["chat_completions"],
                         f["responses"],
                         f["messages"],
                         new["mode_lapse_seconds"],
                         new["model_source"],
+                        json.dumps(new["own_models"]),
                         changed_by,
                     ),
                 )

@@ -7325,6 +7325,7 @@ null: as a wider rule says.
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |
+| own_models |  |  |
 
 
 ## _OperationalModeRequest
@@ -7335,6 +7336,26 @@ null: as a wider rule says.
 |-------|------|-------------|
 | mode | string |  |
 | previous_mode |  |  |
+
+
+## _OwnModel
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| sha256 | string |  |
+
+
+## _OwnModels
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| choice | string |  |
+| models | array |  |
 
 
 ## _Revoke

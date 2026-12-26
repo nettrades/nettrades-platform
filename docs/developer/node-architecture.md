@@ -597,12 +597,14 @@ Two sources decide what is in force (`internal/policy`):
 - for an enrolled NODE, the Coordinator's policy, which each heartbeat
   answer carries:
   `{"policy": {"operational_mode", "api_formats": {"chat_completions",
-  "responses", "messages"}, "mode_lapse_seconds", "model_source", "chats"}}`.
-  The administrator sets it with `PUT /node-policy` (migrations 0005 and 0010),
+  "responses", "messages"}, "mode_lapse_seconds", "model_source",
+  "own_models", "chats"}}`.
+  The administrator sets it with `PUT /node-policy` (migrations 0005, 0010 and 0046),
   and `chats` with the [rules for conversations](conversation-rules.md#chats-on-a-node).
   The NODE keeps the last one it received in `coordinator-policy.json`, so
   it still applies after a restart without contact. A stored policy that
-  can't be read counts as every format off and models from the cache only.
+  can't be read counts as every format off, models from the cache only and
+  none that may run.
 
 Stricter wins:
 - a format is served only if both allow it;
@@ -618,6 +620,22 @@ on serving. A stricter policy applies from the next request.
 The Launcher shows the formats under **Connect apps**
 (`launcher/policy-view.js`). For an enrolled NODE, what the organisation
 switched off is greyed out with "Set by your organisation".
+
+### Which models may run (#616)
+
+On a NODE alone the person chooses. `own_models` is the organisation's choice for its enrolled NODEs:
+
+| `choice` | `models` | What may run |
+|---|---|---|
+| `any` (the default) | empty | Any model |
+| `listed` | `[{"name", "sha256"}, …]`, at most 200 | Only these; an empty list means none |
+| `fixed` | exactly one | Only this one |
+
+- **A model is known by the SHA-256 of its file.** The name is for people to read, so a file with another name is the same model, and another file with this name is not.
+- **The daemon checks it** before every request that would use a model, whoever asks: the Launcher, an application with a key, or a program with the daemon's token. The answer is 403 with the code `model_not_allowed`, and names what is allowed. A download that would end in such a model is refused too.
+- **A new rule also stops a model that runs already**, within seconds of the heartbeat that brings it.
+- **It counts without a connection.** Before the Coordinator's first answer, and while the stored rule can't be read, no model runs.
+- `GET /v1/models` says for each model whether it is `allowed`, once its file has been read. A file is read again only when it changes. Without a rule no file is read.
 
 ### Where models come from (#310, ADR-048 decision 5)
 
