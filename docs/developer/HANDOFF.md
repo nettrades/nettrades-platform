@@ -23,7 +23,6 @@ one commit.**
 |---|---|
 | Launcher / Node | `gh issue list --label launcher` |
 | Coordinator control plane | `gh issue list --label coordinator` |
-| Odoo modules | `gh issue list --label odoo-modules` |
 | Scripts / installer | `gh issue list --label scripts` |
 | Documentation | `gh issue list --label docs` |
 | Any bug first | `gh issue list --label bug --state open` |
@@ -48,7 +47,7 @@ HTTP 503 + `Retry-After: 30`. Never fall back to a smaller local model.
 is False unless an admin explicitly enables it per cluster.
 
 3. **Zero Odoo imports in** `src/core/`. The control plane reads
-`nettrades_infra`, `checkpoints`, Valkey, OpenBao — never Odoo JSON-RPC.
+`nettrades_infra`, `checkpoints`, Valkey, OpenBao. A business system is asked through the Connector Gateway.
 
 4. **Node runs natively**. No Docker, no WSL2, no repo clone at runtime.
 SQLite + OS keychain + bundled llama-server.
@@ -84,7 +83,7 @@ Only if your issue requires it:
 
 [Architecture.md](architecture.md) — three-tier topology
 
-[connector-architecture.md](connector-architecture.md) — Odoo proxy + MCP
+[connector-architecture.md](connector-architecture.md) — connected business systems
 
 [DECISIONS.md](https://github.com/nettrades/nettrades-platform/blob/main/DECISIONS.md) — the current product is defined by ADR-006, ADR-025, ADR-031, ADR-034, ADR-040, ADR-041 and ADR-043 to ADR-049
 

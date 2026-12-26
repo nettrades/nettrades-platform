@@ -100,16 +100,19 @@ def test_langgraph_only_exposes_metrics_without_a_key(services):
     assert env == ["AUTH_PUBLIC_PATHS=/metrics"]
 
 
-def test_odoo_router_does_not_declare_middlewares_twice(services):
-    labels = [
-        l
-        for l in (services["odoo"].get("labels") or [])
-        if l.split("=")[0].endswith(".middlewares")
-    ]
-    keys = [l.split("=")[0] for l in labels]
-    assert len(keys) == len(
-        set(keys)
-    ), f"duplicate middlewares labels (last one silently wins): {labels}"
+def test_no_service_declares_a_label_twice(services):
+    """The last one would silently win, such as one of two middleware lists."""
+    for name, service in services.items():
+        keys = [label.split("=")[0] for label in service.get("labels") or []]
+        assert len(keys) == len(set(keys)), (name, keys)
+
+
+def test_traefik_uses_the_network_it_is_on(services):
+    """It is on "web" only, so for a service that is on "internal" too it has
+    to be told which of the two addresses it can reach."""
+    traefik = services["traefik"]
+    assert traefik["networks"] == ["web"]
+    assert "--providers.docker.network=web" in traefik["command"]
 
 
 def test_ui_requires_login_for_chat_by_default(services):
@@ -148,7 +151,7 @@ def test_application_services_mount_only_the_read_only_token_directory(services)
         n: [m for m in _mounts(s) if "/run/secrets" in m] for n, s in services.items()
     }
     users = {n: m for n, m in users.items() if m}
-    assert set(users) >= {"langgraph-server", "self-improving"}
+    assert "langgraph-server" in users
     for name, mounts in users.items():
         assert mounts == ["./secrets/app:/run/secrets:ro"], (name, mounts)
 

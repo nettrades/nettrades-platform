@@ -80,14 +80,6 @@
             color: #6a6a7a;
             font-weight: 400;
         }
-        .title-bar .backend-indicator {
-            font-size: 11px;
-            color: #4a8aff;
-            background: rgba(74, 138, 255, 0.15);
-            padding: 2px 12px;
-            border-radius: 12px;
-            -webkit-app-region: no-drag;
-        }
         .title-bar .deployment-mode-badge {
             font-size: 10px;
             padding: 2px 10px;
@@ -97,7 +89,6 @@
         }
         .deployment-mode-badge.hub { background: rgba(74, 138, 255, 0.2); color: #4a8aff; }
         .deployment-mode-badge.spoke { background: rgba(40, 200, 64, 0.2); color: #28c840; }
-        .deployment-mode-badge.addon { background: rgba(255, 189, 46, 0.2); color: #ffbd2e; }
 
         .title-bar .window-controls {
             display: flex;
@@ -1093,67 +1084,10 @@
         .system-check-summary .summary-passed { color: #28c840; }
         .system-check-summary .summary-failed { color: #ffbd2e; }
 
-        /* ─── Credentials ─── */
-        .credential-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
-        .credential-item {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 8px 12px;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 6px;
-        }
-        .credential-item .cred-key { font-weight: 500; font-size: 13px; }
-        .credential-item .cred-value { font-size: 13px; color: #6a6a7a; font-family: monospace; }
-        .credential-item .cred-actions { display: flex; gap: 6px; }
-        .credential-item .cred-actions button {
-            background: none;
-            border: none;
-            color: #6a6a7a;
-            cursor: pointer;
-            padding: 4px;
-            border-radius: 4px;
-            transition: all 0.2s;
-        }
-        .credential-item .cred-actions button:hover { background: rgba(255, 255, 255, 0.05); color: #fff; }
-        .credential-empty { color: #6a6a7a; text-align: center; padding: 20px; }
         .security-notes { margin-top: 16px; padding: 16px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; }
         .security-notes h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
         .security-notes ul { padding-left: 20px; font-size: 13px; color: #8a8a9a; }
         .security-notes ul li { margin-bottom: 4px; }
-
-        /* ─── Modules ─── */
-        .module-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-            gap: 12px;
-            margin: 16px 0;
-        }
-        .module-card {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 8px;
-            padding: 12px 16px;
-            transition: all 0.3s;
-        }
-        .module-card .module-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-        .module-card .module-name { font-weight: 500; font-size: 14px; }
-        .module-card .module-status {
-            font-size: 11px;
-            padding: 2px 8px;
-            border-radius: 10px;
-        }
-        .module-card .module-status.installed { background: rgba(40, 200, 64, 0.2); color: #28c840; }
-        .module-card .module-status.available { background: rgba(74, 138, 255, 0.2); color: #4a8aff; }
-        .module-card .module-desc { font-size: 12px; color: #6a6a7a; margin-top: 4px; }
-        .module-dependencies { margin-top: 16px; padding: 16px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 8px; }
-        .module-dependencies h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
-        .module-dependency-tree { font-size: 13px; color: #8a8a9a; font-family: monospace; padding: 8px 12px; background: rgba(0, 0, 0, 0.3); border-radius: 4px; }
 
         /* ─── Hero Card ─── */
         .hero-card {
@@ -1767,7 +1701,6 @@
             <div class="logo">
                 <span>🧠 NETTRADES</span>
                 <span class="version" id="app-version">v1.0.0</span>
-                <span class="backend-indicator advanced-only" id="backend-indicator">🔗 odoo</span>
                 <span class="deployment-mode-badge hub advanced-only" id="deployment-mode-badge" style="display:none;">🌐 Hub</span>
             </div>
             <div class="window-controls">
@@ -1822,8 +1755,6 @@
                     <div class="section-title">Tools</div>
                     <div class="nav-item" data-tab="system-check"><span class="icon">🔍</span><span>System Check</span><span class="badge" id="system-check-badge">Check</span></div>
                     <div class="nav-item" data-tab="install-log"><span class="icon">📄</span><span>Install Log</span><span class="badge" id="log-badge">0</span></div>
-                    <div class="nav-item" data-tab="credentials"><span class="icon">🔐</span><span>Credentials</span><span class="badge" id="credential-badge">Admin</span></div>
-                    <div class="nav-item" data-tab="modules"><span class="icon">🧩</span><span>Modules</span><span class="badge" id="module-badge">0</span></div>
                 </div>
                 <div class="view-level-switch">
                     <button class="btn btn-secondary" id="view-level-toggle" data-action="toggleViewLevel">Show advanced screens</button>
@@ -1854,8 +1785,6 @@
                 <div id="tab-settings" class="tab-content">Loading...</div>
                 <div id="tab-system-check" class="tab-content">Loading...</div>
                 <div id="tab-install-log" class="tab-content">Loading...</div>
-                <div id="tab-credentials" class="tab-content">Loading...</div>
-                <div id="tab-modules" class="tab-content">Loading...</div>
                 <div id="tab-about" class="tab-content">Loading...</div>
             </div>
         </div>
@@ -1869,7 +1798,6 @@
     </div>
 
     <script src="page-actions.js"></script>
-    <script src="modules.js"></script>
     <script src="selling-view.js"></script>
     <script src="mode-view.js"></script>
     <script src="policy-view.js"></script>

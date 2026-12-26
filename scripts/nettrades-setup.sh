@@ -4,20 +4,21 @@
 # =============================================================================
 # PURPOSE:
 #   NETTRADES platform unified setup orchestrator.
-#   Single entry point for installation, deployment, modules, monitoring.
+#   Single entry point for installation, deployment, monitoring.
 #
 # PHASES:
 #   0 – System Preparation & Hardening
 #   1 – Development Environment (with Python virtual environment)
 #   2 – Single-VM Deployment (with NVIDIA Dynamo + llama.cpp fallback)
 #   3 – Kubernetes Scaling
-#   4 – Module Installation
 #   5 – Monitoring Setup
+#   6 – Inference Backend Deployment
+#   (There is no Phase 4 any more. It installed Odoo modules, ADR-043.)
 #
 # INFERENCE ARCHITECTURE:
 #   - Primary: NVIDIA Dynamo (GPU-accelerated, distributed, includes vLLM)
 #   - Fallback: llama.cpp (CPU, zero-dependency)
-#   - Odoo provides the governance layer (users, models, GPU resources)
+#   - Keycloak signs people in; the Coordinator keeps users, models and computers
 #   - LangGraph (custom app.py + uvicorn) orchestrates agents with state persistence
 #
 # USAGE:
@@ -299,7 +300,6 @@ REGENERATE_SECRETS=false
 RESET_DATA=false
 FORCE=false
 UPGRADE=false
-SKIP_INSTALLED=true
 AUTO=false
 WITH_FINETUNE=false
 WITH_GROVE=false
@@ -339,8 +339,8 @@ ${YELLOW}TIERS (ADR-031):${NC}
 ${YELLOW}ENVIRONMENTS:${NC}
     --development   Development mode [default].
     --production    Production mode: recorded in .env (ENVIRONMENT=production), so
-                    destroy-rebuild.sh and rebuild-odoo.sh refuse to run, the services
-                    refuse DISABLE_AUTH=true, and --force asks once before it starts.
+                    destroy-rebuild.sh refuses to run, the services refuse
+                    DISABLE_AUTH=true, and --force asks once before it starts.
     Phase 0 hardens SSH and turns on the UFW firewall in both modes.
 
 ${YELLOW}PHASES:${NC}
@@ -348,7 +348,6 @@ ${YELLOW}PHASES:${NC}
     1  Development Environment (with Python virtual environment) – MANDATORY
     2  Single-VM Deployment (with NVIDIA Dynamo + llama.cpp fallback)
     3  Kubernetes Scaling
-    4  Module Installation
     5  Monitoring Setup
     6  Inference Backend Deployment
 
@@ -357,18 +356,17 @@ ${YELLOW}PROFILES (CLI):${NC}
     deploy      : Phase 0 + Phase 1 + Phase 2 (single-VM deployment)
     k8s         : Phase 0 + Phase 1 + Phase 3 (Kubernetes scaling)
     monitoring  : Phase 5 (Prometheus & Grafana setup)
-    modules     : Phase 4 (install/upgrade Odoo modules only)
-    all         : Phase 0 + 1 + 2 + 4 + 5 + 6 (full deployment)
-    coordinator : A Coordinator, the full stack – Phase 0,1,2,4,5,6 (old name: sub-hub)
-    hub         : The same full stack – Phase 0,1,2,4,5,6 (old name for a Coordinator)
+    all         : Phase 0 + 1 + 2 + 5 + 6 (full deployment)
+    coordinator : A Coordinator, the full stack – Phase 0,1,2,5,6 (old name: sub-hub)
+    hub         : The same full stack – Phase 0,1,2,5,6 (old name for a Coordinator)
     node        : A GPU-worker NODE (requires --hub-host and --token-file) – delegates to
                   install-spoke.sh (old name: spoke)
 
 ${YELLOW}OPTIONS (CLI):${NC}
     --force               Repeat phases that are already completed, with the code that is
                           here now. The data, the passwords and .env stay.
-    --upgrade             Upgrade existing modules instead of fresh install.
-    --skip-installed      Skip already installed Odoo modules.
+    --upgrade             Bring the services to the code that is here now: repeats Phases
+                          2, 5 and 6. The data, the passwords and .env stay.
     --auto                Run in non-interactive mode (use defaults, no prompts).
     --interactive         Ask what to install, as without a profile.
     --regenerate-secrets  Fill in the passwords and keys in .env that are empty or still
@@ -824,7 +822,6 @@ setup_dev_environment() {
     fi
 
     # NOTE: apt-mark hold python3-jwt removed – virtual environment provides isolation
-    # NOTE: Odoo module installation has been moved to Phase 2/4.
 
     # ============================================================
     # Verify venv is still active
@@ -846,7 +843,6 @@ while [[ $# -gt 0 ]]; do
         --interactive) INTERACTIVE=true; shift ;;
         --force) FORCE=true; shift ;;
         --upgrade) UPGRADE=true; shift ;;
-        --skip-installed) SKIP_INSTALLED=true; shift ;;
         --auto) AUTO=true; shift ;;
         --production) ENVIRONMENT="production"; ENVIRONMENT_GIVEN=true; shift ;;
         --development) ENVIRONMENT="development"; ENVIRONMENT_GIVEN=true; shift ;;
@@ -943,7 +939,7 @@ check_options() {
                 exit 1
             fi
             ;;
-        dev | hub | coordinator | sub-hub | deploy | k8s | monitoring | modules | all) ;;
+        dev | hub | coordinator | sub-hub | deploy | k8s | monitoring | all) ;;
         node | spoke) # spoke is the old name for a GPU-worker NODE
             if [[ -z "${HUB_HOST:-}" || -z "${TOKEN_FILE:-}" ]]; then
                 log_error "The '$PROFILE' profile requires --hub-host and --token-file."
@@ -968,8 +964,8 @@ check_options() {
     # The added comma keeps an empty last item, so "0," is refused too.
     [[ -z "$PHASES_LIST" ]] || IFS=',' read -ra requested <<< "$PHASES_LIST,"
     for phase in "${requested[@]}"; do
-        if [[ ! "$phase" =~ ^[0-6]$ ]]; then
-            log_error "Invalid phase: $phase (--phases takes numbers from 0 to 6, separated by commas)"
+        if [[ ! "$phase" =~ ^[0-6]$ || "$phase" == 4 ]]; then
+            log_error "Invalid phase: $phase (--phases takes 0, 1, 2, 3, 5 and 6, separated by commas)"
             exit 1
         fi
     done
@@ -1002,7 +998,7 @@ validate_configuration() {
     fi
     
     # Check phase markers for consistency
-    for phase in 0 1 2 3 4 5; do
+    for phase in 0 1 2 3 5; do
         if phase_completed $phase; then
             log_info "Phase $phase already completed"
         fi
@@ -1242,14 +1238,13 @@ if [[ -n "$PHASES_LIST" ]]; then
 elif [[ -n "$PROFILE" ]]; then
     case "$PROFILE" in
         dev)       PHASES=(1) ;;
-        hub)       PHASES=(0 1 2 4 5 6) ;;
-        coordinator|sub-hub) PHASES=(0 1 2 4 5 6); export SUB_HUB_MODE=true ;;
+        hub)       PHASES=(0 1 2 5 6) ;;
+        coordinator|sub-hub) PHASES=(0 1 2 5 6); export SUB_HUB_MODE=true ;;
         node|spoke) PHASES=(2) ;;  # phase-deploy dispatches to install-spoke.sh
         deploy)    PHASES=(0 1 2) ;;
         k8s)       PHASES=(0 1 3) ;;
         monitoring) PHASES=(5) ;;
-        modules)   PHASES=(4) ;;
-        all)       PHASES=(0 1 2 4 5 6) ;;
+        all)       PHASES=(0 1 2 5 6) ;;
         *)
             log_error "Unknown profile: $PROFILE"
             show_help
@@ -1332,7 +1327,7 @@ fi
 # Prepare environment (OS/WSL checks and dependencies)
 prepare_environment
 
-export PROJECT_ROOT FORCE UPGRADE SKIP_INSTALLED AUTO
+export PROJECT_ROOT FORCE UPGRADE AUTO
 
 log_header "NETTRADES.AI – Unified Setup"
 log_info "Profile: ${PROFILE:-custom}"
@@ -1377,6 +1372,16 @@ run_phase() {
     fi
 }
 
+# --upgrade: the phases that start the services run again, as with --force. The
+# phases for the computer itself (0) and the Python environment (1) don't.
+run_service_phase() {
+    if [[ "$UPGRADE" == true ]]; then
+        FORCE=true run_phase "$1"
+    else
+        run_phase "$1"
+    fi
+}
+
 # -----------------------------------------------------------------------------
 # Run phases in sequence
 # -----------------------------------------------------------------------------
@@ -1404,7 +1409,7 @@ for phase in "${PHASES[@]}"; do
             export VENV_DIR
             # Pass optional component flags to phase-deploy.sh
             export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_ROUTER WITH_CUVS WITH_DYNAMO DOMAIN
-            run_phase "$SCRIPT_DIR/phase-deploy.sh"
+            run_service_phase "$SCRIPT_DIR/phase-deploy.sh"
             ;;
         3)
             log_header "Phase 3 — Kubernetes Scaling"
@@ -1412,20 +1417,14 @@ for phase in "${PHASES[@]}"; do
             export WITH_GROVE WITH_KAI WITH_FINETUNE WITH_CUVS
             run_phase "$SCRIPT_DIR/phase-k8s.sh"
             ;;
-        4)
-            log_header "Phase 4 — Module Installation"
-            export VENV_DIR
-            export WITH_ROUTER DOMAIN
-            run_phase "$SCRIPT_DIR/phase-modules.sh"
-            ;;
         5)
             log_header "Phase 5 — Monitoring Setup"
             export VENV_DIR
-            run_phase "$SCRIPT_DIR/phase-monitoring.sh"
+            run_service_phase "$SCRIPT_DIR/phase-monitoring.sh"
             ;;
         6)
             log_header "Phase 6 — Inference Backend Deployment"
-            run_phase "$SCRIPT_DIR/phase-inference.sh"
+            run_service_phase "$SCRIPT_DIR/phase-inference.sh"
             ;;
         *)
             log_error "Invalid phase: $phase"

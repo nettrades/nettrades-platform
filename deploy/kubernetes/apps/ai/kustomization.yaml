@@ -4,5 +4,4 @@ kind: Kustomization
 resources:
   - llama-cpp.yaml
   - langgraph-deployment.yaml
-  - mcp-deployment.yaml
   # - vllm-deployment.yaml   # Uncomment when GPU worker nodes are added

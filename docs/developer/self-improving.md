@@ -3,9 +3,9 @@
 > **Status (ADR-039).** This page describes the **Odoo prototype** of the
 > expert loop (`nettrades_self_improving`, `nettrades_data_collection`,
 > `nettrades_good_answer`, `nettrades_ask_someone`). The loop is **core** to
-> NETTRADES, but the prototype is **frozen as reference**. It is being
-> rebuilt on the Coordinator, outside Odoo:
-> - **M3:** review;
+> NETTRADES, but the prototype no longer runs. It is being rebuilt on the
+> Coordinator:
+> - **M3:** review, done: [Questions to experts](expert-review.md);
 > - **M4:** datasets, LoRA fine-tuning and an **evaluation gate**;
 > - **M6:** outside experts through the HUB.
 >
@@ -203,6 +203,6 @@ Navigate to Settings ? Technical ? Self-Improving AI ? Dashboard to view:
 
 ## Next Steps
 
-[Odoo Connector](odoo-connector.md)
+[Questions to experts](expert-review.md)
 
 [Architecture Overview](architecture.md)

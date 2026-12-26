@@ -9,10 +9,8 @@ This document defines the coding standards for the NETTRADES.AI platform.
 
 We follow:
 
-- **Python**: PEP 8 with OCA extensions
-- **Odoo**: Odoo Community Association (OCA) conventions
-- **JavaScript**: Owl framework conventions
-- **XML**: OCA XML conventions
+- **Python**: PEP 8, formatted with `black` and `isort`, checked with `ruff`
+- **JavaScript**: standard modules without a framework; the Launcher and the web pages share their screens
 - **Documentation**: Markdown with MkDocs
 
 ---

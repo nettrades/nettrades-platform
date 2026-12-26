@@ -1,8 +1,8 @@
 ## Technical Solution Architecture
 
 > **Status (ADR-043).** The diagrams on this page show an earlier design, with Odoo in the middle. The
-> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
-> becomes one of the business systems it can connect to. The current design is
+> platform needs no Odoo any more: the Coordinator keeps its own data, and Odoo
+> is one of the business systems it can connect to. The current design is
 > in [Architecture](architecture.md); the steps are in the
 > [Odoo exit plan](odoo-exit-plan.md).
 

@@ -1,29 +1,20 @@
-# Backup & Restore Guide
+# Backup and Restore
 
-This document provides comprehensive backup and restore procedures for the NETTRADES.AI platform.
+The Coordinator backs itself up every night. This page says what is in a backup, what you have to keep yourself, and how to restore it. Try a restore once before you need it.
 
-## Overview
+## What is in a backup
 
-A robust backup strategy is essential for production deployments.
+| In it | Not in it |
+|---|---|
+| Every database, at one moment | Model files: they are large and can be downloaded again. The backup lists them |
+| The volumes: OpenBao, uploaded files, Grafana | The key files in `deploy/docker/secrets/`: they are in the [recovery kit](#recovery-kit) |
+| `.env`, `docker-compose.yaml` and the engine's settings | |
 
-| Component | Backup Method | Restore Method |
-|-----------|---------------|----------------|
-| **PostgreSQL Database** | `pg_dump` (single VM) / CNPG backups (Kubernetes) | `pg_restore` |
-| **Odoo Filestore** | File system backup | File restore |
-| **Configuration** | Version control (Git) + manual backup | File restore |
-| **Model Weights** | File system backup | File restore |
-| **NVIDIA Dynamo Models** | File system backup | File restore |
+It is one file that only its owner can read. It holds passwords, so keep copies of it as carefully as the server.
 
-## Backup Strategy
+## The nightly backup
 
-### Single VM (Docker Compose)
-
-#### Nightly backups (scheduled automatically)
-
-Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13). The full backup covers:
-- every database;
-- the Compose volumes;
-- the configuration.
+Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13).
 
 It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`.
 
@@ -41,43 +32,18 @@ It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRAD
 - **Older installations:** `source scripts/lib/backup-timer.sh && nettrades_schedule_backups "$PWD" "$USER"` from the install folder.
 - **Monitoring:** a successful backup updates the metric `nettrades_backup_last_success_timestamp`, and the `BackupTooOld` alert fires when it is more than a day old.
 
-#### 1. Database Backup (PostgreSQL)
-
-**Manual backup:**
+## A backup now
 
 ```bash
-cd ~/nettrades-platform/deploy/docker
-docker exec postgres pg_dump -U odoo odoo > backups/nettrades_$(date +%Y%m%d).sql
-```
-
-#### 2. Odoo Filestore Backup
-
-```bash
-
-cd ~/nettrades-platform/deploy/docker
-tar -czf backups/filestore_$(date +%Y%m%d).tar.gz ./odoo-data/
-```
-
-#### 3. Model Weights Backup
-
-```bash
-
-cd ~/nettrades-platform/deploy/docker
-tar -czf backups/models_$(date +%Y%m%d).tar.gz ./dynamo-data/models/
-```
-
-#### 4. Full Backup Script
-
-```bash
-
 cd ~/nettrades-platform
-./scripts/backup.sh
+./scripts/backup.sh                             # on this computer
+./scripts/backup.sh --remote                    # and to BACKUP_REPOSITORY
+./scripts/backup.sh --output-dir /mnt/backups   # to another folder
 ```
 
+It refuses to start without enough free space. If a step fails, there is no backup and the old ones stay.
 
-This creates a complete backup in ~/.nettrades/backups/.
-
-#### 5. Recovery kit (key files)
+## Recovery kit
 
 The backup does not hold the Coordinator's key files in
 `deploy/docker/secrets/`: OpenBao's unseal files and service token, and the
@@ -107,29 +73,9 @@ can't unseal OpenBao, and every NODE must enrol again.
 - `--passphrase-file FILE` reads the passphrase from a file, for automation.
   It is never taken from the command line or the environment.
 
-### Kubernetes (CNPG)
+## Restore
 
 ```bash
-
-# Take a full cluster backup
-kubectl apply -f backup-cnpg.yaml
-
-# List available backups
-kubectl get backups.postgresql.cnpg.io -n nettrades
-
-
-# Restore from backup
-
-```
-kubectl apply -f restore-cnpg.yaml
-```
-
-## Restore Procedure
-
-### Single VM
-
-```bash
-
 cd ~/nettrades-platform
 ./scripts/restore.sh ~/.nettrades/backups/nettrades-backup-YYYYMMDD_HHMMSS.tar.gz
 ```
@@ -150,80 +96,23 @@ files, if any, are kept as `deploy/docker/secrets.pre-kit-<time>`. With
 With `--from-remote` on a new computer, run `recovery-kit.sh open KIT` first:
 the kit's `.env` holds the backup repository's settings.
 
+`--from-remote` takes the newest backup from `BACKUP_REPOSITORY`, and `--snapshot=ID` an older one.
 
-### Manual Restore
-
-#### Stop services:
-
-```bash
-
-cd ~/nettrades-platform/deploy/docker
-docker compose down
-```
-
-#### Restore database:
+Then check it:
 
 ```bash
-
-docker compose up -d postgres
-docker exec -i postgres psql -U odoo < backups/nettrades_YYYYMMDD.sql
+./scripts/nettrades doctor
 ```
 
-#### Restore filestore:
+and sign in at `https://your-address/admin`: the people, the keys and the settings are those of the backup.
 
-```bash
+## When the server is lost
 
-tar -xzf backups/filestore_YYYYMMDD.tar.gz -C ./
+1. Prepare a new server with Ubuntu 24.04.
+2. Clone the repository and [install the Coordinator](getting-started.md#path-b-the-coordinator-enterprise-server).
+3. Restore the newest backup with the recovery kit, as above.
+4. If the web address changed, run `./scripts/nettrades-setup.sh coordinator --domain=ADDRESS`.
 
-```
+## On Kubernetes
 
-#### Restore models:
-
-```bash
-
-tar -xzf backups/models_YYYYMMDD.tar.gz -C ./dynamo-data/
-
-```
-
-#### Start services:
-
-```bash
-
-docker compose up -d
-
-```
-
-### Retention Policy
-
-| Backup Type | Retention Period |
-|-----------|---------------|
-| Daily database dumps | 7 days |
-| Weekly filestore backups | 30 days |
-| Monthly full backups | 12 months |
-| Model weights | Indefinite (keep latest 3 versions) |
-
-### Restore Verification
-
-After restoring, verify:
-
-* Odoo is accessible: `curl http://localhost:8069`
-
-* LangGraph is healthy: `curl http://localhost:8000/health`
-
-* NVIDIA Dynamo is running: `curl http://localhost:8001/v1/models`
-
-* Data integrity: Check key records in Odoo
-
-
-### Disaster Recovery
-
-In case of complete server failure:
-
-* **Provision a new server** with Ubuntu 24.04
-
-* **Clone the repository** and run deployment
-
-* **Restore from the latest backup** using the restore script, with the
-  recovery kit (`--recovery-kit`)
-
-* **Verify all services** are operational
+[Kubernetes deployment](kubernetes-deployment.md) is a design for later. There, CloudNativePG makes the backups of the databases.

@@ -16,7 +16,7 @@ This page answers common questions from developers contributing to or extending 
 - **Containerisation**: Docker and Kubernetes (Talos)
 - **Networking**: TLS between NODEs and the Coordinator, WireGuard between networks
 - **Security**: OpenBao for secrets, Keycloak for sign-in, gVisor to isolate containers
-- **Business systems**: Odoo 19 CE as an optional connector
+- **Business systems**: connected through the Connector Gateway; Odoo is the first
 
 ### How do I set up a development environment?
 
@@ -26,15 +26,14 @@ Follow the [Developer Getting Started Guide](getting-started.md). It has the ste
 
 - `src/core/` – The Coordinator: API, AI Router, supervisor and sub-agents
 - `nettrades-node/` – The NODE daemon (Go)
-- `odoo-modules/` – Custom Odoo modules (LGPL-3.0)
-- `third-party/` – Vendored dependencies (do not modify)
+- `nettrades-connectors/` – The Connector Gateway to an organisation's business systems
+- `odoo-modules/`, `third-party/` – Earlier prototypes. Nothing runs or builds them; they leave the repository (ADR-043)
 - `deploy/` – Deployment scripts and configurations
 - `launcher/` – NETTRADES Launcher (Electron)
 
 ### What are the licensing requirements?
 
 - `src/` is dual-licensed under `LicenseRef-NETTRADES-SourceAvailable-1.0` OR `LicenseRef-NETTRADES-Commercial` (see [Licensing](../governance/index.md)).
-- `odoo-modules/` is LGPL-3.0.
 - Third-party dependencies retain their own licenses.
 - All contributors must sign a CLA. See the [License Information](https://github.com/nettrades/nettrades-platform/blob/main/LICENSE.txt) for details.
 
@@ -54,21 +53,13 @@ See the [License Information](https://github.com/nettrades/nettrades-platform/bl
 
 Full template: [Building LangGraph Agents](building-agents.md).
 
-### How do I create a new Odoo module?
+### How do I connect a business system?
 
-1. Create a folder under `odoo-modules/` with the module name.
-2. Add `__manifest__.py`, `__init__.py`, and subdirectories (`models/`, `views/`, `security/`, etc.).
-3. Define your models, views, and access rights.
-4. Install the module using the Odoo UI or CLI.
+An administrator connects it on the screen: [Connect your ERP or CRM](../user/business-systems.md). For another kind of system, [write an adapter](connector-architecture.md#add-a-kind-of-system).
 
-Full template: [Building Odoo Modules](building-odoo-modules.md).
+### How do I add something to the administration's screens?
 
-### How do I extend the GPU Admin Panel dashboard?
-
-1. Locate `odoo-modules/nettrades_gpu_admin/static/src/js/dashboard.js`.
-2. Add a new Owl component.
-3. Register it in the widget registry.
-4. Add the template to `gpu_dashboard_templates.xml`.
+The Launcher and the web console share their screens. [Launcher architecture](launcher-architecture.md) says how a screen is built and tested.
 
 ### How do I integrate with NVIDIA Dynamo?
 
@@ -105,7 +96,7 @@ On the server itself, the address is `http://localhost:8000/v1`. With the model 
 
 ---
 
-## Installation & Odoo modules
+## Installation
 
 ### The virtual environment is not found
 
@@ -132,30 +123,6 @@ If the model file that `.env` names (`MODEL_FILE`) is missing, download it again
 ### How do I migrate from a single VM to Kubernetes?
 
 [Kubernetes deployment](kubernetes-deployment.md) describes the target. The setup doesn't move your data: make a [backup](backup-and-restore.md) first and restore it there.
-
-### How do I install the Odoo modules after deployment?
-
-Phase 4 installs them. To repeat it, run `./scripts/install-modules.sh --force` in the project's folder. If that fails, install them in Odoo:
-
-1. Sign in to Odoo (`http://localhost:8069`) as `admin`. The password is `ODOO_ADMIN_PASSWORD` in `deploy/docker/.env`.
-2. Go to **Apps** and click **Update Apps List**.
-3. Search for each `nettrades_*` module and click **Install**.
-
-`--with-parked` also installs the parked prototypes (ADR-039 §6).
-
-### How do I upgrade the Odoo modules?
-
-```bash
-./scripts/backup.sh
-git pull
-./scripts/nettrades-setup.sh --phases=2,4 --force
-```
-
-Phase 2 builds the modules into Odoo's image and Phase 4 updates them. The data stays.
-
-### Why do modules show "Activate" instead of "Upgrade"?
-
-They are available but not installed. Click **Activate** to install one. If `install-modules.sh` ran and they still show "Activate", its output says why; often Odoo could not sign in to the database (see [Password authentication failed](#password-authentication-failed-for-user-odoo)).
 
 ---
 
@@ -234,34 +201,18 @@ For Docker Compose:
 cd ~/nettrades-platform
 ./scripts/backup.sh
 git pull
-./scripts/nettrades-setup.sh coordinator --force
+./scripts/nettrades-setup.sh coordinator --upgrade
 ```
 
-`--force` repeats the finished phases with the new code. It keeps the data, the passwords and `.env`; in production mode it asks once before the services stop and start again. Only `--reset-data` deletes the data.
+`--upgrade` brings the services to the new code. It keeps the data, the passwords and `.env`; in production mode it asks once before the services stop and start again. Only `--reset-data` deletes the data.
 
 For Kubernetes: update the manifests and let Argo CD sync.
 
 ### How do I change the database password?
 
 1. Change `POSTGRES_PASSWORD` in `deploy/docker/.env`.
-2. Give PostgreSQL the same password: run `docker exec -it docker-postgres-1 psql -U odoo` and type `\password odoo`. It asks for the new password without showing it.
+2. Give PostgreSQL the same password: run `docker exec -it docker-postgres-1 psql -U odoo postgres` and type `\password odoo`. It asks for the new password without showing it. `odoo` is only the name of PostgreSQL's administrator, from earlier versions.
 3. Start the services that use it again: `cd deploy/docker && docker compose up -d`
-
-### What is the recommended way to run Odoo for development?
-
-Docker Compose: `cd deploy/docker && docker compose up -d`. PostgreSQL, Odoo and the Coordinator then share a network. `odoo-bin` on the computer itself doesn't find the host name `postgres`.
-
-### How do I view the Odoo logs?
-
-```bash
-cd ~/nettrades-platform/deploy/docker
-docker compose logs -f odoo
-tail -f odoo-logs/odoo.log     # the file on the computer
-```
-
-### How do I check if all modules are installed?
-
-In Odoo, go to **Apps** and search for nettrades. Installed modules show **Upgrade**, the others **Activate**.
 
 ---
 
@@ -272,16 +223,6 @@ In Odoo, go to **Apps** and search for nettrades. Installed modules show **Upgra
 ### Password authentication failed for user "odoo"
 
 The password in `deploy/docker/.env` (`POSTGRES_PASSWORD`) and the one in PostgreSQL differ. That happens when `.env` was made anew while the database was kept. Steps 2 and 3 of [How do I change the database password?](#how-do-i-change-the-database-password) give PostgreSQL the one from `.env`.
-
-### Could not translate host name "postgres"
-
-Odoo runs outside Docker, where nobody knows this name. Use Docker Compose: `cd deploy/docker && docker compose up -d`.
-
-### Odoo returns 502 or "Connection refused"
-
-1. Wait half a minute: PostgreSQL may still be starting.
-2. See whether Odoo runs, and what it says: `docker compose ps odoo` and `docker compose logs --tail=50 odoo`
-3. Restart it: `docker compose restart odoo`
 
 ---
 

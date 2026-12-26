@@ -91,7 +91,7 @@ cd nettrades-platform
 - **The questions come first.** The setup asks what to install (**1**, Coordinator), for the web address, and for your password. After that it runs on its own, for about 45 minutes on a fast connection.
 - **On a server you reach over SSH**, put your key into `~/.ssh/authorized_keys` before you start. Phase 0 closes password sign-in from outside your own network, and stops before it would lock you out.
 - **If it is interrupted**, run the same command again. Finished phases are skipped.
-- **`--force` repeats the finished phases** with the code that is here now, and keeps the data, the passwords and `.env`. Only `--reset-data` deletes the data, after a question.
+- **To update later**, run it with `--upgrade`: it brings the services to the code that is here now, and keeps the data, the passwords and `.env`. Only `--reset-data` deletes the data, after a question.
 
 `./scripts/nettrades-setup.sh --help` lists every profile and option.
 
@@ -101,7 +101,6 @@ cd nettrades-platform
 | **1** | Makes the Python environment |
 | **2** | Starts the services with Docker Compose |
 | **3** | Kubernetes (only with the profile `k8s`) |
-| **4** | Installs the Odoo modules (optional connector) |
 | **5** | Sets up monitoring: Prometheus and Grafana |
 | **6** | Chooses the inference engine for the graphics cards it finds |
 
@@ -124,9 +123,8 @@ The other passwords are in `deploy/docker/.env`. Keep that file to yourself.
 | Coordinator API | <http://localhost:8000/health> | an [application key](application-keys.md) |
 | Grafana | <http://localhost:3001> | `admin` and `GRAFANA_PASSWORD` |
 | Prometheus | <http://localhost:9090> | |
-| Odoo (optional connector) | <http://localhost:8069> | `admin` and `ODOO_ADMIN_PASSWORD` |
 
-The API and Odoo listen on `HUB_BIND_IP` from `deploy/docker/.env`. That is `127.0.0.1` at first; when you set another address so that NODEs and GPU workers can connect, use it instead of `localhost`.
+The API listens on `HUB_BIND_IP` from `deploy/docker/.env`. That is `127.0.0.1` at first; when you set another address so that NODEs and GPU workers can connect, use it instead of `localhost`.
 
 The addresses with `http://localhost` answer only on the server itself. From another computer, use an SSH tunnel and open the same address there, for example for Grafana:
 

@@ -78,7 +78,6 @@ def _invoke_with_policy_read(monkeypatch, *, fail_policy_read, mode="hybrid"):
         headers={"X-API-Key": api_key},
         json={
             "input": {
-                "company_id": 1,
                 "intent": "general",
                 "model_size_bytes": 1024,
             }

@@ -4,8 +4,7 @@
 //   Security review H3: IPC handlers that act on their arguments must check
 //   them. Unit tests for ipc-validate.js, plus checks that main.js wires the
 //   validators into delete-model, load-model, the .env writers, the URL
-//   handlers and the credential handlers, and that run-install always
-//   resolves (L4).
+//   handlers, and that run-install always resolves (L4).
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -61,13 +60,6 @@ test('isSafeModelName refuses names that could break a .env line or a path', () 
     for (const ok of ['llama-3.1-8b-instruct.Q4_K_M.gguf', 'Qwen2.5-7B', 'model_1']) assert.ok(v.isSafeModelName(ok), ok);
     for (const bad of ['a.gguf\nINJECTED=1', 'a.gguf\rX=1', 'A=B.gguf', '../x.gguf', '.hidden', '..', 'a b.gguf', '', 'x'.repeat(201), null]) {
         assert.ok(!v.isSafeModelName(bad), JSON.stringify(bad));
-    }
-});
-
-test('isSafeCredentialKey refuses keys that change the URL path', () => {
-    for (const ok of ['LANGGRAPH_API_KEY', 'odoo.admin', 'key-1']) assert.ok(v.isSafeCredentialKey(ok), ok);
-    for (const bad of ['..', '.', 'a/b', '../../web/session', 'a?x=1', 'a#b', 'a%2f', '', 'k'.repeat(129), null]) {
-        assert.ok(!v.isSafeCredentialKey(bad), JSON.stringify(bad));
     }
 });
 
@@ -178,12 +170,6 @@ test('main.js wires the validators into the handlers', () => {
     const load = handlerBody('load-model');
     assert.match(load, /realPathInside\(/);
     assert.match(load, /isSafeModelName\(/);
-    // get-credential-value was removed (#166); rotate-credential remains.
-    for (const ch of ['rotate-credential']) {
-        const body = handlerBody(ch);
-        assert.match(body, /isSafeCredentialKey\(/, ch);
-        assert.match(body, /encodeURIComponent\(key\)/, ch);
-    }
     for (const ch of ['save-hub-config', 'save-server-url', 'run-install']) {
         assert.match(handlerBody(ch), /approveServiceUrl\(/, ch);
     }

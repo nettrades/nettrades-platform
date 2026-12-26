@@ -3,23 +3,17 @@
 # FILE: scripts/init-databases.sh
 # =============================================================================
 # PURPOSE:
-#   It ensures odoo, nettrades_infra, and checkpoints exist, applies pgcrypto 
-#   and vector, and loads the baseline schema (migration 0001). Later
-#   migrations are applied by the infra-migrate Compose service (ADR-041).
-#   Database Initialization of the three-database split (ADR-001, ADR-002, ADR-003).
-#   Creates and initialises the two additional databases. Does NOT change
-#   any code that currently reads/writes to `odoo` — the running stack is
-#   unaffected. Database Initialization (checkpointer) and (operational writes) are
-#   separate, deferred changes.
+#   Makes the two databases of the Coordinator when they are missing, and loads
+#   the baseline schema (migration 0001):
+#     nettrades_infra   the platform's state (ADR-002)
+#     checkpoints       the conversations of the agents (ADR-003)
+#   Later migrations are applied by the infra-migrate Compose service (ADR-041).
+#   Running it again changes nothing.
 #
 # USAGE:
 #   ./scripts/init-databases.sh              # create + apply schema
 #   ./scripts/init-databases.sh --dry-run    # show what would run
 #   ./scripts/init-databases.sh --rollback   # drop the two databases
-#   ./scripts/init-databases.sh --clean-orphans
-#       # drop the ~30 raw-SQL nettrades_* tables from the odoo database
-#       # that were created by the pre-2026-11-16 init-db.sql and are no
-#       # longer maintained by anything.
 # =============================================================================
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -50,9 +44,8 @@ for arg in "$@"; do
     case "$arg" in
         --dry-run)        MODE="dry_run" ;;
         --rollback)       MODE="rollback" ;;
-        --clean-orphans)  MODE="clean_orphans" ;;
         -h|--help)
-            sed -n '3,30p' "$0"
+            sed -n '3,18p' "$0"
             exit 0
             ;;
         *) log_error "Unknown argument: $arg"; exit 1 ;;
@@ -87,43 +80,6 @@ if [[ "$MODE" == "rollback" ]]; then
 fi
 
 # -----------------------------------------------------------------------------
-# --clean-orphans
-# -----------------------------------------------------------------------------
-if [[ "$MODE" == "clean_orphans" ]]; then
-    log_warn "This drops the raw-SQL nettrades_* tables from the odoo database."
-    log_warn "These tables were created by the pre-2026-11-16 init-db.sql."
-    log_warn "They duplicate ORM-managed tables and are not read by anything."
-    log_warn "Per ADR-001, they should be removed."
-    echo
-    log_info "Tables that will be dropped (if they exist):"
-    ORPHANS=(
-        nettrades_users nettrades_companies nettrades_projects
-        nettrades_good_answers nettrades_votes
-        nettrades_ask_someone_requests nettrades_ask_someone_offers
-        nettrades_gpu_nodes nettrades_gpu_bookings nettrades_gpu_usage_logs
-        nettrades_bridge_routes nettrades_job_matches nettrades_proposals
-        nettrades_fairness_scores nettrades_notifications
-        nettrades_research_projects nettrades_queue_tasks
-        nettrades_self_improving_config nettrades_leads
-        nettrades_chatbot_conversations nettrades_pwa_cache
-        nettrades_secrets nettrades_secrets_audit
-    )
-    for t in "${ORPHANS[@]}"; do echo "  - $t"; done
-    echo
-    read -rp "Type 'DROP' to continue: " confirm
-    [[ "$confirm" == "DROP" ]] || { log_info "Aborted."; exit 0; }
-
-    for t in "${ORPHANS[@]}"; do
-        docker exec "$PG_CONTAINER" psql -U odoo -d odoo \
-            -c "DROP TABLE IF EXISTS $t CASCADE;" >/dev/null 2>&1 || true
-    done
-    log_success "Orphan tables dropped from odoo database."
-    log_info "Note: nettrades_secrets and nettrades_secrets_audit now live in"
-    log_info "nettrades_infra. Re-run without --clean-orphans to ensure they exist."
-    exit 0
-fi
-
-# -----------------------------------------------------------------------------
 # --dry-run
 # -----------------------------------------------------------------------------
 if [[ "$MODE" == "dry_run" ]]; then
@@ -134,24 +90,6 @@ if [[ "$MODE" == "dry_run" ]]; then
     echo "  3. psql -d nettrades_infra < $INIT_INFRA"
     echo "  4. Verify: $(grep -c '^CREATE TABLE' "$INIT_INFRA" 2>/dev/null || echo '?') expected tables"
     echo
-    log_info "Orphans in odoo database:"
-    ORPHANS=(nettrades_users nettrades_companies nettrades_projects
-             nettrades_good_answers nettrades_votes
-             nettrades_ask_someone_requests nettrades_ask_someone_offers
-             nettrades_gpu_nodes nettrades_gpu_bookings nettrades_gpu_usage_logs
-             nettrades_bridge_routes nettrades_job_matches nettrades_proposals
-             nettrades_fairness_scores nettrades_notifications
-             nettrades_research_projects nettrades_queue_tasks
-             nettrades_self_improving_config nettrades_leads
-             nettrades_chatbot_conversations nettrades_pwa_cache
-             nettrades_secrets nettrades_secrets_audit)
-    count=0
-    for t in "${ORPHANS[@]}"; do
-        exists=$(docker exec "$PG_CONTAINER" psql -U odoo -d odoo -tAc \
-            "SELECT to_regclass('public.$t') IS NOT NULL;" 2>/dev/null | tr -d '[:space:]')
-        if [[ "$exists" == "t" ]]; then count=$((count + 1)); fi
-    done
-    echo "  $count orphan tables present (run --clean-orphans to drop them)"
     exit 0
 fi
 

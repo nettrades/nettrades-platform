@@ -15,7 +15,6 @@
 //   - Model management (download, import, list)
 //   - Platform control (start/stop Docker Compose)
 //   - GPU detection and status monitoring
-//   - Odoo authentication integration
 //   - "Ask Someone" expert system integration
 //   - "Good Answer" training data management
 //   - Agent management and orchestration
@@ -67,7 +66,6 @@ const modelCatalog = require('./model-catalog');
 const windowGuard = require('./window-guard');
 const { isPermissionAllowed } = require('./permission-policy');
 // Coordinator settings from .env: required, no default passwords (#166).
-const { requiredSetting } = require('./coordinator-settings');
 const policyView = require('./policy-view');
 const modeControl = require('./mode-control');
 const clusterControl = require('./cluster-control');
@@ -151,9 +149,6 @@ const PHASE_MARKER_DIR = PROJECT_ROOT;
 
 // Proxy URL (can be overridden via environment or settings)
 let PROXY_URL = process.env.PROXY_URL || 'http://localhost:8090';
-
-// Enterprise backend (odoo, salesforce, sap, oracle)
-let ENTERPRISE_BACKEND = process.env.ENTERPRISE_BACKEND || 'odoo';
 
 // =============================================================================
 // SAFE IPC REGISTRATION (2026-10-30)
@@ -254,19 +249,16 @@ const TENANT_TYPES = {
 const RUNTIME_CONFIG = {
     [TENANT_TYPES.ENTERPRISE]: {
         langgraph: '',
-        selfImproving: '',
         ui: '',
         description: 'Full performance, trusted workload'
     },
     [TENANT_TYPES.FREELANCER]: {
         langgraph: 'runsc',
-        selfImproving: 'runsc',
         ui: 'runsc',
         description: 'gVisor isolation for untrusted code'
     },
     [TENANT_TYPES.HOME]: {
         langgraph: 'runsc',
-        selfImproving: 'runsc',
         ui: 'runsc',
         description: 'gVisor isolation for home users'
     }
@@ -450,7 +442,6 @@ app.whenReady().then(() => {
     logInfo(`Packaged: ${isPackaged}`);
     logInfo(`Compose file: ${COMPOSE_FILE}`);
     logInfo(`Proxy URL: ${PROXY_URL}`);
-    logInfo(`Enterprise Backend: ${ENTERPRISE_BACKEND}`);
 
     // Check for virtual environment
     checkVirtualEnvironment();
@@ -499,17 +490,13 @@ function loadProxyUrlFromConfig() {
                 PROXY_URL = config.proxyUrl;
                 logInfo(`Loaded proxy URL from config: ${PROXY_URL}`);
             }
-            if (config.enterpriseBackend) {
-                ENTERPRISE_BACKEND = config.enterpriseBackend;
-                logInfo(`Loaded enterprise backend from config: ${ENTERPRISE_BACKEND}`);
-            }
         }
     } catch (error) {
         logError(`Error loading config: ${error.message}`);
     }
 }
 
-function saveProxyUrlToConfig(url, backend) {
+function saveProxyUrlToConfig(url) {
     try {
         const configPath = path.join(app.getPath('userData'), 'config.json');
         let config = {};
@@ -517,9 +504,6 @@ function saveProxyUrlToConfig(url, backend) {
             config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
         }
         config.proxyUrl = url || PROXY_URL;
-        if (backend) {
-            config.enterpriseBackend = backend;
-        }
         fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
         logInfo(`Saved proxy URL to config: ${url || PROXY_URL}`);
         return { success: true };
@@ -530,7 +514,7 @@ function saveProxyUrlToConfig(url, backend) {
 }
 
 // -----------------------------------------------------------------------------
-// The Launcher sends API keys and the Odoo password to the hub and server
+// The Launcher sends API keys to the hub and server
 // URLs, so the renderer may not silently point them at another machine
 // (security review H3, ADR-022). Where the host is decides the rule:
 //   this computer  - http or https, saved as it is;
@@ -578,17 +562,16 @@ async function approveServiceUrl(label, currentUrl, nextUrl) {
     return { url: checked.url };
 }
 
-const HUB_URL_LABELS = { dynamo_url: 'Dynamo URL', langgraph_url: 'LangGraph URL', odoo_url: 'Odoo URL' };
+const HUB_URL_LABELS = { dynamo_url: 'Dynamo URL', langgraph_url: 'LangGraph URL' };
 
 // -----------------------------------------------------------------------------
 // Hub-level configuration: the Launcher can be pointed at a different hub
 // (e.g. the Blackwell or a Contabo stand-in) without rebuilding. The values
-// are stored alongside proxyUrl/enterpriseBackend in the same config file.
+// are stored alongside proxyUrl in the same config file.
 // -----------------------------------------------------------------------------
 const DEFAULT_HUB_CONFIG = {
     dynamo_url: process.env.DYNAMO_URL || 'http://localhost:8001/v1',
     langgraph_url: process.env.LANGGRAPH_URL || 'http://localhost:8000',
-    odoo_url: process.env.ODOO_URL || 'http://localhost:8069',
 };
 
 function loadHubConfig() {
@@ -913,7 +896,6 @@ function startNodeDiscovery() {
                 // and pin its certificate at enrolment (#322).
                 role: 'hub',
                 gpus: '0',
-                backend: ENTERPRISE_BACKEND,
             },
         });
         logInfo(`Broadcasting NETTRADES service on ${serverIP}:3002`);
@@ -966,7 +948,7 @@ function isPlatformSetup() {
 }
 
 // -----------------------------------------------------------------------------
-// Helper: Detect deployment mode (hub/spoke/addon)
+// Helper: Detect deployment mode (hub/spoke)
 // -----------------------------------------------------------------------------
 
 function detectDeploymentMode() {
@@ -974,19 +956,6 @@ function detectDeploymentMode() {
     const hubMarker = path.join(PROJECT_ROOT, '.nettrades_hub');
     if (fs.existsSync(hubMarker)) {
         return 'hub';
-    }
-
-    // Check for Odoo
-    let hasOdoo = false;
-    try {
-        const result = execSync('which odoo 2>/dev/null || echo ""', { encoding: 'utf8' });
-        if (result.trim()) hasOdoo = true;
-    } catch (e) {}
-    if (!hasOdoo) {
-        try {
-            const result = execSync('ps aux | grep -v grep | grep -q odoo', { encoding: 'utf8' });
-            if (result.trim()) hasOdoo = true;
-        } catch (e) {}
     }
 
     // Check for sub-hub on network (via mDNS cache)
@@ -998,9 +967,7 @@ function detectDeploymentMode() {
         }
     }
 
-    if (subHubFound) return 'spoke';
-    else if (hasOdoo) return 'addon';
-    else return 'hub';
+    return subHubFound ? 'spoke' : 'hub';
 }
 
 // =============================================================================
@@ -1023,7 +990,6 @@ registerSafe('get-platform', () => {
         isPackaged: isPackaged,
         tenantTypes: Object.values(TENANT_TYPES),
         proxyUrl: PROXY_URL,
-        backend: ENTERPRISE_BACKEND,
         deploymentMode: detectDeploymentMode(),
     };
 });
@@ -1037,18 +1003,6 @@ registerSafe('get-deployment-mode', () => detectDeploymentMode());
 
 registerSafe('get-proxy-url', () => PROXY_URL);
 
-registerSafe('get-enterprise-backend', () => ENTERPRISE_BACKEND);
-
-registerSafe('set-enterprise-backend', (event, backend) => {
-    const validBackends = ['odoo', 'salesforce', 'sap', 'oracle'];
-    if (!validBackends.includes(backend)) {
-        return { success: false, error: `Invalid backend: ${backend}. Valid: ${validBackends.join(', ')}` };
-    }
-    ENTERPRISE_BACKEND = backend;
-    saveProxyUrlToConfig(PROXY_URL, backend);
-    return { success: true, backend: ENTERPRISE_BACKEND };
-});
-
 // get-server-url handler
 registerSafe('get-server-url', () => {
     return PROXY_URL;
@@ -1059,7 +1013,7 @@ registerSafe('save-server-url', async (event, url) => {
     const approved = await approveServiceUrl('server URL', PROXY_URL, url);
     if (approved.error) return { success: false, error: approved.error };
     PROXY_URL = approved.url;
-    saveProxyUrlToConfig(PROXY_URL, ENTERPRISE_BACKEND);
+    saveProxyUrlToConfig(PROXY_URL);
     return { success: true };
 });
 
@@ -2112,21 +2066,15 @@ registerSafe('run-install', async (event, options) => {
         resetData = false,
         tenantType = 'enterprise',
         tenantName = 'default',
-        backend = 'odoo',
         proxyUrl = null,
     } = options || {};
-
-    // Update enterprise backend if provided
-    if (backend && ['odoo', 'salesforce', 'sap', 'oracle'].includes(backend)) {
-        ENTERPRISE_BACKEND = backend;
-    }
 
     // Update proxy URL if provided
     if (proxyUrl) {
         const approved = await approveServiceUrl('server URL', PROXY_URL, proxyUrl);
         if (approved.error) return { success: false, error: approved.error };
         PROXY_URL = approved.url;
-        saveProxyUrlToConfig(PROXY_URL, ENTERPRISE_BACKEND);
+        saveProxyUrlToConfig(PROXY_URL);
     }
 
     const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'nettrades-setup.sh');
@@ -2148,20 +2096,6 @@ registerSafe('run-install', async (event, options) => {
     const tenantResult = await _setTenantConfig({ tenantType, tenantName });
     if (!tenantResult.success) {
         return { success: false, error: `Failed to set tenant config: ${tenantResult.error}` };
-    }
-
-    // Set enterprise backend in .env
-    try {
-        let envContent = '';
-        if (fs.existsSync(ENV_FILE)) {
-            envContent = fs.readFileSync(ENV_FILE, 'utf8');
-        }
-        envContent = ipcValidate.setEnvValue(envContent, 'ENTERPRISE_BACKEND', ENTERPRISE_BACKEND);
-        fs.writeFileSync(ENV_FILE, envContent, 'utf8');
-        logInfo(`Enterprise backend set to: ${ENTERPRISE_BACKEND}`);
-    } catch (error) {
-        logError(`Error setting enterprise backend: ${error.message}`);
-        return { success: false, error: `Failed to set enterprise backend: ${error.message}` };
     }
 
     return new Promise((resolve) => {
@@ -2203,12 +2137,10 @@ registerSafe('run-install', async (event, options) => {
             ...process.env,
             VIRTUAL_ENV: VENV_DIR,
             TENANT_TYPE: tenantType,
-            ENTERPRISE_BACKEND: ENTERPRISE_BACKEND,
         };
 
         logInfo(`Starting deployment: bash ${args.join(' ')}`);
         logInfo(`Tenant type: ${tenantType}`);
-        logInfo(`Enterprise backend: ${ENTERPRISE_BACKEND}`);
 
         installProcess = spawn('bash', args, {
             cwd: PROJECT_ROOT,
@@ -2397,11 +2329,9 @@ registerSafe('get-tenant-config', () => {
             const content = fs.readFileSync(ENV_FILE, 'utf8');
             const tenantType = content.match(/^TENANT_TYPE=(\w+)/m)?.[1] || 'enterprise';
             const tenantName = content.match(/^TENANT_NAME=(.+)/m)?.[1] || 'default';
-            const backend = content.match(/^ENTERPRISE_BACKEND=(\w+)/m)?.[1] || 'odoo';
             return {
                 tenantType,
                 tenantName,
-                backend,
                 runtimeConfig: RUNTIME_CONFIG[tenantType] || RUNTIME_CONFIG[TENANT_TYPES.ENTERPRISE]
             };
         }
@@ -2411,7 +2341,6 @@ registerSafe('get-tenant-config', () => {
     return {
         tenantType: 'enterprise',
         tenantName: 'default',
-        backend: 'odoo',
         runtimeConfig: RUNTIME_CONFIG[TENANT_TYPES.ENTERPRISE]
     };
 });
@@ -2424,7 +2353,7 @@ registerSafe('get-tenant-config', () => {
 // handler for 'set-tenant-config'", and on the first call it returned
 // undefined, so tenantResult.success threw TypeError.
 async function _setTenantConfig(config) {
-    const { tenantType, tenantName, backend } = config;
+    const { tenantType, tenantName } = config;
 
     if (!Object.values(TENANT_TYPES).includes(tenantType)) {
         return { success: false, error: `Invalid tenant type: ${tenantType}` };
@@ -2438,12 +2367,10 @@ async function _setTenantConfig(config) {
 
         content = ipcValidate.setEnvValue(content, 'TENANT_TYPE', tenantType);
         content = ipcValidate.setEnvValue(content, 'TENANT_NAME', tenantName || 'default');
-        if (backend) content = ipcValidate.setEnvValue(content, 'ENTERPRISE_BACKEND', backend);
 
         const runtime = RUNTIME_CONFIG[tenantType];
         const runtimeVars = [
             { key: 'RUNTIME_LANGGRAPH', value: runtime.langgraph },
-            { key: 'RUNTIME_SELF_IMPROVING', value: runtime.selfImproving },
             { key: 'RUNTIME_UI', value: runtime.ui },
         ];
 
@@ -2453,11 +2380,6 @@ async function _setTenantConfig(config) {
 
         fs.writeFileSync(ENV_FILE, content, 'utf8');
         logSuccess(`Tenant configuration updated: ${tenantType} (${tenantName || 'default'})`);
-
-        if (backend) {
-            ENTERPRISE_BACKEND = backend;
-            saveProxyUrlToConfig(PROXY_URL, backend);
-        }
 
         return { success: true };
     } catch (error) {
@@ -2899,16 +2821,11 @@ registerSafe('detect-hardware', async () => {
 });
 
 // =============================================================================
-// HARDWARE DETECTION (moved out of Odoo into src/core/hardware_detection.py)
+// HARDWARE DETECTION (src/core/hardware_detection.py)
 // =============================================================================
 // The Python hardware detection module is invoked as a subprocess from the
-// Launcher. This decouples hardware discovery from Odoo entirely, which
-// means:
-//   1. The Launcher can show hardware info BEFORE any deployment
-//   2. Users can see what their machine can do without installing Odoo
-//   3. The same detection works for the Hub (Linux) and Spoke (Windows)
-//   4. We can move to a non-Odoo backend in the future without touching
-//      this code path
+// Launcher, so people see what their computer can do before anything is
+// installed, on Linux and on Windows.
 // =============================================================================
 
 // FIX (2026-12): extracted the detection body into a plain async function.
@@ -3735,12 +3652,6 @@ async function computeSystemHealth() {
     const serverUrl = await getServerUrlInternal();
     const health = { services: {}, gpus: [], models: [], uptime: process.uptime() };
 
-    // Check Odoo
-    try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8069, '/web/health'));
-        health.services.odoo = response.ok ? 'healthy' : 'unhealthy';
-    } catch { health.services.odoo = 'unhealthy'; }
-
     // Check LangGraph
     try {
         const response = await fetch(coordinatorUrl(serverUrl, 8000, '/health'));
@@ -3760,7 +3671,7 @@ async function computeSystemHealth() {
     // ── NEW: Check PostgreSQL ──
     try {
         const { stdout } = await execPromise(
-            `docker compose -f ${COMPOSE_FILE} exec -T postgres pg_isready -U odoo -d odoo`
+            `docker compose -f ${COMPOSE_FILE} exec -T postgres pg_isready -U odoo -d postgres`
         );
         health.services.postgres = stdout.includes('accepting connections')
             ? 'healthy'
@@ -4106,7 +4017,6 @@ registerSafe('system-check', async () => {
         gpu: { name: 'GPU Drivers', status: 'unknown', details: '' },
         python: { name: 'Python 3.10+', status: 'unknown', details: '' },
         node: { name: 'Node.js 20+', status: 'unknown', details: '' },
-        backend: { name: 'Enterprise Backend', status: 'unknown', details: '' },
         proxy: { name: 'Proxy URL', status: 'unknown', details: '' },
     };
 
@@ -4178,16 +4088,6 @@ registerSafe('system-check', async () => {
         checks.node.details = 'Node.js not found';
     }
 
-    // Check Enterprise Backend
-    try {
-        const backend = ENTERPRISE_BACKEND || 'odoo';
-        checks.backend.status = 'ok';
-        checks.backend.details = `Using ${backend} backend`;
-    } catch (e) {
-        checks.backend.status = 'warning';
-        checks.backend.details = 'Could not determine backend';
-    }
-
     // Check Proxy URL
     try {
         const proxy = PROXY_URL || 'http://localhost:8090';
@@ -4200,125 +4100,6 @@ registerSafe('system-check', async () => {
 
     return checks;
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Credentials (Secrets)
-// ─────────────────────────────────────────────────────────────────────────────
-
-registerSafe('get-credentials', async () => {
-    // Get the server URL
-    const serverUrl = await getServerUrlInternal();
-    // Call Odoo API to get secret list (metadata only)
-    try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8069, '/api/secrets/list'), {
-            headers: { 'Authorization': `Bearer ${await getOdooAuthToken()}` }
-        });
-        if (response.ok) {
-            const data = await response.json();
-            return { success: true, data };
-        } else {
-            return { success: false, error: 'Failed to fetch credentials' };
-        }
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
-
-// No handler returns a secret's value to the page (#166): the page lists
-// names only (get-credentials) and can ask for a rotation.
-
-// Rotate one secret. The new value is made here, in the main process (32
-// random bytes, base64url), sent to the Coordinator and then dropped: it is
-// never returned to the page, so script in the page cannot read it (#166).
-registerSafe('rotate-credential', async (event, key) => {
-    if (!ipcValidate.isSafeCredentialKey(key)) return { success: false, error: 'Invalid credential name' };
-    const newValue = crypto.randomBytes(32).toString('base64url');
-    const serverUrl = await getServerUrlInternal();
-    try {
-        const response = await fetch(coordinatorUrl(serverUrl, 8069, `/api/secrets/${encodeURIComponent(key)}/rotate`), {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Authorization': `Bearer ${await getOdooAuthToken()}`
-            },
-            body: JSON.stringify({ value: newValue })
-        });
-        if (response.ok) {
-            return { success: true };
-        } else {
-            const error = await response.json();
-            return { success: false, error: error.error };
-        }
-    } catch (error) {
-        return { success: false, error: error.message };
-    }
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Modular Installation
-// ─────────────────────────────────────────────────────────────────────────────
-
-registerSafe('install-modules', async (event, modules) => {
-    const scriptPath = path.join(PROJECT_ROOT, 'scripts', 'install-modules.sh');
-    if (!fs.existsSync(scriptPath)) {
-        return { success: false, error: 'install-modules.sh not found' };
-    }
-    if (!Array.isArray(modules) || modules.length === 0) {
-        return { success: false, error: 'modules must be a non-empty array' };
-    }
-
-    // SECURITY: Odoo module names are ^[a-z][a-z0-9_]*$
-    const safeModules = modules.filter(m =>
-        typeof m === 'string' && /^[a-z][a-z0-9_]*$/.test(m)
-    );
-    if (safeModules.length !== modules.length) {
-        return { success: false, error: 'One or more module names were invalid' };
-    }
-
-    const args = [scriptPath, '--force', '--auto', `--modules=${safeModules.join(',')}`];
-
-    return new Promise((resolve) => {
-        const proc = spawn('bash', args, {
-            cwd: PROJECT_ROOT,
-            env: { ...process.env, VIRTUAL_ENV: VENV_DIR },
-            shell: false,
-        });
-
-        let output = '';
-        proc.stdout.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stdout', data: text });
-        });
-
-        proc.stderr.on('data', (data) => {
-            const text = data.toString();
-            output += text;
-            mainWindow?.webContents.send('install-output', { type: 'stderr', data: text });
-        });
-
-        proc.on('close', (code) => {
-            if (code === 0) {
-                resolve({ success: true, output });
-            } else {
-                resolve({ success: false, error: output || `Process exited with code ${code}` });
-            }
-        });
-    });
-});
-
-// Credentials for the Coordinator's secrets API (Odoo, port 8069), as
-// base64 "login:password". Interim until ADR-034 sign-in replaces it with
-// the user's own token. Throws when ODOO_ADMIN_PASSWORD is missing or a
-// placeholder; every caller is inside a try and returns the error to the
-// page. The login is ODOO_ADMIN_LOGIN, or Odoo's administrator login
-// 'admin' (a user name, not a password).
-async function getOdooAuthToken() {
-    const env = _readEnvFile();
-    const password = requiredSetting(env, 'ODOO_ADMIN_PASSWORD');
-    const login = (env.ODOO_ADMIN_LOGIN || 'admin').trim();
-    return Buffer.from(`${login}:${password}`).toString('base64');
-}
 
 // Helper to get internal server URL
 async function getServerUrlInternal() {

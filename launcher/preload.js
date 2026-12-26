@@ -9,7 +9,6 @@
 //   - Secure IPC communication between renderer and main process
 //   - Model management APIs
 //   - Platform control APIs
-//   - Odoo authentication integration
 //   - GPU management APIs
 //   - Training and fine-tuning APIs
 //   - "Ask Someone" and "Good Answer" APIs
@@ -73,13 +72,6 @@ contextBridge.exposeInMainWorld('api', {
     getDeploymentMode: () => ipcRenderer.invoke('get-deployment-mode'),
 
     // ──────────────────────────────────────────────────────────────────────────
-    // Enterprise Backend
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getEnterpriseBackend: () => ipcRenderer.invoke('get-enterprise-backend'),
-    setEnterpriseBackend: (backend) => ipcRenderer.invoke('set-enterprise-backend', backend),
-
-    // ──────────────────────────────────────────────────────────────────────────
     // Hub configuration
     // ──────────────────────────────────────────────────────────────────────────
     getHubConfig: () => ipcRenderer.invoke('get-hub-config'),
@@ -118,7 +110,6 @@ contextBridge.exposeInMainWorld('api', {
         resetData: options?.resetData,
         tenantType: options?.tenantType,
         tenantName: options?.tenantName,
-        backend: options?.backend,
         proxyUrl: options?.proxyUrl,
     }),
     cancelInstall: () => ipcRenderer.invoke('cancel-install'),
@@ -343,21 +334,6 @@ contextBridge.exposeInMainWorld('api', {
     // ──────────────────────────────────────────────────────────────────────────
 
     systemCheck: () => ipcRenderer.invoke('system-check'),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Credentials (Secrets)
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getCredentials: () => ipcRenderer.invoke('get-credentials'),
-    // No method returns a secret's value (#166). Rotation takes only the
-    // name: the main process makes the new value and keeps it there.
-    rotateCredential: (key) => ipcRenderer.invoke('rotate-credential', key),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Modular Installation
-    // ──────────────────────────────────────────────────────────────────────────
-
-    installModules: (modules) => ipcRenderer.invoke('install-modules', modules),
 
     // ──────────────────────────────────────────────────────────────────────────
     // NETTRADES Node daemon (issue #70). The API token stays in the main

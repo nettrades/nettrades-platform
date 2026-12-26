@@ -7,10 +7,9 @@
 #                      audit (schema applied by infra-migrate, ADR-041)
 #     checkpoints      LangGraph conversation state (AsyncPostgresSaver)
 #
-#   Both are psycopg AsyncConnectionPools and need nothing from Odoo, so the
-#   control plane starts and serves with Odoo stopped. Odoo is reached only
-#   through odoo-proxy over HTTP (ADR-021, ADR-027), never through a direct
-#   database connection: there is no Odoo pool on purpose.
+#   Both are psycopg AsyncConnectionPools. An organisation's own business systems
+#   are asked through the Connector Gateway (connections.py), never through a
+#   connection to their database.
 #
 #   Before this, the control plane shared ONE AsyncConnection between every
 #   request. A psycopg connection runs one command at a time, so concurrent

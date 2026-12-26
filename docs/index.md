@@ -60,7 +60,7 @@ Organisations can decide to keep everything local or decide which types of reque
 | **👨‍💻 Job Seekers** | Find jobs, apply with one click, track applications |
 | **👨‍🔬 Experts** | Check and correct the AI's answers for colleagues; paid work for other organisations later |
 | **🔬 Researchers** | Post research projects, find partners, collaborate |
-| **👨‍💻 Developers** | Build custom agents, extend Odoo modules, contribute to the platform. Deploy, manage, and scale the platform  |
+| **👨‍💻 Developers** | Build custom agents, connect business systems, contribute to the platform. Deploy, manage, and scale the platform  |
 | **🏠 Home Users** | Chat with AI, run local models, earn passive income by sharing GPU |
 
 ---
@@ -69,7 +69,8 @@ Organisations can decide to keep everything local or decide which types of reque
 
 | Component | Version | Purpose |
 |-----------|---------|---------|
-| **Odoo** | 19.0 CE | ERP, marketplace, CRM, HR, Projects, Accounting |
+| **Keycloak** | 26 | Sign-in, also through your own identity provider |
+| **OpenBao** | 2.7 | Secrets |
 | **PostgreSQL + pgvector** | 16 | Business data, vector embeddings, LangGraph checkpoints |
 | **Valkey** | 8 | Session storage, ORM cache, bus notifications |
 | **LangGraph** | ≥1.2.0 | Multi-agent orchestration, durable execution |
@@ -111,9 +112,9 @@ Organisations can decide to keep everything local or decide which types of reque
 ├────────────────────────────────────────────────────────────────────┤
 │                                                                    │
 │ ┌───────────┐ ┌────────────┐ ┌───────────┐┌───────────┐ ┌─────────┐│
-│ │ ODOO      │ │ LANGGRAPH  │ │ DYNAMO    ││ LLAMA.CPP │ │POSTGRES ││
-│ │ 19 CE     │ │ Agents     │ │ NVIDIA    ││ Fallback  │ │+pgvector││
-│ │ Governance│ │Orchestrator│ │ Inference ││ CPU       │ │ RAG     ││
+│ │ KEYCLOAK  │ │ LANGGRAPH  │ │ DYNAMO    ││ LLAMA.CPP │ │POSTGRES ││
+│ │ Sign-in   │ │ Agents     │ │ NVIDIA    ││ Fallback  │ │+pgvector││
+│ │ People    │ │Orchestrator│ │ Inference ││ CPU       │ │ RAG     ││
 │ └───────────┘ └────────────┘ └───────────┘└───────────┘ └─────────┘│
 │                                                                    │
 │ ┌────────┐ ┌──────────┐ ┌────────────┐ ┌────────────┐ ┌──────────┐ │

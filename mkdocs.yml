@@ -136,15 +136,11 @@ nav:
       - Coordinator Updates: developer/coordinator-updates.md
       - Environment Variables: developer/environment-variables.md
       - Building Agents: developer/building-agents.md
-      - Building Odoo Modules: developer/building-odoo-modules.md
-      - Odoo Module Playbook: developer/odoo-module-playbook.md
       - LangGraph Supervisor: developer/langgraph-supervisor-state-machine.md
       - Connector Architecture: developer/connector-architecture.md
-      - Odoo Connector: developer/odoo-connector.md
       - API Reference: developer/api-reference.md
       - API Examples: developer/api-examples.md
       - Troubleshooting: developer/troubleshooting.md
-      - Core Models: developer/core-models.md
       - Style Guide: developer/style-guide.md
       - Testing Strategy: developer/testing-strategy.md
       - FAQ: developer/faq.md
@@ -182,7 +178,6 @@ nav:
           - WORKFLOW: developer/WORKFLOW.md
           - Failover hierarchy: developer/FAILOVER-HIERARCHY.md
           - Future state: developer/FUTURE-STATE.md
-          - Module installation order: developer/module-installation-order.md
           - OpenAPI: developer/openapi.md
           - "Runbook: PostgreSQL": developer/runbook-postgres.md
           - VS Code setup: developer/vscode-setup.md
@@ -192,7 +187,6 @@ nav:
           - Kai scheduler: developer/kai-scheduler-integration.md
           - NVIDIA Dynamo: developer/nvidia-dynamo-integration.md
           - Distributed GPU network: developer/distributed-gpu-network-trusted-vs-untrusted.md
-          - "Diagram: LangGraph state machine": developer/LangGraph-Agent-State-Machine-Diagram.md
           - "Diagram: logical solution": developer/Logical-Solution-Architecture-Diagram.md
           - "Diagram: use cases": developer/use-case-diagram.md
           - "Diagram: CI/CD pipeline": developer/deployment-perspective-CICD-pipeline-diagram.md
@@ -202,7 +196,6 @@ nav:
           - "Diagram: developer component": developer/developer-perspective-component-diagram.md
           - "Diagram: developer sequence": developer/developer-perspective-sequence-diagram.md
           - "Diagrams of the first design": developer/first-design-diagrams.md
-          - Ask Someone architecture: developer/ask-someone-architecture.md
           - Business solution value chain: developer/businesss-solution-architecture-value-chain.md
           - CV submission to candidate notification: developer/cv-submission-to-candidate-notification.md
           - Good-answer fine-tuning loop: developer/good-answer-fine-tuning-loop.md

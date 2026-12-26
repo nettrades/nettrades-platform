@@ -113,5 +113,3 @@ def test_phase_deploy_reads_existing_secrets_with_env_get():
     left on, Docker Compose would start the services with the quoted value."""
     text = (REPO / "scripts" / "phase-deploy.sh").read_text()
     assert 'CURRENT_VALUE=$(env_get "$VAR" "$ENV_FILE")' in text
-    assert 'ODOO_API_KEY=$(env_get ODOO_API_KEY "$ENV_FILE")' in text
-    assert 'PROXY_API_KEY=$(env_get PROXY_API_KEY "$ENV_FILE")' in text

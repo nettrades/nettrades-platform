@@ -96,9 +96,8 @@ updates:
       wg-peer-manager-minor-patch:
         update-types: [minor, patch]
 
-  # The base images of the Coordinator's own containers: Dockerfile.langgraph
-  # and Dockerfile.odoo (Dependabot reads every file with "Dockerfile" in its
-  # name), and the web pages.
+  # The base images of the Coordinator's own containers (Dependabot
+  # reads every file with "Dockerfile" in its name), and the web pages.
   - package-ecosystem: docker
     directory: /deploy/docker
     schedule: { interval: weekly, day: monday }
@@ -107,10 +106,6 @@ updates:
       coordinator-images-minor-patch:
         update-types: [minor, patch]
     ignore:
-      # The Odoo add-ons are written for this major version (see
-      # Dockerfile.odoo), so the image alone can't move to the next one.
-      - dependency-name: odoo
-        update-types: ["version-update:semver-major"]
       # A new Python (3.12 to 3.13) counts as "minor" here, but it has to
       # happen in every image, in CI and on the hosts at once, after the
       # whole test suite has run on it. Patch versions still arrive.

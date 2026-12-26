@@ -30,8 +30,6 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/index.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/LangGraph-Agent-State-Machine-Diagram.md
-
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/Logical-Solution-Architecture-Diagram.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/api-examples.md
@@ -42,19 +40,11 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/Architecture.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/ask-someone-architecture.md
-
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/connector-architecture.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/odoo-connector.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/building-agents.md
 
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/building-odoo-modules.md
-
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/businesss-solution-architecture-value-chain.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/core-models.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/cv-submission-to-candidate-notification.md
 
@@ -133,8 +123,6 @@ https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/develop
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/index.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/kubernetes-deployment.md
-
-https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/module-installation-order.md
 
 https://raw.githubusercontent.com/nettrades/nettrades-platform/main/docs/developer/performance-tuning.md
 

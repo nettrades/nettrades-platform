@@ -4,7 +4,7 @@ Start with the automated checks. The steps after them show by hand what a script
 
 Run the commands on the Coordinator, in the folder of the repository (`cd ~/nettrades-platform`).
 
-**The address of the API.** It listens on `localhost`, unless `HUB_BIND_IP` in `deploy/docker/.env` names another address of this computer. Then use that address instead of `localhost` for port 8000. The automated checks still ask `localhost`, and report the API and Odoo as unreachable in that case.
+**The address of the API.** It listens on `localhost`, unless `HUB_BIND_IP` in `deploy/docker/.env` names another address of this computer. Then use that address instead of `localhost` for port 8000. The automated checks still ask `localhost`, and report the API as unreachable in that case.
 
 ## 1. The automated checks
 

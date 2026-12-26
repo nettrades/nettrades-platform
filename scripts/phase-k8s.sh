@@ -200,6 +200,6 @@ log_success "Phase 3 completed – Kubernetes cluster is deployed"
 
 echo ""
 echo "Access your platform:"
-echo "  Odoo: https://$(kubectl get svc -n ingress traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo 'your-domain')"
+echo "  Entry point: https://$(kubectl get svc -n ingress traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo 'your-domain')"
 echo "  Grafana: https://grafana.$(kubectl get svc -n ingress traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo 'your-domain')"
 echo "  Argo CD: https://argo.$(kubectl get svc -n ingress traefik -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || echo 'your-domain')"

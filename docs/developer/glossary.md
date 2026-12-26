@@ -22,9 +22,6 @@ A multi-GPU fine-tuning framework that supports FSDP2, DeepSpeed, and sequence p
 ### Bias Detection
 Finding out whether a model treats people differently because of who they are. See [Fairness checks](fairness.md).
 
-### Bridge Module (`nettrades_bridge`)
-An Odoo module from the Odoo-centric design that decided whether AI requests ran locally or were forwarded. It leaves the platform with the Odoo exit (ADR-043); routing is done by the Coordinator (ADR-045).
-
 ---
 
 ## C
@@ -36,7 +33,7 @@ An eBPF-based CNI (Container Network Interface) for Kubernetes that provides hig
 A Kubernetes operator for PostgreSQL that automates deployment, high availability, backups, and failover. It is the recommended way to run PostgreSQL in the NETTRADES Kubernetes deployment.
 
 ### Connector Gateway (`connector-gateway`)
-The service that hosts NETTRADES' connectors to business systems (Odoo, SAP, Salesforce, MCP servers) and applies the same transaction control, errors, allow-lists and audit to all of them. It replaces `odoo-proxy` (ADR-043).
+The service that hosts NETTRADES' connectors to business systems (Odoo today; others need an adapter each) and applies the same transaction control, errors, allow-lists and audit to all of them. (ADR-043).
 
 ### Contributor License Agreement (CLA)
 A legal agreement that contributors sign, granting the project the right to re-license their contributions under commercial licenses. This is essential for NETTRADES's dual-licensing model.
@@ -149,13 +146,13 @@ A framework for developing applications powered by language models. It provides 
 A framework for building stateful, multi-agent applications with durable execution and checkpointing. It is the core orchestration engine in NETTRADES, used for the Supervisor and sub-agents.
 
 ### LGPL-3.0
-**Lesser General Public License version 3** – A weak copyleft license that allows linking with proprietary code as long as the LGPL-licensed code itself remains modifiable and accessible. NETTRADES Odoo modules are licensed under LGPL-3.0 to ensure compatibility with Odoo's licensing.
+**Lesser General Public License version 3** – A weak copyleft license that allows linking with proprietary code as long as the LGPL-licensed code itself remains modifiable and accessible.
 
 ### llama.cpp
 A CPU-only inference engine that runs quantised LLMs on CPU without GPU acceleration. It serves as the fallback inference backend in NETTRADES when no GPU is available.
 
 ### Longhorn
-A distributed block storage system for Kubernetes. It provides persistent volumes for stateful services like PostgreSQL, Valkey, and Odoo filestore.
+A distributed block storage system for Kubernetes. It provides persistent volumes for stateful services like PostgreSQL and Valkey.
 
 ### LoRA
 **Low-Rank Adaptation** – A parameter-efficient fine-tuning technique that adds small trainable matrices to the model's weights. It is used by Unsloth and Axolotl in the NETTRADES fine-tuning pipeline.
@@ -169,9 +166,6 @@ The orchestrator of the self-improving system. It connects the Monitor, Analyze,
 
 ### MAPE Loop
 **Monitor, Analyze, Plan, Execute** – The foundational control loop pattern for self-adaptive systems. NETTRADES uses this pattern for its self-improving AI system.
-
-### MCP-Odoo Bridge
-**Model Context Protocol** – A bridge that allows AI agents to call Odoo JSON-RPC functions. It exposes Odoo models and methods as tools that LangGraph agents can invoke.
 
 ### MetalLB
 A bare-metal load balancer for Kubernetes. It assigns external IPs to services, enabling external access to the NETTRADES platform on-premises.
@@ -195,11 +189,8 @@ NVIDIA's open-source framework for serving models across many GPUs in a data cen
 
 ## O
 
-### OCA
-**Odoo Community Association** – A non-profit organisation that maintains a large collection of high-quality Odoo modules. NETTRADES follows OCA coding standards for its Odoo modules.
-
-### Odoo 19 CE
-**Odoo Community Edition version 19** – An open-source ERP. NETTRADES started inside Odoo; the platform's core is leaving it, and Odoo becomes one business system NETTRADES connects to through the Connector Gateway (ADR-043).
+### Odoo
+An open-source ERP. NETTRADES began inside it and no longer needs it (ADR-043). An organisation that uses Odoo can [connect it](../user/business-systems.md).
 
 ### OpenAI-Compatible API
 A REST API that follows the same request/response format as OpenAI's API, making it easy to swap inference backends. NETTRADES serves the OpenAI Chat Completions and Responses shapes and Anthropic's Messages shape, so tools built for ChatGPT or Claude work with a NETTRADES application key (ADR-032, ADR-044).
@@ -267,7 +258,7 @@ An immutable, API-driven Linux distribution designed specifically for Kubernetes
 **Trusted Execution Environment** – Hardware-based confidential computing (e.g., NVIDIA Confidential Computing, Intel SGX, AMD SEV-SNP). NETTRADES detects and reports TEE capabilities in GPU nodes for enhanced security.
 
 ### Traefik
-A modern reverse proxy and load balancer with built-in Let's Encrypt support. It serves as the ingress controller for the NETTRADES platform, routing traffic to Odoo, Grafana, NVIDIA Dynamo, Forgejo, and other services.
+A modern reverse proxy and load balancer with built-in Let's Encrypt support. It serves as the ingress controller for the NETTRADES platform, routing traffic to the web pages, the API, Keycloak and Grafana.
 
 ### Trigger Module (`nettrades_trigger`)
 The Analyze phase of the self-improving MAPE loop. It detects conditions that should trigger a self-improvement cycle, such as quality drops, success rate declines, or accumulated data volume.

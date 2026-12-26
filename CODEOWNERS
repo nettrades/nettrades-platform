@@ -10,8 +10,7 @@
 
 # Core runtime and connector boundary.
 /src/core/                   @nettrades
-/src/core/odoo_proxy/        @nettrades
-/src/mcp/                    @nettrades
+/nettrades-connectors/       @nettrades
 
 # Deployment and CI — a change here affects every Coordinator.
 /deploy/docker/              @nettrades

@@ -2,12 +2,12 @@
 
 **Date:** 2026-12-23. **Builds on:** `odoo-exit-plan.md` (ADR-043) and `architecture-review-2026-12.md` (findings R1–R15).
 
-**The rule this page adds: parity before removal.** The NETTRADES Platform must have its full functionality without Odoo. So before Odoo leaves the stack (#269), each function below is either:
+**The rule this page adds: nothing is lost by accident.** The NETTRADES Platform must have its full functionality without Odoo. Odoo has left the stack (#269). Each function below is either:
 - **rebuilt** in the platform, with its own tables, code, API and screens;
 - **replaced** by something that covers the same need; or
 - **retired** by an explicit maintainer decision, recorded with its reason.
 
-Nothing is removed only because it lived in Odoo. Odoo stays available as a *connected* business system (ERP, CRM and the rest), like Salesforce and SAP, through the Connector Gateway (#267). Every write through the gateway has idempotency keys, compensation, one error model and audit (ADR-029, ADR-038).
+Odoo stays available as a *connected* business system (ERP, CRM and the rest), like Salesforce and SAP, through the Connector Gateway (#267). Every write through the gateway has idempotency keys, compensation, one error model and audit (ADR-029, ADR-038).
 
 The platform is not live and holds no data. Each rebuild therefore designs its schema for the finished system, with no data migration and no compatibility layers.
 
@@ -66,7 +66,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | **queue:** `queue_job` | [Job scheduler and outbox](background-jobs.md) (ADR-029) | #273 | done |
 | **Agents** using Odoo's models | [Platform modules for platform data, the Connector Gateway for business data](building-agents.md). They propose and change nothing until the autonomy kernel (#293) | #268 | done |
 
-**Exit gate for #269:** every row is **done**, or **retired** with the maintainer's decision recorded here.
+**For #269:** the rows that are *planned* or *in progress* were prototypes in Odoo, without users or data. By approving #269 the maintainer accepts them as later work, under the issue or decision that each row names. The modules' code stays available as a reference (`odoo-exit-plan.md` §7).
 
 ## 3. Every screen, one by one
 

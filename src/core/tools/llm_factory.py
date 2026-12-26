@@ -74,16 +74,12 @@ class LLMFactory:
     # 2. Public Methods
     # -------------------------------------------------------------------------
 
-    def get_llm(
-        self, company_id: int, intent: Optional[str] = None, use_fallback: bool = False
-    ) -> Optional[BaseChatModel]:
+    def get_llm(self) -> Optional[BaseChatModel]:
         """
         The local engine's chat model, or None when the operational mode
         does not allow where it sends requests, or it cannot be built.
 
-        company_id, intent and use_fallback are kept for the callers. One
-        Coordinator is one tenant (ADR-028) with one local engine, so they
-        don't change which engine is used.
+        One Coordinator is one tenant (ADR-028) with one local engine.
         """
         mode = operational_mode.cached_mode()
         cache_key = "local"
@@ -94,13 +90,13 @@ class LLMFactory:
             llm, dest = self._cache[cache_key]
             if operational_mode.allows(mode, dest):
                 return llm
-            self._log_refused(company_id, dest, mode)
+            self._log_refused(dest, mode)
             return None
 
-        config = self._get_config(company_id)
+        config = self._get_config()
         dest = self._destination(config)
         if not operational_mode.allows(mode, dest):
-            self._log_refused(company_id, dest, mode)
+            self._log_refused(dest, mode)
             return None
 
         llm = self._create_llm_from_config(config)
@@ -124,7 +120,7 @@ class LLMFactory:
         For the screen that asks an administrator to allow it. Only the host:
         an address can hold a password or a key.
         """
-        url = self._get_config(company_id=0)["api_base_url"]
+        url = self._get_config()["api_base_url"]
         if operational_mode.destination_of_url(url) == operational_mode.LOCAL:
             return None
         try:
@@ -133,11 +129,10 @@ class LLMFactory:
             return None
 
     @staticmethod
-    def _log_refused(company_id: int, dest: str, mode: str) -> None:
+    def _log_refused(dest: str, mode: str) -> None:
         _logger.warning(
-            "LLM for company %s not used: the local engine's address is %s, "
+            "The local engine is not used: its address is %s, "
             "which the operational mode (%s) does not allow",
-            company_id,
             dest,
             operational_mode.DISPLAY[mode],
         )
@@ -151,7 +146,7 @@ class LLMFactory:
     # 3. Configuration
     # -------------------------------------------------------------------------
 
-    def _get_config(self, company_id: int) -> Dict[str, Any]:
+    def _get_config(self) -> Dict[str, Any]:
         """
         The local engine's configuration, from the environment that
         phase-deploy.sh writes to .env.
@@ -206,17 +201,17 @@ class LLMFactory:
 # =============================================================================
 
 
-def get_llm(company_id: int, intent: Optional[str] = None) -> Optional[BaseChatModel]:
+def get_llm() -> Optional[BaseChatModel]:
     """
     The local engine's chat model (see LLMFactory.get_llm).
 
     Example:
         from tools.llm_factory import get_llm
 
-        llm = get_llm(company_id=1, intent="classification")
+        llm = get_llm()
         response = await llm.ainvoke(messages)
     """
-    return LLMFactory().get_llm(company_id, intent)
+    return LLMFactory().get_llm()
 
 
 def clear_llm_cache():

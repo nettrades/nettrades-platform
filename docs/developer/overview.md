@@ -64,7 +64,7 @@ The canonical path for developer docs is `docs/developer/`.
 
 1. **Never silently downgrade to a smaller model.** A request for the RPC cluster's model that finds the cluster unreachable either goes to another engine with the same model, or to a fallback that the administrator has allowed, or fails loudly with HTTP 503. Local single-node llama.cpp is not a failover tier.
 2. **Fail loudly, not quietly.** `ClusterRecovering` propagates straight to the client and does not open the circuit breaker.
-3. **Odoo is the single source of truth for *business* entities — only when the Odoo connector is enabled.** Platform entities (node, cluster, session, person, agent run) are **not** business entities: they live in the Coordinator database (`nettrades_infra`), not in Odoo. `checkpoints` holds LangGraph execution state. Odoo is an optional connector, never the platform core (ADR-002, ADR-011, ADR-020, ADR-028).
+3. **The Coordinator owns the platform's data; a connected ERP or CRM owns its own.** People, computers, clusters, sessions and agent runs live in the Coordinator's database (`nettrades_infra`), and LangGraph's state in `checkpoints`. The platform needs no business system, and keeps no copy of what is in one (ADR-002, ADR-020, ADR-028, ADR-043).
 4. **Administrators control every fallback that could leak data.** `allow_external_api_fallback` is False by default and is opt-in per cluster and per model.
 5. **Session affinity preserves KV cache locality.** The next turn of a conversation prefers the engine that answered the last one. It may move to another engine with the same model, never to another model (ADR-045, decision 4).
 6. **Every externally facing endpoint requires authentication.** No anonymous control-plane endpoints.

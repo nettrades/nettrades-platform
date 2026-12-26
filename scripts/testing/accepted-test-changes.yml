@@ -3,7 +3,9 @@
 # in #123" is. scripts/testing/check_test_changes.py reads this file. Clear the
 # list when a release is made.
 #
-#   accepted:
+#   # A reason that holds for several tests is written once (&r1) and named after
+# that (*r1).
+accepted:
 #     - test: src/core/tests/test_example.py::test_something
 #       reason: the feature was removed in #123
 accepted:
@@ -24,3 +26,188 @@ accepted:
     reason: >-
       it is two tests now (#268): test_compose_gives_the_coordinator_no_odoo_account,
       which is stricter, and test_compose_gives_the_proxy_only_the_service_user
+  - test: src/core/tests/test_compose_hardening.py::test_odoo_router_does_not_declare_middlewares_twice
+    reason: &r1 >-
+      the Odoo service and its address are gone (#269).
+      test_no_service_declares_a_label_twice checks the labels of every
+      service
+  - test: src/core/tests/test_dependabot_config.py::test_the_odoo_image_is_the_version_its_add_ons_are_written_for
+    reason: &r2 >-
+      no Odoo image is delivered any more (#269); test_no_odoo.py checks that
+      none comes back
+  - test: src/core/tests/test_env_quoted_values.py::test_phase_deploy_reads_existing_secrets_with_env_get
+    reason: &r3 >-
+      the two keys it also looked for, ODOO_API_KEY and PROXY_API_KEY, don't
+      exist any more (#269). The check that every secret is read with env_get
+      is the same
+  - test: src/core/tests/test_finetune_is_optional.py::test_started_in_one_place_and_only_on_request
+    reason: &r4 >-
+      the service it was about is gone with Odoo (#269); training comes back
+      as a job of the Coordinator (#239)
+  - test: src/core/tests/test_force_keeps_data.py::test_an_existing_database_is_left_alone
+    reason: &r5 >-
+      it checked how Odoo's own database is set up, which the installer
+      doesn't do any more (#269). test_the_phase_never_drops_a_database and
+      test_nothing_that_belongs_to_people_is_removed check that data stays
+  - test: src/core/tests/test_force_keeps_data.py::test_an_unfinished_installation_goes_on
+    reason: *r5
+  - test: src/core/tests/test_force_keeps_data.py::test_without_an_answer_nothing_is_done
+    reason: *r5
+  - test: src/core/tests/test_force_keeps_data.py::test_own_odoo_modules_stay
+    reason: &r6 >-
+      it checked how the platform's Odoo modules are installed and updated,
+      which ended with Odoo (#269). The Coordinator's own tables are updated
+      by its migrations, which have tests of their own
+  - test: src/core/tests/test_force_keeps_data.py::test_new_code_reaches_the_installed_modules
+    reason: *r6
+  - test: src/core/tests/test_force_keeps_data.py::test_a_plain_run_installs_only_what_is_missing
+    reason: *r6
+  - test: src/core/tests/test_force_keeps_data.py::test_an_interrupted_update_is_finished
+    reason: *r6
+  - test: src/core/tests/test_force_keeps_data.py::test_without_an_answer_no_module_is_touched
+    reason: *r6
+  - test: src/core/tests/test_force_keeps_data.py::test_a_password_chosen_in_odoo_stays
+    reason: &r7 >-
+      the installer sets no password in Odoo any more (#269).
+      test_a_password_chosen_in_grafana_stays checks the same for Grafana
+  - test: src/core/tests/test_installer_home_mounts_and_output.py::test_the_installer_does_not_echo_the_service_users_secrets
+    reason: &r8 >-
+      the script whose output it read, configure-odoo-admin.sh, is gone with
+      Odoo (#269)
+  - test: src/core/tests/test_installer_home_mounts_and_output.py::test_the_filter_drops_exactly_the_secret_lines
+    reason: *r8
+  - test: src/core/tests/test_invoke_requires_company_id.py::test_invoke_rejects_missing_company_id
+    reason: &r9 >-
+      a request to an agent needs no number of an Odoo company any more
+      (#269). test_invoke_input.py checks what is accepted and what is refused
+  - test: src/core/tests/test_invoke_requires_company_id.py::test_invoke_accepts_company_id_for_pinned_and_unpinned_sessions
+    reason: *r9
+  - test: src/core/tests/test_odoo_behind_the_proxy.py::test_the_paths_odoo_uses_reach_odoo
+    reason: &r10 >-
+      no Odoo is behind the platform's address any more (#269).
+      test_web_routes.py checks which service each address reaches
+  - test: src/core/tests/test_odoo_behind_the_proxy.py::test_other_paths_do_not
+    reason: *r10
+  - test: src/core/tests/test_odoo_behind_the_proxy.py::test_the_path_is_not_changed_on_the_way
+    reason: *r10
+  - test: src/core/tests/test_odoo_behind_the_proxy.py::test_the_api_goes_first_and_the_first_page_last
+    reason: *r10
+  - test: src/core/tests/test_odoo_default_modules.py::test_no_parked_or_retired_module_in_the_default_install
+    reason: &r11 >-
+      the platform installs no Odoo modules any more (#269)
+  - test: src/core/tests/test_odoo_default_modules.py::test_the_lists_name_exactly_the_parked_and_retired_modules
+    reason: *r11
+  - test: src/core/tests/test_odoo_default_modules.py::test_every_nettrades_module_is_in_exactly_one_list
+    reason: *r11
+  - test: src/core/tests/test_odoo_default_modules.py::test_dependencies_come_first_and_stay_in_the_install
+    reason: *r11
+  - test: src/core/tests/test_odoo_default_modules.py::test_the_scripts_use_the_shared_list
+    reason: *r11
+  - test: src/core/tests/test_odoo_default_modules.py::test_a_retired_module_is_refused_by_name
+    reason: *r11
+  - test: src/core/tests/test_odoo_service_user.py::test_no_module_of_the_coordinator_reads_an_odoo_setting
+    reason: &r12 >-
+      the platform has no Odoo user any more (#269). test_no_odoo.py is
+      stricter: nothing that is delivered or run may know Odoo, except the
+      connection to an organisation's own
+  - test: src/core/tests/test_odoo_service_user.py::test_no_code_falls_back_to_an_odoo_account
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_wireguard_routes_make_no_odoo_call_at_all
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_rpc_scheduler_makes_no_odoo_call_at_all
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_the_proxy_has_no_admin_default
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_the_proxy_refuses_model_fields_without_the_service_user
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_the_proxy_uses_the_service_user
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_compose_gives_the_coordinator_no_odoo_account
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_compose_gives_the_proxy_only_the_service_user
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_the_installer_recreates_both_services_with_the_service_user
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_the_installer_never_copies_the_admin_account_into_odoo_user
+    reason: *r12
+  - test: src/core/tests/test_odoo_service_user.py::test_the_example_env_files_name_no_admin_account
+    reason: *r12
+  - test: src/core/tests/test_odoo_uses_only_its_database.py::test_the_odoo_service_is_started_on_its_own_database_only
+    reason: &r13 >-
+      the platform starts no Odoo any more (#269); test_no_odoo.py checks it
+  - test: src/core/tests/test_proxy_login.py::test_throttle_blocks_after_limit_and_recovers_after_window
+    reason: &r14 >-
+      odoo-proxy and its sign-in are gone (#269). People sign in with Keycloak
+  - test: src/core/tests/test_proxy_login.py::test_success_resets_the_counter
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_throttle_memory_is_bounded
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_endpoint_returns_429_with_retry_after_after_repeated_failures
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_successful_login_resets_and_creates_a_session
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_slow_odoo_does_not_freeze_the_event_loop
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_fallback_sessions_expire
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_fallback_sessions_are_capped_and_oldest_evicted
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_delete_session
+    reason: *r14
+  - test: src/core/tests/test_proxy_login.py::test_usernames_are_logged_escaped_not_raw
+    reason: *r14
+  - test: src/core/tests/test_reset_odoo_admin_password.py::test_changed_and_checked
+    reason: &r15 >-
+      reset-odoo-admin-password.sh is gone with Odoo (#269)
+  - test: src/core/tests/test_reset_odoo_admin_password.py::test_no_success_without_odoos_confirmation
+    reason: *r15
+  - test: src/core/tests/test_reset_odoo_admin_password.py::test_unusable_passwords_change_nothing
+    reason: *r15
+  - test: src/core/tests/test_reset_odoo_admin_password.py::test_nothing_makes_a_password_that_odoo_refuses
+    reason: *r15
+  - test: src/core/tests/test_salesforce_connector.py::test_connector_package_imports_and_registers_all_three
+    reason: &r16 >-
+      the connector was part of odoo-proxy, which is gone (#269). A new one is
+      built and tested in nettrades-connectors when an organisation needs it
+      (#267)
+  - test: src/core/tests/test_salesforce_connector.py::test_string_values_cannot_break_out
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_like_wildcards_in_user_text_are_literal
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_in_list_escapes_each_item_and_rejects_empty
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_scalar_types
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_bad_identifiers_rejected
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_valid_identifiers_accepted
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_field_name_injection_in_condition_rejected
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_unsupported_domain_raises_instead_of_being_dropped
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_order_validation
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_limit_and_offset_are_bounded_ints
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_record_id_validation
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_search_sends_query_as_encoded_param_not_in_url
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_read_fields_cannot_inject_query_params
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_path_traversal_rejected_before_any_request
+    reason: *r16
+  - test: src/core/tests/test_salesforce_connector.py::test_authenticate_uses_a_real_login_url
+    reason: *r16
+  - test: src/core/tests/test_utcnow_time.py::test_auth_created_at_keeps_naive_utc_format
+    reason: &r17 >-
+      it read a file of odoo-proxy, which is gone (#269).
+      test_no_utcnow_anywhere_in_tracked_src checks all code that is left
+  - test: src/core/tests/test_utcnow_time.py::test_odoo_proxy_main_rate_limiter_uses_aware_now
+    reason: *r17
+  - test: launcher/test/coordinator-settings.test.js
+    reason: &r18 >-
+      the settings it was about are gone from the Launcher (#269).
+      no-shared-secrets.test.js is stricter: no handler lists, returns or
+      changes a secret of the Coordinator

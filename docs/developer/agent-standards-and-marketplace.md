@@ -175,7 +175,7 @@ The ten risks are those of the OWASP Agentic Skills Top 10.
 | Agents | Written in code (`src/core/agents/`) | Definitions, versions, tests and sharing: Agent Studio (#288, ADR-042) |
 | Identity, limits, approvals, budgets, stop button | Not built | The autonomy kernel (#293, ADR-049) |
 | A sandbox for scripts | Not built | #284 |
-| Tools by what they do | `odoo-proxy` | The Connector Gateway (#267) and MCP (#31) |
+| Tools by what they do | The Connector Gateway (#267), for reading | Writing, with the autonomy kernel (#293), and MCP (#31) |
 | Checking signatures without a connection | Built for Linux updates of the Launcher | The same for packages |
 | The operational mode | Enforced on every request (#185) | Nothing: a package can't change it |
 | The HUB: accounts, catalogue, payments | Not built | Roadmap M6, with the expert (#291) and GPU (#292) marketplaces |

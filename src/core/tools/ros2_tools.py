@@ -1,12 +1,8 @@
 # FILE: src/core/tools/ros2_tools.py
 """ROS 2 telemetry collection.
 
-This class previously used ``self.env['data.episode']`` and ``fields.Datetime``
-(Odoo ORM) from a plain Python class, so every call raised AttributeError /
-NameError (BUG-015).  It now takes an injected ``episode_sink`` callable, so it
-has no Odoo dependency: pass a function that persists the episode dict
-(an Odoo connector call today, a NETTRADES database writer after the
-Odoo-decoupling work).
+It takes an injected ``episode_sink`` callable: pass a function that persists
+the episode dict, such as one that writes it to a NETTRADES database.
 """
 
 import json

@@ -84,9 +84,8 @@ test('every script index.html loads is packaged', () => {
     for (const s of scripts) assert.ok(files.includes(s), `${s} is not in build.files`);
 });
 
-test('the backend and deployment badges in the header are Advanced only', () => {
+test('the deployment badge in the header is Advanced only', () => {
     const html = read('index.html');
-    assert.match(html, /class="backend-indicator advanced-only" id="backend-indicator"/);
     assert.match(html, /class="deployment-mode-badge hub advanced-only" id="deployment-mode-badge"/);
     // page.js rewrites the badge's classes; it must keep advanced-only.
     assert.match(read('page.js'), /badge\.className = `deployment-mode-badge advanced-only \$\{mode\}`/);
@@ -94,7 +93,7 @@ test('the backend and deployment badges in the header are Advanced only', () => 
 
 test('Settings keeps the Coordinator and HUB cards for Advanced', () => {
     const page = read('page.js');
-    for (const title of ['Enterprise Backend', 'Proxy URL', 'Tenant Type', 'Node Discovery', 'Hub Endpoints']) {
+    for (const title of ['Proxy URL', 'Tenant Type', 'Node Discovery', 'Hub Endpoints']) {
         assert.match(page, new RegExp(`class="card advanced-only"[^>]*>\\s*<h4[^>]*>${title}</h4>`), title);
     }
     assert.match(page, /id="settings-view-level"/);

@@ -1,79 +1,43 @@
 # Runbook: PostgreSQL won't start
 
-## Symptoms
-- `docker compose ps postgres` shows `Up ... (unhealthy)` for > 5 min
-- `pg_isready -U odoo -d odoo` returns "starting up" or "rejecting connections"
-- Odoo logs show `could not connect to server`
+**Don't delete the volume, and don't run `pg_resetwal`.** Both lose data that may still be there.
 
-## Triage (do NOT wipe the volume)
+## How it looks
 
-### 1. Check logs
-```bash
-docker logs docker-postgres-1 --tail 50 2>&1
+- `./scripts/nettrades status` says `FAIL postgres`.
+- `docker compose ps postgres` stays `unhealthy` for more than five minutes.
+- The log of `langgraph-server` says that it can't connect to the database.
 
-```
+Run the commands in `deploy/docker`.
 
-Look for:
-
-* syncing data directory (fsync) — recovery after a crash, can take hours on WSL2
-
-* PANIC: could not locate a valid checkpoint record — WAL corrupted
-
-* FATAL: database "odoo" does not exist — initdb incomplete
-
-2. Check filesystem
+## 1. Read its log
 
 ```bash
-
-mount | grep ' / '
-
+docker compose logs --tail=50 postgres
 ```
 
-If ro is in the options, the filesystem is read-only. Stop and recover the filesystem first (see runbook-filesystem.md).
+| It says | It means | Do this |
+|---|---|---|
+| `syncing data directory (fsync)`, `redo in progress` | It checks its files after the computer went off suddenly | Wait. In WSL2 this can take hours. Don't stop it; follow it with `docker compose logs -f postgres` |
+| `No space left on device` | The disk is full | Free some space (`df -h`), then `docker compose up -d postgres` |
+| `Read-only file system` | The disk has a fault, or WSL lost it | `mount \| grep ' / '` shows `ro`. Repair the disk first; in WSL, run `wsl --shutdown` in Windows and open it again |
+| `could not locate a valid checkpoint record` | Its files are damaged | Restore a backup (step 2) |
+| `password authentication failed` | `.env` and PostgreSQL have different passwords | [Change the password](faq.md#how-do-i-change-the-database-password) |
 
-3. If fsync is the cause, wait
-
-The fsync during recovery can take more than 4 hours on WSL2. Do not kill it. Check progress:
+## 2. Restore a backup
 
 ```bash
-
-docker logs docker-postgres-1 --tail 5 --follow
+cd ../..
+ls -lt ~/.nettrades/backups | head            # the backups on this computer
+./scripts/restore.sh ~/.nettrades/backups/nettrades-backup-YYYYMMDD_HHMMSS.tar.gz
 ```
 
-4. If WAL is corrupted, restore from backup
+From the storage in `BACKUP_REPOSITORY` instead: `./scripts/restore.sh --from-remote`.
 
-Do not run pg_resetwal. It will discard data. Restore from restic:
+[Backup and restore](backup-and-restore.md) says what it does, and when you need the recovery kit too.
+
+## 3. Check
 
 ```bash
-
-cd ~/nettrades-platform
-# List available snapshots
-source deploy/docker/.env
-export RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY
-restic snapshots --tag nettrades
-
-# Restore the most recent
-LATEST=$(restic snapshots --last --json | jq -r '.[0].short_id')
-restic restore "$LATEST" --target /tmp/restore
-
-# Stop postgres, replace the volume
-docker compose -f deploy/docker/docker-compose.yaml stop postgres
-docker compose -f deploy/docker/docker-compose.yaml rm -f postgres
-docker volume rm docker_postgres_data
-docker compose -f deploy/docker/docker-compose.yaml up -d postgres
-sleep 30
-
-# Restore the dump
-docker compose -f deploy/docker/docker-compose.yaml exec -T postgres \
-    psql -U odoo -d odoo < /tmp/restore/.../dumpall.sql
-
+./scripts/nettrades doctor
 ```
-
-Never do this
-
-* Never docker volume rm docker_postgres_data without a working off-host backup
-
-* Never run pg_resetwal — it discards data
-
-* Never wipe the volume "just to get past it" — you will lose everything
-

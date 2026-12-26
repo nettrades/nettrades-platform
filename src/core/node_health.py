@@ -6,20 +6,16 @@
 # FILE: src/core/node_health.py
 #
 # PURPOSE:
-#   Continuous health monitoring for distributed inference nodes. This is
-#   the src/core/ replacement for the Odoo cron job `_cron_health_watchdog`.
+#   Continuous health monitoring for distributed inference nodes.
 #   It runs as a background task in the LangGraph service (or as a standalone
 #   sidecar) and emits Prometheus metrics for alerting.
 #
-# WHY THIS IS NOT IN ODOO:
-#   Health monitoring is a real-time operational concern. Odoo cron jobs
-#   run every few minutes at best, which is too slow for detecting a
-#   spoke that has been switched off mid-inference. By moving it to
-#   src/core/, we can:
+# WHY IT IS A TASK OF THE SERVICE AND NOT A SCHEDULED JOB:
+#   A job every few minutes would be too slow to notice a NODE that is
+#   switched off in the middle of an answer. Here we can:
 #     1. Poll every 5-10 seconds (configurable)
 #     2. Push metrics to Prometheus via the pushgateway
 #     3. Trigger the supervisor's drain-and-restart logic immediately
-#     4. Decouple from Odoo entirely (works even if Odoo is down)
 #
 # TWO HEALTH SIGNALS (2026-10):
 #   This monitor supports two complementary health signals:
@@ -315,7 +311,7 @@ class NodeHealthMonitor:
 
         This method is synchronous and does not do any I/O. It only
         updates in-memory state. The caller is responsible for committing
-        any external state (Odoo, database, etc.) if desired.
+        any external state (the database, etc.) if desired.
         """
         node = self._nodes.get(node_id)
         if node is None:

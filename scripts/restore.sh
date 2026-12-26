@@ -18,14 +18,14 @@
 #     backup but missing on disk are reported, to download again.
 #   - .env is restored (passwords must match the restored databases; the
 #     current one is kept as .env.pre-restore-<time>). The code
-#     (docker-compose.yaml, Odoo modules) is NOT rolled back to the
+#     (docker-compose.yaml) is NOT rolled back to the
 #     backup's copy unless --restore-code is given.
 #
 # USAGE:
 #   ./restore.sh /path/to/backup.tar.gz [--auto]
 #   ./restore.sh --from-remote [--snapshot=<id>] [--auto]
-#   Add --restore-code to also restore docker-compose.yaml and the Odoo
-#   modules from the backup.
+#   Add --restore-code to also restore docker-compose.yaml from the
+#   backup.
 #   Add --recovery-kit KIT to also restore the key files (deploy/docker/
 #   secrets: OpenBao's unseal files and token, the NODE TLS folders) from a
 #   recovery kit made by recovery-kit.sh (#235). Without them a backup
@@ -110,7 +110,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --auto             Non-interactive mode"
             echo "  --from-remote      Download from BACKUP_REPOSITORY via restic"
             echo "  --snapshot=<id>    With --from-remote, restore a specific snapshot"
-            echo "  --restore-code     Also restore docker-compose.yaml and Odoo modules"
+            echo "  --restore-code     Also restore docker-compose.yaml"
             echo "  --recovery-kit KIT Also restore the key files from a recovery kit"
             exit 0
             ;;
@@ -342,16 +342,8 @@ if [[ "$RESTORE_CODE" == true ]]; then
         cp "$BACKUP_PATH/config/docker-compose.yaml" "$COMPOSE_FILE"
         log_success "  docker-compose.yaml restored"
     fi
-    if [[ -f "$BACKUP_PATH/config/odoo-modules.tar.gz" ]]; then
-        tar xzf "$BACKUP_PATH/config/odoo-modules.tar.gz" -C .
-        log_success "  Odoo modules restored"
-    fi
-    if [[ -f "$BACKUP_PATH/config/docker-odoo-modules.tar.gz" ]]; then
-        tar xzf "$BACKUP_PATH/config/docker-odoo-modules.tar.gz" -C .
-        log_success "  Docker Odoo modules restored"
-    fi
 else
-    log_info "  Kept the current docker-compose.yaml and Odoo modules (code is not rolled back; --restore-code restores the backup's copies)"
+    log_info "  Kept the current docker-compose.yaml (code is not rolled back; --restore-code restores the backup's copy)"
 fi
 
 # -----------------------------------------------------------------------------
@@ -386,29 +378,17 @@ done
 # Bind-mounted data. Model files on disk are never overwritten.
 # -----------------------------------------------------------------------------
 log_step "Restoring bind-mounted data..."
-for binddir in odoo-data dynamo-data; do
-    arc="$BACKUP_PATH/config/bind-${binddir}.tar.gz"
-    [[ -f "$arc" ]] || continue
-    mkdir -p "deploy/docker/$binddir"
-    if [[ "$binddir" == dynamo-data ]]; then
-        # Only adds files that are missing: existing models stay as they are.
-        if [[ "$FORMAT" == 2 ]]; then
-            tar xzf "$arc" -C "deploy/docker/$binddir" --skip-old-files
-        else
-            tar xzf "$arc" -C deploy/docker --skip-old-files   # old backups: "dynamo-data/..." paths, models included
-        fi
-        log_success "  $binddir: missing files added, existing models kept"
+arc="$BACKUP_PATH/config/bind-dynamo-data.tar.gz"
+if [[ -f "$arc" ]]; then
+    mkdir -p deploy/docker/dynamo-data
+    # Only adds files that are missing: existing models stay as they are.
+    if [[ "$FORMAT" == 2 ]]; then
+        tar xzf "$arc" -C deploy/docker/dynamo-data --skip-old-files
     else
-        if [[ "$FORMAT" == 2 ]]; then
-            docker_cmd run --rm -i -v "$PROJECT_ROOT/deploy/docker/$binddir:/data" alpine \
-                sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$arc"
-        else
-            docker_cmd run --rm -i -v "$PROJECT_ROOT/deploy/docker:/data" alpine \
-                sh -c "find /data/$binddir -mindepth 1 -delete && tar xzf - -C /data" < "$arc"
-        fi
-        log_success "  $binddir restored"
+        tar xzf "$arc" -C deploy/docker --skip-old-files   # old backups: "dynamo-data/..." paths, models included
     fi
-done
+    log_success "  dynamo-data: missing files added, existing models kept"
+fi
 
 # -----------------------------------------------------------------------------
 # PostgreSQL, into a new empty cluster

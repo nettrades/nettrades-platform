@@ -66,7 +66,7 @@ What people see at the Coordinator's address, without a path (#507). An administ
 |---|---|
 | **Sign-in** (default) | The organisation's name, logo and welcome text, with a button to sign in. Then the chat opens. Who is signed in already goes straight to the chat |
 | **Your own page** | One HTML file of up to 2 MB, with its styles and pictures inside it (`data:` addresses) |
-| **Another address** | The browser goes on to it: the organisation's website, or a path such as `/odoo` |
+| **Another address** | The browser goes on to it: the organisation's website, or a path such as `/experts` |
 
 `/chat` and `/admin` open with each choice, so a wrong one locks nobody out.
 

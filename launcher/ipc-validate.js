@@ -39,12 +39,6 @@ function isSafeModelName(name) {
     return typeof name === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}$/.test(name);
 }
 
-// A secret's key as the Odoo secrets API names it. Must not start with '.'
-// so that '.' and '..' cannot walk the URL path.
-function isSafeCredentialKey(key) {
-    return typeof key === 'string' && /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}$/.test(key);
-}
-
 // True only for loopback IP literals (127.0.0.0/8, ::1). A NAME, even
 // "localhost" or "*.localhost", is never trusted without resolving it: many
 // resolvers send *.localhost to DNS, which can answer with any address
@@ -176,7 +170,6 @@ function setEnvValue(content, key, value) {
 module.exports = {
     realPathInside,
     isSafeModelName,
-    isSafeCredentialKey,
     isLoopbackHost,
     classifyAddress,
     classifyHost,

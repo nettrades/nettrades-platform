@@ -39,7 +39,6 @@
         'copyInstallLog',
         'createBackup',
         'downloadModel',
-        'installModule',
         'installUbuntu',
         'installWSL',
         'markGoodAnswer',
@@ -53,14 +52,12 @@
         'refreshQueue',
         'refreshRouting',
         'refreshVPN',
-        'regenerateCredentials',
         'startCluster',
         'stopCluster',
         'removeVPNPeer',
         'restartAllContainers',
         'restartContainer',
         'restoreBackup',
-        'rotateCredential',
         'runBackupRemote',
         'runQuickSetup',
         'runSystemCheck',
@@ -80,7 +77,6 @@
         'testBackupRemote',
         'toggleViewLevel',
         'viewContainerLogs',
-        'viewCredentials',
     ]);
 
     // Window controls and links, provided by preload.js as window.api.

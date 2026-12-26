@@ -17,17 +17,17 @@
 #     previous `tr -d '"'` left the quotes intact and the Bearer header
 #     went out as 'Bearer 'abc...' ' instead of 'Bearer abc...'.
 #   - Replaced the LLM_BASE_URL string-match check with a reachability
-#     probe from inside the Odoo container. The V100 is a multi-NIC
+#     probe from inside langgraph-server's container. The V100 is a multi-NIC
 #     host: five LAN interfaces all share 192.168.1.0/24 and both
 #     .56 (eno49) and .212 (ens1f1np1) answer on 8001. `ip route get
 #     1.1.1.1` picks .212 because ens1f1np1 has the lower DHCP metric,
 #     but the installer wrote .56 into LLM_BASE_URL. Both IPs work.
 #     The old check failed on a working system because it compared a
 #     string; the new check verifies what actually matters — can the
-#     Odoo container reach the endpoint?
+#     container reach the endpoint?
 #   - Fixed the LANGGRAPH_API_KEY extraction in the Spoke section: same
 #     quote/anchor bugs as DYNAMO_API_KEY.
-#   - Fixed the container checks (postgres/odoo/langgraph/vllm-demo and
+#   - Fixed the container checks (postgres/langgraph/vllm-demo and
 #     "dynamo has profile"). They were written as:
 #         check "label" cmd1 | cmd2
 #     which bash parses as `(check "label" cmd1) | cmd2`. The check
@@ -112,8 +112,6 @@ env_get() {
 echo "== Containers =="
 check "postgres healthy" \
     bash -c "docker compose -f '$COMPOSE_FILE' ps postgres --format json | grep -q '\"Health\":\"healthy\"'"
-check "odoo up" \
-    bash -c "docker compose -f '$COMPOSE_FILE' ps odoo --format json | grep -q '\"State\":\"running\"'"
 check "langgraph up" \
     bash -c "docker compose -f '$COMPOSE_FILE' ps langgraph-server --format json | grep -q '\"State\":\"running\"'"
 check "vllm-demo up" \
@@ -129,8 +127,6 @@ check "llama-rpc-master up" \
 # =============================================================================
 echo ""
 echo "== Endpoints =="
-check "Odoo health" \
-    curl -sf -o /dev/null "http://$(published_host):8069/web/health"
 check "LangGraph health" \
     curl -sf -o /dev/null "http://$(published_host):8000/health"
 
@@ -158,21 +154,20 @@ echo "== Config =="
 # installer wrote into .env while both are correct. The string match
 # then fails on a working system.
 #
-# The correct check is reachability from inside the Odoo container,
+# The correct check is reachability from inside the Coordinator's container,
 # because that is the caller that will actually try to reach the
 # endpoint at inference time. Whatever hostname / IP / port LLM_BASE_URL
-# points at, if Odoo can reach it, the demo works. If Odoo cannot reach
+# points at, if it can reach it, the demo works. If it cannot reach
 # it, nothing else matters.
 LLM_URL="$(env_get LLM_BASE_URL)"
 if [[ -z "$LLM_URL" ]]; then
     echo "  ❌ LLM_BASE_URL not set in .env"
     FAIL=1
 else
-    check "LLM_BASE_URL reachable from Odoo container" \
-        bash -c "docker compose -f '$COMPOSE_FILE' exec -T odoo \
-                 curl -sf --max-time 5 -o /dev/null \
-                 -H 'Authorization: Bearer ${DYNAMO_KEY}' \
-                 '${LLM_URL}/models'"
+    check "LLM_BASE_URL reachable from langgraph-server" \
+        bash -c "docker compose -f '$COMPOSE_FILE' exec -T langgraph-server \
+                 python -c 'import sys, urllib.request as u; u.urlopen(u.Request(sys.argv[1], headers={\"Authorization\": \"Bearer \" + sys.argv[2]}), timeout=5)' \
+                 '${LLM_URL}/models' '${DYNAMO_KEY}'"
 fi
 
 check "OpenBLAS cap present" \
@@ -224,10 +219,7 @@ fi
 echo ""
 echo "== Dynamo worker registration (Tier 2 gate) =="
 check "dynamo_worker registered" \
-    bash -c "docker compose -f '$COMPOSE_FILE' exec -T postgres \
-             psql -U odoo -d odoo -tAc \
-             \"SELECT COUNT(*) FROM gpu_node WHERE inference_capability='dynamo_worker'\" \
-             | grep -q '^1$'"
+    jq -e '[.nodes[] | select(.role == "dynamo_worker")] | length == 1' <<< "${NODES_JSON:-{\}}"
 
 # =============================================================================
 # SUMMARY
