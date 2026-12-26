@@ -409,17 +409,28 @@ def test_a_hold_comes_before_every_rule_and_a_persons_delete(setup, mia, boss):
     assert all_jobs(setup) == 1 and stored(setup) == {a, b}
 
     one = f"{URL}/holds/{held}"
-    ended = setup.client.delete(one, headers=boss)
-    assert ended.json()["holds"][0]["ends_at"] is not None
-    assert setup.client.delete(one, headers=boss).status_code == 404
+    why = {"reason": "The claim is settled"}
+    for wrong in ({}, {"reason": " "}):
+        r = setup.client.post(one + "/end", headers=boss, json=wrong)
+        assert r.status_code == 422
+    assert read(setup, boss)["holds"][0]["ends_at"] is None
+    ended = setup.client.post(one + "/end", headers=boss, json=why).json()["holds"][0]
+    assert ended["ends_at"] is not None
+    assert ended["end_reason"] == "The claim is settled"
+    assert setup.client.post(one + "/end", headers=boss, json=why).status_code == 404
     assert all_jobs(setup) == 0  # it goes on for seven days
     again = setup.client.post(one + "/go-on", headers=boss)
     assert again.json()["holds"][0]["ends_at"] is None
+    assert again.json()["holds"][0]["end_reason"] is None
     the_days_pass(setup)
     assert all_jobs(setup) == 0
-    setup.client.delete(one, headers=boss)
+    setup.client.post(one + "/end", headers=boss, json=why)
     the_days_pass(setup)
-    assert read(setup, boss)["holds"] == []
+    found = read(setup, boss)
+    assert found["holds"] == []
+    # Who ended it and why can still be read.
+    assert found["past_holds"][0]["hold_id"] == held
+    assert found["past_holds"][0]["end_reason"] == "The claim is settled"
     assert all_jobs(setup) == 2 and stored(setup) == set()
 
 
@@ -589,7 +600,7 @@ def test_who_reads_and_who_changes(setup, mia, boss):
         ("PUT", URL, body),
         ("POST", URL + "/preview", {"rules": []}),
         ("POST", URL + "/holds", {"name": "a", "reason": "b", "everything": True}),
-        ("DELETE", f"{URL}/holds/{held}", None),
+        ("POST", f"{URL}/holds/{held}/end", {"reason": "b"}),
         ("POST", f"{URL}/holds/{held}/go-on", None),
     ]
     operator = setup.person("olga", None, tenant_role="operator")[0]
@@ -604,7 +615,8 @@ def test_who_reads_and_who_changes(setup, mia, boss):
 def test_every_change_is_recorded(setup, boss):
     choose(setup, boss, rule(delete_days=0))
     held = hold(setup, boss, everything=True)
-    setup.client.delete(f"{URL}/holds/{held}", headers=boss)
+    why = {"reason": "The claim is settled"}
+    setup.client.post(f"{URL}/holds/{held}/end", headers=boss, json=why)
     setup.client.post(f"{URL}/holds/{held}/go-on", headers=boss)
     found = rows(
         setup.dsn,
@@ -615,8 +627,8 @@ def test_every_change_is_recorded(setup, boss):
     assert found[0][2]["now"] == [rule(delete_days=0)]
     assert {f[1] for f in found[1:]} == {held}
     assert "system" not in {f[3] for f in found}
-    # The reason stays with the hold: it can name a legal matter.
-    assert "A claim" not in str(found)
+    # The reasons stay with the hold: they can name a legal matter.
+    assert "laim" not in str(found)
 
 
 def test_a_person_has_no_way_to_the_rules_in_the_database(setup, mia):

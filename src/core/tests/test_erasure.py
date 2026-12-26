@@ -224,7 +224,8 @@ def test_what_a_rule_or_a_hold_keeps_goes_later(setup, boss, mia):
     assert [p["principal_id"] for p in r["people"]] == [pid]
     assert r["people"][0]["erased_at"]
 
-    r = setup.client.delete(f"/conversation-rules/holds/{hold}", headers=boss)
+    end = f"/conversation-rules/holds/{hold}/end"
+    r = setup.client.post(end, headers=boss, json={"reason": "It is settled"})
     assert r.is_success
     rules.the_days_pass(setup)
     work(setup)
