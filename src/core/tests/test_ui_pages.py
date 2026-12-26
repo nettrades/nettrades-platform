@@ -296,6 +296,8 @@ def test_the_image_shares_files_with_the_launcher():
         "conversations-admin.js",
         "conversations-admin.css",
         "conversations-access.js",
+        "nodes-admin.js",
+        "nodes-admin.css",
         "updates-admin.js",
         "updates-admin.css",
         "usage-view.js",

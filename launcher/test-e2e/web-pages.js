@@ -34,6 +34,7 @@ const { webApp, EVIL } = require('./web-app');
 const { rulesCoordinator } = require('./rules-stand-in');
 const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
+const nodesStandIn = require('./nodes-stand-in');
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -211,6 +212,7 @@ function connections(method, path, body) {
 const keeping = conversationRulesStandIn(EVIL);
 // The updates of the Coordinator.
 const updating = updatesStandIn(EVIL);
+const nodeRules = nodesStandIn(EVIL);
 
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
@@ -297,6 +299,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
         if (pathname === `${passedOn}/conversation-access`) return json({ access: [], max_days: 90, may_change: true });
         if (pathname.startsWith(`${passedOn}/conversation-rules`)) return json(...keeping.answer(method, url.slice(passedOn.length), body));
+        if (pathname === `${passedOn}/node-policy`) return json(...nodeRules.answer(method, '', body));
         if (pathname.startsWith(`${passedOn}/updates`)) return json(...updating.answer(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
@@ -746,6 +749,38 @@ app.whenReady().then(async () => {
         await p.win.webContents.capturePage();
         require('node:fs').writeFileSync(`${process.env.SHOTS}/conversations-admin.png`, (await p.win.webContents.capturePage()).toPNG());
     }
+
+    // The rules for the NODEs: which models people may run there (#616).
+    await press("document.querySelector('[data-tab=nodes]')");
+    const nod = "document.querySelector('.nodes-admin')";
+    const nodSaid = `${nod}.querySelector('.nodes-status').textContent`;
+    const tick = (name, value) => press(`${nod}.querySelector('input[name=${name}][value="${value}"]')`);
+    await p.until('the rules', `${nod}.querySelectorAll('.nodes-models li').length > 5`);
+    checks.nodeRulesAreText = await p.js(`${harmless} && ${nod}.textContent.includes('Our own <img') && ${nod}.querySelector('input[name=model]:checked').value === '${'a'.repeat(64)}'`);
+    await tick('own_models', 'fixed');
+    await p.js(`[...${nod}.querySelectorAll('input[name=model]')].forEach((i) => { i.checked = false; }); 0;`);
+    await p.js(`${nod}.querySelector('details').open = true; ${nod}.querySelector('[id^=nodes-name]').value = 'Another'; ${nod}.querySelector('[id^=nodes-digest]').value = 'zz'; 0;`);
+    await press(labelled(nod, 'Add'));
+    await p.until('what a SHA-256 is', `${nodSaid}.includes('64 characters')`);
+    await p.js(`${nod}.querySelector('[id^=nodes-digest]').value = '${'B'.repeat(64)}'; 0;`);
+    await press(labelled(nod, 'Add'));
+    await tick('model_source', 'cache');
+    await press(labelled(nod, 'Save'));
+    await p.until('what it means', `${nod}.querySelector('.nodes-question')?.textContent.includes('not chosen here stops')`);
+    checks.nodeRulesAskFirst = nodeRules.asked.length === 0;
+    if (process.env.SHOTS) {
+        await p.js(`${nod}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/nodes-admin.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(labelled(nod, 'Save it'));
+    await p.until('that it is saved', `${nodSaid}.startsWith('Saved.')`);
+    await tick('own_models', 'any');
+    await p.js(`${nod}.querySelector('[name=lapse]').value = '61'; 0;`);
+    await press(labelled(nod, 'Save'));
+    await p.until('why not', `${nodSaid}.startsWith('Not saved: too long <img')`);
+    checks.nodeRulesAreSaved = JSON.stringify(nodeRules.asked.map((x) => [x.own_models, x.model_source, x.mode_lapse_seconds]))
+        === JSON.stringify([[{ choice: 'fixed', models: [{ name: 'Another', sha256: 'b'.repeat(64) }] }, 'cache', 900], [{ choice: 'any', models: [] }, 'cache', 3660]]);
 
     // The updates of the Coordinator, and a new major version that waits.
     await press("document.querySelector('[data-tab=updates]')");

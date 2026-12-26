@@ -1,0 +1,199 @@
+// =============================================================================
+// FILE: launcher/nodes-admin.js
+// PURPOSE:
+//   The organisation's rules for its NODEs (#616, #310, #184;
+//   src/core/node_policy.py): which models people may run on their computers,
+//   where the computers get models, which formats they answer in, and what
+//   happens to one that can't reach the Coordinator. In the Launcher under
+//   Organisation and in the Coordinator's admin console; the image of the web
+//   pages holds a copy of this file, nodes-admin.css and dom.js.
+//
+//   It asks the Coordinator through call(method, path, body), as
+//   settings-list.js does. known() gives our catalogue, to choose models from:
+//   [{ name, quant, sha256 }]. A model is known by the SHA-256 of its file,
+//   so the screen shows a name and sends both.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+/* global h */
+
+(function (root) {
+    'use strict';
+
+    const CHOICES = [
+        ['any', 'Any model', 'People choose the models on their computers themselves.'],
+        ['listed', 'Only these', 'People choose among the models that you tick.'],
+        ['fixed', 'Only this one', 'Every computer uses the same model.'],
+    ];
+    const SOURCES = [
+        ['internet', 'The internet', 'Our catalogue, the search on Hugging Face, and addresses that people type.'],
+        ['catalogue', 'Our catalogue', 'Models that NETTRADES has checked, each with a fixed SHA-256.'],
+        ['cache', 'This Coordinator only', 'Nothing comes from the internet.'],
+    ];
+    const FORMATS = [
+        ['chat_completions', 'OpenAI Chat Completions'],
+        ['responses', 'OpenAI Responses'],
+        ['messages', 'Anthropic Messages'],
+    ];
+    const DIGEST = /^[0-9a-f]{64}$/;
+
+    /** Why it was not done, for a person. */
+    function failure(r) {
+        const why = (r.data && r.data.detail) || r.error;
+        if (typeof why === 'string') return why;
+        if (why && why.error) return why.error;
+        return Array.isArray(why) && why[0] ? why[0].msg : 'the Coordinator gave no answer';
+    }
+
+    const nameOf = (m) => (m.quant ? `${m.name} (${m.quant})` : m.name);
+
+    /** What there is to tick: our catalogue, and what the rule names besides. Each file once. */
+    function offered(catalogue, models) {
+        const all = new Map();
+        for (const m of catalogue) if (m.sha256) all.set(m.sha256, { name: nameOf(m), sha256: m.sha256 });
+        for (const m of models) all.set(m.sha256, m); // the name that the administrator gave counts
+        return [...all.values()];
+    }
+
+    /** What is wrong with a rule, in words; nothing when it can be saved. */
+    function wrongWith({ choice, models }) {
+        if (choice === 'fixed' && models.length !== 1) return 'Choose the one model that every computer uses.';
+        return '';
+    }
+
+    /** What a change means for the people, before it is saved: only what takes something away. */
+    function consequences(before, after) {
+        const said = [];
+        const own = after.own_models;
+        if (own.choice !== 'any' && JSON.stringify(own) !== JSON.stringify(before.own_models)) {
+            said.push(own.models.length ? 'A model that is not chosen here stops within a minute, also in the middle of an answer. Its file stays on the computer.'
+                : 'No model is chosen, so no computer answers with a model of its own any more.');
+        }
+        const off = FORMATS.filter(([key]) => before.api_formats[key] && !after.api_formats[key]).map(([, name]) => name);
+        if (off.length) said.push(`Programs that use ${off.join(' or ')} on these computers get no answer any more.`);
+        return said;
+    }
+
+    const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
+
+    function panel({ call, known = async () => [] }) {
+        const status = h('p', { class: 'nodes-status', role: 'status' });
+        const say = (text, bad = false) => {
+            status.className = `nodes-status${bad ? ' failed' : ''}`;
+            status.textContent = text;
+        };
+        const inside = h('div', { class: 'nodes-inside' });
+        let id = 0;
+
+        /** One of a few, below each other: [value, name, what it means]. */
+        function choice(name, title, options, value, changed = () => {}) {
+            return h('fieldset', { name }, h('legend', {}, title), options.map(([v, words, about]) => h('label', { class: 'nodes-tick' },
+                h('input', { type: 'radio', name, value: v, checked: v === value, change: changed }), h('span', {}, words, h('small', {}, about)))));
+        }
+
+        function draw(saved, catalogue) {
+            const listed = saved.own_models.models;
+            let models = offered(catalogue, listed);
+            const ticked = new Set(listed.map((m) => m.sha256));
+            const form = h('form', { class: 'nodes-form', submit: (e) => { e.preventDefault(); save(); } });
+            const chosen = (name) => form.querySelector(`input[name=${name}]:checked`).value;
+
+            // ── The models ──
+            const list = h('ul', { class: 'nodes-models' });
+            const pick = h('div', { class: 'nodes-pick' }, list, another());
+            function drawModels() {
+                const rule = chosen('own_models');
+                pick.hidden = rule === 'any';
+                if (rule === 'fixed' && ticked.size > 1) ticked.clear();
+                list.replaceChildren(...models.map((m) => h('li', {}, h('label', { class: 'nodes-tick' },
+                    h('input', { type: rule === 'fixed' ? 'radio' : 'checkbox', name: 'model', value: m.sha256, checked: ticked.has(m.sha256), change: (e) => {
+                        if (rule === 'fixed') ticked.clear();
+                        if (e.target.checked) ticked.add(m.sha256); else ticked.delete(m.sha256);
+                    } }), h('span', {}, m.name, h('small', { class: 'nodes-digest' }, `SHA-256 ${m.sha256}`))))));
+            }
+            /** A model that isn't in our catalogue. */
+            function another() {
+                const n = ++id;
+                const name = h('input', { type: 'text', id: `nodes-name-${n}`, maxlength: 200, autocomplete: 'off', spellcheck: 'false' });
+                const digest = h('input', { type: 'text', id: `nodes-digest-${n}`, maxlength: 64, autocomplete: 'off', spellcheck: 'false' });
+                const add = () => {
+                    const sha256 = digest.value.trim().toLowerCase();
+                    if (!name.value.trim()) return say('Give the model a name.', true);
+                    if (!DIGEST.test(sha256)) return say('A SHA-256 has 64 characters: 0 to 9 and a to f.', true);
+                    models = offered(catalogue, [...models, { name: name.value.trim(), sha256 }]);
+                    if (chosen('own_models') === 'fixed') ticked.clear();
+                    ticked.add(sha256);
+                    name.value = ''; digest.value = '';
+                    drawModels();
+                    return say('It is in the list. Save to use it.');
+                };
+                return h('details', {}, h('summary', {}, 'Another model'),
+                    h('p', { class: 'nodes-hint' }, 'The site that a model comes from, such as Hugging Face, shows the SHA-256 of each file. The name is only for people to read.'),
+                    h('div', { class: 'nodes-another' }, h('label', { for: name.id }, 'Name'), name, h('label', { for: digest.id }, 'SHA-256'), digest, button('Add', add)));
+            }
+
+            // ── The rest ──
+            const minutes = h('input', { type: 'number', name: 'lapse', min: 1, max: 1440, required: true, value: Math.max(1, Math.round(saved.mode_lapse_seconds / 60)) });
+            const wanted = () => ({
+                api_formats: Object.fromEntries(FORMATS.map(([key]) => [key, form.querySelector(`input[name=${key}]`).checked])),
+                mode_lapse_seconds: minutes.value === minutes.defaultValue ? saved.mode_lapse_seconds : Number(minutes.value) * 60,
+                model_source: chosen('model_source'),
+                own_models: { choice: chosen('own_models'), models: chosen('own_models') === 'any' ? [] : models.filter((m) => ticked.has(m.sha256)) },
+            });
+            const asking = h('div', {});
+            const keep = button('Save', () => form.requestSubmit(), 'primary');
+            async function send(body) {
+                keep.disabled = true;
+                const r = await call('PUT', '/node-policy', body);
+                keep.disabled = false;
+                asking.replaceChildren();
+                if (!r.ok) return say(`Not saved: ${failure(r)}`, true);
+                draw(r.data, catalogue);
+                return say('Saved. Each computer follows it within a minute, or when it reaches the Coordinator again.');
+            }
+            function save() {
+                const body = wanted();
+                const wrong = wrongWith(body.own_models);
+                if (wrong) return say(wrong, true);
+                const same = ['api_formats', 'mode_lapse_seconds', 'model_source', 'own_models'].every((key) => JSON.stringify(body[key]) === JSON.stringify(saved[key]));
+                if (same) return say('Nothing is different.');
+                const means = consequences(saved, body);
+                if (!means.length) return send(body);
+                say('');
+                const no = button('Cancel', () => { asking.replaceChildren(); keep.focus(); });
+                asking.replaceChildren(h('div', { class: 'nodes-question', role: 'group', 'aria-label': 'Before it is saved' },
+                    means.map((text) => h('p', {}, text)), h('div', { class: 'nodes-buttons' }, button('Save it', () => send(body), 'primary'), no)));
+                return no.focus();
+            }
+
+            form.append(
+                choice('own_models', 'Models that people may run', CHOICES, saved.own_models.choice, drawModels), pick,
+                choice('model_source', 'Where the computers get models', SOURCES, saved.model_source),
+                h('fieldset', { name: 'formats' }, h('legend', {}, 'Formats in which programs may ask'),
+                    h('p', { class: 'nodes-hint' }, 'The computer\'s own models answer. Nothing is sent to OpenAI or Anthropic.'),
+                    FORMATS.map(([key, name]) => h('label', { class: 'nodes-tick' }, h('input', { type: 'checkbox', name: key, checked: saved.api_formats[key] }), h('span', {}, name)))),
+                h('fieldset', { name: 'contact' }, h('legend', {}, 'Without contact'),
+                    h('label', {}, 'After ', minutes, ' minutes without the Coordinator, a computer uses only your organisation\'s own computing.')),
+                h('div', { class: 'nodes-buttons' }, keep), asking);
+            drawModels();
+            inside.replaceChildren(form, ...(saved.changed_at ? [h('p', { class: 'nodes-hint' }, `Last change: ${new Date(saved.changed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`)] : []));
+        }
+
+        async function refresh() {
+            const [r, catalogue] = await Promise.all([call('GET', '/node-policy'), known().catch(() => [])]);
+            if (r.ok) draw(r.data, catalogue);
+            else inside.replaceChildren(h('p', { class: 'failed' }, failure(r)), button('Try again', refresh));
+        }
+
+        const box = h('section', { class: 'nodes-admin card' },
+            h('h3', {}, 'Rules for the computers'),
+            h('p', { class: 'nodes-hint' }, 'They count for every computer that joined this Coordinator. People can be stricter on their own computer, not looser.'),
+            inside, status);
+        box.refresh = () => { say(''); return refresh(); };
+        return box;
+    }
+
+    const api = { consequences, offered, panel, wrongWith };
+    root.NodesAdmin = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
