@@ -1816,17 +1816,6 @@ EOF
     fi
 
     # -----------------------------------------------------------------------------
-    # 17. Start Self-Improving Service
-    # -----------------------------------------------------------------------------
-    log_step "Starting self-improving service..."
-    if docker compose ps -q self-improving &>/dev/null; then
-        nettrades_compose up -d self-improving
-        log_success "Self-improving service started"
-    else
-        log_warning "Self-improving service not defined in docker-compose.yaml – skipping"
-    fi
-
-    # -----------------------------------------------------------------------------
     # Install Wine for Windows launcher builds (with 32‑bit support)
     # -----------------------------------------------------------------------------
     install_wine() {
