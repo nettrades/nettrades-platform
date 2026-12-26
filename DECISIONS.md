@@ -63,7 +63,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-027](#adr-027) | The `odoo-proxy` is retained; MCP is the long-tail connector | Accepted | `odoo-proxy` stays as the fast Odoo path; MCP serves the long tail. | ADR-043 |
 | [ADR-028](#adr-028) | Tenant identity: NETTRADES owns the ID, connectors translate | Accepted | NETTRADES issues the tenant ID and connectors map it to each system's IDs; one Coordinator is one tenant. | — |
 | [ADR-029](#adr-029) | Transaction control at the connector boundary | Accepted | Writes to business systems use idempotency keys, a transactional outbox, sagas with compensation, and advisory locks. | — |
-| [ADR-030](#adr-030) | Go for the NODE daemon; Python for the Coordinator control plane | Accepted | Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane. | ADR-047 |
+| [ADR-030](#adr-030) | Go for the NODE daemon; Python for the Coordinator control plane | Accepted | Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane. | ADR-047, change accepted |
 | [ADR-031](#adr-031) | Names: HUB, Coordinator, NODE | Accepted | The names are HUB, Coordinator (one per network) and NODE. | change accepted |
 | [ADR-032](#adr-032) | The platform contract: versioned public APIs, SDKs and a deprecation policy | Accepted | Public interfaces are versioned, with SDKs and a deprecation policy; everything else is internal. | ADR-044 |
 | [ADR-033](#adr-033) | NODE engines, LM Studio parity, and where the NODE goes further | Accepted | The NODE picks an engine per machine, matches LM Studio, and goes further on security and management. | change accepted |
@@ -83,6 +83,8 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-047](#adr-047) | One NODE daemon for every NODE role | Accepted | One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired. | — |
 | [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Accepted | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
 | [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Proposed | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
+| [ADR-052](#adr-052) | What the platform must always be | Accepted | Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this. | — |
+| [ADR-053](#adr-053) | Growing without installing again, and where own code lives | Proposed | An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it. | Builds on ADR-023, 032, 036, 040, 041, 044 |
 
 ## Glossary
 
@@ -1120,6 +1122,8 @@ Related issues: #17 (decouple control plane), #24 (move node/cluster state),
 > **The rule in one line:** Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane.
 >
 > **Change accepted (2026-12-18, with ADR-047):** Amended by ADR-047: the GPU worker becomes a role of the Go daemon, as this ADR's own rules require.
+>
+> **Change accepted (2026-12-26):** The folder `nettrades-netsvc/` is renamed `nettrades-node/` and holds the NODE's code only. The Coordinator's updater (ADR-041), a Go program that runs on the host and shares no code with the NODE, gets its own folder, `nettrades-updater/`. The rest of the Coordinator stays Python. Where the text below says `nettrades-netsvc/`, read `nettrades-node/`.
 
 ### Context
 
@@ -1226,9 +1230,9 @@ an unrelated fix. The order:
    calls the new script, for one release.
 3. Code identifiers. In the Launcher, "hub" settings that mean the
    Coordinator are renamed `coordinator`.
-4. The daemon binary and service (`nettrades-netsvc` → `nettrades-node`,
-   already planned in `node-architecture.md`). Installers migrate the old
-   service.
+4. The daemon's source folder, binary and service (`nettrades-netsvc` →
+   `nettrades-node`, already planned in `node-architecture.md`). Installers
+   migrate the old service.
 
 ### Consequences
 
@@ -2081,6 +2085,8 @@ In addition:
 > **The rule in one line:** Coordinator install tiers (single host, high availability, Kubernetes), with tested recovery and air-gapped installs.
 >
 > **Change accepted (2026-12-18):** A **small** profile for offices: no monitoring stack by default (a status page instead), Valkey only on the high-availability tier, speech and training services off; a published memory budget per profile; and the NODE host-safety limits (ADR-046) applied to the Coordinator's containers.
+
+> **Change proposed (2026-12-26, with ADR-053):** For the high-availability tier, Patroni and `pg_auto_failover` are both tried with a test that kills servers, before one is chosen. `pg_auto_failover` had its last release in April 2025 and can't fail over while its monitor is down; Patroni is released regularly and is the usual choice without Kubernetes. The tier needs **three** computers, of which the third can be small, because two alone can't tell a failed partner from a broken line. The database's log is saved all the time for the 15-minute target, behind NETTRADES' own backup commands, so the tool can change.
 
 ### Context
 
@@ -3098,6 +3104,8 @@ Coordinator A (EU) and Coordinator B (KSA), in one organisation:
 >
 > **Change accepted (2026-12-18):** Updates, engine and model downloads, and connections to the HUB use the computer's proxy settings and its trust store, so they work behind an organisation's proxy, including one that inspects TLS with the organisation's own CA. Integrity doesn't depend on TLS: every update and engine is checked against its signature (ADR-035), and every model against its checksum.
 
+> **Change (2026-12-26):** A new major version waits until an administrator approves it; everything else still updates by itself (decision 6, #602).
+
 ### Context
 
 Millions of installations can't be upgraded by hand. Users of LM Studio and
@@ -3258,7 +3266,7 @@ with a new release.
   version.
 - **The HUB:** supports every Coordinator release in the 12-month window.
 - **Major versions** are rare. Each comes with 12 months' notice and an
-  automatic upgrade path.
+  automatic upgrade path, and waits for approval (decision 6).
 
 **5. The Coordinator's updater is a host service.**
 
@@ -3281,6 +3289,25 @@ with a new release.
   air-gapped installations (ADR-036).
 - On Kubernetes, the Helm chart consumes the same manifest. An operator may
   come later.
+
+**6. A new major version waits for a person (2026-12-26).**
+
+Patches and minor versions install by themselves, as decision 1 says. In a new
+major version something may work differently, so:
+
+- **Coordinator:** an administrator approves it, once for each major version.
+  The release says what changes. The approval is recorded (who and when) and
+  can be taken back until the version is installed.
+- **NODE joined to a Coordinator:** it follows its Coordinator, so nobody
+  approves twice.
+- **Launcher and NODE of one person:** the person is asked once.
+- **PostgreSQL, Keycloak and other parts:** a new major version of a part that
+  can't be undone by starting the previous images comes only with a new major
+  version of the platform.
+- While a major version waits, the installed one keeps getting its updates for
+  the 12 months of support, security updates first.
+- An approval doesn't skip anything: the signature, the backup, the health gate
+  and the way back stay as they are.
 
 ### Consequences
 
@@ -4501,3 +4528,99 @@ their own ADRs when they are built.
   which policy, which model and version, which approval.
 - A Coordinator on the small profile runs the kernel with no extra
   service.
+
+---
+
+<a id="adr-052"></a>
+## ADR-052 — What the platform must always be
+
+**Date:** 2026-12-26
+**Status:** **Accepted**
+
+> **The rule in one line:** Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this.
+
+### Context
+
+The other ADRs each settle one question. The qualities behind them were never
+written down in one place, so each contributor, human or AI, had to infer them.
+
+### Decision
+
+Every change keeps all of these. When two pull in different directions, the
+one higher in the list wins.
+
+| # | Quality | What it means here | How it is shown |
+|---|---|---|---|
+| 1 | Secure and private | Nothing is open or shared unless an administrator allows it. What can't be protected isn't offered; there is no weaker fallback. This comes before revenue. | Access tests for each route and each role; the egress record |
+| 2 | Data-safe | Installing, updating and repairing never delete people's data. Only a reset that asks for confirmation does. | Tests with existing data; restored backups |
+| 3 | Correct, and honest when it fails | No silent change of model, no hidden error, no half-finished write. A message says what happened and what to do. | A failing test first; transactions; fault tests |
+| 4 | Easy to use | It works after installation without a terminal and without reading a manual. Good defaults; every behaviour can be seen and changed by the person responsible. | A browser test of the whole task; defaults |
+| 5 | Scalable | Designed for millions of users: any number of identical replicas, no work that grows with all users, queues and limits instead of overload. | A measurement with realistic numbers in the pull request |
+| 6 | Easy to deploy and update | One way to install. Updates, patches and upgrades are signed, automatic and can be undone; old and new versions run side by side meanwhile (ADR-041). | An installation on a clean computer; an update and its undo |
+| 7 | Easy to maintain | The simplest design that does the job, one way to do each thing, few moving parts. What is replaced is removed. | Review; the number of services and dependencies |
+
+A change that can't keep one of them says so in its pull request, with the
+reason, and the maintainer decides.
+
+### Consequences
+
+- `AGENTS.md` has the short form for daily work. This ADR has the order and the
+  reasons.
+- A rule that a program can check becomes a check in CI, and doesn't stay only
+  a sentence.
+- Some features take longer, or aren't offered.
+
+### Alternatives considered
+
+- **Only in `AGENTS.md`.** Rejected: that file says how to work. This is a
+  decision about the product, and people need it too.
+- **Only in the README.** Rejected: the README describes the product to users
+  and changes with every release.
+
+---
+
+<a id="adr-053"></a>
+## ADR-053 — Growing without installing again, and where own code lives
+
+**Date:** 2026-12-26
+**Status:** **Proposed** (builds on ADR-023, ADR-032, ADR-036, ADR-040, ADR-041 and ADR-044)
+
+> **The rule in one line:** An installation grows from one computer to many sites by adding, never by installing again; an organisation's own code runs beside the platform, never in it.
+
+### Context
+
+People start with one NODE, then add a Coordinator, more computers, a data centre, more servers and more sites. `docs/developer/growth-paths.md` follows five such journeys and compares SAP, Odoo, Salesforce, GitLab, Open WebUI, Dify and Home Assistant. Systems that let customers change them in places that the next version replaces are hard to upgrade.
+
+### Decision
+
+1. **Every step adds.** The address, accounts, keys and data stay, every stage uses the same signed release, and each step can be taken back.
+2. **One catalogue** (`deploy/docker/catalogue.json`) says which setups and modules there are. The installer, the `nettrades` command and the Launcher read it. Something planned is shown as planned and can't be installed.
+3. **Own code has four levels,** from the easiest to maintain:
+   1. settings, name and logo;
+   2. signed agents and assistants without a program (ADR-042);
+   3. **own services beside the platform:** containers of the organisation in a folder of their own that updates never touch, on a network of their own, with a NETTRADES key instead of shared secrets, using only the public interfaces of ADR-032. Before an update the updater checks them, and says so if one doesn't fit;
+   4. a changed copy of the platform, as far as the licence allows. Its owner builds, signs and corrects it. The updater doesn't update it.
+4. **Kubernetes is an option, not the base.** It is a Helm chart from the same signed release, for organisations that run Kubernetes already. No smaller installation needs it. People's computers are NODEs, never members of the cluster.
+5. **Different risk, different Coordinator.** A public website and confidential work get a Coordinator each, with their own administrators, keys and backups. Workspaces separate departments, not these. They lend each other capacity through federation (ADR-040).
+6. **Public sign-up** exists, is off at first, and needs a confirmed e-mail address and limits for each person. Payments go through a provider that the organisation connects; NETTRADES keeps no card data.
+7. **Sizes are measured.** How many people an installation serves is published from a repeatable load test, not from an estimate.
+
+### Consequences
+
+- An update never has to merge an organisation's changes.
+- The public interfaces carry more weight: a missing one is a reason to add it, not to change the core.
+- The high-availability tier comes before the Helm chart.
+
+### Alternatives considered
+
+- **Kubernetes for everybody, hidden in the installer.** Rejected: more memory and more parts that can fail on one computer, and its failures still need knowledge of Kubernetes.
+- **Plug-ins inside the platform's processes.** Rejected already by ADR-023; this is what makes Odoo's upgrades a project.
+
+### Exit criterion
+
+- A test installation goes through the stages with data in it, and back one step from each.
+- An update with an own service in place leaves its files unchanged, and reports one that no longer fits before anything is changed.
+
+### References
+
+- `docs/developer/growth-paths.md`, issue #591
