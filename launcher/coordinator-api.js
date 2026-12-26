@@ -73,6 +73,8 @@ const PERSON = 'prn_[0-9A-Z]{26}';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
     ['GET', 'audit'],
+    ['GET', 'first-page'],
+    ['PUT', 'first-page'],
     ['GET', 'settings'],
     ['PUT', 'settings/[a-z][a-z0-9_.]{2,99}'],
     ['GET', 'identity/people'],

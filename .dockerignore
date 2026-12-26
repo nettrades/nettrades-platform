@@ -79,7 +79,6 @@ deploy/docker/prometheus_data/
 deploy/docker/grafana_data/
 deploy/docker/dynamo_data/
 deploy/docker/odoo-modules/
-deploy/docker/redirector/
 deploy/docker/grafana-dashboards/
 deploy/docker/grafana-datasources/
 deploy/docker/prometheus/

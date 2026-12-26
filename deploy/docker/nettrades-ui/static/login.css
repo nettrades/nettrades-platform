@@ -35,6 +35,7 @@ body {
 .login-container h1 {
     font-size: 1.8rem;
     font-weight: 700;
+    overflow-wrap: anywhere;
     margin-bottom: 4px;
     background: linear-gradient(135deg, #58a6ff, #a371f7);
     -webkit-background-clip: text;
@@ -60,4 +61,15 @@ body {
 }
 .btn-login:hover {
     background: #58a6ff;
+}
+/* The first page (templates/first.html) */
+.own-logo {
+    display: block;
+    max-width: 100%;
+    max-height: 120px;
+    margin: 0 auto 16px;
+}
+.welcome {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
 }

@@ -1,0 +1,32 @@
+/* =============================================================================
+   FILE: launcher/first-page.css
+   PURPOSE:
+     How the choice of the first page looks (first-page.js), in the Launcher
+     and in the admin console, light and dark. The colours of the page are
+     used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.first-page { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.first-page h3, .first-page p { margin: 0; }
+.first-page fieldset { margin: 14px 0 0; padding: 0; border: 0; }
+.first-page legend { padding: 0; font-weight: 600; }
+.first-page-hint, .first-page small { font-size: 12px; color: var(--muted, #8a9bb5); }
+.first-page-choice { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 0; font-size: inherit; color: inherit; cursor: pointer; }
+.first-page-choice input { flex: none; width: auto; margin: 4px 0 0; }
+.first-page-choice small { display: block; }
+.first-page-field { margin-top: 14px; max-width: 36em; }
+.first-page-field label { display: block; margin: 0 0 4px; font-size: 13px; color: inherit; }
+.first-page-field input, .first-page-field textarea {
+    box-sizing: border-box; width: 100%; margin: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit; resize: vertical;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.first-page fieldset + .first-page-hint { margin-top: 14px; }
+.first-page-logo { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.first-page-logo img { max-width: 200px; max-height: 80px; }
+.first-page > div > .btn { margin-top: 16px; }
+.first-page :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.first-page button:disabled { opacity: 0.45; cursor: default; }
+.first-page-status { margin-top: 10px !important; font-size: 13px; }
+.first-page-status:empty { display: none; }
+.first-page .failed { color: var(--danger, #ff7b72); }

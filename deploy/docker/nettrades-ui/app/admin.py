@@ -219,6 +219,8 @@ _PERSON = r"prn_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
     ("GET", r"audit"),
+    ("GET", r"first-page"),
+    ("PUT", r"first-page"),
     ("GET", r"settings"),
     ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
     ("GET", r"identity/people"),

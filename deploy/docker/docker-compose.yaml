@@ -38,7 +38,6 @@
 #   - llama.cpp: CPU fallback inference engine
 #   - Self-Improving Service: Continuous learning and fine-tuning
 #   - WireGuard: Admin VPN server
-#   - Redirector: Landing page redirector
 #   - gVisor: Container isolation runtime (security hardening)
 #
 # RUNTIME CONFIGURATION:
@@ -263,7 +262,7 @@ services:
       # the remote-procedure interfaces (/jsonrpc, /xmlrpc, /json), which
       # services reach inside the Docker network.
       - "traefik.http.routers.odoo.rule=Host(`${DOMAIN}`) && !PathPrefix(`/web/database`) && PathRegexp(`^/((odoo|web|websocket|bus|mail|discuss|report|website|my|portal|html_editor|web_editor|web_unsplash|base_import|base_setup|auth_oauth|digest|llm|scoped_app|logo)(/|$$)|logo[.]png$$|[a-z0-9_]+/static/)`)"
-      # above the landing page (10), below the API (100)
+      # above the first page (10), below the API (100)
       - traefik.http.routers.odoo.priority=50
       - traefik.http.services.odoo.loadbalancer.server.port=8069
       # burst: one page of Odoo loads dozens of files at once
@@ -684,6 +683,11 @@ services:
       - traefik.http.routers.nettrades-ui.priority=100
       - traefik.http.routers.nettrades-ui.entrypoints=websecure
       - traefik.http.routers.nettrades-ui.tls=true
+      # The first page (app/first.py), and whatever no other rule takes
+      - traefik.http.routers.nettrades-first.rule=PathPrefix(`/`)
+      - traefik.http.routers.nettrades-first.priority=10
+      - traefik.http.routers.nettrades-first.entrypoints=websecure
+      - traefik.http.routers.nettrades-first.tls=true
       - traefik.http.services.nettrades-ui.loadbalancer.server.port=8000
     security_opt:
       - no-new-privileges:true
@@ -714,48 +718,6 @@ services:
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: 3 }
-
-  # =========================================================================
-  # 9. REDIRECTOR
-  # =========================================================================
-  redirector:
-    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
-    container_name: redirector
-    restart: unless-stopped
-    volumes:
-      - ./redirector/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
-      - ${LANDING_PAGE_DIR:-./redirector/landing-page}:/usr/share/nginx/html:ro
-    environment:
-      - DEFAULT_LANDING_PAGE=${DEFAULT_LANDING_PAGE:-page}
-    command: >
-      sh -c "
-        envsubst '$$DEFAULT_LANDING_PAGE' < /etc/nginx/nginx.conf.template > /etc/nginx/nginx.conf
-        nginx -g 'daemon off;'
-      "
-    networks:
-      - web
-    depends_on:
-      - traefik
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.redirector.rule=PathPrefix(`/`)"
-      - "traefik.http.routers.redirector.priority=10"
-      - "traefik.http.routers.redirector.entrypoints=web,websecure"
-      - "traefik.http.routers.redirector.tls=true"
-      - "traefik.http.services.redirector.loadbalancer.server.port=80"
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: 10m
-        max-file: 3
 
   # =========================================================================
   # 10. ODOO PROXY - HTTP JSON-RPC Shim

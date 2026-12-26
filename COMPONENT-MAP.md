@@ -116,8 +116,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `keycloak` | `keycloak` | 127.0.0.1:8081 | Sign-in |
 | `odoo` | `odoo` | 8069 | Odoo CE 19 |
 | `langgraph-server` | `langgraph-server` | 8000 | LangGraph supervisor |
-| `nettrades-ui` | `nettrades-ui` | 3002 | AI Chat UI |
-| `redirector` | `redirector` | internal 80 | Default landing page |
+| `nettrades-ui` | `nettrades-ui` | 3002 | First page, chat and administration |
 | `odoo-proxy` | `odoo-proxy` | 8090 | Enterprise Gateway |
 | `dynamo` | `dynamo` | 8001 | NVIDIA Dynamo frontend |
 | `llama-cpp` | `llama-cpp` | 8080 | Single-node llama.cpp |

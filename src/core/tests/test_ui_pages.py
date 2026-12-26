@@ -103,7 +103,7 @@ def rules(headers):
 @pytest.fixture(scope="module")
 def answers():
     asked = {
-        "chat": ("/", None),
+        "chat": ("/chat", None),
         "sign-in": ("/auth/signed-out", None),
         "admin": ("/admin", ADMIN),
         "refused": ("/admin", MEMBER),
@@ -191,7 +191,7 @@ def test_a_page_that_needs_a_person_leads_to_the_sign_in_and_back():
 def test_names_are_put_into_the_pages_as_text():
     name = '"><script src=//x.example></script>'
     user = {**ADMIN, "name": name}
-    for status, _, text in get(("/", user), ("/admin", user)):
+    for status, _, text in get(("/chat", user), ("/admin", user)):
         assert status == 200
         assert name not in text and html.escape(name, quote=False)[2:] in text
 
@@ -223,6 +223,7 @@ def test_there_are_pages_and_scripts_to_check():
     assert [p.name for p in PAGES] == [
         "admin.html",
         "experts.html",
+        "first.html",
         "index.html",
         "signin.html",
     ]
@@ -240,7 +241,9 @@ def test_a_page_has_no_script_or_style_inside_it(path):
 def test_a_page_only_asks_for_files_the_image_has(path):
     page = _Page(path.read_text(encoding="utf-8"))
     have = {f"/static/{p.name}" for p in [*SHARED, *(UI / "static").iterdir()]}
-    assert page.files and set(page.files) <= have
+    # The organisation's own logo comes from the app (first.py), not a file.
+    files = set(page.files) - {"{{ logo }}"}
+    assert files and files <= have
 
 
 @pytest.mark.parametrize("path", SCRIPTS + STYLES + SHARED, ids=lambda p: p.name)
@@ -274,6 +277,8 @@ def test_the_image_shares_files_with_the_launcher():
         "model-rule.css",
         "settings-list.js",
         "settings-list.css",
+        "first-page.js",
+        "first-page.css",
         "experts-admin.js",
         "experts-admin.css",
     ]

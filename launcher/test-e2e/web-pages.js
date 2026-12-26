@@ -71,8 +71,11 @@ const LISTS = {
     '/admin/api/routing': { events: [{ ts: '2026-12-24T10:00:00Z', event: 'failover_tier2', track: 'dynamo', detail: EVIL }] },
 };
 
+const FIRST_PAGE = '/admin/api/coordinator/first-page';
+LISTS[FIRST_PAGE] = { version: 3, choice: 'nettrades', name: `Example ${EVIL}`, welcome: 'Hello', address: '', page: null, logo: null, logo_type: null, changed_by: 'prn_1', changed_at: null, changed_by_name: 'Ada' };
+
 const PAGES = {
-    '/': ['index.html', {}],
+    '/': ['first.html', { name: `Example ${EVIL}`, welcome: `Two\nlines ${EVIL}`, sign_in: '/auth/login?next=/chat' }],
     '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', asr_service_url: 'http://asr:9000' }],
     '/auth/callback': ['signin.html', { title: 'You are signed in', text: EVIL, action: '/chat', label: 'Continue', go_on: 'yes' }],
     '/auth/signed-out': ['signin.html', { title: 'You are signed out', text: EVIL, action: '/auth/login', label: 'Sign in again' }],
@@ -86,6 +89,14 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/jobs/`)) {
             bodies[pathname] = body;
             return json({ detail: 'a run waits or goes on already' }, 409);
+        }
+        if (pathname === FIRST_PAGE) {
+            bodies[pathname] = body;
+            const { version, ...change } = JSON.parse(body);
+            if (version !== LISTS[pathname].version) return json({ detail: 'somebody changed the first page meanwhile' }, 409);
+            if (change.address === 'example') return json({ detail: `The address begins with https:// ${EVIL}` }, 422);
+            Object.assign(LISTS[pathname], change, { version: version + 1 });
+            return json(LISTS[pathname]);
         }
         if (pathname.startsWith(`${passedOn}/settings/`)) {
             bodies[pathname] = body;
@@ -133,7 +144,7 @@ app.whenReady().then(async () => {
     const harmless = "document.title !== 'owned' && !document.querySelector('main img, main script, .login-container img')";
 
     // The theme that was chosen in the chat also counts in the console.
-    let p = await visit(`${base}/`, { prepare });
+    let p = await visit(`${base}/chat`, { prepare });
     await p.js("document.getElementById('theme-toggle').click(); 0;");
     const theme = await p.js('document.documentElement.dataset.theme');
     p.win.destroy();
@@ -280,6 +291,37 @@ app.whenReady().then(async () => {
     await p.until('the default', `${inRow('input')}.value === '365'`);
     checks.theDefaultNeedsNoQuestion = lastSetting() === '{"value":null}';
 
+    // The first page: a name, a logo, an own page, another address.
+    const firstPage = "document.querySelector('.first-page')";
+    const inFirst = (what) => `${firstPage}.querySelector('${what}')`;
+    const firstSays = `${inFirst('[role=status]')}.textContent`;
+    const lastFirst = () => JSON.parse(bodies[FIRST_PAGE]);
+    const put = (what, text) => p.js(`{ const i = ${inFirst(what)}; i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); }`);
+    const upload = (what, text, name) => p.js(`{ const t = new DataTransfer(); t.items.add(new File([${JSON.stringify(text)}], '${name}')); const i = ${inFirst(what)}; i.files = t.files; i.dispatchEvent(new Event('change')); }`);
+    const saveFirst = async () => { await press(inFirst('.btn-primary')); await p.until('that it is saved', `${firstSays}.startsWith('Saved.')`); };
+    checks.firstPageIsText = await p.js(`${harmless} && ${inFirst('#first-page-name')}.value.startsWith('Example <img') && ${inFirst('.btn-primary')}.disabled`);
+    await put('#first-page-name', 'Example');
+    await upload('#first-page-logo', 'PNG', 'logo.png');
+    await p.until('the logo', inFirst('.first-page-logo img'));
+    checks.typedTextStays = await p.js(`${inFirst('#first-page-name')}.value === 'Example'`);
+    await saveFirst();
+    checks.savesWhatChanged = JSON.stringify(lastFirst()) === '{"version":3,"name":"Example","logo":"UE5H"}';
+    await press(inFirst('[value=page]'));
+    await upload('#first-page-page', '<h1>Ours</h1>', 'ours.html');
+    await p.until('the page', `${firstPage}.textContent.includes('Your page: 1 KB.')`);
+    await saveFirst();
+    checks.savesThePage = JSON.stringify(lastFirst()) === '{"version":4,"choice":"page","page":"<h1>Ours</h1>"}';
+    await p.js(`${firstPage}.scrollIntoView(); new Promise((r) => setTimeout(r, 100))`);
+    if (process.env.SHOTS) require('node:fs').writeFileSync(`${process.env.SHOTS}/first-page-panel.png`, (await p.win.webContents.capturePage()).toPNG());
+    await press(inFirst('[value=address]'));
+    await put('#first-page-address', 'example');
+    await press(inFirst('.btn-primary'));
+    await p.until('why it is refused', `${firstSays}.startsWith('Not saved: The address begins with https:// <img')`);
+    LISTS[FIRST_PAGE].version = 9; // somebody else, meanwhile
+    await put('#first-page-address', '/odoo');
+    await press(inFirst('.btn-primary'));
+    await p.until('that somebody else changed it', `${firstSays}.includes('somebody else changed the first page')`);
+
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";
     await p.until('the recovery kit', `${kit}.includes('out of date')`);
@@ -295,6 +337,13 @@ app.whenReady().then(async () => {
     LISTS['/admin/api/nodes'] = { nodes: [], error: 'LangGraph HTTP 500' };
     await press("document.querySelector('[data-tab=nodes]')");
     await p.until('why there is no list', "document.querySelector('#nodes-list .failed')?.textContent === 'LangGraph HTTP 500'");
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    // The first page.
+    p = await visit(`${base}/`);
+    checks.firstPage = await p.js(`${harmless} && document.querySelector('.btn-login').getAttribute('href') === '/auth/login?next=/chat' && document.querySelector('.welcome').offsetHeight > 30`);
+    if (process.env.SHOTS) require('node:fs').writeFileSync(`${process.env.SHOTS}/first-page.png`, (await p.win.webContents.capturePage()).toPNG());
     violations.push(...p.violations);
     p.win.destroy();
 

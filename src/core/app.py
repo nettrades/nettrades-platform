@@ -129,6 +129,7 @@ from routes import (
     assistants_router,
     audit_router,
     files_router,
+    first_page_router,
     health_router,
     inference_router,
     invoke_router,
@@ -608,6 +609,7 @@ app.include_router(key_files_router)
 app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(settings_router)
+app.include_router(first_page_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)
 # Questions to the organisation's experts (#238): each route declares

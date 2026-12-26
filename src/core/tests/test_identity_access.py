@@ -310,6 +310,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("PUT", "/ratings/reviews/{item_id}"),
             ("GET", "/ratings/models"),
             ("DELETE", "/reviews/{item_id}"),
+            ("GET", "/first-page"),
+            ("PUT", "/first-page"),
             ("GET", "/settings"),
             ("PUT", "/settings/{key}"),
             ("GET", "/jobs"),

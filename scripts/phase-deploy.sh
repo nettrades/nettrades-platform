@@ -932,6 +932,10 @@ EOF
     # The images are here already (nettrades_fetch_images above).
     # Building took a while, so the ports are looked at once more.
     nettrades_ports_free 80 443 || exit 1
+    # The web interface shows the first page itself. The small web server that
+    # did it in earlier versions would go on answering at the same address.
+    docker ps -aq --filter label=com.docker.compose.service=redirector \
+        --filter label=com.docker.compose.project.working_dir="$DEPLOY_DIR" | xargs -r docker rm -f > /dev/null
     nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
