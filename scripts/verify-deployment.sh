@@ -28,6 +28,8 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 
 # shellcheck source=lib/doctor-hints.sh
@@ -232,23 +234,23 @@ fi
 # ─── Milestone 8: Health endpoints ─────────────────────────────────────────
 section "Milestone 8: Service health endpoints"
 
-if curl -sf -o /dev/null --max-time 5 "http://localhost:8069/web/health"; then
+if curl -sf -o /dev/null --max-time 5 "http://$(published_host):8069/web/health"; then
     pass "Odoo /web/health responds"
 else
     fail "Odoo /web/health unreachable"
 fi
 
-if curl -sf -o /dev/null --max-time 5 "http://localhost:8000/health"; then
+if curl -sf -o /dev/null --max-time 5 "http://$(published_host):8000/health"; then
     pass "LangGraph /health responds"
 else
     fail "LangGraph /health unreachable"
 fi
 
 # Readiness (issue #23): the control plane's own databases answer.
-if curl -sf -o /dev/null --max-time 5 "http://localhost:8000/ready"; then
+if curl -sf -o /dev/null --max-time 5 "http://$(published_host):8000/ready"; then
     pass "LangGraph /ready: nettrades_infra and checkpoints reachable"
 else
-    fail "LangGraph /ready: a control-plane database is unavailable (curl -s http://localhost:8000/ready)"
+    fail "LangGraph /ready: a control-plane database is unavailable (curl -s http://$(published_host):8000/ready)"
 fi
 
 if curl -sf -o /dev/null --max-time 5 "http://localhost:3002/ui/health"; then
