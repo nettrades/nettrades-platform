@@ -19,6 +19,7 @@ Each person marks it as read for themselves. A closed account sees nothing.
 | `review_asked`, `review_answered` | The expert, who asked | [Questions to experts](expert-review.md) |
 | `review_unanswered` | Administrators | Nobody is left who could answer |
 | `key_ending` | The owner of the key; administrators for a machine's key | [Before a key ends](application-keys.md#before-a-key-ends) |
+| `fairness_failed` | Administrators | [A model treats people differently](fairness.md) |
 | `invitation_accepted` | Administrators | Somebody signed in for the first time |
 | `node_offline`, `node_online` | Administrators, operators | A computer went away, or is back |
 | `mode_changed`, `provider_failed`, `job_failed` | Administrators, operators | The operational mode, a provider's test, a background job |

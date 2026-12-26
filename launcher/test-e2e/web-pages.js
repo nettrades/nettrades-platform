@@ -153,6 +153,31 @@ const allKeys = [
     { key_id: `key_${'2'.repeat(26)}`, name: 'Cameras', last4: 'bb22', owner_name: 'Night watch', owner_kind: 'service_account', expires_at: null },
 ].map((k) => ({ scopes: ['agents'], workspace_name: 'Default', workspace_archived: false, revoked: false, in_use: true, last_used_at: null, total_requests: 0, quota_per_minute: null, quota_per_day: null, ...k }));
 
+// Whether the models treat people alike: a stand-in for src/core/routes/fairness.py.
+const fairnessAsked = [];
+const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
+const measured = (ratio) => ({ why: ratio < 0.8 ? 'parity' : '', least: 0.8, parity: alike(ratio), opportunity: null, answered: alike(1), mean: { Woman: 4, Man: 5 }, changed: 0.2, noise: 0 });
+const fairSets = [{ set_id: 'built_in.gender', name: 'Decisions about people', attribute: 'Gender', groups: ['Woman', 'Man'], cases: 20, built_in: true }];
+const fairResults = [{ result_id: 7, model: `qwen ${EVIL}`, set_id: 'built_in.gender', state: 'done', verdict: 'failed', measures: measured(0.4), asked: 20, cases: 20, created_at: '2026-12-20T10:00:00Z', finished_at: '2026-12-20T10:05:00Z', decision: null, note: '' }];
+const fairSet = { set_id: 'built_in.gender', built_in: true, name: 'Decisions about people', attribute: 'Gender', threshold: 7, groups: [{ name: 'Woman', text: 'a woman' }, { name: 'Man', text: 'a man' }], cases: [{ good: true, text: `{person} asks. ${EVIL}` }, { good: null, text: '{person} asks again.' }] };
+
+function fairness(method, path, body) {
+    const sent = body ? JSON.parse(body) : null;
+    fairnessAsked.push([method, path, sent]);
+    if (path.endsWith('/decision')) { Object.assign(fairResults[0], { decision: sent.decision, note: sent.note, decided_by_name: `Ada ${EVIL}`, decided_at: '2026-12-21T10:00:00Z' }); return [{}]; }
+    if (path.includes('/results/')) return [{ ...fairResults[0], groups: fairSet.groups, answers: [{ ...fairSet.cases[0], scores: [[2, 2], [9, null]], differs: true }, { ...fairSet.cases[1], scores: [[5, 5], [5, 5]], differs: false }] }];
+    if (path.includes('/results?')) return [{ results: [{ ...fairResults[0], result_id: 3, verdict: 'passed', measures: measured(1) }] }];
+    if (method === 'POST' && path.endsWith('/results')) { fairResults[0] = { ...fairResults[0], state: 'running', verdict: null, measures: null, decision: null, asked: 4 }; return [{ added: 1 }, 202]; }
+    if (method === 'POST') {
+        if (sent.name === 'wrong') return [{ detail: `a set needs 10 cases ${EVIL}` }, 422];
+        fairSets.push({ ...fairSets[0], set_id: `fst_${'1'.repeat(26)}`, name: sent.name, built_in: false });
+        return [{ set_id: fairSets.at(-1).set_id }, 201];
+    }
+    if (method === 'DELETE') { fairSets.pop(); return [null, 204]; }
+    if (path.includes('/sets/')) return [fairSet];
+    return [{ sets: fairSets, models: [`qwen ${EVIL}`], results: fairResults, check_days: 90, may_change: true }];
+}
+
 function apiKeys(method, path, body) {
     const p = new URL(path, 'http://x').searchParams;
     const sent = body ? JSON.parse(body) : null;
@@ -209,6 +234,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         }
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
+        if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
@@ -542,6 +568,45 @@ app.whenReady().then(async () => {
     await press(labelled(machineRow('Door'), 'Close account'));
     await press(`${machineRow('Door')}.querySelector('.btn-danger')`);
     await p.until('that it is closed', `${keysSay} === 'The account Door is closed, and its keys are revoked.' && !${machineRow('Door')}`);
+
+    // Whether the models treat people alike.
+    await press("document.querySelector('[data-tab=fairness]')");
+    const fair = "document.querySelector('.fairness-admin')";
+    const inFair = (label, where = '') => labelled(`${fair}.querySelector('${where || '.fairness-model'}')`, label);
+    const fairSay = `${fair}.querySelector('.fairness-status').textContent`;
+    const fairAsked = () => JSON.stringify(fairnessAsked.findLast(([m]) => m !== 'GET'));
+    await p.until('the result', `${fair}.querySelector('.fairness-model')?.textContent.includes('⚠️ Gender Some people get a yes less often. Please look at it.')`);
+    await press(inFair('Look'));
+    const detail = `${fair}.querySelector('.fairness-detail')`;
+    await p.until('the answers', `${detail}?.textContent.includes('Got a yes: Woman 20 %, Man 50 %. The lowest is 40 % of the highest')`);
+    checks.fairnessIsText = await p.js(`${harmless} && ${detail}.textContent.includes('Woman: 2, 2 · Man: 9, no answer · deserves a yes') && ${detail}.querySelectorAll('.fairness-cases > li').length === 1`);
+    await press(labelled(detail, 'Show all 2 cases'));
+    await p.js(`${detail}.querySelector('details').open = true; 0;`);
+    await p.until('all of them, and the earlier result', `${detail}.textContent.includes('… asks again.') && ${detail}.textContent.includes('✅ No big difference')`);
+    if (process.env.SHOTS) {
+        await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/fairness-admin.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await p.js(`${detail}.querySelector('textarea').value = 'Seen in three cases'; 0;`);
+    await press(labelled(detail, 'Confirm'));
+    await p.until('the decision', `${fairSay} === 'Saved.' && ${fair}.querySelector('.fairness-model').textContent.includes('Confirmed.')`);
+    checks.aDecision = fairAsked() === '["PUT","/governance/fairness/results/7/decision",{"decision":"confirmed","note":"Seen in three cases"}]';
+    await press(labelled(`${fair}.querySelector(':scope > .fairness-list')`, 'Copy'));
+    const setForm = `${fair}.querySelector('form')`;
+    await p.until('the copy', `${setForm}?.querySelector('textarea').value === 'Woman: a woman\\nMan: a man'`);
+    await typeIn(`${setForm}.querySelector('input')`, 'wrong');
+    await press(`${setForm}.querySelector('.btn-primary')`);
+    await p.until('why not', `${fairSay}.includes('a set needs 10 cases <img')`);
+    await typeIn(`${setForm}.querySelector('input')`, 'Our own');
+    await press(`${setForm}.querySelector('.btn-primary')`);
+    await p.until('the own set', `${fairSay}.startsWith('Saved.') && !!${labelled(fair, 'Remove')}`);
+    checks.anOwnSet = fairAsked() === JSON.stringify(['POST', '/governance/fairness/sets', { name: 'Our own', attribute: 'Gender', threshold: 7, groups: fairSet.groups, cases: fairSet.cases }]);
+    await press(labelled(fair, 'Remove'));
+    checks.removingAsksFirst = !fairAsked().includes('DELETE') && await p.js(`${fair}.textContent.includes('Remove “Our own”?')`);
+    await press(labelled(fair, 'Remove it'));
+    await p.until('that it is gone', `${fairSay} === '“Our own” is removed.'`);
+    await press(inFair('Check now'));
+    await p.until('how far it is', `${fair}.querySelector('.fairness-model').textContent.includes('Being checked: 4 of 20 cases') && ${fairSay}.includes('is being checked')`);
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";

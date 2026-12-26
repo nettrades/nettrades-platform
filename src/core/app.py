@@ -110,6 +110,7 @@ import reviews
 import router_policy
 import rpc_scheduler
 import tenancy
+from governance import fairness
 from identity import access as identity_access
 from identity import accounts as identity_accounts
 from identity import tokens as identity_tokens
@@ -128,6 +129,7 @@ from routes import (
     application_keys_router,
     assistants_router,
     audit_router,
+    fairness_router,
     files_router,
     first_page_router,
     health_router,
@@ -291,6 +293,7 @@ JOB_MODULES = (
     ratings,
     identity_accounts,
     application_keys,
+    fairness,
 )
 
 
@@ -634,6 +637,9 @@ app.include_router(application_keys_router)
 # require_principal.
 app.include_router(people_router)
 app.include_router(workspaces_router)
+# Whether models treat people alike (#276): each route declares
+# require_principal.
+app.include_router(fairness_router)
 
 
 # =============================================================================

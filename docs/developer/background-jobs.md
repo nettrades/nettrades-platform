@@ -30,6 +30,7 @@ Rules for a job:
 - **It can be done twice with the same result.** After a crash another server starts the run again.
 - **The payload holds IDs, not content.** It stays in the history for 30 days, or as long as [`retention.job_runs_days`](settings-and-retention.md) says.
 - **`key` is the idempotency key.** The same job and key make one run, however often a request is repeated, as long as that run is in the history.
+- **`wait_first=True`** for work that keeps the models busy: in a new installation the first run is after one interval, not at once.
 - **Long work in small transactions.** `jobs.delete_in_portions()` does this for deleting.
 - **`raise jobs.JobFailed("text")`** when administrators should read why. The text holds no secret. Of any other error, only the kind is kept.
 

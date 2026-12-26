@@ -22,19 +22,11 @@ Agents are ideal for tasks like:
 - Planning robotic actions via VLA.
 - Finding internal experts or answering specific domain queries.
 
-## Fairness & Quality Integration
+## Fairness and quality
 
-All agents automatically benefit from the platform's fairness and quality evaluation layer:
-
-1.  Agent outputs are evaluated for rationality, bias, and factual consistency.
-2.  Low-quality responses are filtered from the fine-tuning dataset.
-3.  Flagged responses are routed for human-in-the-loop review.
-
-To ensure your agent performs well with these evaluations:
-
-- Use diverse, representative data during testing.
-- Structure your output clearly (prefer JSON or well-formatted text).
-- Avoid over-confident or unsubstantiated claims in your system prompts.
+- The [fairness checks](fairness.md) ask each model whether it treats people alike. They check the model, not your agent: an agent that decides something about people needs its own test with paired cases.
+- People rate answers, and [experts](expert-review.md) check them.
+- Structure your output clearly (prefer JSON or well-formatted text), and avoid over-confident claims in your system prompts.
 
 ## Where Agents Live
 

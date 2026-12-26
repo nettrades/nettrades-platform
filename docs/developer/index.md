@@ -83,8 +83,8 @@ Extend the Good Answer → fine-tune → deploy loop. →
 [Self-Improving Loop](self-improving-loop.md)
 
 ### Fairness & bias detection
-Adjust thresholds, add protected attributes, wire audit logging. →
-[Governance → Security](../governance/security.md)
+Add sets of questions, change the measures. →
+[Fairness Checks](fairness.md)
 
 ---
 

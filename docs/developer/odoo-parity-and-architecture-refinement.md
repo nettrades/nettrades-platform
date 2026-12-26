@@ -53,7 +53,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | **bridge:** routing between sites | Coordinator routing (ADR-007, ADR-045); federation (ADR-040) | #259 | in progress |
 | bridge: usage log, audit log, rate-limit cache | Usage in `nettrades_infra`; audit (ADR-038); quotas (ADR-045) | ADR-045 | planned |
 | bridge: mDNS discovery and peers | NODE discovery (ADR-048); peering between Coordinators (ADR-040) | ADR-048, ADR-040 | planned |
-| **fairness:** audits, flags, metrics, evaluator, routes | AI governance in the Coordinator (ADR-038, ADR-039) | #276 | planned (M3) |
+| **fairness:** audits, flags, metrics, evaluator, routes | [Fairness checks](fairness.md) of each model. A table there has every function, with what was retired and why | #276 | done |
 | **data_collection:** episodes, feedback, annotations, edge cases, metrics | Expert loop stages A–B | #238 | planned |
 | **self_improving:** loop cycles, triggers, training pipeline (scheduled jobs) | Expert loop stages B–C on the job scheduler | ADR-039, #273 | planned (M4) |
 | **good_answer:** votes, reputation decay, auto-qualify, feedback processing, fine-tune trigger (scheduled jobs) | Expert loop stage A–B, on the job scheduler | #238, #273 | planned |
@@ -87,7 +87,7 @@ The inventory that #272 asks for: the 42 files in `odoo-modules/*/views/` and th
 | bridge: `bridge_usage_log_views` | The requests are recorded (`nettrades_inference_request`); a screen for them is still to be built (#272) |
 | bridge: `menu_views` | **Not needed:** menus of Odoo |
 | **data_collection:** `data_episode_views`, `data_feedback_views`, `data_annotation_views`, `data_edge_case_views`, `data_metric_views` | Ratings of answers are **here** (AI models). Datasets: #239 |
-| **fairness:** `fairness_audit_views`, `fairness_config_views`, `fairness_dashboard_views` | #276 |
+| **fairness:** `fairness_audit_views`, `fairness_config_views`, `fairness_dashboard_views` | **Here:** Fairness |
 | **gpu_admin:** `gpu_node_views`, `gpu_dashboard_templates` | **Here:** Nodes |
 | gpu_admin: `gpu_cluster_views` | **Here:** Cluster |
 | gpu_admin: `gpu_registration_token_views` | **Here:** the Launcher's Tokens. In the web console: still to be built (#272) |
@@ -126,7 +126,7 @@ The 2026-12-17 review found the direction right; that still holds. These refinem
 | #273 | Job scheduler replacing `ir.cron` and `queue_job`, once across replicas (R16) |
 | #274 | File store replacing Odoo attachments |
 | #275 | Changes reach every replica at once, and one audit view (R17, R18) |
-| #276 | Fairness and AI governance, from `nettrades_fairness` |
+| #276 | Fairness checks, from `nettrades_fairness`: done |
 | #277 | Settings in one place, and retention of event tables (R20, R21) |
 | #265, #266, #267, #268, #269 | WireGuard peers, notifications, Connector Gateway, agent tools, removing Odoo from the stack |
 

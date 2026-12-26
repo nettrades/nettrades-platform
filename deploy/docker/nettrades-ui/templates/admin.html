@@ -17,6 +17,7 @@
     <link rel="stylesheet" href="/static/people-admin.css">
     <link rel="stylesheet" href="/static/workspaces-admin.css">
     <link rel="stylesheet" href="/static/keys-admin.css">
+    <link rel="stylesheet" href="/static/fairness-admin.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
     <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/dom.js"></script>
@@ -28,6 +29,7 @@
     <script defer src="/static/people-admin.js"></script>
     <script defer src="/static/workspaces-admin.js"></script>
     <script defer src="/static/keys-admin.js"></script>
+    <script defer src="/static/fairness-admin.js"></script>
     <script defer src="/static/experts-admin.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
@@ -40,6 +42,7 @@
         {% if sees_people %}
         <button class="nav-item" data-tab="people">👥 People</button>
         <button class="nav-item" data-tab="keys">🔑 API keys</button>
+        <button class="nav-item" data-tab="fairness">⚖️ Fairness</button>
         {% endif %}
         {% if is_admin %}
         <button class="nav-item" data-tab="experts">🙋 Experts</button>
@@ -81,6 +84,9 @@
 
         <!-- ── The API keys and the accounts for machines (keys-admin.js) ── -->
         <div class="tab-content" id="tab-keys"></div>
+
+        <!-- ── Whether the models treat people alike (fairness-admin.js) ── -->
+        <div class="tab-content" id="tab-fairness"></div>
 
         <!-- ── Who answers people's questions (experts-admin.js) ── -->
         <div class="tab-content" id="tab-experts"></div>
