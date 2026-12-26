@@ -19,7 +19,7 @@
 # USAGE:
 #   ./phase-env.sh [--auto] [--force] [--regenerate-secrets]
 #   Settings from the environment: DOMAIN, ADMIN_EMAIL, ENVIRONMENT,
-#   NETTRADES_MODEL, AUTO, FORCE, REGENERATE_SECRETS, WITH_CUVS.
+#   NETTRADES_MODEL, WEB_BIND_IP, AUTO, FORCE, REGENERATE_SECRETS, WITH_CUVS.
 # =============================================================================
 
 set -euo pipefail
@@ -311,6 +311,14 @@ if [[ -n "${NETTRADES_MODEL:-}" ]]; then
     safe_sed_replace "$ENV_FILE" "MODEL_NAME" "$NETTRADES_MODEL"
     safe_sed_replace "$ENV_FILE" "MODEL_FILE" "${model_url##*/}"
     log_info "Model: $NETTRADES_MODEL (${model_url##*/})"
+fi
+# The one address of this computer for the web address, when it is told one.
+if [[ -n "${WEB_BIND_IP:-}" ]]; then
+    if [[ ! "$WEB_BIND_IP" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+        log_error "WEB_BIND_IP=$WEB_BIND_IP is not an IPv4 address"
+        exit 1
+    fi
+    safe_sed_replace "$ENV_FILE" "WEB_BIND_IP" "$WEB_BIND_IP"
 fi
 safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
 safe_sed_replace "$ENV_FILE" "LANGGRAPH_API_KEY" "$LANGGRAPH_API_KEY"

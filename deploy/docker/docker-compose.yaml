@@ -119,8 +119,9 @@ services:
    #   - --log.level=DEBUG          #   REMOVE IN PRODUCTION
       - "--log.level=INFO"
     ports:
-      - "80:80"
-      - "443:443"
+      # On every address of this computer, or on the one in WEB_BIND_IP.
+      - "${WEB_BIND_IP:+${WEB_BIND_IP}:}80:80"
+      - "${WEB_BIND_IP:+${WEB_BIND_IP}:}443:443"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik-data:/letsencrypt
