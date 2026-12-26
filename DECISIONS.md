@@ -579,8 +579,8 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 ## ADR-016 — Source-Available (`SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0`) plus commercial license, with ethical override and mandatory CLA
 
 **Date:** 2026-11-05
-**Revised:** 2026-11-27
-**Status:** **Accepted — revised (2026-11-27)**
+**Revised:** 2026-12-26
+**Status:** **Accepted — revised (2026-12-26)**
 
 > **The rule in one line:** Source-available licence plus a commercial licence, conditioned on the ethical statement, with a CLA for contributors. `LICENSE.txt` is authoritative.
 
@@ -588,10 +588,13 @@ ADR-015 described AES-256-GCM encryption of secrets in `nettrades_infra`. ADR-02
 
 - **Master License (`LICENSE.txt`):** All original code is licensed under **NETTRADES Source-Available License 1.0**, strictly conditioned upon continuous compliance with `ETHICAL-STATEMENT.md` and prohibiting unauthorized AI model scraping/training.
 - **Free Additional Use Grant:** Production use is permitted free of charge for:
-  - Households, independent developers, and small businesses operating up to **1 Coordinator and 25 Nodes/Computers**.
+  - Households, independent developers, and small businesses operating up to **1 Coordinator and 25 Nodes/Computers**, with less than $1M (£800k) annual revenue and less than $2M (£1.6M) external funding. They may build and host their own end-user apps, agents and websites with it, but not resell GPU or inference capacity.
   - Accredited schools, colleges, universities, registered charities, non-profit research institutes, and public/non-profit hospitals (including NHS bodies) at **unlimited scale**.
   - Independent developers building and packaging AI agents for the official NETTRADES Marketplace.
-- **Commercial License (`COMMERCIAL-LICENSE.md`):** Large enterprises (> 25 Nodes/Computers) and commercial hosted/SaaS providers require a paid Commercial EULA from **NETTRADES LIMITED**.
+- **Commercial License (`COMMERCIAL-LICENSE.md`):** Everybody above a limit of the free grant requires a paid licence from **NETTRADES LIMITED**. It has two tiers:
+  - **Growth, $199/month:** a flat fee for **1 Coordinator and up to 100 Nodes/Computers**, for organisations above a limit of the free grant (26 or more Nodes/Computers, annual revenue of $1M or more, or external funding of $2M or more) that have less than **$25M (£20M) annual revenue** and less than **$25M (£20M) external funding**.
+  - **Enterprise:** a Commercial EULA with its own terms, for **101 or more Nodes/Computers**, for **more than 1 Coordinator**, from **$25M annual revenue or $25M external funding**, and at any size for **hosted solutions** that offer NETTRADES to others, such as public AI websites, SaaS and hosting providers. Coordinators of one organisation that federate (ADR-040) are several Coordinators.
+  - **Counting:** revenue is the gross revenue of the last completed financial year, funding is all external equity funding so far; both include affiliates, and the organisation declares them itself once a year. An organisation that exceeds a limit on Nodes/Computers, revenue or funding has 90 days to move to the next tier.
 - **Mandatory CLA:** Every contributor must sign `Contributor-License-Agreement.md` before any PR is merged.
 - **Patent Strategy:** Patent applications have been filed by **NETTRADES LIMITED**. Users receive only a narrow, revocable conditional patent license.
 
