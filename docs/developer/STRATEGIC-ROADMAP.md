@@ -174,17 +174,21 @@ list, one row for each capability.
   - data-centre engines as registered providers (#180), and the AI Router
     with failover and the automatic model choice (#250, #435);
   - the operational mode, applied to every request (#185);
+  - the web chat and the admin console, signed in through Keycloak (#272);
+  - background jobs (#273), a file store (#274), settings with a change
+    history (#275, #277), and questions to the organisation's experts (#238);
   - scheduled backups, with a restore that is tested in CI (#13), and
     `status` and `doctor` (#12).
 
 **Not yet shipped** (the gaps this roadmap closes):
 
-- **Odoo is still installed:** the web pages sign people in through it
-  (#272), and agents and scripts use it (#267, #268, #269).
+- **Odoo is still installed:** agents and scripts use it (#267, #268, #269).
+  People sign in without it.
 - **No published installers.** Signing for Windows and macOS is #10.
 - **NODE engine:** Vulkan only on NVIDIA; no MLX; one model at a time.
 - **NODE storage:** no SQLite store, so chats aren't kept (#9).
-- **The expert loop** (#238, #239): only the frozen Odoo prototypes exist.
+- **The expert loop:** questions to the organisation's own experts work;
+  training from their reviews doesn't exist yet (#239).
 - **Identity:** no SCIM, no roles from the customer's identity provider.
 - **No versioned public API contract or SDKs** (ADR-032).
 - **Coordinator operations:** no HA tier, no air-gapped install, no

@@ -24,7 +24,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 |---|---|---|---|---|
 | Chat with reasoning, long context | Yes; up to 1M tokens | Open-weight models on llama.cpp and data-centre engines; context limited by the model and VRAM; admission by VRAM (#102) | N, C | partly |
 | Model choice | Yes, also automatic | Model catalogue with model identity (ADR-045). The administrator [decides which model answers](model-rules.md) in the admin console or the Launcher: one for everything, a list, or any; for everyone or per workspace (#437, #445). Automatic: the model `auto` lets the [AI Router](ai-router.md) choose from the administrator's list (#435) | N, C | partly: the NODE doesn't follow the rule yet |
-| Files and documents in chat | Yes | Text extraction exists (`/api/attachments/extract`); add the file store (#274), parsing of PDF, office documents and spreadsheets, and citations | C | partly |
+| Files and documents in chat | Yes | Text extraction exists (`/api/attachments/extract`); the Coordinator has a [file store](files.md) (#274); add parsing of PDF, office documents and spreadsheets, and citations | C | partly |
 | **Projects** with shared files and instructions | Yes | Workspaces (#29) plus projects inside them: files, instructions, members, chats. Not the old Odoo `nettrades.project`, which becomes an *engagement* (ADR-043 decision 10) | C | new |
 | **Knowledge base and search** over the organisation's documents (RAG) | Yes, through connectors and projects | Ingestion from the file store and connectors, chunking, embeddings on local GPUs, pgvector (already in the postgres image), hybrid search, citations, per-document access through RLS | C | new |
 | **Memory** across conversations | Yes; summaries and import | Per-person memory, visible and editable, off by default per workspace, never shared across workspaces, export and import (including from other assistants) | C, N | new |
@@ -43,7 +43,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | **Meeting notes** (transcribe, summarise, action items) | Yes (some) | Local speech to text, plus summaries and action items, with consent shown to every participant | C, N | new |
 | **Coding agents** | Yes | OpenAI-, Anthropic- and Responses-compatible endpoints, so existing coding tools work with local models (`use-case-api-keys.md`, ADR-044) | N, C | partly |
 | **API for developers** | Yes | Application keys, quotas and the compatible endpoints (ADR-044, ADR-045) | N, C | partly |
-| Team admin: SSO, roles, audit, retention, data controls | Yes (business plans) | Keycloak with the customer's IdP brokered (#261), roles and workspaces (#29), audit (#275), retention (#277) | C | in progress |
+| Team admin: SSO, roles, audit, retention, data controls | Yes (business plans) | Keycloak with the customer's IdP brokered (#261), roles and workspaces (#29), audit (#275), retention (#277) | C | partly |
 | **Mobile apps** | Yes | A progressive web app first, then native apps, all reaching the Coordinator through its public address or VPN | C | new |
 | Sharing chats and results | Yes | Within the workspace, by link with the workspace's access rules; outside only by an export the data class allows | C | new |
 
@@ -56,8 +56,8 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | An AI router over all of the organisation's engines | The quickest engine that may serve a request, and the next one when it fails ([AI Router](ai-router.md)) | have (C, #435) |
 | Pooling hardware: NODEs, RPC clusters, data-centre engines | A big model across several ordinary computers ([RPC clusters](rpc-clusters.md)) | partly: the AI Router uses RPC clusters and data-centre engines; single NODEs as its engines are next |
 | **GPU marketplace**: buy capacity, sell spare capacity safely | Lower cost; idle GPUs earn money; strict isolation (gVisor, data residency) | planned (#201–#212) |
-| **Ask Someone**: an expert in the organisation, or a paid outside expert | Human judgement where AI isn't enough | planned (#238; HUB) |
-| **The expert loop**: reviews become training data, evaluated fine-tunes | The organisation's own models improve on its own work | planned (#238, #239) |
+| **Ask Someone**: an expert in the organisation, or a paid outside expert | Human judgement where AI isn't enough | partly: experts in the organisation ([expert review](expert-review.md)); outside experts are planned (HUB) |
+| **The expert loop**: reviews become training data, evaluated fine-tunes | The organisation's own models improve on its own work | partly: reviews (#238); training is planned (#239) |
 | Connected business systems with transaction control | Agents act safely in ERP and CRM | planned (#267, #268) |
 | Organisation-owned API keys replacing paid API keys | Existing tools, local cost (`use-case-api-keys.md`) | partly |
 | **Agent marketplace**: buy, sell and share agents that run on the buyer's own NETTRADES | Good agents spread without any data leaving; works without a connection | planned (#430, after #288) |
