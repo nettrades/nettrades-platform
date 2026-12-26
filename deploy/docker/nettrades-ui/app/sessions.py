@@ -97,9 +97,15 @@ class Sessions:
         except (InvalidTag, ValueError):
             raise Ended from None
 
-    async def get(self, number: str) -> dict:
-        """The session, with an access token that still lasts a while."""
+    async def get(self, number: str, *, renew: bool = True) -> dict:
+        """The session, with an access token that still lasts a while. Without
+        renew, only while the token that is there lasts, else Ended: for what a
+        page asks by itself, which must not keep somebody signed in."""
         session = await self._load(number)
+        if not renew:
+            if session["access_ends"] <= time.time() + 5:
+                raise Ended
+            return session
         if session["access_ends"] - time.time() > RENEW_BEFORE:
             return session
         lock = _place(number) + ":renewing"
@@ -202,6 +208,10 @@ def _from_another_site(scope) -> bool:
     return said not in (b"same-origin", b"none")
 
 
+# What a page asks while nobody uses it (static/bell.js).
+UNATTENDED = ("/ui/notifications/unread", b"idle=true")
+
+
 class SessionMiddleware:
     """Finds the session of each request, except for the pages' own files."""
 
@@ -222,7 +232,8 @@ class SessionMiddleware:
         number = _number(scope, self._cookie)
         if number and not scope["path"].startswith(("/static/", "/ui/health")):
             try:
-                session = await self._sessions().get(number)
+                alone = (scope["path"], scope.get("query_string")) == UNATTENDED
+                session = await self._sessions().get(number, renew=not alone)
                 scope["session"] = {"user": session["user"]}
                 state["token"] = session["access_token"]
                 state["session_number"] = number

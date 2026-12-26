@@ -11,7 +11,9 @@
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/admin.css">
     <link rel="stylesheet" href="/static/workspaces-admin.css">
+    <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/dom.js"></script>
+    <script defer src="/static/bell.js"></script>
     <script defer src="/static/workspaces-admin.js"></script>
     <script defer src="/static/workspaces.js"></script>
 </head>
@@ -20,6 +22,7 @@
         <div class="header">
             <h2>👥 My workspaces</h2>
             <div class="row">
+                <div class="bell" id="bell"></div>
                 <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
                 <a href="/chat" class="link">← Back to chat</a>
                 <span class="hint">Signed in as <strong>{{ user_name }}</strong></span>

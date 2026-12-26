@@ -4,6 +4,8 @@
 
   GET  /notifications                  newest first; ?unread_only=true,
                                        ?limit=1..200 (default 50)
+  GET  /notifications/unread           how many are new (at most 100), and in
+                                       how many seconds to ask again
   POST /notifications/{id}/read        mark one read for this principal
   POST /notifications/read-all         mark everything it can see read
 
@@ -15,6 +17,7 @@ person, so the service key and application keys get 403.
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 import notifications
+import settings
 from identity import access as identity_access
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
@@ -48,12 +51,23 @@ async def list_notifications(
     limit: int = Query(50, ge=1, le=notifications.MAX_LIST),
     caller: identity_access.Caller = Depends(_signed_in),
 ):
-    rows = await notifications.list_for(
-        _pool(request), _principal(caller), unread_only=unread_only, limit=limit
-    )
+    pool, who = _pool(request), _principal(caller)
+    rows = await notifications.list_for(pool, who, unread_only=unread_only, limit=limit)
     return {
         "notifications": [notifications.public(r) for r in rows],
-        "unread": sum(1 for r in rows if r["read_at"] is None),
+        "unread": await notifications.unread(pool, who),
+    }
+
+
+@router.get("/unread")
+async def count_unread_notifications(
+    request: Request, caller: identity_access.Caller = Depends(_signed_in)
+):
+    """How many are new. Open pages ask this again and again."""
+    pool = _pool(request)
+    return {
+        "unread": await notifications.unread(pool, _principal(caller)),
+        "again_in": await settings.value(pool, "notifications.check_seconds"),
     }
 
 

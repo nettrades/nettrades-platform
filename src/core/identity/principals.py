@@ -280,7 +280,7 @@ async def _accept(pool, issuer: str, subject: str, email: str, claims: dict) -> 
                     kind="invitation_accepted",
                     title=f"{name} signed in for the first time",
                     body=f"Principal {principal_id}, role {inv['role']}.",
-                    link="/identity/invitations",
+                    link="/admin?tab=people",
                     roles=("admin",),
                 )
     _logger.info("invitation %s accepted by %s", inv["invitation_id"], principal_id)

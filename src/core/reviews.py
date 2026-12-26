@@ -537,7 +537,7 @@ async def _route(cur, item_id: str, minutes: int) -> Optional[str]:
             body="Everybody who answers for its subject was asked, is away or has"
             " enough to do. Add an expert to the subject, or ask one to take it"
             f" from the list. Item {item_id}.",
-            link="/admin",
+            link="/admin?tab=experts",
             roles=("admin",),
         )
     return None

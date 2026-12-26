@@ -484,4 +484,7 @@ function switchTab(id) {
 }
 
 for (const n of document.querySelectorAll('[data-tab]')) n.addEventListener('click', () => switchTab(n.dataset.tab));
+// A link, such as one in a notification, can name the tab: /admin?tab=nodes.
+const wanted = new URLSearchParams(location.search).get('tab');
+if ([...document.querySelectorAll('[data-tab]')].some((n) => n.dataset.tab === wanted)) switchTab(wanted);
 for (const b of document.querySelectorAll('[data-do]')) b.addEventListener('click', () => say(ACTIONS[b.dataset.do]));

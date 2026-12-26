@@ -26,7 +26,7 @@ Developers find examples and every detail in the [inference API](../developer/in
 
 ## Before a key ends
 
-The page shows in yellow which keys end in the next 14 days. Make a new key, put it into the program, and revoke the old one.
+The bell 🔔 tells you 14 days before, and the page shows in yellow which keys end soon. Make a new key, put it into the program, and revoke the old one.
 
 ## If somebody else may have seen a key
 
@@ -37,7 +37,7 @@ Press **Revoke** next to it at once, and make a new one. Revoking counts from th
 Under **🔑 API keys** in the admin console you see every key: whose it is, what it may do, when it was last used and how often. You never see the key itself.
 
 - **Find a key** by its name, its owner or its last four characters, for example when one turns up in a place where it shouldn't be. Then **Revoke** it.
-- **Accounts for machines** are for programs that belong to nobody in particular, such as a server that writes a report every night. Add an account, then press **New key** next to it. The account can't sign in and can use nothing but its keys.
+- **Accounts for machines** are for programs that belong to nobody in particular, such as a server that writes a report every night. Add an account, then press **New key** next to it. The account can't sign in and can use nothing but its keys. Administrators are told before such a key ends.
 - **Limits**: a key can be held to a number of requests a minute and a day.
 - Under **Settings** you choose how long a new key can last (a year unless you change it) and whether people can make keys for themselves.
 

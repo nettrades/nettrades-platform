@@ -205,7 +205,7 @@ def test_the_owner_is_told_once_before_a_key_ends(infra):
     )
     assert [(t.split("”")[0][13:], *rest) for t, *rest in told] == [
         ("a week, ending", p["user"], None, "/keys"),
-        ("machine", None, ["admin", "owner"], "/admin"),
+        ("machine", None, ["admin"], "/admin?tab=keys"),
         ("soon", p["user"], None, "/keys"),
     ]
     end = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=13)

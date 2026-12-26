@@ -157,6 +157,7 @@ nav:
       - Background Jobs: developer/background-jobs.md
       - Changes and Audit: developer/changes-and-audit.md
       - Settings and Retention: developer/settings-and-retention.md
+      - Notifications: developer/notifications.md
       - Files: developer/files.md
       - Questions to Experts: developer/expert-review.md
       - AI Router: developer/ai-router.md

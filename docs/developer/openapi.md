@@ -2557,6 +2557,29 @@ Successful Response
 
 
 
+## GET /notifications/unread
+
+Count Unread Notifications
+
+How many are new. Open pages ask this again and again.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## POST /notifications/{notification_id}/read
 
 Read Notification

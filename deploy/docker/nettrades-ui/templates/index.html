@@ -14,8 +14,10 @@
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/chat.css">
     <link rel="stylesheet" href="/static/experts.css">
+    <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/markdown.js"></script>
     <script defer src="/static/dom.js"></script>
+    <script defer src="/static/bell.js"></script>
     <script defer src="/static/ask-expert.js"></script>
     <script defer src="/static/chat.js"></script>
 </head>
@@ -66,6 +68,7 @@
                         <button id="export-chat">📥 Export Chat (Markdown)</button>
                     </div>
                 </div>
+                {% if user_name %}<div class="bell" id="bell"></div>{% endif %}
                 <button class="icon-btn" id="theme-toggle" title="Toggle theme">🌙</button>
 
                 <!-- Who is signed in, or "Sign in" -->

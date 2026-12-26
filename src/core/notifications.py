@@ -11,6 +11,9 @@
 #       clusters, the operational mode and providers belong to the whole
 #       Coordinator, so their notifications go to admin and operator.
 #
+#   An owner is told what every role is told, as an owner may do what every
+#   role may.
+#
 #   notify()      writes one. Given a cursor it writes inside the caller's
 #                 transaction, so the notification and the change it reports
 #                 commit or roll back together; given a pool it uses its own.
@@ -20,6 +23,7 @@
 #   list_for()    what one principal may see: its own, its workspaces' (each
 #                 read under tenancy.workspace_scope, so Row-Level Security
 #                 decides), and its roles'. Disabled principals see nothing.
+#   unread()      how many of them are new, in one short query: pages ask often.
 #   mark_read(), mark_all_read()
 #                 one read row per principal: a workspace or role
 #                 notification read by one member stays unread for the rest.
@@ -62,6 +66,8 @@ KINDS = (
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")
 MAX_LIST = 200
+# More than this many new ones aren't counted: "99+" says enough.
+MAX_COUNTED = 100
 _LINK = re.compile(r"^/[A-Za-z0-9/_.~?=&%-]{0,199}$")
 # Control characters. A title is one line, so it loses line breaks and tabs
 # too; a body keeps its line breaks.
@@ -115,7 +121,9 @@ def _checked(kind, severity, title, body, link, principal_id, workspace_id, role
         or link.startswith("//")
         or ".." in link
     ):
-        raise Invalid("link must be a path on the Coordinator, such as /nodes")
+        raise Invalid(
+            "link must be a page of the Coordinator, such as /admin?tab=nodes"
+        )
     audiences = [a for a in (principal_id, workspace_id, roles) if a is not None]
     if len(audiences) != 1:
         raise Invalid("name exactly one of principal_id, workspace_id and roles")
@@ -226,7 +234,7 @@ async def _membership(cur, principal_id: str):
         (principal_id,),
     )
     roles = sorted(r["role"] for r in await cur.fetchall())
-    return p, workspaces, roles
+    return p, workspaces, list(tenancy.TENANT_ROLES) if "owner" in roles else roles
 
 
 async def list_for(
@@ -272,6 +280,46 @@ async def list_for(
                         found += await cur.fetchall()
     found.sort(key=lambda r: (r["created_at"], r["notification_id"]), reverse=True)
     return found[:limit]
+
+
+_UNREAD = """
+WITH me AS (
+    SELECT CASE WHEN bool_or(role = 'owner') THEN %(every)s::text[]
+                ELSE coalesce(array_agg(role), '{}') END AS roles
+      FROM nettrades_tenant_role WHERE principal_id = %(who)s)
+SELECT count(*) FROM (
+    (SELECT 1 FROM nettrades_notification n
+      WHERE n.principal_id = %(who)s AND NOT {read} LIMIT %(most)s)
+    UNION ALL
+    (SELECT 1 FROM nettrades_notification n
+      WHERE n.workspace_id IN (SELECT workspace_id
+                FROM nettrades_workspace_membership WHERE principal_id = %(who)s)
+        AND NOT {read} LIMIT %(most)s)
+    UNION ALL
+    (SELECT 1 FROM nettrades_notification n
+      WHERE n.roles && (SELECT roles FROM me) AND NOT {read} LIMIT %(most)s)) new
+WHERE EXISTS (SELECT 1 FROM nettrades_principal
+               WHERE principal_id = %(who)s AND disabled_at IS NULL)
+""".replace(
+    "{read}",
+    "EXISTS (SELECT 1 FROM nettrades_notification_read r"
+    " WHERE r.notification_id = n.notification_id AND r.principal_id = %(who)s)",
+)
+
+
+async def unread(pool, principal_id: str) -> int:
+    """How many notifications are new to principal_id, up to MAX_COUNTED."""
+    principal_id = tenancy._check_id(principal_id, "prn", "principal_id")
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            _UNREAD,
+            {
+                "who": principal_id,
+                "every": list(tenancy.TENANT_ROLES),
+                "most": MAX_COUNTED,
+            },
+        )
+        return min((await cur.fetchone())[0], MAX_COUNTED)
 
 
 async def _visible(cur, principal_id: str, notification_id: str) -> bool:
@@ -365,7 +413,7 @@ async def node_offline(node) -> None:
             severity="warning",
             title=f"NODE {_node_name(node)} is offline",
             body=f"NODE {node_id[:100]} stopped answering its health checks.",
-            link="/nodes",
+            link="/admin?tab=nodes",
             roles=OPERATORS,
         )
         _reported_offline.add(node_id)
@@ -383,7 +431,7 @@ async def node_online(node) -> None:
             kind="node_online",
             title=f"NODE {_node_name(node)} is back online",
             body=f"NODE {node_id[:100]} answers its health checks again.",
-            link="/nodes",
+            link="/admin?tab=nodes",
             roles=OPERATORS,
         )
         _reported_offline.discard(node_id)
