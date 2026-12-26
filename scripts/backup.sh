@@ -489,7 +489,10 @@ if [[ "$REMOTE" == true ]]; then
         fi
 
         # Retention policy: 7 daily, 4 weekly, 12 monthly.
-        if restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune; then
+        # Every archive has a name and a date tag of its own, and restic keeps
+        # the rule for each path by itself unless told to group by computer.
+        if restic forget --tag nettrades --group-by host \
+            --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --prune; then
             log_success "Retention policy applied"
         else
             log_warning "restic forget failed — retention not applied"

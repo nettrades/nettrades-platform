@@ -227,6 +227,32 @@ def test_backup_refuses_to_start_without_enough_free_space(stack, tmp_path):
     assert not bk.exists() or not list(bk.glob("nettrades-backup-*"))
 
 
+def test_old_copies_at_the_other_place_are_removed_across_archives(stack, tmp_path):
+    """Every archive has a name of its own, and restic applies the rule for old
+    copies to each path by itself unless it is told to group by computer."""
+    s = stack
+    seed(s)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "restic").write_text(f'#!/bin/sh\necho "$@" >> {tmp_path}/restic.log\n')
+    (tools / "restic").chmod(0o755)
+    s.env["PATH"] = f"{tools}:{s.env['PATH']}"
+    with (s.dd / ".env").open("a") as env:
+        env.write("BACKUP_REPOSITORY=/elsewhere\nBACKUP_PASSWORD=x\n")
+    r = s.script("backup.sh", "--auto", "--remote", "--output-dir", str(tmp_path / "b"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    calls = (tmp_path / "restic.log").read_text().splitlines()
+    forget = next(c.split() for c in calls if c.startswith("forget"))
+    assert forget[forget.index("--group-by") + 1] == "host"
+    assert forget[forget.index("--tag") + 1] == "nettrades"
+    for keep in (
+        ["--keep-daily", "7"],
+        ["--keep-weekly", "4"],
+        ["--keep-monthly", "12"],
+    ):
+        assert forget[forget.index(keep[0]) + 1] == keep[1]
+
+
 def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
     """#235: backup.sh reminds about the recovery kit; restore.sh
     --recovery-kit checks the kit before changing anything, then restores
