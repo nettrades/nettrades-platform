@@ -17,6 +17,12 @@ function tellUpdate({ notice, status, version }) {
     showToast(`Restart to finish the update to NETTRADES ${versionLabel(version)}. It also installs when you close the app.`, 'info', 3600_000, ['Restart now', restartForUpdate], 'Later');
 }
 
+/** A new major version, once. */
+function tellMajor({ status, version, tell }) {
+    if (status !== 'waiting' || !tell) return;
+    showToast(`NETTRADES ${versionLabel(version)} is there. It is a new major version, so you decide.`, 'info', 3600_000, ['Look at it', () => switchTab('updates')], 'Later');
+}
+
 /** Says when the Coordinator had to answer from another place than usual. */
 const ROUTING_LOOK_MS = 15_000;
 let lastEvent = null;
@@ -43,6 +49,7 @@ async function watchRouting() {
     watchDownloads();
     offerWelcome();
     window.api.onUpdateStatus(tellUpdate);
+    window.api.onUpdateStatus(tellMajor);
     tellUpdate(await ask('getUpdateStatus'));
     setInterval(watchRouting, ROUTING_LOOK_MS);
 }());

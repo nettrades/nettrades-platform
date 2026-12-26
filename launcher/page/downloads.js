@@ -8,7 +8,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global h, fill, icon, state, views, head, action, chip, empty, meter, ask, reason, showToast, switchTab, menuNote, modelStore, chatWith, comingModel, ModelsView, DeployView, versionLabel */
-/* exported openDeployStep, updateText, restartForUpdate, watchDownloads */
+/* exported openDeployStep, updateText, majorButtons, restartForUpdate, watchDownloads */
 
 let deployRun = null; // what deploy-control.js does, or did last
 let launcherUpdate = null; // the answer of updateStateGet
@@ -24,13 +24,24 @@ function updateText(u) {
     const version = u.version || '(new)';
     const when = u.checkedAt ? `, checked ${new Date(u.checkedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : '';
     return {
-        mode: u.enabled ? 'They come by themselves. Only an administrator can turn them off.' : `Updates do not come by themselves: ${u.reason || 'unknown reason'}.`,
+        mode: u.status === 'waiting' ? '' : u.enabled ? 'They come by themselves. Only an administrator can turn them off.' : `Updates do not come by themselves: ${u.reason || 'unknown reason'}.`,
         state: u.downloaded || u.status === 'downloaded' ? `Version ${version} is ready. It installs when NETTRADES closes or restarts.`
             : u.status === 'downloading' ? `Version ${version} is being downloaded${typeof u.percent === 'number' ? `: ${u.percent}%` : ''}.`
+                : u.status === 'waiting' ? `Version ${version} is there. It is a new major version, so something can work differently. It comes only when you say so.`
                 : u.status === 'checking' ? 'Looking for a new version…' : u.status === 'uptodate' ? `Up to date${when}.`
                     : u.status === 'error' ? `The last try failed: ${u.error || 'unknown error'}${when}.` : '',
     };
 }
+
+/** What a person can do about a new major version. */
+const majorButtons = (u, after = () => {}) => [
+    action(`Get version ${u.version}`, async () => {
+        const r = await ask('updateApprove', u.version);
+        showToast(r.success ? 'It is on its way. You can go on working.' : `Not done: ${reason(r)}`, r.success ? 'success' : 'error', 9000);
+        await after();
+    }, 'btn-primary'),
+    action('What changes', () => window.api.openExternal('https://github.com/nettrades/nettrades-platform/releases')),
+];
 
 async function restartForUpdate() {
     const r = await ask('installUpdateNow');
@@ -48,7 +59,8 @@ views.downloads = function () {
     page.draw = () => {
         const rows = [];
         const u = launcherUpdate;
-        if (u && (u.downloaded || u.status === 'downloading')) {
+        if (u && u.status === 'waiting') rows.push(line('refresh', `NETTRADES Launcher ${versionLabel(u.version)}`, h('p', {}, updateText(u).state), majorButtons(u)));
+        else if (u && (u.downloaded || u.status === 'downloading')) {
             rows.push(line('refresh', `NETTRADES Launcher ${versionLabel(u.version)}`, [h('p', {}, updateText(u).state), u.status === 'downloading' && meter(u.percent || 0, 'Update of the Launcher')],
                 u.downloaded && action('Restart now', restartForUpdate, 'btn-primary')));
         }
@@ -73,7 +85,7 @@ function drawDownloads() {
     const updating = launcherUpdate && launcherUpdate.status === 'downloading' ? { percent: launcherUpdate.percent || 0 } : null;
     const now = model || updating;
     if (now) menuNote('downloads', `${Math.round(now.percent)}%`, meter(now.percent, 'Download'));
-    else menuNote('downloads', deployRun && deployRun.running ? '…' : '', (modelStore.state.ready.length > 0 || (launcherUpdate && launcherUpdate.downloaded)) ? h('span', { class: 'nav-dot', title: 'Something is ready' }) : null);
+    else menuNote('downloads', deployRun && deployRun.running ? '…' : '', (modelStore.state.ready.length > 0 || (launcherUpdate && (launcherUpdate.downloaded || launcherUpdate.status === 'waiting'))) ? h('span', { class: 'nav-dot', title: 'Something is ready' }) : null);
 }
 
 /** Called once, when the page starts. */

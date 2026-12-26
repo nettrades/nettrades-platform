@@ -6,7 +6,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, state, views, head, action, chip, facts, setting, versionLabel, ask, reason, showToast, showWelcome, switchTab, setViewLevel, updateText, restartForUpdate, openDeployStep, forgetDownloadPrefs,
+/* global h, fill, state, views, head, action, chip, facts, setting, versionLabel, ask, reason, showToast, showWelcome, switchTab, setViewLevel, updateText, majorButtons, restartForUpdate, openDeployStep, forgetDownloadPrefs,
    DownloadSites, ModeSwitch, PolicyView, SellingView */
 /* exported operationalMode */
 
@@ -68,7 +68,7 @@ views.settings = page('General', 'How the Launcher looks and starts.', async (ag
 
 const hour = (h24) => `${String(h24).padStart(2, '0')}:00`;
 
-views.updates = page('Updates', 'New versions come in the background. Your chats, models and settings stay.', async (again) => {
+views.updates = page('Updates', 'New versions come in the background. You are asked only before a new major version. Your chats, models and settings stay.', async (again) => {
     const [r, plan, coordinator] = await Promise.all([ask('updateStateGet'), ask('updatePlanGet'), ask('coordinatorUpdates')]);
     const update = r.success ? r : null;
     const words = updateText(update);
@@ -83,6 +83,7 @@ views.updates = page('Updates', 'New versions come in the background. Your chats
         rows(
             setting(`NETTRADES ${versionLabel(update ? update.current : state.version)}`, [words.state, words.mode].filter(Boolean).join(' '),
                 update && update.downloaded ? action('Restart now', restartForUpdate, 'btn-primary', { id: 'restart-now' })
+                    : update && update.status === 'waiting' ? h('div', { class: 'buttons' }, majorButtons(update, again))
                     : update && update.enabled && action('Look now', async () => { const c = await ask('checkForUpdate'); if (!c.success) showToast(reason(c), 'error', 9000); await again(); }, '', { id: 'check-now' })),
             update && update.enabled && setting('Restart by itself at night', 'An update that is ready is installed then, and the Launcher opens again. It waits while the computer is used, or while an answer, a download or an installation is on its way.',
                 toggle('Restart by itself at night', restart, (on) => save({ restart: on }), { id: 'night-restart' })),
@@ -90,7 +91,7 @@ views.updates = page('Updates', 'New versions come in the background. Your chats
         h('h3', {}, 'The Coordinator on this computer'),
         coordinator.success ? h('div', {}, h('pre', { id: 'coordinator-updates' }, coordinator.text), h('div', { class: 'buttons section' },
             action('Update now', () => openDeployStep({ action: 'update' })),
-            action('How to change the hours', () => window.api.openExternal('https://github.com/nettrades/nettrades-platform/blob/main/docs/developer/coordinator-updates.md'), 'btn-plain')))
+            action('Choose when, and approve a new major version', () => switchTab('org-updates'), 'btn-plain')))
             : h('p', { class: 'muted' }, reason(coordinator)),
         h('p', { class: 'muted' }, 'Computers that joined a Coordinator get their updates from it.'),
     ];

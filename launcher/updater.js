@@ -31,6 +31,9 @@
 //   asks for the notice for security releases; release metadata does not
 //   mark them yet, so every pending update gets it after 24 h.
 //
+//   A new major version (#602) isn't even downloaded until the person says so,
+//   once (askFirst). Everything else comes without a question.
+//
 //   Turning automatic updates off is for administrators only (ADR-041):
 //   NETTRADES_DISABLE_AUTO_UPDATE=1, or a managed policy the person can't
 //   change (managedPolicy): on Linux /etc/nettrades/launcher-policy.json,
@@ -67,6 +70,19 @@ function noticeDue({ downloadedAt, now } = {}) {
     if (typeof downloadedAt !== 'number' || !Number.isFinite(downloadedAt)) return false;
     if (typeof now !== 'number' || !Number.isFinite(now)) return false;
     return now - downloadedAt >= NOTICE_AFTER_MS;
+}
+
+const majorOf = (version) => { const m = /^v?(\d+)\./.exec(String(version)); return m ? Number(m[1]) : null; };
+
+/**
+ * True when a person says first whether this version may come (#602). Patches
+ * and minor versions come by themselves; a new major version may change how
+ * something works. approved is the major version that they agreed to.
+ */
+function askFirst({ current, version, approved } = {}) {
+    const [now, next] = [majorOf(current), majorOf(version)];
+    if (now === null || next === null) return true;
+    return next > now && next !== approved;
 }
 
 const POLICY_FILES = {
@@ -187,6 +203,6 @@ function plainError(message) {
 
 module.exports = {
     IDLE_SECONDS,
-    updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
+    askFirst, majorOf, updateSupport, plainError, packageType, noticeDue, restartDue, planOf, validPlan, managedPolicy, POLICY_FILES, POLICY_REG_KEY,
     CHECK_INTERVAL_MS, FIRST_CHECK_DELAY_MS, NOTICE_AFTER_MS, NOTICE_CHECK_INTERVAL_MS,
 };

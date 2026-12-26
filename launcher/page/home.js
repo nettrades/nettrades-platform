@@ -105,7 +105,7 @@ views.home = function () {
                 : tile('organisation', 'For a team', h('p', { class: 'muted' }, 'One AI for several people, with accounts, documents and a web address of your own. It runs on this computer or on a server.'),
                     action('See how', () => switchTab('deploy'))),
             tile('refresh', 'Updates', update ? h('p', { class: 'muted' }, updateText(update).state || updateText(update).mode) : h('p', { class: 'muted' }, 'Looking…'),
-                update && update.downloaded ? action('Restart now', restartForUpdate, 'btn-primary') : action('Update settings', () => switchTab('updates'))));
+                update && update.downloaded ? action('Restart now', restartForUpdate, 'btn-primary') : update && update.status === 'waiting' ? action('Look at it', () => switchTab('updates'), 'btn-primary') : action('Update settings', () => switchTab('updates'))));
     }
 
     const draw = () => { drawHero(); drawAttention(); drawTiles(); };

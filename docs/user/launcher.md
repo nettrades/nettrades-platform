@@ -26,6 +26,8 @@ At first you see what you need on your own computer. **Show all screens**, at th
 
 New versions come by themselves, in the background, and are installed when you close NETTRADES. Your chats, models and settings stay.
 
+A new **major** version, such as 2.0 after 1.9, can change how something works. NETTRADES tells you once, and gets it only when you press **Get version 2.0**. You find it on *Home* and in *Settings, Updates*.
+
 If you leave the Launcher open for days, turn on **Settings, Updates, Restart by itself at night**, and choose the hours. It waits while you use the computer, and while an answer, a download or an installation is on its way.
 
 ## For a team
