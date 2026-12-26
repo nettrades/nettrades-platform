@@ -9,6 +9,10 @@
 //   every request and records the host. Chromium never sends requests for
 //   this computer (localhost) to a proxy, so anything recorded is outside.
 //
+//   No other program can be found while it starts (an empty PATH): on a new
+//   computer there is no Docker, no WSL and no Python, and the Launcher must
+//   start all the same (ADR-025).
+//
 //   Prints a JSON summary and exits 1 when a host was contacted, or when the
 //   Launcher did not start.
 //
@@ -47,12 +51,15 @@ async function main() {
     // A profile and home folder of its own: a first start, and nothing of the
     // person running this test is read or changed.
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'nt-first-start-'));
+    const empty = path.join(home, 'no-programs');
+    fs.mkdirSync(empty);
     const args = [ROOT, `--proxy-server=${address}`, `--user-data-dir=${path.join(home, 'profile')}`];
     if (process.platform === 'linux') args.push('--no-sandbox', '--ozone-platform=x11');
     const child = spawn(require('electron'), args, {
         env: {
             ...process.env,
             HOME: home,
+            PATH: empty,
             XDG_CONFIG_HOME: path.join(home, 'config'),
             XDG_CACHE_HOME: path.join(home, 'cache'),
             XDG_DATA_HOME: path.join(home, 'data'),
