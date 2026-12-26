@@ -17,6 +17,9 @@
 # Docker's signing key, as published in https://docs.docker.com/engine/install/
 readonly NETTRADES_DOCKER_KEY="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
 
+# gVisor's signing key (https://gvisor.dev/docs/user_guide/install/)
+readonly NETTRADES_GVISOR_KEY="6F1DF85E3A71C24918E727D56FC6D554E32BD943"
+
 # nettrades_add_apt_repository NAME KEY_URL FINGERPRINT REPOSITORY
 #   NAME         names the files: keyrings/NAME.asc and sources.list.d/NAME.list
 #   KEY_URL      where the signing key is downloaded from
@@ -99,4 +102,11 @@ nettrades_add_docker_repository() {
     nettrades_add_apt_repository docker \
         "https://download.docker.com/linux/$distribution/gpg" "$NETTRADES_DOCKER_KEY" \
         "https://download.docker.com/linux/$distribution $suite stable"
+}
+
+# gVisor's own repository.
+nettrades_add_gvisor_repository() {
+    nettrades_add_apt_repository gvisor \
+        "https://gvisor.dev/archive.key" "$NETTRADES_GVISOR_KEY" \
+        "https://storage.googleapis.com/gvisor/releases release main"
 }
