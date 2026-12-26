@@ -154,6 +154,17 @@ const allKeys = [
 ].map((k) => ({ scopes: ['agents'], workspace_name: 'Default', workspace_archived: false, revoked: false, in_use: true, last_used_at: null, total_requests: 0, quota_per_minute: null, quota_per_day: null, ...k }));
 
 // Whether the models treat people alike: a stand-in for src/core/routes/fairness.py.
+const tokensAsked = [];
+const JOIN = 'nte2.the-join-token';
+const openTokens = [{ id: 4, role: 'rpc_worker', expires_at: '2026-12-27T10:00:00Z', created_by_name: `Ada ${EVIL}` }];
+function enrolmentTokens(method, path, body) {
+    if (method !== 'GET') tokensAsked.push([method, path, body && JSON.parse(body)]);
+    if (path.endsWith('/revoke')) { openTokens.shift(); return [{ status: 'revoked' }]; }
+    if (method === 'GET') return [{ tokens: openTokens }];
+    openTokens.unshift({ ...openTokens[0], id: 5, role: JSON.parse(body).role });
+    return [{ id: 5, token: 'the-token', join_token: JOIN, ca_pin: 'sha256:abcd' }, 201];
+}
+
 const usageAsked = [];
 function usage(path) {
     usageAsked.push(path);
@@ -246,6 +257,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         }
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
+        if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
@@ -581,6 +593,23 @@ app.whenReady().then(async () => {
     await press(labelled(machineRow('Door'), 'Close account'));
     await press(`${machineRow('Door')}.querySelector('.btn-danger')`);
     await p.until('that it is closed', `${keysSay} === 'The account Door is closed, and its keys are revoked.' && !${machineRow('Door')}`);
+
+    // The tokens with which computers join.
+    await press("document.querySelector('[data-tab=nodes]')");
+    const joins = "document.getElementById('node-tokens')";
+    await p.until('the open token', `${joins}.textContent.includes('Token 4 · GPU worker · until') && ${joins}.textContent.includes('made by Ada <img')`);
+    await press(labelled(joins, 'Make a token'));
+    await p.until('the new one', `${joins}.querySelector('.token-new').textContent.includes('${JOIN}') && ${joins}.querySelectorAll('li').length === 2`);
+    checks.aTokenIsShown = JSON.stringify(tokensAsked) === '[["POST","/nodes/enrolment-tokens",{"role":"rpc_worker","ttl_seconds":86400}]]' && await p.js(`${harmless} && ${joins}.textContent.includes('sha256:abcd')`);
+    if (process.env.SHOTS) {
+        await p.js(`${joins}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/node-tokens.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(labelled(joins, 'Hide'));
+    checks.theTokenIsGone = await p.js(`!document.documentElement.outerHTML.includes('${JOIN}')`);
+    await press(labelled(joins, 'Revoke'));
+    await p.until('that it is revoked', `${joins}.textContent.includes('Token 5 is revoked.') && ${joins}.querySelectorAll('li').length === 1`);
 
     // How much the models are used.
     await press("document.querySelector('[data-tab=usage]')");
