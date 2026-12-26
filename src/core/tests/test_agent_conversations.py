@@ -37,7 +37,6 @@ def engine(monkeypatch):
         return "sovereign"
 
     monkeypatch.setattr(operational_mode, "refresh", mode)
-    monkeypatch.setattr(supervisor, "get_inference_backend", lambda: {"type": "gpu"})
     yield engine
     LLMFactory().clear_cache()
     engine.close()
@@ -143,10 +142,9 @@ def test_messages_as_other_programs_send_them(engine):
     )
 
 
-def test_a_note_of_the_platform_is_not_the_question(engine, monkeypatch):
-    monkeypatch.setattr(supervisor, "get_inference_backend", lambda: {"type": "cpu"})
-    after = turn(said("How long is a day on Mars?"))
-    assert "Note" in after["messages"][-1]["content"]
+def test_what_comes_after_the_question_is_not_the_question(engine):
+    """A note that a program has put behind it, for example."""
+    turn(said("How long is a day on Mars?", "Note: the answer may take a while."))
     assert engine.asked[-1]["messages"] == said("How long is a day on Mars?")
 
 

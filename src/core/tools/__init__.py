@@ -6,29 +6,10 @@
 # FILE: src/core/tools/__init__.py
 #
 # PURPOSE:
-#   This file makes the tools directory a Python package so that
-#   agent files can import the inference backend and other utilities using:
-#       from tools import get_inference_backend, make_llm_for_track
+#   Makes this directory a Python package: the tools of the agents, such as
+#   odoo_tools.py, and the chat client of the NODEs (llm_factory.py).
 #
+#   An agent asks a model with placement.ask(), never with a client of its
+#   own: the AI Router chooses the engine, within the administrator's rule for
+#   the models and the operational mode.
 # =============================================================================
-
-# -----------------------------------------------------------------------------
-# Import the inference backend for public API
-# The backend detection is now unified in inference.py, which provides
-# a zero-latency health-checked dictionary-returning function.
-# -----------------------------------------------------------------------------
-from .inference import get_inference_backend, make_llm_for_track
-
-# -----------------------------------------------------------------------------
-# Define what is exported when someone does "from tools import *"
-# -----------------------------------------------------------------------------
-__all__ = [
-    'get_inference_backend',
-    'make_llm_for_track',
-]
-
-# -----------------------------------------------------------------------------
-# Package metadata
-# -----------------------------------------------------------------------------
-__version__ = '1.0.0'
-__description__ = 'NETTRADES core tools for inference, LLM, and utilities.'

@@ -26,6 +26,7 @@ import engine_errors
 import engine_stats
 import inference_api
 import inference_providers as ip
+import model_rules
 import operational_mode
 import placement
 import router_policy
@@ -61,7 +62,7 @@ def provider(name, *, models=(BIG,), ceiling="network", **extra):
 class World:
     """The engines, and what was measured about them, for one test."""
 
-    def __init__(self, *providers, local=(BIG,), queue_target=4, **policy):
+    def __init__(self, *providers, local=(BIG,), queue_target=4, rule=None, **policy):
         self.time = 1000.0
         self.stats = engine_stats.EngineStats(lambda: self.time)
         self.queue = placement.LocalQueue(queue_target)
@@ -70,8 +71,9 @@ class World:
             registry=ip.Registry.of(providers),
             queue=self.queue,
             policy=router_policy.DEFAULTS | policy,
+            rule=model_rules.OPEN | (rule or {}),
             stats=self.stats,
-            local_models=set(local) if local is not None else None,
+            local_models=frozenset(local),
         )
 
     def measured(self, engine, first_ms, *, model=BIG, token_ms=10, size=0):
@@ -355,23 +357,11 @@ def test_auto_without_a_list_is_the_default_model(monkeypatch):
     assert w.plan(None).first.model == BIG
 
 
-def test_the_nodes_default_model_is_a_model(monkeypatch):
-    """ "auto" as the default asks for a choice; the NODEs don't have it."""
-    monkeypatch.setenv("NETTRADES_DEFAULT_MODEL", "auto")
-    monkeypatch.setenv("MODEL_NAME", SMALL)
-    assert placement.local_default() == SMALL
-    monkeypatch.delenv("MODEL_NAME")
-    assert placement.local_default() is None
-
-
 def test_auto_does_not_count_on_models_the_nodes_may_not_have():
-    """Without a list of the NODEs' models they take any name, so the names
-    in the automatic choice say nothing about them; their default does."""
-    w = World(local=None, auto_models=[entry(BIG), entry(SMALL)])
-    with pytest.raises(placement.NoPlacement):
-        w.plan("auto")
-    w.now = placement.dataclasses.replace(w.now, local_default=SMALL)
-    assert chosen(w) == ("NODEs", SMALL)
+    models = [entry(BIG), entry(SMALL)]
+    with pytest.raises(placement.NoPlacement, match="no NODE serves|no registered"):
+        World(local=(), auto_models=models).plan("auto")
+    assert chosen(World(local=(SMALL,), auto_models=models)) == ("NODEs", SMALL)
 
 
 # -----------------------------------------------------------------------------
@@ -1330,7 +1320,7 @@ def test_the_router_is_measured_for_prometheus(running):
 def test_the_graph_path_fails_over_as_well(running):
     async def general():
         state = {"model": BIG, "messages": [{"role": "user", "content": QUESTION}]}
-        result = await placement.answer(state, lambda: None)
+        result = await placement.answer(state)
         return state, result
 
     running.engines.how["alpha"] = 503
@@ -1354,10 +1344,11 @@ def test_the_graph_path_fails_over_as_well(running):
 
 def test_the_graph_path_goes_on_without_a_local_model(running, monkeypatch):
     monkeypatch.setenv("NETTRADES_LOCAL_MODELS", BIG)
+    monkeypatch.setattr(placement, "nodes_model", lambda: None)
 
     async def general():
         state = {"model": BIG, "messages": [{"role": "user", "content": QUESTION}]}
-        return await placement.answer(state, lambda: None)
+        return await placement.answer(state)
 
     assert running.client.portal.call(general) == {"analysis": "from alpha"}
     assert placement.stats().resting(placement.NODES, BIG) == 0

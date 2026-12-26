@@ -7,6 +7,7 @@ from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
 from .metrics import router as metrics_router
+from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
 from .routing import router as routing_router
 from .threads import router as threads_router
@@ -22,4 +23,5 @@ __all__ = [
     "inference_router",
     "notifications_router",
     "routing_router",
+    "model_rules_router",
 ]

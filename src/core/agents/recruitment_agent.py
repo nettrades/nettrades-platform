@@ -22,12 +22,9 @@
 #   The import paths have been updated to point to src.core.tools
 #   (where the inference and Odoo tools live).
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation inside rank_candidates(), using
-#     make_llm_for_track(state["inference_track"]). Previously the LLM was
-#     constructed at factory time and pinned to whichever backend was
-#     healthy when the LangGraph process started, which meant the
-#     supervisor's track selection had no effect on the actual backend used.
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 # =============================================================================
 
 import json
@@ -35,7 +32,7 @@ import logging
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (
     crm_lead_create,
     hr_job_search,
@@ -69,9 +66,7 @@ def create_recruitment_agent() -> StateGraph:
     3. rank_candidates - Rank candidates using LLM
     4. create_leads - Create CRM leads for top matches
 
-    The LLM client is constructed inside rank_candidates() on every
-    invocation, using the inference track the supervisor selected
-    (state["inference_track"]).
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -144,11 +139,6 @@ def create_recruitment_agent() -> StateGraph:
 
         This node constructs a prompt with the job description and
         candidate list, sends it to the LLM, and parses the rankings.
-
-        The LLM is created per-invocation from the inference track the
-        supervisor chose. If the track is 'dynamo', requests go to the
-        data-centre GPU; if 'rpc', to the office RPC cluster; if 'local',
-        to the single-node CPU fallback.
         """
         job = state.get("job", {})
         candidates = state.get("candidates", [])
@@ -176,31 +166,27 @@ def create_recruitment_agent() -> StateGraph:
         """
 
         try:
-            # Construct the LLM for this invocation based on the track
-            # selected by the supervisor. Lower temperature for more
-            # deterministic results.
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            _logger.debug(f"LLM response: {response.content}")
+            # Lower temperature for more deterministic results.
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
 
             # Parse the JSON response
             # The LLM might return the JSON in a code block or with extra text
-            content = response.content
             # Try to extract JSON from the response
             import re
 
-            json_match = re.search(r"\[.*\]", content, re.DOTALL)
+            json_match = re.search(r"\[.*\]", reply, re.DOTALL)
             if json_match:
                 rankings = json.loads(json_match.group())
             else:
-                rankings = json.loads(content)
+                rankings = json.loads(reply)
 
             state["rankings"] = rankings
             _logger.info(f"Ranked {len(rankings)} candidates")
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except json.JSONDecodeError as e:
             _logger.error(f"Failed to parse LLM response: {e}")
-            _logger.debug(f"Response content: {response.content}")
             state["rankings"] = []
 
         except Exception as e:

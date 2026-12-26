@@ -102,8 +102,11 @@ chats belong to their signed-in account, not to the computer.
 Installer registers the service. Uninstaller removes it.
 
 ## Model selection
-Standalone NODE: the user selects a model from the in-app catalog.
-Joined NODE (enrolled with a Coordinator): the Coordinator's policy selects the model for governed requests. The NODE can still serve local requests on its own model. The Launcher displays the mode clearly: "Local mode — you choose the model" vs. "Governed mode — your Coordinator chooses the model."
+- **A NODE on its own:** the person at the computer chooses, from the in-app catalogue.
+- **A NODE with a Coordinator:** the person still chooses the model of the chat on this computer. For everything that goes through the Coordinator, the administrator's [rule](model-rules.md) counts.
+- **A computer in an RPC cluster:** its graphics card works for the cluster's one model, which the administrator chooses for everyone ([RPC clusters](rpc-clusters.md)).
+
+The reasons, and what vLLM, SGLang and NVIDIA Dynamo allow, are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 
 ## Security
 - Daemon binds only to `127.0.0.1` (never `0.0.0.0`).
@@ -630,10 +633,12 @@ nettrades-netsvc install --role worker --rpc-host 10.8.0.2 \
   account, `--rpc-account` (default `nettrades-rpc`), with the video and
   render groups. If that account is missing, `rpc-server` is not started.
   Under the per-user service it runs as that user.
-- `rpc-server` is not in the NODE bundle. Use the CUDA or ROCm build from
-  `scripts/builds/llama-rpc`, at the same llama.cpp version as the
-  Coordinator, and give its path with `--rpc-bin`. AMD cards that need
-  `HSA_OVERRIDE_GFX_VERSION` take it from the service's environment.
+- `rpc-server` is not in the NODE bundle. `scripts/install-spoke.sh` builds
+  it for the computer's graphics cards. By hand, take the same release of
+  llama.cpp as the Coordinator's engine
+  ([RPC fabric](rpc-fabric.md#the-same-release-everywhere)) and give its path
+  with `--rpc-bin`. AMD cards that need `HSA_OVERRIDE_GFX_VERSION` take it
+  from the service's environment.
 - `install` checks every flag before it stops the running service, so a
   mistake leaves the installed service as it was. On Windows, `install`
   accepts only `--grant-user`; the worker role is installed on Linux.

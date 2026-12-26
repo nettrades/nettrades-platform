@@ -23,7 +23,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | Capability | Hosted assistants (late 2026) | NETTRADES approach | Tier | Status |
 |---|---|---|---|---|
 | Chat with reasoning, long context | Yes; up to 1M tokens | Open-weight models on llama.cpp and data-centre engines; context limited by the model and VRAM; admission by VRAM (#102) | N, C | partly |
-| Model choice | Yes, also automatic | Model catalogue with model identity (ADR-045); per-workspace allow-lists. Automatic: the model `auto` lets the [AI Router](ai-router.md) choose from the administrator's list (#435) | N, C | partly |
+| Model choice | Yes, also automatic | Model catalogue with model identity (ADR-045). The administrator [decides which model answers](model-rules.md): one for everything, a list, or any; for everyone or per workspace (#437). Automatic: the model `auto` lets the [AI Router](ai-router.md) choose from the administrator's list (#435) | N, C | partly: the web chat and the NODE don't follow the rule yet |
 | Files and documents in chat | Yes | Text extraction exists (`/api/attachments/extract`); add the file store (#274), parsing of PDF, office documents and spreadsheets, and citations | C | partly |
 | **Projects** with shared files and instructions | Yes | Workspaces (#29) plus projects inside them: files, instructions, members, chats. Not the old Odoo `nettrades.project`, which becomes an *engagement* (ADR-043 decision 10) | C | new |
 | **Knowledge base and search** over the organisation's documents (RAG) | Yes, through connectors and projects | Ingestion from the file store and connectors, chunking, embeddings on local GPUs, pgvector (already in the postgres image), hybrid search, citations, per-document access through RLS | C | new |
@@ -54,7 +54,7 @@ The status column covers NETTRADES today: **have** (on `main`), **partly**, **pl
 | Works fully offline, on hardware you own | No data leaves; no outage or price change from a vendor | have (NODE) |
 | Data classes that decide where work may run (ADR-037) | One rule for people, agents and the marketplace | partly: NODEs and data-centre engines (#250) |
 | An AI router over all of the organisation's engines | The quickest engine that may serve a request, and the next one when it fails ([AI Router](ai-router.md)) | have (C, #435) |
-| Pooling hardware: NODEs, RPC clusters, data-centre engines | A big model across several ordinary computers | partly |
+| Pooling hardware: NODEs, RPC clusters, data-centre engines | A big model across several ordinary computers ([RPC clusters](rpc-clusters.md)) | partly: the AI Router uses RPC clusters and data-centre engines; single NODEs as its engines are next |
 | **GPU marketplace**: buy capacity, sell spare capacity safely | Lower cost; idle GPUs earn money; strict isolation (gVisor, data residency) | planned (#201–#212) |
 | **Ask Someone**: an expert in the organisation, or a paid outside expert | Human judgement where AI isn't enough | planned (#238; HUB) |
 | **The expert loop**: reviews become training data, evaluated fine-tunes | The organisation's own models improve on its own work | planned (#238, #239) |
@@ -86,6 +86,7 @@ Each use case names the people involved, what they do, and what the platform nee
 - **UC-10: Scheduled work.** Every Monday an assistant summarises last week's tickets from the connected system and posts the summary. *Needs:* scheduler (#273), connectors, notifications.
 - **UC-11: Ask an expert inside the organisation.** An AI answer about a regulation is marked "needs review". A qualified colleague reviews and corrects it; the corrected answer goes into the knowledge base and the training set. *Needs:* expert loop stage A (#238).
 - **UC-12: The organisation's own model improves.** Monthly, the reviewed answers train a LoRA adapter. It passes the evaluation gate and is rolled out to one workspace first. *Needs:* expert loop B–C (#239).
+- **UC-12a: Only the organisation's own model.** The administrator lets the model trained on the organisation's own data answer everything, so that answers stay consistent. An old application still asks for another model by name; the organisation's model answers it, and the record shows both names. When a new version is ready, the administrator tries it in one workspace, then switches everyone, and can switch back. *Needs:* [the rule for the models](model-rules.md) (have on the API), its screens, a trained model (#239).
 - **UC-13: Acting in business systems.** "Create the quote in the ERP for customer X." The agent drafts it, shows the change, asks for approval, writes it with an idempotency key, and can undo it. *Needs:* Connector Gateway with transaction control (#267, #268), approvals.
 - **UC-14: Several sites.** Two sites peer their Coordinators, sharing models and spare capacity, while data stays at each site. *Needs:* federation (ADR-040).
 

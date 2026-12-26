@@ -239,9 +239,6 @@ nettrades-netsvc/x86/
 deploy/docker/hub-manifest.json
 deploy/docker/rpc.env
 
-# Keep the example (if you want one) — explicitly un-ignore it
-!deploy/docker/rpc.env.example
-
 # -----------------------------------------------------------------------------
 # OpenBao secret store — NEVER commit
 # -----------------------------------------------------------------------------

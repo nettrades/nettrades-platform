@@ -625,36 +625,22 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # and the installer's own writes under it fail with "Permission denied".
     mkdir -p "$HOME/.nettrades/backups"
 
-    # Ensure rpc.env exists BEFORE docker compose up. If this file is
-    # missing, Docker creates it as a directory when binding the mount
-    # into the master container, which breaks the RPC track and leaves a
-    # stale directory behind after `docker compose down`. The file is
-    # written with safe defaults: no backends, no split, master runs
-    # single-node. The scheduler overwrites it the first time a cluster
-    # is launched.
+    # rpc.env carries the Coordinator's orders to the engine of its RPC
+    # cluster (src/core/cluster_engine.py). It must exist BEFORE docker
+    # compose up: when it is missing, Docker makes a folder of that name for
+    # the mount. It starts without an order, and has no secrets: the engine
+    # reads it under an account of its own.
     RPC_ENV_FILE="$DEPLOY_DIR/rpc.env"
     if [[ ! -f "$RPC_ENV_FILE" ]]; then
-        log_info "Creating default rpc.env (RPC_BACKENDS empty)"
         cat > "$RPC_ENV_FILE" << 'RPC_ENV_EOF'
-# =============================================================================
-# llama.cpp RPC pipeline configuration
-# =============================================================================
-# This file is written by src/core/rpc_scheduler.py whenever the RPC
-# cluster topology changes. Do not edit it manually — the scheduler
-# will overwrite your changes on the next launch_cluster() or
-# restart_without_node() call.
-#
-# The master container reads this file at startup. When RPC_BACKENDS
-# is empty, the master runs single-node (no distributed offload).
-# =============================================================================
+# The Coordinator writes its orders for the RPC cluster's engine here
+# (docs/developer/rpc-clusters.md). None yet: no engine runs.
 RPC_BACKENDS=
-RPC_SPLIT=
-RPC_MASTER_MODEL=/models/deepseek-r1-distill-qwen-7b-q4_k_m.gguf
-RPC_N_GPU_LAYERS=0
 RPC_ENV_EOF
-        log_success "rpc.env created with safe defaults"
+        chmod 644 "$RPC_ENV_FILE"
+        log_success "rpc.env created (no RPC cluster yet)"
     else
-        log_info "rpc.env already exists — preserving operator configuration"
+        log_info "rpc.env already exists"
     fi
 
     # The hub's own hardware manifest, which langgraph-server bind-mounts

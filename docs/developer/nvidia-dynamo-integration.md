@@ -300,31 +300,20 @@ NVIDIA Dynamo exposes metrics at:
 | **Slow inference** | Check GPU utilisation and model size |
 
 
-## Integration with LangGraph
+## How requests reach Dynamo
 
-LangGraph agents use the inference backend through inference_tools.py:
+Register Dynamo's frontend as a [data-centre engine](inference-providers.md)
+with the models that its workers have. The [AI Router](ai-router.md) sends it
+the requests for these models, from applications and from the agents alike.
 
-```python
-
-from src.core.tools.inference_tools import get_inference_backend
-
-backend = get_inference_backend()  # Returns 'dynamo', 'vllm', or 'llama_cpp'
-response = await backend.invoke(messages)
-```
-
-## Integration with Bridge Routing
-
-Routing to Dynamo is owned by the Coordinator; the retired `nettrades_bridge` addon is not used:
-
-```python
-
-# The bridge returns a route decision
-decision = bridge.get_route_for_request('inference', request_data)
-
-# The target URL is either Dynamo or llama.cpp
-target_url = decision['target_url']  # http://dynamo:8000/v1 or http://llama-cpp:8080/v1
-```
-
+- **Which model answers** is decided before Dynamo sees the request: by the
+  administrator's [rule](model-rules.md), the person or the router's `auto`.
+- **Which worker answers** is Dynamo's decision: it knows their load and which
+  one still holds the conversation. Each worker holds one model, and one
+  frontend serves the models of all its workers
+  ([Dynamo's documentation](https://github.com/ai-dynamo/dynamo/blob/main/docs/fern/pages/developer-guide/knowledge-base/modular-components/frontend/serve-several-models.mdx)).
+- **Another model** needs workers that have it. Add them, and then add the
+  model to the registration. The other workers go on meanwhile.
 
 
 ## NVIDIA Dynamo Scaling Architecture
