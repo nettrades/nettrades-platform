@@ -133,6 +133,8 @@ jobs:
         env:
           NETTRADES_MODEL: qwen3-0.6b
           NETTRADES_STAGING_WAIT: "900"
+          # Some of GitHub's computers use port 443 on 127.0.0.2 themselves.
+          WEB_BIND_IP: 127.0.0.1
         run: |
           # Mask every value the installer writes to .env as soon as it
           # exists, so no generated secret reaches the log.

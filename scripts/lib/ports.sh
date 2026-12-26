@@ -12,6 +12,9 @@
 #       The name of another person's program needs administrator rights; it is
 #       only asked for when sudo needs no password, else the answer is
 #       "another program".
+#       When WEB_BIND_IP is set, the web address uses that address only (see
+#       docker-compose.yaml), so a program on another address of this computer
+#       is not in the way.
 #   nettrades_ports_free PORT...
 #       0 when every port is free. Waits up to NETTRADES_PORT_WAIT seconds
 #       (default 30) for a program that is just stopping, then says who has
@@ -24,21 +27,32 @@
 # =============================================================================
 
 nettrades_port_holder() {
-    local port="$1" project="${COMPOSE_PROJECT_NAME:-docker}" container listeners program
+    local port="$1" project="${COMPOSE_PROJECT_NAME:-docker}" containers owner name ports listeners program only
+    # What is in the way: a program on every address, or on this one.
+    if [[ -n "${WEB_BIND_IP:-}" ]]; then
+        only="( src = $WEB_BIND_IP or src = 0.0.0.0 or src = [::] )"
+    else
+        only=""
+    fi
     # Containers first: for these ss only knows docker-proxy, or nothing.
     # shellcheck disable=SC2086  # DOCKER_CMD may be "sudo docker"
-    container="$(${DOCKER_CMD:-docker} ps --filter "publish=$port/tcp" \
-        --format '{{.Label "com.docker.compose.project"}}|{{.Names}}' 2>/dev/null | head -n 1)"
-    if [[ -n "$container" ]]; then
-        [[ "${container%%|*}" == "$project" ]] || echo "the container ${container#*|}"
+    containers="$(${DOCKER_CMD:-docker} ps --filter "publish=$port/tcp" \
+        --format '{{.Label "com.docker.compose.project"}}|{{.Names}}|{{.Ports}}' 2>/dev/null)"
+    while IFS='|' read -r owner name ports; do
+        [[ -n "$name" ]] || continue
+        if [[ -n "$only" && "$ports" != *"$WEB_BIND_IP:$port->"* \
+              && "$ports" != *"0.0.0.0:$port->"* && "$ports" != *"[::]:$port->"* ]]; then
+            continue
+        fi
+        [[ "$owner" == "$project" ]] || echo "the container $name"
         return 0
-    fi
+    done <<< "$containers"
     # Without ss there is no answer; Docker still reports a port in use.
     command -v ss >/dev/null 2>&1 || return 0
-    listeners="$(ss -Hltn "sport = :$port" 2>/dev/null)"
+    listeners="$(ss -Hltn "sport = :$port${only:+ and $only}" 2>/dev/null)"
     [[ -n "$listeners" ]] || return 0
     # users:(("nginx",pid=812,fd=6)) -> nginx (process 812)
-    program="$( { sudo -n ss -Hltnp "sport = :$port" 2>/dev/null || ss -Hltnp "sport = :$port" 2>/dev/null; } \
+    program="$( { sudo -n ss -Hltnp "sport = :$port${only:+ and $only}" 2>/dev/null || ss -Hltnp "sport = :$port${only:+ and $only}" 2>/dev/null; } \
         | sed -nE 's/.*users:\(\("([^"]+)",pid=([0-9]+).*/\1 (process \2)/p' | head -n 1)"
     echo "${program:-another program}"
 }
