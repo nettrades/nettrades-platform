@@ -83,12 +83,12 @@ def test_the_path_is_not_changed_on_the_way():
     assert "--proxy-mode" in SERVICES["odoo"]["command"]
 
 
-def test_the_api_goes_first_and_the_landing_page_last():
+def test_the_api_goes_first_and_the_first_page_last():
     def priority(service, router):
         return int(_labels(service)[f"traefik.http.routers.{router}.priority"])
 
     assert (
         priority("langgraph-server", "langgraph-api")
         > priority("odoo", "odoo")
-        > priority("redirector", "redirector")
+        > priority("nettrades-ui", "nettrades-first")
     )

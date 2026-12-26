@@ -655,6 +655,71 @@ Validation Error
 
 
 
+## GET /first-page
+
+Get First Page
+
+What people see at the Coordinator's address.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| have |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /first-page
+
+Change First Page
+
+Change what people see. Returns it as it is now.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /health
 
 Health Check

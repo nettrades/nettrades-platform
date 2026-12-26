@@ -5,6 +5,7 @@
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .files import router as files_router
+from .first_page import router as first_page_router
 from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
@@ -24,6 +25,7 @@ from .threads import runs_router
 from .wireguard import router as wireguard_router
 
 __all__ = [
+    "first_page_router",
     "health_router",
     "metrics_router",
     "invoke_router",

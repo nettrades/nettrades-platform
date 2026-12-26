@@ -30,6 +30,7 @@ MAX_LIST = 200
 DOMAINS = (
     "application_key",
     "file",
+    "first_page",
     "inference_provider",
     "job",
     "key_files",

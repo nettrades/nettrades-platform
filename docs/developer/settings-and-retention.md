@@ -10,7 +10,7 @@ How the platform behaves is set on a screen, not in a file (#277). **Settings** 
 | OpenBao | Passwords, keys and tokens | Secrets are never on a screen or in a database |
 | `nettrades_infra` | How the platform behaves | An administrator can see and change it, and each change is recorded |
 
-Some settings have rules of their own, so they have their own tables and screens: the operational mode, the [NODE policy](inference-api.md), [which model answers](model-rules.md), the [routing](ai-router.md) and the [background jobs](background-jobs.md).
+Some settings have rules of their own, so they have their own tables and screens: the operational mode, the [NODE policy](inference-api.md), [which model answers](model-rules.md), the [first page](#the-first-page), the [routing](ai-router.md) and the [background jobs](background-jobs.md).
 
 ## The API
 
@@ -54,6 +54,30 @@ The first three and the records of files grow with every person and request, so 
 ## How large a file can be
 
 `files.document_mb` (50), `files.image_mb` (20), `files.audio_mb` (200) and `files.dataset_mb` (2048): see [Files](files.md).
+
+## The first page
+
+What people see at the Coordinator's address, without a path (#507). An administrator chooses it under **Settings**, and visitors see the change within a few seconds:
+
+| Choice | What people see |
+|---|---|
+| **Sign-in** (default) | The organisation's name, logo and welcome text, with a button to sign in. Then the chat opens. Who is signed in already goes straight to the chat |
+| **Your own page** | One HTML file of up to 2 MB, with its styles and pictures inside it (`data:` addresses) |
+| **Another address** | The browser goes on to it: the organisation's website, or a path such as `/odoo` |
+
+`/chat` and `/admin` open with each choice, so a wrong one locks nobody out.
+
+- **The own page runs in a sandbox** (the browser's [CSP `sandbox`](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/sandbox)): no scripts, no forms, nothing loaded from elsewhere, and no access to the cookies of this site. Links work.
+- A logo is a PNG, JPEG or WebP picture of up to 512 KB. SVG files can hold scripts, so they aren't accepted.
+- Each change is under [Changes](changes-and-audit.md), the page and the logo with their size and SHA-256.
+
+```
+GET /first-page        admin, operator, auditor
+PUT /first-page        admin
+    {"choice": "address", "address": "https://www.example.org"}
+```
+
+A request changes what it names and keeps the rest. With `"version"`, the number from the last answer, it is refused with 409 when somebody else changed the page meanwhile. The code is `src/core/first_page.py` and `deploy/docker/nettrades-ui/app/first.py`, on migration 0031.
 
 ## Adding a setting
 

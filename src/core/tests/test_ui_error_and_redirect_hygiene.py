@@ -167,7 +167,7 @@ _DRIVER = textwrap.dedent("""
     m.app.dependency_overrides[m.require_chat_access] = lambda: None
     c = TestClient(m.app, raise_server_exceptions=False)
     out = {{}}
-    r = c.get("/")
+    r = c.get("/chat")
     out["index"] = [r.status_code, r.text]
     r = c.post("/ui/attachments/extract", files={{"file": ("a.pdf", b"%PDF-1.4 x")}})
     out["pdf"] = [r.status_code, r.text]

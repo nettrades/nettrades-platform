@@ -49,7 +49,10 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 #
 # The file store (routes/files.py) receives the bytes of a file, whatever its
 # type, has limits of its own and never holds a whole file in memory.
-OWN_BODY = frozenset({"/v1/chat/completions", "/files"})
+#
+# The first page (routes/first_page.py) is the HTML of an administrator, shown
+# to people and never read by a model.
+OWN_BODY = frozenset({"/v1/chat/completions", "/files", "/first-page"})
 
 # Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
 _GAP = r"[^\n]{0,40}?"

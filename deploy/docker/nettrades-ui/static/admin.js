@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, ExpertsAdmin, ModeSwitch, ModelRule, SettingsList */
+/* global h, ExpertsAdmin, FirstPage, ModeSwitch, ModelRule, SettingsList */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -86,7 +86,8 @@ async function loadRatings() {
                         h('td', {}, Object.entries(m.reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${why[k] || k}: ${n}`).join(', ') || '–'))))));
 }
 const settingsPanel = SettingsList.panel({ call: askCoordinator });
-byId('tab-settings').append(settingsPanel);
+const firstPagePanel = FirstPage.panel({ call: askCoordinator });
+byId('tab-settings').append(firstPagePanel, settingsPanel);
 const expertsPanel = ExpertsAdmin.panel({ call: askCoordinator });
 byId('tab-experts').append(expertsPanel);
 
@@ -302,7 +303,7 @@ const loadJobs = () => fill('jobs-list', async () => {
 // Changes: what was changed, by whom and when (#275)
 // -----------------------------------------------------------------------------
 const PARTS = {
-    application_key: 'API keys', file: 'Files', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
+    application_key: 'API keys', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
     model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
     router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', wireguard: 'WireGuard',
 };
@@ -442,7 +443,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
+const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

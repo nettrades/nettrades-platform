@@ -88,7 +88,12 @@ class BrowserRules:
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
+                # A page that somebody else wrote brings a stricter policy of
+                # its own (first.py).
+                own = headers.get("Content-Security-Policy")
                 headers.update(self.headers)
+                if own:
+                    headers["Content-Security-Policy"] = own
                 headers.setdefault("Cache-Control", kept)
             await send(message)
 

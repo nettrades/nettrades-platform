@@ -100,6 +100,8 @@
       "model-rule.css",
       "settings-list.js",
       "settings-list.css",
+      "first-page.js",
+      "first-page.css",
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",

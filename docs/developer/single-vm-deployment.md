@@ -130,12 +130,11 @@ chmod +x scripts/nettrades-setup.sh
 | **LangGraph** | 8000 | Multi-agent orchestration with state persistence |
 | **NVIDIA Dynamo** | 8001 | Primary inference engine (vLLM + llama.cpp) |
 | **llama.cpp** | 8080 | CPU inference fallback |
-| **NETTRADES-UI** | 3002 (this computer only) | Chat and administration, through Traefik |
+| **NETTRADES-UI** | 3002 (this computer only) | First page, chat and administration, through Traefik |
 | **PostgreSQL** | 5432 | Database with pgvector |
 | **Valkey** | 6379 | In-memory store (sessions, cache, bus) |
 | **Prometheus** | 9090 | Metrics collection |
 | **Grafana** | 3001 | Visualisation dashboards |
-| **Redirector** | 80 | Landing page redirector |
 | **WireGuard** | 51821 | Admin VPN server |
 
 ## Accessing Services

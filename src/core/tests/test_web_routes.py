@@ -36,9 +36,9 @@ PAGES = {
     "/web/login": "odoo",
     "/auth_oauth/signin": "odoo",
     "/api/health": "langgraph-api",
-    "/": "redirector",
-    "/chatter": "redirector",
-    "/administrator": "redirector",
+    "/": "nettrades-first",
+    "/chatter": "nettrades-first",
+    "/administrator": "nettrades-first",
 }
 SIGN_IN = {
     "/realms/nettrades/protocol/openid-connect/auth": "keycloak",

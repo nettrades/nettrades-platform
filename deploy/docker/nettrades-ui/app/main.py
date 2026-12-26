@@ -119,6 +119,18 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
         return RedirectResponse(
             url=f"/auth/login?{urlencode({'next': next_url})}", status_code=303
         )
+    if exc.status_code == 404 and wants_html:
+        return templates.TemplateResponse(
+            request,
+            "signin.html",
+            {
+                "title": "There is no such page",
+                "text": "",
+                "action": "/",
+                "label": "Go to the first page",
+            },
+            status_code=404,
+        )
     from fastapi.exception_handlers import http_exception_handler as default_handler
 
     return await default_handler(request, exc)
@@ -187,9 +199,11 @@ app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""
 # -----------------------------------------------------------------------------
 from app.admin import router as admin_router
 from app.experts import router as experts_router
+from app.first import router as first_router
 
 app.include_router(admin_router)
 app.include_router(experts_router)
+app.include_router(first_router)
 app.include_router(signin.router)
 
 
@@ -282,7 +296,6 @@ def _as(request: Request) -> Dict[str, Any]:
 # -----------------------------------------------------------------------------
 # Page routes
 # -----------------------------------------------------------------------------
-@app.get("/", response_class=HTMLResponse)
 @app.get("/chat", response_class=HTMLResponse)
 async def index(request: Request):
     """Serve the chat, with who is signed in."""

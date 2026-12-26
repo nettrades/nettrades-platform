@@ -1419,6 +1419,7 @@
                   "enum": [
                     "application_key",
                     "file",
+                    "first_page",
                     "inference_provider",
                     "job",
                     "key_files",
@@ -1871,6 +1872,72 @@
         "summary": "Download File",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/first-page": {
+      "get": {
+        "description": "What people see at the Coordinator's address.",
+        "operationId": "get_first_page_first_page_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "have",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Have"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get First Page",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Change what people see. Returns it as it is now.",
+        "operationId": "change_first_page_first_page_put",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Change First Page",
+        "tags": [
+          "settings"
         ]
       }
     },
