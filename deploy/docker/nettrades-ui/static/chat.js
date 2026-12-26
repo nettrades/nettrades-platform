@@ -16,6 +16,7 @@
 //     model, tokens, seconds  who wrote an answer, its size and its time
 //     note         a line under it: stopped, cut off, failed
 //     login        true when the person has to log in to go on
+//     review       the ID of a question to an expert about it (#238)
 //
 //   What a model wrote is shown by Markdown.show (markdown.js, the same as in
 //   the Launcher), and all else is set as text (dom.js). Nothing is ever read
@@ -23,7 +24,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, Markdown */
+/* global h, Experts, Markdown */
 'use strict';
 
 const state = {
@@ -34,6 +35,7 @@ const state = {
 };
 const writing = new Map();    // ID of a conversation -> what stops the answer in it
 const drawn = new WeakMap();  // message -> its element on the page
+const reviews = new Map();    // ID of a question to an expert -> what has become of it
 
 const el = {
     sidebar: document.getElementById('sidebar'),
@@ -43,6 +45,7 @@ const el = {
     emptyState: document.getElementById('empty-state'),
     chatTitle: document.getElementById('chat-title'),
     modelSelect: document.getElementById('model-select'),
+    workspaceSelect: document.getElementById('workspace-select'),
     messageInput: document.getElementById('message-input'),
     sendBtn: document.getElementById('send-btn'),
     attachBtn: document.getElementById('attach-btn'),
@@ -154,6 +157,7 @@ function switchChat(id) {
     renderConversations();
     renderMessages();
     renderAttachments();
+    loadReviews();
 }
 
 // -----------------------------------------------------------------------------
@@ -234,6 +238,7 @@ function showProgress(m) {
 function buildMessage(m, index) {
     const action = (title, sign, click) => h('button', { class: 'msg-action', title, click }, sign);
     const isLast = index === state.messages.length - 1;
+    const canAsk = canAskExperts && m.content && !m.review && !(isLast && writing.has(state.currentId));
     const content = h('div', { class: m.role === 'assistant' ? 'content md' : 'content' });
     if (isLast && writing.has(state.currentId) && !m.content) {
         content.append(h('span', { class: 'typing' }, h('span', {}), h('span', {}), h('span', {})), h('span', { class: 'thinking' }));
@@ -249,12 +254,76 @@ function buildMessage(m, index) {
             m.login && h('a', { href: LOGIN }, 'Sign in'),
             isLast && !m.login && !m.content && h('button', { click: () => regenerate(index) }, 'Try again')),
         m.model && h('div', { class: 'message-meta' }, about.filter(Boolean).join(' · ')),
+        canAsk && m.role === 'assistant' && h('button', { class: 'ask-expert', title: 'Ask an expert', click: () => askExpert(index) }, '🙋 Ask an expert'),
+        m.review && reviews.has(m.review) && Experts.outcome(reviews.get(m.review)),
         h('div', { class: 'message-actions' },
             action('Copy', '📋', () => copyText(m.content)),
             m.role === 'assistant' && action('Regenerate', '↻', () => regenerate(index)),
+            canAsk && m.role === 'user' && action('Ask an expert', '🙋', () => askExpert(index)),
             m.role === 'user' && action('Edit', '✎', () => editMessage(index))));
     drawn.set(m, element);
     return element;
+}
+
+// -----------------------------------------------------------------------------
+// Questions to an expert of the organisation (ask-expert.js)
+// -----------------------------------------------------------------------------
+const canAskExperts = Boolean(document.body.dataset.user); // an expert answers a person
+
+/** The form for an answer, with the question before it, or for a question. */
+async function askExpert(index) {
+    const { messages, currentId } = state;
+    const m = messages[index];
+    const isAnswer = m.role === 'assistant';
+    const question = isAnswer ? messages.slice(0, index).findLast((q) => q.role === 'user') : m;
+    try {
+        const item = await Experts.ask({ question: question?.content, aiAnswer: isAnswer ? m.content : '', model: (isAnswer && m.model) || '', workspace: el.workspaceSelect.value });
+        if (!item) return;
+        m.review = item.item_id;
+        reviews.set(item.item_id, item);
+        saveConversations();
+        if (state.currentId === currentId) renderMessages();
+    } catch (e) {
+        el.inputHint.textContent = `The experts can't be asked: ${e.message}.`;
+    }
+}
+
+/** Reads what has become of the questions in this conversation, and shows what is new. */
+async function loadReviews() {
+    if (document.hidden) return;
+    const { messages } = state;
+    const wanted = messages.filter((m) => m.review && (!reviews.has(m.review) || Experts.isOpen(reviews.get(m.review))));
+    let isNew = false;
+    for (const m of wanted) {
+        const before = JSON.stringify(reviews.get(m.review));
+        try { reviews.set(m.review, await Experts.call('GET', `/reviews/${m.review}`)); } catch (e) {
+            if (e.status !== 404) continue; // it is tried again
+            delete m.review; // the person deleted it
+        }
+        isNew ||= JSON.stringify(reviews.get(m.review)) !== before;
+    }
+    if (isNew && state.messages === messages && !writing.has(state.currentId)) {
+        const { scrollTop } = el.chatScroll;
+        renderMessages();
+        el.chatScroll.scrollTop = scrollTop;
+    }
+}
+
+/** For an expert: how many questions wait for their answer, next to the way there. */
+async function showExpertsLink() {
+    const link = document.getElementById('experts-link');
+    link.hidden = !canAskExperts;
+    if (!canAskExperts) return;
+    const count = async () => {
+        if (document.hidden) return;
+        try {
+            const { reviews: mine, next } = await Experts.call('GET', '/reviews?list=assigned&limit=20');
+            link.replaceChildren('🙋 Questions to experts ', mine.length ? h('b', {}, next ? '20+' : String(mine.length)) : '');
+        } catch { /* it is asked again */ }
+    };
+    try { await Experts.call('GET', '/reviews/me'); } catch { return; } // answers for no subject
+    await count();
+    setInterval(count, 60000);
 }
 
 // -----------------------------------------------------------------------------
@@ -365,6 +434,31 @@ async function transcribe(blob) {
 // -----------------------------------------------------------------------------
 const LOGIN = '/auth/login?next=/chat';
 
+/** Says in which workspace a request is, when the person can choose. */
+const workspaceHeader = () => (el.workspaceSelect.value ? { 'X-NETTRADES-Workspace': el.workspaceSelect.value } : {});
+
+/**
+ * The menu of workspaces, for somebody who is in more than one: each can have
+ * its own rule for the models. The first time it is the organisation's
+ * default one, as for the Coordinator.
+ */
+async function loadWorkspaces() {
+    if (!document.body.dataset.user) return;
+    let me;
+    try { me = await Experts.call('GET', '/identity/me'); } catch { return; } // the Coordinator then decides
+    const all = Object.entries(me.workspace_names);
+    if (all.length < 2) return;
+    el.workspaceSelect.replaceChildren(...all.map(([id, name]) => h('option', { value: id }, name)));
+    el.workspaceSelect.value = localStorage.getItem('nettrades-workspace') || me.default_workspace_id;
+    if (el.workspaceSelect.selectedIndex < 0) el.workspaceSelect.selectedIndex = 0;
+    el.workspaceSelect.hidden = false;
+}
+
+el.workspaceSelect.addEventListener('change', () => {
+    localStorage.setItem('nettrades-workspace', el.workspaceSelect.value);
+    loadModels();
+});
+
 /**
  * The menu: the model that answers when a person chooses none, the others
  * that the administrator lets them choose from, and the agents.
@@ -372,7 +466,7 @@ const LOGIN = '/auth/login?next=/chat';
 async function loadModels() {
     let list = {};
     try {
-        const r = await fetch('/ui/models');
+        const r = await fetch('/ui/models', { headers: workspaceHeader() });
         if (r.status === 401) { askToLogIn(); return; }
         if (r.ok) list = await r.json();
     } catch { /* the answer to a question will say what is wrong */ }
@@ -488,7 +582,7 @@ async function answer() {
     try {
         const r = await fetch('/ui/chat', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...workspaceHeader() },
             body: JSON.stringify(question),
             signal: stop.signal,
         });
@@ -601,9 +695,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('export-chat').addEventListener('click', exportChat);
     el.emptyState.querySelectorAll('.chip').forEach((c) => c.addEventListener('click', () => usePrompt(c.dataset.prompt)));
     showUser();
+    await loadWorkspaces();
     await loadModels();
     loadConversations();
     await checkHealth();
     setInterval(checkHealth, 30000);
+    setInterval(loadReviews, 30000);
+    showExpertsLink();
     el.messageInput.focus();
 });

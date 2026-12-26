@@ -125,15 +125,16 @@ def test_the_launcher_passes_on_the_same_requests(what):
         "launcher/coordinator-api.js",
     )
     if what == "scope":
-        have = re.search(r'^_SCOPE = r"(.+)"$', (REPO / app).read_text(), re.M)
-        same = re.search(
-            r"^const SCOPE = '(.+)';$", (REPO / launcher).read_text(), re.M
-        )
-        assert have and same and have[1] == same[1]
+        for name in ("SCOPE", "FIELD", "PERSON"):
+            have = re.search(rf'^_{name} = r"(.+)"$', (REPO / app).read_text(), re.M)
+            same = re.search(
+                rf"^const {name} = '(.+)';$", (REPO / launcher).read_text(), re.M
+            )
+            assert have and same and have[1] == same[1], name
         return
     ours = _list(app, "PASSED_ON = [", r'\("(\w+)", rf?"([^"]+)"\)')
     theirs = _list(
         launcher, "PASSED_ON = Object.freeze([", r"""\['(\w+)', ['`]([^'`]+)['`]\]"""
     )
     assert len(ours) >= 7
-    assert [(m, p.replace("{_SCOPE}", "${SCOPE}")) for m, p in ours] == theirs
+    assert [(m, re.sub(r"\{_([A-Z]+)\}", r"${\1}", p)) for m, p in ours] == theirs

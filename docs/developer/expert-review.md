@@ -2,7 +2,7 @@
 
 A person can ask a colleague who knows the subject: to check an answer of the AI, or to answer the question instead (#238, stage A of the expert loop, [ADR-039](architecture.md#10a-the-expert-loop-adr-039)). The Coordinator does it all: nothing leaves the organisation. The code is `src/core/reviews.py`, on migration 0027.
 
-There are no screens for it yet. The knowledge base made of the answers, and ratings, follow.
+For people there is a [guide](../user/ask-someone.md). In the web interface (`deploy/docker/nettrades-ui`) the form and its result are `static/ask-expert.js`, the page `/experts` is `static/experts.js`, and `app/experts.py` passes their requests on as the person. The administrator's panel is `launcher/experts-admin.js`, which the Launcher shows too. The knowledge base made of the answers, and ratings, follow.
 
 ## Setting it up
 
@@ -14,7 +14,7 @@ curl -X POST "$COORDINATOR/api/review-fields" -H "Authorization: Bearer $TOKEN" 
 curl -X PUT "$COORDINATOR/api/review-fields/$FIELD/reviewers/$PERSON" -H "Authorization: Bearer $TOKEN"
 ```
 
-The person gets the role `reviewer` with it. Each reviewer sets with `PUT /reviews/me` how many questions they take at a time (`capacity`, 5 at first) and until when they are away (`away_until`).
+`GET /identity/people?q=ada` finds a person by the start of a word of their name, or of the address they were invited with (administrator). The person gets the role `reviewer` with it. Each reviewer sets with `PUT /reviews/me` how many questions they take at a time (`capacity`, 5 at first) and until when they are away (`away_until`).
 
 `reviews.answer_minutes` under [Settings](settings-and-retention.md) is the time a reviewer has: 4 hours at first.
 

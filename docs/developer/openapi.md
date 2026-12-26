@@ -807,6 +807,49 @@ Successful Response
 
 
 
+## GET /identity/people
+
+Find People
+
+People by the start of a word of their name, or of their address.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /identity/service-accounts
 
 List Service Accounts

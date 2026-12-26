@@ -21,7 +21,7 @@ The NODE daemon serves the same routes, with the same contract, on one computer.
 | `POST /v1/chat/completions` | `inference` | Streamed (`"stream": true`, server-sent events) or not |
 | `GET /v1/models` | `models:read` | The models this Coordinator can serve now and the caller's workspace may use, in the OpenAI list shape. `default_model` is the one that answers a request without a model name, or `null` when it isn't known (#449) |
 
-Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator.
+Both take an [application key](application-keys.md) with the scope, sent as `Authorization: Bearer` or `X-API-Key`. The key's workspace and quotas apply. The service key also works, for services inside the Coordinator. So does the access token of [somebody who is signed in](identity.md), which is how the web chat asks. The request then runs in the workspace named in `X-NETTRADES-Workspace`, in the person's only one, or in the organisation's default one.
 
 Every answer carries `X-Request-Id`, the ID of the request's record, and `Server-Timing` with the router's own time in milliseconds (`route;dur=0.34`).
 

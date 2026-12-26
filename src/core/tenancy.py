@@ -434,6 +434,17 @@ async def resolve_principal(pool, principal_id: str) -> Optional[dict]:
             )
 
 
+async def workspace_names(pool, workspace_ids: Iterable[str]) -> dict[str, str]:
+    """The names of these workspaces, by ID."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT workspace_id, name FROM nettrades_workspace"
+            " WHERE workspace_id = ANY(%s) ORDER BY lower(name), workspace_id",
+            (list(workspace_ids),),
+        )
+        return dict(await cur.fetchall())
+
+
 async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:
     """The names a screen shows for who made a change, by what the change
     records hold (access.Caller.changed_by): a person's display name, or the

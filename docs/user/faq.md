@@ -70,19 +70,15 @@ Post a project with a description, required skills, and budget. The AI will reco
 
 ### What is "Ask Someone"?
 
-"Ask Someone" lets you request paid help from verified professionals. You describe your question, the AI infers the field, matches you with experts, and you chat with them in real-time. Payment is held in escrow until you're satisfied.
-
-### How much does it cost?
-
-The expert sets their rate (per minute or per session). The platform adds a configurable fee (default 15%). You are only charged after the session completes and you confirm satisfaction.
+You ask a colleague who knows the subject, to check an answer of the AI or to answer instead. Paid experts from outside your organisation come later, through the nettrades.ai HUB.
 
 ### How do I become an expert?
 
-You need to be verified by an administrator. You must have sufficient reputation in your field and sign the Expert Agreement. Once verified, you can accept sessions and earn money.
+Your administrator chooses who answers for which subject.
 
 ### Are my questions private?
 
-Yes. Only the expert sees your question. If the administrator enables training, only the expert's answer is used to improve the AI – your question is never stored.
+Only the experts for the subject can see your question, one at a time unless none has room. Administrators can't read it. It is used to train your organisation's AI only if you agree, and you can delete it. See [Ask Someone](ask-someone.md#who-sees-your-question).
 
 ---
 

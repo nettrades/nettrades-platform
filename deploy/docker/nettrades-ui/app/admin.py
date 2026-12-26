@@ -214,11 +214,21 @@ async def put_operational_mode(
 # also when the Coordinator refuses: its messages are for administrators.
 # launcher/coordinator-api.js has the same list.
 _SCOPE = r"(organisation|wsp_[0-9A-Z]{26})"
+_FIELD = r"fld_[0-9A-Z]{26}"
+_PERSON = r"prn_[0-9A-Z]{26}"
 PASSED_ON = [
     ("GET", r"recovery-kit"),
     ("GET", r"audit"),
     ("GET", r"settings"),
     ("PUT", r"settings/[a-z][a-z0-9_.]{2,99}"),
+    ("GET", r"identity/people"),
+    ("GET", r"review-fields/overview"),
+    ("POST", r"review-fields"),
+    ("PUT", rf"review-fields/{_FIELD}"),
+    ("DELETE", rf"review-fields/{_FIELD}"),
+    ("GET", rf"review-fields/{_FIELD}/reviewers"),
+    ("PUT", rf"review-fields/{_FIELD}/reviewers/{_PERSON}"),
+    ("DELETE", rf"review-fields/{_FIELD}/reviewers/{_PERSON}"),
     ("GET", r"jobs"),
     ("PUT", r"jobs/[a-z][a-z0-9_.]{2,63}"),
     ("POST", r"jobs/[a-z][a-z0-9_.]{2,63}/run"),
@@ -253,7 +263,7 @@ async def ask_the_coordinator(
                 },
                 content=await request.body(),
             )
-        answer = r.json()
+        answer = r.json() if r.content else {}
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -263,7 +273,9 @@ async def ask_the_coordinator(
         raise _refused(r.status_code)
     if request.method != "GET" and r.is_success and not path.startswith("inference/"):
         logger.warning("%s %s by %r", request.method, path, user["name"])
-    return JSONResponse(answer, status_code=r.status_code)
+    # "Done, nothing to say" (204) has no content, but the page reads JSON.
+    code = 200 if r.status_code == 204 else r.status_code
+    return JSONResponse(answer, status_code=code)
 
 
 # -----------------------------------------------------------------------------

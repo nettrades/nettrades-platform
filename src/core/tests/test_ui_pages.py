@@ -176,8 +176,9 @@ def test_the_console_shows_each_role_what_it_can_use():
     (_, _, admin), (status, _, auditor) = get(("/admin", ADMIN), ("/admin", AUDITOR))
     assert status == 200
     tabs = [set(re.findall(r'data-tab="(\w+)"', page)) for page in (admin, auditor)]
-    # What this app does itself, such as a backup, is for administrators.
-    assert tabs[0] - tabs[1] == {"backup", "containers", "studio", "voice"}
+    # Who answers for a subject, and what this app does itself, such as a
+    # backup, is for administrators.
+    assert tabs[0] - tabs[1] == {"backup", "containers", "experts", "studio", "voice"}
     assert {"changes", "settings"} <= tabs[1]
 
 
@@ -219,7 +220,12 @@ class _Page(HTMLParser):
 
 
 def test_there_are_pages_and_scripts_to_check():
-    assert [p.name for p in PAGES] == ["admin.html", "index.html", "signin.html"]
+    assert [p.name for p in PAGES] == [
+        "admin.html",
+        "experts.html",
+        "index.html",
+        "signin.html",
+    ]
     assert {"admin.js", "chat.js", "theme.js"} <= {p.name for p in SCRIPTS}
 
 
@@ -268,6 +274,8 @@ def test_the_image_shares_files_with_the_launcher():
         "model-rule.css",
         "settings-list.js",
         "settings-list.css",
+        "experts-admin.js",
+        "experts-admin.css",
     ]
     dockerfile = (UI / "Dockerfile").read_text(encoding="utf-8")
     assert "\nCOPY deploy/docker/nettrades-ui/static/ ./static/\n" in dockerfile

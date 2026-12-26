@@ -110,6 +110,7 @@ import router_policy
 import rpc_scheduler
 import tenancy
 from identity import access as identity_access
+from identity import people as identity_people
 from identity import principals as identity_principals
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
@@ -137,6 +138,7 @@ from routes import (
     notifications_router,
     reviews_router,
     routing_router,
+    runs_router,
     service_accounts_router,
     settings_router,
     threads_router,
@@ -152,7 +154,7 @@ from supervisor import build_supervisor
 from tools.llm_factory import LLMFactory
 
 _logger = logging.getLogger(__name__)
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -576,6 +578,10 @@ app.include_router(metrics_router)
 _agents = identity_access.require_access("agents")
 app.include_router(invoke_router, dependencies=[Depends(_agents)])
 app.include_router(threads_router, dependencies=[Depends(_agents)])
+app.include_router(
+    runs_router,
+    dependencies=[Depends(identity_access.require_access("agents", people=True))],
+)
 app.include_router(assistants_router, dependencies=[Depends(_agents)])
 
 # The OpenAI-compatible inference API (#26): each route declares
@@ -1471,8 +1477,11 @@ async def revoke_node(
 # IDENTITY (issue #261, ADR-034)
 # =============================================================================
 #   GET    /identity/me                       the signed-in principal: ID,
-#                                             name, roles, workspaces. 403 for
+#                                             name, roles, workspaces with
+#                                             their names. 403 for
 #                                             the service key (no principal).
+#   GET    /identity/people?q=ada             active people by name or address
+#                                             (admin)
 #   GET    /identity/invitations              open invitations (admin)
 #   POST   /identity/invitations              {email, role, days?} -> 201
 #                                             (admin). Replaces an open
@@ -1511,7 +1520,23 @@ async def identity_me(
     p = await tenancy.resolve_principal(_require_infra_pool(), caller.principal_id)
     if p is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    return p
+    pool = _require_infra_pool()
+    return p | {
+        "workspace_names": await tenancy.workspace_names(pool, p["workspaces"]),
+        "default_workspace_id": (await tenancy.get_tenant(pool))[
+            "default_workspace_id"
+        ],
+    }
+
+
+@app.get("/identity/people")
+async def find_people(
+    q: str = Query("", max_length=200),
+    limit: int = Query(20, ge=1, le=identity_people.MAX_FOUND),
+    caller: identity_access.Caller = Depends(_admin),
+):
+    """People by the start of a word of their name, or of their address."""
+    return {"people": await identity_people.find(_require_infra_pool(), q, limit)}
 
 
 @app.get("/identity/invitations")

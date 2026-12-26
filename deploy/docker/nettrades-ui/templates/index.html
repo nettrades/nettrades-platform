@@ -13,8 +13,10 @@
 
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/chat.css">
+    <link rel="stylesheet" href="/static/experts.css">
     <script defer src="/static/markdown.js"></script>
     <script defer src="/static/dom.js"></script>
+    <script defer src="/static/ask-expert.js"></script>
     <script defer src="/static/chat.js"></script>
 </head>
 <body data-version="{{ version }}" data-user="{{ user_name }}" data-admin="{{ is_admin }}">
@@ -33,6 +35,7 @@
             <span>+</span> New chat
         </button>
         <div class="conversations" id="conversations"></div>
+        <a class="sidebar-link" id="experts-link" href="/experts" hidden>🙋 Questions to experts</a>
         <div class="sidebar-footer">
             <span id="status-text">Connecting…</span>
             <span id="version-text"></span>
@@ -48,6 +51,8 @@
                 <h1 id="chat-title">New chat</h1>
             </div>
             <div class="header-right">
+                <!-- Only for somebody who is in more than one workspace -->
+                <select class="model-select" id="workspace-select" title="Workspace" aria-label="Workspace" hidden></select>
                 <select class="model-select" id="model-select" title="Who answers" aria-label="Who answers"></select>
 
                 <!-- Settings Dropdown (System Prompt & Export) -->

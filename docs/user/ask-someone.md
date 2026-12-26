@@ -1,83 +1,41 @@
+# Ask Someone – an expert in your organisation
 
-# Ask Someone – Expert Help Marketplace
+When an answer of the AI isn't good enough, or you would rather ask a person, ask a colleague who knows the subject. Everything stays in your organisation, and it works without the internet.
 
-This guide covers how to request help from verified professionals and how to become an expert.
+> **Outside experts, who are paid, come later** through the nettrades.ai HUB (milestone M6 of the [roadmap](../governance/roadmap.md)). They will only see what you choose to share and your organisation's rules allow.
 
----
+## Asking
 
-> **Availability.** Ask Someone is part of the NETTRADES expert loop
-> (ADR-039). Today it runs as a prototype in the Odoo module
-> `nettrades_ask_someone`. In the roadmap:
-> - **M3:** asking your own organisation's experts (reviewers) to check an
->   AI answer. The Coordinator can do this already, through its
->   [API](../developer/expert-review.md); the screens follow;
-> - **M6:** paid outside experts through the nettrades.ai HUB.
->
-> In both, experts see only what you choose to share or what your
-> organisation's data rules allow. Their answers help improve your
-> organisation's own model.
+You have to be signed in.
 
-## Overview
+1. In the chat, press **🙋 Ask an expert** under an answer. To ask a person instead of the AI, press 🙋 on your own message.
+2. Choose the **subject**. Your question is filled in; change it as you like, and add what the expert should know.
+3. Tick the box when it has **sensitive personal data**, and decide whether the organisation may later use it to **train its own AI**. You can change that at any time.
+4. Press **Ask**.
 
-**"Ask Someone"** is a real-time expert help marketplace. When you need a second opinion, specialised knowledge, or human verification, you can request help from a verified professional.
+The expert gets what is on the form and nothing else of your conversation. The answer appears under the message in the chat. All your questions are also under **🙋 Questions to experts**, at the bottom of the conversations. There you can withdraw or delete them.
 
-| User Type | What You Can Do |
-|-----------|-----------------|
-| **Requester** | Request help, chat with experts, pay via escrow |
-| **Expert** | Offer help, accept sessions, earn money |
+An expert has a certain time, 4 hours unless your administrator changed it. Then the next one is asked.
 
----
+## Who sees your question
 
-## Complete "Ask Someone" Flow
+- The expert who is asked. When they pass it on or don't answer in time, they no longer see it.
+- When no expert has room, all experts for the subject, until one of them takes it.
+- Not your administrators: they see how many questions wait, not what they say.
 
-This sequence diagram shows the entire flow from request to payment:
+## Answering
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant User as 👤 User
-    participant UI as 💻 Website UI
-    participant API as 🔌 API Controller
-    participant LLM as 🧠 LangGraph
-    participant Match as 📊 Matcher
-    participant Stripe as 💳 Stripe
-    participant Expert as 👤 Expert
-    participant Bus as 📡 Odoo Bus
+If you answer for a subject, **🙋 Questions to experts** shows how many questions wait for you.
 
-    User->>UI: 1. Clicks "Ask Someone"
-    UI->>API: 2. POST /request (question + context)
-    API->>LLM: 3. Infer field from question
-    LLM-->>API: 4. field_id
-    API->>Match: 5. Find matching experts
-    Match-->>API: 6. Top 5 experts
-    API->>Stripe: 7. Create Payment Intent (manual capture)
-    Stripe-->>API: 8. escrow_id
-    API->>API: 9. Create expert.session record
-    API-->>UI: 10. Return session_id + expert list
+- **It is right** confirms the AI's answer. **Correct it** opens it for you to change. A question without an answer of the AI gets yours.
+- **Pass on** gives it to the next expert at once.
+- **Free to take** has the questions that nobody has.
+- Under **You answer for …**, set how many questions you take at a time and until when you are away.
 
-    UI->>Expert: 11. Expert receives notification
-    Expert->>API: 12. POST /session/<id>/accept
-    API->>Bus: 13. Notify requester (session accepted)
-    Bus-->>UI: 14. Real-time notification
+You can say that your answer must not be used to train the AI.
 
-    User->>UI: 15. Chat message
-    UI->>API: 16. POST /session/<id>/message
-    API->>Bus: 17. Broadcast message
-    Bus-->>Expert: 18. Real-time message
+## For the administrator
 
-    User->>UI: 19. Click "Complete Session"
-    UI->>API: 20. POST /session/<id>/complete
-    API->>Stripe: 21. Capture payment
-    Stripe-->>API: 22. Payment captured
-    API->>API: 23. Create invoice (platform fee + expert earnings)
-    API->>Bus: 24. Notify both parties
+Open **Experts** in the admin console, or **Settings** in a Launcher that administers the Coordinator. Add a subject, then press **Experts** next to it and choose who answers, by name or e-mail address. The person must have signed in once.
 
-    User->>UI: 25. Rate expert
-    Expert->>UI: 26. Rate requester
-    UI->>API: 27. POST /session/<id>/rate
-    API->>API: 28. Update reputations
-    API-->>UI: 29. Success
-```
-
-
-
+How long an expert has for a question is in the settings, under **Asking an expert**. Programs can use the [API](../developer/expert-review.md).
