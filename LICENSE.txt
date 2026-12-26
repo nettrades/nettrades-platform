@@ -100,9 +100,25 @@ intelligence models without express written permission from NETTRADES LIMITED.
 COMMERCIAL LICENSE REQUIREMENT
 ==============================================================================
 Any enterprise or none educational or none hospital entity operating more than one (1) coordinators
-or more than twenty five (25) nodes/computers in production, or offering hosted/managed NETTRADES
+or more than twenty five (25) nodes/computers in production, or making Production Use
+while having $1,000,000 USD (£800,000 GBP) or more in annual gross revenue or $2,000,000 USD
+(£1,600,000 GBP) or more in cumulative external equity funding, or offering hosted/managed NETTRADES
 inference or platform services to third parties, must obtain a paid Commercial
 License from NETTRADES LIMITED (see COMMERCIAL-LICENSE.md or legal@nettrades.ai).
+
+The institutions named in scope 2 need no Commercial License for the uses that
+scope 2 permits, whatever their size, revenue or funding.
+
+Annual gross revenue means the gross revenue of the last completed financial year
+of the entity and its affiliates together. Cumulative external equity funding is
+counted for the entity and its affiliates together. Each company using the free
+production scope 1 declares both itself, once a year.
+
+An entity that complied with the limits of scope 1 and then exceeds its limit on
+nodes/computers, annual gross revenue or funding may continue its existing
+Production Use for up to ninety (90) days from the day it exceeds the limit, and
+must obtain the Commercial License within that time. This does not apply to
+offering hosted/managed NETTRADES services to third parties.
 
 ==============================================================================
 TERMS AND CONDITIONS

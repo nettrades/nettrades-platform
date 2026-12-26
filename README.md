@@ -486,7 +486,7 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | :--- | :--- |
 | **SLA** | Standard or premium SLA options available |
 | **Incident Response** | Critical issue response within hours |
-| **Commercial License** | Scale beyond 25 Nodes/computers, host commercial services, and keep modifications proprietary |
+| **Commercial License** | Scale beyond the limits of the free tier (25 Nodes/computers, 1 Coordinator, $1M ARR, $2M funding), host commercial services, and keep modifications proprietary |
 | **Custom Features** | Feature development roadmap prioritisation |
 | **Security Audits** | Regular security review and updates |
 
@@ -496,13 +496,13 @@ NETTRADES wants AI to be used ethically and responsibly. The platform is dual-li
 
 - **Households, Developers & Small Companies:** **100% Free** to download, modify, and run in production (up to **1 Coordinator + 25 Nodes/computers**, under **$1M ARR / £800k** and **$2M funding / £1.6M**), including building and hosting your own end-user apps or agents (no raw GPU/inference resale).
 - **Schools, Colleges, Universities, Charities & Hospitals:** **100% Free** at unlimited scale (unlimited Coordinator and Nodes/computers).
-- **Growth Companies (26 to 100 Nodes/computers or > $1M ARR):** **$199/month** flat Commercial License ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
-- **Large Enterprises (> 25 Nodes/computers) & Cloud/GPU Hosting Providers:** Custom flat-rate Enterprise EULA — contact **legal@nettrades.ai**.
+- **Growth Companies (1 Coordinator + up to 100 Nodes/computers, above a limit of the free tier, under $25M ARR / £20M and $25M funding / £20M):** **$199/month** flat Commercial License ([COMMERCIAL-LICENSE.md](COMMERCIAL-LICENSE.md)).
+- **Large Enterprises (101 or more Nodes/computers, more than 1 Coordinator, or from $25M ARR or $25M funding) & Hosted Solutions that offer NETTRADES to others (public AI websites, cloud and GPU hosting providers), at any size:** Custom flat-rate Enterprise EULA — contact **legal@nettrades.ai**.
 - **Your IP Stays Yours:** All model weights fine-tuned on your private data and all custom AI agents you build remain **100% your sole IP** (unless voluntarily contributed to `https://github.com` under our [CLA](Contributor-License-Agreement.md)).
 - **Ethical Commitment:** All free, institutional, and commercial deployments are strictly bound by our [ETHICAL-STATEMENT.md](ETHICAL-STATEMENT.md).
 - **Contributors:** Developers are welcome to submit pull requests via our Contributor License Agreement ([CONTRIBUTING.md](CONTRIBUTING.md)).
 
-For enterprise license keys (> 25 Nodes/computers or cloud hosting partnerships), contact **legal@nettrades.ai**.
+For enterprise license keys (101 or more Nodes/computers, more than 1 Coordinator, from $25M ARR or $25M funding, or hosted solutions), contact **legal@nettrades.ai**.
 
 ### Commercial Edition (Paid)
 * **Proprietary Autonomy:** Maintain your modifications, custom agent configurations, and proprietary enterprise database schemas as private assets across unlimited Coordinators and Nodes/computers.
