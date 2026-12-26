@@ -28,11 +28,18 @@ import re
 import subprocess
 from .base import VendorHandler, RawPCIDevice, InstallResult, VerificationResult
 
-
 HSA_OVERRIDE_MAP = {
-    "gfx1010": "10.3.0", "gfx1011": "10.3.0", "gfx1012": "10.3.0",
-    "gfx1030": "10.3.0", "gfx1031": "10.3.0", "gfx1032": "10.3.0", "gfx1034": "10.3.0",
-    "gfx1100": "11.0.0", "gfx1101": "11.0.0", "gfx1102": "11.0.0", "gfx1103": "11.0.0",
+    "gfx1010": "10.3.0",
+    "gfx1011": "10.3.0",
+    "gfx1012": "10.3.0",
+    "gfx1030": "10.3.0",
+    "gfx1031": "10.3.0",
+    "gfx1032": "10.3.0",
+    "gfx1034": "10.3.0",
+    "gfx1100": "11.0.0",
+    "gfx1101": "11.0.0",
+    "gfx1102": "11.0.0",
+    "gfx1103": "11.0.0",
 }
 
 
@@ -74,12 +81,14 @@ class AmdHandler(VendorHandler):
             pci_id = self._read_pci_id(card_dir) or "1002:unknown"
             _, device_id = pci_id.split(":", 1)
 
-            devices.append(RawPCIDevice(
-                pci_vendor="0x1002",
-                pci_device=f"0x{device_id}",
-                pci_bus_id=pci_slot,
-                sysfs_card=os.path.basename(card_dir),
-            ))
+            devices.append(
+                RawPCIDevice(
+                    pci_vendor="0x1002",
+                    pci_device=f"0x{device_id}",
+                    pci_bus_id=pci_slot,
+                    sysfs_card=os.path.basename(card_dir),
+                )
+            )
 
         # Deterministic order — required for HSA override correctness.
         devices.sort(key=lambda d: d.pci_bus_id)
@@ -131,20 +140,22 @@ class AmdHandler(VendorHandler):
             gfx = gfx_list[i] if i < len(gfx_list) else None
             hsa = HSA_OVERRIDE_MAP.get(gfx) if gfx else None
 
-            caps.append({
-                "index": i,
-                "vendor": "amd",
-                "pci_id": f"{dev.pci_vendor}:{dev.pci_device}",
-                "pci_bus_id": dev.pci_bus_id,
-                "model": model,
-                "memory_mb": memory_mb,
-                "gfx_target": gfx,
-                "hsa_override": hsa,
-                "pin_env_name": "HIP_VISIBLE_DEVICES",
-                "pin_env_value": str(i),
-                "rpc_port": 50052 + i,
-                "power_state": self._read_power_state(dev.sysfs_card),
-            })
+            caps.append(
+                {
+                    "index": i,
+                    "vendor": "amd",
+                    "pci_id": f"{dev.pci_vendor}:{dev.pci_device}",
+                    "pci_bus_id": dev.pci_bus_id,
+                    "model": model,
+                    "memory_mb": memory_mb,
+                    "gfx_target": gfx,
+                    "hsa_override": hsa,
+                    "pin_env_name": "HIP_VISIBLE_DEVICES",
+                    "pin_env_value": str(i),
+                    "rpc_port": 50052 + i,
+                    "power_state": self._read_power_state(dev.sysfs_card),
+                }
+            )
 
         return caps
 
@@ -172,7 +183,10 @@ class AmdHandler(VendorHandler):
         """
         try:
             out = subprocess.run(
-                ["rocminfo"], capture_output=True, text=True, timeout=15,
+                ["rocminfo"],
+                capture_output=True,
+                text=True,
+                timeout=15,
             ).stdout
         except (FileNotFoundError, subprocess.TimeoutExpired):
             return []
@@ -198,7 +212,10 @@ class AmdHandler(VendorHandler):
         """Map PCI device ID (without 0x) to model name."""
         try:
             out = subprocess.run(
-                ["lspci", "-nn"], capture_output=True, text=True, timeout=5,
+                ["lspci", "-nn"],
+                capture_output=True,
+                text=True,
+                timeout=5,
             ).stdout
         except (FileNotFoundError, subprocess.TimeoutExpired):
             return {}
@@ -239,17 +256,32 @@ class AmdHandler(VendorHandler):
         # Install the pinned ROCm stack.
         cmds = [
             ["sudo", "mkdir", "-p", "/etc/apt/keyrings"],
-            ["bash", "-c",
-             "wget -qO- https://repo.radeon.com/rocm/rocm.gpg.key | "
-             "gpg --dearmor -o /etc/apt/keyrings/rocm.gpg"],
-            ["bash", "-c",
-             f"echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] "
-             f"https://repo.radeon.com/rocm/apt/{rocm_version} noble main' "
-             f"| sudo tee /etc/apt/sources.list.d/rocm.list"],
+            [
+                "bash",
+                "-c",
+                "wget -qO- https://repo.radeon.com/rocm/rocm.gpg.key | "
+                "gpg --dearmor -o /etc/apt/keyrings/rocm.gpg",
+            ],
+            [
+                "bash",
+                "-c",
+                f"echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] "
+                f"https://repo.radeon.com/rocm/apt/{rocm_version} noble main' "
+                f"| sudo tee /etc/apt/sources.list.d/rocm.list",
+            ],
             ["sudo", "apt-get", "update", "-qq"],
-            ["sudo", "apt-get", "install", "-y",
-             "rocm-hip-libraries", "rocm-device-libs", "rocm-libs",
-             "hipcc", "hipblas-dev", "libnuma-dev"],
+            [
+                "sudo",
+                "apt-get",
+                "install",
+                "-y",
+                "rocm-hip-libraries",
+                "rocm-device-libs",
+                "rocm-libs",
+                "hipcc",
+                "hipblas-dev",
+                "libnuma-dev",
+            ],
         ]
         log = ""
         for cmd in cmds:
@@ -261,9 +293,16 @@ class AmdHandler(VendorHandler):
         # Symlinks — required because some build scripts invoke hipcc
         # without /opt/rocm/bin on PATH.
         for binary in ("hipcc", "hipconfig", "rocminfo"):
-            subprocess.run(["sudo", "ln", "-sf",
-                            f"/opt/rocm/bin/{binary}", f"/usr/local/bin/{binary}"],
-                           check=False)
+            subprocess.run(
+                [
+                    "sudo",
+                    "ln",
+                    "-sf",
+                    f"/opt/rocm/bin/{binary}",
+                    f"/usr/local/bin/{binary}",
+                ],
+                check=False,
+            )
         return InstallResult(success=True, log=log)
 
     def build_flags(self):
@@ -283,7 +322,9 @@ class AmdHandler(VendorHandler):
         /etc/systemd/system/nettrades-spoke.service.d/ld-path.conf.
         """
         env = {"LD_LIBRARY_PATH": "/opt/rocm/lib:/opt/rocm/lib64"}
-        overrides = {g.get("hsa_override") for g in manifest.gpus if g.get("hsa_override")}
+        overrides = {
+            g.get("hsa_override") for g in manifest.gpus if g.get("hsa_override")
+        }
         if len(overrides) == 1:
             env["HSA_OVERRIDE_GFX_VERSION"] = overrides.pop()
         return env
@@ -294,13 +335,16 @@ class AmdHandler(VendorHandler):
         try:
             r = subprocess.run(["rocminfo"], capture_output=True, text=True, timeout=10)
             gfx_count = len(re.findall(r"\bgfx\d+", r.stdout))
-            checks.append(("rocminfo reports gfx targets", gfx_count > 0,
-                           f"{gfx_count} agents"))
+            checks.append(
+                ("rocminfo reports gfx targets", gfx_count > 0, f"{gfx_count} agents")
+            )
         except (FileNotFoundError, subprocess.TimeoutExpired) as e:
             checks.append(("rocminfo runs", False, str(e)))
 
         try:
-            r = subprocess.run(["hipcc", "--version"], capture_output=True, text=True, timeout=10)
+            r = subprocess.run(
+                ["hipcc", "--version"], capture_output=True, text=True, timeout=10
+            )
             checks.append(("hipcc runs", r.returncode == 0, ""))
         except (FileNotFoundError, subprocess.TimeoutExpired) as e:
             checks.append(("hipcc runs", False, str(e)))
