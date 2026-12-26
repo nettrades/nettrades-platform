@@ -71,6 +71,8 @@ usage() {
 diagnose() {
     say "Diagnostics"
     (cd "$DEPLOY_DIR" && docker compose ps -a --format '{{.Service}}\t{{.State}}\t{{.Status}}') || true
+    say "Programs that listen on a port"
+    { sudo -n ss -Hltnp 2>/dev/null || ss -Hltnp; } | awk '{print $4 "\t" $6}' || true
     local svc
     while read -r svc; do
         [[ -z "$svc" ]] && continue

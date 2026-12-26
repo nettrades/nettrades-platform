@@ -105,12 +105,30 @@ die()  { printf '[openbao-init] ERROR: %s\n' "$*" >&2; exit 1; }
 
 # bao <args...>: run inside the container (or locally with BAO_LOCAL=1).
 # Callers write `bao bao status` / `bao env BAO_TOKEN=... bao ...`.
+# The token goes on in the environment, and keys and tokens that are values go
+# through standard input (KEY=- below).
 bao() {
-    if [[ -n "${BAO_LOCAL:-}" ]]; then
+    if [[ "$1" == env && "${2:-}" == BAO_TOKEN=* ]]; then
+        local -x BAO_TOKEN="${2#BAO_TOKEN=}"
+        shift 2
+        if [[ -n "${BAO_LOCAL:-}" ]]; then
+            command "$@"
+        else
+            docker compose -f "$COMPOSE_FILE" exec -T -e BAO_TOKEN openbao "$@"
+        fi
+    elif [[ -n "${BAO_LOCAL:-}" ]]; then
         command "$@"
     else
         docker compose -f "$COMPOSE_FILE" exec -T openbao "$@"
     fi
+}
+
+# unseal_vault KEY
+unseal_vault() { printf '%s' "$1" | bao bao write sys/unseal key=- >/dev/null; }
+
+# revoke_token BY TOKEN: revoke TOKEN with the rights of BY.
+revoke_token() {
+    printf '%s' "$2" | bao env BAO_TOKEN="$1" bao write auth/token/revoke token=- >/dev/null 2>&1
 }
 
 # json '<python expression over d>' < input
@@ -254,9 +272,9 @@ acquire_root() {
         fi
         nonce="$(echo "$init" | json 'd["nonce"]')"
         otp="$(echo "$init" | json 'd["otp"]')"
-        enc="$(gen_root "$recover" -- -nonce="$nonce" -format=json "$key" \
+        enc="$(printf '%s' "$key" | gen_root "$recover" -- -nonce="$nonce" -format=json - \
             | json 'd["encoded_token"]')"
-        ROOT_TOKEN="$(gen_root "$recover" -- -decode="$enc" -otp="$otp")"
+        ROOT_TOKEN="$(printf '%s' "$enc" | gen_root "$recover" -- -decode=- -otp="$otp")"
         [[ -n "$ROOT_TOKEN" ]] && break
         warn "generate-root -decode returned empty (attempt $attempt/3)"
         sleep 1
@@ -272,7 +290,7 @@ rotate_token() {
     new="$(create_service_token "$ROOT_TOKEN")"
     write_secret_file "$TOKEN_FILE" "$new"
     if [[ -n "$old" ]]; then
-        bao env BAO_TOKEN="$ROOT_TOKEN" bao token revoke "$old" >/dev/null 2>&1 || true
+        revoke_token "$ROOT_TOKEN" "$old" || true
     fi
     log "issued a periodic service token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
     release_root
@@ -285,7 +303,7 @@ rotate_recover() {
     new="$(create_recovery_token "$ROOT_TOKEN")"
     write_secret_file "$RECOVER_FILE" "$new"
     if [[ -n "$old" ]]; then
-        bao env BAO_TOKEN="$ROOT_TOKEN" bao token revoke "$old" >/dev/null 2>&1 || true
+        revoke_token "$ROOT_TOKEN" "$old" || true
     fi
     log "issued a periodic recovery token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
     release_root
@@ -302,7 +320,7 @@ issue_provider_token() {
     new="$(create_provider_token "$root")"
     write_secret_file "$PROVIDER_TOKEN_FILE" "$new"
     if [[ -n "$old" ]]; then
-        bao env BAO_TOKEN="$root" bao token revoke "$old" >/dev/null 2>&1 || true
+        revoke_token "$root" "$old" || true
     fi
     log "issued a periodic provider credential token (period $TOKEN_PERIOD, renewed daily by openbao-unseal)"
     [[ $own -eq 1 ]] && release_root
@@ -426,7 +444,7 @@ ensure() {
         root="$(echo "$INIT_JSON" | json 'd["root_token"]')"
         write_secret_file "$UNSEAL_FILE" "$UNSEAL_KEY"
         log "unsealing"
-        bao bao operator unseal "$UNSEAL_KEY" >/dev/null
+        unseal_vault "$UNSEAL_KEY"
         wait_active
         log "mounting kv v2 at secret/"
         local out
@@ -446,7 +464,7 @@ ensure() {
         log "writing nettrades-providers policy and its token"
         issue_provider_token "$root"
         log "revoking root token"
-        bao env BAO_TOKEN="$root" bao token revoke "$root" >/dev/null 2>&1 || \
+        bao env BAO_TOKEN="$root" bao token revoke -self >/dev/null 2>&1 || \
             warn "root token could not be revoked; revoke manually"
         log "initialisation complete"
         return 0
@@ -455,7 +473,7 @@ ensure() {
     if grep -q "Sealed.*true" <<<"$STATUS"; then
         [[ -f "$UNSEAL_FILE" ]] || die "vault is sealed but $UNSEAL_FILE is missing"
         log "unsealing"
-        bao bao operator unseal "$(cat "$UNSEAL_FILE")" >/dev/null
+        unseal_vault "$(cat "$UNSEAL_FILE")"
     fi
     # rotate_token below writes; wait for the election after any unseal,
     # including one the openbao-unseal sidecar has just done.

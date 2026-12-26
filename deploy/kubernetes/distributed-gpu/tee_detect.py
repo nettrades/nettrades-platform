@@ -19,7 +19,10 @@
 # support any TEE technology.  Detection will return False for all checks
 # on these platforms, which is the expected and correct behaviour.
 # =============================================================================
-import subprocess, os, logging, platform
+import logging
+import os
+import platform
+import subprocess
 from pathlib import Path
 
 _logger = logging.getLogger(__name__)
@@ -35,7 +38,9 @@ def detect_nvidia_cc() -> bool:
     try:
         result = subprocess.run(
             ["nvidia-smi", "conf-compute", "-f"],
-            capture_output=True, text=True, timeout=10
+            capture_output=True,
+            text=True,
+            timeout=10,
         )
         # Output contains "CC status: ON" when active
         return "CC status: ON" in result.stdout
@@ -53,8 +58,7 @@ def detect_intel_sgx() -> bool:
     # Method 1: CPUID tool
     try:
         result = subprocess.run(
-            ["cpuid", "-l", "0x12"],
-            capture_output=True, text=True, timeout=10
+            ["cpuid", "-l", "0x12"], capture_output=True, text=True, timeout=10
         )
         if "SGX" in result.stdout:
             return True
@@ -80,8 +84,7 @@ def detect_amd_sev() -> bool:
     # Check for TDX microcode directory (bare-metal)
     try:
         result = subprocess.run(
-            ["cpuid", "-l", "0x8000001f"],
-            capture_output=True, text=True, timeout=10
+            ["cpuid", "-l", "0x8000001f"], capture_output=True, text=True, timeout=10
         )
         # SEV is indicated by EAX bit 1 being True
         if "EAX bit 1 is True" in result.stdout or "SEV" in result.stdout:
@@ -105,11 +108,10 @@ def detect_intel_tdx() -> bool:
     # Check for TDX guest attestation device (inside a TD)
     if Path("/dev/tdx-guest").exists():
         return True
-    # Check via virt-what-cvm (detects TDX guest)        
+    # Check via virt-what-cvm (detects TDX guest)
     try:
         result = subprocess.run(
-            ["virt-what-cvm"],
-            capture_output=True, text=True, timeout=10
+            ["virt-what-cvm"], capture_output=True, text=True, timeout=10
         )
         if "intel-tdx" in result.stdout:
             return True
@@ -124,8 +126,9 @@ def detect_generic_tee() -> bool:
     (ARM TrustZone, OP-TEE, etc.) via /dev/tee* device nodes.
     Checks for /dev/tee[0-9]* or /dev/teepriv[0-9]* device nodes.
     """
-    return bool(list(Path("/dev").glob("tee[0-9]*"))) or \
-           bool(list(Path("/dev").glob("teepriv[0-9]*")))
+    return bool(list(Path("/dev").glob("tee[0-9]*"))) or bool(
+        list(Path("/dev").glob("teepriv[0-9]*"))
+    )
 
 
 def get_tee_capabilities() -> dict:
@@ -139,8 +142,8 @@ def get_tee_capabilities() -> dict:
         "intel_sgx": detect_intel_sgx(),
         "amd_sev": detect_amd_sev(),
         "intel_tdx": detect_intel_tdx(),
-        "generic_tee": detect_generic_tee(),  
-#       "has_any_tee": False,   
+        "generic_tee": detect_generic_tee(),
+        #       "has_any_tee": False,
     }
 
 
