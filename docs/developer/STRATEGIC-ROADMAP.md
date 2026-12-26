@@ -353,6 +353,9 @@ and a NODE joins it in two minutes.
 
 ### M3 — Enterprise Coordinator (Q2–Q3 2027)
 
+How an installation gets here from one computer, and what comes after it, is in
+[growth paths](growth-paths.md) (#591).
+
 **Outcome:** the Coordinator passes an enterprise security review and runs in
 production without a single point of failure.
 
