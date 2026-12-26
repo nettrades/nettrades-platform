@@ -9,16 +9,18 @@ import (
 )
 
 func TestPlanOneRPCServerPerGPUPinnedToIt(t *testing.T) {
-	procs, err := Plan(Config{Bin: "/opt/nettrades/rpc-server", Host: "10.8.0.5", BasePort: 50052, GPUs: []gpu.Info{
-		{Vendor: "nvidia", Index: 0, Name: "A"}, {Vendor: "nvidia", Index: 1, Name: "B"}, {Vendor: "amd", Index: 0, Name: "C"},
-	}})
+	// The tool lists the cards in another order than rpc-server.
+	a, b := gpu.Info{Vendor: "nvidia", Index: 0, Name: "Card A"}, gpu.Info{Vendor: "nvidia", Index: 1, Name: "Card B"}
+	procs, err := Plan(Config{Bin: "/opt/nettrades/rpc-server", Host: "10.8.0.5", BasePort: 50052, GPUs: []gpu.Info{a, b},
+		Devices: []Device{{"CUDA0", "Card B", 100}, {"CUDA1", "Card A", 200}, {"Vulkan2", "AMD Radeon RX 7900", 300}}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	amd := gpu.Info{Vendor: "amd", Index: -1, Name: "AMD Radeon RX 7900", VRAMTotalMiB: 300, VRAMFreeMiB: -1, UtilPercent: -1, TempC: -1}
 	want := []Proc{
-		{Args: []string{"-H", "10.8.0.5", "-p", "50052"}, Env: []string{"CUDA_VISIBLE_DEVICES=0"}, Port: 50052, Device: "nvidia:0 A"},
-		{Args: []string{"-H", "10.8.0.5", "-p", "50053"}, Env: []string{"CUDA_VISIBLE_DEVICES=1"}, Port: 50053, Device: "nvidia:1 B"},
-		{Args: []string{"-H", "10.8.0.5", "-p", "50054"}, Env: []string{"HIP_VISIBLE_DEVICES=0"}, Port: 50054, Device: "amd:0 C"},
+		{Args: []string{"-H", "10.8.0.5", "-p", "50052", "-d", "CUDA0"}, Port: 50052, Device: "CUDA0 Card B", GPU: &b},
+		{Args: []string{"-H", "10.8.0.5", "-p", "50053", "-d", "CUDA1"}, Port: 50053, Device: "CUDA1 Card A", GPU: &a},
+		{Args: []string{"-H", "10.8.0.5", "-p", "50054", "-d", "Vulkan2"}, Port: 50054, Device: "Vulkan2 AMD Radeon RX 7900", GPU: &amd},
 	}
 	if !reflect.DeepEqual(procs, want) {
 		t.Fatalf("plan:\n got %+v\nwant %+v", procs, want)
@@ -34,7 +36,7 @@ func TestPlanOneRPCServerPerGPUPinnedToIt(t *testing.T) {
 
 func TestPlanWithoutGPUsRunsOneCPUServer(t *testing.T) {
 	procs, err := Plan(Config{Bin: "rpc-server", Host: "192.168.1.20", BasePort: 50052})
-	if err != nil || len(procs) != 1 || procs[0].Device != "cpu" || len(procs[0].Env) != 0 {
+	if err != nil || len(procs) != 1 || procs[0].Device != "cpu" || len(procs[0].Args) != 4 || len(ReportedVRAM(procs)) != 0 {
 		t.Fatalf("plan = %+v, %v", procs, err)
 	}
 }
@@ -48,9 +50,9 @@ func TestPlanRefusesWildcardAndOtherBadAddresses(t *testing.T) {
 }
 
 func TestPlanRefusesBadPorts(t *testing.T) {
-	gpus := []gpu.Info{{Vendor: "nvidia", Index: 0}, {Vendor: "nvidia", Index: 1}}
+	devs := []Device{{ID: "CUDA0"}, {ID: "CUDA1"}}
 	for _, port := range []int{0, 80, 1023, 65535, 70000} {
-		if _, err := Plan(Config{Bin: "rpc-server", Host: "10.8.0.5", BasePort: port, GPUs: gpus}); err == nil {
+		if _, err := Plan(Config{Bin: "rpc-server", Host: "10.8.0.5", BasePort: port, Devices: devs}); err == nil {
 			t.Errorf("base port %d must be refused (two GPUs need two ports)", port)
 		}
 	}
@@ -67,12 +69,11 @@ func TestBackends(t *testing.T) {
 }
 
 func TestReportedVRAMKeepsTheReserveBack(t *testing.T) {
-	gpus := []gpu.Info{
-		{Vendor: "nvidia", VRAMTotalMiB: 24576, Display: gpu.DisplayOff},
-		{Vendor: "nvidia", VRAMTotalMiB: 8192, Display: gpu.DisplayOn},
-		{Vendor: "nvidia", VRAMTotalMiB: 256, Display: gpu.DisplayOn},
-	}
-	got := ReportedVRAM(gpus)
+	got := ReportedVRAM([]Proc{
+		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 24576, Display: gpu.DisplayOff}},
+		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 8192, Display: gpu.DisplayOn}},
+		{GPU: &gpu.Info{Vendor: "nvidia", VRAMTotalMiB: 256, Display: gpu.DisplayOn}},
+	})
 	if len(got) != 3 || got[0] >= 24576 || got[1] >= got[0] || got[2] != 0 {
 		t.Fatalf("reported VRAM = %v (each GPU keeps its reserve back; never below zero)", got)
 	}

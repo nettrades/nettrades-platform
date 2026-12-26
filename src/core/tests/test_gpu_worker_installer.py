@@ -1,7 +1,7 @@
 """#322 (ADR-047): GPU workers are installed with the Go NODE daemon.
 
-scripts/install-node.sh builds rpc-server (pinned llama.cpp) and the
-daemon (nettrades-node), enrols the computer with its Coordinator
+scripts/install-node.sh installs the ready-made rpc-server (pinned llama.cpp),
+or compiles it with --build, builds the daemon (nettrades-node), enrols the computer with its Coordinator
 (`nettrades-node enrol`, the token on standard input, the Coordinator's
 certificate pinned at enrolment), and runs the daemon as a system service
 in the worker role: one rpc-server per GPU, under its own account, on one
@@ -26,6 +26,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts" / "install-node.sh"
 INSTALLER = SCRIPT.read_text()
+COMPILE = (REPO / "scripts" / "lib" / "compile-rpc-server.sh").read_text()
 TOKEN = "abcdefghijklmnop0123456789ABCDEFGHIJKLMNOPQ"
 
 normal_user = pytest.mark.skipif(os.geteuid() == 0, reason="must run as a normal user")
@@ -38,6 +39,7 @@ def run(*args, stdin=""):
         capture_output=True,
         text=True,
         timeout=60,
+        check=False,
     )
 
 
@@ -256,8 +258,8 @@ def _unit():
     return INSTALLER[start:end]
 
 
-# The installer builds from source; the Launcher's bundle uses the release
-# binaries. Both must be the same llama.cpp release, so a NODE never runs two
+# With --build the installer builds from source; without it, it takes the
+# release binaries, as the Launcher's bundle does. Both must be the same llama.cpp release, so a NODE never runs two
 # versions. Upgrading one without the other fails here.
 def test_installer_llama_pin_matches_the_node_runtime_lock():
     lock = json.loads((REPO / "launcher" / "node-runtime.lock.json").read_text())
@@ -267,9 +269,121 @@ def test_installer_llama_pin_matches_the_node_runtime_lock():
 
 
 def test_installer_never_builds_unpinned_master():
-    assert "git clone --depth 1 https://github.com/ggml-org/llama.cpp" not in INSTALLER
-    assert '"$LLAMA_CPP_COMMIT"' in INSTALLER
-    assert "refs/tags/${LLAMA_CPP_TAG}" in INSTALLER
+    for text in (INSTALLER, COMPILE):
+        assert "git clone" not in text
+    assert '"$LLAMA_HEAD" != "$LLAMA_CPP_COMMIT"' in COMPILE
+    assert "refs/tags/${LLAMA_CPP_TAG}" in COMPILE
+
+
+# ---- the ready-made rpc-server ------------------------------------------------
+def _between(begin, end):
+    return INSTALLER[INSTALLER.index(begin) : INSTALLER.index(end)]
+
+
+def test_without_build_nothing_is_compiled_and_no_toolkit_is_installed():
+    packages = _between(
+        "PACKAGES=(\n", 'if [[ "$BUILD" == "true" ]]; then\n    PACKAGES'
+    )
+    for tool in ("build-essential", "cmake", "cuda", "rocm"):
+        assert tool not in packages
+        assert tool not in _between("# Steps 3 and 4", "# ---- the account rpc-server")
+    assert "cmake" in COMPILE and "cuda-toolkit" in COMPILE
+
+
+def _which_rpc_server(tmp_path, *, machine="x86_64", version="Linux", nvidia=False):
+    """Runs the lines that decide whether rpc-server is compiled."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "uname").write_text(f"#!/bin/sh\necho {machine}\n")
+    if nvidia:
+        (tools / "nvidia-smi").write_text("#!/bin/sh\n")
+    for f in tools.iterdir():
+        f.chmod(0o755)
+    (tools / "grep").symlink_to("/usr/bin/grep")
+    (tmp_path / "version").write_text(version)
+    lines = _between("IS_WSL=false\n", "# Step 1 — System packages")
+    lines = lines.replace("/proc/version", str(tmp_path / "version"))
+    return subprocess.run(
+        ["/bin/bash", "-c", f"BUILD=false; log_info() {{ :; }}\n{lines}\necho $BUILD"],
+        env={"PATH": str(tools)},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ("computer", "compiled"),
+    [
+        ({}, "false"),
+        ({"nvidia": True}, "false"),
+        ({"machine": "aarch64"}, "true"),
+        ({"version": "Linux 6 microsoft", "nvidia": True}, "true"),
+        ({"version": "Linux 6 microsoft"}, "false"),
+    ],
+)
+def test_it_compiles_by_itself_only_where_nothing_is_ready_made(
+    tmp_path, computer, compiled
+):
+    assert _which_rpc_server(tmp_path, **computer) == compiled
+
+
+def _check_cards(tmp_path, says, *, nvidia="false", amd="false"):
+    """Runs the check of the graphics cards with a stand-in for rpc-server."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "runuser").write_text(f"#!/bin/sh\ncat <<'X'\n{says}\nX\nexit 1\n")
+    (tools / "nvidia-smi").write_text("#!/bin/sh\necho 580.95.05\n")
+    for f in tools.iterdir():
+        f.chmod(0o755)
+    lines = _between('RPC_SAYS="', "# ---- HSA_OVERRIDE_GFX_VERSION")
+    names = "log_error log_success log_warning"
+    script = f"""set -euo pipefail
+for f in {names}; do eval "$f() {{ echo \\"$f \\$*\\"; }}"; done
+die() {{ echo "die $*"; exit 1; }}
+RPC_USER=x RPC_SERVER=y HAS_NVIDIA={nvidia} HAS_AMD={amd}
+{lines}
+echo goes on"""
+    return subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": f"{tools}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+NO_CARD = "available devices:\n  CPU: A processor (64 MiB, 64 MiB free)"
+
+
+def test_a_card_that_rpc_server_can_use_is_named(tmp_path):
+    card = "  Vulkan0: NVIDIA GeForce RTX 5070 Ti (16211 MiB, 15440 MiB free)"
+    r = _check_cards(tmp_path, f"available devices:\n{card}", nvidia="true")
+    assert r.returncode == 0 and "goes on" in r.stdout, r.stdout + r.stderr
+    assert "RTX 5070 Ti" in r.stdout
+
+
+@pytest.mark.parametrize(
+    ("says", "computer", "advice"),
+    [
+        (NO_CARD, {"nvidia": "true"}, "libnvidia-gl-580"),
+        (NO_CARD, {"nvidia": "true"}, "--build"),
+        (NO_CARD, {"amd": "true"}, "--build"),
+        ("libvulkan.so.1: cannot open shared object file", {}, "doesn't start"),
+    ],
+)
+def test_a_card_it_cannot_use_stops_before_the_computer_joins(
+    tmp_path, says, computer, advice
+):
+    r = _check_cards(tmp_path, says, **computer)
+    assert r.returncode == 1 and "goes on" not in r.stdout, r.stdout + r.stderr
+    assert advice in r.stdout
+    assert INSTALLER.index('RPC_SAYS="') < INSTALLER.index('"$NODE_BIN" enrol')
+
+
+def test_without_a_graphics_card_the_processor_works(tmp_path):
+    r = _check_cards(tmp_path, NO_CARD)
+    assert r.returncode == 0 and "log_warning" in r.stdout and "goes on" in r.stdout
 
 
 def test_installer_creates_the_rpc_account_and_hands_it_the_cache():
@@ -323,7 +437,7 @@ def test_the_unit_runs_the_daemon_in_the_worker_role():
         "--token-file ${DATA_DIR}/api-token",
         "--rpc-host ${RPC_HOST}",
         "--rpc-port ${RPC_PORT}",
-        "--rpc-bin /usr/local/bin/rpc-server",
+        "--rpc-bin ${RPC_SERVER}",
     ):
         assert flag in cmd, flag
     assert "python" not in unit
@@ -410,6 +524,7 @@ def test_nettrades_setup_refuses_a_token_on_the_command_line(flag):
         capture_output=True,
         text=True,
         timeout=60,
+        check=False,
     )
     out = r.stdout + r.stderr
     assert r.returncode != 0

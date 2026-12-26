@@ -438,7 +438,7 @@ func runDaemon(ctx context.Context, o options) error {
 		link.Body = func(ctx context.Context) coordlink.Beat {
 			g := gpus.Get(ctx)
 			b := coordlink.BeatFromGPUs(g)
-			b.PerGPUVRAMMB = worker.ReportedVRAM(g.GPUs)
+			b.PerGPUVRAMMB = worker.ReportedVRAM(workers.Procs)
 			b.VRAMTotalMB = 0
 			for _, v := range b.PerGPUVRAMMB {
 				b.VRAMTotalMB += v

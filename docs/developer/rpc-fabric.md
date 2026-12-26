@@ -93,8 +93,8 @@ they change together:
 | Who | Where the release is named |
 |---|---|
 | The engine | `deploy/docker/Dockerfile.cluster-engine` (the official build, with its checksum) |
-| GPU workers | `scripts/install-node.sh` (`LLAMA_CPP_TAG` and its commit) |
-| NODEs | `launcher/node-runtime.lock.json` |
+| GPU workers and NODEs | `launcher/node-runtime.lock.json` (the official builds, with their checksums) |
+| GPU workers that compile (`--build`) | `scripts/install-node.sh` (`LLAMA_CPP_TAG` and its commit) |
 
 `src/core/tests/test_cluster_engine_run.py` and `test_gpu_worker_installer.py`
 fail when they differ. A worker with another release makes the start fail, and

@@ -6,7 +6,8 @@
 #
 #     launcher/resources/node/<os>-<arch>/
 #       nettrades-node[.exe]     Go daemon (static, CGO_ENABLED=0)
-#       llama-server[.exe] + libs  pinned llama.cpp release, SHA-256 checked
+#       llama-server[.exe], rpc-server[.exe] + libs
+#                                pinned llama.cpp release, SHA-256 checked
 #       wireguard.dll, tunnel.dll  Windows only, if fetched
 #       VERSION
 #
@@ -17,6 +18,8 @@
 # USAGE:
 #   scripts/build-node-bundle.sh <target> [version]
 #     target: linux-x64 | linux-arm64 | mac-arm64 | win-x64 | all
+#   scripts/build-node-bundle.sh engine <target> <folder>
+#     puts only the engine into a folder; needs no Go (install-node.sh)
 #   LLAMA_CACHE=<dir> reuses downloaded archives (still hash-checked).
 #
 #   win-x64 is built in WSL or in Git Bash. It also ships the Visual C++
@@ -44,14 +47,15 @@ PY="${PYTHON:-$(command -v python3 || command -v python || true)}"
 [[ "$VERSION" =~ ^[A-Za-z0-9._+-]{1,64}$ ]] || die "bad version string"
 
 lock_get() { # <target> <field>
-    node -e '
-const l = require(process.argv[1]).llama_cpp, a = l.assets[process.argv[2]];
-if (!a) process.exit(3);
-const v = { file: a.file, sha256: a.sha256, base: l.base_url }[process.argv[3]];
-if (v === undefined) process.exit(4);
-process.stdout.write(v);' "$LOCK" "$1" "$2"
+    "$PY" -I -c '
+import json, sys
+llama = json.load(open(sys.argv[1], encoding="utf-8"))["llama_cpp"]
+asset = llama["assets"].get(sys.argv[2], {})
+value = {**asset, "base": llama["base_url"]}.get(sys.argv[3])
+if value is None:
+    sys.exit(3)
+sys.stdout.write(value if isinstance(value, str) else "yes")' "$LOCK" "$1" "$2"
 }
-
 sha256_of() {
     if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d" " -f1; else shasum -a 256 "$1" | cut -d" " -f1; fi
 }
@@ -107,6 +111,42 @@ vc_runtime() {
     echo "${newest#*$'\t'}"
 }
 
+# The engine of the pinned release: llama-server, rpc-server and what they need.
+engine_into() { # <target> <folder>
+    local target="$1" out="$2" exe="" file sha base
+    if [[ "$target" == win-* ]]; then exe=".exe"; fi
+    file="$(lock_get "$target" file)" || die "no lock entry for $target"
+    sha="$(lock_get "$target" sha256)"
+    base="$(lock_get "$target" base)"
+    [[ "$file" =~ ^llama-b[0-9]+-bin-[a-z0-9-]+\.(tar\.gz|zip)$ ]] || die "unexpected asset name $file"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "bad sha256 for $target"
+    [[ "$base" =~ ^https://github\.com/ggml-org/llama\.cpp/releases/download/b[0-9]+/$ ]] || die "unexpected base_url"
+
+    mkdir -p "$out" "$CACHE"
+    local archive="$CACHE/$file"
+    if [[ ! -f "$archive" ]] || [[ "$(sha256_of "$archive")" != "$sha" ]]; then
+        curl -fsSL --proto '=https' --tlsv1.2 -o "$archive.part" "$base$file"
+        mv "$archive.part" "$archive"
+    fi
+    local got; got="$(sha256_of "$archive")"
+    [[ "$got" == "$sha" ]] || { rm -f "$archive"; die "$file sha256 $got != pinned $sha"; }
+
+    local tmp; tmp="$(mktemp -d)"
+    if [[ "$file" == *.zip ]]; then
+        "$PY" -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$tmp"
+    else
+        tar -xzf "$archive" -C "$tmp"
+    fi
+    local src; src="$(dirname "$(find "$tmp" -name "llama-server$exe" -type f | head -1)")"
+    [[ -n "$src" && -f "$src/llama-server$exe" ]] || die "llama-server not found in $file"
+    # Keep the server, its libraries (symlinks preserved) and rpc-server, which
+    # a GPU worker runs; drop the other tools. The NODE looks for "rpc-server".
+    (cd "$src" && find . -maxdepth 1 \( -name "llama-server$exe" -o -name '*.so*' -o -name '*.dylib' \
+        -o -name '*.dll' -o -name 'LICENSE*' \) -print0 | xargs -0 -I{} cp -P {} "$out/")
+    if [[ -f "$src/ggml-rpc-server$exe" ]]; then cp "$src/ggml-rpc-server$exe" "$out/rpc-server$exe"; fi
+    rm -rf "$tmp"
+}
+
 # go.mod names the Go that the NODE needs. With GOTOOLCHAIN=auto an older Go
 # fetches that one and checks it against Go's public checksum list, also where
 # the person's own setting is "local". install-node.sh does the same.
@@ -120,8 +160,7 @@ build_one() {
         *) die "unknown target $target" ;;
     esac
     local out="$OUT_ROOT/$target"
-    local file sha base
-    if node -e 'process.exit(require(process.argv[1]).llama_cpp.assets[process.argv[2]].build ? 0 : 1)' "$LOCK" "$target"; then
+    if lock_get "$target" build >/dev/null; then
         # Engine built from pinned source (linux-arm64, see the lock file note).
         echo "== $target (engine from source)"
         rm -rf "$out" && mkdir -p "$out"
@@ -140,13 +179,6 @@ build_one() {
         fi
         return
     fi
-    file="$(lock_get "$target" file)" || die "no lock entry for $target"
-    sha="$(lock_get "$target" sha256)"
-    base="$(lock_get "$target" base)"
-    [[ "$file" =~ ^llama-b[0-9]+-bin-[a-z0-9-]+\.(tar\.gz|zip)$ ]] || die "unexpected asset name $file"
-    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || die "bad sha256 for $target"
-    [[ "$base" =~ ^https://github\.com/ggml-org/llama\.cpp/releases/download/b[0-9]+/$ ]] || die "unexpected base_url"
-
     echo "== $target"
     # First, because the steps below take minutes. A release bundle without
     # the runtime is refused.
@@ -160,27 +192,8 @@ build_one() {
     (cd "$ROOT/nettrades-node" && CGO_ENABLED=0 GOOS=$goos GOARCH=$goarch GOTOOLCHAIN=auto \
         go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$out/nettrades-node$exe" .)
 
-    # 2. llama.cpp, hash-checked
-    local archive="$CACHE/$file"
-    if [[ ! -f "$archive" ]] || [[ "$(sha256_of "$archive")" != "$sha" ]]; then
-        curl -fsSL --proto '=https' --tlsv1.2 -o "$archive.part" "$base$file"
-        mv "$archive.part" "$archive"
-    fi
-    local got; got="$(sha256_of "$archive")"
-    [[ "$got" == "$sha" ]] || { rm -f "$archive"; die "$file sha256 $got != pinned $sha"; }
-
-    local tmp; tmp="$(mktemp -d)"
-    if [[ "$file" == *.zip ]]; then
-        "$PY" -I -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$archive" "$tmp"
-    else
-        tar -xzf "$archive" -C "$tmp"
-    fi
-    local src; src="$(dirname "$(find "$tmp" -name "llama-server$exe" -type f | head -1)")"
-    [[ -n "$src" && -f "$src/llama-server$exe" ]] || die "llama-server not found in $file"
-    # Keep the server and its libraries (symlinks preserved); drop the other tools.
-    (cd "$src" && find . -maxdepth 1 \( -name "llama-server$exe" -o -name '*.so*' -o -name '*.dylib' \
-        -o -name '*.dll' -o -name 'LICENSE*' \) -print0 | xargs -0 -I{} cp -P {} "$out/")
-    rm -rf "$tmp"
+    # 2. The engine
+    engine_into "$target" "$out"
 
     # 3. Windows: the Visual C++ runtime, next to the engine.
     if [[ -n "$vcrt" ]]; then
@@ -204,12 +217,15 @@ build_one() {
     fi
 }
 
-[[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all|vc-runtime> [version]"
-if [[ "$TARGET" != vc-runtime ]]; then
+[[ -n "$TARGET" ]] || die "usage: $0 <linux-x64|linux-arm64|mac-arm64|win-x64|all|vc-runtime> [version], or $0 engine <target> <folder>"
+if [[ "$TARGET" != vc-runtime && "$TARGET" != engine ]]; then
     command -v go >/dev/null || die "Go is needed to build the NODE. Install it (Ubuntu: sudo apt install golang-go; others: https://go.dev/dl) and start again."
 fi
 if [[ "$TARGET" == vc-runtime ]]; then
     vc_runtime
+elif [[ "$TARGET" == engine ]]; then
+    [[ $# -eq 3 ]] || die "usage: $0 engine <target> <folder>"
+    engine_into "$2" "$3"
 elif [[ "$TARGET" == all ]]; then
     for t in linux-x64 linux-arm64 mac-arm64 win-x64; do build_one "$t"; done
 else

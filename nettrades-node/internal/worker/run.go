@@ -43,7 +43,7 @@ func Start(ctx context.Context, bin, host string, procs []Proc, prepare func(*ex
 		s := supervisor.New(supervisor.Config{
 			Path:    bin,
 			Args:    p.Args,
-			Env:     append(os.Environ(), p.Env...),
+			Env:     os.Environ(),
 			Stdout:  out,
 			Stderr:  out,
 			Logf:    logf,

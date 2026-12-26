@@ -21,16 +21,16 @@ type syncBuf struct {
 func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
 func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
 
-// A fake rpc-server prints its arguments and the pin, then waits.
-func TestStartRunsEachPlannedProcessWithItsPin(t *testing.T) {
+// A fake rpc-server prints its arguments, then waits.
+func TestStartRunsEachPlannedProcessForItsCard(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "rpc-server")
-	script := "#!/bin/sh\necho \"args=$* pin=$CUDA_VISIBLE_DEVICES\"\nexec sleep 60\n"
+	script := "#!/bin/sh\necho \"args=$* end\"\nexec sleep 60\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	procs := []Proc{
-		{Args: []string{"-H", "127.0.0.1", "-p", "50052"}, Env: []string{"CUDA_VISIBLE_DEVICES=0"}, Port: 50052, Device: "nvidia:0"},
-		{Args: []string{"-H", "127.0.0.1", "-p", "50053"}, Env: []string{"CUDA_VISIBLE_DEVICES=1"}, Port: 50053, Device: "nvidia:1"},
+		{Args: []string{"-H", "127.0.0.1", "-p", "50052", "-d", "CUDA0"}, Port: 50052, Device: "CUDA0"},
+		{Args: []string{"-H", "127.0.0.1", "-p", "50053", "-d", "CUDA1"}, Port: 50053, Device: "CUDA1"},
 	}
 	var out syncBuf
 	w, err := Start(context.Background(), bin, "127.0.0.1", procs, nil, &out, t.Logf)
@@ -39,10 +39,10 @@ func TestStartRunsEachPlannedProcessWithItsPin(t *testing.T) {
 	}
 	defer w.Stop()
 	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && !(strings.Contains(out.String(), "-p 50053 pin=1") && strings.Contains(out.String(), "-p 50052 pin=0")) {
+	for time.Now().Before(deadline) && !(strings.Contains(out.String(), "-p 50053 -d CUDA1 end") && strings.Contains(out.String(), "-p 50052 -d CUDA0 end")) {
 		time.Sleep(20 * time.Millisecond)
 	}
-	if !strings.Contains(out.String(), "args=-H 127.0.0.1 -p 50052 pin=0") || !strings.Contains(out.String(), "args=-H 127.0.0.1 -p 50053 pin=1") {
+	if !strings.Contains(out.String(), "args=-H 127.0.0.1 -p 50052 -d CUDA0 end") || !strings.Contains(out.String(), "args=-H 127.0.0.1 -p 50053 -d CUDA1 end") {
 		t.Fatalf("output = %q", out.String())
 	}
 	st := w.Status()
@@ -51,5 +51,29 @@ func TestStartRunsEachPlannedProcessWithItsPin(t *testing.T) {
 	}
 	if got := w.Backends(); len(got) != 2 || got[1] != "127.0.0.1:50053" {
 		t.Fatalf("backends = %v", got)
+	}
+}
+
+// The question opens no port, and its answer is a failure exit code.
+func TestDevicesAsksRPCServer(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	good := write("good", "[ \"$*\" = \"-d list\" ] || exit 9\necho 'available devices:' >&2\necho '  Vulkan0: A card (8 MiB, 8 MiB free)'\nexit 1\n")
+	devs, err := Devices(context.Background(), good, nil)
+	if err != nil || len(devs) != 1 || devs[0].ID != "Vulkan0" {
+		t.Fatalf("devices = %+v, %v", devs, err)
+	}
+	broken := write("broken", "echo 'error while loading shared libraries: libx.so' >&2\nexit 127\n")
+	if _, err := Devices(context.Background(), broken, nil); err == nil || !strings.Contains(err.Error(), "libx.so") {
+		t.Fatalf("a program that doesn't start: %v", err)
+	}
+	if _, err := Devices(context.Background(), filepath.Join(dir, "missing"), nil); err == nil {
+		t.Fatal("a missing program is an error")
 	}
 }

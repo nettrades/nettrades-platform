@@ -4,7 +4,7 @@ A **GPU worker** is a Linux computer that lends its GPUs to a Coordinator. The C
 
 ## Before you start
 
-- **The worker** runs Ubuntu 22.04 or 24.04, or Debian 12, with a copy of this repository. It needs internet access during the install, to fetch llama.cpp, the GPU toolkits and Go.
+- **The worker** runs Ubuntu 22.04 or 24.04, or Debian 12, with a copy of this repository. It needs internet access during the install, and the driver of its graphics cards. Compilers and toolkits such as CUDA are not needed.
 - **The Coordinator** runs with NODE TLS set up (`scripts/init-node-tls.sh`). Its NODE listener (port 8443 on `HUB_BIND_IP`) must be reachable from the worker.
 - **The network:** the two computers share a private network (LAN), or the worker has a WireGuard configuration for the Coordinator's network.
 
@@ -28,8 +28,8 @@ sudo ./scripts/install-node.sh --coordinator=<COORDINATOR> --token-file=worker-t
 
 `<COORDINATOR>` is a host name or IP address, or `https://HOST:PORT`. Port 8443 is used when none is given. The installer goes through these steps:
 
-1. It installs the build tools and the toolkit for each GPU it finds: CUDA, ROCm or oneAPI.
-2. It builds `rpc-server` from the pinned llama.cpp release, with a backend for every GPU.
+1. It installs the few packages it needs.
+2. It downloads the ready-made `rpc-server` of the pinned llama.cpp release, checks its SHA-256, and checks that it can use the graphics cards. It stops here if a card can't be used, and says what is missing.
 3. It builds the NODE daemon from this repository and installs it as `/opt/nettrades/node/nettrades-node`:
    - Go is the exact version `go.mod` names (`GOTOOLCHAIN=auto`);
    - every module is checked against `go.sum` and the Go checksum database.
@@ -39,6 +39,8 @@ sudo ./scripts/install-node.sh --coordinator=<COORDINATOR> --token-file=worker-t
    - it listens on one private address;
    - a firewall rule admits only the Coordinator (#196).
 6. It waits until the Coordinator accepts a signed heartbeat, then reports success.
+
+On an empty Ubuntu 24.04 this took 69 seconds.
 
 An older install, the Python agent (`nettrades-spoke.service`), is stopped and removed, together with its configuration.
 
@@ -51,16 +53,27 @@ An older install, the Python agent (`nettrades-spoke.service`), is stopped and r
 | `--rpc-allow=IP` | The only address `rpc-server` admits, when the Coordinator connects from an address other than the one in its URL. |
 | `--wireguard-config=FILE` | The worker's WireGuard configuration (wg-quick format, mode 600). It is installed as the interface `nettrades` and started at boot. `rpc-server` then listens on its address. |
 | `--node-name=NAME` | The name shown on the Coordinator (default: the host name). |
-| `--skip-build` | Reuse an `rpc-server` already built from the pinned release. |
+| `--build` | Compile `rpc-server` for the cards in this computer ([when](#ready-made-or-compiled)). |
+| `--skip-build` | Reuse an `rpc-server` that `--build` made here from the pinned release. |
 
 Running the installer again without `--token-file` updates the worker and keeps its enrolment. To enrol it again:
 1. remove the NODE on the Coordinator;
 2. delete `/var/lib/nettrades/node/coordinator.json`;
 3. run the installer with a new token.
 
+### Ready-made or compiled
+
+The ready-made `rpc-server` uses **Vulkan**, which is part of the drivers for NVIDIA, AMD and Intel cards. The Launcher's NODE uses the same one.
+
+`--build` compiles one with the maker's own toolkit instead: CUDA, ROCm or oneAPI. That takes 10 to 25 minutes, several GB and at least 4 GB of swap. The installer does it by itself where nothing is ready-made:
+- on ARM computers;
+- for an NVIDIA card in WSL, whose driver has no Vulkan.
+
+When the installer says that an NVIDIA card can't be used, the driver was installed without its graphics part. It names the package to add (`libnvidia-gl-<version>`).
+
 ### AMD GPUs that ROCm doesn't list
 
-Some consumer cards, for example RDNA2 (gfx1031), work only with `HSA_OVERRIDE_GFX_VERSION` set. The installer sets it in the service when every AMD GPU found needs the same value. When they need different values, it warns you and sets none.
+This is only about `--build`. Some consumer cards, for example RDNA2 (gfx1031), work only with `HSA_OVERRIDE_GFX_VERSION` set. The installer sets it in the service when every AMD GPU found needs the same value. When they need different values, it warns you and sets none.
 
 ## 3. Check
 
@@ -92,4 +105,4 @@ If the Coordinator can't be reached, the daemon still waits, then stops. The Coo
 - **Computers without a graphics card:** they can run `rpc-server` on the processor, but a cluster doesn't use them yet.
 - **Discovery:** a worker can't find its Coordinator by DNS or mDNS yet (ADR-048 decision 1). It is given the address.
 - **WireGuard:** the daemon doesn't manage WireGuard on Linux. `--wireguard-config` takes a configuration the administrator made.
-- **Number of `rpc-server` processes:** there is one per GPU, with no cap. To use fewer GPUs, hide the others with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES` in the service.
+- **Number of `rpc-server` processes:** there is one per GPU, with no cap. To use fewer GPUs, hide the others in the service with `GGML_VK_VISIBLE_DEVICES`, or for a compiled `rpc-server` with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`.

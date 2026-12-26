@@ -18,9 +18,11 @@
 #           --token-file=worker-token.txt
 #
 #   The installer:
-#     1. installs the build tools and the GPU toolkits it needs;
-#     2. builds rpc-server from the pinned llama.cpp release, with a backend
-#        for every GPU found (CUDA, HIP, SYCL, Vulkan);
+#     1. installs the few packages it needs;
+#     2. downloads the ready-made rpc-server of the pinned llama.cpp release,
+#        checks its SHA-256, and checks that it can use the graphics cards. It
+#        works with NVIDIA, AMD and Intel cards through Vulkan, which comes
+#        with their drivers;
 #     3. builds the NODE daemon (nettrades-node, installed as
 #        /opt/nettrades/node/nettrades-node) from this repository;
 #     4. enrols the computer with the Coordinator: `nettrades-node enrol`
@@ -35,8 +37,11 @@
 #   An older install (the Python agent, nettrades-spoke.service) is stopped
 #   and removed, with its configuration.
 #
-# MULTI-VENDOR BUILD:
-#   rpc-server is built with every backend that matches a GPU on the host:
+# COMPILING (--build):
+#   Compiling takes 10 to 25 minutes and several GB of toolkits. It is done
+#   with --build, and by itself where there is no ready-made rpc-server: on
+#   ARM computers, and for NVIDIA cards in WSL, whose driver has no Vulkan.
+#   rpc-server is then built with every backend that matches a GPU here:
 #     NVIDIA   : -DGGML_CUDA=ON
 #     AMD      : -DGGML_HIP=ON -DGPU_TARGETS=<all detected gfx targets>
 #     Intel    : -DGGML_SYCL=ON
@@ -89,8 +94,10 @@
 #                              when the worker and the Coordinator are not on
 #                              the same private network.
 #   --no-wireguard             No WireGuard (the default).
-#   --skip-build               Reuse an rpc-server already built from the
-#                              pinned release.
+#   --build                    Compile rpc-server for the cards in this
+#                              computer (see above).
+#   --skip-build               Reuse an rpc-server that --build made here from
+#                              the pinned release.
 #   --help, -h                 Show this help.
 #
 # SUPPORTED OS:
@@ -134,6 +141,7 @@ RPC_HOST=""
 RPC_PORT=50052
 RPC_ALLOW=""
 WG_CONFIG_FILE=""
+BUILD=false
 SKIP_BUILD=false
 # The NODE daemon and its data. The data folder holds the enrolment
 # (coordinator.json), the NODE's private key and the daemon's API token;
@@ -142,6 +150,10 @@ NODE_DIR="/opt/nettrades/node"
 NODE_BIN="${NODE_DIR}/nettrades-node"
 DATA_DIR="/var/lib/nettrades/node"
 LLAMA_DIR="/opt/nettrades/llama.cpp"
+# The ready-made engine, and the rpc-server that the service runs: that one,
+# or the compiled one (Step 4).
+ENGINE_DIR="/opt/nettrades/engine"
+RPC_SERVER="${ENGINE_DIR}/rpc-server"
 RPC_CACHE_DIR="/var/lib/nettrades/rpc-cache"
 # The Python agent's folders from older installs: removed in Step 6.
 OLD_INSTALL_DIR="/opt/nettrades/spoke"
@@ -155,9 +167,9 @@ RPC_USER="nettrades-rpc"
 # The WireGuard interface for --wireguard-config.
 WG_IFACE="nettrades"
 
-# llama.cpp is built only from this reviewed release: the same tag and commit
-# as launcher/node-runtime.lock.json (a test keeps the two equal). To upgrade,
-# change the lock file and these two lines in one PR.
+# With --build, llama.cpp is built only from this reviewed release: the same
+# tag and commit as launcher/node-runtime.lock.json (a test keeps the two
+# equal). To upgrade, change the lock file and these two lines in one PR.
 #   LLAMA_CPP_TAG     release name, used to fetch the source.
 #   LLAMA_CPP_COMMIT  the commit that tag must point at. A tag can be moved;
 #                     a commit hash cannot, so the commit is what is checked.
@@ -236,7 +248,8 @@ while [[ $# -gt 0 ]]; do
         --wireguard-config=*)         WG_CONFIG_FILE="${1#*=}" ;;
         --wireguard-config)           WG_CONFIG_FILE="${2:-}"; shift ;;
         --no-wireguard)               : ;;
-        --skip-build)                 SKIP_BUILD=true ;;
+        --build)                      BUILD=true ;;
+        --skip-build)                 BUILD=true; SKIP_BUILD=true ;;
         --use-wireguard)
             die "--use-wireguard is replaced by --wireguard-config=FILE: the WireGuard configuration for this computer, from the Coordinator's administrator (mode 600)." ;;
         --heartbeat-secret-file|--heartbeat-secret-file=*)
@@ -353,6 +366,18 @@ log_info "Name on the Coordinator: $NODE_NAME"
 log_info "WireGuard:             $([[ -n "$WG_CONFIG_FILE" ]] && echo "yes, interface $WG_IFACE" || echo no)"
 log_info "First rpc-server port: $RPC_PORT"
 
+IS_WSL=false
+grep -qi microsoft /proc/version 2>/dev/null && IS_WSL=true
+if [[ "$BUILD" == "false" ]]; then
+    if [[ "$(uname -m)" != "x86_64" ]]; then
+        BUILD=true
+        log_info "There is no ready-made rpc-server for $(uname -m): it is compiled here."
+    elif [[ "$IS_WSL" == "true" ]] && command -v nvidia-smi >/dev/null 2>&1; then
+        BUILD=true
+        log_info "The NVIDIA driver in WSL has no Vulkan: rpc-server is compiled for CUDA."
+    fi
+fi
+
 # =============================================================================
 # Step 1 — System packages
 # =============================================================================
@@ -362,31 +387,37 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 
 PACKAGES=(
-    build-essential
-    cmake
-    git
     curl
-    wget
     ca-certificates
-    pkg-config
-    libssl-dev
-    libcurl4-openssl-dev
     jq
+    git
     iproute2
+    python3
     # The firewall rule that admits only the Coordinator to rpc-server (Step 7).
     nftables
     # The NODE daemon is built with Go (Step 5). Ubuntu's golang-go is only
     # the bootstrap: GOTOOLCHAIN=auto then fetches the exact version go.mod
     # names, checked against the Go checksum database.
     golang-go
-    # GPU detection helpers
+    # GPU detection
     pciutils
-    lshw
-    clinfo
-    # RPC build dependencies (needed by the HIP runtime on multi-GPU AMD)
-    libnuma-dev
 )
-
+if [[ "$BUILD" == "true" ]]; then
+    PACKAGES+=(
+        build-essential
+        cmake
+        wget
+        gpg
+        pkg-config
+        libssl-dev
+        libcurl4-openssl-dev
+        # RPC build dependencies (needed by the HIP runtime on multi-GPU AMD)
+        libnuma-dev
+    )
+else
+    # What the ready-made rpc-server uses: the Vulkan loader and OpenMP.
+    PACKAGES+=(libvulkan1 libgomp1)
+fi
 apt-get install -y -qq "${PACKAGES[@]}"
 
 if [[ -n "$WG_CONFIG_FILE" ]]; then
@@ -413,9 +444,9 @@ if [[ -n "$WG_CONFIG_FILE" ]]; then
     log_success "WireGuard interface ${WG_IFACE} is up (${WG_ADDRESS})"
 fi
 
-# The build in Step 4 takes 15-25 minutes. If the Coordinator can't be
+# Compiling in Step 4 takes 10 to 25 minutes. If the Coordinator can't be
 # reached (firewall, wrong address, tunnel down), the enrolment at the end
-# would fail, so check before the build.
+# would fail, so check first.
 log_step "Step 1c: Checking that the Coordinator can be reached"
 if ! timeout 5 bash -c "cat < /dev/null > /dev/tcp/${COORD_HOST}/${COORD_PORT}" 2>/dev/null; then
     log_error "Cannot reach ${COORD_HOST}:${COORD_PORT}, the Coordinator's NODE listener."
@@ -445,7 +476,7 @@ log_info "rpc-server listens on ${RPC_HOST}, ports from ${RPC_PORT}"
 # machine with 8 GB RAM (typical mining rig) and six targets, this OOMs
 # without swap. We do not create swap (that requires operator consent and
 # is a policy decision), but we refuse to start the build without it.
-if [[ "$SKIP_BUILD" != "true" ]]; then
+if [[ "$BUILD" == "true" && "$SKIP_BUILD" != "true" ]]; then
     SWAP_MB=$(free -m | awk '/^Swap:/ {print $2}')
     SWAP_MB=${SWAP_MB:-0}
     if [[ "$SWAP_MB" -lt 4096 ]]; then
@@ -499,8 +530,7 @@ if command -v rocminfo >/dev/null 2>&1 && rocminfo >/dev/null 2>&1; then
     log_success "AMD GPU(s) detected via rocminfo"
 elif grep -qiE "VGA.*(AMD|Radeon)|Display.*(AMD|Radeon)" < <(lspci 2>/dev/null); then
     HAS_AMD=true
-    log_warning "AMD GPU found via lspci but ROCm is not installed."
-    log_info "    The installer will install ROCm now."
+    log_success "AMD GPU found via lspci"
 fi
 if [[ "$HAS_AMD" == "false" ]]; then
     for f in /sys/class/drm/card*/device/vendor; do
@@ -521,244 +551,35 @@ elif grep -qiE "VGA.*Intel|Display.*Intel" < <(lspci 2>/dev/null); then
 fi
 
 if [[ "$HAS_NVIDIA" == "false" && "$HAS_AMD" == "false" && "$HAS_INTEL" == "false" ]]; then
-    log_warning "No GPU detected — building a CPU-only rpc-server."
+    log_warning "No GPU detected: rpc-server uses the processor."
     log_info "    This worker still enrols and offers CPU layers."
 fi
 
 # =============================================================================
-# Step 3 — Vendor toolkit installation
+# Steps 3 and 4 — rpc-server
 # =============================================================================
-log_step "Step 3: Installing vendor toolkits"
-
-IS_WSL=false
-grep -qi microsoft /proc/version 2>/dev/null && IS_WSL=true
-
-# ---- NVIDIA CUDA toolkit ----
-if [[ "$HAS_NVIDIA" == "true" ]]; then
-    if command -v nvcc >/dev/null 2>&1; then
-        CUDA_VER=$(nvcc --version | grep -oP 'release \K[0-9.]+' || echo "0")
-        log_success "CUDA toolkit present: $CUDA_VER"
-    elif [[ "$IS_WSL" == "true" ]]; then
-        # WSL2: install CUDA 12.8 from NVIDIA's WSL repo instead of
-        # Ubuntu's nvidia-cuda-toolkit (which is CUDA 12.0 on 24.04 and
-        # cannot target Blackwell sm_120). Requires the Windows host
-        # driver to be 12.8-compatible — the RTX 5070 Ti's driver
-        # (610.47 as reported) is well above that.
-        log_info "WSL2 detected — installing CUDA 12.8 from NVIDIA's WSL repo."
-        if [[ ! -f /usr/share/keyrings/cuda-archive-keyring.gpg ]]; then
-            wget -qO- https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/3bf863cc.pub \
-                | gpg --dearmor -o /usr/share/keyrings/cuda-archive-keyring.gpg 2>/dev/null || true
-            echo "deb [signed-by=/usr/share/keyrings/cuda-archive-keyring.gpg] https://developer.download.nvidia.com/compute/cuda/repos/wsl-ubuntu/x86_64/ /" \
-                > /etc/apt/sources.list.d/cuda-wsl.list
-            apt-get update -qq
-        fi
-        # Try 12.8 first; fall back to cuda-toolkit (latest) if the exact
-        # version is not published.
-        apt-get install -y -qq cuda-toolkit-12-8 2>/dev/null \
-            || apt-get install -y -qq cuda-toolkit 2>/dev/null \
-            || { log_warning "CUDA 12.8 install failed; CUDA backend skipped."; HAS_NVIDIA=false; }
-        [[ "$HAS_NVIDIA" == "true" ]] && log_success "CUDA 12.8 installed"
-    else
-        # Bare-metal Linux: keep Ubuntu's package. If the user has a
-        # Blackwell GPU and Ubuntu's CUDA is too old, the build will
-        # fail with "Unsupported gpu architecture"; the operator can
-        # install NVIDIA's package themselves.
-        if apt-cache show cuda-toolkit >/dev/null 2>&1; then
-            apt-get install -y -qq cuda-toolkit 2>/dev/null || HAS_NVIDIA=false
-        else
-            apt-get install -y -qq nvidia-cuda-toolkit 2>/dev/null || HAS_NVIDIA=false
-        fi
-        [[ "$HAS_NVIDIA" == "true" ]] && log_success "CUDA toolkit installed"
-    fi
-fi
-
-# ---- AMD ROCm ----
-if [[ "$HAS_AMD" == "true" ]] && ! command -v hipcc >/dev/null 2>&1; then
-    log_info "Installing ROCm HIP toolkit..."
-
-    # Determine the OS codename for the ROCm repo.
-    # shellcheck source=/dev/null
-    CODENAME=$(. /etc/os-release && echo "${UBUNTU_CODENAME:-${VERSION_CODENAME:-jammy}}")
-
-    mkdir -p /etc/apt/keyrings
-    if [[ ! -f /etc/apt/keyrings/rocm.gpg ]]; then
-        wget -qO- https://repo.radeon.com/rocm/rocm.gpg.key \
-            | gpg --dearmor -o /etc/apt/keyrings/rocm.gpg 2>/dev/null || true
-        chmod 644 /etc/apt/keyrings/rocm.gpg 2>/dev/null || true
-    fi
-
-    # Read the pinned ROCm version from the hardware matrix
-    ROCM_VER="6.3"  # from hardware-matrix.yaml amd-rdna2 profile
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/rocm/apt/${ROCM_VER} ${CODENAME} main" \
-        > /etc/apt/sources.list.d/rocm.list
-    apt-get update -qq
-    log_info "Using pinned ROCm version: ${ROCM_VER}"
-
-    if apt-get install -y -qq \
-            rocm-hip-libraries rocm-device-libs rocm-libs hipcc 2>/dev/null \
-       || apt-get install -y -qq rocm-hip-sdk 2>/dev/null; then
-        log_success "ROCm installed"
-    else
-        log_warning "ROCm installation failed — AMD backend will be skipped."
-        HAS_AMD=false
-    fi
-
-    # Add the invoking user and root to the GPU groups.
-    [[ -n "${SUDO_USER:-}" ]] && usermod -a -G video,render "$SUDO_USER" 2>/dev/null || true
-    usermod -a -G video,render root 2>/dev/null || true
-fi
-
-# ---- AMD gfx targets + HSA override detection ----
-if [[ "$HAS_AMD" == "true" ]] && command -v rocminfo >/dev/null 2>&1; then
-    # Collect every distinct gfx target so we can pass them all to
-    # -DGPU_TARGETS. Building for all targets means the binary works on
-    # every AMD card in this machine and any future replacement.
-    AMD_GFX_TARGETS=$(rocminfo 2>/dev/null \
-        | grep -oE 'gfx[0-9]+[a-z0-9]*' \
-        | sort -u \
-        | paste -sd, -)
-    if [[ -n "$AMD_GFX_TARGETS" ]]; then
-        log_info "AMD gfx targets detected: $AMD_GFX_TARGETS"
-    fi
-fi
-
-# ---- Intel oneAPI (SYCL) ----
-if [[ "$HAS_INTEL" == "true" ]] && ! command -v icpx >/dev/null 2>&1; then
-    log_info "Installing Intel oneAPI DPC++ compiler..."
-    apt-get install -y -qq intel-opencl-icd intel-level-zero-gpu level-zero 2>/dev/null || true
-
-    if [[ ! -f /usr/share/keyrings/oneapi-archive-keyring.gpg ]]; then
-        wget -qO- https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB \
-            | gpg --dearmor -o /usr/share/keyrings/oneapi-archive-keyring.gpg 2>/dev/null || true
-    fi
-    echo "deb [signed-by=/usr/share/keyrings/oneapi-archive-keyring.gpg] https://apt.repos.intel.com/oneapi all main" \
-        > /etc/apt/sources.list.d/oneAPI.list
-    apt-get update -qq 2>/dev/null || true
-    apt-get install -y -qq intel-oneapi-compiler-dpcpp-cpp \
-        intel-oneapi-compiler-shared-runtime intel-oneapi-mkl 2>/dev/null || {
-        log_warning "Intel oneAPI install failed; Intel backend skipped."
-        HAS_INTEL=false
-    }
-    # shellcheck source=/dev/null
-    [[ -f /opt/intel/oneapi/setvars.sh ]] && source /opt/intel/oneapi/setvars.sh >/dev/null 2>&1 || true
-fi
-
-# =============================================================================
-# Step 4 — Build llama.cpp with all detected backends + RPC
-# =============================================================================
-log_step "Step 4: Building llama.cpp with RPC and all detected backends"
-
-mkdir -p "$(dirname "$LLAMA_DIR")"
-
-# Get exactly the pinned release, never the latest master:
-#   1. An empty repository (first install), or the existing checkout. Older
-#      installers cloned master here; that checkout is reused and moved to
-#      the pinned commit below, so upgrades need no manual clean-up.
-#   2. origin always points at the official repository, even if an old
-#      checkout had another remote.
-#   3. If HEAD is not the pinned commit, fetch only that tag (depth 1, a few
-#      seconds) and check it out detached. --force discards local changes in
-#      the build tree; nothing in it is ours.
-#   4. Check the commit hash in every case. If the tag on GitHub ever points
-#      somewhere else, the install stops here instead of building it.
-if [[ ! -d "$LLAMA_DIR/.git" ]]; then
-    rm -rf "$LLAMA_DIR"
-    git init -q "$LLAMA_DIR"
-fi
-cd "$LLAMA_DIR"
-git remote set-url origin "$LLAMA_CPP_REPO" 2>/dev/null \
-    || git remote add origin "$LLAMA_CPP_REPO"
-
-# Empty when the repository has no commit yet (first install).
-LLAMA_HEAD="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null || true)"
-if [[ "$LLAMA_HEAD" != "$LLAMA_CPP_COMMIT" ]]; then
-    log_info "Fetching llama.cpp ${LLAMA_CPP_TAG}..."
-    git fetch -q --depth 1 origin "+refs/tags/${LLAMA_CPP_TAG}:refs/tags/${LLAMA_CPP_TAG}"
-    git checkout -q --force --detach "refs/tags/${LLAMA_CPP_TAG}^{commit}"
-    LLAMA_CHANGED=true
-fi
-LLAMA_HEAD="$(git rev-parse 'HEAD^{commit}')"
-if [[ "$LLAMA_HEAD" != "$LLAMA_CPP_COMMIT" ]]; then
-    log_error "llama.cpp ${LLAMA_CPP_TAG} is commit ${LLAMA_HEAD}, expected ${LLAMA_CPP_COMMIT}. Stopping."
-    exit 1
-fi
-log_success "llama.cpp ${LLAMA_CPP_TAG} (${LLAMA_CPP_COMMIT:0:12}) verified"
-
-# --skip-build keeps an existing binary only when the source did not change
-# in this run (LLAMA_CHANGED=false), i.e. it was built from the pinned commit.
-# Otherwise the binary may be from an older, unpinned checkout: rebuild.
-if [[ "$SKIP_BUILD" == "true" ]] && [[ "$LLAMA_CHANGED" != "true" ]] && \
-   { [[ -x build/bin/rpc-server ]] || \
-     [[ -x build/bin/ggml-rpc-server ]] || \
-     [[ -x /usr/local/bin/rpc-server ]]; }; then
-    log_info "Skipping build (--skip-build) — using existing binary"
+# Ready-made: the archive the Launcher ships too, checked against the SHA-256 in
+# launcher/node-runtime.lock.json. It is unpacked beside the engine in use and
+# takes its place only when complete. Compiled: lib/compile-rpc-server.sh.
+if [[ "$BUILD" == "true" ]]; then
+    # shellcheck source=scripts/lib/compile-rpc-server.sh
+    source "$SCRIPT_DIR/lib/compile-rpc-server.sh"
+    RPC_SERVER=/usr/local/bin/rpc-server
 else
-    # --- compose the cmake flags ---
-    # RPC is always on: it is what makes this computer a GPU worker.
-    CMAKE_BACKEND_FLAGS="-DGGML_RPC=ON"
-
-    if [[ "$HAS_NVIDIA" == "true" ]]; then
-        CMAKE_BACKEND_FLAGS+=" -DGGML_CUDA=ON"
-        # Let CMake detect the compute capability of the installed GPU.
-        # This handles every architecture up to and including Blackwell
-        # (sm_120). Requires CMake 3.20+ (Ubuntu 22.04/24.04 ship 3.22+).
-        # Without this, CMake uses a default arch list that may not
-        # include the actual GPU, producing a binary that compiles but
-        # fails at runtime with "no CUDA-capable device".
-        CMAKE_BACKEND_FLAGS+=" -DCMAKE_CUDA_ARCHITECTURES=native"
+    log_step "Steps 3 and 4: Installing the ready-made rpc-server"
+    if [[ "$HAS_AMD" == "true" || "$HAS_INTEL" == "true" ]]; then
+        # The Vulkan driver for AMD and Intel cards. NVIDIA's is in its driver.
+        apt-get install -y -qq mesa-vulkan-drivers
     fi
-    if [[ "$HAS_AMD" == "true" ]]; then
-        CMAKE_BACKEND_FLAGS+=" -DGGML_HIP=ON"
-        if [[ -n "$AMD_GFX_TARGETS" ]]; then
-            CMAKE_BACKEND_FLAGS+=" -DGPU_TARGETS=${AMD_GFX_TARGETS}"
-        fi
-    fi
-    if [[ "$HAS_INTEL" == "true" ]]; then
-        CMAKE_BACKEND_FLAGS+=" -DGGML_SYCL=ON"
-    fi
-
-    # Vulkan is safe to add on top of CUDA/HIP when libvulkan is present.
-    # It gives us a second path to the same GPU if a backend misbehaves.
-    if apt-cache show libvulkan-dev >/dev/null 2>&1; then
-        apt-get install -y -qq libvulkan-dev glslc 2>/dev/null || true
-        CMAKE_BACKEND_FLAGS+=" -DGGML_VULKAN=ON"
-    fi
-
-    # If no vendor backend was selected, ensure the CPU backend is on.
-    if [[ "$HAS_NVIDIA$HAS_AMD$HAS_INTEL" == "falsefalsefalse" ]]; then
-        CMAKE_BACKEND_FLAGS+=" -DGGML_CUDA=OFF"
-    fi
-
-    log_info "CMake flags: $CMAKE_BACKEND_FLAGS"
-
-    # HIP builds need the HIP compiler on the command line. We set it only
-    # when the HIP backend is being compiled.
-    HIP_ENV=""
-    if [[ "$HAS_AMD" == "true" ]] && command -v hipconfig >/dev/null 2>&1; then
-        HIP_ENV="HIPCXX=$(hipconfig -l)/clang HIP_PATH=$(hipconfig -p)"
-    fi
-
-    log_info "Building llama.cpp (10-25 minutes on first run)..."
-    # shellcheck disable=SC2086
-    eval $HIP_ENV cmake -B build $CMAKE_BACKEND_FLAGS -DCMAKE_BUILD_TYPE=Release
-    cmake --build build --config Release -j"$(nproc)"
+    rm -rf "${ENGINE_DIR}.new"
+    LLAMA_CACHE=/var/cache/nettrades/engine \
+        bash "$SCRIPT_DIR/build-node-bundle.sh" engine linux-x64 "${ENGINE_DIR}.new" \
+        || die "The ready-made rpc-server could not be installed (see above)."
+    chmod -R go+rX "${ENGINE_DIR}.new"
+    rm -rf "$ENGINE_DIR"
+    mv "${ENGINE_DIR}.new" "$ENGINE_DIR"
+    log_success "rpc-server ${LLAMA_CPP_TAG} installed in ${ENGINE_DIR}"
 fi
-
-RPC_BIN=""
-for candidate in build/bin/rpc-server build/bin/ggml-rpc-server; do
-    if [[ -x "$candidate" ]]; then
-        RPC_BIN="$candidate"
-        break
-    fi
-done
-if [[ -z "$RPC_BIN" ]]; then
-    log_error "Build did not produce an RPC server binary."
-    log_info "Looked for: build/bin/rpc-server and build/bin/ggml-rpc-server"
-    log_info "Check the cmake output above; GGML_RPC=ON should build it."
-    exit 1
-fi
-install -m 0755 "$RPC_BIN" /usr/local/bin/rpc-server
-log_success "rpc-server installed"
 
 # ---- the account rpc-server runs under ----
 # A system account (low UID, not shown at login) with its own group, no home
@@ -783,6 +604,34 @@ mkdir -p "$RPC_CACHE_DIR"
 chown "$RPC_USER:$RPC_USER" "$RPC_CACHE_DIR"
 chmod 0750 "$RPC_CACHE_DIR"
 log_success "rpc-server runs as ${RPC_USER}"
+
+# ---- the graphics cards it can use ----
+# Asked for a device that doesn't exist, rpc-server names those it has and
+# ends. It is asked as its own account, before the computer joins: a worker
+# whose card can't be used would only be slow (the daemon refuses it too).
+RPC_SAYS="$(cd / && runuser -u "$RPC_USER" -- "$RPC_SERVER" -d list 2>&1 || true)"
+CARDS="$(grep -E '^ *(CUDA|ROCm|SYCL|Vulkan)[0-9]+: ' <<< "$RPC_SAYS" || true)"
+if [[ -n "$CARDS" ]]; then
+    log_success "rpc-server can use:"
+    echo "$CARDS"
+elif ! grep -q 'available devices' <<< "$RPC_SAYS"; then
+    log_error "rpc-server doesn't start:"
+    tail -5 <<< "$RPC_SAYS"
+    exit 1
+elif [[ "$HAS_NVIDIA" == "true" ]]; then
+    NV_MAJOR="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader 2>/dev/null | head -1 | cut -d. -f1 || true)"
+    log_error "rpc-server can't use the NVIDIA card: its driver isn't there, or has no Vulkan part."
+    if [[ "$NV_MAJOR" =~ ^[0-9]+$ ]]; then
+        log_error "Install the part that is missing: sudo apt install libnvidia-gl-${NV_MAJOR} (libnvidia-gl-${NV_MAJOR}-server for a server driver)."
+    else
+        log_error "Install NVIDIA's driver first (Ubuntu: sudo ubuntu-drivers install), then restart the computer."
+    fi
+    die "Then run this installer again. Or let it compile rpc-server for CUDA with --build. Nothing has joined yet."
+elif [[ "$HAS_AMD" == "true" ]]; then
+    die "rpc-server can't use the AMD card. Check that its driver is loaded (ls /dev/dri), then run this installer again, or compile rpc-server for ROCm with --build. Nothing has joined yet."
+else
+    log_warning "rpc-server uses the processor of this computer."
+fi
 
 # ---- HSA_OVERRIDE_GFX_VERSION for AMD GPUs that ROCm doesn't list ----
 # ROCm ignores these consumer cards unless the override is set, and
@@ -928,7 +777,7 @@ Type=simple
 # Coordinator (#196); each rpc-server runs as ${RPC_USER}. The API token
 # lives in the data folder (0700): the computer has no keychain for a
 # service.
-ExecStart=${NODE_BIN} run --role worker --data-dir ${DATA_DIR} --token-file ${DATA_DIR}/api-token --rpc-host ${RPC_HOST} --rpc-port ${RPC_PORT} --rpc-bin /usr/local/bin/rpc-server --rpc-account ${RPC_USER} --rpc-allow ${FW_ALLOW}
+ExecStart=${NODE_BIN} run --role worker --data-dir ${DATA_DIR} --token-file ${DATA_DIR}/api-token --rpc-host ${RPC_HOST} --rpc-port ${RPC_PORT} --rpc-bin ${RPC_SERVER} --rpc-account ${RPC_USER} --rpc-allow ${FW_ALLOW}
 Restart=always
 RestartSec=10
 UMask=0077
@@ -997,7 +846,7 @@ echo "Hardware:"
 echo "  NVIDIA:  ${HAS_NVIDIA}"
 echo "  AMD:     ${HAS_AMD}    gfx targets: ${AMD_GFX_TARGETS:-none}"
 echo "  Intel:   ${HAS_INTEL}"
-echo "  Backends built: ${CMAKE_BACKEND_FLAGS:-(existing build)}"
+echo "  rpc-server: ${RPC_SERVER} ${CMAKE_BACKEND_FLAGS}"
 echo ""
 echo "Useful commands:"
 echo "  systemctl status nettrades-node"

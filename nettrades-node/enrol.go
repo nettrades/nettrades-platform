@@ -199,7 +199,20 @@ func coordinatorLink(dataDir string, gpus func(context.Context) gpu.Result, logf
 
 // startWorkers plans and starts the GPU worker's rpc-server processes.
 func startWorkers(ctx context.Context, o options, g gpu.Result, logf func(string, ...any)) (*worker.Workers, error) {
-	procs, err := worker.Plan(worker.Config{Bin: o.RPCBin, Host: o.RPCHost, BasePort: o.RPCPort, GPUs: g.GPUs})
+	// The address and the port first: a wrong one is refused before anything
+	// runs. Then rpc-server names its graphics cards, which opens no port.
+	if _, err := worker.Plan(worker.Config{Bin: o.RPCBin, Host: o.RPCHost, BasePort: o.RPCPort}); err != nil {
+		return nil, err
+	}
+	prepare, err := worker.AccountFor(o.RPCAccount)
+	if err != nil {
+		return nil, err
+	}
+	devs, err := worker.Find(ctx, o.RPCBin, prepare, g.GPUs)
+	if err != nil {
+		return nil, err
+	}
+	procs, err := worker.Plan(worker.Config{Bin: o.RPCBin, Host: o.RPCHost, BasePort: o.RPCPort, Devices: devs, GPUs: g.GPUs})
 	if err != nil {
 		return nil, err
 	}
@@ -207,10 +220,6 @@ func startWorkers(ctx context.Context, o options, g gpu.Result, logf func(string
 	// private (LAN or WireGuard) address, behind a firewall rule that
 	// admits the Coordinator alone (checkWorkerNetwork in firewall.go).
 	if err := checkWorkerNetwork(ctx, o, len(procs)); err != nil {
-		return nil, err
-	}
-	prepare, err := worker.AccountFor(o.RPCAccount)
-	if err != nil {
 		return nil, err
 	}
 	return worker.Start(ctx, o.RPCBin, o.RPCHost, procs, prepare, log.Writer(), logf)
