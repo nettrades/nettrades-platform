@@ -228,6 +228,57 @@ const loadRouting = () => fill('routing-list', async () => {
 });
 
 // -----------------------------------------------------------------------------
+// Background jobs (#273)
+// -----------------------------------------------------------------------------
+let jobNote = ''; // why the last change was refused
+
+/** Seconds in the largest unit that fits: "1 day", "10 minutes". */
+function duration(seconds) {
+    const [size, name] = [[86400, 'day'], [3600, 'hour'], [60, 'minute'], [1, 'second']].find(([n]) => seconds % n === 0);
+    return `${seconds / size} ${name}${seconds === size ? '' : 's'}`;
+}
+
+/** Changes or starts a job, and shows the list again with what the Coordinator said. */
+async function onJob(method, path, body) {
+    const r = await askCoordinator(method, path, body);
+    const said = r.data && typeof r.data.detail === 'string' ? r.data.detail : r.error || `HTTP ${r.status}`;
+    jobNote = r.ok ? '' : `Not done: ${said}`;
+    await loadJobs();
+}
+
+/** The choices for the time between two runs. The one in use is always among them. */
+function howOften(job) {
+    const times = [...new Set([600, 3600, 6 * 3600, 86400, 7 * 86400, job.every_seconds, job.default_every_seconds])].sort((a, b) => a - b);
+    const change = (e) => {
+        const every = Number(e.target.value);
+        return onJob('PUT', `/jobs/${job.name}`, { enabled: job.enabled, every_seconds: every === job.default_every_seconds ? null : every });
+    };
+    return h('select', { change, 'aria-label': `How often ${job.name} runs` },
+        times.map((t) => h('option', { value: t, selected: t === job.every_seconds }, `every ${duration(t)}${t === job.default_every_seconds ? ' (default)' : ''}`)));
+}
+
+const loadJobs = () => fill('jobs-list', async () => {
+    const r = await askCoordinator('GET', '/jobs');
+    if (!r.ok) throw new Error(r.error || `HTTP ${r.status}`);
+    const time = (t) => (t ? new Date(t).toLocaleString() : '—');
+    const state = (job) => (job.last_state
+        ? [pill(job.last_state !== 'failed', job.last_state), h('div', { class: 'hint' }, time(job.last_finished_at || job.last_started_at), job.last_error && ` ${job.last_error}`)]
+        : 'not yet');
+    return [
+        jobNote && note(jobNote, 'failed'),
+        table(['Job', 'How often', 'Last run', 'Next run', ''], r.data.map((job) => [
+            [h('strong', {}, job.about || job.name), h('div', { class: 'hint' }, job.name)],
+            job.every_seconds ? howOften(job) : 'when it is needed',
+            state(job),
+            job.every_seconds ? (job.enabled ? time(job.next_run_at) : 'switched off') : '—',
+            job.every_seconds && h('div', { class: 'row' },
+                h('button', { class: 'btn btn-secondary', click: () => onJob('POST', `/jobs/${job.name}/run`) }, 'Run now'),
+                h('button', { class: 'btn btn-secondary', click: () => onJob('PUT', `/jobs/${job.name}`, { enabled: !job.enabled, every_seconds: job.every_seconds === job.default_every_seconds ? null : job.every_seconds }) }, job.enabled ? 'Switch off' : 'Switch on')),
+        ])),
+    ];
+});
+
+// -----------------------------------------------------------------------------
 // The log: what a backup, a restore or a test says while it runs
 // -----------------------------------------------------------------------------
 function appendLog(line) {
@@ -321,7 +372,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting };
+const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs };
 
 const ACTIONS = {
     ...LISTS,

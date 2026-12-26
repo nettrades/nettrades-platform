@@ -55,6 +55,7 @@ KINDS = (
     "provider_failed",
     "invitation_accepted",
     "security",
+    "job_failed",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")
@@ -338,15 +339,21 @@ async def mark_all_read(pool, principal_id: str) -> int:
 
 
 async def prune(pool, *, days: Optional[int] = None) -> int:
-    """Delete notifications older than the retention. Returns how many."""
+    """Delete notifications older than the retention, in short transactions,
+    so that nobody waits however many there are. Returns how many."""
     days = retention_days() if days is None else days
-    async with pool.connection() as conn:
-        cur = await conn.execute(
-            "DELETE FROM nettrades_notification"
-            " WHERE created_at < now() - make_interval(days => %s)",
-            (days,),
-        )
-        deleted = cur.rowcount
+    deleted, portion = 0, 5000
+    while True:
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "DELETE FROM nettrades_notification WHERE notification_id IN ("
+                "SELECT notification_id FROM nettrades_notification"
+                " WHERE created_at < now() - make_interval(days => %s) LIMIT %s)",
+                (days, portion),
+            )
+        deleted += cur.rowcount
+        if cur.rowcount < portion:
+            break
     if deleted:
         _logger.info("%d notifications older than %d days deleted", deleted, days)
     return deleted

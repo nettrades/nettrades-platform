@@ -93,6 +93,7 @@ import cluster_models
 import cluster_store
 import db
 import inference_providers
+import jobs
 import model_rules
 import node_enrolment
 import node_policy
@@ -123,6 +124,7 @@ from routes import (
     health_router,
     inference_router,
     invoke_router,
+    jobs_router,
     key_files_router,
     metrics_router,
     model_rules_router,
@@ -292,17 +294,6 @@ async def _node_inventory_loop(interval_seconds: int = 60):
 # =============================================================================
 # APPLICATION LIFESPAN (Startup / Shutdown)
 # =============================================================================
-async def _notification_prune_loop(pool, every_seconds: int = 24 * 3600) -> None:
-    """Delete notifications older than NETTRADES_NOTIFICATION_DAYS: once at
-    start, then daily (#266). A failure is logged and tried again next time."""
-    while True:
-        try:
-            await notifications.prune(pool)
-        except Exception as e:
-            logger.error("old notifications not deleted: %s", e)
-        await asyncio.sleep(every_seconds)
-
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -393,7 +384,10 @@ async def lifespan(app: FastAPI):
         # Admins and operators are told when a NODE goes offline and when
         # it is back (#266). Registered once per process.
         notifications.watch_node_health(monitor)
-        prune_task = asyncio.create_task(_notification_prune_loop(pools.infra))
+        # Regular and queued work (#273), shared with the other replicas.
+        runner = jobs.Runner(pools.infra, slots=jobs.slots_from_env())
+        await runner.start()
+        app.state.job_runner = runner
         app.state.routing_task = asyncio.create_task(
             placement.refresh_loop(pools.infra)
         )
@@ -428,7 +422,6 @@ async def lifespan(app: FastAPI):
         app.state.ml_models = ml_models
         app.state.health_monitor = monitor
         app.state.inventory_task = inventory_task
-        app.state.notification_prune_task = prune_task
 
         yield
 
@@ -462,14 +455,11 @@ async def lifespan(app: FastAPI):
                 except asyncio.CancelledError:
                     pass
 
-        # Stop deleting old notifications.
-        task = getattr(app.state, "notification_prune_task", None)
-        if task is not None:
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        # Take no more background work; what isn't done goes to the others.
+        runner = getattr(app.state, "job_runner", None)
+        if runner is not None:
+            await runner.stop()
+            app.state.job_runner = None
 
         # Cancel the periodic inventory loop.
         try:
@@ -576,6 +566,8 @@ app.include_router(model_rules_router)
 # When the last recovery kit was made (#240): the route declares
 # require_principal.
 app.include_router(key_files_router)
+# Background jobs (#273): each route declares require_principal.
+app.include_router(jobs_router)
 
 
 # =============================================================================

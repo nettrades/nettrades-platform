@@ -48,6 +48,10 @@ const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
     '/admin/api/backups': [{ name: `nettrades-backup-1 ${EVIL}`, path: "/backups/it's.tar.gz", size: 5 * 1024 * 1024, created: 1766600000 }],
     '/admin/api/coordinator/recovery-kit': { state: 'outdated', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64), keys_changed_at: '2026-12-24T10:00:00Z' },
+    '/admin/api/coordinator/jobs': [
+        { name: 'jobs.prune', about: `Deletes ${EVIL}`, enabled: true, every_seconds: 600, default_every_seconds: 86400, next_run_at: '2026-12-25T10:00:00Z', last_state: 'failed', last_finished_at: '2026-12-24T10:00:00Z', last_error: EVIL },
+        { name: 'files.scan', about: 'Checks files', enabled: true, every_seconds: null, default_every_seconds: null, next_run_at: null, last_state: null },
+    ],
     '/admin/api/backup/config': { repository: '/mnt/backup', schedule: '0 3 * * *' },
     '/admin/api/containers': { error: null, containers: [
         { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
@@ -65,7 +69,11 @@ const PAGES = {
 
 function answer({ method, url, pathname, body, json, stream }) {
     const passedOn = '/admin/api/coordinator';
-    if (pathname.startsWith(`${passedOn}/`) && !(pathname in LISTS)) {
+    if (pathname.startsWith(`${passedOn}/`) && !(method === 'GET' && pathname in LISTS)) {
+        if (pathname.startsWith(`${passedOn}/jobs/`)) {
+            bodies[pathname] = body;
+            return json({ detail: 'a run waits or goes on already' }, 409);
+        }
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
     }
@@ -214,6 +222,13 @@ app.whenReady().then(async () => {
     await press("document.getElementById('cluster-start')");
     await p.until('why it was not started', `${list}.startsWith('The cluster was not started: Too little memory <img')`);
     checks.clusterIsText = await p.js(harmless);
+
+    await press("document.querySelector('[data-tab=jobs]')");
+    await p.until('the jobs', "document.querySelectorAll('#jobs-list tr').length === 3");
+    checks.jobsAreText = await p.js(`${harmless} && document.getElementById('jobs-list').textContent.includes('every 10 minutes') && document.querySelectorAll('#jobs-list button').length === 2`);
+    await press("[...document.querySelectorAll('#jobs-list button')].find((b) => b.textContent === 'Switch off')");
+    await p.until('why it was refused', "document.getElementById('jobs-list').textContent.includes('Not done: a run waits')");
+    checks.switchingOffKeepsTheTime = bodies['/admin/api/coordinator/jobs/jobs.prune'] === '{"enabled":false,"every_seconds":600}';
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";

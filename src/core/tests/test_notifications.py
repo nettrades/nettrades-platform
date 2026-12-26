@@ -454,25 +454,3 @@ def test_the_api_with_odoo_unreachable(coordinator):
     app_key = bearer(new_key(client, member)["key"])
     assert client.get("/notifications", headers=app_key).status_code == 403
     assert client.post("/notifications/read-all", headers=app_key).status_code == 403
-
-
-def test_the_prune_loop_keeps_going_after_a_failure(monkeypatch):
-    import app as app_module
-
-    calls = []
-
-    async def prune(pool):
-        calls.append(pool)
-        if len(calls) == 1:
-            raise RuntimeError("database away")
-
-    monkeypatch.setattr(nt, "prune", prune)
-
-    async def main():
-        task = asyncio.create_task(app_module._notification_prune_loop("p", 0))
-        while len(calls) < 3:
-            await asyncio.sleep(0)
-        task.cancel()
-
-    asyncio.run(main())
-    assert calls[:3] == ["p", "p", "p"]
