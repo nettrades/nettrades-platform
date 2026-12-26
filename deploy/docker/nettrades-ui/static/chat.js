@@ -495,6 +495,7 @@ async function loadWorkspaces() {
     if (!document.body.dataset.user) return;
     let me;
     try { me = await Experts.call('GET', '/identity/me'); } catch { return; } // the Coordinator then decides
+    document.getElementById('keys-link').hidden = false;
     // The way to the page of those who manage a workspace.
     document.getElementById('workspaces-link').hidden = !Object.values(me.workspaces).includes('admin');
     const all = Object.entries(me.workspace_names);

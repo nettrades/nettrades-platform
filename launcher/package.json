@@ -106,6 +106,8 @@
       "people-admin.css",
       "workspaces-admin.js",
       "workspaces-admin.css",
+      "keys-admin.js",
+      "keys-admin.css",
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",

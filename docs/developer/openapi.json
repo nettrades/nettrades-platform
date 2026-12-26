@@ -403,99 +403,6 @@
         "title": "_APIFormats",
         "type": "object"
       },
-      "_ApplicationKeyRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "expires_in_days": {
-            "anyOf": [
-              {
-                "maximum": 3650.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires In Days"
-          },
-          "name": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "principal_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Principal Id"
-          },
-          "quota_per_day": {
-            "anyOf": [
-              {
-                "maximum": 100000000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quota Per Day"
-          },
-          "quota_per_minute": {
-            "anyOf": [
-              {
-                "maximum": 1000000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quota Per Minute"
-          },
-          "scopes": {
-            "items": {
-              "enum": [
-                "inference",
-                "models:read",
-                "agents",
-                "review"
-              ],
-              "type": "string"
-            },
-            "maxItems": 4,
-            "minItems": 1,
-            "title": "Scopes",
-            "type": "array"
-          },
-          "workspace_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Id"
-          }
-        },
-        "required": [
-          "name",
-          "scopes"
-        ],
-        "title": "_ApplicationKeyRequest",
-        "type": "object"
-      },
       "_AutoModel": {
         "additionalProperties": false,
         "properties": {
@@ -556,38 +463,6 @@
           }
         },
         "title": "_Close",
-        "type": "object"
-      },
-      "_Create": {
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "workspace_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 100,
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Workspace Ids"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "_Create",
         "type": "object"
       },
       "_Disable": {
@@ -860,7 +735,7 @@
         "title": "_OperationalModeRequest",
         "type": "object"
       },
-      "_RevokeRequest": {
+      "_Revoke": {
         "additionalProperties": false,
         "properties": {
           "reason": {
@@ -870,7 +745,7 @@
             "type": "string"
           }
         },
-        "title": "_RevokeRequest",
+        "title": "_Revoke",
         "type": "object"
       },
       "_Role": {
@@ -1164,6 +1039,131 @@
         ],
         "title": "_Settings",
         "type": "object"
+      },
+      "routes__application_keys___Create": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_days": {
+            "anyOf": [
+              {
+                "maximum": 3650.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires In Days"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Id"
+          },
+          "quota_per_day": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Per Day"
+          },
+          "quota_per_minute": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quota Per Minute"
+          },
+          "scopes": {
+            "items": {
+              "enum": [
+                "inference",
+                "models:read",
+                "agents",
+                "review"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Scopes",
+            "type": "array"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "required": [
+          "name",
+          "scopes"
+        ],
+        "title": "_Create",
+        "type": "object"
+      },
+      "routes__service_accounts___Create": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "workspace_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 100,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Ids"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "_Create",
+        "type": "object"
       }
     }
   },
@@ -1334,8 +1334,40 @@
     },
     "/application-keys": {
       "get": {
-        "operationId": "list_application_keys_application_keys_get",
+        "description": "The keys that the caller may see, those in use or those that ended.",
+        "operationId": "find_application_keys_application_keys_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ended",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ended",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mine",
+              "type": "boolean"
+            }
+          },
           {
             "in": "query",
             "name": "principal_id",
@@ -1350,6 +1382,34 @@
                 }
               ],
               "title": "Principal Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
@@ -1373,15 +1433,19 @@
             "description": "Validation Error"
           }
         },
-        "summary": "List Application Keys"
+        "summary": "Find Application Keys",
+        "tags": [
+          "identity"
+        ]
       },
       "post": {
+        "description": "Make a key. It is in this answer only.",
         "operationId": "create_application_key_application_keys_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_ApplicationKeyRequest"
+                "$ref": "#/components/schemas/routes__application_keys___Create"
               }
             }
           },
@@ -1407,11 +1471,15 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Application Key"
+        "summary": "Create Application Key",
+        "tags": [
+          "identity"
+        ]
       }
     },
     "/application-keys/{key_id}/revoke": {
       "post": {
+        "description": "Revoke a key. It stops at once, for good.",
         "operationId": "revoke_application_key_application_keys__key_id__revoke_post",
         "parameters": [
           {
@@ -1430,7 +1498,7 @@
               "schema": {
                 "anyOf": [
                   {
-                    "$ref": "#/components/schemas/_RevokeRequest"
+                    "$ref": "#/components/schemas/_Revoke"
                   },
                   {
                     "type": "null"
@@ -1461,7 +1529,10 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Revoke Application Key"
+        "summary": "Revoke Application Key",
+        "tags": [
+          "identity"
+        ]
       }
     },
     "/assistants": {
@@ -2519,8 +2590,59 @@
     },
     "/identity/service-accounts": {
       "get": {
-        "description": "Every service account, with its workspaces.",
-        "operationId": "list_service_accounts_identity_service_accounts_get",
+        "description": "The service accounts, with their workspaces.",
+        "operationId": "find_service_accounts_identity_service_accounts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "disabled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Disabled",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -2529,9 +2651,19 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "summary": "List Service Accounts",
+        "summary": "Find Service Accounts",
         "tags": [
           "identity"
         ]
@@ -2543,7 +2675,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Create"
+                "$ref": "#/components/schemas/routes__service_accounts___Create"
               }
             }
           },

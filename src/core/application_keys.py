@@ -37,6 +37,12 @@
 #   (tenancy.remove_member), the keys concerned are revoked in the same
 #   transaction. Revoking cannot be undone; a new key is made instead.
 #
+#   An administrator decides for how long a key may last (setting
+#   keys.max_days) and whether people make keys for themselves
+#   (keys.people_may_make). A key that is made without an end gets the longest
+#   time allowed. Before a key ends, the job keys.ending tells its owner, or the
+#   administrators when the owner is a service account.
+#
 #   Every change writes one row to nettrades_application_key_change in the
 #   same transaction. No change record holds the key or its hash.
 #
@@ -56,6 +62,9 @@ from typing import Any, Optional
 
 from psycopg.rows import dict_row
 
+import jobs
+import notifications
+import settings
 import tenancy
 
 _logger = logging.getLogger(__name__)
@@ -66,6 +75,12 @@ MAX_NAME = 100
 MAX_DAYS = 3650  # ten years
 MAX_PER_MINUTE = 1_000_000
 MAX_PER_DAY = 100_000_000
+MAX_FOUND = 100
+# A search takes at most so many keys of each index.
+MANY = 2000
+# An owner is told so many days before the end, or for a key that lasts only
+# some days, when a quarter of its time is left.
+WARN_DAYS = 14
 
 _KEY = re.compile(r"^ntk_c_[A-Za-z0-9_-]{43}$")
 
@@ -207,6 +222,10 @@ async def create(
     name = _name(name)
     scopes = _scopes(scopes)
     days = _optional_int(expires_in_days, "expires_in_days", MAX_DAYS)
+    longest = await settings.value(pool, "keys.max_days")
+    if longest and (days or 0) > longest:
+        raise Invalid(f"a key may last {longest} days at most here")
+    days = days or longest or None
     per_minute = _optional_int(quota_per_minute, "quota_per_minute", MAX_PER_MINUTE)
     per_day = _optional_int(quota_per_day, "quota_per_day", MAX_PER_DAY)
 
@@ -292,17 +311,92 @@ async def create(
     return key, record
 
 
-async def list_keys(pool, *, principal_id: Optional[str] = None) -> list[dict]:
-    """Every key, or only one principal's; newest first. Never the hash."""
-    where, args = "", ()
+_WORD = re.compile(r"[^\W_]+")
+_IN_USE = "k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > now())"
+_BY_OWNER = (
+    "SELECT k.key_id FROM nettrades_principal p"
+    " JOIN nettrades_application_key k USING (principal_id)"
+    " WHERE to_tsvector('simple', p.display_name) @@ to_tsquery('simple', %(words)s)"
+    " AND p.kind = '{kind}' {who} LIMIT %(many)s"
+)
+_FOUND = (
+    "WITH found AS ((SELECT k.key_id FROM nettrades_application_key k"
+    " WHERE to_tsvector('simple', k.name) @@ to_tsquery('simple', %(words)s) {who}"
+    " LIMIT %(many)s) UNION (SELECT k.key_id FROM nettrades_application_key k"
+    " WHERE k.last4 = %(text)s {who} LIMIT %(many)s)"
+    f" UNION ({_BY_OWNER.replace('{kind}', 'user')})"
+    f" UNION ({_BY_OWNER.replace('{kind}', 'service_account')}))"
+    " SELECT key_id, (SELECT count(*) >= %(many)s FROM found) AS many"
+    " FROM found k WHERE true"
+)
+# Those that ended by a revocation and those that ended by their date: each has
+# its own index.
+_ENDED = (
+    "SELECT key_id, false AS many FROM ((SELECT k.key_id FROM nettrades_application_key k"
+    " WHERE k.revoked_at IS NOT NULL {who} {after} ORDER BY k.key_id DESC"
+    " LIMIT %(limit)s) UNION ALL (SELECT k.key_id FROM nettrades_application_key k"
+    " WHERE k.revoked_at IS NULL AND k.expires_at <= now() {who} {after}"
+    " ORDER BY k.key_id DESC LIMIT %(limit)s)) k WHERE true"
+)
+
+
+async def find(
+    pool,
+    text: str = "",
+    limit: int = 50,
+    *,
+    principal_id: Optional[str] = None,
+    ended: bool = False,
+    after: Optional[str] = None,
+) -> list[dict]:
+    """Up to limit keys, the newest first: those in use, or with ended those
+    that are revoked or past their end. text: the start of any word of the
+    key's name or its owner's, or the last four characters. principal_id: only
+    this owner's. after: the ID of the last key of the page before. With the
+    names of the owner and the workspace; never the hash. "many" in a row says
+    that the text fits more keys than a search looks at, so that a longer one is
+    needed."""
+    text = text.strip()[:200]
+    words = " & ".join(f"{w}:*" for w in _WORD.findall(text.lower()))
+    who, page = "", ""
     if principal_id is not None:
-        where, args = " WHERE k.principal_id = %s", (principal_id,)
+        tenancy._check_id(principal_id, "prn", "principal_id")
+        who = "AND k.principal_id = %(owner)s"
+    if after is not None:
+        tenancy._check_id(after, "key", "after")
+        page = "AND k.key_id < %(after)s"
+    if text:
+        state = f"{who} AND {'NOT ' if ended else ''}({_IN_USE})"
+        # Without a word in it, only the last four characters are looked at.
+        picked = _FOUND.format(who=state)
+    elif ended:
+        picked = _ENDED.format(who=who, after=page)
+    else:
+        picked = (
+            "SELECT k.key_id, false AS many FROM nettrades_application_key k"
+            f" WHERE {_IN_USE} {who}"
+        )
     async with pool.connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
             await cur.execute(
-                f"SELECT {_PUBLIC} FROM nettrades_application_key k{where}"
-                " ORDER BY k.created_at DESC, k.key_id DESC",
-                args,
+                f"WITH picked AS ({picked} {page} ORDER BY k.key_id DESC"
+                f" LIMIT %(limit)s) SELECT {_PUBLIC}, p.display_name AS owner_name,"
+                " p.kind AS owner_kind, w.name AS workspace_name,"
+                " w.archived_at IS NOT NULL AS workspace_archived,"
+                f" ({_IN_USE}) AS in_use, picked.many"
+                " FROM picked JOIN nettrades_application_key k USING (key_id)"
+                " JOIN nettrades_principal p ON p.principal_id = k.principal_id"
+                " JOIN nettrades_workspace w ON w.workspace_id = k.workspace_id"
+                " ORDER BY k.key_id DESC",
+                {
+                    "text": text,
+                    "words": words,
+                    "many": MANY,
+                    "owner": principal_id,
+                    "after": after,
+                    "limit": max(1, min(limit, MAX_FOUND + 1)),
+                },
+                prepare=False,
             )
             return await cur.fetchall()
 
@@ -394,6 +488,58 @@ async def revoke_for_principal(
             reason,
         )
     return len(revoked)
+
+
+# -----------------------------------------------------------------------------
+# Before a key ends
+# -----------------------------------------------------------------------------
+_WARN = f"""
+UPDATE nettrades_application_key k SET warned_at = now()
+FROM nettrades_principal p
+WHERE p.principal_id = k.principal_id AND k.key_id IN (
+    SELECT key_id FROM nettrades_application_key
+    WHERE revoked_at IS NULL AND warned_at IS NULL AND expires_at > now()
+      AND expires_at < now() + interval '{WARN_DAYS} days'
+      AND expires_at < now() + (expires_at - created_at) / 4
+    ORDER BY expires_at LIMIT 500 FOR UPDATE SKIP LOCKED)
+RETURNING k.name, k.last4, k.expires_at, k.principal_id, p.kind,
+          p.display_name AS owner
+"""
+
+
+@jobs.job(
+    "keys.ending",
+    "Tells people before one of their API keys ends",
+    every=6 * 3600,
+)
+async def _warn(work: jobs.Work) -> None:
+    """Each key once. The mark and the notification are one transaction."""
+    while True:
+        async with work.pool.connection() as conn, conn.transaction():
+            async with conn.cursor(row_factory=dict_row) as cur:
+                await cur.execute(_WARN)
+                ending = await cur.fetchall()
+                for key in ending:
+                    machine = key["kind"] == "service_account"
+                    whose = f" of {key['owner']}" if machine else ""
+                    await notifications.notify(
+                        cur,
+                        kind="key_ending",
+                        severity="warning",
+                        title=f"The API key “{key['name']}”{whose} ends on"
+                        f" {key['expires_at']:%d %B %Y}",
+                        body=f"It is the one that ends in {key['last4']}. Make a"
+                        " new key and put it into the program that uses it before"
+                        " that day.",
+                        link="/admin" if machine else "/keys",
+                        **(
+                            {"roles": ["owner", "admin"]}
+                            if machine
+                            else {"principal_id": key["principal_id"]}
+                        ),
+                    )
+        if not ending:
+            return
 
 
 # -----------------------------------------------------------------------------

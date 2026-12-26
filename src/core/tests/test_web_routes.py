@@ -28,6 +28,7 @@ PAGES = {
     "/chat": "nettrades-ui",
     "/experts": "nettrades-ui",
     "/workspaces": "nettrades-ui",
+    "/keys": "nettrades-ui",
     "/admin": "nettrades-ui",
     "/admin/api/backups": "nettrades-ui",
     "/auth/callback?code=x": "nettrades-ui",

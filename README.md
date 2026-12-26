@@ -330,7 +330,7 @@ The passwords are in `deploy/docker/.env`, a file that only you can read. Open t
 | Odoo | http://localhost:8069 | `admin` and `ODOO_ADMIN_PASSWORD` |
 | Keycloak (accounts) | http://localhost:8081 | See [Identity](docs/developer/identity.md) |
 
-Invite your colleagues in the admin console under **People**: see [people and roles](docs/user/people-and-roles.md).
+Invite your colleagues in the admin console under **People**: see [people and roles](docs/user/people-and-roles.md). Programs use your AI with an [API key](docs/user/api-keys.md), which works where a program asks for a key of OpenAI.
 
 **Your first sign-in:** run `./scripts/nettrades first-sign-in` on the server. It shows the address, the e-mail address and the first password. At an IP address or `localhost` the browser warns about the certificate, because the server made it itself.
 

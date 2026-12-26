@@ -46,8 +46,8 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | gpu_admin: fine-tune admin routes (start, status, deploy) | Expert loop stage C, behind the evaluation gate (ADR-039) | ADR-039 | planned (M4) |
 | gpu_admin: pricing, credits, token economics, sharing schedule | HUB marketplace (ADR-037); the sharing schedule is the NODE's host-safety schedule (ADR-046) | HUB; #201 | planned (M6) |
 | **core:** secrets API | OpenBao through Coordinator APIs | #25, #180, #264 | in progress |
-| core: companies and users | Tenant, workspaces, principals, roles | #29, #261 | in progress |
-| core: skills, fields, reputation, qualified professionals, votes, good answers | Expert loop stage A | #238 | planned |
+| core: companies and users | [People, roles](identity.md) and workspaces, with their screens | #29, #261, #272 | done |
+| core: skills, fields, reputation, qualified professionals, votes, good answers | [Expert loop stage A](expert-review.md) | #238 | done |
 | core: sandbox policy | Coordinator policy (gVisor sandbox, ADR-037 classes) | #207 | planned |
 | core: projects, experience, reviews | Rebuilt with the parked recruitment and freelance agents: `nettrades.project` becomes an *engagement* (Coordinator workspace record, or a HUB engagement with an outside expert), `nettrades.review` becomes per-field reputation, `nettrades.experience` becomes part of the expert profile. Until then, an organisation that keeps them in Odoo reaches them through the Connector Gateway | ADR-043 decision 10, ADR-037, ADR-039 | decided (proposed) |
 | **bridge:** routing between sites | Coordinator routing (ADR-007, ADR-045); federation (ADR-040) | #259 | in progress |
@@ -58,9 +58,9 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | **self_improving:** loop cycles, triggers, training pipeline (scheduled jobs) | Expert loop stages B–C on the job scheduler | ADR-039, #273 | planned (M4) |
 | **good_answer:** votes, reputation decay, auto-qualify, feedback processing, fine-tune trigger (scheduled jobs) | Expert loop stage A–B, on the job scheduler | #238, #273 | planned |
 | **llm_config:** provider settings per company | Providers with keys in OpenBao, per workspace | #180, #25 | in progress |
-| **ask_someone:** expert sessions and agreements | Expert loop stage A: ask an expert in the organisation | #238 | planned |
+| **ask_someone:** expert sessions and agreements | [Expert loop stage A](expert-review.md): ask an expert in the organisation. Agreements are for outside experts (HUB) | #238 | done |
 | ask_someone: Stripe escrow | HUB payments and escrow (ADR-037) | HUB | planned (M6) |
-| **wireguard:** peers | Peers table and the existing routes | #265 | planned |
+| **wireguard:** peers | [Peers table and the existing routes](wireguard.md) | #265 | done; the screen follows in #272 |
 | **notifications:** user notifications | Notifications table, routes, e-mail channel | #266 | planned |
 | **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11, #268, #274 | decided (proposed), parked |
 | **queue:** `queue_job` | [Job scheduler and outbox](background-jobs.md) (ADR-029) | #273 | done |
@@ -68,7 +68,40 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 
 **Exit gate for #269:** every row is **done**, or **retired** with the maintainer's decision recorded here.
 
-## 3. Architecture refinements
+## 3. Every screen, one by one
+
+The inventory that #272 asks for: the 42 files in `odoo-modules/*/views/` and the pages in the modules' `data` and `templates` folders. **Here** means that the platform has it today, without Odoo. **Not needed** gives the reason, and the maintainer confirms it with #269. Everything else names its issue or decision.
+
+| Screens in Odoo | In the platform |
+|---|---|
+| **core:** `nettrades_user_views` | **Here:** admin console, People |
+| core: `nettrades_company_views` | **Here:** People, Workspaces. A Coordinator is for one organisation (ADR-044) |
+| core: `nettrades_field_views` | **Here:** Experts. The fields, and who answers in each |
+| core: `nettrades_core_menu`, `nettrades_core_menu_root` | **Not needed:** menus of Odoo. The console has its own |
+| core: `nettrades_experience_views`, `nettrades_project_views`, `nettrades_review_views` | ADR-043 decision 10: with the recruitment and freelance agents |
+| core: `portal_data` (links to jobs and the GPU marketplace) | **Here:** the first page (#507). Jobs: #268. Marketplace: HUB, #292 |
+| **ask_someone:** `expert_session_views` | **Here:** the page Questions to experts |
+| ask_someone: `ask_someone_config_views` | **Here:** Settings, Asking an expert. Distance, map service and fee are for experts outside the organisation: HUB |
+| ask_someone: `expert_agreement_template` | HUB, with outside experts (ADR-037) |
+| **bridge:** `bridge_route_views`, `bridge_config_views`, `bridge_company_config_views` | **Here:** Routing, AI models. Between Coordinators: ADR-040 |
+| bridge: `bridge_usage_log_views` | The requests are recorded (`nettrades_inference_request`); a screen for them is still to be built (#272) |
+| bridge: `menu_views` | **Not needed:** menus of Odoo |
+| **data_collection:** `data_episode_views`, `data_feedback_views`, `data_annotation_views`, `data_edge_case_views`, `data_metric_views` | Ratings of answers are **here** (AI models). Datasets: #239 |
+| **fairness:** `fairness_audit_views`, `fairness_config_views`, `fairness_dashboard_views` | #276 |
+| **gpu_admin:** `gpu_node_views`, `gpu_dashboard_templates` | **Here:** Nodes |
+| gpu_admin: `gpu_cluster_views` | **Here:** Cluster |
+| gpu_admin: `gpu_registration_token_views` | **Here:** the Launcher's Tokens. In the web console: still to be built (#272) |
+| gpu_admin: `inference_model_policy_views` | **Here:** AI models (the rules), Routing |
+| gpu_admin: `multimodal_config_views` | Speech is **here** (Voice & Speech). Other kinds of models are registered as inference providers (#250) |
+| gpu_admin: `gpu_schedule_views`, `gpu_token_economics_views` | #201 and HUB (ADR-037, ADR-046) |
+| **llm_config:** `llm_company_config_views` | **Here:** AI models, for the organisation and for each workspace |
+| **onboarding:** `onboarding_wizard`, `res_partner_views`, `onboarding_templates` | ADR-043 decision 11: with the recruitment agent (#268) |
+| **self_improving:** `loop_cycle_views`, `training_pipeline_views`, `trigger_config_views`, `trigger_event_views`, `self_improving_config_views`, `menu_views` | #239 (ADR-039, stages B and C) |
+| **wireguard:** `wireguard_peer_views`, `wireguard_menu` | The peers are in the API (`/wireguard/users`); a screen is still to be built (#272) |
+
+New in the platform, with no screen in Odoo before: workspaces, API keys and accounts for machines, invitations with a first password, settings with their limits, background jobs, files, and one list of every change.
+
+## 4. Architecture refinements
 
 The 2026-12-17 review found the direction right; that still holds. These refinements follow from building #29, #180, #261 and #262. They are judged against the goals for the platform: the best fit for the job, built to scale, secure, and easy to use, maintain, enhance and upgrade.
 
@@ -85,7 +118,7 @@ The 2026-12-17 review found the direction right; that still holds. These refinem
 | **R24** | **Each new service adds install steps** (OpenBao, the NODE certificates, Keycloak). | One idempotent `nettrades-setup` entry point runs every `init-*` step in order, and `verify-deployment.sh` checks the result. Re-running it is always safe. It is the same command for install, repair and upgrade. |
 | **R25** | **Clients are written by hand** (Launcher, `nettrades-ui`, NODE). | The OpenAPI document is the contract: versioned paths (`/v1`), generated clients for TypeScript and Go, and a CI check that the document and the code agree (already: `regenerate-api.sh --check`). |
 
-## 4. Issues
+## 5. Issues
 
 | Issue | What |
 |---|---|
