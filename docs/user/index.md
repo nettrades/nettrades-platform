@@ -34,6 +34,12 @@ Each AI model on your organisation's computers is asked the same made-up questio
 
 [Learn about the fairness checks →](fairness.md)
 
+### 🔌 Your ERP or CRM
+
+The AI can look things up in the business system that your organisation already has.
+
+[Connect your ERP or CRM →](business-systems.md)
+
 
 ## 🎯 Operational Modes
 

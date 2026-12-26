@@ -6,4 +6,8 @@
 #   accepted:
 #     - test: src/core/tests/test_example.py::test_something
 #       reason: the feature was removed in #123
-accepted: []
+accepted:
+  - test: src/core/tests/test_openbao_init.py::test_an_existing_install_gets_the_key_once_and_keeps_it
+    reason: >-
+      it is test_an_existing_install_gets_the_rights_once_and_keeps_the_key now,
+      which checks the same and also the rights for the connections (#267)

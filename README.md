@@ -112,8 +112,8 @@ The control plane for organisational AI.
 - **Governance:** secrets and keys in OpenBao (a key vault), RBAC, append-only audit logs.
 - **Reliability:** 6-tier fail-loud routing (HTTP 503 + Retry-After).
 - **Scale:** FastAPI + LangGraph + PostgreSQL + Valkey, designed for millions of users.
-- **Connectors:** Odoo via the low-latency `odoo-proxy` (preferred); SAP,
-  Salesforce, and n8n via the MCP Gateway. Both coexist — see
+- **Connectors:** the Connector Gateway asks the organisation's business
+  systems. Odoo 18, 19 and 20 are supported, for reading. See
   [`connector-architecture.md`](docs/developer/connector-architecture.md).
 - Optional: **Federate with Hub** for marketplace participation.
 - *Perfect for: enterprises requiring strict data sovereignty, compliance,
@@ -472,7 +472,7 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 | **🌐 mDNS/Avahi Discovery** | Automatic discovery of other GPUs on your network. |
 | **📊 AI dashboards** | AI routing and montoring |
 | **📊 ERP, CRM, HR, business logic** | Through connectors to the systems the organisation has, such as Odoo |
-| **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Odoo through `odoo-proxy`; SAP, Salesforce and n8n through MCP. The retired `nettrades_bridge` addon is not used. |
+| **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Asks the systems that an administrator connects. Odoo 18, 19 and 20 today, for reading; others need an adapter. |
 | **🤖 Agentic AI** | [LangGraph-based](docs/developer/LangGraph-Agent-State-Machine-Diagram.md) multi-agent system for autonomous enterprise operations with transaction control, error handling and state control |
 | **🔐 Confidential Computing** - coming soon| Configurable Confidential Computing (AMD SEV-SNP or Intel TDX)  that could be enabled to autodetect and run on hardware that supports it. |
 | **🙋 [Ask an expert](docs/user/ask-someone.md)** | A colleague who knows the subject checks an answer of the AI, or answers instead. It works from the chat, without the internet and without leaving your organisation. |
@@ -1263,13 +1263,9 @@ There is a three-tier model (Node → Coordinator → Hub)
 
 The Coordinator is what a Node connects to when a team needs governance. 
 
-Odoo is optional: `odoo-proxy` for fast Odoo calls, MCP for SAP/Salesforce/n8n.
+A business system, such as an ERP or CRM, is optional. An administrator connects it under **Connections**, chooses what the AI may ask it and for which workspaces, and the Connector Gateway asks it. It only reads. Odoo 18, 19 and 20 are supported today.
 
-The Connector Architecture is odoo-proxy for Odoo and MCP for SAP/Salesforce/n8n etc.
-
-odoo-proxy remains the fast Odoo connector while MCP covers SAP/Salesforce/n8n
-
-For more details look at the [connector architecture](docs/developer/connector-architecture.md)
+For more details look at the [connector architecture](docs/developer/connector-architecture.md) and at [how to connect one](docs/user/business-systems.md).
 
 
 ### Screenshots

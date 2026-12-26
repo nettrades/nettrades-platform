@@ -1,0 +1,53 @@
+# Connect your ERP or CRM
+
+The AI can look things up in the business system that your organisation already has, such as leads, contacts, open positions and projects. Today that is **Odoo 18, 19 or 20**.
+
+You don't need one. Everything else in NETTRADES works without it.
+
+**It only reads.** The AI changes nothing in your system.
+
+## Before you start
+
+In Odoo, make a user only for the AI:
+
+1. Add a user, for example "NETTRADES". Give it the right to **read** only what the AI should see. What this user can't see, the AI can't see.
+2. Sign in to Odoo as that user. Open **My Profile**, **Account Security**, and make an **API key**. Odoo lets a key last three months at most, so note the day it ends.
+
+## Connect it
+
+You need to be an administrator.
+
+1. Open **🔌 Connections** in the admin console, or the Launcher's Settings.
+2. Press **Connect a system**.
+3. Give it a name, the address (it begins with `https://`) and the API key. Say where it runs, and when the key ends.
+    - Odoo 18 and older also needs the database and the user name. They are under **More**.
+    - Does your Odoo use a certificate from your own organisation? Paste the certificate of that authority under **More**.
+4. Press **Connect**. NETTRADES tries it first. If something is wrong, it says what.
+5. Tick what the AI may ask, choose for which workspaces, and press **Save**.
+
+Until you have ticked something, the AI can ask nothing.
+
+## What you see
+
+| You see | It means |
+|---|---|
+| On | The AI can ask it |
+| Switched off | It stays connected, and nothing is asked |
+| Nothing may be asked yet | Press **Change** and tick something |
+| Doesn't answer | The reason is next to it. Press **Test** to try again |
+| Its key ends in … days | Make a new key in that system, then press **New key** |
+
+Administrators get a notification 🔔 when a system stops answering, and 14 days and 3 days before a key ends.
+
+If something can't be ticked, the reason is under it. Usually the app isn't installed in Odoo, or the user may not read it.
+
+## Privacy
+
+- The key is kept in the platform's vault. Nobody can read it again, not even an administrator.
+- In the mode **100% Sovereign AI**, only systems on your own computers are asked.
+- Applicants come without their names, so that the AI can't be led by them.
+- NETTRADES records who asked which system and when, but not what was asked or answered.
+
+## Remove it
+
+Press **Remove**. NETTRADES forgets the key at once. Then delete the key in Odoo too.

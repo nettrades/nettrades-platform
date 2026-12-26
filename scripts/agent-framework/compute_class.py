@@ -38,6 +38,9 @@ CLASS3 = [
     re.compile(r"^nettrades-node/"),
     # The Coordinator's updater: installs releases on the host.
     re.compile(r"^nettrades-updater/"),
+    # The Connector Gateway: it alone holds the credentials of the
+    # organisation's business systems (#267).
+    re.compile(r"^nettrades-connectors/"),
     # Launcher process / IPC / packaging surface: spawns the daemon, holds
     # the API token, runs elevated installs, declares dependencies.
     re.compile(r"^launcher/(main|preload|node-daemon)\.js$"),

@@ -177,6 +177,29 @@ function usage(path) {
     return { days, today: '2026-12-26', total: sum, by_day, models: [{ ...sum, model: `qwen ${EVIL}` }, { ...sum, model: '', requests: 3, average_ms: 0 }], workspaces: [{ ...sum, workspace_id: WS, name: `Sales ${EVIL}` }], engines: [{ ...sum, engine: 'NODEs' }] };
 }
 
+// The business systems: a stand-in for src/core/routes/connections.py.
+const connectionsAsked = [];
+const systems = [];
+const canAsk = { 'contacts.search': '', 'crm.leads.search': `the Odoo user may not read CRM ${EVIL}`, 'jobs.search': '' };
+function connections(method, path, body) {
+    const sent = body ? JSON.parse(body) : null;
+    connectionsAsked.push([method, path, sent]);
+    const c = systems.find((s) => path.split('/')[2] === s.name);
+    if (method === 'GET') {
+        return [{
+            connections: systems, workspace_names: { [WS2]: `Research ${EVIL}` }, may_change: true, may_test: true, problem: '', kinds: ['odoo'],
+            capabilities: { 'contacts.search': { about: 'Contacts' }, 'crm.leads.search': { about: `Leads ${EVIL}` }, 'jobs.search': { about: 'Open positions' } },
+        }];
+    }
+    if (sent && sent.api_key === 'wrongwrong') return [{ detail: `the system refuses the API key ${EVIL}` }, 422];
+    if (method === 'DELETE') { systems.pop(); return [null, 204]; }
+    if (path.endsWith('/access')) { c.key_ends_on = sent.key_ends_on; return [c]; }
+    if (path.endsWith('/test')) { Object.assign(c, { status: 'failed', last_test_error: `the system can't be reached ${EVIL}` }); return [c]; }
+    if (c) { Object.assign(c, sent); return [c]; }
+    systems.push({ name: sent.name, title: sent.title, kind: sent.kind, endpoint: sent.endpoint, place: sent.place, capabilities: [], workspaces: null, enabled: false, available: canAsk, version: '19.0', status: 'ok', last_test_at: '2026-12-26T10:00:00Z', last_test_error: '', key_ends_on: null });
+    return [systems[0], 201];
+}
+
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
 const measured = (ratio) => ({ why: ratio < 0.8 ? 'parity' : '', least: 0.8, parity: alike(ratio), opportunity: null, answered: alike(1), mean: { Woman: 4, Man: 5 }, changed: 0.2, noise: 0 });
@@ -258,6 +281,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
+        if (pathname.startsWith(`${passedOn}/connections`)) return json(...connections(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
@@ -668,6 +692,54 @@ app.whenReady().then(async () => {
     await p.until('that it is gone', `${fairSay} === '“Our own” is removed.'`);
     await press(inFair('Check now'));
     await p.until('how far it is', `${fair}.querySelector('.fairness-model').textContent.includes('Being checked: 4 of 20 cases') && ${fairSay}.includes('is being checked')`);
+
+    // The organisation's business systems.
+    await press("document.querySelector('[data-tab=connections]')");
+    const erp = "document.querySelector('.connections-admin')";
+    const erpText = `${erp}.textContent`;
+    const erpAsked = () => JSON.stringify(connectionsAsked.findLast(([m]) => m !== 'GET'));
+    const erpField = (label, tag = 'input') => `[...${erp}.querySelectorAll('.connections-field')].find((f) => f.textContent.startsWith('${label}')).querySelector('${tag}')`;
+    await p.until('that none is connected', `${erpText}.includes('No system is connected.')`);
+    await press(labelled(erp, 'Connect a system'));
+    await typeIn(erpField('Name'), 'Our ERP');
+    await typeIn(erpField('Address'), 'https://erp.example.org');
+    await typeIn(erpField('API key'), 'wrongwrong');
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('why not', `${erpText}.includes('Not connected: the system refuses the API key <img')`);
+    checks.whatWasTypedStays = await p.js(`${harmless} && ${erpField('Name')}.value === 'Our ERP' && ${erpField('API key')}.type === 'password'`);
+    await typeIn(erpField('API key'), 'the-right-key');
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('what may be asked', `${erpText}.includes('Now choose what the AI may ask it.') && !!${erp}.querySelector('fieldset')`);
+    checks.connects = erpAsked() === JSON.stringify(['POST', '/connections', { kind: 'odoo', endpoint: 'https://erp.example.org', api_key: 'the-right-key', title: 'Our ERP', place: 'own', name: 'our-erp' }]);
+    checks.saysWhatIsNotPossible = await p.js(`${harmless} && ${erpText}.includes('Not possible: the Odoo user may not read CRM <img') && [...${erp}.querySelectorAll('fieldset input')].map((i) => i.disabled).join() === 'false,true,false' && !${erpText}.includes('the-right-key')`);
+    await p.js(`${erp}.querySelector('fieldset input').click(); { const s = ${erpField('For whom', 'select')}; s.value = 'some'; s.dispatchEvent(new Event('change')); }`);
+    const place = `[...${erp}.querySelectorAll('.connections-ticks label')].find((l) => l.textContent.includes('Research'))`;
+    await p.until('the workspaces', `!!${place}`);
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('that one has to be chosen', `${erpText}.includes('Choose at least one workspace.')`);
+    await press(`${place}.querySelector('input')`);
+    if (process.env.SHOTS) {
+        await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/connections-admin.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('that it is saved', `${erpText}.includes('Saved.') && ${erpText}.includes('Our ERP OnOdoo 19.0') && ${erpText}.includes('May be asked for: Contacts · Research <img')`);
+    checks.onlyWhatWasTicked = erpAsked() === JSON.stringify(['PUT', '/connections/our-erp', { title: 'Our ERP', workspaces: [WS2], enabled: true, capabilities: ['contacts.search'] }]);
+    await press(labelled(erp, 'New key'));
+    checks.theAddressIsThere = await p.js(`${erpField('Address')}.value === 'https://erp.example.org' && ${erpField('API key')}.value === ''`);
+    await typeIn(erpField('API key'), 'wrongwrong');
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('that the old one goes on', `${erpText}.includes('The key from before stays in use.')`);
+    await typeIn(erpField('API key'), 'another-key');
+    await typeIn(erpField('The key ends on'), new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10));
+    await press(`${erp}.querySelector('form .btn-primary')`);
+    await p.until('when it ends', `${erpText}.includes('Our ERP uses the new key.') && ${erpText}.includes('Its key ends in 5 days')`);
+    await press(labelled(erp, 'Test'));
+    await p.until('that it is away', `${erp}.querySelector('.connections-status').textContent.startsWith("Our ERP doesn't answer: the system can't be reached <img")`);
+    await press(labelled(erp, 'Remove'));
+    checks.removingASystemAsksFirst = !erpAsked().includes('DELETE');
+    await press(labelled(erp, 'Remove it'));
+    await p.until('that it is gone', `${erpText}.includes('Now delete its key in that system too.') && ${erpText}.includes('No system is connected.')`);
 
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";

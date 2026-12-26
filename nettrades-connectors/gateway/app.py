@@ -1,0 +1,177 @@
+# =============================================================================
+# FILE: nettrades-connectors/gateway/app.py
+# PURPOSE:
+#   The Connector Gateway (ADR-043 decision 3): the one service that speaks to
+#   an organisation's business systems, such as its ERP or CRM. The Coordinator
+#   asks it; no NODE and no browser does.
+#
+#     GET  /health                          the service runs
+#     GET  /v1/capabilities                 what can be asked, and which kinds of
+#                                           system there are
+#     POST /v1/connections/{name}/call      {"capability", "arguments"}
+#     POST /v1/connections/{name}/test      the credential, the version, and what
+#                                           this system can answer
+#
+#   Every request but /health needs the key in the file GATEWAY_KEY_FILE, which
+#   only the Coordinator has as well. Who may ask what is decided twice: by the
+#   Coordinator, which knows the person and the workspace, and here, by the
+#   rules of the connection (access.py).
+#
+#   It starts and stays healthy with no connection at all, and it doesn't
+#   matter to anything else whether it runs: a caller gets an error of
+#   errors.py. It logs names, results and times, never a question or an answer.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import contextlib
+import json
+import logging
+import os
+import secrets
+import time
+from pathlib import Path
+
+from adapters import ADAPTERS
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+
+from .access import Connections
+from .capabilities import CAPABILITIES, arguments
+from .errors import ConnectorError
+
+_logger = logging.getLogger("connector-gateway")
+
+MAX_BODY = 64 * 1024
+
+
+def _key() -> str:
+    try:
+        key = Path(os.environ.get("GATEWAY_KEY_FILE", "")).read_text().strip()
+    except OSError:
+        key = ""
+    if len(key) < 32:
+        raise ConnectorError("unavailable", "the gateway has no key yet")
+    return key
+
+
+class NoKey(Exception):
+    pass
+
+
+def the_coordinator(request: Request) -> None:
+    given = request.headers.get("authorization", "")
+    if not secrets.compare_digest(given.encode(), f"Bearer {_key()}".encode()):
+        raise NoKey
+
+
+async def _body(request: Request) -> dict:
+    read = bytearray()
+    async for piece in request.stream():
+        read += piece
+        if len(read) > MAX_BODY:
+            raise ConnectorError("invalid", "the question is too long")
+    try:
+        body = json.loads(bytes(read))
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise ConnectorError("invalid", "the body must be a JSON object")
+    return body
+
+
+def create_app(*, transport=None, systems=None) -> FastAPI:
+    """transport and systems: in tests, in place of the network."""
+
+    @contextlib.asynccontextmanager
+    async def life(app: FastAPI):
+        app.state.connections = Connections(
+            os.environ.get("OPENBAO_ADDR", "http://openbao:8200"),
+            os.environ.get("OPENBAO_TOKEN_FILE", "/run/connectors/openbao_token"),
+            transport=transport,
+            systems=systems,
+        )
+        yield
+        await app.state.connections.close()
+
+    app = FastAPI(
+        title="NETTRADES Connector Gateway",
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        lifespan=life,
+    )
+
+    @app.exception_handler(ConnectorError)
+    async def known(request: Request, e: ConnectorError):
+        headers = {"Retry-After": str(e.retry_after)} if e.retry_after else None
+        return JSONResponse(e.body(), status_code=e.status, headers=headers)
+
+    @app.exception_handler(NoKey)
+    async def no_key(request: Request, e: NoKey):
+        return JSONResponse(
+            {"error": {"kind": "not_allowed", "message": "a key is needed"}}, 401
+        )
+
+    @app.get("/health")
+    async def health():
+        return {"status": "ok"}
+
+    coordinator = [Depends(the_coordinator)]
+
+    @app.get("/v1/capabilities", dependencies=coordinator)
+    async def capabilities():
+        return {
+            "kinds": sorted(ADAPTERS),
+            "capabilities": {
+                name: {
+                    "about": c.about,
+                    "takes": {k: t.__name__ for k, t in c.takes.items()},
+                    "returns": list(c.returns),
+                }
+                for name, c in CAPABILITIES.items()
+            },
+        }
+
+    async def noted(name: str, what: str, work):
+        began, result = time.monotonic(), "failed"
+        try:
+            answer = await work
+            result = "ok"
+            return answer
+        except ConnectorError as e:
+            result = e.kind
+            raise
+        except Exception as e:
+            _logger.error("%s %s: %s", name[:63], what, type(e).__name__)
+            raise ConnectorError(
+                "bad_answer", "the system answered something unexpected"
+            ) from None
+        finally:
+            took = round((time.monotonic() - began) * 1000)
+            _logger.info("%r %s: %s in %d ms", name[:63], what, result, took)
+
+    @app.post("/v1/connections/{name}/call", dependencies=coordinator)
+    async def call(name: str, request: Request):
+        body = await _body(request)
+        if set(body) - {"capability", "arguments"}:
+            raise ConnectorError("invalid", "only capability and arguments")
+        capability = body.get("capability")
+        checked = arguments(capability, body.get("arguments") or {})
+        return await noted(
+            name,
+            capability,
+            request.app.state.connections.call(name, capability, checked),
+        )
+
+    @app.post("/v1/connections/{name}/test", dependencies=coordinator)
+    async def test(name: str, request: Request):
+        return await noted(name, "test", request.app.state.connections.test(name))
+
+    return app
+
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)
+app = create_app()

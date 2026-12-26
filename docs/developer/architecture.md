@@ -819,7 +819,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Application keys and workspaces | ADR-044, #178, #179 | NODE application keys built (#178, `internal/appkeys`); Coordinator keys, workspaces and quotas not started (#179) |
 | NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 | Enrolment with single-use tokens is built (#167), and the organisation's model source is in review (#310); discovery, pairing codes, fleet tokens and the model cache are not |
 | Host safety modes and settings | ADR-046, #173 to #175 | Always-on limits merged (#176); modes not built |
-| Salesforce / SAP / Oracle connectors | ADR-043: Connector Gateway | ConnectorRegistry exists; only Odoo is wired. The adapters are rebuilt in `nettrades-connectors/` |
+| Salesforce / SAP / Oracle connectors | ADR-043: Connector Gateway | The [gateway](connector-architecture.md) is built, with an adapter for Odoo. Others need an adapter each |
 | Multi-tenant Odoo | — | Dropped: Odoo leaves the platform (ADR-043) |
 | Expert loop stage A: review queue, `reviewer` role, Review API | ADR-039, roadmap M3 | Prototype in Odoo (`nettrades_ask_someone`, `nettrades_good_answer`); Coordinator version not started |
 | Expert loop stages B–C: datasets, LoRA fine-tuning, evaluation gate, versioned promotion | ADR-039, roadmap M4 | Prototype in Odoo (`nettrades_self_improving`, `nettrades_data_collection`, `ft.*` models) with no evaluation gate |

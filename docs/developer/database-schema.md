@@ -93,7 +93,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_failure_log` | One row each time a failover tier fires | Shipped (0001) |
 | `nettrades_secrets`, `nettrades_secrets_audit` | Operator-configurable secrets (ADR-015) and each access to them | Shipped (0001) |
 | `nettrades_admin_audit` | One row per state-changing admin-console action, with before and after | Shipped (0001) |
-| `nettrades_egress_audit` | One row per outbound connection to a system outside the tenant's network; [by month](settings-and-retention.md#records-by-the-month) | Shipped (0001) |
+| `nettrades_egress_audit` | One row per question to a [business system](connector-architecture.md): who, when, which kind of question and how it went, never the question or the answer (#267); [by month](settings-and-retention.md#records-by-the-month) | Shipped (0001) |
 | `nettrades_node_enrolment_token`, `nettrades_node_credential` | Single-use NODE enrolment tokens (hashed), revocable before use (#337, 0011), and each NODE's own credential (#162) | Shipped (0003, 0011) |
 | `nettrades_operational_mode`, `nettrades_operational_mode_change` | The Coordinator's operational mode, one row, and a record per change (#185) | Shipped (0004) |
 | `nettrades_node_policy`, `nettrades_node_policy_change` | The NODEs' policy, one row: API formats, mode lapse time (#184), model source (#310, 0010); a record per change | Shipped (0005, 0010) |
@@ -123,6 +123,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_file`, `nettrades_file_key`, `nettrades_file_change` | [Files](files.md) of a workspace: name, kind, type, size, SHA-256, who and when, never the content; the tenant's data keys, wrapped by OpenBao; a record per upload, refusal and deletion, without names (#274) | Shipped (0026) |
 | `nettrades_review_field`, `nettrades_reviewer`, `nettrades_field_reviewer`, `nettrades_review_item`, `nettrades_review_ask`, `nettrades_review_change` | [Questions to the organisation's experts](expert-review.md): subjects, who answers for them, the questions with their answers, who was asked, and a record per change without the texts (#238) | Shipped (0027) |
 | `nettrades_passage` | What a workspace can [find again](expert-review.md#finding-an-answer-again): the answers of its experts, with the words they are found by (#238) | Shipped (0029) |
+| `nettrades_connection`, `nettrades_connection_change` | [Business systems](connector-architecture.md) that are connected: address, what may be asked and by which workspaces, the last test, when the credential ends; never the credential. A record per change (#267) | Shipped (0037) |
 | `nettrades_answer_rating`, `nettrades_review_rating`, `nettrades_reputation` | [Whether an answer helped](expert-review.md#ratings): one rating per person and answer, and the sums for each expert and subject; never the question or the answer (#238) | Shipped (0030) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).

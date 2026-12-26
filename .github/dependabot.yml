@@ -30,6 +30,27 @@ updates:
       python-core-minor-patch:
         update-types: [minor, patch]
 
+  # The Connector Gateway, a container of its own.
+  - package-ecosystem: pip
+    directory: /nettrades-connectors
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      connectors-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /nettrades-connectors
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      connectors-image-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Every image moves to a new Python together (see below).
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
+
   # The development and CI requirements (edited by hand).
   - package-ecosystem: pip
     directory: /requirements
