@@ -1,0 +1,39 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/bell.css
+   PURPOSE:
+     How the bell and the notifications look (bell.js), on every page, light
+     and dark. The colours are those of the page: chat.css and admin.css name
+     some of them differently.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.bell { position: relative; }
+.bell-button {
+    position: relative; width: 36px; height: 36px; padding: 0; font-size: 16px; line-height: 1; cursor: pointer;
+    color: inherit; background: transparent; border: 1px solid var(--border); border-radius: 8px;
+}
+.bell-button:hover { background: rgba(127, 127, 127, 0.12); }
+.bell-count {
+    position: absolute; top: -6px; inset-inline-end: -6px; min-width: 18px; padding: 0 5px; border-radius: 9px;
+    font-size: 11px; font-weight: 700; line-height: 18px; color: #fff; background: #cf222e;
+}
+.bell [hidden] { display: none; }
+.bell-list {
+    position: absolute; inset-inline-end: 0; top: calc(100% + 8px); z-index: 70; width: min(380px, calc(100vw - 32px));
+    max-height: 70vh; overflow-y: auto; font-size: 13px; line-height: 1.5; text-align: start;
+    background: var(--panel, var(--bg-panel)); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.bell-list header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px; }
+.bell-list p { margin: 0; padding: 12px; color: var(--muted, var(--text-muted)); }
+.bell-list ul { margin: 0; padding: 0; list-style: none; }
+.bell-list li { border-top: 1px solid var(--border); border-inline-start: 3px solid transparent; }
+.bell-list li.new { border-inline-start-color: #1f6feb; }
+.bell-list li > * { display: block; box-sizing: border-box; width: 100%; padding: 10px 12px; font: inherit; color: inherit; text-align: start; text-decoration: none; background: none; border: 0; }
+.bell-list li > a, .bell-list li > button { cursor: pointer; }
+.bell-list li > a:hover, .bell-list li > button:hover { background: rgba(127, 127, 127, 0.12); }
+.bell-list li span, .bell-list li small { display: block; overflow-wrap: anywhere; }
+.bell-list li span { white-space: pre-line; }
+.bell-list small { font-size: 12px; color: var(--muted, var(--text-muted)); }
+.bell-all { padding: 0; font: inherit; color: var(--blue, var(--accent)); background: none; border: 0; cursor: pointer; }
+.bell :focus-visible { outline: 2px solid #4a8aff; outline-offset: -2px; }
+.bell-button:focus-visible { outline-offset: 2px; }

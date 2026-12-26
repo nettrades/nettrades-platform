@@ -804,7 +804,7 @@ async def test(pool, store, name: str, *, changed_by: str, transport=None) -> di
                         severity="warning",
                         title=f"Inference provider {name} failed its test",
                         body=f"Tested by {changed_by}. See the provider for the reason.",
-                        link="/inference-providers",
+                        link="/admin?tab=routing",
                         roles=notifications.OPERATORS,
                     )
     if not result["ok"]:

@@ -18,7 +18,9 @@
     <link rel="stylesheet" href="/static/workspaces-admin.css">
     <link rel="stylesheet" href="/static/keys-admin.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
+    <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/dom.js"></script>
+    <script defer src="/static/bell.js"></script>
     <script defer src="/static/mode-switch.js"></script>
     <script defer src="/static/model-rule.js"></script>
     <script defer src="/static/settings-list.js"></script>
@@ -60,6 +62,7 @@
         <div class="header">
             <h2 id="page-title">🚦 Operational mode</h2>
             <div class="row">
+                <div class="bell" id="bell"></div>
                 <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
                 <a href="/chat" class="link">← Back to chat</a>
                 <span class="hint">Signed in as <strong>{{ user_name }}</strong></span>

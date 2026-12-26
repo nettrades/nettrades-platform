@@ -531,9 +531,9 @@ async def _warn(work: jobs.Work) -> None:
                         body=f"It is the one that ends in {key['last4']}. Make a"
                         " new key and put it into the program that uses it before"
                         " that day.",
-                        link="/admin" if machine else "/keys",
+                        link="/admin?tab=keys" if machine else "/keys",
                         **(
-                            {"roles": ["owner", "admin"]}
+                            {"roles": ["admin"]}
                             if machine
                             else {"principal_id": key["principal_id"]}
                         ),

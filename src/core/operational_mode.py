@@ -285,7 +285,7 @@ async def set_mode(
                         severity="warning",
                         title=f"Operational mode changed to {DISPLAY[mode]}",
                         body=f"Changed by {changed_by}.",
-                        link="/operational-mode",
+                        link="/admin?tab=mode",
                         roles=notifications.OPERATORS,
                     )
     _remember(row["mode"])

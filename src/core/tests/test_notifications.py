@@ -239,6 +239,47 @@ def test_each_principal_sees_its_own_its_workspaces_and_its_roles(infra):
     assert seen(infra, p["mia"]) == []
 
 
+def test_an_owner_is_told_what_every_role_is_told(infra):
+    p = people(infra)
+    to_ops = notify(infra, roles=["operator"])
+    to_audit = notify(infra, roles=["auditor"])
+    assert seen(infra, p["ada"]) == []  # an administrator is neither
+    run(infra, lambda pool: tenancy.grant_role(pool, p["ada"], "owner", changed_by="t"))
+    assert seen(infra, p["ada"]) == [to_audit, to_ops]
+    assert unread(infra, p["ada"]) == 2
+    run(infra, lambda pool: nt.mark_read(pool, p["ada"], to_ops))
+    assert unread(infra, p["ada"]) == 1
+
+
+def unread(dsn, principal_id):
+    return run(dsn, lambda pool: nt.unread(pool, principal_id))
+
+
+def test_how_many_are_new(infra, monkeypatch):
+    p = people(infra)
+    for kw in (
+        {"principal_id": p["ada"]},
+        {"principal_id": p["mia"]},
+        {"workspace_id": p["default"]},
+        {"workspace_id": p["other"]},
+        {"roles": ["admin", "operator"]},
+    ):
+        notify(infra, **kw)
+    for who in ("ada", "mia", "rex", "ola"):
+        assert unread(infra, p[who]) == len(seen(infra, p[who])) > 0
+    run(infra, lambda pool: nt.mark_all_read(pool, p["ada"]))
+    assert (unread(infra, p["ada"]), unread(infra, p["mia"])) == (0, 2)
+    # It counts up to a limit, so that it stays quick.
+    monkeypatch.setattr(nt, "MAX_COUNTED", 1)
+    assert unread(infra, p["mia"]) == 1
+    execute(
+        infra,
+        "UPDATE nettrades_principal SET disabled_at = now() WHERE principal_id = %s",
+        p["mia"],
+    )
+    assert unread(infra, p["mia"]) == 0
+
+
 def test_reading_is_per_principal(infra):
     p = people(infra)
     shared = notify(infra, workspace_id=p["default"])
@@ -431,6 +472,16 @@ def test_the_api_with_odoo_unreachable(coordinator):
         "ada signed in for the first time"
     ]
     assert left["unread"] == 1
+    # How many are new doesn't depend on how many are shown.
+    client.post("/notifications/read-all", headers=member)
+    short = client.get("/notifications?limit=1", headers=admin).json()
+    assert short["unread"] == 1 and len(short["notifications"]) == 1
+    assert client.get("/notifications/unread", headers=admin).json() == {
+        "unread": 1,
+        "again_in": 60,
+    }
+    assert client.get("/notifications/unread").status_code == 401
+    assert client.get("/notifications/unread", headers=SERVICE).status_code == 403
 
     run(
         dsn,

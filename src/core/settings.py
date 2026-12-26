@@ -72,6 +72,7 @@ _FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
 _KEYS = "API keys"
+_TELLING = "Notifications"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -209,6 +210,17 @@ SETTINGS = {
             low=0,
             high=3650,
             hint="Keys that are there already keep their end.",
+        ),
+        Setting(
+            "notifications.check_seconds",
+            _TELLING,
+            "How often an open web page looks for new notifications",
+            "seconds",
+            default=60,
+            low=15,
+            high=3600,
+            hint="With very many people, a longer time means less work for the"
+            " Coordinator.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

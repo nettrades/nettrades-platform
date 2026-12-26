@@ -3912,6 +3912,26 @@
         ]
       }
     },
+    "/notifications/unread": {
+      "get": {
+        "description": "How many are new. Open pages ask this again and again.",
+        "operationId": "count_unread_notifications_notifications_unread_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Count Unread Notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/notifications/{notification_id}/read": {
       "post": {
         "operationId": "read_notification_notifications__notification_id__read_post",

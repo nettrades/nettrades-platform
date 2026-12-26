@@ -58,6 +58,10 @@ You can't close your own account. Another administrator does that.
 
 Press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
 
+## What you are told
+
+The bell 🔔 at the top of every page shows what is new for you: an expert has answered your question, or an API key of yours ends soon. Administrators and operators also hear when a computer goes offline or a background job fails, and administrators when somebody signs in for the first time. Press an entry to go to the page that it is about.
+
 ## Who changed what
 
 Every invitation, role, closing and new password is under **📜 Changes**, with the name of who did it. The password itself is never recorded.

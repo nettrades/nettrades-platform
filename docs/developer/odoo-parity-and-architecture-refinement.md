@@ -61,7 +61,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | **ask_someone:** expert sessions and agreements | [Expert loop stage A](expert-review.md): ask an expert in the organisation. Agreements are for outside experts (HUB) | #238 | done |
 | ask_someone: Stripe escrow | HUB payments and escrow (ADR-037) | HUB | planned (M6) |
 | **wireguard:** peers | [Peers table and the existing routes](wireguard.md) | #265 | done; the screen follows in #272 |
-| **notifications:** user notifications | Notifications table, routes, e-mail channel | #266 | planned |
+| **notifications:** user notifications | [Notifications](notifications.md), with the bell on every web page. The e-mail channel is still to be built | #266, #272 | done, without e-mail |
 | **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11, #268, #274 | decided (proposed), parked |
 | **queue:** `queue_job` | [Job scheduler and outbox](background-jobs.md) (ADR-029) | #273 | done |
 | **Agents** using `odoo_tools.py` | Platform modules for platform data; Connector Gateway tools for business data | #268 | planned |

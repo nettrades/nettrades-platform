@@ -617,6 +617,11 @@ function sendMessage() {
     answer();
 }
 
+// Closing the page ends its requests, and it can still keep why.
+let leaving = false;
+window.addEventListener('pagehide', () => { leaving = true; });
+window.addEventListener('pageshow', () => { leaving = false; });
+
 /**
  * Asks for an answer to the conversation on the screen, and shows it as it is
  * written. It goes on when the person opens another conversation meanwhile.
@@ -647,7 +652,7 @@ async function answer() {
         // The rule has changed since the menu was made.
         if (question.model && question.model !== 'auto' && m.model && m.model !== question.model) loadModels();
     } catch (e) {
-        const why = e instanceof TypeError ? 'the connection was lost' : e.message;
+        const why = leaving ? 'this page was closed' : e instanceof TypeError ? 'the connection was lost' : e.message;
         if (e.name === 'AbortError') m.note = 'Stopped';
         else m.note = `${m.content ? 'The answer stopped' : 'No answer'}: ${why.replace(/\.?$/, '.')}`;
     }

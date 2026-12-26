@@ -198,6 +198,7 @@ app.add_middleware(BrowserRules, studio_url=os.getenv("LANGGRAPH_STUDIO_URL", ""
 # Routers
 # -----------------------------------------------------------------------------
 from app.admin import router as admin_router
+from app.bell import router as bell_router
 from app.experts import router as experts_router
 from app.first import router as first_router
 from app.keys import router as keys_router
@@ -208,6 +209,7 @@ app.include_router(experts_router)
 app.include_router(first_router)
 app.include_router(workspaces_router)
 app.include_router(keys_router)
+app.include_router(bell_router)
 app.include_router(signin.router)
 
 

@@ -154,6 +154,22 @@ def test_a_session_ends_when_keycloak_says_so_but_not_when_it_is_away(ui):
     asyncio.run(go())
 
 
+def test_what_a_page_asks_by_itself_does_not_renew(ui):
+    async def go():
+        kc = Keycloak(ui)
+        s = ui.sessions.Sessions(ui.sessions.MemoryValkey(), kc.renew)
+        number = await s.begin(session(access=10))
+        assert (await s.get(number, renew=False))["access_token"] == "access-1"
+        over = await s.begin(session(access=-1))
+        with pytest.raises(ui.sessions.Ended):
+            await s.get(over, renew=False)
+        assert kc.count == 0
+        # It is still there for the person who comes back.
+        assert (await s.get(over))["access_token"] == "access-2"
+
+    asyncio.run(go())
+
+
 def test_a_session_has_a_last_moment_however_active_it_is(ui, monkeypatch):
     async def go():
         valkey, kc = ui.sessions.MemoryValkey(), Keycloak(ui)
@@ -241,6 +257,7 @@ def site(ui, tmp_path):
     app = FastAPI()
     app.include_router(ui.signin.router)
 
+    @app.api_route("/ui/notifications/unread", methods=["GET"])
     @app.api_route("/who", methods=["GET", "POST"])
     async def who(request: Request):
         return {**request.session, "token": request.state.token}
@@ -371,6 +388,22 @@ def test_a_role_that_was_taken_away_is_gone_at_the_next_renewal(site, monkeypatc
     site.world.me = (403, {})
     assert b.get("/who").json() == {"token": ""}
     assert site.valkey.kept == {}
+
+
+def test_a_page_that_is_left_open_keeps_nobody_signed_in(site, ui, monkeypatch):
+    b = site.browser()
+    begin(site, b)
+    come_back(site, b)
+    before = len(site.world.asked)
+    monkeypatch.setattr(ui.sessions, "RENEW_BEFORE", 301)
+    unread = "/ui/notifications/unread"
+    assert b.get(f"{unread}?idle=true").json()["token"] == "the-access-token"
+    assert len(site.world.asked) == before  # Keycloak wasn't asked
+    # Somebody who uses the page stays signed in, as on every other request.
+    for path in (unread, f"{unread}?idle=true&x=1", "/who?idle=true"):
+        before = len(site.world.asked)
+        assert b.get(path).json()["token"]
+        assert len(site.world.asked) > before, path
 
 
 def test_signing_out_ends_the_session_here_and_in_keycloak(site):

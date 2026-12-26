@@ -506,7 +506,7 @@ async def _note_the_end(cur, run: dict) -> None:
             severity="warning",
             title=f"The background job {run['job']} failed",
             body=f"Reason: {run['error']}. A regular job runs again when it is due.",
-            link="/jobs",
+            link="/admin?tab=jobs",
             roles=notifications.OPERATORS,
         )
 
