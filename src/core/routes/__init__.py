@@ -13,6 +13,7 @@ from .key_files import router as key_files_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
+from .reviews import router as reviews_router
 from .routing import router as routing_router
 from .settings import router as settings_router
 from .threads import router as threads_router
@@ -33,5 +34,6 @@ __all__ = [
     "jobs_router",
     "audit_router",
     "files_router",
+    "reviews_router",
     "settings_router",
 ]

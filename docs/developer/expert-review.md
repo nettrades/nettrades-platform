@@ -1,0 +1,68 @@
+# Questions to the organisation's experts
+
+A person can ask a colleague who knows the subject: to check an answer of the AI, or to answer the question instead (#238, stage A of the expert loop, [ADR-039](architecture.md#10a-the-expert-loop-adr-039)). The Coordinator does it all: nothing leaves the organisation. The code is `src/core/reviews.py`, on migration 0027.
+
+There are no screens for it yet. The knowledge base made of the answers, and ratings, follow.
+
+## Setting it up
+
+An administrator makes the subjects and says who answers for each:
+
+```bash
+curl -X POST "$COORDINATOR/api/review-fields" -H "Authorization: Bearer $TOKEN" \
+     -H "Content-Type: application/json" -d '{"name": "Contracts", "about": "Not taxes"}'
+curl -X PUT "$COORDINATOR/api/review-fields/$FIELD/reviewers/$PERSON" -H "Authorization: Bearer $TOKEN"
+```
+
+The person gets the role `reviewer` with it. Each reviewer sets with `PUT /reviews/me` how many questions they take at a time (`capacity`, 5 at first) and until when they are away (`away_until`).
+
+`reviews.answer_minutes` under [Settings](settings-and-retention.md) is the time a reviewer has: 4 hours at first.
+
+## The API
+
+| Request | What it does |
+|---|---|
+| `GET /review-fields` | The subjects that people can ask about |
+| `GET /review-fields/overview` | Also how many people answer and how many questions wait (administrator) |
+| `POST`, `PUT`, `DELETE /review-fields…` | Make, change or close a subject (administrator). Open questions of a closed one are still answered. |
+| `GET`, `PUT`, `DELETE /review-fields/{id}/reviewers…` | Who answers for a subject (administrator) |
+| `POST /reviews` | Ask. With `ai_answer` and `model`, that answer is judged; without, the question goes to a person. |
+| `GET /reviews?list=` | `asked` and `answered`: the newest first. `assigned` (what I have to do) and `waiting` (what I can take): the oldest first. `after=` for the next page |
+| `POST /reviews/{id}/claim` | Take one that waits |
+| `POST /reviews/{id}/answer` | `verdict` is `approve`, `correct` or `answer` |
+| `POST /reviews/{id}/pass` | Somebody else should answer |
+| `POST /reviews/{id}/withdraw` | No answer is needed any more |
+| `PUT /reviews/{id}/training` | Consent to training, and objection |
+| `DELETE /reviews/{id}` | Remove its texts for good |
+
+Only a signed-in person can ask and answer. A service with the service key and application keys can't.
+
+## Who is asked
+
+Of the reviewers of the subject who are not away and have room, the one with the most room for their size. Among equals, who was asked longest ago. Never who asked, and nobody twice for one question.
+
+When the time is over, or the reviewer passes it on, the next one is asked. When everybody is full or away, it is tried again every 5 minutes, and any reviewer of the subject can take the question from the list meanwhile. The administrators are told once when nobody is left to ask, or when it has waited longer than the time a reviewer has. A new reviewer of the subject is asked at once.
+
+The job `reviews.route` ([Background jobs](background-jobs.md)) does what is due, every 30 seconds, on any replica. A question has one holder: who answers too late is told that it is no longer theirs.
+
+## Who sees what
+
+| | Sees the question and the answer |
+|---|---|
+| Who asked | Always |
+| The reviewer who is asked now | Until they answer, pass it on or run out of time |
+| Who answered | Afterwards too |
+| The other reviewers of the subject | Only while it waits for somebody |
+| Administrators | How many wait for each subject, not what they say |
+
+For everybody else it is "not found". The answer to `POST /reviews` has `seen_by`, for a screen to say who sees the question.
+
+The change history has who asked, who was asked and what was decided, but never the texts. Notifications don't have them either.
+
+## Training
+
+Nothing is used for training yet. A question keeps what is needed to decide it later: the consent of who asked (`null` until they say), an objection of theirs or of who answered, the data class, and whether it has personal data of a special category. A data class that isn't known counts as `network`, the strictest.
+
+## Size
+
+With 200,000 questions and 20,000 reviewers, of which 2,000 for the same subject, asking and finding the reviewer takes about 30 ms, and a page of a list 2 ms (`test_reviews.py`, on a desktop computer). Questions are given out one at a time, so that nobody gets more than they take. A person can have 50 questions without an answer.

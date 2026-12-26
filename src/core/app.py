@@ -105,6 +105,7 @@ import notifications
 import operational_mode
 import placement
 import retention
+import reviews
 import router_policy
 import rpc_scheduler
 import tenancy
@@ -134,6 +135,7 @@ from routes import (
     metrics_router,
     model_rules_router,
     notifications_router,
+    reviews_router,
     routing_router,
     settings_router,
     threads_router,
@@ -273,7 +275,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 
 # The modules whose background jobs (@jobs.job) this service does. Importing
 # one makes its jobs known.
-JOB_MODULES = (retention, files)
+JOB_MODULES = (retention, files, reviews)
 
 
 def _infra_pool():
@@ -598,6 +600,9 @@ app.include_router(audit_router)
 app.include_router(settings_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)
+# Questions to the organisation's experts (#238): each route declares
+# require_principal.
+app.include_router(reviews_router)
 
 
 # =============================================================================

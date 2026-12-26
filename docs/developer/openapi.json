@@ -1,6 +1,149 @@
 {
   "components": {
     "schemas": {
+      "AnswerBody": {
+        "properties": {
+          "answer": {
+            "default": "",
+            "maxLength": 100000,
+            "title": "Answer",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "approve",
+              "correct",
+              "answer"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict"
+        ],
+        "title": "AnswerBody",
+        "type": "object"
+      },
+      "AskBody": {
+        "properties": {
+          "ai_answer": {
+            "default": "",
+            "maxLength": 100000,
+            "title": "Ai Answer",
+            "type": "string"
+          },
+          "conversation": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Conversation",
+            "type": "string"
+          },
+          "data_class": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Class"
+          },
+          "field_id": {
+            "maxLength": 40,
+            "title": "Field Id",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Model",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 5000,
+            "title": "Note",
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 50000,
+            "title": "Question",
+            "type": "string"
+          },
+          "special_category": {
+            "default": false,
+            "title": "Special Category",
+            "type": "boolean"
+          },
+          "training_consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Training Consent"
+          }
+        },
+        "required": [
+          "field_id",
+          "question"
+        ],
+        "title": "AskBody",
+        "type": "object"
+      },
+      "AvailabilityBody": {
+        "properties": {
+          "away_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Until"
+          },
+          "capacity": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Capacity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "capacity"
+        ],
+        "title": "AvailabilityBody",
+        "type": "object"
+      },
+      "FieldBody": {
+        "properties": {
+          "about": {
+            "default": "",
+            "maxLength": 500,
+            "title": "About",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FieldBody",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -74,6 +217,28 @@
           "public_key"
         ],
         "title": "PeerRequest",
+        "type": "object"
+      },
+      "TrainingBody": {
+        "properties": {
+          "consent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consent"
+          },
+          "objects": {
+            "default": false,
+            "title": "Objects",
+            "type": "boolean"
+          }
+        },
+        "title": "TrainingBody",
         "type": "object"
       },
       "ValidationError": {
@@ -1118,6 +1283,7 @@
                     "node",
                     "node_policy",
                     "operational_mode",
+                    "review",
                     "router_policy",
                     "rpc_cluster",
                     "setting",
@@ -2919,6 +3085,756 @@
         "summary": "Get Recovery Kit",
         "tags": [
           "key-files"
+        ]
+      }
+    },
+    "/review-fields": {
+      "get": {
+        "description": "The subjects that people can ask about.",
+        "operationId": "list_fields_review_fields_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Fields",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "post": {
+        "description": "Make a subject.",
+        "operationId": "add_field_review_fields_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Field",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/review-fields/overview": {
+      "get": {
+        "description": "The subjects, with how many people answer and how many items wait.",
+        "operationId": "fields_overview_review_fields_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Fields Overview",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/review-fields/{field_id}": {
+      "delete": {
+        "description": "Take no more questions about it. Open ones are still answered.",
+        "operationId": "retire_field_review_fields__field_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retire Field",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "Change a subject's name and text.",
+        "operationId": "change_field_review_fields__field_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Field",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/review-fields/{field_id}/reviewers": {
+      "get": {
+        "description": "Who answers for a subject, and how much they have to do.",
+        "operationId": "list_reviewers_review_fields__field_id__reviewers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reviewers",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/review-fields/{field_id}/reviewers/{principal_id}": {
+      "delete": {
+        "description": "This person no longer answers for the subject.",
+        "operationId": "remove_reviewer_review_fields__field_id__reviewers__principal_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Reviewer",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "This person answers for the subject; they get the role reviewer.",
+        "operationId": "add_reviewer_review_fields__field_id__reviewers__principal_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Reviewer",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews": {
+      "get": {
+        "description": "What this person asked or answered (the newest first), or has to do and\ncan take (the oldest first).",
+        "operationId": "list_reviews_reviews_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "list",
+            "required": false,
+            "schema": {
+              "default": "asked",
+              "enum": [
+                "asked",
+                "answered",
+                "assigned",
+                "waiting"
+              ],
+              "title": "List",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 40,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reviews",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "post": {
+        "description": "Ask the experts of a subject.",
+        "operationId": "ask_reviews_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/me": {
+      "get": {
+        "description": "A reviewer's own settings, and the subjects they answer for.",
+        "operationId": "my_availability_reviews_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Availability",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "put": {
+        "description": "How many questions at a time, and until when none are sent.",
+        "operationId": "set_my_availability_reviews_me_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvailabilityBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set My Availability",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/{item_id}": {
+      "delete": {
+        "description": "Remove the texts of a question of one's own, for good.",
+        "operationId": "delete_review_reviews__item_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Review",
+        "tags": [
+          "reviews"
+        ]
+      },
+      "get": {
+        "description": "One question.",
+        "operationId": "get_review_reviews__item_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Review",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/{item_id}/answer": {
+      "post": {
+        "description": "approve the AI's answer, correct it, or answer the question.",
+        "operationId": "answer_review_reviews__item_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Review",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/{item_id}/claim": {
+      "post": {
+        "description": "Take a question that waits for somebody.",
+        "operationId": "claim_review_reviews__item_id__claim_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Claim Review",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/{item_id}/pass": {
+      "post": {
+        "description": "Somebody else should answer; the next one is asked at once.",
+        "operationId": "pass_review_reviews__item_id__pass_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pass Review",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/{item_id}/training": {
+      "put": {
+        "description": "Whether it may be used for training: only with the consent of who\nasked, and with no objection of theirs or of who answered.",
+        "operationId": "review_training_reviews__item_id__training_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainingBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Training",
+        "tags": [
+          "reviews"
+        ]
+      }
+    },
+    "/reviews/{item_id}/withdraw": {
+      "post": {
+        "description": "No answer is needed any more.",
+        "operationId": "withdraw_review_reviews__item_id__withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Review",
+        "tags": [
+          "reviews"
         ]
       }
     },

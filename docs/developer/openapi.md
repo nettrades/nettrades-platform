@@ -2154,6 +2154,770 @@ Successful Response
 
 
 
+## GET /review-fields
+
+List Fields
+
+The subjects that people can ask about.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /review-fields
+
+Add Field
+
+Make a subject.
+
+
+
+
+### Request Body
+
+[FieldBody](#fieldbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /review-fields/overview
+
+Fields Overview
+
+The subjects, with how many people answer and how many items wait.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /review-fields/{field_id}
+
+Retire Field
+
+Take no more questions about it. Open ones are still answered.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| field_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /review-fields/{field_id}
+
+Change Field
+
+Change a subject's name and text.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| field_id | string | True |  |
+
+
+### Request Body
+
+[FieldBody](#fieldbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /review-fields/{field_id}/reviewers
+
+List Reviewers
+
+Who answers for a subject, and how much they have to do.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| field_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /review-fields/{field_id}/reviewers/{principal_id}
+
+Remove Reviewer
+
+This person no longer answers for the subject.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| field_id | string | True |  |
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /review-fields/{field_id}/reviewers/{principal_id}
+
+Add Reviewer
+
+This person answers for the subject; they get the role reviewer.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| field_id | string | True |  |
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /reviews
+
+List Reviews
+
+What this person asked or answered (the newest first), or has to do and
+can take (the oldest first).
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| list | string | False |  |
+| limit | integer | False |  |
+| after |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /reviews
+
+Ask
+
+Ask the experts of a subject.
+
+
+
+
+### Request Body
+
+[AskBody](#askbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /reviews/me
+
+My Availability
+
+A reviewer's own settings, and the subjects they answer for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /reviews/me
+
+Set My Availability
+
+How many questions at a time, and until when none are sent.
+
+
+
+
+### Request Body
+
+[AvailabilityBody](#availabilitybody)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /reviews/{item_id}
+
+Delete Review
+
+Remove the texts of a question of one's own, for good.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /reviews/{item_id}
+
+Get Review
+
+One question.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /reviews/{item_id}/answer
+
+Answer Review
+
+approve the AI's answer, correct it, or answer the question.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Request Body
+
+[AnswerBody](#answerbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /reviews/{item_id}/claim
+
+Claim Review
+
+Take a question that waits for somebody.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /reviews/{item_id}/pass
+
+Pass Review
+
+Somebody else should answer; the next one is asked at once.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /reviews/{item_id}/training
+
+Review Training
+
+Whether it may be used for training: only with the consent of who
+asked, and with no objection of theirs or of who answered.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Request Body
+
+[TrainingBody](#trainingbody)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /reviews/{item_id}/withdraw
+
+Withdraw Review
+
+No answer is needed any more.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| item_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /router-policy
 
 Get Router Policy
@@ -2846,6 +3610,53 @@ Successful Response
 
 
 
+## AnswerBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| answer | string |  |
+| verdict | string |  |
+
+
+## AskBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| ai_answer | string |  |
+| conversation | string |  |
+| data_class |  |  |
+| field_id | string |  |
+| model | string |  |
+| note | string |  |
+| question | string |  |
+| special_category | boolean |  |
+| training_consent |  |  |
+
+
+## AvailabilityBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| away_until |  |  |
+| capacity | integer |  |
+
+
+## FieldBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| about | string |  |
+| name | string |  |
+
+
 ## HTTPValidationError
 
 
@@ -2869,6 +3680,16 @@ exactly one of the two.
 | node_key |  |  |
 | principal_id |  |  |
 | public_key | string |  |
+
+
+## TrainingBody
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| consent |  |  |
+| objects | boolean |  |
 
 
 ## ValidationError
