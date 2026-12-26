@@ -30,8 +30,9 @@ ADA = {"uid": 2, "username": "ada", "name": "Ada", "is_admin": True}
 PATH = "/admin/api/operational-mode"
 TO_HYBRID = {"mode": "hybrid", "previous_mode": "sovereign"}
 
-# The Coordinator is a stand-in that records what it was asked. Each step is
-# (who is signed in, method, body, the Coordinator's answer).
+# The Coordinator is a stand-in that records what it was asked: method, address,
+# key, person, body. Each step is (who is signed in, method, body, the
+# Coordinator's answer), and the path if it isn't PATH.
 _DRIVER = textwrap.dedent("""
     import base64, json, os, sys
     sys.path.insert(0, {ui!r})
@@ -51,6 +52,7 @@ _DRIVER = textwrap.dedent("""
         def reply(request):
             asked.append([request.method, str(request.url),
                           request.headers.get("x-api-key"),
+                          request.headers.get("x-nettrades-on-behalf-of"),
                           json.loads(request.content or b"null")])
             if answer is None:
                 raise httpx.ConnectError("no route to 10.9.8.7")
@@ -59,13 +61,14 @@ _DRIVER = textwrap.dedent("""
     m.httpx.AsyncClient = Coordinator
     c = TestClient(m.app, client=("127.0.0.1", 5000), raise_server_exceptions=False)
     out = []
-    for user, method, body, answer in json.loads(sys.argv[1]):
+    for user, method, body, answer, *path in json.loads(sys.argv[1]):
         headers = {{}}
         if user:
             raw = base64.b64encode(json.dumps({{"user": user}}).encode())
             cookie = TimestampSigner(os.environ["SESSION_SECRET"]).sign(raw).decode()
             headers["cookie"] = "nettrades_admin_session=" + cookie
-        r = c.request(method, {path!r}, json=body, headers=headers, follow_redirects=False)
+        r = c.request(method, *(path or [{path!r}]), json=body, headers=headers,
+                      follow_redirects=False)
         kind = r.headers.get("content-type", "")
         out.append([r.status_code, r.json() if "json" in kind else None])
     print("RESULT" + json.dumps([out, asked]))
@@ -107,8 +110,8 @@ def test_an_administrator_reads_and_changes_the_mode():
     assert out == [[200, now], [200, then]]
     address = "http://coordinator:8000/operational-mode"
     assert asked == [
-        ["GET", address, KEY, None],
-        ["PUT", address, KEY, {**TO_HYBRID, "on_behalf_of": "ada"}],
+        ["GET", address, KEY, "ada", None],
+        ["PUT", address, KEY, "ada", TO_HYBRID],
     ]
 
 
@@ -137,12 +140,16 @@ def test_a_change_names_both_modes(body):
 
 
 def test_a_name_with_anything_in_it_is_still_accepted_by_the_coordinator():
-    # It takes 1 to 120 characters without control characters.
-    odd = {**ADA, "username": " a\nda " + "x" * 200}
-    _, asked = run((odd, "PUT", TO_HYBRID, (200, {})))
-    assert asked[0][3]["on_behalf_of"] == "ada " + "x" * 116
-    _, asked = run(({**ADA, "username": "\n"}, "PUT", TO_HYBRID, (200, {})))
-    assert asked[0][3]["on_behalf_of"] is None
+    # It takes 1 to 120 characters without control characters, percent-encoded.
+    names = [" a\nda " + "x" * 200, "Zoë 李", "\n"]
+    _, asked = run(
+        *(({**ADA, "username": n}, "PUT", TO_HYBRID, (200, {})) for n in names)
+    )
+    assert [a[3] for a in asked] == [
+        "ada%20" + "x" * 116,
+        "Zo%C3%AB%20%E6%9D%8E",
+        None,
+    ]
 
 
 def test_what_goes_wrong_is_said_in_words():

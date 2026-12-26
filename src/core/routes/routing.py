@@ -38,6 +38,7 @@ import model_rules
 import operational_mode
 import placement
 import router_policy
+import tenancy
 from identity import access as identity_access
 from routes._shared import infra_pool
 
@@ -74,15 +75,17 @@ class _RouterPolicy(BaseModel):
     auto_models: list[_AutoModel] = Field(max_length=router_policy.AUTO_MODELS_MAX)
 
 
-def _policy_body(row: dict) -> dict:
+async def _policy_body(pool, row: dict) -> dict:
     served = placement.served_models()
     at = row.get("changed_at")
+    by = row.get("changed_by", "")
     return {
         **{k: row[k] for k in router_policy.DEFAULTS},
         "not_served_now": [
             e["model"] for e in row["auto_models"] if e["model"] not in served
         ],
-        "changed_by": row.get("changed_by", ""),
+        "changed_by": by,
+        "changed_by_name": (await tenancy.names_of(pool, [by]))[by],
         "changed_at": at.isoformat() if at else None,
     }
 
@@ -92,13 +95,14 @@ async def get_router_policy(request: Request):
     """How requests are routed."""
     pool = infra_pool(request)
     try:
-        return _policy_body(await router_policy.read(pool))
+        row = await router_policy.read(pool)
     except Exception as e:
         logger.error("routing policy unreadable: %s", type(e).__name__)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"error": "the routing policy can't be read"},
         ) from None
+    return await _policy_body(pool, row)
 
 
 @router.put("/router-policy")
@@ -125,7 +129,7 @@ async def put_router_policy(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"error": "the routing policy change was not saved"},
         ) from None
-    return _policy_body(row)
+    return await _policy_body(pool, row)
 
 
 # -----------------------------------------------------------------------------

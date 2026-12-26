@@ -43,7 +43,7 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 
 ## What is sent on
 
-- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. Only the model's name is filled in when it is another one than in the body, and the temperature and seed when the administrator's [rule](model-rules.md) sets them. The caller's key, cookies and other headers never go further, and redirects are not followed.
+- **Request:** the body is passed on unchanged, to the chosen endpoint only, with that endpoint's own key. No text in it is filtered or replaced (#447). Only the model's name is filled in when it is another one than in the body, and the temperature and seed when the administrator's [rule](model-rules.md) sets them. The caller's key, cookies and other headers never go further, and redirects are not followed.
 - **Answer:** the engine's answer comes back unchanged, and streamed chunks are passed on as they arrive. The engine's key never reaches the caller.
 - **Waiting:** if no engine has begun a streamed answer after 10 seconds, the answer's headers are sent. A comment line (`: waiting for the model`) then follows every 15 seconds, so that nothing in between closes the connection. OpenAI clients skip comment lines.
 
@@ -52,8 +52,9 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 | Status | When |
 |---|---|
 | 200 | The engine's answer |
-| 401, 403, 429 | The key: missing or invalid, without the scope, over quota ([Application keys](application-keys.md)) |
+| 401, 403, 429 | The key: missing or invalid, without the scope, over quota ([Application keys](application-keys.md)). It is checked before the body is read |
 | 403, code `model_not_allowed` | The administrator's [rule](model-rules.md) refuses the model; the message says what to ask for |
+| 413 | The body is larger than 32 MB (`NETTRADES_MAX_CHAT_BODY_MB`). Pictures count as the base64 text they are sent as |
 | 422 | A bad body, checked before anything is sent: not a JSON object; no messages or more than 2048; a message without a known role (`system`, `developer`, `user`, `assistant`, `tool`, `function`); content that is not text or a list of parts; a model name with unsafe characters; `stream` not a boolean; `max_tokens`, `max_completion_tokens` or `n` not a positive whole number. Also when no model of the `auto` list can take the request |
 | 400–499 | The engine refused the request; its own message, shortened to 500 characters. For 429, with the engine's `Retry-After` |
 | 502 | The engine failed, could not be reached, or refused the Coordinator's own key. No engine internals are shown |

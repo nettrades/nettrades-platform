@@ -443,6 +443,19 @@ A computer on its own has the same three buttons, in the Launcher's Settings. On
 
 The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless you connected an engine outside your network yourself; the screen names it before you switch.
 
+## 🧠 Which Model Answers
+
+An administrator decides it, in the Coordinator's admin console under **AI models** or in the Launcher's Settings:
+
+| Choice | What it means |
+|------|----------|
+| 🎯 **Always the same model** | One model answers everything, for example the one trained on your own data. A failure never changes the model. |
+| 📋 **People choose from your list** | Only the models you put on the list. |
+| ⚡ **The AI Router chooses** | Every request goes to the best model of the router's list that can begin soon. |
+| 👥 **People choose freely** | Any model that runs. A new installation starts like this. |
+
+A workspace can have its own rule. Every change is recorded, and an earlier rule can be put back. Applications and agents follow the rule; the web chat and the chat on a single computer don't yet. [More about it](docs/developer/model-rules.md).
+
 ## 🚀 Key Features
 
 

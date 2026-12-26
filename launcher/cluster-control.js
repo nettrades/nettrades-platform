@@ -22,7 +22,7 @@ const SWITCH_WITHIN_MS = 30_000;
 /**
  * The cluster that the page shows: the one that is started, otherwise the
  * first one. data is null while the Coordinator has none.
- * deps: { fetch, baseUrl, apiKey }
+ * deps: as for call() in coordinator-api.js.
  */
 async function readCluster(deps) {
     const r = await call(deps, 'GET', '/rpc-clusters');

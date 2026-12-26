@@ -113,6 +113,8 @@ is generated on first Coordinator start. They are **not** the same value.
 | `NETTRADES_LOCAL_QUEUE_TARGET` | Requests in flight on the NODEs (per service replica) from which they count as busy, so the [AI Router](ai-router.md) sends further requests to a registered data-centre engine first (#250); a positive whole number, or the service does not start | `4` | `src/core/placement.py` |
 | `NETTRADES_LOCAL_MODELS` | Models the NODEs serve, comma-separated; a request for another model goes to a registered engine (#250). Unset: the service asks the NODEs' engine every five seconds (`GET /v1/models`); until it answers, `MODEL_NAME` counts. Set it only if the engine can't list its models | empty | `src/core/placement.py` |
 | `NETTRADES_DEFAULT_MODEL` | The model a request uses when it names none, so any engine that has it can answer (#250). `auto` lets the router choose. Unset: the model of the [RPC cluster](rpc-clusters.md) that is started, or else the one the NODEs have loaded. The administrator's [rule](model-rules.md) comes first | empty | `src/core/placement.py` |
+| `NETTRADES_MAX_CHAT_BODY_MB` | The largest request that the [inference API](inference-api.md) takes, in MB. Pictures are base64 text in the request, a third larger than the file (#447) | `32` | `src/core/inference_api.py` |
+| `MAX_REQUEST_BODY_BYTES` | The largest request of the other routes, in bytes | `262144` | `src/core/security/prompt_injection.py` |
 
 ### 2.4 Inference engine env vars
 

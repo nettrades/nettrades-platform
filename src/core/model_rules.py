@@ -114,6 +114,10 @@ class NotFound(Exception):
     """There is no such workspace."""
 
 
+class ChangedMeanwhile(Exception):
+    """Somebody changed a rule since the caller read them."""
+
+
 # -----------------------------------------------------------------------------
 # One rule
 # -----------------------------------------------------------------------------
@@ -393,6 +397,28 @@ async def _select(cur) -> list[dict]:
     return await cur.fetchall()
 
 
+async def _version(cur) -> int:
+    """The number of the last change of any rule; 0 before the first."""
+    await cur.execute(
+        "SELECT coalesce(max(id), 0) AS version FROM nettrades_model_rule_change"
+    )
+    return (await cur.fetchone())["version"]
+
+
+async def _overview(cur) -> dict:
+    # The version first: a change in between then looks like a later one, and
+    # an administrator who works with it is asked to look again.
+    version = await _version(cur)
+    rules = await _select(cur)
+    await cur.execute(
+        "SELECT w.workspace_id, w.name FROM nettrades_workspace w"
+        " LEFT JOIN nettrades_model_rule r USING (workspace_id)"
+        " WHERE w.archived_at IS NULL AND r.id IS NULL"
+        " ORDER BY NOT w.is_default, lower(w.name)"
+    )
+    return {"version": version, "rules": rules, "others": await cur.fetchall()}
+
+
 async def read(pool) -> list[dict]:
     """The stored rules, the organisation's first, with the names of their
     workspaces and who changed them last. Raises if they can't be read."""
@@ -401,12 +427,21 @@ async def read(pool) -> list[dict]:
             return await _select(cur)
 
 
+async def overview(pool) -> dict:
+    """What an administrator's screen needs: the rules (as read() returns
+    them), the workspaces without one of their own (others), and the version,
+    the number of the last change. Raises if they can't be read."""
+    async with pool.connection() as conn:
+        async with conn.cursor(row_factory=dict_row) as cur:
+            return await _overview(cur)
+
+
 async def _change(
-    pool, scope: str, new: Optional[dict], changed_by: str
-) -> tuple[bool, list[dict]]:
+    pool, scope: str, new: Optional[dict], changed_by: str, version: Optional[int]
+) -> tuple[bool, dict]:
     """Store ``new`` as the rule of a scope (None: take the rule away) with
-    its change record. Returns whether there was a rule before, and all rules
-    as they are now, which this process uses from now on.
+    its change record. Returns whether there was a rule before, and the
+    overview() after the change, whose rules this process uses from now on.
 
     Changes are made one after the other, so each one reads back the ones
     before it. Readers don't wait."""
@@ -418,6 +453,8 @@ async def _change(
                     "LOCK TABLE nettrades_model_rule IN SHARE ROW EXCLUSIVE MODE"
                 )
                 started = time.monotonic()
+                if version is not None and version != await _version(cur):
+                    raise ChangedMeanwhile("somebody changed a rule in the meantime")
                 await cur.execute(
                     "DELETE FROM nettrades_model_rule r"
                     " WHERE r.workspace_id IS NOT DISTINCT FROM %s"
@@ -439,9 +476,9 @@ async def _change(
                             changed_by,
                         ),
                     )
-                rows = await _select(cur)
-    _remember(_in_force(rows), started)
-    return previous is not None, rows
+                now = await _overview(cur)
+    _remember(_in_force(now["rules"]), started)
+    return previous is not None, now
 
 
 async def _insert(cur, workspace_id, new: dict, changed_by: str) -> None:
@@ -470,27 +507,34 @@ async def _insert(cur, workspace_id, new: dict, changed_by: str) -> None:
     )
 
 
-async def set_rule(pool, scope: str, rule: Any, *, changed_by: str) -> list[dict]:
+async def set_rule(
+    pool, scope: str, rule: Any, *, changed_by: str, version: Optional[int] = None
+) -> dict:
     """Store the rule of the organisation or of a workspace; it applies at
-    once here and within seconds at the other replicas. Returns all rules.
+    once here and within seconds at the other replicas. Returns the
+    overview() after the change.
 
-    Raises ValueError for a wrong rule, NotFound for an unknown workspace and
-    psycopg.Error if it could not be saved; nothing has changed then.
+    With a version, only if no rule was changed since the overview that has
+    it. Raises ValueError for a wrong rule, ChangedMeanwhile, NotFound for an
+    unknown workspace and psycopg.Error if it could not be saved; nothing has
+    changed then.
     """
     new = validate(rule)
-    _was, rows = await _change(pool, scope, new, changed_by)
+    _was, now = await _change(pool, scope, new, changed_by, version)
     _logger.warning("model rule of %s changed by %s: %s", scope, changed_by, new)
-    return rows
+    return now
 
 
-async def remove_rule(pool, scope: str, *, changed_by: str) -> tuple[bool, list[dict]]:
+async def remove_rule(
+    pool, scope: str, *, changed_by: str, version: Optional[int] = None
+) -> tuple[bool, dict]:
     """Take a rule away: a workspace follows the organisation's again, and in
     the organisation everyone may choose again. Returns whether there was
-    one, and all rules."""
-    was, rows = await _change(pool, scope, None, changed_by)
+    one, and the overview() after it. Raises ChangedMeanwhile as set_rule()."""
+    was, now = await _change(pool, scope, None, changed_by, version)
     if was:
         _logger.warning("model rule of %s removed by %s", scope, changed_by)
-    return was, rows
+    return was, now
 
 
 async def changes(pool, limit: int = 50) -> list[dict]:

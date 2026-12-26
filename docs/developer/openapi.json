@@ -482,20 +482,6 @@
             "title": "Mode",
             "type": "string"
           },
-          "on_behalf_of": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "pattern": "^[^\\x00-\\x1f\\x7f]+$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "On Behalf Of"
-          },
           "previous_mode": {
             "anyOf": [
               {
@@ -1610,6 +1596,22 @@
               "title": "Scope",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
           }
         ],
         "responses": {
@@ -1658,6 +1660,22 @@
               "default": false,
               "title": "Even If Not Served",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
             }
           }
         ],

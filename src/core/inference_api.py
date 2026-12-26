@@ -15,10 +15,12 @@
 #   contract on one computer; this is the organisation-wide one.
 #
 #   One request, in order:
-#     1. The body is checked before anything is sent (check_body): a JSON
-#        object, 1 to MAX_MESSAGES messages, each with a known role; an
-#        optional model name of safe characters; stream a boolean. A bad body
-#        is 422 and reaches no engine.
+#     1. The body is read once the caller's key was checked, up to
+#        max_body_mb(); a longer one is 413. Then it is checked before
+#        anything is sent (check_body): a JSON object, 1 to MAX_MESSAGES
+#        messages, each with a known role; an optional model name of safe
+#        characters; stream a boolean. A bad body is 422. Neither reaches an
+#        engine.
 #     2. placement.plan() decides which model answers, which engines may
 #        serve it and in which order they are tried (#250, #435): this
 #        Coordinator's NODEs, the RPC cluster while the administrator runs
@@ -72,6 +74,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import time
 import uuid
 from dataclasses import dataclass
@@ -103,6 +106,10 @@ DATA_CLASS_HEADER = "x-nettrades-data-class"
 # About what one picture adds to a prompt.
 IMAGE_TOKENS = 1_000
 
+# The largest request, in MB: room for pictures, which are base64 text in the
+# JSON, and for a long conversation. NETTRADES_MAX_CHAT_BODY_MB changes it.
+MAX_BODY_MB = 32
+
 # A streamed request: how long the caller waits for the first piece before the
 # answer's headers are sent anyway (until then a failure still has its own
 # HTTP status), how often a comment line follows while no engine has answered,
@@ -123,14 +130,48 @@ MAX_LINE = 1 << 20
 class BadRequest(Exception):
     """The body is not a valid request; ``message`` says why, for the caller."""
 
+    status = 422
+
     def __init__(self, message: str):
         super().__init__(message)
         self.message = message
 
 
+class TooLarge(BadRequest):
+    """The body is larger than a request may be."""
+
+    status = 413
+
+
 # -----------------------------------------------------------------------------
 # 1. The body
 # -----------------------------------------------------------------------------
+def max_body_mb() -> int:
+    """NETTRADES_MAX_CHAT_BODY_MB, or MAX_BODY_MB without a usable value."""
+    raw = os.environ.get("NETTRADES_MAX_CHAT_BODY_MB", "").strip()
+    return int(raw) if raw.isdecimal() and int(raw) > 0 else MAX_BODY_MB
+
+
+async def read_body(pieces: AsyncIterator[bytes], declared: Optional[str]) -> dict:
+    """The body of a request, read from its pieces and checked. Raises
+    BadRequest, or TooLarge as soon as that is known: from the length that
+    the caller declared, or once too much has arrived."""
+    most = max_body_mb()
+    too_large = TooLarge(f"the request is larger than {most} MB")
+    if declared and declared.isdecimal() and int(declared) > most << 20:
+        raise too_large
+    read = bytearray()
+    async for piece in pieces:
+        read += piece
+        if len(read) > most << 20:
+            raise too_large
+    try:
+        body = json.loads(read)
+    except (ValueError, RecursionError):
+        raise BadRequest("the body is not valid JSON") from None
+    return check_body(body)
+
+
 def check_body(body: Any) -> dict:
     """The body, if it is a request we may send on; else BadRequest."""
     if not isinstance(body, dict):

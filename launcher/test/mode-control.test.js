@@ -13,6 +13,7 @@ const assert = require('node:assert');
 const { readMode, changeMode } = require('../mode-control');
 
 const KEY = 'a-service-key-0123456789';
+const PERSON = 'Zo%C3%AB%20%E6%9D%8E'; // Zoë 李, as a header holds it
 
 /** A Coordinator and a NODE that remember what they were asked. */
 function world({ key = KEY, mode = 'sovereign', connected = { marketplace: [], external: [] }, put, policy, answer = true } = {}) {
@@ -23,8 +24,9 @@ function world({ key = KEY, mode = 'sovereign', connected = { marketplace: [], e
         coordinator: {
             baseUrl: 'http://coordinator:8000',
             apiKey: key,
+            person: 'Zoë 李',
             fetch: async (url, init) => {
-                w.calls.push({ url, method: init.method, key: init.headers['X-API-Key'], body: init.body && JSON.parse(init.body) });
+                w.calls.push({ url, method: init.method, key: init.headers['X-API-Key'], person: init.headers['X-NETTRADES-On-Behalf-Of'], body: init.body && JSON.parse(init.body) });
                 if (init.method === 'GET') return reply(200, body());
                 if (put) return put(reply);
                 w.mode = JSON.parse(init.body).mode;
@@ -36,7 +38,6 @@ function world({ key = KEY, mode = 'sovereign', connected = { marketplace: [], e
             policySet: async (b) => { w.policies.push(b); return { success: true, data: {} }; },
         },
         ask: async (q) => { w.asked.push(q); return answer; },
-        person: 'ada',
         log: (line) => w.logs.push(line),
     };
     return w;
@@ -49,7 +50,7 @@ test('with a service key it shows the mode of the organisation', async () => {
         success: true, scope: 'organisation',
         data: { mode: 'sovereign', changed_by: 'service:Ada', changed_by_name: 'Ada', changed_at: '2026-12-24T12:00:00+00:00', connected: { marketplace: [], external: [] } },
     });
-    assert.deepStrictEqual(w.calls, [{ url: 'http://coordinator:8000/operational-mode', method: 'GET', key: KEY, body: undefined }]);
+    assert.deepStrictEqual(w.calls, [{ url: 'http://coordinator:8000/operational-mode', method: 'GET', key: KEY, person: PERSON, body: undefined }]);
 });
 
 test("without one it shows this computer's own", async () => {
@@ -80,8 +81,8 @@ test('a looser mode: asked first, then changed, naming the mode it was decided o
     assert.strictEqual(w.asked.length, 1);
     assert.strictEqual(w.asked[0].title, 'Switch to Hybrid Mode?');
     assert.deepStrictEqual(w.calls.at(-1), {
-        url: 'http://coordinator:8000/operational-mode', method: 'PUT', key: KEY,
-        body: { mode: 'hybrid', previous_mode: 'sovereign', on_behalf_of: 'ada' },
+        url: 'http://coordinator:8000/operational-mode', method: 'PUT', key: KEY, person: PERSON,
+        body: { mode: 'hybrid', previous_mode: 'sovereign' },
     });
     assert.ok(!w.logs.join().includes(KEY));
 });

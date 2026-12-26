@@ -75,7 +75,7 @@ A caller can ask for the model `auto`. It stands for a list the administrator ma
 
 It chooses among the models that are loaded. No engine loads another model for a request, so a model that nothing serves now is passed over, and one whose RPC cluster is away too. That makes `auto` the setting for an organisation whose work has to go on while a cluster is away: put the cluster's model first and a model of another engine after it.
 
-An administrator's [rule](model-rules.md) can narrow the list, for everyone or for one workspace. `auto` then stands only for the models the rule allows.
+The list is edited in the panel [Which model answers in your organisation?](model-rules.md#deciding-it-on-the-screen), or on the API (`PUT /router-policy`). An administrator's [rule](model-rules.md) can narrow it, for everyone or for one workspace. `auto` then stands only for the models the rule allows.
 
 Models that can't take the request are left out: when it has pictures or tools the model can't handle, or is longer than the model's context. For the RPC cluster the router knows both from the running engine, because the longest conversation depends on the computers that are in it now. If no model fits, the answer is 422 and says why.
 

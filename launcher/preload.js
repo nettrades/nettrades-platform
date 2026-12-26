@@ -400,6 +400,9 @@ contextBridge.exposeInMainWorld('api', {
     // when a button was pressed. A looser mode is asked about in a dialog.
     operationalModeGet: () => ipcRenderer.invoke('operational-mode-get'),
     operationalModeSet: (req) => ipcRenderer.invoke('operational-mode-set', req),
+    // Which model answers in the organisation (model-rule.js): { method, path,
+    // body } of a request on the list in coordinator-api.js.
+    coordinatorRequest: (req) => ipcRenderer.invoke('coordinator-request', req),
     nodeInstallService: () => ipcRenderer.invoke('node-install-service'),
     // VRAM admission (issue #28): badges, a checked "Start", and the override.
     nodeModelAdmission: () => ipcRenderer.invoke('node-model-admission'),

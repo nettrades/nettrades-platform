@@ -23,6 +23,7 @@
 #     ordinary text; they are tightened to instruction-override phrasing.
 #   * Public API (detect_injection / sanitise_input / PromptInjectionMiddleware)
 #     is unchanged.
+#   * Routes that read their own body (OWN_BODY) are left alone.
 # =============================================================================
 
 import json
@@ -40,6 +41,12 @@ logger = logging.getLogger(__name__)
 MAX_BODY_BYTES = int(os.getenv("MAX_REQUEST_BODY_BYTES", str(256 * 1024)))  # 256 KiB
 MAX_SCAN_CHARS = 32_000  # scan this many chars from the head and from the tail
 MAX_DEPTH = 20  # recursion guard for deeply nested JSON
+
+# The inference API (routes/inference.py) reads its body itself, after it has
+# checked the caller's key, and with its own limit. It hands the text to a model
+# and nothing else: no agent and no tool of the Coordinator acts on it, and the
+# caller must get an answer to what they wrote, not to a changed text.
+OWN_BODY = frozenset({"/v1/chat/completions"})
 
 # Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
 _GAP = r"[^\n]{0,40}?"
@@ -111,6 +118,8 @@ class PromptInjectionMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
+        if request.scope["path"] in OWN_BODY:
+            return await call_next(request)
         if request.method not in ("GET", "HEAD", "OPTIONS"):
             too_large = JSONResponse(
                 {"detail": "Request body too large"}, status_code=413

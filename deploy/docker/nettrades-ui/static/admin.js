@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, ModeSwitch */
+/* global h, ModeSwitch, ModelRule */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -50,6 +50,25 @@ const modePanel = ModeSwitch.panel({
     },
 });
 byId('tab-mode').append(modePanel);
+
+// -----------------------------------------------------------------------------
+// Which model answers: the same panel as in the Launcher (model-rule.js)
+// -----------------------------------------------------------------------------
+
+/** One request to the Coordinator, which the app passes on (PASSED_ON in admin.py). */
+async function askCoordinator(method, path, body) {
+    let r;
+    try {
+        r = await fetch(`/admin/api/coordinator${path}`, {
+            method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
+        });
+    } catch {
+        return { ok: false, error: "The Coordinator's web pages can't be reached. Is this computer still connected?" };
+    }
+    return { ok: r.ok, status: r.status, data: await r.json().catch(() => null) };
+}
+const modelPanel = ModelRule.panel({ call: askCoordinator });
+byId('tab-models').append(modelPanel);
 
 // -----------------------------------------------------------------------------
 // The lists
@@ -273,7 +292,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting };
+const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting };
 
 const ACTIONS = {
     ...LISTS,

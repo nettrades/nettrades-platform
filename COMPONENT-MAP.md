@@ -175,8 +175,7 @@ in `deploy/docker/migrations/nettrades_infra/`, and
   `src/core/node_enrolment.py`.
 - **"Where does the health monitor run?"** → `src/core/node_health.py`,
   started in `src/core/app.py` lifespan.
-- **"Which model answers, and on which engine?"** → `placement.py` (`plan()`), under the rule of `model_rules.py`
-  in `src/core/supervisor.py`.
+- **"Which model answers, and on which engine?"** → `placement.py` (`plan()`), under the rule of `model_rules.py`.
 - **"Where is the self-improving loop?"** → `odoo-modules/nettrades_self_improving/`,
   primarily `models/loop_orchestrator.py`.
 - **"Where does the fairness module integrate with episodes?"** →

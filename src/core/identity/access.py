@@ -19,6 +19,11 @@ open.
 ServiceKeyAuthMiddleware lets a JWT through only to routes that declare this
 dependency (accepts_signin), so a token never reaches any other route.
 
+A screen that uses the service key, such as the admin console, says for
+whom it works: X-NETTRADES-On-Behalf-Of holds the person's name (UTF-8,
+percent-encoded). Change records then say "service:<name>". Only the service
+key may name somebody; a person who is signed in is named by their token (403).
+
 Application keys (#179): public routes declare require_access(scope)
 instead. It accepts an application key ("ntk_c_...", application_keys)
 that holds the scope, or the service key. An application key never works
@@ -46,6 +51,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Optional
+from urllib.parse import unquote_to_bytes
 
 from fastapi import HTTPException, Request
 
@@ -72,7 +78,8 @@ class Caller:
     or "development" (the explicit local-development opt-out).
 
     For an application key, principal_id is the key's owner, workspace_id
-    the one workspace it works in, and scopes what it may do."""
+    the one workspace it works in, and scopes what it may do. on_behalf_of
+    is the name of the person a service works for, if it gave one."""
 
     kind: str
     principal_id: Optional[str] = None
@@ -80,10 +87,14 @@ class Caller:
     workspace_id: Optional[str] = None
     key_id: Optional[str] = None
     scopes: tuple = ()
+    on_behalf_of: str = ""
 
     @property
     def changed_by(self) -> str:
-        """The value change records name as who made the change."""
+        """The value change records name as who made the change
+        (tenancy.names_of turns it into a name for a screen)."""
+        if self.on_behalf_of:
+            return f"{self.kind}:{self.on_behalf_of}"
         return self.principal_id or self.kind
 
 
@@ -151,6 +162,35 @@ def _unauthorized(detail: str) -> HTTPException:
     )
 
 
+def _header(request: Request, name: str) -> Optional[str]:
+    for raw_name, raw_value in request.scope.get("headers", []):
+        if raw_name.decode("latin-1").lower() == name:
+            return raw_value.decode("latin-1").strip()
+    return None
+
+
+ON_BEHALF_OF_HEADER = "x-nettrades-on-behalf-of"
+_NAME_MAX = 120
+
+
+def _on_behalf_of(request: Request) -> str:
+    """The name of the person a service works for, or ""."""
+    value = _header(request, ON_BEHALF_OF_HEADER)
+    if value is None:
+        return ""
+    try:
+        name = unquote_to_bytes(value).decode("utf-8").strip()
+    except UnicodeDecodeError:
+        name = ""
+    if not name or len(name) > _NAME_MAX or not name.isprintable():
+        raise HTTPException(
+            status_code=400,
+            detail="X-NETTRADES-On-Behalf-Of must be a name of at most"
+            f" {_NAME_MAX} characters, as percent-encoded UTF-8",
+        )
+    return name
+
+
 def require_principal(*roles: str):
     """A dependency that returns the Caller, or answers 401/403."""
     unknown = set(roles) - set(tenancy.TENANT_ROLES)
@@ -159,7 +199,7 @@ def require_principal(*roles: str):
 
     async def dependency(request: Request) -> Caller:
         if auth_bypassed():
-            return Caller("development")
+            return Caller("development", on_behalf_of=_on_behalf_of(request))
         presented = extract_presented_key(request.scope.get("headers", []))
         if not presented:
             raise _unauthorized("Unauthorized")
@@ -174,8 +214,13 @@ def require_principal(*roles: str):
             expected = os.environ.get("LANGGRAPH_API_KEY", "")
             if key_is_weak(expected) or not key_matches(presented, expected):
                 raise _unauthorized("Unauthorized")
-            return Caller("service")
+            return Caller("service", on_behalf_of=_on_behalf_of(request))
 
+        if _header(request, ON_BEHALF_OF_HEADER) is not None:
+            raise HTTPException(
+                status_code=403,
+                detail="X-NETTRADES-On-Behalf-Of is for services with the service key",
+            )
         verifier = getattr(request.app.state, "token_verifier", None)
         if verifier is None:
             raise _unauthorized("sign-in is not configured")
@@ -235,13 +280,6 @@ def require_principal(*roles: str):
 WORKSPACE_HEADER = "x-nettrades-workspace"
 
 
-def _named_workspace(request: Request) -> Optional[str]:
-    for raw_name, raw_value in request.scope.get("headers", []):
-        if raw_name.decode("latin-1").lower() == WORKSPACE_HEADER:
-            return raw_value.decode("latin-1").strip()
-    return None
-
-
 def require_access(scope: str):
     """A dependency for public routes: an application key with ``scope``,
     or the service key. Returns the Caller, also kept on request.state."""
@@ -282,7 +320,7 @@ def require_access(scope: str):
                 detail=str(q),
                 headers={"Retry-After": str(q.retry_after)},
             ) from None
-        named = _named_workspace(request)
+        named = _header(request, WORKSPACE_HEADER)
         if named and named != k.workspace_id:
             raise HTTPException(
                 status_code=403, detail="this key belongs to another workspace"
