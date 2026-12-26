@@ -182,7 +182,7 @@ def test_env_holds_settings_and_no_orders(phase, tmp_path):
     assert not re.search(r"^\s*(source|\.) .*ENV_FILE", SOURCE, re.M)
 
 
-PARSE = _between('[[ "${RESET_DATA_CONFIRMED', "WITH_CUVS=")
+PARSE = _between('[[ "${RESET_DATA_CONFIRMED', "# --with-dynamo:")
 
 
 @pytest.mark.parametrize(

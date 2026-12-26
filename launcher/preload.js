@@ -100,11 +100,6 @@ contextBridge.exposeInMainWorld('api', {
         auto: options?.auto,
         production: options?.production,
         upgrade: options?.upgrade,
-        withFinetune: options?.withFinetune,
-        withGrove: options?.withGrove,
-        withKai: options?.withKai,
-        withRouter: options?.withRouter,
-        withCuvs: options?.withCuvs,
         domain: options?.domain,
         phases: options?.phases,
         resetData: options?.resetData,
@@ -293,17 +288,6 @@ contextBridge.exposeInMainWorld('api', {
 
     getTenantConfig: () => ipcRenderer.invoke('get-tenant-config'),
     setTenantConfig: (config) => ipcRenderer.invoke('set-tenant-config', config),
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Grove & KAI Scheduler Management
-    // ──────────────────────────────────────────────────────────────────────────
-
-    getGroveStatus: () => ipcRenderer.invoke('get-grove-status'),
-    getKAIStatus: () => ipcRenderer.invoke('get-kai-status'),
-    startGrove: () => ipcRenderer.invoke('start-grove'),
-    stopGrove: () => ipcRenderer.invoke('stop-grove'),
-    startKAI: () => ipcRenderer.invoke('start-kai'),
-    stopKAI: () => ipcRenderer.invoke('stop-kai'),
 
     // ──────────────────────────────────────────────────────────────────────────
     // Developer Tools – Wine Installer

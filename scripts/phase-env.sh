@@ -19,7 +19,7 @@
 # USAGE:
 #   ./phase-env.sh [--auto] [--force] [--regenerate-secrets]
 #   Settings from the environment: DOMAIN, ADMIN_EMAIL, ENVIRONMENT,
-#   NETTRADES_MODEL, WEB_BIND_IP, AUTO, FORCE, REGENERATE_SECRETS, WITH_CUVS.
+#   NETTRADES_MODEL, WEB_BIND_IP, AUTO, FORCE, REGENERATE_SECRETS.
 # =============================================================================
 
 set -euo pipefail
@@ -64,8 +64,7 @@ fi
 AUTO="${AUTO:-false}"
 FORCE="${FORCE:-false}"
 REGENERATE_SECRETS="${REGENERATE_SECRETS:-false}"
-WITH_CUVS="${WITH_CUVS:-false}"
-export FORCE WITH_CUVS
+export FORCE
 
 # -----------------------------------------------------------------------------
 # Production Safety Check
@@ -319,36 +318,6 @@ nettrades_save_web_address "$ENV_FILE"
 # -----------------------------------------------------------------------------
 chmod 600 "$ENV_FILE"
 log_success ".env generated with secure secrets"
-
-# -----------------------------------------------------------------------------
-# Install RAPIDS cuVS if requested
-# -----------------------------------------------------------------------------
-if [[ "$WITH_CUVS" == true ]]; then
-    # Check for NVIDIA GPU
-    if command -v nvidia-smi &>/dev/null; then
-        log_step "NVIDIA GPU detected. Installing RAPIDS cuVS..."
-        cuvs_req="$PROJECT_ROOT/requirements/requirements-cuvs.txt"
-        # local cuvs_req="$PROJECT_ROOT/requirements/requirements-cuvs.txt"
-        if [[ -f "$cuvs_req" ]]; then
-            if [[ "$USE_UV" != false ]] && command -v uv &>/dev/null; then
-                if ! uv pip install --verbose --index-url https://pypi.org/simple/ -r "$cuvs_req"; then
-                    log_error "uv cuVS installation failed. Falling back to pip."
-                    pip install --verbose -r "$cuvs_req" || { log_error "cuVS installation failed."; exit 1; }
-                fi
-            else
-                pip install --verbose -r "$cuvs_req" || { log_error "cuVS installation failed."; exit 1; }
-            fi
-            log_success "RAPIDS cuVS installed successfully."
-        else
-            log_warning "requirements-cuvs.txt not found – cuVS installation skipped."
-        fi
-    else
-        log_warning "No NVIDIA GPU detected. RAPIDS cuVS requires a GPU. Skipping installation."
-        log_info "To install cuVS, ensure an NVIDIA GPU with CUDA drivers is available."
-    fi
-else
-    log_info "Skipping RAPIDS cuVS (use --with-cuvs to enable)."
-fi
 
 # -----------------------------------------------------------------------------
 # Display important information (only in interactive mode, not auto)

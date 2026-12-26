@@ -109,7 +109,6 @@ odoo/filestore/
 # -----------------------------------------------------------------------------
 deploy/docker/odoo-data/
 deploy/docker/postgres-data/
-deploy/docker/forgejo-data/
 deploy/docker/llama-cpp-data/
 deploy/docker/vllm-data/
 deploy/docker/gpustack-data/

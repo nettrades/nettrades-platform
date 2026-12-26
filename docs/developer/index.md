@@ -56,7 +56,6 @@ An organisation's business systems (ERP, CRM) are connected, not built in: see [
 ### Integrating inference engines
 - [NVIDIA Dynamo Integration](nvidia-dynamo-integration.md)
 - [KAI Scheduler Integration](kai-scheduler-integration.md)
-- [Grove Integration](grove-integration.md)
 - [WireGuard](wireguard.md)
 
 ---

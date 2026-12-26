@@ -341,8 +341,6 @@ ssh -L 3001:localhost:3001 youruser@ServerIPaddress
 
 The API listens on the address in `HUB_BIND_IP` (`deploy/docker/.env`), at first `127.0.0.1`. Applications reach the [inference API](docs/developer/inference-api.md) through `https://<your domain>/api/v1`.
 
-Forgejo, for your own Git server, is optional. Its services are in `deploy/docker/docker-compose.forgejo.yaml`.
-
 For detailed step-by-step instructions, see the [Full Documentation](docs/index.md).
 
 
@@ -699,11 +697,7 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 | `--development` | Development mode, recorded at the first installation [default] |
 | `--regenerate-secrets` | Fill in the passwords and keys in `.env` that are empty or still have the template's value. The others stay. Brings `--force` |
 | `--phases=0,1,2` | Run these phases instead of the profile's |
-| `--with-finetune` | Install fine-tuning packages (torch, unsloth, axolotl) |
-| `--with-cuvs` | Install RAPIDS cuVS for GPU-accelerated vector search (requires an NVIDIA GPU) |
 | `--with-dynamo` | Download the model for Dynamo (vLLM) even without an NVIDIA GPU |
-| `--with-grove` | Deploy Grove (future scaling) |
-| `--with-kai` | Deploy KAI Scheduler for GPU scheduling. Requires Phase 3 (Kubernetes) |
 | `--hub-host=IP` | For the profile `node`: the Coordinator's address |
 | `--token-file=FILE` | For the profile `node`: the file with the token from the Coordinator; `-` reads it from standard input |
 | `--platform` | Override platform detection (linux, macos, wsl) |
@@ -733,11 +727,7 @@ You can specify a profile and options directly:
 | ./scripts/nettrades-setup.sh deploy --production    |  Deploy single computer with production hardening |
 | ./scripts/nettrades-setup.sh coordinator --force    |  Repeat the installation with the code that is here now; the data stays |
 | ./scripts/nettrades-setup.sh coordinator --reset-data |  Delete all the data and install again (asks first) |
-| ./scripts/nettrades-setup.sh all --with-finetune    |  Include fine-tuning packages |
-| ./nettrades-setup.sh all --with-cuvs                |  Include RAPIDS cuVS for GPU-accelerated vector search |
 | ./nettrades-setup.sh all --validate-config          |  Validate configuration before deployment |
-| ./scripts/nettrades-setup.sh k8s --with-kai         |  Kubernetes with KAI Scheduler |
-| ./scripts/nettrades-setup.sh deploy --with-grove    |  Deploy with Grove observability |
 | ./scripts/nettrades-setup.sh dev 	   |  Development environment only on an existing development machine |
 | ./scripts/nettrades-setup.sh coordinator --upgrade  |  Bring an installation to the code that is here now; the data stays |
 
@@ -774,14 +764,6 @@ It says what it deletes and waits until you type `DELETE`. Everything else, `--f
 
 
 #### Fine-tuning
-
-`--with-finetune` installs the packages for it (Unsloth, Axolotl, torch). They are large, so the normal installation leaves them out. In the Launcher it is the box **Fine-Tuning (Unsloth/Axolotl)** on the Deploy tab.
-
-```bash
-
-./scripts/nettrades-setup.sh all --with-finetune
-
-```
 
 Fine-tuning a model from your experts' corrections, with an evaluation before the new version goes live, is planned ([ADR-039](DECISIONS.md)).
 
@@ -1000,7 +982,6 @@ For more detailed help, see the [Full Documentation](docs/index.md).
 | `Sandboxing` | Container isolation | gVisor | Latest | Apache-2.0 | Optional, for CPU services |
 | `Metrics` | Monitoring | Prometheus | Latest | Apache-2.0 | Metrics collection |
 | `Dashboards` | Visualisation | Grafana | Latest | AGPL-3.0 | Monitoring dashboards |
-| `Git / CI` | Source control / CI | Forgejo | 15.0 | GPL-3.0 | Optional, self-hosted Git |
 
 > **Note:** The "License" column lists each third-party component's upstream license, **not** the NETTRADES platform's license. The platform itself is dual-licensed as described in the [Licensing](#-licensing) section. 
 
@@ -1109,7 +1090,6 @@ NETTRADES builds on the shoulders of many amazing open-source projects:
 
 * [Traefik](https://traefik.io/) – Cloud-native reverse proxy
 
-* [Forgejo](https://forgejo.org/) – Self-hosted Git
 
 * [Argo CD](https://argo-cd.readthedocs.io/) – GitOps continuous delivery
 

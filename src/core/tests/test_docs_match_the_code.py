@@ -302,19 +302,27 @@ SETUP = REPO / "scripts" / "nettrades-setup.sh"
 # nothing that a person has to know.
 NOT_IN_README = {
     "--help": "is in the README's section Usage",
-    "--skip-installed": "changes nothing: installed modules are skipped anyway",
     "--inference-capability": "is explained in gpu-worker.md",
+}
+# Read by the script, but not in its --help.
+NOT_IN_HELP = {
+    "--help": "is what prints it",
+    "--per-user": "is for scripts/per-user-setup.sh",
+    "--token": "is refused, with a word about --token-file",
 }
 
 
 def test_the_readme_has_every_option_of_the_setup():
     options = SETUP.read_text("utf-8").split("OPTIONS (CLI):")[1].split("EXAMPLES:")[0]
     offered = set(re.findall(r"^    (--[a-z-]+)", options, re.M))
-    assert len(offered) > 15
     table = text_of("README.md").split("Useful Options (CLI)")[1].split("\n### ")[0]
     explained = set(re.findall(r"^\| `(--[a-z-]+)", table, re.M))
     # The mode is explained above the profiles too, and stays in the table.
     offered |= {"--production", "--development"}
+    reading = SETUP.read_text("utf-8").split("while [[ $# -gt 0 ]]; do")[1]
+    reading = reading.split("\n    esac")[0]
+    read = set(re.findall(r"^ {8}(--[a-z-]+)(?:=\*)?[)|]", reading, re.M))
+    assert read == offered | set(NOT_IN_HELP)
     assert explained == offered - set(NOT_IN_README)
 
 

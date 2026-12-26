@@ -109,9 +109,6 @@ The Odoo module that the [fairness checks](fairness.md) of the Coordinator repla
 ### FastAPI
 A modern Python web framework for building APIs. It is used in NETTRADES as the entry point for the LangGraph `/invoke` endpoint.
 
-### Forgejo
-A self-hosted Git service (fork of Gitea). NETTRADES uses it for project collaboration, CI/CD, and source code management.
-
 ### FSDP2
 **Fully Sharded Data Parallel version 2** – A PyTorch distributed training technique that shards model parameters, gradients, and optimizer states across GPUs. It is used by Axolotl for multi-GPU training.
 
