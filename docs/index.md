@@ -27,7 +27,7 @@ Organisations can decide to keep everything local or decide which types of reque
 - **🤖 Agentic AI** – LangGraph-based multi-agent system for autonomous enterprise operations
 - **💰 Distributed GPU Marketplace** – Companies and freelancers can share idle GPUs to run inference and fine-tuning, earning tokens
 - **📊 Self-Improving AI (the expert loop)** – experts review AI answers ("Ask Someone", "Good Answer"); their corrections fine-tune your organisation's own models, and a new version goes live only after passing an evaluation gate (ADR-039; prototype today, rebuilt on the Coordinator in M3–M4)
-- **🙋 Expert Marketplace ("Ask Someone")** – Users can request paid help from verified professionals with Stripe escrow
+- **🙋 [Ask Someone](user/ask-someone.md)** – a colleague who knows the subject checks an answer of the AI or answers instead; paid outside experts through the HUB come later
 - **⚖️ Fairness & Bias Detection** – AI responses are evaluated for rationality and bias, with configurable thresholds and automated filtering
 - **🔒 Secure & Sovereign** – WireGuard VPN, gVisor isolation, and full on-premise deployment options
 - **🎮 Steam-like Launcher** – One-click deployment, GPU detection, model management, node discovery, and WireGuard VPN management
@@ -41,7 +41,7 @@ Organisations can decide to keep everything local or decide which types of reque
 | **🤖 AI Agents** | LangGraph-based recruitment, freelancing, lead generation, GPU management, vision, and action agents |
 | **🎮 GPU Marketplace** | Share idle GPUs or rent capacity for inference and fine-tuning |
 | **🧠 Self-Improving AI** | Expert review and "Good Answer" voting feed fine-tuning of your own models, promoted only through an evaluation gate (ADR-039) |
-| **🙋 Expert Help** | "Ask Someone" – real-time expert consultations with Stripe escrow |
+| **🙋 Expert Help** | [Ask Someone](user/ask-someone.md) – have an answer checked by an expert in your organisation |
 | **⚖️ Fairness & Bias** | LLM-as-Judge rationality and bias evaluation with automated filtering |
 | **🔒 Secure & Sovereign** | WireGuard VPN, gVisor isolation, and full on-premise deployment options |
 | **🎮 Launcher** | Steam-like interface for one-click deployment, GPU management, and chat |
@@ -56,7 +56,7 @@ Organisations can decide to keep everything local or decide which types of reque
 | **🏢 Companies** | Post jobs, find candidates, manage hiring pipelines, share idle GPUs, run sovereign AI |
 | **💼 Freelancers** | Find projects, submit proposals, manage milestones, earn tokens |
 | **👨‍💻 Job Seekers** | Find jobs, apply with one click, track applications |
-| **👨‍🔬 Experts** | Offer paid help, accept sessions, earn money |
+| **👨‍🔬 Experts** | Check and correct the AI's answers for colleagues; paid work for other organisations later |
 | **🔬 Researchers** | Post research projects, find partners, collaborate |
 | **👨‍💻 Developers** | Build custom agents, extend Odoo modules, contribute to the platform. Deploy, manage, and scale the platform  |
 | **🏠 Home Users** | Chat with AI, run local models, earn passive income by sharing GPU |

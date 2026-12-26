@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<!--  FILE: deploy/docker/nettrades-ui/templates/experts.html
+      Questions to the organisation's experts (#238): what a person asked, and
+      what they have to answer. static/experts.js fills it. No script or style
+      in this file: the browser would refuse it (app/headers.py).  -->
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Questions to experts · NETTRADES</title>
+    <script src="/static/theme.js"></script>
+    <link rel="stylesheet" href="/static/chat.css">
+    <link rel="stylesheet" href="/static/experts.css">
+    <script defer src="/static/markdown.js"></script>
+    <script defer src="/static/dom.js"></script>
+    <script defer src="/static/ask-expert.js"></script>
+    <script defer src="/static/experts.js"></script>
+</head>
+<body>
+    <header class="header">
+        <div class="header-left">
+            <a class="icon-btn" href="/chat" title="Back to the chat" aria-label="Back to the chat">←</a>
+            <h1>🙋 Questions to experts</h1>
+        </div>
+        <div class="header-right">
+            <span class="expert-facts">{{ user_name }}</span>
+            <button class="icon-btn" id="theme-toggle" title="Toggle theme">🌙</button>
+        </div>
+    </header>
+    <main class="experts-page">
+        <div>
+            <nav class="experts-tabs" id="tabs" aria-label="Lists"></nav>
+            <p id="said" role="status"></p>
+            <div id="page"></div>
+        </div>
+    </main>
+</body>
+</html>

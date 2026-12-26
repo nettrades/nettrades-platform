@@ -386,7 +386,7 @@ services:
       # Keycloak sign-in (#261): access tokens are checked offline against
       # the realm's keys, fetched from keycloak on the internal network. The
       # API does not wait for Keycloak: while it is down only sign-ins wait.
-      - NETTRADES_OIDC_ISSUER=https://id.${DOMAIN}/realms/nettrades
+      - NETTRADES_OIDC_ISSUER=https://${NETTRADES_ID_HOST:-id.${DOMAIN}}/realms/nettrades
       - NETTRADES_OIDC_AUDIENCE=nettrades-api
       - NETTRADES_OIDC_JWKS_URL=http://keycloak:8080/realms/nettrades/protocol/openid-connect/certs
     ports:
@@ -544,8 +544,9 @@ services:
   # =========================================================================
   # The official image, pinned by version and digest. Its own database and
   # role (infra-migrate, db_roles.ensure_keycloak_database), no superuser.
-  # People sign in at https://id.${DOMAIN}; Traefik routes only /realms/ and
-  # /resources/ there. The admin console is NOT routed: it is on
+  # People sign in at https://NETTRADES_ID_HOST: id.DOMAIN, or DOMAIN itself
+  # when that is an IP address or localhost (scripts/lib/web-address.sh).
+  # Traefik routes only /realms/ and /resources/ there. The admin console is NOT routed: it is on
   # 127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8081} only (an SSH tunnel from
   # elsewhere). scripts/init-keycloak.sh configures it, makes the break-glass
   # administrator (its credentials only in OpenBao) and deletes the
@@ -565,7 +566,7 @@ services:
       - KC_DB_URL=jdbc:postgresql://postgres:5432/keycloak
       - KC_DB_USERNAME=nettrades_keycloak
       - KC_DB_PASSWORD_FILE=/run/keycloak-db/keycloak_db_password
-      - KC_HOSTNAME=https://id.${DOMAIN}
+      - KC_HOSTNAME=https://${NETTRADES_ID_HOST:-id.${DOMAIN}}
       - KC_HOSTNAME_ADMIN=http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8081}
       # TLS ends at Traefik; Keycloak trusts its X-Forwarded-* headers.
       - KC_HTTP_ENABLED=true
@@ -599,7 +600,9 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=web
-      - traefik.http.routers.keycloak.rule=Host(`id.${DOMAIN}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))
+      - traefik.http.routers.keycloak.rule=Host(`${NETTRADES_ID_HOST:-id.${DOMAIN}}`) && (PathPrefix(`/realms/`) || PathPrefix(`/resources/`))
+      # Above the pages: without a domain name it has the same address as they.
+      - traefik.http.routers.keycloak.priority=110
       - traefik.http.routers.keycloak.entrypoints=websecure
       - traefik.http.routers.keycloak.tls=true
       - traefik.http.services.keycloak.loadbalancer.server.port=8080
@@ -612,7 +615,7 @@ services:
         max-file: 3
 
   # =========================================================================
-  # 7. NETTRADES-UI - FastAPI (Served on Dedicated Port 3002)
+  # 7. NETTRADES-UI - the chat and the administration (https://${DOMAIN}/chat)
   # =========================================================================
   # For untrusted tenants, run under gVisor for additional isolation.
   # Set RUNTIME_UI=runsc in .env for untrusted tenants.
@@ -634,17 +637,25 @@ services:
       - ~/.nettrades/backups:/app/backups
       # 4. Mount the Docker socket so backup.sh can run `docker compose exec`
       - ./docker-compose.yaml:/app/deploy/docker/docker-compose.yaml:ro
+      # The secret of its Keycloak client (scripts/init-keycloak.sh).
+      - ./secrets/ui:/run/ui:ro
     ports:
+      # On this computer only; people use https://${DOMAIN}/chat.
       - "127.0.0.1:3002:8000"
     environment:
       - DOMAIN=${DOMAIN}
-      - ODOO_URL=${ODOO_URL}
-      - ODOO_PROXY_URL=${ODOO_PROXY_URL}
+      # Signing in through Keycloak (#555). The browser uses the public
+      # addresses, this service the internal one.
+      - NETTRADES_WEB_URL=https://${DOMAIN}
+      - NETTRADES_OIDC_ISSUER=https://${NETTRADES_ID_HOST:-id.${DOMAIN}}/realms/nettrades
+      - NETTRADES_OIDC_INTERNAL_URL=http://keycloak:8080/realms/nettrades
+      - NETTRADES_UI_CLIENT_SECRET_FILE=/run/ui/keycloak_client_secret
+      # Where the sessions are, encrypted, so any replica finds them.
+      - NETTRADES_SESSIONS_URL=redis://valkey:6379/1
       # The chat asks the Coordinator with its service key, never an engine
       # itself, so the administrator's rule for the models counts here too.
       - LANGGRAPH_URL=${LANGGRAPH_URL}
       - LANGGRAPH_API_KEY=${LANGGRAPH_API_KEY}
-      - ODOO_API_KEY=${ODOO_API_KEY}
       - AUTH_ENABLED=${AUTH_ENABLED:-false}
       # chat/upload/voice need a login unless the request comes from this machine;
       # set ALLOW_ANONYMOUS_UI=true only for a deliberately open demo.
@@ -653,23 +664,25 @@ services:
       - MAX_UPLOAD_BYTES=${MAX_UPLOAD_BYTES:-10485760}
       - SESSION_SECRET=${SESSION_SECRET}
       - UI_API_KEY=${UI_API_KEY}
-      - ODOO_OAUTH_CLIENT_ID=${ODOO_OAUTH_CLIENT_ID}
-      - ODOO_OAUTH_CLIENT_SECRET=${ODOO_OAUTH_CLIENT_SECRET}
-      - ODOO_OAUTH_AUTHORIZE_URL=${ODOO_OAUTH_AUTHORIZE_URL}
-      - ODOO_OAUTH_TOKEN_URL=${ODOO_OAUTH_TOKEN_URL}
-      - ODOO_OAUTH_USERINFO_URL=${ODOO_OAUTH_USERINFO_URL}
-      - ODOO_OAUTH_REDIRECT_URI=${ODOO_OAUTH_REDIRECT_URI}
       - API_BASE_URL=https://${DOMAIN}
       - ASR_SERVICE_URL=${ASR_SERVICE_URL:-http://asr:9000}
       - ASR_MODEL=${ASR_MODEL:-sensevoice-q8}
       - LANGGRAPH_STUDIO_URL=${LANGGRAPH_STUDIO_URL:-}
     networks:
+      - web
       - internal
     depends_on:
-      - odoo-proxy
       - langgraph-server
       - asr
-    # No Traefik labels - served directly on port 3002
+      - valkey
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=web
+      - "traefik.http.routers.nettrades-ui.rule=Host(`${DOMAIN}`) && (Path(`/chat`) || Path(`/experts`) || Path(`/admin`) || PathPrefix(`/admin/`) || PathPrefix(`/auth/`) || PathPrefix(`/ui/`) || PathPrefix(`/static/`))"
+      - traefik.http.routers.nettrades-ui.priority=100
+      - traefik.http.routers.nettrades-ui.entrypoints=websecure
+      - traefik.http.routers.nettrades-ui.tls=true
+      - traefik.http.services.nettrades-ui.loadbalancer.server.port=8000
     security_opt:
       - no-new-privileges:true
     logging:

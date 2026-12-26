@@ -1,8 +1,8 @@
 """nettrades-ui: the RPC cluster in the admin console (#480).
 
 The console shows one cluster, the one that is started, and starts and stops
-it by its id. It asks the Coordinator with the service key and the name of the
-administrator, for the record of changes, and passes the Coordinator's reason
+it by its id. It asks the Coordinator as the person who is signed in, for their
+role and the record of changes, and passes the Coordinator's reason
 on when it refuses: it is written for administrators.
 """
 
@@ -12,7 +12,7 @@ import types
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from conftest import REPO
@@ -36,13 +36,12 @@ def console(admin_mod, monkeypatch):
     asked, answer = [], {"status": 200, "json": {}}
 
     def coordinator(request):
-        assert request.headers["X-API-Key"] == "the-service-key"
-        assert request.headers["X-NETTRADES-On-Behalf-Of"] == "ada"
+        assert request.headers["Authorization"] == "Bearer the-persons-token"
+        assert "X-API-Key" not in request.headers
         asked.append(f"{request.method} {request.url.path}")
         return httpx.Response(answer["status"], json=answer["json"])
 
     client = httpx.AsyncClient
-    monkeypatch.setattr(admin_mod, "LANGGRAPH_API_KEY", "the-service-key")
     monkeypatch.setattr(
         admin_mod.httpx,
         "AsyncClient",
@@ -50,7 +49,13 @@ def console(admin_mod, monkeypatch):
     )
     api = FastAPI()
     api.include_router(admin_mod.router)
-    api.dependency_overrides[admin_mod.require_admin] = lambda: {"username": "ada"}
+
+    # As the sign-in makes it.
+    def ada(request: Request):
+        request.state.token = "the-persons-token"
+        return {"id": "prn_1", "name": "ada", "roles": ["operator"], "is_admin": False}
+
+    api.dependency_overrides[admin_mod.require_console] = ada
     return types.SimpleNamespace(http=TestClient(api), asked=asked, answer=answer)
 
 

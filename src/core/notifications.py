@@ -54,6 +54,9 @@ KINDS = (
     "invitation_accepted",
     "security",
     "job_failed",
+    "review_asked",
+    "review_answered",
+    "review_unanswered",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")

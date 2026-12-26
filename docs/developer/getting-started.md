@@ -35,7 +35,7 @@ chmod +x scripts/*.sh
 ./scripts/destroy-rebuild.sh
 ```
 
-3. **Access the UI: Open http://localhost:3002 in your browser.**
+3. **Open `https://localhost/chat`** (or `https://` and your domain name or IP address, then `/chat`). `./scripts/nettrades first-sign-in` shows the account for your first sign-in.
 
 
 ---
@@ -259,24 +259,25 @@ After deployment, access the platform at:
 | Odoo | http://localhost:8069 | ERP, Marketplace, AI Hub | admin / (from .env) |
 | LangGraph API | http://localhost:8000 | Agent orchestration | Bearer token (from .env) |
 | Grafana | http://localhost:3001 | Monitoring dashboards | admin / (from .env) |
-| NETTRADES-UI | http://localhost:3002 | Chat interface | No login required |
+| Chat | `https://your-address/chat` | Chat interface | Your NETTRADES account. The first one: `./scripts/nettrades first-sign-in` |
+| Administration | `https://your-address/admin` | Settings, models, NODEs, backups, change history | The same account |
 | llama.cpp UI | http://localhost:8080 | CPU inference fallback | No login required |
 | Dynamo API | http://localhost:8001 | NVIDIA Dynamo inference | |
 
 
 ### First Steps
 
-#### 1. Open the Launcher
+#### 1. Sign in
 
-Navigate to `http://localhost:3002` in your browser.
+On the server, run:
 
-OR
+```bash
+./scripts/nettrades first-sign-in
+```
 
-Navigate to `http://your-server-ip:3002` in your browser.
+It shows the address, the e-mail address and the first password. Open the address in your browser, sign in, and choose your own password. You are the owner now and can invite other people ([Identity and sign-in](identity.md)).
 
-OR
-
-Navigate to `http://your domain name:3002` in your browser.
+If the address is an IP address or `localhost`, the browser warns about the certificate, because the server made it itself.
 
 #### 2. Download a Model
 

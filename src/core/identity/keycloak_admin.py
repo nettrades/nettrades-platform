@@ -137,7 +137,14 @@ def desired_clients(ui_redirects: list[str], web_origins: list[str]) -> dict[str
             "standardFlowEnabled": True,
             "redirectUris": sorted(ui_redirects),
             "webOrigins": sorted(web_origins),
-            "attributes": dict(pkce),
+            "attributes": {
+                **pkce,
+                # Where Keycloak sends people after signing out.
+                "post.logout.redirect.uris": "##".join(
+                    u.removesuffix("/callback") + "/signed-out"
+                    for u in sorted(ui_redirects)
+                ),
+            },
         },
         LAUNCHER_CLIENT: {
             **_CLIENT_COMMON,
@@ -463,6 +470,35 @@ class KeycloakAdmin:
         if u is not None:
             self._call("DELETE", f"/realms/master/users/{quote(u['id'])}")
             self._changed(f"deleted user {username} from the master realm")
+
+    # -- people of the nettrades realm ----------------------------------------
+    def ensure_person(self, email: str, password: str) -> bool:
+        """An account for this e-mail address. A new one gets a password that
+        has to be changed at the first sign-in, and counts as verified: who
+        makes it vouches for the address. One that is there stays as it is.
+        Returns whether it is new."""
+        email = email.strip().lower()
+        r = self._call(
+            "GET", f"/realms/{REALM}/users", params={"email": email, "exact": "true"}
+        )
+        if any(u.get("email", "").lower() == email for u in r.json()):
+            return False
+        self._call(
+            "POST",
+            f"/realms/{REALM}/users",
+            json={
+                "username": email,
+                "email": email,
+                "emailVerified": True,
+                "enabled": True,
+                "requiredActions": ["UPDATE_PASSWORD"],
+                "credentials": [
+                    {"type": "password", "value": password, "temporary": True}
+                ],
+            },
+        )
+        self._changed("created the account of the first administrator")
+        return True
 
 
 def main(argv=None) -> int:

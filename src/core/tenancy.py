@@ -51,12 +51,15 @@ KINDS = ("user", "service_account")
 SERVICE_ACCOUNT_NAME_MAX = 100
 SCOPED_ROLE = "nettrades_workspace_scope"
 # inv: invitations (#261); key: application keys (#179); wgp: WireGuard peers (#265);
-# ntf: notifications (#266); fil, fky: files and their keys (#274)
-PREFIXES = ("tnt", "wsp", "prn", "inv", "key", "wgp", "ntf", "fil", "fky")
+# ntf: notifications (#266); fil, fky: files and their keys (#274);
+# fld, rev: subjects and items of the expert loop (#238)
+PREFIXES = ("tnt", "wsp", "prn", "inv", "key", "wgp", "ntf", "fil", "fky", "fld", "rev")
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_ID = re.compile(r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky)_[0-9A-HJKMNP-TV-Z]{26}$")
+_ID = re.compile(
+    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev)_[0-9A-HJKMNP-TV-Z]{26}$"
+)
 
 
 # -----------------------------------------------------------------------------
@@ -429,6 +432,17 @@ async def resolve_principal(pool, principal_id: str) -> Optional[dict]:
             return await _load_principal(
                 cur, "WHERE p.principal_id = %s", (principal_id,)
             )
+
+
+async def workspace_names(pool, workspace_ids: Iterable[str]) -> dict[str, str]:
+    """The names of these workspaces, by ID."""
+    async with pool.connection() as conn:
+        cur = await conn.execute(
+            "SELECT workspace_id, name FROM nettrades_workspace"
+            " WHERE workspace_id = ANY(%s) ORDER BY lower(name), workspace_id",
+            (list(workspace_ids),),
+        )
+        return dict(await cur.fetchall())
 
 
 async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:

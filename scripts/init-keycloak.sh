@@ -15,8 +15,13 @@
 #     3. A permanent break-glass administrator is generated, stored in
 #        OpenBao FIRST, then created.
 #     4. The temporary administrator is deleted from Keycloak and OpenBao.
-#     5. The nettrades-ui client secret is stored in OpenBao.
-#   Later runs sign in as the break-glass administrator and re-apply step 2.
+#     5. The nettrades-ui client secret is stored in OpenBao, and in
+#        deploy/docker/secrets/ui for the web interface.
+#     6. While the platform has no owner: an account for ADMIN_EMAIL (or
+#        admin@nettrades.internal) and an invitation as owner. `nettrades first-sign-in` shows the password,
+#        which is changed at the first sign-in.
+#   Later runs sign in as the break-glass administrator and re-apply steps
+#   2, 5 and 6.
 #
 #   Credentials are passed only through the environment (`-e NAME`, never a
 #   value on a command line) and are never printed. Administrator secrets
@@ -67,6 +72,15 @@ domain() {
     printf '%s' "$d"
 }
 
+# The host of the sign-in pages: NETTRADES_ID_HOST, or id.DOMAIN as in Compose.
+id_host() {
+    local h="${NETTRADES_ID_HOST:-}"
+    if [[ -z "$h" && -f "$ENV_FILE" ]]; then
+        h="$(sed -n 's/^NETTRADES_ID_HOST=//p' "$ENV_FILE" | tail -1 | tr -d '"'"'"' ')"
+    fi
+    printf '%s' "${h:-id.$1}"
+}
+
 # The adapter runs in the langgraph image (infra-migrate service) on the
 # internal network. Credentials come from this script's environment.
 adapter() {
@@ -107,6 +121,41 @@ bootstrap_admin() {  # user password
         || { dc up -d keycloak >/dev/null; die "bootstrap-admin failed (docker compose logs keycloak)"; }
     dc up -d keycloak >/dev/null
     wait_ready
+}
+
+# The web interface reads its client secret from a file that only it mounts.
+write_ui_secret() {
+    local dir="${NETTRADES_SECRETS_DIR:-$DEPLOY_DIR/secrets}/ui"
+    mkdir -p "$dir"
+    chmod 700 "$dir"
+    [[ "$(cat "$dir/keycloak_client_secret" 2>/dev/null)" == "$1" ]] && return 0
+    ( umask 077; printf '%s' "$1" > "$dir/keycloak_client_secret" )
+    log "the web interface has its client secret"
+}
+
+# The person who administers the platform, while there is no owner yet: an
+# account with a first password, and an invitation as owner. The password is
+# only in OpenBao, and has to be changed at the first sign-in.
+first_administrator() {
+    local email="${ADMIN_EMAIL:-}" password
+    if [[ -z "$email" && -f "$ENV_FILE" ]]; then
+        email="$(sed -n 's/^ADMIN_EMAIL=//p' "$ENV_FILE" | tail -1 | tr -d '"'"'"' ')"
+    fi
+    # An installation without a public domain name asks nobody for an address.
+    # This one can't belong to anybody: .internal is reserved for private use.
+    [[ "$email" =~ ^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$ ]] \
+        || email="admin@nettrades.internal"
+    # The same password when this runs again before the first sign-in.
+    if ! password="$(admin_get FIRST_ADMIN_PASSWORD)" || [[ -z "$password" ]]; then
+        password="$(random_secret | head -c 24)"
+        admin_put FIRST_ADMIN_PASSWORD "$password"
+    fi
+    admin_put FIRST_ADMIN_EMAIL "$email"
+    KC_FIRST_PASSWORD="$password" dc run --rm --no-deps -T \
+        -e KC_ADMIN_USER -e KC_ADMIN_PASSWORD -e KC_FIRST_PASSWORD \
+        --entrypoint python infra-migrate \
+        -m identity.first_administrator --base-url http://keycloak:8080 --email "$email" \
+        || die "the first administrator could not be made; run this again"
 }
 
 main() {
@@ -165,7 +214,9 @@ main() {
         admin_put KEYCLOAK_UI_CLIENT_SECRET "$secret"
         log "stored the nettrades-ui client secret in OpenBao"
     fi
-    log "ready: sign-in at https://id.$d/realms/nettrades"
+    write_ui_secret "$secret"
+    first_administrator
+    log "ready: sign-in at https://$(id_host "$d")/realms/nettrades"
 }
 
 case "${1:-}" in
@@ -178,6 +229,6 @@ case "${1:-}" in
             die "break-glass administrator cannot sign in"
         fi
         ;;
-    -h|--help) sed -n '3,34p' "$0" ;;
+    -h|--help) sed -n '3,36p' "$0" ;;
     *)        die "usage: $0 [--check]" ;;
 esac

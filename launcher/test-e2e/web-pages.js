@@ -1,7 +1,7 @@
 // =============================================================================
 // FILE: launcher/test-e2e/web-pages.js
 // PURPOSE:
-//   The Coordinator's admin console and its sign-in page
+//   The Coordinator's admin console and the pages around the sign-in
 //   (deploy/docker/nettrades-ui), in a real browser window; the chat has its
 //   own test (web-chat.js). The stand-in for the app (web-app.js) gives
 //   answers and names that contain HTML. The test checks that:
@@ -73,8 +73,10 @@ const LISTS = {
 
 const PAGES = {
     '/': ['index.html', {}],
-    '/admin': ['admin.html', { user_name: `ada ${EVIL}`, asr_service_url: 'http://asr:9000' }],
-    '/admin/login': ['login.html', { error: EVIL }],
+    '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', asr_service_url: 'http://asr:9000' }],
+    '/auth/callback': ['signin.html', { title: 'You are signed in', text: EVIL, action: '/chat', label: 'Continue', go_on: 'yes' }],
+    '/auth/signed-out': ['signin.html', { title: 'You are signed out', text: EVIL, action: '/auth/login', label: 'Sign in again' }],
+    '/chat': ['index.html', {}],
 };
 
 function answer({ method, url, pathname, body, json, stream }) {
@@ -296,11 +298,15 @@ app.whenReady().then(async () => {
     violations.push(...p.violations);
     p.win.destroy();
 
-    // The sign-in page.
-    p = await visit(`${base}/admin/login`);
-    checks.signIn = await p.js(`${harmless} && !!document.querySelector('form[action="/admin/login"] input[type=password]') && document.querySelector('.error-message').textContent.includes('<img')`);
+    // The pages around the sign-in with Keycloak.
+    p = await visit(`${base}/auth/signed-out`);
+    checks.signIn = await p.js(`${harmless} && document.querySelector('.btn-login').getAttribute('href') === '/auth/login' && document.querySelector('.login-container p').textContent.includes('<img')`);
     checks.signInHasItsStyle = await p.js("getComputedStyle(document.body).backgroundColor === 'rgb(13, 17, 23)'");
     violations.push(...p.violations);
+    const back = await visit(`${base}/auth/callback`);
+    await back.until('that it goes on by itself', "location.pathname === '/chat'");
+    violations.push(...back.violations);
+    back.win.destroy();
     checks.pagesFollowThePolicy = violations.length === 0;
     checks.nothingFromElsewhere = elsewhere.length === 0;
 

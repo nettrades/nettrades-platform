@@ -7,11 +7,11 @@
 //   What the pages then ask for is answered by the test:
 //
 //     const site = await webApp({ '/': ['index.html', { user_name: 'Ada' }] },
-//         (r) => (r.pathname === '/api/health' ? r.json({ status: 'ok' }) : false));
+//         (r) => (r.pathname === '/ui/health' ? r.json({ status: 'ok' }) : false));
 //     const p = await visit(`${site.base}/`);
 //     site.asked;   // ['GET /', 'GET /static/chat.js', ...]
 //
-//   r is { method, url, pathname, body, json, stream, res }: json(data, status)
+//   r is { method, url, pathname, body, json, stream, res, req }: json(data, status)
 //   answers at once, stream() starts an answer that is written piece by piece.
 //   What the test doesn't answer (it returns false) is a file, or 404.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -55,7 +55,7 @@ async function webApp(pages, answer) {
         req.on('end', () => {
             const json = (data, status) => send('application/json', JSON.stringify(data), status);
             const stream = () => { head('text/event-stream'); return res; };
-            if (answer({ method: req.method, url: req.url, pathname, body, json, stream, res }) !== false) return undefined;
+            if (answer({ method: req.method, url: req.url, pathname, body, json, stream, res, req }) !== false) return undefined;
             if (pathname in pages) return send('text/html', fill(...pages[pathname]));
             const name = path.basename(pathname);
             const file = SHARED.includes(name) ? path.join(LAUNCHER, name) : path.join(UI, 'static', name);
