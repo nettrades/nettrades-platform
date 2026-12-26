@@ -12,3 +12,10 @@ func osStores(l Locations) []Store {
 	}
 	return []Store{SecretService{}}
 }
+
+func dataStores(l Locations) []Store {
+	if l.Keychain == "macos-keychain" {
+		return []Store{MacKeychain{Of: DataAccount}}
+	}
+	return []Store{SecretService{Of: DataAccount}}
+}

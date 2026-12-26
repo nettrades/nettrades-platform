@@ -124,19 +124,19 @@ Keycloak's own data: accounts, passwords (hashed) and sessions. Only Keycloak re
 
 ---
 
-## 4. Node-local store — SQLite (planned, #9)
+## 4. Node-local store — SQLite
 
-The Node tier has **no PostgreSQL**. Today the NODE's daemon keeps its settings
-in files, and the Launcher's chat keeps no history. Planned:
-- `~/.nettrades/node.db` — SQLite WAL mode
-  - local user identity, API keys, chat history, model catalogue cache
-  - `PRAGMA journal_mode = WAL`
-  - `PRAGMA synchronous = NORMAL`
-- OS keychain for secrets (DPAPI / macOS Keychain / Secret Service)
+The Node tier has **no PostgreSQL**. The NODE's daemon has one SQLite file, `node.db`, in its data directory: [what the NODE saves](node-architecture.md#what-the-node-saves-9).
 
-When a Node joins a Coordinator, `node.db` is **not** migrated — only the
-identity and API key are re-issued by the Coordinator. Local chat history
-stays local.
+| Table | What for |
+|---|---|
+| `conversation`, `message` | The Launcher's chats with the models on this computer; titles and messages are encrypted |
+| `app_key` | Application keys for the local API: the hash of each, never the key |
+| `note` | Single values, such as which key the conversations have |
+
+Secrets are in the keychain of the operating system (DPAPI, macOS Keychain, Secret Service).
+
+When a Node joins a Coordinator, `node.db` stays as it is, and what was said before stays on the computer.
 
 ---
 

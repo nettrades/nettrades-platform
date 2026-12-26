@@ -38,6 +38,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/engine"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gguf"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/gpu"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/history"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/hostsafety"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/logfile"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/models"
@@ -45,6 +46,7 @@ import (
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/sandbox"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/secrets"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/selling"
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/supervisor"
 	"github.com/nettrades/nettrades-platform/nettrades-node/internal/worker"
 )
@@ -375,14 +377,32 @@ func runDaemon(ctx context.Context, o options) error {
 	})
 	dl := models.NewDownloader(modelsDir)
 
-	// Application keys (#178), in the data directory. A file that can't be
-	// read leaves keys switched off, never empty: an empty store would
-	// silently revoke every key. The Launcher's token still works.
+	// The NODE's database (#9). Without it the models still answer, but
+	// nothing is saved, and application keys (#178) are switched off, never
+	// empty: an empty store would silently revoke every key. The Launcher's
+	// token still works.
 	var keys api.Keys
-	if ks, err := appkeys.Open(filepath.Join(o.DataDir, "keys.json")); err != nil {
-		logf("WARNING: application keys are switched off: %v", err)
+	var conversations api.Conversations
+	var orgKey atomic.Pointer[string] // set when this NODE belongs to an organisation
+	saved, err := store.Open(ctx, filepath.Join(o.DataDir, "node.db"))
+	if err != nil {
+		logf("WARNING: conversations aren't saved and application keys are switched off: %v", err)
 	} else {
-		keys = ks
+		defer saved.Close()
+		if ks, err := appkeys.Open(ctx, saved, filepath.Join(o.DataDir, "keys.json")); err != nil {
+			logf("WARNING: application keys are switched off: %v", err)
+		} else {
+			keys = ks
+		}
+		places := secrets.DataStores(o.DataDir, o.TokenFile != "")
+		conversations = history.New(saved, func(fits func(string) bool, create bool) (string, error) {
+			return secrets.DataKey(places, fits, create)
+		}, func() string {
+			if k := orgKey.Load(); k != nil {
+				return *k
+			}
+			return ""
+		})
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -459,6 +479,7 @@ func runDaemon(ctx context.Context, o options) error {
 	polForCheck.Store(pol)
 	if link != nil {
 		link.Policy = pol
+		orgKey.Store(&link.Enrolment.CoordinatorURL)
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
 		background.Go(func() {
 			defer close(linkDone)
@@ -467,7 +488,7 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
-		Keys: keys, Policy: pol,
+		Keys: keys, Conversations: conversations, Policy: pol,
 		GPUs: gpus.Get,
 		// The memory check without loading (GET /v1/models/fit, #102): for
 		// the model asked, replacing the one running now, if any.

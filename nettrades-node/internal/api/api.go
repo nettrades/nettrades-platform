@@ -41,6 +41,11 @@
 //     GET  /v1/keys                application keys (no secrets), #178
 //     POST /v1/keys                create one; the key is in this answer only
 //     DELETE /v1/keys/{id}         revoke one
+//     GET  /v1/conversations       the saved conversations, #9 (conversations.go)
+//     GET  /v1/conversations/{id}  one with its messages
+//     PUT  /v1/conversations/{id}  save its messages from a place on
+//     DELETE /v1/conversations/{id}  delete one, for good
+//     DELETE /v1/conversations     delete all of them, for good
 //     GET  /v1/selling/eligibility whether this computer can be sold on the
 //                                  marketplace, and why not (issue #214)
 //     anything else                404 JSON (after the token check)
@@ -147,12 +152,15 @@ type Deps struct {
 	Token string
 	// Keys holds the application keys. nil: keys are never accepted, and
 	// the key routes answer 501.
-	Keys      Keys
-	Version   string
-	Engine    Engine
-	Downloads Downloads
-	GPUs      func(ctx context.Context) gpu.Result
-	WireGuard WireGuard
+	Keys Keys
+	// Conversations are the saved ones. nil: the database can't be used, and
+	// their routes answer 503.
+	Conversations Conversations
+	Version       string
+	Engine        Engine
+	Downloads     Downloads
+	GPUs          func(ctx context.Context) gpu.Result
+	WireGuard     WireGuard
 	// HealthInfo is merged into GET /health (no secrets: e.g. token_backend,
 	// service mode, ready_within_seconds).
 	HealthInfo map[string]any
@@ -213,6 +221,11 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/keys", s.listKeys)
 	mux.HandleFunc("POST /v1/keys", s.createKey)
 	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeKey)
+	mux.HandleFunc("GET /v1/conversations", s.listConversations)
+	mux.HandleFunc("DELETE /v1/conversations", s.deleteConversations)
+	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
+	mux.HandleFunc("PUT /v1/conversations/{id}", s.saveConversation)
+	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such endpoint")

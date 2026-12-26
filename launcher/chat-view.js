@@ -7,7 +7,7 @@
 //   is sent and what is said about an answer don't touch the page, and the
 //   tests load them through module.exports.
 //
-//   A message is { role, content, time }, and an answer also has:
+//   A message is { role, content, at, time }, and an answer also has:
 //     writing    true while it is being written
 //     waiting    what is shown until its first word
 //     reasoning  what a reasoning model thought before it answered
@@ -24,7 +24,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global state, views, showToast, switchTab, Markdown, modelStore */
+/* global state, views, showToast, switchTab, Markdown, modelStore, SavedChats */
 (function (root) {
     'use strict';
 
@@ -58,7 +58,7 @@
         const full = r.finishReason === 'length';
         if (r.stopped) msg.note = 'Stopped';
         else if (r.success && msg.content) {
-            if (full) msg.note = 'The answer is cut off here: this chat is as long as the model can follow. Clear the chat to start again.';
+            if (full) msg.note = 'The answer is cut off here: this chat is as long as the model can follow. Start a new chat to go on.';
         } else if (r.success) {
             msg.note = full && msg.reasoning
                 ? 'The model used all its room thinking and did not answer. Try again, or ask something shorter.'
@@ -97,7 +97,7 @@
     let editing = null;  // the message being changed: its place in state.messages
     const drawn = new WeakMap(); // message -> its elements
 
-    const now = () => new Date().toLocaleTimeString();
+    const now = () => { const at = new Date(); return { at: at.toISOString(), time: at.toLocaleTimeString() }; };
     const isLocal = () => state.selectedModel.startsWith('node:');
     // The name of a model in our catalogue; of any other, its file.
     const nameOf = (m) => m.name || m.id.replace(/\.gguf$/i, '');
@@ -123,7 +123,7 @@
     views.chat = function () {
         const container = make('div', 'chat-container');
         ui = {
-            select: make('select'), clear: button('Clear', 'btn btn-secondary', 'Start again with an empty chat', clear),
+            select: make('select'), clear: button('New chat', 'btn btn-secondary', 'Start again with an empty chat. This one stays in the list', fresh),
             list: make('div', 'chat-messages'), editing: make('div', 'chat-editing'), input: make('textarea'),
             send: button('Send', '', '', send), stop: button('Stop', '', '', stop), where: make('div', 'chat-where'),
             think: thinkFirst(),
@@ -156,7 +156,21 @@
         const box = make('div', 'chat-input-container');
         box.append(ui.input, ui.send, ui.stop);
 
-        container.append(make('h2', 'unseen', 'Chat'), controls, ui.list, ui.editing, box, ui.where);
+        if (!state.talk) state.talk = SavedChats.newTalk();
+        const saved = SavedChats.panel({ talk: () => state.talk, show, fresh });
+        const lists = button('☰ Chats', 'btn btn-secondary', 'Show or hide the saved chats', () => showList(saved.hidden));
+        const showList = (open) => {
+            saved.hidden = !open;
+            lists.setAttribute('aria-expanded', String(open));
+            state.listHidden = !open;
+        };
+        showList(!state.listHidden);
+        controls.prepend(lists);
+        const talk = make('div', 'chat-talk');
+        talk.append(ui.list, ui.editing, box, ui.where);
+        const both = make('div', 'chat-both');
+        both.append(saved, talk);
+        container.append(make('h2', 'unseen', 'Chat'), controls, both);
         draw({ toEnd: true });
         listModels();
         // Once the page has put the screen in place.
@@ -394,16 +408,22 @@
     async function send() {
         const content = draft.trim();
         if (!content || state.isLoading || !state.selectedModel) return;
-        if (editing !== null) { state.messages.length = editing; editing = null; }
-        state.messages.push({ role: 'user', content, time: now() });
+        if (editing !== null) { cut(editing); editing = null; }
+        state.messages.push({ role: 'user', content, ...now() });
         setDraft('');
         await answer();
+    }
+
+    /** Takes away the messages from a place on. */
+    function cut(place) {
+        state.messages.length = place;
+        state.talk.saved = Math.min(state.talk.saved, place);
     }
 
     /** Asks for the last answer again, from the model that is chosen now. */
     async function tryAgain() {
         if (state.isLoading) return;
-        while (state.messages.length && state.messages[state.messages.length - 1].role === 'assistant') state.messages.pop();
+        while (state.messages.length && state.messages[state.messages.length - 1].role === 'assistant') cut(state.messages.length - 1);
         if (state.messages.length) await answer();
     }
 
@@ -422,21 +442,31 @@
         ui.stop.disabled = false;
     }
 
-    function clear() {
-        if (state.chatStreamId) stop(); // an answer still being written ends first
-        state.messages = [];
+    /** Shows another chat. One that is still being answered ends first, and is saved. */
+    function show(messages, talk) {
+        if (state.chatStreamId) stop();
+        state.messages = messages;
+        state.talk = talk;
         state.threadId = null; // a new conversation for the Coordinator too
         editing = null;
         draw({ toEnd: true });
         ui.input.focus();
     }
 
+    function fresh() {
+        show([], SavedChats.newTalk());
+        SavedChats.draw();
+    }
+
     // ─── An answer ───────────────────────────────────────────────────────────
 
     async function answer() {
-        const messages = toSend(state.messages);
-        const msg = { role: 'assistant', content: '', reasoning: '', time: now(), writing: true, waiting: '' };
-        state.messages.push(msg);
+        const { messages: all, talk } = state; // they stay these, whatever is opened meanwhile
+        const messages = toSend(all);
+        const msg = { role: 'assistant', content: '', reasoning: '', ...now(), writing: true, waiting: '' };
+        all.push(msg);
+        if (!isLocal()) talk.elsewhere = true;
+        SavedChats.save(talk, all); // the question, before the answer is there
         state.isLoading = true;
         try {
             if (isLocal()) await fromThisComputer(msg, messages);
@@ -446,6 +476,7 @@
         }
         state.chatStreamId = null;
         state.isLoading = false;
+        SavedChats.save(talk, all);
         draw();
         listModels(); // the model that answered is loaded now
     }
