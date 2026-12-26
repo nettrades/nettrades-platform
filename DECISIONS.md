@@ -63,7 +63,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-027](#adr-027) | The `odoo-proxy` is retained; MCP is the long-tail connector | Accepted | `odoo-proxy` stays as the fast Odoo path; MCP serves the long tail. | ADR-043 |
 | [ADR-028](#adr-028) | Tenant identity: NETTRADES owns the ID, connectors translate | Accepted | NETTRADES issues the tenant ID and connectors map it to each system's IDs; one Coordinator is one tenant. | — |
 | [ADR-029](#adr-029) | Transaction control at the connector boundary | Accepted | Writes to business systems use idempotency keys, a transactional outbox, sagas with compensation, and advisory locks. | — |
-| [ADR-030](#adr-030) | Go for the NODE daemon; Python for the Coordinator control plane | Accepted | Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane. | ADR-047 |
+| [ADR-030](#adr-030) | Go for the NODE daemon; Python for the Coordinator control plane | Accepted | Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane. | ADR-047, change accepted |
 | [ADR-031](#adr-031) | Names: HUB, Coordinator, NODE | Accepted | The names are HUB, Coordinator (one per network) and NODE. | change accepted |
 | [ADR-032](#adr-032) | The platform contract: versioned public APIs, SDKs and a deprecation policy | Accepted | Public interfaces are versioned, with SDKs and a deprecation policy; everything else is internal. | ADR-044 |
 | [ADR-033](#adr-033) | NODE engines, LM Studio parity, and where the NODE goes further | Accepted | The NODE picks an engine per machine, matches LM Studio, and goes further on security and management. | change accepted |
@@ -83,6 +83,7 @@ NODE), ADR-031 (names), ADR-034 (identity), ADR-040 (federation) and ADR-041
 | [ADR-047](#adr-047) | One NODE daemon for every NODE role | Accepted | One Go NODE daemon runs every NODE role; `spoke-agent.py` is retired. | — |
 | [ADR-048](#adr-048) | NODE fleet: discovery, enrolment at scale, shared computers and the model cache | Accepted | NODEs find their Coordinator, appear in the dashboard, enrol by code or fleet token, share one model store, and download models from the Coordinator's cache. | — |
 | [ADR-049](#adr-049) | The autonomy kernel: agent identity, policy, approvals, budgets, events and the kill switch | Proposed | Every agent action is taken by an agent principal, allowed by a versioned Cedar policy before it runs, held for approval above its limits, paid from a budget, recorded with its reasons, and stoppable by a kill switch. | — |
+| [ADR-052](#adr-052) | What the platform must always be | Accepted | Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this. | — |
 
 ## Glossary
 
@@ -1120,6 +1121,8 @@ Related issues: #17 (decouple control plane), #24 (move node/cluster state),
 > **The rule in one line:** Go for the NODE daemon (processes, GPUs, WireGuard); Python for the Coordinator control plane.
 >
 > **Change accepted (2026-12-18, with ADR-047):** Amended by ADR-047: the GPU worker becomes a role of the Go daemon, as this ADR's own rules require.
+>
+> **Change accepted (2026-12-26):** The folder `nettrades-netsvc/` is renamed `nettrades-node/` and holds the NODE's code only. The Coordinator's updater (ADR-041), a Go program that runs on the host and shares no code with the NODE, gets its own folder, `nettrades-updater/`. The rest of the Coordinator stays Python. Where the text below says `nettrades-netsvc/`, read `nettrades-node/`.
 
 ### Context
 
@@ -1226,9 +1229,9 @@ an unrelated fix. The order:
    calls the new script, for one release.
 3. Code identifiers. In the Launcher, "hub" settings that mean the
    Coordinator are renamed `coordinator`.
-4. The daemon binary and service (`nettrades-netsvc` → `nettrades-node`,
-   already planned in `node-architecture.md`). Installers migrate the old
-   service.
+4. The daemon's source folder, binary and service (`nettrades-netsvc` →
+   `nettrades-node`, already planned in `node-architecture.md`). Installers
+   migrate the old service.
 
 ### Consequences
 
@@ -4501,3 +4504,51 @@ their own ADRs when they are built.
   which policy, which model and version, which approval.
 - A Coordinator on the small profile runs the kernel with no extra
   service.
+
+---
+
+<a id="adr-052"></a>
+## ADR-052 — What the platform must always be
+
+**Date:** 2026-12-26
+**Status:** **Accepted**
+
+> **The rule in one line:** Secure and private first; then data-safe, honest when it fails, easy to use, scalable, and easy to deploy, update and maintain. Every change is measured against this.
+
+### Context
+
+The other ADRs each settle one question. The qualities behind them were never
+written down in one place, so each contributor, human or AI, had to infer them.
+
+### Decision
+
+Every change keeps all of these. When two pull in different directions, the
+one higher in the list wins.
+
+| # | Quality | What it means here | How it is shown |
+|---|---|---|---|
+| 1 | Secure and private | Nothing is open or shared unless an administrator allows it. What can't be protected isn't offered; there is no weaker fallback. This comes before revenue. | Access tests for each route and each role; the egress record |
+| 2 | Data-safe | Installing, updating and repairing never delete people's data. Only a reset that asks for confirmation does. | Tests with existing data; restored backups |
+| 3 | Correct, and honest when it fails | No silent change of model, no hidden error, no half-finished write. A message says what happened and what to do. | A failing test first; transactions; fault tests |
+| 4 | Easy to use | It works after installation without a terminal and without reading a manual. Good defaults; every behaviour can be seen and changed by the person responsible. | A browser test of the whole task; defaults |
+| 5 | Scalable | Designed for millions of users: any number of identical replicas, no work that grows with all users, queues and limits instead of overload. | A measurement with realistic numbers in the pull request |
+| 6 | Easy to deploy and update | One way to install. Updates, patches and upgrades are signed, automatic and can be undone; old and new versions run side by side meanwhile (ADR-041). | An installation on a clean computer; an update and its undo |
+| 7 | Easy to maintain | The simplest design that does the job, one way to do each thing, few moving parts. What is replaced is removed. | Review; the number of services and dependencies |
+
+A change that can't keep one of them says so in its pull request, with the
+reason, and the maintainer decides.
+
+### Consequences
+
+- `AGENTS.md` has the short form for daily work. This ADR has the order and the
+  reasons.
+- A rule that a program can check becomes a check in CI, and doesn't stay only
+  a sentence.
+- Some features take longer, or aren't offered.
+
+### Alternatives considered
+
+- **Only in `AGENTS.md`.** Rejected: that file says how to work. This is a
+  decision about the product, and people need it too.
+- **Only in the README.** Rejected: the README describes the product to users
+  and changes with every release.
