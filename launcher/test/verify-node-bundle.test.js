@@ -46,7 +46,7 @@ function bundle(files) {
 test('checkBundle accepts a complete bundle for the packaged arch', () => {
     const d = bundle({ 'nettrades-node': elf(0x3e), 'llama-server': elf(0x3e), VERSION: 'v1\n' });
     assert.deepStrictEqual(vb.checkBundle(d, { platform: 'linux', arch: 'x64' }), []);
-    const w = bundle({ 'nettrades-node.exe': pe(0x8664), 'llama-server.exe': pe(0x8664), VERSION: 'v1' });
+    const w = bundle({ 'nettrades-node.exe': pe(0x8664), 'llama-server.exe': pe(0x8664), 'tunnel.dll': pe(0x8664), 'wireguard.dll': pe(0x8664), VERSION: 'v1' });
     assert.deepStrictEqual(vb.checkBundle(w, { platform: 'win32', arch: 'x64' }), []);
 });
 
@@ -61,6 +61,13 @@ test('checkBundle refuses a missing directory, missing files, wrong arch and a n
     const noexec = bundle({ 'nettrades-node': elf(0x3e), 'llama-server': elf(0x3e), VERSION: 'v1' });
     fs.chmodSync(path.join(noexec, 'llama-server'), 0o644);
     assert.deepStrictEqual(vb.checkBundle(noexec, { platform: 'linux', arch: 'x64' }), ['llama-server is not executable']);
+});
+
+test('a Windows installer has WireGuard, for its own architecture', () => {
+    const w = bundle({ 'nettrades-node.exe': pe(0x8664), 'llama-server.exe': pe(0x8664), 'tunnel.dll': pe(0xaa64), VERSION: 'v1' });
+    assert.deepStrictEqual(vb.checkBundle(w, { platform: 'win32', arch: 'x64' }), [
+        'tunnel.dll is built for arm64: run scripts/windows/fetch-wireguard-dlls.sh',
+        'wireguard.dll is missing: run scripts/windows/fetch-wireguard-dlls.sh']);
 });
 
 test('afterPack throws when the bundle is missing', async () => {

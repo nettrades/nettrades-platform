@@ -112,6 +112,24 @@ updates:
       updater-minor-patch:
         update-types: [minor, patch]
 
+  # WireGuard for Windows: the source of tunnel.dll, and the image that
+  # compiles it. The driver in the Dockerfile is updated by hand.
+  - package-ecosystem: gomod
+    directory: /scripts/windows/builder
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      windows-wireguard-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /scripts/windows/builder
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      windows-wireguard-image-minor-patch:
+        update-types: [minor, patch]
+
   # The WireGuard peer manager for the Kubernetes deployment.
   - package-ecosystem: gomod
     directory: /deploy/kubernetes/distributed-gpu/controller/wg-peer-manager
