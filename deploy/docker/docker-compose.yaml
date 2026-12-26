@@ -1344,7 +1344,8 @@ services:
              && bao status 2>&1 | grep -q "Sealed.*true"; then
             if [ -f /openbao/unseal/openbao_unseal ]; then
               echo "[openbao-unseal] sealed - unsealing"
-              bao operator unseal "$$(cat /openbao/unseal/openbao_unseal)" || true
+              # bao reads the key from standard input
+              tr -d '\n' < /openbao/unseal/openbao_unseal | bao write sys/unseal key=- || true
             else
               echo "[openbao-unseal] sealed but /openbao/unseal/openbao_unseal is missing"
             fi
