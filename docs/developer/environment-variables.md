@@ -166,6 +166,10 @@ Set only when this Coordinator is federating with nettrades.ai.
 | `PROMETHEUS_URL` | Prometheus URL | `http://prometheus:9090` | Grafana |
 | `LOG_LEVEL` | Log level | `info` | All |
 | `NETTRADES_JOB_SLOTS` | How many [background jobs](background-jobs.md) one replica does at a time (0–100; 0: none) | `4` | `jobs.py` |
+| `NETTRADES_FILES_DIR` | The folder of the [file store](files.md), a volume. Empty: no file store | `/app/files` in Compose | `file_store.py` |
+| `NETTRADES_FILE_SCANNER` | The malware scanner for uploads (clamd), as host:port. Empty: uploads are not scanned | empty | `files.py` |
+| `NETTRADES_SCAN_MAX_MB` | The largest file the `clamav` service checks; larger ones are refused | `512` | `docker-compose.yaml` |
+| `NETTRADES_CLAMAV_MIRROR` | Where the `clamav` service gets its signatures | `database.clamav.net` | `docker-compose.yaml` |
 
 ### 2.8 WireGuard (when Coordinator runs a mesh)
 

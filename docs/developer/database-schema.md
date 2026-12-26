@@ -119,6 +119,7 @@ LangGraph thread state snapshots for medical/legal screening workflows.
 | `nettrades_node_change` | A record per change of who may join as a NODE: token made or revoked, NODE let in or revoked (#275) | Shipped (0024) |
 | `nettrades_audit` (view) | [Every change record](changes-and-audit.md) of the tables above, with the same columns (#275) | Shipped (0024) |
 | `nettrades_setting`, `nettrades_setting_change` | [Settings](settings-and-retention.md) that an administrator changed, and a record per change (#277) | Shipped (0025) |
+| `nettrades_file`, `nettrades_file_key`, `nettrades_file_change` | [Files](files.md) of a workspace: name, kind, type, size, SHA-256, who and when, never the content; the tenant's data keys, wrapped by OpenBao; a record per upload, refusal and deletion, without names (#274) | Shipped (0026) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

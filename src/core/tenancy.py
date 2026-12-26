@@ -50,12 +50,12 @@ WORKSPACE_ROLES = ("admin", "member")
 KINDS = ("user", "service_account")
 SCOPED_ROLE = "nettrades_workspace_scope"
 # inv: invitations (#261); key: application keys (#179); wgp: WireGuard peers (#265);
-# ntf: notifications (#266)
-PREFIXES = ("tnt", "wsp", "prn", "inv", "key", "wgp", "ntf")
+# ntf: notifications (#266); fil, fky: files and their keys (#274)
+PREFIXES = ("tnt", "wsp", "prn", "inv", "key", "wgp", "ntf", "fil", "fky")
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-_ID = re.compile(r"^(tnt|wsp|prn|inv|key|wgp|ntf)_[0-9A-HJKMNP-TV-Z]{26}$")
+_ID = re.compile(r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky)_[0-9A-HJKMNP-TV-Z]{26}$")
 
 
 # -----------------------------------------------------------------------------

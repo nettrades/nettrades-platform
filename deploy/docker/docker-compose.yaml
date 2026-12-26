@@ -78,6 +78,9 @@ volumes:
   prometheus_data:
   grafana_data:
   langgraph_data:
+  # Uploaded files, encrypted (#274), and the signatures of the scanner.
+  files_data:
+  clamav_data:
   llama_cpp_data:
   asr_models:
   openbao_data:
@@ -375,6 +378,11 @@ services:
       # Inference provider credentials (#180): a separate token that can only
       # manage secret/nettrades-providers/*.
       - OPENBAO_PROVIDER_TOKEN_FILE=/run/provider/openbao_provider_token
+      # The file store (#274): its folder, and the malware scanner as
+      # host:port (clamav:3310 for the service below, or your own clamd).
+      # Without one uploads are not scanned.
+      - NETTRADES_FILES_DIR=/app/files
+      - NETTRADES_FILE_SCANNER=${NETTRADES_FILE_SCANNER:-}
       # Keycloak sign-in (#261): access tokens are checked offline against
       # the realm's keys, fetched from keycloak on the internal network. The
       # API does not wait for Keycloak: while it is down only sign-ins wait.
@@ -390,6 +398,7 @@ services:
     volumes:
       - ./dynamo-data/models:/app/deploy/docker/dynamo-data/models:ro
       - langgraph_data:/app/.langgraph
+      - files_data:/app/files
       - ./rpc.env:/app/deploy/docker/rpc.env
       #- ./.env:/app/deploy/docker/.env:ro
       - ./hub-manifest.json:/app/hub-manifest.json:ro
@@ -486,6 +495,42 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: 3
+
+  # =========================================================================
+  # 6a.1 CLAMAV - malware scanner for uploaded files (#274), optional
+  # =========================================================================
+  # Start it with `docker compose --profile scan up -d clamav`, wait until it
+  # is healthy, then set NETTRADES_FILE_SCANNER=clamav:3310. It needs about
+  # 2 GB of memory, and downloads its signatures: at the first start and once
+  # a day. No host port: clamd has no sign-in. What it is checking is in
+  # memory (tmpfs), never on the disk.
+  # =========================================================================
+  clamav:
+    image: clamav/clamav:1.5.5-debian@sha256:9234a767ae79dcafedd3027e434316a1aba9c57465127b2c65692402efde740a
+    profiles: ["scan"]
+    restart: unless-stopped
+    networks:
+      - internal
+    environment:
+      - CLAMD_CONF_StreamMaxLength=${NETTRADES_SCAN_MAX_MB:-512}M
+      - CLAMD_CONF_MaxFileSize=${NETTRADES_SCAN_MAX_MB:-512}M
+      - CLAMD_CONF_MaxScanSize=${NETTRADES_SCAN_MAX_MB:-512}M
+      # What is too large or too deeply packed to be checked is refused.
+      - CLAMD_CONF_AlertExceedsMax=yes
+      - CLAMD_CONF_TemporaryDirectory=/scan
+      # The organisation's own copy of the signatures, if it has one.
+      - FRESHCLAM_CONF_DatabaseMirror=${NETTRADES_CLAMAV_MIRROR:-database.clamav.net}
+    tmpfs:
+      - /scan:size=2g,mode=1777
+    volumes:
+      - clamav_data:/var/lib/clamav
     security_opt:
       - no-new-privileges:true
     logging:

@@ -45,7 +45,10 @@ MAX_DEPTH = 20  # recursion guard for deeply nested JSON
 # checked the caller's key, and with its own limit. It hands the text to a model
 # and nothing else: no agent and no tool of the Coordinator acts on it, and the
 # caller must get an answer to what they wrote, not to a changed text.
-OWN_BODY = frozenset({"/v1/chat/completions"})
+#
+# The file store (routes/files.py) receives the bytes of a file, whatever its
+# type, has limits of its own and never holds a whole file in memory.
+OWN_BODY = frozenset({"/v1/chat/completions", "/files"})
 
 # Bounded gap instead of an unbounded lazy ``(.*?)``: worst case is O(n * 40).
 _GAP = r"[^\n]{0,40}?"

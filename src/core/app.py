@@ -93,6 +93,7 @@ import changes
 import cluster_models
 import cluster_store
 import db
+import files
 import inference_providers
 import jobs
 import model_rules
@@ -124,6 +125,7 @@ from node_health import get_health_monitor
 from routes import (
     assistants_router,
     audit_router,
+    files_router,
     health_router,
     inference_router,
     invoke_router,
@@ -271,7 +273,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 
 # The modules whose background jobs (@jobs.job) this service does. Importing
 # one makes its jobs known.
-JOB_MODULES = (retention,)
+JOB_MODULES = (retention, files)
 
 
 def _infra_pool():
@@ -335,6 +337,8 @@ async def lifespan(app: FastAPI):
     node_policy.configure(pools.infra)
     # RPC clusters (#24): the scheduler and the supervisor read them here.
     cluster_store.configure(pools.infra)
+    # The file store (#274): its folder, and the key in OpenBao.
+    files.configure_from_env(os.environ)
     # Data-centre inference providers (#180): their keys are in OpenBao under
     # the provider token; their hosts count as the organisation's own.
     inference_providers.configure(
@@ -505,6 +509,7 @@ async def lifespan(app: FastAPI):
         node_policy.configure(None)
         cluster_store.configure(None)
         inference_providers.configure(None)
+        files.configure(None)
         router_policy.reset()
         model_rules.reset()
         rpc_scheduler.end()
@@ -591,6 +596,8 @@ app.include_router(key_files_router)
 app.include_router(jobs_router)
 app.include_router(audit_router)
 app.include_router(settings_router)
+# The files of the workspaces (#274): each route declares require_principal.
+app.include_router(files_router)
 
 
 # =============================================================================

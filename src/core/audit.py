@@ -29,6 +29,7 @@ MAX_LIST = 200
 # The parts of the platform that have change records, as in the view.
 DOMAINS = (
     "application_key",
+    "file",
     "inference_provider",
     "job",
     "key_files",

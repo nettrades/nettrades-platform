@@ -4,6 +4,7 @@
 
 from .assistants import router as assistants_router
 from .audit import router as audit_router
+from .files import router as files_router
 from .health import router as health_router
 from .inference import router as inference_router
 from .invoke import router as invoke_router
@@ -31,5 +32,6 @@ __all__ = [
     "key_files_router",
     "jobs_router",
     "audit_router",
+    "files_router",
     "settings_router",
 ]

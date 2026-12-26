@@ -151,6 +151,7 @@ nav:
       - Background Jobs: developer/background-jobs.md
       - Changes and Audit: developer/changes-and-audit.md
       - Settings and Retention: developer/settings-and-retention.md
+      - Files: developer/files.md
       - AI Router: developer/ai-router.md
       - Which model answers: developer/model-rules.md
       - Backup & Restore: developer/backup-and-restore.md
