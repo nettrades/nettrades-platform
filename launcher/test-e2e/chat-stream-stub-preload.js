@@ -10,7 +10,9 @@
 //       computer belongs to a Coordinator (NT_TEST_ENROLLED);
 //     - nodeConversation… keep the saved chats, as the NODE does, for as long
 //       as the test runs: __chatSaved() gives them, and __chatRefuse(answer)
-//       makes every one of them give that answer (null ends it);
+//       makes every one of them give that answer (null ends it). delete of a
+//       chat says what the organisation allows, as the NODE does (#644);
+//       __chatPolicy changes the policy, __chatLost removes a chat;
 //     - chatInvoke answers for the Coordinator's agent;
 //     - nodeChatStream sends its text as 'node-chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
@@ -43,7 +45,9 @@ const MODELS = JSON.parse(process.env.NT_TEST_MODELS || '["small.gguf"]');
 api.nodeModelAdmission = () => Promise.resolve({ success: true, loaded: MODELS[0] || null,
     models: MODELS.map((id) => ({ id, badge: 'green', name: id === 'known.gguf' ? 'Known 4B' : undefined, thinking: THINKING[id] })) });
 api.isPlatformSetup = () => Promise.resolve(false);
-api.nodePolicyGet = () => Promise.resolve({ success: true, data: { enrolled: process.env.NT_TEST_ENROLLED === '1' } });
+const policy = { enrolled: process.env.NT_TEST_ENROLLED === '1', chats: { delete_days: 0, set_by_organisation: false, unsaved_allowed: true } };
+api.nodePolicyGet = () => Promise.resolve({ success: true, data: policy });
+api.nodePolicySet = (body) => { record('nodePolicySet', [body]); policy.chats.delete_days = body.chat_delete_days; return Promise.resolve({ success: true, data: policy }); };
 api.chatInvoke = (body) => { record('chatInvoke', [body]); return Promise.resolve({ success: true, reply: 'From the **Coordinator**.', active_track: 'rpc', intent: 'general' }); };
 api.onNodeChatText = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
 api.nodeChatStream = (id, body) => {
@@ -71,7 +75,9 @@ const stored = (name, does) => {
         return does(...args) || { success: false, status: 404, data: { error: { message: 'there is no such conversation' } } };
     };
 };
-const about = ({ messages, ...c }) => c;
+const about = ({ messages, ...c }) => ({ delete: 'yes', ...c });
+const kinds = { yes: 'deleted', kept: 'kept', no: 'refused' };
+const drop = (c) => { const how = c.delete || 'yes'; if (how !== 'no') saved.delete(c.id); return kinds[how]; };
 const ok = (data) => ({ success: true, status: 200, data });
 stored('nodeConversations', ({ before, limit }) => ok({ conversations: [...saved.values()].filter((c) => !before || c.changed_at < before)
     .sort((a, b) => (a.changed_at < b.changed_at ? 1 : -1)).slice(0, limit).map(about) }));
@@ -83,11 +89,22 @@ stored('nodeConversationSave', (id, { title, from, messages }) => {
     saved.set(id, c);
     return ok({ conversation: about(c) });
 });
-stored('nodeConversationDelete', (id) => saved.delete(id) && ok(null));
-stored('nodeConversationsDelete', () => { const deleted = saved.size; saved.clear(); return ok({ deleted }); });
+stored('nodeConversationDelete', (id) => {
+    if (!saved.has(id)) return null;
+    const how = drop(saved.get(id));
+    if (how === 'refused') return { success: false, status: 403, data: { error: { message: 'your organisation keeps this conversation' } } };
+    return ok(how === 'kept' ? { kept: true } : null);
+});
+stored('nodeConversationsDelete', () => {
+    const counts = { deleted: 0, kept: 0, refused: 0 };
+    for (const c of [...saved.values()]) counts[drop(c)] += 1;
+    return ok(counts);
+});
 
 contextBridge.exposeInMainWorld('api', api);
 contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
+contextBridge.exposeInMainWorld('__chatPolicy', (more) => { Object.assign(policy, more); });
+contextBridge.exposeInMainWorld('__chatLost', (id) => saved.delete(id));
 contextBridge.exposeInMainWorld('__chatRefuse', (answer) => { refusal = answer; });
 contextBridge.exposeInMainWorld('__chatCalls', () => calls.slice());
 contextBridge.exposeInMainWorld('__chatSend', (count) => {

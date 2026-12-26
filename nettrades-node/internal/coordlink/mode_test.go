@@ -169,3 +169,38 @@ func TestHeartbeaterRecordsTheModelSource(t *testing.T) {
 		}
 	}
 }
+
+// #644: the answer's policy carries the rule for the chats saved on this
+// computer. One without it comes from a Coordinator that has no such rule. A
+// rule that this version doesn't understand removes nothing.
+func TestHeartbeaterRecordsTheRuleForChats(t *testing.T) {
+	var answer atomic.Value
+	h := modeServer(t, &answer)
+	store, err := policy.Open(t.TempDir(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Policy = store
+	unknown := policy.KnownChats(nil)
+	for _, c := range []struct {
+		chats string
+		want  policy.ChatRule
+	}{
+		{``, policy.FreeChats()},
+		{`,"chats":{"keep_days":10,"delete_days":30,"people_delete":"list","unrecorded":true,"hold":false}`,
+			policy.ChatRule{KeepDays: 10, DeleteDays: 30, PeopleDelete: "list", Unrecorded: true}},
+		{`,"chats":{"delete_days":1,"people_delete":"yes","hold":true}`,
+			policy.ChatRule{DeleteDays: 1, PeopleDelete: "yes", Hold: true}},
+		{`,"chats":{"delete_days":1,"people_delete":"sometimes"}`, unknown},
+		{`,"chats":{"delete_days":-1,"people_delete":"yes"}`, unknown},
+		{`,"chats":{}`, unknown},
+	} {
+		answer.Store(`{"status":"ok","policy":{"operational_mode":"sovereign"` + c.chats + `}}`)
+		if err := h.Beat(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if got := store.Effective(time.Now()).Organisation.Chats; got != c.want {
+			t.Errorf("%q: %+v, want %+v", c.chats, got, c.want)
+		}
+	}
+}

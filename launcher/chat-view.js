@@ -157,7 +157,8 @@
         box.append(ui.input, ui.send, ui.stop);
 
         if (!state.talk) state.talk = SavedChats.newTalk();
-        const saved = SavedChats.panel({ talk: () => state.talk, show, fresh });
+        const notice = make('div', 'chat-unsaved', 'This chat isn\'t saved on this computer. It is gone when you open another one or close the Launcher.');
+        const saved = SavedChats.panel({ talk: () => state.talk, show, fresh, notice });
         const lists = button('☰ Chats', 'btn btn-secondary', 'Show or hide the saved chats', () => showList(saved.hidden));
         const showList = (open) => {
             saved.hidden = !open;
@@ -167,7 +168,7 @@
         showList(!state.listHidden);
         controls.prepend(lists);
         const talk = make('div', 'chat-talk');
-        talk.append(ui.list, ui.editing, box, ui.where);
+        talk.append(notice, ui.list, ui.editing, box, ui.where);
         const both = make('div', 'chat-both');
         both.append(saved, talk);
         container.append(make('h2', 'unseen', 'Chat'), controls, both);

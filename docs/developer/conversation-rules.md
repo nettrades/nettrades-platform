@@ -21,6 +21,16 @@ What a rule leaves out (`null`), a wider one says: a kind in a workspace, then t
 
 A hold keeps what it covers, whatever the rules say and whatever people delete: people, workspaces, days, or what these have in common. It counts at once and is named, with a reason. It also holds what belongs to a closed account or an archived workspace. Who ends it says why, and it goes on for seven days. The screen still shows the last 50 that have ended, with both reasons.
 
+## Chats on a NODE
+
+The Launcher saves chats with the models of a computer [on that computer](node-architecture.md#what-the-node-saves-9). On a NODE of the organisation the same rules count for them (#644). Each NODE gets them with the answer to its heartbeat, as `policy.chats`, and keeps them, so they count without a connection too.
+
+- **Which rules:** the one for the whole organisation, and the one for the kind `models`. A NODE doesn't know who uses it or which workspace they are in, so the exceptions of workspaces don't count there.
+- **Which chats:** those that began after the computer joined. Older ones are the person's own.
+- **Holds:** while a hold covers everybody, with or without days, no NODE removes a chat. A hold of some people or workspaces can't cover chats on NODEs; the screen says so.
+- **The person sees it:** the choice of a time in the Launcher is greyed out, with the rule in words, and before a chat is deleted the Launcher says whether the organisation keeps it.
+- **What it can't do:** the chats stay on that computer. The organisation can't read them from the Coordinator, and they are gone when the computer is lost. Someone who has full control of their computer can remove the NODE's data. Where records have to be complete, people should use the web chat, which is kept on the Coordinator.
+
 ## Why nothing is deleted by mistake
 
 - Every change is a new version. One by which more would be deleted counts after seven days. Until then a conversation is deleted only if the version before **and** the new one say so. Administrators and auditors are told, and it can be taken back.

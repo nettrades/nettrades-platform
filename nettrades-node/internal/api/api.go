@@ -178,6 +178,9 @@ type Deps struct {
 	// Policy holds the local settings and the Coordinator's policy (#184).
 	// nil: only Chat Completions is served, and /v1/policy answers 501.
 	Policy *policy.Store
+	// SettingsChanged, if set, is called after a person changed the local
+	// settings.
+	SettingsChanged func()
 	// Now is the clock for the policy; nil means time.Now.
 	Now func() time.Time
 	// Fit runs the memory check for a model without loading it (#102):
@@ -661,6 +664,9 @@ func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if s.d.SettingsChanged != nil {
+		s.d.SettingsChanged()
 	}
 	writeJSON(w, http.StatusOK, s.effective())
 }

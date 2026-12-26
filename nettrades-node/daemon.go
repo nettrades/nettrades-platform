@@ -383,7 +383,11 @@ func runDaemon(ctx context.Context, o options) error {
 	// token still works.
 	var keys api.Keys
 	var conversations api.Conversations
-	var orgKey atomic.Pointer[string] // set when this NODE belongs to an organisation
+	var chats *history.Store
+	// What counts for the saved conversations (#644). Both are set below,
+	// before anything asks.
+	var pol *policy.Store
+	var organisation string
 	saved, err := store.Open(ctx, filepath.Join(o.DataDir, "node.db"))
 	if err != nil {
 		logf("WARNING: conversations aren't saved and application keys are switched off: %v", err)
@@ -395,14 +399,20 @@ func runDaemon(ctx context.Context, o options) error {
 			keys = ks
 		}
 		places := secrets.DataStores(o.DataDir, o.TokenFile != "")
-		conversations = history.New(saved, func(fits func(string) bool, create bool) (string, error) {
+		chats = history.New(saved, func(fits func(string) bool, create bool) (string, error) {
 			return secrets.DataKey(places, fits, create)
-		}, func() string {
-			if k := orgKey.Load(); k != nil {
-				return *k
+		}, func() history.Rules {
+			if pol == nil {
+				return history.Rules{Organisation: organisation, Rule: policy.KnownChats(nil)}
 			}
-			return ""
+			e := pol.Effective(time.Now())
+			r := history.Rules{Organisation: organisation, DeleteDays: e.Chats.DeleteDays, Everywhere: !e.Chats.SetByOrganisation}
+			if e.Organisation != nil {
+				r.Rule = e.Organisation.Chats
+			}
+			return r
 		})
+		conversations = chats
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -471,7 +481,7 @@ func runDaemon(ctx context.Context, o options) error {
 	// Coordinator's last policy, both kept in the data directory. If they
 	// can't be opened, the API serves Chat Completions only and refuses
 	// policy changes.
-	pol, err := policy.Open(o.DataDir, link != nil)
+	pol, err = policy.Open(o.DataDir, link != nil)
 	if err != nil {
 		logf("WARNING: the policy can't be read, so only Chat Completions is served: %v", err)
 		pol = nil
@@ -479,16 +489,28 @@ func runDaemon(ctx context.Context, o options) error {
 	polForCheck.Store(pol)
 	if link != nil {
 		link.Policy = pol
-		orgKey.Store(&link.Enrolment.CoordinatorURL)
+		organisation = link.Enrolment.Organisation()
 		logf("enrolled with the Coordinator at %s as %s", link.Enrolment.CoordinatorURL, link.Enrolment.NodeKey)
 		background.Go(func() {
 			defer close(linkDone)
 			link.Run(runCtx)
 		})
 	}
+	// Conversations whose time has come are removed: now, every hour, and
+	// when the person has changed the time.
+	tidy := make(chan struct{}, 1)
+	if chats != nil {
+		background.Go(func() { tidyChats(runCtx, chats, tidy, logf) })
+	}
 	handler := api.New(api.Deps{
 		Token: tok.Token, Version: Version, Engine: eng, Downloads: dl, BaseCtx: runCtx,
 		Keys: keys, Conversations: conversations, Policy: pol,
+		SettingsChanged: func() {
+			select {
+			case tidy <- struct{}{}:
+			default: // one that waits is enough
+			}
+		},
 		GPUs: gpus.Get,
 		// The memory check without loading (GET /v1/models/fit, #102): for
 		// the model asked, replacing the one running now, if any.
@@ -616,4 +638,26 @@ func runDaemon(ctx context.Context, o options) error {
 	}
 	logf("nettrades-node stopped")
 	return result
+}
+
+// tidyChats removes the saved conversations whose time has come, until ctx ends.
+func tidyChats(ctx context.Context, chats *history.Store, now <-chan struct{}, logf func(string, ...any)) {
+	every := time.NewTicker(time.Hour)
+	defer every.Stop()
+	for {
+		switch n, err := chats.Tidy(ctx); {
+		case ctx.Err() != nil:
+			return
+		case err != nil:
+			logf("WARNING: old conversations could not be deleted, and are tried again in an hour: %v", err)
+		case n > 0:
+			logf("%d saved conversations were deleted: their time had come", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-every.C:
+		case <-now:
+		}
+	}
 }

@@ -40,6 +40,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -146,6 +147,17 @@ type Enrolment struct {
 // Authority is the Coordinator's NODE authority from the enrolment.
 func (e Enrolment) Authority() (*x509.Certificate, error) {
 	return authorityFromPEM(e.CACert)
+}
+
+// Organisation names whose NODE this is, the same after enrolling again and
+// when the Coordinator has moved to another address: its authority tells it.
+func (e Enrolment) Organisation() string {
+	ca, err := e.Authority()
+	if err != nil {
+		return e.CoordinatorURL // only this computer itself, without TLS
+	}
+	sum := sha256.Sum256(ca.Raw)
+	return "ca-" + hex.EncodeToString(sum[:16])
 }
 
 func (e Enrolment) check() error {
@@ -339,6 +351,9 @@ type heartbeatAnswer struct {
 		// before #310): its default, the catalogue, applies. A value that
 		// isn't one of the three is cache only (policy.KnownSource).
 		ModelSource *string `json:"model_source"`
+		// Chats is nil when the Coordinator doesn't send it (one from before
+		// #644): it has no rule for the chats on NODEs.
+		Chats *policy.ChatRule `json:"chats"`
 	} `json:"policy"`
 }
 
@@ -444,6 +459,11 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 		if answer.Policy.ModelSource != nil {
 			org.ModelSource = policy.KnownSource(*answer.Policy.ModelSource)
 		}
+		chats := policy.FreeChats()
+		if answer.Policy.Chats != nil {
+			chats = policy.KnownChats(answer.Policy.Chats)
+		}
+		org.Chats = &chats
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt

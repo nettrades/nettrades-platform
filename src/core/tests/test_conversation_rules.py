@@ -637,3 +637,47 @@ def test_a_person_has_no_way_to_the_rules_in_the_database(setup, mia):
             c.execute("SET LOCAL ROLE nettrades_workspace_scope")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 c.execute(f"SELECT * FROM {table}")
+
+
+# -----------------------------------------------------------------------------
+# The chats on NODEs (#644)
+# -----------------------------------------------------------------------------
+def test_what_nodes_are_told(setup, mia, boss):
+    def told():
+        return run(setup.dsn, cr.for_nodes)
+
+    free = {
+        "keep_days": 0,
+        "delete_days": 0,
+        "people_delete": "yes",
+        "unrecorded": False,
+        "hold": False,
+    }
+    assert told() == free
+    # A rule of a workspace or for agents isn't theirs. One for chats with
+    # models comes before the one for everything.
+    research = setup.workspace()
+    more = (
+        rule(delete_days=90, people_delete="no"),
+        rule(kind="models", keep_days=10, delete_days=30, people_delete="list"),
+        rule(kind="agents", delete_days=5),
+        rule(workspace_id=research, delete_days=1, unrecorded=True),
+    )
+    choose(setup, boss, *more)
+    # What deletes more waits seven days for NODEs too, the rest counts now.
+    assert told() == free | {"keep_days": 10, "people_delete": "list"}
+    the_days_pass(setup)
+    now = free | {"keep_days": 10, "delete_days": 30, "people_delete": "list"}
+    assert told() == now
+
+    # A NODE can't know whom or which workspace a hold names.
+    hold(setup, boss, people=[mia[1]])
+    hold(setup, boss, workspaces=[research])
+    assert told() == now
+    held = hold(setup, boss, everything=True)
+    assert told() == now | {"hold": True}
+    why = {"reason": "The claim is settled"}
+    setup.client.post(f"{URL}/holds/{held}/end", headers=boss, json=why)
+    assert told() == now | {"hold": True}  # it goes on for seven days
+    the_days_pass(setup)
+    assert told() == now

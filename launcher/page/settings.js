@@ -6,7 +6,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, state, views, head, action, chip, facts, setting, versionLabel, ask, reason, showToast, showWelcome, switchTab, setViewLevel, updateText, majorButtons, restartForUpdate, openDeployStep, forgetDownloadPrefs,
+/* global askFirst, h, fill, state, views, head, action, chip, facts, setting, versionLabel, ask, reason, showToast, showWelcome, switchTab, setViewLevel, updateText, majorButtons, restartForUpdate, openDeployStep, forgetDownloadPrefs,
    DownloadSites, ModeSwitch, PolicyView, SellingView */
 /* exported operationalMode */
 
@@ -130,9 +130,29 @@ function operationalMode(where) {
     return panel;
 }
 
-views.privacy = page('Privacy', 'Where your questions and files may go. Nothing leaves this computer unless you choose it here.', async () => {
+/** How long the chats on this computer are kept (#644). Greyed out where the organisation decides. */
+function chatTime(r, again) {
+    const v = PolicyView.chatsView(r);
+    if (!v.ok) return setting('Delete chats automatically', `This can't be shown now: ${r.success ? 'the NODE doesn\'t say' : reason(r)}`);
+    const times = v.locked || PolicyView.CHAT_TIMES.some(([n]) => n === v.days) ? PolicyView.CHAT_TIMES : [...PolicyView.CHAT_TIMES, [v.days, PolicyView.chatTime(v.days)]];
+    const select = h('select', { id: 'chat-delete-days', 'aria-label': 'Delete chats automatically', change: async () => {
+        const days = Number(select.value);
+        const sooner = days && (!v.days || days < v.days);
+        if (sooner && !await askFirst('Delete old chats?', `Chats whose last message is older than ${PolicyView.chatTime(days)} are deleted from this computer now, for good. Later ones follow when their time has come.`, 'Delete them', 'btn-danger')) { select.value = String(v.days); return; }
+        const r2 = await ask('nodePolicySet', { chat_delete_days: days });
+        showToast(r2.success ? 'Saved' : `Not saved: ${reason(r2)}`, r2.success ? 'success' : 'error', r2.success ? 3000 : 9000);
+        await again();
+    } }, times.map(([n, words]) => h('option', { value: String(n) }, words)));
+    select.value = String(v.days);
+    select.disabled = v.locked;
+    if (v.locked) fill(select, h('option', {}, 'Set by your organisation'));
+    return setting('Delete chats automatically', v.locked ? `${v.rule} This counts for chats that began after this computer joined it. Older ones are yours, and you can delete them.`
+        : 'So long after the last message. Your chats are saved on this computer only, encrypted.', select);
+}
+
+views.privacy = page('Privacy', 'Where your questions and files may go. Nothing leaves this computer unless you choose it here.', async (again) => {
     const v = SellingView.viewOf(await ask('nodeSellingEligibility'));
-    return [operationalMode('computer'),
+    return [operationalMode('computer'), h('h3', {}, 'Your chats'), rows(chatTime(await ask('nodePolicyGet'), again)),
         h('section', { class: 'card', id: 'node-selling-section' }, h('div', { class: 'card-head' }, h('h3', {}, 'Selling spare computing'), chip(v.title, v.state === 'yes' ? 'good' : '')),
             h('p', { class: 'muted' }, v.detail), v.reasons.length > 0 && h('ul', { class: 'plain' }, v.reasons.map((text) => h('li', {}, text))),
             h('p', { class: 'muted' }, 'Selling is off, and nobody can turn it on yet. It comes with the marketplace.'))];

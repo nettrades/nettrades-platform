@@ -43,6 +43,7 @@
     "test:model-rule": "electron test-e2e/model-rule.js",
     "test:chat-box": "electron test-e2e/chat-box.js",
     "test:saved-chats": "electron test-e2e/saved-chats.js",
+    "test:chat-rules": "electron test-e2e/chat-rules.js",
     "test:major-version": "electron test-e2e/major-version.js",
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:web-pages": "electron test-e2e/web-pages.js",

@@ -22,6 +22,16 @@ At first you see what you need on your own computer. **Show all screens**, at th
 
 ![The Models screen, with the model that suits this computer first](../screenshots/launcher-models.png)
 
+## Your chats
+
+They are saved on this computer only, encrypted, so that you can go on later.
+
+- **Delete one** with ✕, **some** with *Choose some…*, or all of them. Deleted chats can't be brought back.
+- **Delete them automatically:** choose a time under **Settings, Privacy**, such as 90 days after the last message. At first nothing is deleted by itself.
+- **New chat without saving** is kept nowhere. It's gone when you open another one or close the Launcher.
+
+**In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
+
 ## Updates
 
 New versions come by themselves, in the background, and are installed when you close NETTRADES. Your chats, models and settings stay.

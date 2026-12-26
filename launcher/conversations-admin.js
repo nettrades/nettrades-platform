@@ -65,6 +65,9 @@
         return parts.length ? `Conversations ${parts.join(', ')}` : 'All conversations';
     }
 
+    // A NODE doesn't know who uses it (#644).
+    const NOT_ON_NODES = 'A hold of some people or workspaces doesn\'t cover chats that they saved on their own computers with a NODE. A hold of everything, or of some days, does: then no NODE removes a chat.';
+
     /** How many conversations a change deletes. */
     function many(n, more) {
         if (!n) return 'more conversations than can be counted here that are';
@@ -229,6 +232,7 @@
                 h('h4', {}, 'How long they are kept'),
                 h('ul', { class: 'conversations-list' }, ruleRow(whole || everyone, Boolean(whole)), data.rules.filter((r) => r !== whole).map((r) => ruleRow(r, true))),
                 data.rules.length > 1 && h('p', { class: 'conversations-hint' }, 'The narrower rule counts, but the longest time that they have to be kept always does.'),
+                h('p', { class: 'conversations-hint' }, 'The rules for the whole organisation, and those for conversations with AI models, also count for the chats that people save on their own computers with a NODE. A NODE doesn\'t know workspaces, so exceptions for them don\'t count there.'),
                 making);
         }
 
@@ -307,6 +311,7 @@
                 h('h4', {}, 'Holds'),
                 h('p', { class: 'conversations-hint' }, 'For a legal matter. What a hold covers isn\'t deleted, whatever the rules say and whatever people delete.'),
                 data.rules.some((r) => r.unrecorded) && h('p', { class: 'conversations-hint conversations-look' }, '⚠️ Chats without a record are allowed. A hold can\'t cover them, because nobody keeps them.'),
+                data.holds.some((x) => x.people.length || x.workspaces.length) && h('p', { class: 'conversations-hint conversations-look' }, `⚠️ ${NOT_ON_NODES}`),
                 data.holds.length ? h('ul', { class: 'conversations-list' }, data.holds.map(holdRow)) : h('p', {}, 'There is none.'),
                 data.past_holds.length > 0 && h('details', {}, h('summary', {}, 'Holds that have ended'), h('ul', { class: 'conversations-list' },
                     data.past_holds.map((hold) => h('li', {}, holdSaid(hold, `Until ${day(hold.ends_at)}. Ended by ${hold.ended_by}.`))))),
@@ -345,7 +350,7 @@
         return h('div', { class: 'conversations-admin conversations-notice' }, h('p', {}, `⚠️ ${REMINDER}`), button('Choose now', open));
     }
 
-    const api = { button, covers, failure, field, finder, length, many, panel, reminder, submit, told, undecided, whose };
+    const api = { NOT_ON_NODES, button, covers, failure, field, finder, length, many, panel, reminder, submit, told, undecided, whose };
     root.ConversationsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

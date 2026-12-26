@@ -11,6 +11,11 @@
 //	The id is a UUID that the caller makes. Sending the same again changes
 //	nothing, so a caller that got no answer can repeat it.
 //
+//	DELETE /v1/conversations/{id} answers 204 when it is removed for good, 200
+//	{"kept": true} when it left the list and the organisation's rule keeps it for
+//	a time, and 403 when the organisation doesn't allow it (#644).
+//	DELETE /v1/conversations says how many of each.
+//
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -35,8 +40,8 @@ type Conversations interface {
 	Save(ctx context.Context, id, title string, from int, messages []history.Message) (history.Conversation, error)
 	List(ctx context.Context, before *history.Conversation, limit int) ([]history.Conversation, error)
 	Get(ctx context.Context, id string) (history.Conversation, []history.Message, error)
-	Delete(ctx context.Context, id string) error
-	DeleteAll(ctx context.Context) (int64, error)
+	Delete(ctx context.Context, id string) (kept bool, err error)
+	DeleteAll(ctx context.Context) (history.Deleted, error)
 }
 
 // conversations gives the store, or answers that there is none.
@@ -58,6 +63,8 @@ func conversationErr(w http.ResponseWriter, err error) {
 		code = http.StatusNotFound
 	case errors.Is(err, history.ErrPlace):
 		code = http.StatusConflict
+	case errors.Is(err, history.ErrKept):
+		code = http.StatusForbidden
 	case errors.Is(err, history.ErrLocked):
 		code = http.StatusServiceUnavailable
 	}
@@ -145,8 +152,13 @@ func (s *Server) deleteConversation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := c.Delete(r.Context(), r.PathValue("id")); err != nil {
+	kept, err := c.Delete(r.Context(), r.PathValue("id"))
+	if err != nil {
 		conversationErr(w, err)
+		return
+	}
+	if kept {
+		writeJSON(w, http.StatusOK, map[string]bool{"kept": true})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -157,10 +169,10 @@ func (s *Server) deleteConversations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	n, err := c.DeleteAll(r.Context())
+	deleted, err := c.DeleteAll(r.Context())
 	if err != nil {
 		conversationErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]int64{"deleted": n})
+	writeJSON(w, http.StatusOK, deleted)
 }

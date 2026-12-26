@@ -130,7 +130,7 @@ The Node tier has **no PostgreSQL**. The NODE's daemon has one SQLite file, `nod
 
 | Table | What for |
 |---|---|
-| `conversation`, `message` | The Launcher's chats with the models on this computer; titles and messages are encrypted |
+| `conversation`, `message` | The Launcher's chats with the models on this computer; titles and messages are encrypted. `hidden_at`: a person deleted it, and the organisation's rule still keeps it (#644) |
 | `app_key` | Application keys for the local API: the hash of each, never the key |
 | `note` | Single values, such as which key the conversations have |
 

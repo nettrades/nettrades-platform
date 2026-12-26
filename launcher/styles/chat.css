@@ -36,7 +36,11 @@
 .saved-list > .btn-plain { margin: 12px 8px; font-size: 13px; }
 .saved-note { padding: 6px 8px; font-size: 13px; color: var(--muted); }
 .saved-note.bad { color: var(--warning); }
-.saved-foot { padding: 0 8px; font-size: 13px; }
+.saved-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 8px; font-size: 13px; }
+.saved-foot .saved-note { flex-basis: 100%; padding: 0; font-size: 12px; }
+.saved-chats > .btn-plain { padding: 0 8px; font-size: 13px; text-align: start; }
+.saved-chats .saved-pick { flex: none; width: 16px; margin: 0 0 0 8px; }
+.chat-unsaved { padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px dashed var(--border); }
 .chat-temperature { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 
 .chat-messages { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; padding: 22px var(--column); overflow-y: auto; }

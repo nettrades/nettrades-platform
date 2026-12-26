@@ -159,7 +159,7 @@ class Rules:
         everywhere = _named(*(v["rules"] for v in self.versions))
         return _longest(self.days(w, kind, False) for w in everywhere)
 
-    def for_people(self, workspace_id: str, kind: str) -> dict:
+    def for_people(self, workspace_id: Optional[str], kind: str) -> dict:
         """What a person is told, and what they may do."""
         every = self._all(workspace_id, kind)
         return {
@@ -171,7 +171,7 @@ class Rules:
             "unrecorded": self.unrecorded(workspace_id, kind),
         }
 
-    def unrecorded(self, workspace_id: str, kind: str) -> bool:
+    def unrecorded(self, workspace_id: Optional[str], kind: str) -> bool:
         """Whether people may ask without a conversation that is kept. It
         deletes nothing, so what was said last counts at once."""
         return said(self.versions[-1]["rules"], workspace_id, kind).unrecorded
@@ -275,6 +275,23 @@ async def load(cur) -> Rules:
 async def current(pool) -> Rules:
     async with pool.connection() as conn, conn.cursor() as cur:
         return await load(cur)
+
+
+async def for_nodes(pool) -> dict:
+    """The rule for the chats that are saved on NODEs (#644), and whether
+    nothing may be removed there now. Raises when it can't be read.
+
+    A NODE doesn't know people or workspaces. So the rules of the whole
+    organisation count for it, and a hold that covers everybody."""
+    async with pool.connection() as conn, conn.cursor() as cur:
+        said_now = (await load(cur)).for_people(None, "models")
+        await cur.execute(
+            "SELECT EXISTS (SELECT 1 FROM nettrades_conversation_hold h"
+            f" WHERE {_ACTIVE} AND h.people = '{{}}' AND h.workspaces = '{{}}')"
+        )
+        found = await cur.fetchone()
+    held = next(iter(found.values())) if isinstance(found, dict) else found[0]
+    return said_now | {"delete_days": said_now["delete_days"] or 0, "hold": held}
 
 
 async def _record(cur, action: str, target: str, detail: dict, by: str) -> None:

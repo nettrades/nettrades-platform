@@ -17,6 +17,10 @@
 #                         only, the default) or cache (the Coordinator's
 #                         model cache only, nothing from the internet).
 #
+#   With it goes the rule for the chats that people save on their NODEs
+#   (#644). It is no part of this policy: it comes from the rules for
+#   conversations (conversation_rules.py), which have a screen of their own.
+#
 #   Stored in nettrades_infra (migrations 0005 and 0010), one row, with a change
 #   record written in the same transaction as each change. The heartbeat
 #   answer carries it (for_nodes()); the NODE applies "stricter wins" with
@@ -24,7 +28,8 @@
 #
 #   Fail closed: a policy that can't be read is sent as every format off
 #   and models from the cache only, so a NODE never serves or downloads
-#   more than the administrator allowed. The NODE's
+#   more than the administrator allowed. While the rule for chats can't be
+#   read, NODEs remove none. The NODE's
 #   own operational mode fails closed separately (operational_mode.py).
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
@@ -33,9 +38,12 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any, Optional
 
 from psycopg.rows import dict_row
+
+import conversation_rules
 
 _logger = logging.getLogger(__name__)
 
@@ -47,13 +55,27 @@ MODEL_SOURCES = ("internet", "catalogue", "cache")
 MODEL_SOURCE_DEFAULT = "catalogue"
 _KEYS = {"api_formats", "mode_lapse_seconds", "model_source"}
 
+# What NODEs do with chats while the rule can't be read: a person's delete
+# takes a chat off the list, and nothing is removed.
+CHATS_UNREADABLE = {
+    "keep_days": 0,
+    "delete_days": 0,
+    "people_delete": "list",
+    "unrecorded": False,
+    "hold": True,
+}
+# Every heartbeat of every NODE asks for the rule, so it is read again after
+# this many seconds only. A NODE hears of a change with its next heartbeat.
+CHATS_FOR_SECONDS = 5.0
+
 _pool: Optional[Any] = None
+_chats: Optional[tuple[float, dict]] = None  # until when it is used, the rule
 
 
 def configure(pool) -> None:
     """Set the nettrades_infra pool for_nodes() reads; None to unset."""
-    global _pool
-    _pool = pool
+    global _pool, _chats
+    _pool, _chats = pool, None
 
 
 def strictest() -> dict:
@@ -134,10 +156,31 @@ async def read(pool) -> dict:
     return _from_row(row)
 
 
+async def _rule_for_chats() -> dict:
+    global _chats
+    now = time.monotonic()
+    if _chats is None or now >= _chats[0]:
+        if _pool is None:
+            return CHATS_UNREADABLE
+        try:
+            rule = await conversation_rules.for_nodes(_pool)
+        except Exception as e:  # an old answer isn't used longer: a hold may be new
+            _logger.error(
+                "rules for conversations unreadable, NODEs remove no chats: %s", e
+            )
+            return CHATS_UNREADABLE
+        _chats = (now + CHATS_FOR_SECONDS, rule)
+    return _chats[1]
+
+
 async def for_nodes() -> dict:
     """The policy for the heartbeat answer; the strictest if unreadable.
     A stored model source that isn't one of MODEL_SOURCES (the CHECK makes
     that impossible) is sent as the strictest, never passed through."""
+    return {**(await _policy_for_nodes()), "chats": await _rule_for_chats()}
+
+
+async def _policy_for_nodes() -> dict:
     if _pool is None:
         return strictest()
     try:
