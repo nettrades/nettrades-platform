@@ -144,6 +144,7 @@ nav:
       - Troubleshooting: developer/troubleshooting.md
       - Core Models: developer/core-models.md
       - Style Guide: developer/style-guide.md
+      - Testing Strategy: developer/testing-strategy.md
       - FAQ: developer/faq.md
       - System Requirements: developer/system-requirements.md
       - Single VM Deployment: developer/single-vm-deployment.md
