@@ -99,12 +99,11 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
 | `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migration 0015). |
 | `notifications.py`, `routes/notifications.py` | Notifications in `nettrades_infra` (migration 0016); `/notifications` for the signed-in principal. |
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
-| `tools/__init__.py` | Exports `get_inference_backend`. |
-| `tools/inference.py` | Detects Dynamo health in a background thread; returns GPU or CPU. |
-| `tools/llm_factory.py` | `LLMFactory.get_llm(company_id, intent)` — reads from `nettrades.llm.company.config`. |
+| `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
+| `engine_kinds.py` | What each kind of engine can do with models, in words for the administrator. |
+| `tools/llm_factory.py` | The chat client for the Coordinator's own engine (`LLM_BASE_URL`), used by `placement.py`. |
 | `tools/odoo_tools.py` | Async JSON-RPC helpers for Odoo models. |
 | `tools/ros2_tools.py` | ROS2 telemetry. **Uses `self.env` outside a model — needs restructuring.** |
-| `tools/inference_tools.py` | Route selection helper. |
 | `odoo_proxy/main.py` | FastAPI proxy. **Whitelist not enforced in `/jsonrpc`.** |
 | `odoo_proxy/auth.py` | `/auth/login`, `/auth/logout`, `/auth/status`. **Sessions not stored.** |
 | `odoo_proxy/mode.py` | Red/Yellow/Green modes. |
@@ -195,7 +194,7 @@ with `llm.training.dataset` / `llm.training.job` (from the third-party
   `odoo-modules/nettrades_gpu_admin/controllers/main.py`.
 - **"Where does the health monitor run?"** → `src/core/node_health.py`,
   started in `src/core/app.py` lifespan.
-- **"How does the supervisor choose a backend?"** → `_select_inference_track()`
+- **"Which model answers, and on which engine?"** → `placement.py` (`plan()`), under the rule of `model_rules.py`
   in `src/core/supervisor.py`.
 - **"Where is the self-improving loop?"** → `odoo-modules/nettrades_self_improving/`,
   primarily `models/loop_orchestrator.py`.

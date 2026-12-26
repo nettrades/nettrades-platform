@@ -18,7 +18,7 @@
 
 services:
   llama-cpp:
-    image: ${LLAMA_CPP_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda-b13709@sha256:c2a5213104868a3620e65d19d7610433783f59bdd08595425d9b7b3f47acf631}
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
     environment:
       - LLAMA_SERVER_MODEL=/models/${MODEL_FILE:-Fanar-1-9B-Instruct.Q4_K_M.gguf}
       - LLAMA_SERVER_HOST=0.0.0.0
@@ -45,7 +45,7 @@ services:
               capabilities: [gpu]
 
   llama-asr:
-    image: ${LLAMA_ASR_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda-b13709@sha256:c2a5213104868a3620e65d19d7610433783f59bdd08595425d9b7b3f47acf631}
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda
     deploy:
       resources:
         reservations:

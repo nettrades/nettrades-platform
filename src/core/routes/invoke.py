@@ -50,28 +50,15 @@ async def invoke(
     - 401: missing or invalid API key
     - 422: missing required field
     - 500: unexpected failure inside the graph
-    - 503: the pinned inference track is temporarily unreachable
-           (see ClusterRecovering below). The response carries a
-           Retry-After header so the client can back off and retry.
+    - 503: only the RPC cluster has the model of this request, and it is
+           away for a moment. The Retry-After header says when to ask again.
 
-    CLUSTER RECOVERY POLICY (2026-10):
-    When a session is pinned to the RPC track (state["inference_track"]
-    == "rpc") and the RPC cluster is temporarily unreachable, the
-    supervisor raises ClusterRecovering rather than silently falling
-    back to local inference.
-
-    Silent fallback was rejected because:
-      - The RPC cluster serves a larger model than the local fallback.
-      - Mid-conversation downgrade produces visibly worse answers and
-        can introduce factual inconsistencies between turns.
-      - Users cannot tell that the backend changed, so they interpret
-        the quality drop as a bug.
-
-    Failing loudly is the correct behaviour. The user sees a clear
-    message, retries once the cluster has recovered (typically within
-    tens of seconds, because the scheduler starts it again with the
-    computers that are left), and the conversation
-    continues from the last checkpoint.
+    While the RPC cluster is away, no other model answers in its place
+    unless the administrator allows it: people couldn't tell, and would take
+    a different answer for a fault. The cluster is usually back within a
+    minute, because it starts again with the computers that are left. The
+    conversation is kept: the same thread_id goes on after its last complete
+    answer.
     """
     DISABLE_AUTH = os.getenv("DISABLE_AUTH", "false").lower() == "true"
     state_of_request = getattr(request, "state", None)
@@ -121,7 +108,6 @@ async def invoke(
             body = request.state._sanitised_body
         else:
             body = await request.json()
-        logger.debug(f"Request body: {body}")
     except Exception as e:
         logger.error(f"Failed to parse request body: {e}")
         raise HTTPException(
@@ -148,8 +134,9 @@ async def invoke(
     if config.get("configurable", {}).get("thread_id"):
         state["thread_id"] = config["configurable"]["thread_id"]
 
-    # Tests may ask for a track. A conversation that has used the RPC
-    # cluster is tied to it anyway (supervisor._stay_with_the_cluster).
+    # A rehearsal may ask for a track (scripts/rehearse-demo.sh). Only a
+    # remote one is a wish of its own, and the operational mode decides about
+    # it. The others are names for what the AI Router decides by the model.
     _force = state.pop("_force_track", None)
     if _force and not state.get("inference_track"):
         state["inference_track"] = _force
@@ -178,21 +165,9 @@ async def invoke(
         return result
 
     except ClusterRecovering as e:
-        # ---------------------------------------------------------------------
-        # FAIL LOUDLY. Do NOT fall back to local inference.
-        # ---------------------------------------------------------------------
-        # The supervisor has detected that the pinned RPC cluster is
-        # temporarily unreachable and has decided, correctly, that
-        # silent downgrade is worse than an explicit error. We surface
-        # that decision to the client with a 503 and a Retry-After hint.
-        #
-        # The client UI should:
-        #   1. Show the error message to the user.
-        #   2. Disable the send button for `Retry-After` seconds.
-        #   3. Re-enable it, so the user can retry with the same
-        #      thread_id. The checkpointer preserves the full
-        #      conversation transcript; the retry continues from the
-        #      last completed turn.
+        # Only the RPC cluster has the model, and it is away. A page that
+        # shows this lets the person ask again after Retry-After seconds,
+        # with the same thread_id: the conversation is kept.
         logger.warning(f"Cluster recovering: {e}")
         raise cluster_recovering(e)
 

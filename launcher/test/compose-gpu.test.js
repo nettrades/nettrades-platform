@@ -45,11 +45,10 @@ test('overlay file is appended only on GPU hosts and only if it exists', () => {
 test('env defaults follow the GPU state and explicit user values win', () => {
     const cpu = g.composeEnv({ gpu: false, env: {} });
     assert.strictEqual(cpu.LLAMA_N_GPU_LAYERS, '0');
-    // The compose files say which image and which version, not the Launcher.
-    assert.ok(!('LLAMA_CPP_IMAGE' in cpu) && !('LLAMA_ASR_IMAGE' in cpu));
+    assert.strictEqual(cpu.LLAMA_CPP_IMAGE, g.CPU_IMAGE);
     const gpu = g.composeEnv({ gpu: true, env: {} });
     assert.strictEqual(gpu.LLAMA_N_GPU_LAYERS, '99');
-    assert.ok(!('LLAMA_CPP_IMAGE' in gpu) && !('LLAMA_ASR_IMAGE' in gpu));
+    assert.strictEqual(gpu.LLAMA_CPP_IMAGE, g.CUDA_IMAGE);
     const user = g.composeEnv({ gpu: true, env: { LLAMA_N_GPU_LAYERS: '20', LLAMA_CPP_IMAGE: 'x:y', KEEP: '1' } });
     assert.strictEqual(user.LLAMA_N_GPU_LAYERS, '20');
     assert.strictEqual(user.LLAMA_CPP_IMAGE, 'x:y');

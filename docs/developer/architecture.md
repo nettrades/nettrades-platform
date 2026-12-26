@@ -25,7 +25,7 @@ The diagrams below describe the system as it was on 2026-12-05. Since then:
 |---|---|
 | ADR-043 Odoo exit | §4 and §10: Odoo leaves the Coordinator and the HUB. `odoo-proxy` becomes the `connector-gateway`, and Odoo is one connected system. NODEs never use Odoo. |
 | ADR-044 Application access | §13: shared `LANGGRAPH_API_KEY` and `PROXY_API_KEY` give way to scoped `ntk_` application keys and service identities. Departments become workspaces on one Coordinator. |
-| ADR-045 Providers and placement | §6 and §7: the operational mode (100% Sovereign AI, Hybrid Mode, Cloud, unchanged) becomes a hard sovereignty limit, set only by the administrator, 100% Sovereign AI by default, enforced where requests leave the Coordinator. Within it, the administrator's preferences for cost, quality and speed choose the provider, and the fixed track order becomes the default order. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
+| ADR-045 Providers and placement | §6 and §7: the operational mode (100% Sovereign AI, Hybrid Mode, Cloud, unchanged) becomes a hard sovereignty limit, set only by the administrator, 100% Sovereign AI by default, enforced where requests leave the Coordinator. Within it, the administrator's rule says which models may answer ([Which model answers](model-rules.md)), and the administrator's preferences for cost, quality and speed choose the provider; the fixed track order becomes the default order. Dynamo is a registered provider behind an authenticating gateway. Model identity, priority classes, per-turn affinity, quotas, budgets, overflow and external AI providers. |
 | ADR-046 Host safety | NODEs on desktops people use: modes, quiet hours, no record of anyone's activity. |
 | ADR-047 One NODE daemon | §9: the GPU worker becomes a role of the Go NODE daemon, and `spoke-agent.py` is retired. |
 | ADR-048 NODE fleet | §9: NODEs find their Coordinator and enrol by pairing code or fleet token. Machine-wide model store, and a model cache on the Coordinator. |
@@ -184,7 +184,7 @@ sequenceDiagram
     participant N1 as Node (RPC worker)
     participant N2 as Node (Dynamo)
     U->>C: POST /v1/chat/completions
-    C->>N1: pinned RPC request
+    C->>N1: request for the cluster's model
     N1--xN1: node dies
     C->>C: Tier 2 — same-model fallback
     C->>N2: retry on Dynamo
@@ -212,7 +212,7 @@ Odoo is one optional connector. It is not the identity provider, not the secrets
 
 ## 5. Diagram 3 — Supervisor graph (internal)
 
-The LangGraph supervisor is a five-node graph. Every request traverses it in order (a medical or legal question that lacks something ends after `medical_screening`, with a question back to the person). The engine is chosen first: every later step asks the one that answers in the end, and a conversation whose RPC cluster is away is told at once. This is the internal shape of the `LG` box in Diagram 1.
+The LangGraph supervisor is a five-node graph. Every request traverses it in order (a medical or legal question that lacks something ends after `medical_screening`, with a question back to the person). The model and its engine are looked up first, so a request whose model nobody can serve now is told at once. Every later question to a model, by the graph or by an agent, goes through the [AI Router](ai-router.md) (`placement.ask()`), under the administrator's [rule](model-rules.md). This is the internal shape of the `LG` box in Diagram 1.
 
 ```mermaid
 flowchart TB
@@ -240,7 +240,7 @@ flowchart TB
 
     START --> BRIDGE
     BRIDGE -->|"track selected<br/>(dynamo | rpc | local | remote)"| CLASSIFY
-    BRIDGE -.->|"ClusterRecovering<br/>if pinned RPC unreachable<br/>and no fallback allowed"| INVOKE
+    BRIDGE -.->|"ClusterRecovering<br/>if only the RPC cluster has<br/>the model, it is away, and<br/>no fallback is allowed"| INVOKE
     CLASSIFY -->|"image_base64 present"| SUB_VISION
     CLASSIFY --> SCREEN
     SCREEN -->|"screening_done=false<br/>(a question back)"| POST
@@ -270,77 +270,74 @@ Node responsibilities:
 
 | Node | File | What it does |
 |---|---|---|
-| bridge_route | supervisor.py::bridge_route | Calls _get_available_hardware(company_id) and _select_inference_track(state, hardware), and sets state["inference_track"]. Raises ClusterRecovering if Tier 6 fires. |
-| classify | supervisor.py::classify | Extracts the last user message. Runs a keyword override table first, then asks the engine of the track. Produces state["intent"]. |
+| bridge_route | supervisor.py::bridge_route | Asks the AI Router which model answers, and where (`_select_inference_track`), and sets state["inference_track"], the name of that decision. Raises ClusterRecovering if Tier 6 fires. |
+| classify | supervisor.py::classify | Extracts the last user message. Runs a keyword override table first, then asks the model. Produces state["intent"]. |
 | medical_screening | supervisor.py::medical_screening | For medical/legal intents: asks the person for what the answer depends on. That question is the answer of the turn; the reply comes with the next one. Not after MAX_FOLLOWUP_ROUNDS=3 answers. |
-| route | supervisor.py::route | Dispatches to the sub-agent named by state["intent"]. A general question goes to the RPC cluster when the conversation runs there, otherwise to placement.answer(). |
+| route | supervisor.py::route | Dispatches to the sub-agent named by state["intent"]. A general question goes to `placement.answer()`; the agents ask with `placement.ask()`. Both use the same model, rule and engines. |
 | post_process | supervisor.py::post_process | Records the episode for the self-improving loop. Skips recording for remote-routed requests. |
 
 The sub-agent dispatch is inside route, not a graph node. The sub-agents are separate compiled graphs; route calls await sub_agent.ainvoke(state). The dispatch order in supervisor.py::route has one documented quirk — the gpu_marketplace check must come before the gpu_management check, or marketplace requests get routed to the GPU manager. This is fixed in the current code (see the comment in route).
 
-Where the fail-loud policy lives. Only two nodes raise ClusterRecovering: bridge_route when the conversation's cluster is away, and route when it breaks during the answer. `/invoke`, `/runs` and `/threads/{id}/runs` catch it and return HTTP 503 with Retry-After: 30. Nothing else in the graph blocks, retries, or downgrades on failover. See [Failover hierarchy](FAILOVER-HIERARCHY.md).
+Where the fail-loud policy lives. `ClusterRecovering` comes from the AI Router (`placement.py`): only the RPC cluster has the model of the request, and it is away. bridge_route raises it before anything was asked, once the cluster's failover settings have nothing to offer; the later nodes pass it on when the cluster breaks during an answer. `/invoke`, `/runs` and `/threads/{id}/runs` catch it and return HTTP 503 with Retry-After: 30. Nothing else in the graph blocks, retries, or downgrades on failover. See [Failover hierarchy](FAILOVER-HIERARCHY.md).
 
-## 6. Diagram 4 — Inference track selection (initial routing)
+## 6. Diagram 4 — Which model answers, and where
 
-This is the decision tree inside `_select_inference_track` (called from `bridge_route`). It runs once per request and produces the `inference_track` that the sub-agents use for the LLM call. (Requests to the inference API don't pass here: the [AI Router](ai-router.md) places them.)
+Every question to a model goes through the [AI Router](ai-router.md) (`placement.py`): the requests of the inference API, and those of the supervisor graph and its agents. It decides in this order. The deployment shapes behind it (one computer, a cluster, a data centre) are in [Who chooses the model](model-rules.md#who-chooses-the-model).
 
 ```mermaid
 flowchart TB
-    REQ(["Request arrives at<br/>_select_inference_track(state, hardware)"])
+    REQ(["A question to a model<br/>(it may name one, or auto)"])
 
-    PIN{"state.inference_track<br/>already set?<br/>(session affinity)"}
+    RULE{"The administrator's rule:<br/>may this model answer?"}
+    REFUSED(["403: the rule doesn't allow it"])
+    MODEL["The model: the one asked for,<br/>or the rule's, or the installation's<br/>default (the model of a started cluster)"]
 
-    DYN_FIT{"model_size_bytes<br/>fits in<br/>hardware.dynamo_vram_mb?"}
-    RPC_RUNS{"Has the administrator<br/>started an RPC cluster,<br/>and can it answer now?"}
+    WHO{"Which engines have this model<br/>and may get this request?<br/>(mode, data class, enabled,<br/>pictures, length)"}
+    ORDER["Their order: the last turn's engine,<br/>free NODEs, then the shortest<br/>expected time"]
+    ANSWER(["The first one that answers.<br/>The next one if it fails<br/>before its first word"])
 
-    PREFLIGHT{"pinned == 'rpc'?<br/>pre_generation_check:<br/>engine ready, every<br/>computer online?"}
-    FAILOVER["Evaluate failover<br/>policy (see Diagram 5)"]
+    AWAY{"Only the RPC cluster<br/>has it, and it is away?"}
+    TIERS["Agents' graph: the cluster's<br/>failover settings (Diagram 5)"]
+    WAIT(["503, Retry-After: 30"])
+    NONE(["503 or 422 with the reason"])
 
-    USE_PIN["track = pinned<br/>(use it)"]
-    USE_DYN["track = dynamo"]
-    USE_RPC["track = rpc"]
-    USE_LOC["track = local"]
-
-    REC(["Return track<br/>(recorded in routing event buffer)"])
-
-    REQ --> PIN
-    PIN -->|"yes"| PREFLIGHT
-    PIN -->|"no"| DYN_FIT
-
-    DYN_FIT -->|"yes"| USE_DYN
-    DYN_FIT -->|"no"| RPC_RUNS
-    RPC_RUNS -->|"yes"| USE_RPC
-    RPC_RUNS -->|"no"| USE_LOC
-
-    PREFLIGHT -->|"yes"| USE_PIN
-    PREFLIGHT -->|"no"| FAILOVER
-
-    USE_DYN --> REC
-    USE_RPC --> REC
-    USE_LOC --> REC
-    USE_PIN --> REC
+    REQ --> RULE
+    RULE -->|"no"| REFUSED
+    RULE -->|"yes"| MODEL
+    MODEL --> WHO
+    WHO -->|"one or more"| ORDER
+    ORDER --> ANSWER
+    WHO -->|"none"| AWAY
+    AWAY -->|"yes, /invoke and /runs"| TIERS
+    AWAY -->|"yes, inference API"| WAIT
+    AWAY -->|"no"| NONE
 
     classDef selected fill:#d4edda,stroke:#28a745,color:#155724
     classDef failover fill:#fff3cd,stroke:#ffc107,color:#856404
-    class USE_DYN,USE_RPC,USE_LOC,USE_PIN selected
-    class FAILOVER failover
+    classDef terminal fill:#f8d7da,stroke:#dc3545,color:#721c24
+    class ANSWER selected
+    class TIERS failover
+    class REFUSED,WAIT,NONE terminal
 ```
 
-* `dynamo_vram_mb` is the total memory of the healthy nodes with the role `dynamo_worker`. If `model_size_bytes` is not set in state, `bridge_route` takes `MODEL_SIZE_BYTES` from `.env`.
-* An RPC cluster runs one model, the administrator's choice ([RPC clusters](rpc-clusters.md)). That GPU workers are online isn't enough: without a cluster that has been started, nobody would answer. A request that asks for another model by name doesn't go to the cluster.
+* The model comes before the engine. An engine that has another model is never used instead, however idle it is.
+* An RPC cluster runs one model, the administrator's choice ([RPC clusters](rpc-clusters.md)). That GPU workers are online isn't enough: without a cluster that has been started, nobody would answer.
+* `auto` chooses among the models of the administrator's list that are loaded now. No engine loads another model for a request.
 
-Session affinity. A conversation that has used the RPC cluster stays with it. Each turn brings a state of its own, so `invoke_supervisor_with_retry` takes the track and the cluster over from the thread's last saved state; the turn then goes through the pinned branch. The checkpointer keeps that state in PostgreSQL, so the tie survives a restart of LangGraph. It ends when the administrator turns the cluster off or starts another one. Conversations on the other tracks are given one anew each turn.
+`inference_track` in the graph's state is the name of the decision for the event log and the screens: `rpc` (the RPC cluster), `dynamo` (Dynamo workers behind the Coordinator's own address, when `MODEL_SIZE_BYTES` fits in the memory of the healthy nodes with the role `dynamo_worker`) or `local` (the Coordinator's own engine, or a registered one).
+
+Session affinity. It is per turn (ADR-045, decision 4). The next turn of a conversation prefers the engine that answered the last one, because that engine still holds the conversation in its memory. When it is busy, away or gone, another engine with the same model takes over. Each turn brings a state of its own, so `invoke_supervisor_with_retry` takes the engine's name over from the thread's last saved state.
 
 ## 7. Diagram 5 — Failover hierarchy (six tiers)
 
-When a pinned RPC request arrives and `pre_generation_check` fails (Diagram 4, `PREFLIGHT` branch), the supervisor evaluates the cluster's failover settings in order. The operational mode limits every one of them. The details are in [Failover hierarchy](FAILOVER-HIERARCHY.md).
+When only the RPC cluster has the model of a request and it can't answer (Diagram 4), the supervisor evaluates the cluster's failover settings in order. The operational mode and the administrator's rule for the models limit every one of them. The details are in [Failover hierarchy](FAILOVER-HIERARCHY.md).
 
 ```mermaid
 flowchart TB
-    FAIL(["The pinned RPC cluster<br/>can't answer now"])
+    FAIL(["Only the RPC cluster has the<br/>model, and it can't answer now"])
     T1["Tier 1, always: the scheduler starts<br/>the cluster again with every computer<br/>that is online (rpc_scheduler.py)"]
 
-    T2{"Tier 2:<br/>allow_dynamo_fallback<br/>and Dynamo workers there?"}
+    T2{"Tier 2:<br/>allow_dynamo_fallback, Dynamo<br/>workers there, and the rule<br/>lets their model answer?"}
     T3{"Tier 3:<br/>allow_rpc_partial_fallback<br/>and ready within 20 s?"}
     T4{"Tier 4:<br/>allow_marketplace_fallback<br/>and Hybrid Mode or Cloud?"}
     T5{"Tier 5:<br/>allow_external_api_fallback<br/>and Cloud?"}
@@ -734,7 +731,7 @@ This diagram is the ceiling. Everything before it is the demo. Everything after 
 
 These are non-negotiable. Every diagram in this document assumes them. If a diagram suggests a change to them, the diagram is wrong, not the invariant.
 
-* Never silently downgrade to a smaller model. A pinned RPC request that finds its cluster unreachable either routes to a same-model fallback (Dynamo, the cluster with the computers that are left, marketplace) or fails loudly with HTTP 503. Local single-node llama.cpp is not a failover tier.
+* Never silently downgrade to a smaller model. A request for the RPC cluster's model that finds the cluster unreachable either goes to another engine with the same model or a fallback that the administrator has allowed (Dynamo, the cluster with the computers that are left, marketplace), or fails loudly with HTTP 503. Local single-node llama.cpp is not a failover tier.
 
 * Fail loudly, not quietly. ClusterRecovering propagates straight to the client and does not open the circuit breaker.
 
@@ -742,7 +739,9 @@ These are non-negotiable. Every diagram in this document assumes them. If a diag
 
 * Administrators control every fallback that could leak data. allow_external_api_fallback is False by default and opt-in per cluster and per model.
 
-* Session affinity preserves KV cache locality. A conversation pinned to a track stays on that track unless failover is explicitly permitted.
+* Session affinity preserves KV cache locality. The next turn of a conversation prefers the engine that answered the last one. It may move to another engine with the same model, never to another model (ADR-045, decision 4).
+
+* The administrator has the last word on the model. A [rule](model-rules.md) holds for every request, on every way in, and no preference, `auto` included, goes past it.
 
 * Every externally facing endpoint requires authentication. No anonymous control-plane endpoints.
 
@@ -835,7 +834,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | vLLM deployment | scripts/deploy-v100-vllm.sh | Has run on the Contabo V100 box (different hardware); has not run on this DL580 |
 | AMD NODE installer | scripts/install-spoke.sh | Has run on the AMD rig once, but with an old binary name; the current RPC_BIN search will pick up ggml-rpc-server if rpc-server is missing |
 | [RPC cluster](rpc-clusters.md) | llama-rpc-master + rpc-server | Has run with three GPU workers on a complete test installation, including computers that leave and come back; not on the demo hardware |
-| [Failover hierarchy](FAILOVER-HIERARCHY.md) | supervisor.py::_select_inference_track | Tiers 1, 3 and 6 have run with real GPU workers on a complete test installation (`scripts/tests/failover/run-all.sh`). Tier 2 needs Dynamo workers; tiers 4 and 5 aren't connected yet |
+| [Failover hierarchy](FAILOVER-HIERARCHY.md) | supervisor.py::_instead_of_the_cluster | Tiers 1, 3 and 6 have run with real GPU workers on a complete test installation (`scripts/tests/failover/run-all.sh`). Tier 2 needs Dynamo workers; tiers 4 and 5 aren't connected yet |
 
 ### Planned (code does not exist, or exists as a model with no flow)
 
@@ -846,7 +845,7 @@ Full text in README.md §Invariants and FAILOVER-HIERARCHY.md.
 | Federation registry | FUTURE-STATE.md Phase 2 | No code |
 | Marketplace booking | FUTURE-STATE.md Phase 2 | gpu.sharing.schedule model exists; no booking flow |
 | External API adapters (OpenAI, Anthropic, Google) | ADR-045 | `allow_external_api_fallback` exists in the supervisor settings; the Odoo bridge route that carried it was removed (#259). Planned: keys in OpenBao on the Coordinator per NODE group, or on chosen computers where the administrator allows it; rules by workspace, NODE group, task and data class, set in the admin screens |
-| Provider registry: Dynamo and other data-centre engines | ADR-045, #180, #250 | Built: `inference_providers.py` registers Dynamo, vLLM, SGLang and OpenAI-compatible endpoints behind a gateway that must check keys, and the [AI Router](ai-router.md) places requests on them by data class, measured speed and load, with failover (#250, #435). Still planned: keys per NODE group, quotas and budgets |
+| Provider registry: Dynamo and other data-centre engines | ADR-045, #180, #250 | Built: `inference_providers.py` registers Dynamo, vLLM, SGLang and OpenAI-compatible endpoints behind a gateway that must check keys, and the [AI Router](ai-router.md) places requests on them by model, data class, measured speed and load, with failover (#250, #435), within the administrator's [rule for the models](model-rules.md) (#437). Still planned: keys per NODE group, quotas and budgets |
 | Application keys and workspaces | ADR-044, #178, #179 | NODE application keys built (#178, `internal/appkeys`); Coordinator keys, workspaces and quotas not started (#179) |
 | NODE fleet: discovery, pairing codes, fleet tokens, model cache | ADR-048 | Enrolment with single-use tokens is built (#167), and the organisation's model source is in review (#310); discovery, pairing codes, fleet tokens and the model cache are not |
 | Host safety modes and settings | ADR-046, #173 to #175 | Always-on limits merged (#176); modes not built |
@@ -964,12 +963,11 @@ flowchart TB
             subgraph SUP["Supervisor (src/core/)"]
                 GRAPH["LangGraph :8000<br/>app.py<br/>bridge → classify → screen → route → post"]
                 HM["NodeHealthMonitor<br/>node_health.py<br/>push + pull probes<br/>/nodes — /nodes/heartbeat"]
-                ROUTER["_select_inference_track<br/>failover T1–T6<br/>ClusterRecovering (2026-10-20 fix)"]
+                ROUTER["AI Router: placement.py<br/>model rule, engines, order<br/>failover T1–T6 in supervisor.py"]
                 HWDET["HealthMonitor / manifest<br/>from gpu.node + hub-manifest.json"]
                 EVENTS["RoutingEvent ring buffer<br/>200-entry deque — _pin_recorded guard<br/>/routing/events"]
                 SCHED["RPCScheduler<br/>rpc_scheduler.py"]
                 LLMFAC["LLMFactory<br/>tools/llm_factory.py"]
-                INFSEL["make_llm_for_track<br/>tools/inference.py"]
                 SI["SelfImprovingService<br/>self_improving_integration.py"]
             end
 
@@ -1057,8 +1055,7 @@ flowchart TB
     %% ========================================================================
     GRAPH --> HM
     GRAPH --> ROUTER
-    GRAPH --> LLMFAC
-    GRAPH --> INFSEL
+    ROUTER --> LLMFAC
     GRAPH --> SI
     ROUTER --> HWDET
     ROUTER --> EVENTS
@@ -1070,8 +1067,7 @@ flowchart TB
     %% EDGES — L3 to L2 (all via the gateway)
     %% ========================================================================
     GRAPH -->|"tool calls<br/>(JSON-RPC)"| PROXY
-    SCHED -->|"read/write<br/>cluster state"| PROXY
-    LLMFAC -->|"get_effective_config"| PROXY
+    SCHED -->|"read/write<br/>cluster state"| PGI
     SI -->|"record episode"| PROXY
     HM -.->|"heartbeats [planned Phase 1]"| PGI
     PROXY --> WHITELIST
@@ -1138,7 +1134,7 @@ flowchart TB
     class LAUNCH,ODOOUI,CHAT,REDIR shipped
     class FEDUI,FEDREG,MKT,XCKPT,HBRAIN,HWATCH,COMPLY,SAGA,IDEM,ADAPT,MKTGPU,EXTAPI planned
     class CONN partial
-    class GRAPH,HM,ROUTER,HWDET,EVENTS,SCHED,LLMFAC,INFSEL,SI shipped
+    class GRAPH,HM,ROUTER,HWDET,EVENTS,SCHED,LLMFAC,SI shipped
     class PROXY,WHITELIST,AUTHSVC shipped
     class ODOO,POLICY,CLUSTERCFG,DYN,RPCM,RPCW,LCPP,VENDORS shipped
     class PGO,VK shipped

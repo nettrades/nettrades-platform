@@ -51,9 +51,9 @@ The name is from a bridge that no longer exists (#259).
 
 | Field | Description |
 |-----------|----------|
-| `Input` | company_id, model (optional), and the track and cluster of the conversation's last turn when that ran on an RPC cluster |
-| `Logic` | Chooses the inference track (Dynamo, RPC cluster, local) within the operational mode. A conversation that has used the [RPC cluster](rpc-clusters.md) stays with it; when the cluster is away, the [failover settings](FAILOVER-HIERARCHY.md) decide. Remote placement is ADR-045's (#250). |
-| `Output` | inference_track, rpc_cluster_id; route_source is always `local` and bridge_response always empty, kept so stored episodes keep their shape |
+| `Input` | company_id, model (optional), and the engine that gave the conversation's last answer |
+| `Logic` | Asks the [AI Router](ai-router.md) which model answers, within the operational mode and the administrator's [rule](model-rules.md), and which engine has it now. When only the [RPC cluster](rpc-clusters.md) has it and is away, the [failover settings](FAILOVER-HIERARCHY.md) decide. Remote placement is ADR-045's (#250). |
+| `Output` | inference_track, the name of that decision; route_source is always `local` and bridge_response always empty, kept so stored episodes keep their shape |
 | `File` | src/core/supervisor.py |
 
 ### 3.2 classify – Intent Classification
@@ -328,7 +328,7 @@ text
 | `FastAPI Application (src/core/app.py)` | Exposes /invoke, /health, /metrics endpoints. |
 | `PostgresSaver` | Provides durable checkpointing for every node state. |
 | `Prometheus Metrics` | Tracks langgraph_requests_total (by intent) and langgraph_request_duration_seconds. |
-| `Inference Backend Auto-Detection` | get_inference_backend() in src/core/tools/inference_tools.py auto-selects NVIDIA Dynamo, vLLM, or llama.cpp. |
+| `AI Router` | placement.ask() in src/core/placement.py answers every question of the graph and its agents to a model: the administrator's rule, then the engines that have the model, with failover ([AI Router](ai-router.md)). |
 
 ## 11. File Locations
 
@@ -343,7 +343,7 @@ text
 | `Vision Agent` | src/core/agents/vision_agent.py |
 | `Action Agent` | src/core/agents/action_agent.py |
 | `FastAPI App` | src/core/app.py |
-| `Inference Tools` | src/core/tools/inference_tools.py |
+| `AI Router` | src/core/placement.py |
 
 ## 12.  Error Handling Flow
 

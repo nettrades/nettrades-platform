@@ -32,9 +32,6 @@
 #   - Added review workflow for regulated answers
 #
 # FIXES (2026-09-23):
-#   - .apredict() was being called on ChatOpenAI, which only has
-#     .ainvoke(). The response is now an AIMessage, so json.loads()
-#     must read .content, not the message object itself.
 #   - expert.session.field_id is a Many2one to nettrades.field, not a
 #     plain string. Added _resolve_field_id() which looks up or creates
 #     the matching field record before the session is created.
@@ -48,9 +45,9 @@
 #   - audit_trail used a model named expert.session.audit which does not
 #     exist. Now writes to the chatter via message_post instead.
 #
-# UPDATES (2026-09-29):
-#   - LLM is now constructed per-invocation in classify_question() and
-#     review_answer().
+# UPDATES (2026-12-25):
+#   - Questions to a model go through the AI Router (placement.ask), so the
+#     administrator's rule for the models and the operational mode hold.
 # =============================================================================
 
 import json
@@ -62,7 +59,7 @@ from typing import Any, Dict, List, Optional
 
 from langgraph.graph import END, START, StateGraph
 
-from tools import make_llm_for_track
+import placement
 from tools.odoo_tools import (  # The two helpers below are still imported for backwards compatibility; with earlier drafts of this agent. They are not used by the current; workflow (which uses odoo_search / odoo_create directly) but are kept; so that downstream code that imports them through this module; continues to work.
     ask_someone_create_request,
     ask_someone_get_experts,
@@ -156,8 +153,7 @@ def create_ask_someone_agent() -> StateGraph:
     8. record_feedback - Record user rating and feedback
     9. audit_trail - Record audit trail for compliance
 
-    The LLM is constructed per invocation in classify_question() and
-    review_answer() based on state["inference_track"].
+    Questions to a model go through the AI Router (placement.ask).
 
     Returns:
         StateGraph: Compiled LangGraph workflow
@@ -204,11 +200,7 @@ def create_ask_someone_agent() -> StateGraph:
     # NODE 1: Classify Question
     # =========================================================================
     async def classify_question(state: AskSomeoneState) -> AskSomeoneState:
-        """Classify the user's question to determine category and urgency.
-
-        The LLM is constructed per invocation based on the supervisor's
-        track selection.
-        """
+        """Classify the user's question to determine category and urgency."""
         messages = state.get("messages", [])
         user_msg = messages[-1].get("content", "") if messages else ""
         state["question"] = user_msg  # Make sure downstream nodes see it
@@ -232,10 +224,8 @@ def create_ask_someone_agent() -> StateGraph:
         Respond with only the JSON object, no other text.
         """
         try:
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            # FIX: response is an AIMessage; read .content before parsing.
-            classification = _extract_json(response.content) or {}
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
+            classification = _extract_json(reply) or {}
             state["category"] = classification.get("category", "other")
             state["urgency"] = classification.get("urgency", "normal")
             state["required_expertise"] = classification.get("required_expertise", "")
@@ -245,6 +235,8 @@ def create_ask_someone_agent() -> StateGraph:
                 f"urgency: {state['urgency']}, "
                 f"regulated: {state['is_regulated']}"
             )
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Failed to classify question: {e}")
             state["category"] = "other"
@@ -523,11 +515,7 @@ def create_ask_someone_agent() -> StateGraph:
     # NODE 7: Review Answer (Regulated Only)
     # =========================================================================
     async def review_answer(state: AskSomeoneState) -> AskSomeoneState:
-        """Review the answer for regulated track.
-
-        The LLM is constructed per invocation from the supervisor's track
-        selection.
-        """
+        """Review the answer for regulated track."""
         track = state.get("track", "community")
         if track != "regulated":
             state["review_status"] = "not_required"
@@ -560,10 +548,8 @@ def create_ask_someone_agent() -> StateGraph:
 
             Respond with only the JSON object, no other text.
             """
-            llm = make_llm_for_track(state.get("inference_track"), temperature=0.1)
-            response = await llm.ainvoke(prompt)
-            # FIX: read .content before parsing.
-            review = _extract_json(response.content) or {}
+            reply = await placement.ask(state, prompt, {"temperature": 0.1})
+            review = _extract_json(reply) or {}
             is_approved = bool(review.get("is_approved", False))
 
             # expert.session has no reviewed_at / is_approved / review_notes
@@ -599,6 +585,8 @@ def create_ask_someone_agent() -> StateGraph:
                 f"Review result for request {request_id}: {state['review_status']}"
             )
 
+        except placement.ClusterRecovering:
+            raise  # answered with 503 and the time to try again
         except Exception as e:
             _logger.error(f"Failed to review answer: {e}")
             state["review_status"] = "failed"

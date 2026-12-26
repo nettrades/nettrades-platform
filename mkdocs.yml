@@ -127,7 +127,6 @@ nav:
       - Architecture: developer/architecture.md
       - Launcher: developer/launcher-architecture.md
       - Database Schema: developer/database-schema.md
-      - Container Images: developer/container-images.md
       - Environment Variables: developer/environment-variables.md
       - Building Agents: developer/building-agents.md
       - Building Odoo Modules: developer/building-odoo-modules.md
@@ -150,6 +149,7 @@ nav:
       - Application Keys: developer/application-keys.md
       - Inference API: developer/inference-api.md
       - AI Router: developer/ai-router.md
+      - Which model answers: developer/model-rules.md
       - Backup & Restore: developer/backup-and-restore.md
       - Performance Tuning: developer/performance-tuning.md
 

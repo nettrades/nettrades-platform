@@ -81,6 +81,12 @@ updates:
       # Dockerfile.odoo), so the image alone can't move to the next one.
       - dependency-name: odoo
         update-types: ["version-update:semver-major"]
+      # A new Python (3.12 to 3.13) counts as "minor" here, but it has to
+      # happen in every image, in CI and on the hosts at once, after the
+      # whole test suite has run on it. Patch versions still arrive.
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: docker
     directory: /deploy/docker/nettrades-ui
     schedule: { interval: weekly, day: monday }
@@ -88,21 +94,11 @@ updates:
     groups:
       web-image-minor-patch:
         update-types: [minor, patch]
-
-  # The images that the Coordinator runs unchanged, each with its version and
-  # digest in docker-compose.yaml. The two engines are left out: both publish
-  # a new build almost every day, and a new one is chosen by hand, after a
-  # test with a model (docs/developer/container-images.md).
-  - package-ecosystem: docker-compose
-    directory: /deploy/docker
-    schedule: { interval: weekly, day: monday }
-    open-pull-requests-limit: 3
-    groups:
-      compose-images-minor-patch:
-        update-types: [minor, patch]
     ignore:
-      - dependency-name: ggml-org/llama.cpp
-      - dependency-name: unsloth/unsloth
+      # As above: every image moves to a new Python together.
+      - dependency-name: python
+        update-types:
+          ["version-update:semver-major", "version-update:semver-minor"]
 
   # Actions used by the workflows. A pull request here changes
   # .github/workflows/, which only the maintainer approves.

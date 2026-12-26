@@ -13,6 +13,8 @@ const { execFileSync } = require('child_process');
 const fs = require('fs');
 
 const TTL_MS = 60 * 1000;
+const CUDA_IMAGE = 'ghcr.io/ggml-org/llama.cpp:server-cuda';
+const CPU_IMAGE = 'ghcr.io/ggml-org/llama.cpp:server';
 
 function createGpuDetector({ run = execFileSync, now = Date.now } = {}) {
     let cache = null;
@@ -40,15 +42,14 @@ function composeFileArgs({ composeFile, gpuFile, gpu, exists = fs.existsSync }) 
     return args;
 }
 
-/**
- * Process env with the number of layers on the GPU; the person's own value
- * wins. The images and their versions stand in the compose files only.
- */
+/** Process env with LLAMA_* defaults; explicit user values always win. */
 function composeEnv({ gpu, env = process.env }) {
     return {
         ...env,
+        LLAMA_CPP_IMAGE: env.LLAMA_CPP_IMAGE || (gpu ? CUDA_IMAGE : CPU_IMAGE),
+        LLAMA_ASR_IMAGE: env.LLAMA_ASR_IMAGE || (gpu ? CUDA_IMAGE : CPU_IMAGE),
         LLAMA_N_GPU_LAYERS: env.LLAMA_N_GPU_LAYERS || (gpu ? '99' : '0'),
     };
 }
 
-module.exports = { createGpuDetector, composeFileArgs, composeEnv, TTL_MS };
+module.exports = { createGpuDetector, composeFileArgs, composeEnv, CUDA_IMAGE, CPU_IMAGE, TTL_MS };

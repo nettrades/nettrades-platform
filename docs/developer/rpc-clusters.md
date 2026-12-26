@@ -20,7 +20,7 @@ answer**. What follows from that:
 | | A model on one computer | A model in a cluster |
 |---|---|---|
 | Models at the same time | As many as fit | **One**, for everyone who uses the cluster |
-| Who chooses it | The person at that computer, or the administrator | The administrator |
+| Who chooses it ([all set-ups](model-rules.md#who-chooses-the-model)) | The person at that computer, or the administrator | The administrator |
 | Changing it | The next question can go to another model | The engine starts again: seconds to minutes, and answers that are being written are lost |
 | Speed of one answer | The computer's own | A little slower: every word crosses the network |
 | Several answers at once | Share one card | 4 by default; more computers don't add places |
@@ -103,6 +103,23 @@ doing:
 One cluster runs at a time. Starting a second one is refused with `409` until
 the first is stopped.
 
+## Who gets answers from the cluster
+
+A cluster is one of the engines of the [AI Router](ai-router.md), under the
+model name you gave it. From the moment it is started, it answers
+
+- **every request that names no model**, unless the administrator's
+  [rule](model-rules.md) or `NETTRADES_DEFAULT_MODEL` names another one: you
+  have started this model for the organisation;
+- every request that names its model, as far as the rule allows it;
+- requests for [`auto`](ai-router.md#the-model-auto), when its model is on the
+  router's list.
+
+This holds for the [inference API](inference-api.md) and for the agents alike.
+To let it answer everything, whatever a request names, make its model the
+`fixed` one of the rule. To keep work going while it is away, let the router
+choose (`auto`) and put a model of another engine on the list after it.
+
 ## Choosing and changing the model
 
 `PATCH /rpc-clusters/{id}` with `{"model_file": "..."}` gives the cluster
@@ -132,12 +149,15 @@ two workers with 4,000 MB each, and 4,096 tokens on two with 1,700 MB each.
 | The engine can't reach a computer that sends heartbeats | It is left out for a minute, then tried again. One that was offline and is back is tried at once |
 | The Coordinator restarts | The engine goes on. Nothing is changed for 45 seconds, until the computers have reported again |
 
-A conversation that was using the cluster is never continued by another model
-without the administrator's permission: the failover settings below decide.
-Without one that helps, the request fails with `503` and `Retry-After`, and the
-conversation is kept ([Failover hierarchy](FAILOVER-HIERARCHY.md), ADR-007).
-Turning the cluster off is such a permission: its conversations go on with the
-engine that answers new ones.
+While the cluster is away, no other model answers in its place without the
+administrator's permission. An engine that has the same model takes over.
+Without one, the agents follow the failover settings below. When these don't
+help, and for applications, the request fails with `503` and `Retry-After`, and
+the conversation is kept ([Failover hierarchy](FAILOVER-HIERARCHY.md), ADR-007).
+
+Turning the cluster off is such a permission: requests that name no model go to
+the engines that are left. A rule that names the cluster's model has to be
+changed as well, or its requests get `503`.
 
 ## Routes
 
@@ -170,16 +190,17 @@ recorded in `nettrades_rpc_cluster_change` with who made it.
 | `name` | required | 1 to 100 characters, unique (case ignored) |
 | `model_file` | none | The model: a file below the models folder, as in `GET /rpc-models` |
 | `model` | the file's name | The name it answers to: letters, digits and `. _ : / @ + -` |
-| `allow_dynamo_fallback` | `false` | When the cluster can't serve, use the organisation's Dynamo workers |
-| `allow_rpc_partial_fallback` | `false` | A conversation waits up to 20 seconds for the cluster to start again with the computers that are left |
+| `allow_dynamo_fallback` | `false` | When the cluster can't serve, the organisation's Dynamo workers answer the questions that name no model, if the administrator's rule lets their model answer |
+| `allow_rpc_partial_fallback` | `false` | A question waits up to 20 seconds for the cluster to start again with the computers that are left |
 | `allow_marketplace_fallback` | `false` | Use HUB marketplace capacity |
 | `allow_external_api_fallback` | `false` | Use an external AI API; needs `external_api_provider` and `external_api_model` |
 | `external_api_provider`, `external_api_model` | empty | Letters, digits and `. _ : / -` only |
 | `wireguard_mesh_subnet` | empty | The workers' WireGuard network, such as `10.100.0.0/24` |
 
 The failover settings are tried in the order above. They decide what happens to
-a **conversation** that was using the cluster. The cluster itself is always
-started again with the computers that are left, when they can hold the model.
+a question to the **agents** whose model only the cluster has, while it is away.
+The cluster itself is always started again with the computers that are left,
+when they can hold the model.
 **The operational mode is still the outer limit**: in 100% Sovereign AI only
 Dynamo and the remaining workers are used, and in Hybrid Mode no external API
 is used, whatever these settings say (`src/core/operational_mode.py`, ADR-045).

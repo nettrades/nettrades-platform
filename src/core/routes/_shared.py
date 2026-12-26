@@ -2,7 +2,7 @@
 # FILE: src/core/routes/_shared.py
 """Shared helper functions for routes."""
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request, status
 from prometheus_client import Counter
 
 CLUSTER_RECOVERY_RETRY_AFTER_SECONDS = 30
@@ -30,3 +30,15 @@ def cluster_recovering(e: Exception) -> HTTPException:
 def record_metrics(intent: str):
     """Record request metrics."""
     REQUEST_COUNT.labels(intent=intent).inc()
+
+
+def infra_pool(request: Request):
+    """The nettrades_infra pool, or 503 while the database is not up."""
+    pools = getattr(request.app.state, "db", None)
+    pool = pools.infra if pools is not None else None
+    if pool is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="nettrades_infra is not available yet",
+        )
+    return pool
