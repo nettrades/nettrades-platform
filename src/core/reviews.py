@@ -58,7 +58,7 @@ MAX_LIST = 200
 MAX_OPEN = 50  # questions of one person that have no answer yet
 VERDICTS = ("approve", "correct", "answer")
 LIMITS = {"question": 50_000, "ai_answer": 100_000, "note": 5_000, "answer": 100_000}
-LINK = "/chat"
+LINK = "/experts"
 
 _COLUMNS = (
     "i.item_id, i.workspace_id, i.field_id, f.name AS field, i.asked_by, i.state,"

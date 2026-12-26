@@ -1,0 +1,269 @@
+// =============================================================================
+// FILE: launcher/test-e2e/web-experts.js
+// PURPOSE:
+//   Questions to the organisation's experts (#238) in a real browser window:
+//   the form and its result in the chat, the page /experts, and the
+//   administrator's panel. The stand-in for the app (web-app.js) behaves like
+//   the Coordinator's /reviews with one asker (Mia) and one expert (Rita),
+//   and its names and texts contain HTML. It checks that:
+//     - a person asks from the chat, and is told before that who will see it;
+//     - the state and the answer appear in the same conversation, also after
+//       the page was opened again;
+//     - an expert confirms, corrects, answers, takes and passes on;
+//     - the administrator adds a subject and finds an expert by name;
+//     - everything is shown as text, under the app's policy.
+//   Prints a JSON summary and exits 1 on any failure.
+//
+//   Run: npm run test:web-experts   (needs a display). test/screens.test.js
+//   runs it on a virtual one, also on CI. With SHOTS=<folder> it also saves
+//   pictures of the pages there.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, visit, finish } = require('./screen');
+const { webApp, EVIL } = require('./web-app');
+
+const FIELD = `fld_${'0'.repeat(26)}`;
+const RITA = `prn_${'1'.repeat(26)}`;
+const items = [];
+let fields = [{ field_id: FIELD, name: `Contracts ${EVIL}`, about: 'Not taxes', reviewers: 0, waiting: 0 }];
+let experts = [];
+let expert = false;     // whether the person at the browser is Rita
+let workspaces = { wsp_a: 'Default' };
+const sent = [];        // [method, path, body, workspace]
+
+const review = (more) => ({
+    item_id: `rev_${String(items.length).padStart(26, '0')}`, field_id: FIELD, field: `Contracts ${EVIL}`, state: 'waiting',
+    question: `Is it valid? ${EVIL}`, ai_answer: '', model: '', note: '', special_category: false, training_consent: null, objected_at: null,
+    asked_by_name: `Mia ${EVIL}`, assigned_to_name: '', answered_by_name: '', due_at: null, verdict: null, answer: '', created_at: '2026-12-26T10:00:00Z', ...more,
+});
+const taken = { state: 'asked', assigned_to_name: `Rita ${EVIL}`, due_at: '2026-12-26T14:00:00Z' };
+
+function ofPeople(method, where, query, body, json) {
+    if (where === 'identity/me') return json({ workspace_names: workspaces });
+    if (where === 'review-fields') return json({ fields });
+    if (where === 'reviews/me') {
+        if (!expert) return json({ detail: "you don't answer for any subject" }, 404);
+        return json({ capacity: 5, away_until: null, fields });
+    }
+    if (where === 'reviews' && method === 'POST') {
+        items.push(review({ ...body, ...taken }));
+        return json(items.at(-1), 201);
+    }
+    if (where === 'reviews') {
+        const has = { asked: () => true, assigned: (i) => i.state === 'asked', waiting: (i) => i.state === 'waiting', answered: (i) => i.state === 'answered' }[query.get('list')];
+        const found = items.filter(has);
+        const start = query.get('after') ? found.findIndex((i) => i.item_id === query.get('after')) + 1 : 0;
+        const page = found.slice(start, start + 20);
+        return json({ reviews: page, next: found.length > start + 20 ? page.at(-1).item_id : null });
+    }
+    const [, id, what] = where.split('/');
+    const at = items.findIndex((i) => i.item_id === id);
+    if (at < 0) return json({ detail: 'no such question' }, 404);
+    if (method === 'GET') return json(items[at]);
+    if (method === 'DELETE') return json(items.splice(at, 1)[0]);
+    if (what === 'claim') Object.assign(items[at], taken);
+    if (what === 'pass') Object.assign(items[at], { state: 'waiting', assigned_to_name: '' });
+    if (what === 'withdraw') items[at].state = 'withdrawn';
+    if (what === 'training') items[at].training_consent = body.consent;
+    if (what === 'answer') Object.assign(items[at], { state: 'answered', answered_by_name: `Rita ${EVIL}`, verdict: body.verdict, answer: body.answer });
+    return json(items[at]);
+}
+
+function admin(method, where, query, body, json) {
+    if (where === 'identity/people') return json({ people: 'rita'.startsWith(query.get('q')) ? [{ principal_id: RITA, name: `Rita ${EVIL}`, email: 'rita@example.org' }] : [] });
+    if (where === 'review-fields/overview') return json({ fields: fields.map((f) => ({ ...f, reviewers: f.field_id === FIELD ? experts.length : 0 })) });
+    if (where === 'review-fields') {
+        if (fields.some((f) => f.name === body.name)) return json({ detail: 'there is a subject with this name already' }, 409);
+        fields.push({ ...body, field_id: `fld_${'2'.repeat(26)}`, reviewers: 0, waiting: 0 });
+        return json({}, 201);
+    }
+    if (/reviewers$/.test(where)) return json({ reviewers: experts });
+    if (/reviewers\/prn_/.test(where)) {
+        experts = method === 'PUT' ? [{ principal_id: RITA, name: `Rita ${EVIL}`, capacity: 5, open: 1, away_until: null, active: true }] : [];
+        return json({});
+    }
+    fields = fields.filter((f) => !where.endsWith(f.field_id));
+    return json({});
+}
+
+function answer({ method, url, pathname, body, json, stream, res }) {
+    const query = new URL(url, 'http://x').searchParams;
+    const data = body && !pathname.startsWith('/ui/chat') ? JSON.parse(body) : undefined;
+    for (const [start, handle] of [['/ui/experts/', ofPeople], ['/admin/api/coordinator/', admin]]) {
+        if (!pathname.startsWith(start)) continue;
+        const where = pathname.slice(start.length);
+        if (method !== 'GET') sent.push([method, where, data]);
+        return handle(method, where, query, data, json);
+    }
+    if (pathname === '/ui/health') return json({ status: 'ok' });
+    if (pathname === '/ui/models') return json({ default_model: 'acme', data: [{ id: 'acme' }] });
+    if (pathname === '/admin/api/operational-mode') return json({ mode: 'sovereign', name: 'x', connected: { marketplace: [], external: [] } });
+    if (pathname === '/ui/chat') {
+        stream().write(`data: ${JSON.stringify({ model: 'acme', choices: [{ delta: { content: '**Yes**, it is.' } }] })}\n\n`);
+        return res.end('data: [DONE]\n\n');
+    }
+    return false;
+}
+
+app.whenReady().then(async () => {
+    const site = await webApp({
+        '/chat': ['index.html', { user_name: 'Mia' }], '/experts': ['experts.html', { user_name: 'Mia' }],
+        '/admin': ['admin.html', { user_name: 'Ada', is_admin: 'yes' }], '/nobody': ['index.html', {}],
+    }, answer);
+    const checks = {};
+    const elsewhere = [];
+    const violations = [];
+    const prepare = (win) => win.webContents.session.webRequest.onBeforeRequest((d, go) => {
+        if (!d.url.startsWith(`${site.base}/`) && !/^(data|blob|devtools):/.test(d.url)) elsewhere.push(d.url);
+        go({});
+    });
+    const harmless = "document.title !== 'owned' && !document.querySelector('main img, main script, dialog img, aside img')";
+    const shot = async (p, name) => {
+        if (!process.env.SHOTS) return;
+        await new Promise((r) => setTimeout(r, 600)); // until it is painted
+        await p.win.webContents.capturePage();
+        fs.writeFileSync(path.join(process.env.SHOTS, `${name}.png`), (await p.win.webContents.capturePage()).toPNG());
+    };
+    const press = (p, text, within = 'document') => p.js(`(() => {
+        const b = [...${within}.querySelectorAll('button')].find((x) => x.textContent === ${JSON.stringify(text)} && x.offsetParent);
+        if (!b) throw new Error('no button ' + ${JSON.stringify(text)});
+        b.click();
+    })(); 0;`);
+    const says = (what, text) => `document.querySelector('${what}')?.textContent.includes(${JSON.stringify(text)})`;
+
+    // ── In the chat ──
+    let p = await visit(`${site.base}/nobody`, { prepare });
+    await p.until('the page', "document.getElementById('status-text').textContent === 'Online'");
+    checks.nobodyIsNotOfferedIt = await p.js("document.getElementById('experts-link').hidden");
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    p = await visit(`${site.base}/chat`, { prepare });
+    await p.until('the page', "document.getElementById('status-text').textContent === 'Online'");
+    await p.js(`document.getElementById('message-input').value = ${JSON.stringify(`Is it valid? ${EVIL}`)}; document.getElementById('send-btn').click(); 0;`);
+    await p.until('the answer', "document.querySelector('.message.assistant strong')");
+    await p.until('its end', "document.getElementById('send-btn').title === 'Send'");
+    const askAbout = (who) => p.js(`document.querySelector('.message.${who} [title="Ask an expert"]').click(); 0;`);
+    await askAbout('assistant');
+    await p.until('the form', "document.querySelector('dialog[open]')");
+    checks.theQuestionIsFilledIn = await p.js(`document.querySelector('dialog textarea').value === ${JSON.stringify(`Is it valid? ${EVIL}`)}`);
+    checks.whoSeesItIsSaidFirst = await p.js(says('.expert-seen', 'Who sees it: the experts for Contracts'));
+    checks.oneWorkspaceIsNotAsked = await p.js("document.querySelectorAll('dialog select').length === 1");
+    checks.theFormIsText = await p.js(harmless);
+    await shot(p, 'form');
+    await press(p, 'Cancel');
+    await p.until('no form', "!document.querySelector('dialog')");
+    checks.cancelSendsNothing = sent.length === 0;
+
+    workspaces = { wsp_a: 'Default', wsp_b: 'Research' };
+    await askAbout('assistant');
+    await p.until('the form', "document.querySelectorAll('dialog[open] select').length === 2");
+    await p.js("document.querySelectorAll('dialog textarea')[1].value = 'The last line?'; 0;");
+    await press(p, 'Ask');
+    await p.until('what became of it', says('.message.assistant .expert-outcome', 'Rita'));
+    checks.whatIsSent = JSON.stringify(sent) === JSON.stringify([['POST', 'reviews', {
+        field_id: FIELD, question: `Is it valid? ${EVIL}`, ai_answer: '**Yes**, it is.', model: 'acme', note: 'The last line?', special_category: false, training_consent: null,
+    }]]);
+    checks.askedOnce = await p.js("!document.querySelector('.message.assistant [title=\"Ask an expert\"]') && !!document.querySelector('.message.user [title=\"Ask an expert\"]')");
+
+    Object.assign(items[0], { state: 'answered', answered_by_name: `Rita ${EVIL}`, verdict: 'correct', answer: `No, *never*. ${EVIL}` });
+    await p.win.loadURL(`${site.base}/chat`);
+    await p.until("the expert's answer", "document.querySelector('.expert-outcome.correct em')?.textContent === 'never'");
+    checks.theAnswerIsText = await p.js(harmless);
+    await shot(p, 'chat');
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    // ── What a person asked ──
+    p = await visit(`${site.base}/experts`, { prepare });
+    await p.until('the question', "document.querySelector('.expert-card')");
+    checks.onlyTheirQuestions = await p.js("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent).join() === 'My questions'");
+    await p.js("document.querySelector('.expert-tick input').click(); 0;");
+    await p.until('that it is saved', says('#said', 'Saved.'));
+    checks.consentIsSent = JSON.stringify(sent.at(-1)) === JSON.stringify(['PUT', `reviews/${items[0].item_id}/training`, { consent: true, objects: false }]);
+    const kept = items.length;
+    await press(p, 'Delete');
+    checks.deleteAsksFirst = items.length === kept;
+    await p.js('window.confirm = () => true; 0;');
+    await press(p, 'Delete');
+    await p.until('an empty list', says('#page', 'You have asked nothing yet.'));
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    // ── What an expert does ──
+    expert = true;
+    items.push(review({ ...taken, ai_answer: 'It **is**.', model: 'acme', special_category: true, note: EVIL }));
+    items.push(review(taken));
+    items.push(review({}));
+    for (let i = 0; i < 22; i++) items.push(review({ state: 'answered', verdict: 'answer', answer: 'Yes', answered_by_name: 'Rita' }));
+    p = await visit(`${site.base}/experts`, { prepare });
+    await p.until('two questions', "document.querySelectorAll('article').length === 2");
+    checks.theExpertsLists = await p.js("[...document.querySelectorAll('#tabs button')].map((b) => b.textContent).join() === 'To answer,Free to take,My questions,My answers'");
+    checks.sensitiveIsSaid = await p.js(says('article', 'It has sensitive personal data'));
+    checks.theirTextsAreText = await p.js(harmless);
+    await shot(p, 'expert');
+    await press(p, 'Correct it');
+    checks.theAnswerCanBeEdited = await p.js("document.querySelector('article textarea').value === 'It **is**.'");
+    await press(p, 'Back');
+    await press(p, 'It is right');
+    await p.until('one question less', "document.querySelectorAll('article').length === 1");
+    checks.confirmed = items[0].verdict === 'approve';
+    await p.js("document.querySelector('article textarea').value = 'Since 2020.'; 0;");
+    await press(p, 'Send the answer');
+    await p.until('nothing left', says('#page', 'You have nothing to answer now.'));
+    checks.answered = items[1].verdict === 'answer' && items[1].answer === 'Since 2020.';
+    await press(p, 'Free to take');
+    await p.until('the free one', "document.querySelector('article')");
+    await press(p, 'Answer this one');
+    await p.until('that they have it', "document.querySelector('#tabs [aria-current=true]').textContent === 'To answer' && document.querySelector('article textarea')");
+    await press(p, 'Pass on');
+    await p.until('that it is passed on', says('#said', 'The next expert is asked.'));
+    await press(p, 'My answers');
+    await p.until('the first page', "document.querySelectorAll('article').length === 20");
+    await press(p, 'Show more');
+    await p.until('the rest', "document.querySelectorAll('article').length === 24");
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    p = await visit(`${site.base}/chat`, { prepare });
+    await p.until('how many wait', says('#experts-link', 'Questions to experts'));
+    Object.assign(items[2], taken);
+    p.win.destroy();
+    p = await visit(`${site.base}/chat`, { prepare });
+    await p.until('how many wait', "document.querySelector('#experts-link b')?.textContent === '1'");
+    p.win.destroy();
+
+    // ── The administrator ──
+    p = await visit(`${site.base}/admin`, { prepare });
+    await p.js("document.querySelector('[data-tab=experts]').click(); 0;");
+    await p.until('the subject', says('.experts-fields', 'Nobody answers yet'));
+    await press(p, 'Experts', "document.querySelector('.experts-fields')");
+    await p.until('the search', "document.querySelector('.experts-people input')");
+    await p.js("(() => { const i = document.querySelector('.experts-people input'); i.value = 'rit'; i.dispatchEvent(new Event('input')); })(); 0;");
+    await p.until('the person', says('.experts-found button', 'rita@example.org'));
+    await p.js("document.querySelector('.experts-found button').click(); 0;");
+    await p.until('the expert', says('.experts-people li', '1 of 5 at a time'));
+    checks.theExpertIsAdded = sent.at(-1).slice(0, 2).join(' ') === `PUT review-fields/${FIELD}/reviewers/${RITA}`;
+    checks.thePanelIsText = await p.js(harmless);
+    await shot(p, 'admin');
+    const add = (name) => p.js(`(() => { const f = [...document.querySelectorAll('.experts-form')].at(-1); f.querySelector('input').value = ${JSON.stringify(name)}; f.requestSubmit(); })(); 0;`);
+    await add('Taxes');
+    await p.until('the new subject', says('.experts-status', 'Taxes is added.'));
+    await add('Taxes');
+    await p.until('why not', says('.experts-status', 'Not done: there is a subject with this name already'));
+    await p.js("[...document.querySelectorAll('.experts-fields > li')].at(-1).querySelectorAll('.experts-buttons button')[2].click(); 0;");
+    await p.until('the question', says('.experts-status', 'No more questions about Taxes?'));
+    checks.removingAsksFirst = fields.length === 2;
+    await press(p, 'Remove it');
+    await p.until('that it is gone', says('.experts-status', 'Taxes is removed.'));
+    checks.removed = fields.length === 1;
+    violations.push(...p.violations);
+
+    checks.pagesFollowThePolicy = violations.length === 0;
+    checks.nothingFromElsewhere = elsewhere.length === 0;
+    finish(checks, { violations, elsewhere });
+});

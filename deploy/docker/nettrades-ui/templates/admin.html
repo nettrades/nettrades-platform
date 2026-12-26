@@ -13,10 +13,12 @@
     <link rel="stylesheet" href="/static/mode-switch.css">
     <link rel="stylesheet" href="/static/model-rule.css">
     <link rel="stylesheet" href="/static/settings-list.css">
+    <link rel="stylesheet" href="/static/experts-admin.css">
     <script defer src="/static/dom.js"></script>
     <script defer src="/static/mode-switch.js"></script>
     <script defer src="/static/model-rule.js"></script>
     <script defer src="/static/settings-list.js"></script>
+    <script defer src="/static/experts-admin.js"></script>
     <script defer src="/static/admin.js"></script>
 </head>
 <body>
@@ -26,6 +28,7 @@
         <button class="nav-item active" data-tab="mode">🚦 Operational mode</button>
         <button class="nav-item" data-tab="models">🧠 AI models</button>
         {% if is_admin %}
+        <button class="nav-item" data-tab="experts">🙋 Experts</button>
         <button class="nav-item" data-tab="backup">💾 Backup &amp; Restore</button>
         <button class="nav-item" data-tab="containers">🐳 Containers</button>
         {% endif %}
@@ -57,6 +60,9 @@
 
         <!-- ── Which model answers (model-rule.js) ── -->
         <div class="tab-content" id="tab-models"></div>
+
+        <!-- ── Who answers people's questions (experts-admin.js) ── -->
+        <div class="tab-content" id="tab-experts"></div>
 
         <!-- ── Backup ── -->
         <div class="tab-content" id="tab-backup">

@@ -85,7 +85,9 @@ An invitation can be used once. A new invitation for the same address replaces t
 | `POST /inference-providers/{name}/test`, `GET`/`POST /nodes/enrolment-tokens`, `POST /nodes/enrolment-tokens/{id}/revoke`, `POST /nodes/{node_key}/revoke`, `POST /jobs/{name}/run` | yes | admin or operator |
 | `GET /rpc-clusters`, `GET /rpc-clusters/{id}` | yes | admin, operator or auditor |
 | `POST`/`PATCH`/`DELETE /rpc-clusters`, `PUT /rpc-clusters/{id}/members` | yes | admin |
-| `GET/POST/DELETE /identity/invitations` | yes | admin |
+| `GET/POST/DELETE /identity/invitations`, `GET /identity/people` | yes | admin |
+| `/review-fields` | yes | any for the list; admin for the rest |
+| `/reviews` | no (403) | any, for [their own questions and those they are asked](expert-review.md) |
 | `GET /identity/me` | no (403) | any |
 | `POST /application-keys`, `GET /application-keys`, `POST /application-keys/{id}/revoke` | yes | any, for their own keys; admin for every key and for service accounts' keys; auditor lists every key |
 

@@ -1,0 +1,128 @@
+// =============================================================================
+// FILE: deploy/docker/nettrades-ui/static/ask-expert.js
+// PURPOSE:
+//   Asking an expert of the organisation (#238), for the chat (chat.js) and
+//   the page /experts (experts.js):
+//
+//     const item = await Experts.ask({ question, aiAnswer, model });  // a form
+//     Experts.outcome(item)    // what has become of it, as an element
+//     await Experts.call('GET', '/reviews?list=asked')
+//
+//   The form says who will see the question before it is sent.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+/* global h, Markdown */
+
+(function (root) {
+    'use strict';
+
+    /** One request to the Coordinator, which the app passes on (app/experts.py). Throws an Error for a person. */
+    async function call(method, path, body, workspace) {
+        let r;
+        try {
+            r = await fetch(`/ui/experts${path}`, {
+                method,
+                headers: { 'Content-Type': 'application/json', ...(workspace && { 'X-NETTRADES-Workspace': workspace }) },
+                body: body === undefined ? undefined : JSON.stringify(body),
+            });
+        } catch { throw new Error('the connection was lost'); }
+        const data = await r.json().catch(() => ({}));
+        if (r.ok) return data;
+        const said = r.status === 401 ? 'you are not signed in any more' : data.detail || data.error?.message;
+        throw Object.assign(new Error(typeof said === 'string' ? said : `HTTP ${r.status}`), { status: r.status });
+    }
+
+    const field = (label, input) => h('label', { class: 'expert-field' }, h('span', {}, label), input);
+    const tick = (label) => {
+        const input = h('input', { type: 'checkbox' });
+        return [input, h('label', { class: 'expert-tick' }, input, h('span', {}, label))];
+    };
+
+    /**
+     * The form for a question. A promise of the item, or of null when the
+     * person closes the form.
+     */
+    async function ask({ question = '', aiAnswer = '', model = '' }) {
+        const [{ fields }, me] = await Promise.all([call('GET', '/review-fields'), call('GET', '/identity/me')]);
+        const workspaces = Object.entries(me.workspace_names || {});
+        return new Promise((resolve) => {
+            let item = null;
+            const subject = h('select', { required: true, change: () => tell() },
+                fields.length > 1 && h('option', { value: '' }, 'Choose a subject'),
+                fields.map((f) => h('option', { value: f.field_id }, f.name)));
+            const about = h('small', {});
+            const where = h('select', { required: true }, workspaces.map(([id, name]) => h('option', { value: id }, name)));
+            const text = h('textarea', { rows: 4, required: true, maxlength: 50000 });
+            text.value = question;
+            const remark = h('textarea', { rows: 2, maxlength: 5000, placeholder: 'For example: is the last paragraph right?' });
+            const [sensitive, sensitiveRow] = tick('It has sensitive personal data, for example about health, religion or a trade union');
+            const [training, trainingRow] = tick("The organisation may later use this question and its answer to train its own AI. You can change this at any time");
+            const seen = h('p', { class: 'expert-seen' });
+            const failed = h('p', { class: 'expert-failed', role: 'alert' });
+            const send = h('button', { type: 'submit', class: 'expert-primary' }, 'Ask');
+            const close = h('button', { type: 'button', click: () => dialog.close() }, 'Cancel');
+
+            function tell() {
+                const chosen = fields.find((f) => f.field_id === subject.value);
+                about.textContent = chosen?.about || '';
+                seen.textContent = `Who sees it: the experts${chosen ? ` for ${chosen.name}` : ''}. They get what is on this form, and nothing else of the conversation.`;
+            }
+
+            async function submit(e) {
+                e.preventDefault();
+                send.disabled = true;
+                failed.textContent = '';
+                try {
+                    item = await call('POST', '/reviews', {
+                        field_id: subject.value, question: text.value, ai_answer: aiAnswer, model, note: remark.value,
+                        special_category: sensitive.checked, training_consent: training.checked || null,
+                    }, where.value);
+                    dialog.close();
+                } catch (err) {
+                    failed.textContent = `Not sent: ${err.message}.`;
+                    send.disabled = false;
+                }
+            }
+
+            const dialog = h('dialog', { class: 'expert-dialog', 'aria-label': 'Ask an expert', close: () => { dialog.remove(); resolve(item); } },
+                fields.length ? h('form', { submit },
+                    h('h2', {}, 'Ask an expert'),
+                    field('Subject', subject), about,
+                    workspaces.length > 1 && field('Workspace', where),
+                    field('Your question', text),
+                    aiAnswer && h('details', {}, h('summary', {}, "The AI's answer, which goes with it"), h('div', { class: 'expert-text' }, aiAnswer)),
+                    field('What should the expert know? (optional)', remark),
+                    sensitiveRow, trainingRow, seen, failed,
+                    h('div', { class: 'expert-buttons' }, send, close))
+                    : [h('h2', {}, 'Ask an expert'), h('p', {}, "There are no subjects yet. Your administrator can add them, under Experts in the admin console."),
+                        h('div', { class: 'expert-buttons' }, close)]);
+            tell();
+            document.body.append(dialog);
+            dialog.showModal();
+        });
+    }
+
+    const isOpen = (item) => item.state === 'waiting' || item.state === 'asked';
+    const time = (t) => new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+    /** One line: what has become of a question. */
+    function told(item) {
+        const who = item.answered_by_name || 'An expert';
+        return {
+            waiting: `⏳ Waiting for an expert for ${item.field}`,
+            asked: `🙋 ${item.assigned_to_name || 'An expert'} has your question, until ${item.due_at && time(item.due_at)}. Then the next expert is asked.`,
+            answered: { approve: `✅ ${who} confirms the answer`, correct: `✏️ ${who} corrects the answer`, answer: `🙋 ${who} answers` }[item.verdict],
+            withdrawn: 'You withdrew this question',
+        }[item.state] || '';
+    }
+
+    /** What has become of a question, with the expert's answer. */
+    function outcome(item) {
+        const answer = item.state === 'answered' && item.answer && h('div', { class: 'md' });
+        if (answer) Markdown.show(answer, item.answer, { onCopy: (t) => navigator.clipboard.writeText(t) });
+        return h('div', { class: `expert-outcome ${item.verdict || ''}` }, h('p', { class: 'expert-told' }, told(item)), answer);
+    }
+
+    root.Experts = { ask, call, isOpen, outcome, time, told };
+})(window);

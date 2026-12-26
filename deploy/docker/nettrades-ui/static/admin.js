@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, ModeSwitch, ModelRule, SettingsList */
+/* global h, ExpertsAdmin, ModeSwitch, ModelRule, SettingsList */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -71,6 +71,8 @@ const modelPanel = ModelRule.panel({ call: askCoordinator });
 byId('tab-models').append(modelPanel);
 const settingsPanel = SettingsList.panel({ call: askCoordinator });
 byId('tab-settings').append(settingsPanel);
+const expertsPanel = ExpertsAdmin.panel({ call: askCoordinator });
+byId('tab-experts').append(expertsPanel);
 
 // -----------------------------------------------------------------------------
 // The lists
@@ -424,7 +426,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
+const LISTS = { mode: modePanel.refresh, models: modelPanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: loadNodes, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: settingsPanel.refresh };
 
 const ACTIONS = {
     ...LISTS,
