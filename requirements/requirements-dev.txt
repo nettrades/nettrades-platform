@@ -41,7 +41,7 @@ httpx>=0.28.0
 # -----------------------------------------------------------------------------
 # Dependencies from third-party/odoo_llm/requirements.txt
 PyMuPDF>=1.23.0                  # PDF processing
-anthropic>=0.100.0               # Anthropic API client
+anthropic>=2.25.0               # Anthropic API client
 chromadb-client>=1.5.0           # Vector database client
 emoji>=2.10.0                    # Emoji support
 fal_client>=1.0.0                # FAL.ai client
