@@ -9,6 +9,8 @@ set -u
 # -----------------------------------------------------------------------------
 # shellcheck source=lib/compose-gpu.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
+# shellcheck source=lib/published-host.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/published-host.sh"
 
 COMPOSE="docker compose -f deploy/docker/docker-compose.yaml"
 
@@ -17,8 +19,8 @@ $COMPOSE ps --format "table {{.Name}}\t{{.Status}}"
 
 echo ""
 echo "Service health:"
-printf "Odoo:      "; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8069/web/health
-printf "LangGraph: "; curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8000/health
+printf "Odoo:      "; curl -s -o /dev/null -w "%{http_code}\n" "http://$(published_host):8069/web/health"
+printf "LangGraph: "; curl -s -o /dev/null -w "%{http_code}\n" "http://$(published_host):8000/health"
 
 echo ""
 echo "Modules:"

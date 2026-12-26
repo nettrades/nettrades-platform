@@ -119,6 +119,8 @@ source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 # shellcheck source=lib/web-address.sh
 source "$SCRIPT_DIR/lib/web-address.sh"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 # shellcheck source=lib/ports.sh
 source "$SCRIPT_DIR/lib/ports.sh"
 
@@ -169,7 +171,7 @@ detect_environment() {
     fi
 
     # ---- Check if Odoo port 8069 is open ----
-    if nc -z localhost 8069 2>/dev/null || curl -s --connect-timeout 2 http://localhost:8069 >/dev/null 2>&1; then
+    if nc -z "$(published_host)" 8069 2>/dev/null || curl -s --connect-timeout 2 "http://$(published_host):8069" >/dev/null 2>&1; then
         # Check if the process listening on 8069 is a Docker container
         if command -v docker &>/dev/null; then
             # Find the container that exposes port 8069
@@ -1248,7 +1250,7 @@ EOF
 
         log_info "Waiting for Odoo to become ready (this may take 2-3 minutes on first install)..."
         for i in {1..90}; do
-            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 http://localhost:8069 2>/dev/null)
+            HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" --connect-timeout 2 "http://$(published_host):8069" 2>/dev/null)
             if [[ "$HTTP_CODE" == "200" || "$HTTP_CODE" == "302" || "$HTTP_CODE" == "303" ]]; then
                 odoo_ready=true
                 log_success "Odoo is ready (HTTP $HTTP_CODE)"
@@ -1268,7 +1270,7 @@ EOF
 
         log_info "Waiting for LangGraph to become ready..."
         while [[ $attempt -le $max_retries ]]; do
-            if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health 2>/dev/null); then
+            if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8000/health" 2>/dev/null); then
                 langgraph_ready=true
                 log_success "LangGraph is healthy"
                 break
@@ -1579,7 +1581,7 @@ EOF
 
     log_info "Waiting for Odoo to be ready..."
     for i in {1..30}; do
-        if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8069); then
+        if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8069"); then
             log_success "Odoo is ready"
             break
         fi
@@ -1709,13 +1711,13 @@ EOF
     log_step "Verifying service health..."
     sleep 10
 
-    if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8069); then
+    if grep -q "200\|302" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8069"); then
         log_success "Odoo is healthy"
     else
         log_warning "Odoo health check failed – please check logs"
     fi
 
-    if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health); then
+    if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8000/health"); then
         log_success "LangGraph is healthy"
     else
         log_warning "LangGraph health check failed – please check logs"
@@ -1729,7 +1731,7 @@ EOF
 
     log_step "Waiting for LangGraph Server to be ready..."
     for i in {1..30}; do
-        if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/health); then
+        if grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" "http://$(published_host):8000/health"); then
             log_success "LangGraph Server is ready"
             break
         fi
@@ -1976,7 +1978,7 @@ EOF
     echo ""
     echo "Access the services:"
     echo "  Frontend (UI): http://localhost:3002 (or http://nettrades.ai:3002)"
-    echo "  Odoo:      http://localhost:8069  (admin / password in .env ODOO_ADMIN_PASSWORD)"
+    echo "  Odoo:      http://$(published_host):8069  (admin / password in .env ODOO_ADMIN_PASSWORD)"
     if [[ "${WITH_GROVE:-false}" == "true" ]]; then
         echo "  Grove:     http://localhost:8084  (observability dashboard)"
         echo "  Loki:      http://localhost:3100  (logs)"

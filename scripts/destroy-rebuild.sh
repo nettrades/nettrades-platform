@@ -32,6 +32,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 DEPLOY_DIR="$PROJECT_ROOT/deploy/docker"
 ENV_FILE="$DEPLOY_DIR/.env"
 
@@ -161,8 +163,8 @@ echo "════════════════════════�
 echo
 echo "  Access the services:"
 echo "    NETTRADES UI:  http://localhost:3002"
-echo "    Odoo:          http://localhost:8069"
-echo "    LangGraph:     http://localhost:8000"
+echo "    Odoo:          http://$(published_host):8069"
+echo "    LangGraph:     http://$(published_host):8000"
 echo "    Grafana:       http://localhost:3001"
 echo "    Prometheus:    http://localhost:9090"
 echo

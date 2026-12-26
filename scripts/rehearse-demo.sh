@@ -31,6 +31,8 @@
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# shellcheck source=lib/published-host.sh
+source "$SCRIPT_DIR/lib/published-host.sh"
 cd "$PROJECT_ROOT" || { echo "ERROR: cannot cd to $PROJECT_ROOT" >&2; exit 1; }
 
 ENV_FILE="$PROJECT_ROOT/deploy/docker/.env"
@@ -48,7 +50,7 @@ set +a
 : "${DYNAMO_API_KEY:?DYNAMO_API_KEY not set (check $ENV_FILE)}"
 
 case "${LANGGRAPH_URL:-}" in
-    "" | http://langgraph-server*) LANGGRAPH_URL="http://${HUB_BIND_IP:-127.0.0.1}:8000" ;;
+    "" | http://langgraph-server*) LANGGRAPH_URL="http://$(published_host):8000" ;;
 esac
 AMD_HOST="${AMD_HOST:-192.168.1.189}"
 CLUSTER_ID="${CLUSTER_ID:-1}"
