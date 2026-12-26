@@ -68,16 +68,16 @@ def test_nobody_else_can():
 
 def test_nothing_else_is_passed_on():
     others = [
-        ("GET", "application-keys"),
+        ("DELETE", "application-keys"),
         ("DELETE", "model-rules"),
         ("DELETE", "router-policy"),
         ("GET", "inference/route-preview"),
         ("PUT", "model-rules/everyone"),
         ("PUT", f"model-rules/{WORKSPACE.lower()}"),
         ("PUT", "model-rules/organisation/"),
-        ("GET", "model-rules/../application-keys"),
-        ("GET", "model-rules/%2e%2e/application-keys"),
-        ("GET", "model-rules%2f..%2fapplication-keys"),
+        ("GET", "model-rules/../rpc-models"),
+        ("GET", "model-rules/%2e%2e/rpc-models"),
+        ("GET", "model-rules%2f..%2frpc-models"),
         ("GET", "model-rules%3fx=1"),
         ("GET", "model-rules%0a/changes"),
         ("GET", "/coordinator:8000/model-rules"),

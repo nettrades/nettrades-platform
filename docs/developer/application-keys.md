@@ -1,5 +1,7 @@
 # Application keys
 
+For people there is a [guide](../user/api-keys.md). The panels are in `launcher/keys-admin.js`: somebody's own keys on the web page `/keys`, and every key with the service accounts in the admin console and the Launcher.
+
 Scripts, services and other applications call the Coordinator's public routes with an **application key** of their own (ADR-044, #179). A key belongs to one owner and one workspace, holds only the scopes it needs, and can be revoked at any time.
 
 ## The key
@@ -17,7 +19,7 @@ Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 | Owner | A user makes keys for themselves. A key for a machine belongs to a **service account**, and an administrator makes it. |
 | Workspace | Each key works in one workspace. The default workspace is used unless `workspace_id` names another. The owner must be a member of it. |
 | Scopes | `agents` (the agent routes below), `inference` and `models:read` (the [inference API](inference-api.md)), `review` (the review queue). |
-| Expiry | Optional, `expires_in_days` from 1 to 3650. |
+| Expiry | `expires_in_days`, up to the setting `keys.max_days` (365). Without it, a key gets the longest time allowed. Only when the setting is 0 can a key have no end. |
 | Quotas | Optional, `quota_per_minute` and `quota_per_day` (UTC). |
 
 A key stops working at once when it is revoked, expires, its owner is disabled, or its owner leaves its workspace. Disabling the owner or removing them from the workspace also **revokes** the keys concerned, so adding the owner back does not bring an old key back to life.
@@ -57,7 +59,8 @@ curl -X POST https://<domain>/api/application-keys \
   -H "Content-Type: application/json" \
   -d '{"name": "Nightly report", "scopes": ["agents"], "expires_in_days": 90, "quota_per_minute": 60}'
 
-# List keys: your own; an administrator or auditor sees every key
+# List keys: your own; an administrator or auditor sees every key.
+# Also: ?q=report (name, owner or last 4 characters), ?ended=true, ?mine=true
 curl https://<domain>/api/application-keys -H "Authorization: Bearer <access token>"
 
 # Revoke one: its owner, or an administrator
@@ -68,11 +71,17 @@ curl -X POST https://<domain>/api/application-keys/<key_id>/revoke \
 
 An administrator makes a key for a [service account](identity.md#service-accounts) by adding `"principal_id": "prn_..."`. A key for another person is refused: people make their own.
 
+The list gives 20 keys at a time, the newest first, as `{"keys": [...], "next": "key_..."}`. Send `next` as `after` for the page that follows. A search looks at 2,000 matches of each kind at most and then says `many`. With a million keys, a page takes about 2 ms and the broadest search about 25 ms.
+
 Lists never hold the key or its hash. They show the name, last 4 characters, scopes, expiry, quotas, `total_requests`, `last_used_at` and whether the key is revoked, with when, by whom and why.
+
+## Before a key ends
+
+The job `keys.ending` runs every six hours and writes one notification for each key: 14 days before its end, or for a key that lasts only some days, when a quarter of its time is left. The owner gets it. For a service account's key, the owners and administrators do. The mark `warned_at` and the notification are written in one transaction.
 
 ## Records
 
-- `nettrades_application_key` holds the keys (migration 0013).
+- `nettrades_application_key` holds the keys (migrations 0013 and 0034).
 - `nettrades_application_key_change` holds one record per change (`create`, `revoke`), written in the same transaction, without the key or its hash.
 - The service log names keys by `key_id` and last 4 characters only.
 - Row-Level Security is forced on both tables. Work running inside one workspace (`nettrades_workspace_scope`) has no right to read them.

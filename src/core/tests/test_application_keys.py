@@ -317,9 +317,17 @@ def test_leaving_a_workspace_revokes_that_workspaces_keys_only(infra):
         authenticate(infra, goes)
 
 
+def early_in_the_minute():
+    """Waits when the minute is about to turn, which would start a new count
+    in the middle of a test."""
+    if (left := 60 - time.time() % 60) < 15:
+        time.sleep(left)
+
+
 def test_the_quota_per_minute(infra):
     p = setup_people(infra)
     key, rec = make_key(infra, p["user"], quota_per_minute=3)
+    early_in_the_minute()
     for _ in range(3):
         authenticate(infra, key)
     with pytest.raises(ak.OverQuota) as e:
@@ -365,11 +373,8 @@ def test_requests_at_once_never_take_more_than_the_quota(infra):
 
         return await asyncio.gather(*(one() for _ in range(20)))
 
-    results = run(infra, fn, max_size=10)
-    if time.localtime().tm_sec == 59:  # the minute may have turned mid-run
-        assert results.count("ok") in (5, 10)
-    else:
-        assert results.count("ok") == 5
+    early_in_the_minute()
+    assert run(infra, fn, max_size=10).count("ok") == 5
 
 
 def test_only_the_owner_revokes_with_owner_set(infra):
@@ -480,7 +485,7 @@ def test_a_member_makes_lists_and_revokes_its_own_key(coordinator):
     assert made["key"].startswith("ntk_c_") and made["principal_id"] == pid
     assert "key_hash" not in made
 
-    listed = client.get("/application-keys", headers=me).json()
+    listed = client.get("/application-keys", headers=me).json()["keys"]
     assert [k["key_id"] for k in listed] == [made["key_id"]]
     assert made["key"] not in json.dumps(listed) and "key_hash" not in listed[0]
 
@@ -565,6 +570,7 @@ def test_over_quota_is_429_with_retry_after(coordinator):
     client, dsn = coordinator
     me, _ = sign_in(client, dsn, "mia", "member")
     key = bearer(new_key(client, me, quota_per_minute=2)["key"])
+    early_in_the_minute()
     assert client.get("/assistants", headers=key).status_code == 200
     assert client.get("/assistants", headers=key).status_code == 200
     r = client.get("/assistants", headers=key)
@@ -624,21 +630,20 @@ def test_who_may_make_keys_for_whom(coordinator):
     mine = new_key(client, member)
 
     # Listing: a member sees its own; an administrator or auditor sees all.
-    assert [
-        k["key_id"] for k in client.get("/application-keys", headers=member).json()
-    ] == [mine["key_id"]]
-    assert len(client.get("/application-keys", headers=admin).json()) == 3
-    assert len(client.get("/application-keys", headers=auditor).json()) == 3
+    def seen(headers, **params):
+        r = client.get("/application-keys", headers=headers, params=params)
+        assert r.status_code == 200, r.text
+        return r.json()["keys"]
+
+    assert [k["key_id"] for k in seen(member)] == [mine["key_id"]]
+    assert len(seen(admin)) == len(seen(auditor)) == 3
+    assert seen(admin, mine=True) == seen(auditor, mine=True) == []
     r = client.get("/application-keys", headers=member, params={"principal_id": ada})
     assert r.status_code == 403
 
     # Revoking: someone else's key is not found for a member; an
     # administrator revokes any key.
-    others = [
-        k
-        for k in client.get("/application-keys", headers=admin).json()
-        if k["principal_id"] == bot
-    ]
+    others = seen(admin, principal_id=bot)
     r = client.post(f"/application-keys/{others[0]['key_id']}/revoke", headers=member)
     assert r.status_code == 404
     r = client.post(

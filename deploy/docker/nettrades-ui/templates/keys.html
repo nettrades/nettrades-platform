@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!--  FILE: deploy/docker/nettrades-ui/templates/keys.html
+      The API keys of a person (#272). static/keys.js puts
+      the panel in. No script or style in this file: the browser would refuse
+      it (app/headers.py).  -->
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My API keys · NETTRADES</title>
+    <script src="/static/theme.js"></script>
+    <link rel="stylesheet" href="/static/admin.css">
+    <link rel="stylesheet" href="/static/keys-admin.css">
+    <script defer src="/static/dom.js"></script>
+    <script defer src="/static/keys-admin.js"></script>
+    <script defer src="/static/keys.js"></script>
+</head>
+<body>
+    <main class="main" id="page">
+        <div class="header">
+            <h2>🔑 My API keys</h2>
+            <div class="row">
+                <button class="btn btn-secondary" id="theme-toggle" title="Toggle theme">🌙</button>
+                <a href="/chat" class="link">← Back to chat</a>
+                <span class="hint">Signed in as <strong>{{ user_name }}</strong></span>
+            </div>
+        </div>
+    </main>
+</body>
+</html>

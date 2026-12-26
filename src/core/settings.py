@@ -71,6 +71,7 @@ class Setting:
 _FILES = "The largest file people can upload"
 _KEEPING = "How long records are kept"
 _REVIEWS = "Asking an expert"
+_KEYS = "API keys"
 _BY_MONTH = "Deleted by whole months, so up to a month later."
 
 SETTINGS = {
@@ -187,6 +188,27 @@ SETTINGS = {
             high=1,
             hint="This is information about how people work. Check your own rules"
             " and employment law first. Experts always see their own.",
+        ),
+        Setting(
+            "keys.people_may_make",
+            _KEYS,
+            "People can make API keys for themselves",
+            "",
+            default=1,
+            low=0,
+            high=1,
+            hint="If not, only administrators can. Keys that are there already"
+            " go on working.",
+        ),
+        Setting(
+            "keys.max_days",
+            _KEYS,
+            "How long a new API key can last. 0 means that it doesn't have to end.",
+            "days",
+            default=365,
+            low=0,
+            high=3650,
+            hint="Keys that are there already keep their end.",
         ),
         Setting(
             "files.document_mb", _FILES, "Documents", "MB", default=50, low=1, high=2048

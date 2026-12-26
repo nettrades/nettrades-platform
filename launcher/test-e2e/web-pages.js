@@ -15,6 +15,8 @@
 //       and a first password is shown once;
 //     - workspaces are made, renamed and archived, and somebody who manages
 //       one adds people to it on a page of its own;
+//     - API keys are made, shown once and revoked: one's own on a page of
+//       their own, and a machine's in the console;
 //     - an administrator decides which model answers (the panel itself is
 //       tested in model-rule.js).
 //   The files here belong to the app, but the tools to open a page in a
@@ -142,7 +144,37 @@ function workspaces(method, path, body, manages) {
     return [ws];
 }
 
+// The API keys, as src/core/routes/application_keys.py and service_accounts.py answer.
+const KEY = `ntk_c_${'k'.repeat(43)}`;
+const keysAsked = [];
+const machines = [{ principal_id: `prn_${'5'.repeat(26)}`, name: `Night watch ${EVIL}`, workspaces: [{ workspace_id: WS, name: 'Default', role: 'member' }] }];
+const allKeys = [
+    { key_id: `key_${'1'.repeat(26)}`, name: `Editor ${EVIL}`, last4: 'aa11', owner_name: `Mia ${EVIL}`, owner_kind: 'user', expires_at: new Date(Date.now() + 5 * 86400000 - 60000).toISOString() },
+    { key_id: `key_${'2'.repeat(26)}`, name: 'Cameras', last4: 'bb22', owner_name: 'Night watch', owner_kind: 'service_account', expires_at: null },
+].map((k) => ({ scopes: ['agents'], workspace_name: 'Default', workspace_archived: false, revoked: false, in_use: true, last_used_at: null, total_requests: 0, quota_per_minute: null, quota_per_day: null, ...k }));
+
+function apiKeys(method, path, body) {
+    const p = new URL(path, 'http://x').searchParams;
+    const sent = body ? JSON.parse(body) : null;
+    keysAsked.push([method, path, sent]);
+    if (path === '/identity/me') return [{ workspace_names: { [WS2]: `Research ${EVIL}`, [WS]: 'Default' }, default_workspace_id: WS }];
+    if (path.startsWith('/identity/service-accounts')) {
+        if (path.endsWith('/disable')) { machines.splice(machines.findIndex((m) => path.includes(m.principal_id)), 1); return [{}]; }
+        if (method === 'POST') { machines.unshift({ ...machines[0], principal_id: `prn_${'6'.repeat(26)}`, name: sent.name }); return [machines[0], 201]; }
+        return [{ service_accounts: machines, next: null, may_change: true }];
+    }
+    if (path.endsWith('/revoke')) { Object.assign(allKeys.find((k) => path.includes(k.key_id)), { revoked: true, in_use: false, revoked_at: new Date().toISOString(), revoked_reason: sent.reason }); return [{}]; }
+    if (method === 'POST') {
+        if (sent.name === 'too long') return [{ detail: `a key may last 60 days at most here ${EVIL}` }, 422];
+        allKeys.unshift({ ...allKeys[1], key_id: `key_${'3'.repeat(26)}`, name: sent.name, last4: 'kkkk', scopes: sent.scopes });
+        return [{ ...allKeys[0], key: KEY }, 201];
+    }
+    const found = allKeys.filter((k) => k.revoked === (p.get('ended') === 'true') && k.name.toLowerCase().includes((p.get('q') || '').toLowerCase()));
+    return [{ keys: found, next: null, may_make: true, administers: true, max_days: 365, base_url: 'https://ai.example.org/api/v1' }];
+}
+
 const PAGES = {
+    '/keys': ['keys.html', { user_name: `kim ${EVIL}` }],
     '/workspaces': ['workspaces.html', { user_name: `wim ${EVIL}` }],
     '/': ['first.html', { name: `Example ${EVIL}`, welcome: `Two\nlines ${EVIL}`, sign_in: '/auth/login?next=/chat' }],
     '/admin': ['admin.html', { user_name: `ada ${EVIL}`, is_admin: 'yes', sees_people: 'yes', asr_service_url: 'http://asr:9000' }],
@@ -153,6 +185,7 @@ const PAGES = {
 
 function answer({ method, url, pathname, body, json, stream }) {
     if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
+    if (pathname.startsWith('/ui/keys/')) return json(...apiKeys(method, url.slice('/ui/keys'.length), body));
     const passedOn = '/admin/api/coordinator';
     if (pathname === `${passedOn}/audit`) lastAudit = url.slice(url.indexOf('?'));
     if (pathname.startsWith(`${passedOn}/`) && !(method === 'GET' && pathname in LISTS)) {
@@ -175,6 +208,7 @@ function answer({ method, url, pathname, body, json, stream }) {
             return json(all);
         }
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
+        if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
         return json(a.data, a.status);
@@ -473,6 +507,42 @@ app.whenReady().then(async () => {
     await p.until('that it is back', `${spacesSay}.startsWith('Sales team is back')`);
     checks.bringsBack = spaceAsked() === `["POST","/workspaces/wsp_${'9'.repeat(26)}/restore",null]`;
 
+    // The API keys: every one, and the accounts for machines.
+    await press("document.querySelector('[data-tab=keys]')");
+    const inKeys = "document.querySelector('.keys-admin')";
+    const keyRow = (text) => `[...${inKeys}.querySelectorAll('.keys-list > li')].findLast((li) => li.textContent.includes('${text}'))`;
+    const machineRow = (text) => `[...${inKeys}.querySelectorAll('.keys-list > li')].find((li) => li.textContent.includes('${text}'))`;
+    const labelled = (where, label) => `[...${where}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
+    const keysSay = `${inKeys}.querySelector('.keys-status').textContent`;
+    const keyAsked = () => JSON.stringify(keysAsked.findLast(([m]) => m !== 'GET'));
+    await p.until('the keys and the machines', `!!${keyRow('Editor')} && !!${machineRow('Night watch')}`);
+    checks.keysAreText = await p.js(`${harmless} && ${keyRow('Editor')}.textContent.includes('Mia <img') && ${keyRow('Editor')}.querySelector('.keys-soon')?.textContent.includes('ends in 5 days')`);
+    await typeIn(`${inKeys}.querySelector('form input')`, 'Door');
+    await press(`${inKeys}.querySelector('form .btn-primary')`);
+    await p.until('the new machine', `${keysSay}.startsWith('Door is added.') && !!${machineRow('Door')}`);
+    await press(labelled(machineRow('Door'), 'New key'));
+    await typeIn(`${machineRow('Door')}.querySelector('form input')`, 'Door key');
+    await press(`${machineRow('Door')}.querySelector('form .btn-primary')`);
+    await p.until('its key', `${inKeys}.querySelector('.keys-new').textContent.includes('${KEY}') && !!${keyRow('Door key')}`);
+    checks.aKeyForAMachine = keyAsked() === `["POST","/application-keys",{"name":"Door key","scopes":["inference","models:read"],"workspace_id":"${WS}","expires_in_days":90,"principal_id":"prn_${'6'.repeat(26)}"}]`;
+    if (process.env.SHOTS) {
+        await p.js('window.scrollTo(0, 0); new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/keys-admin.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await press(labelled(`${inKeys}.querySelector('.keys-new')`, 'Hide'));
+    checks.theKeyIsGone = await p.js(`!document.documentElement.outerHTML.includes('${KEY}')`);
+    await press(labelled(keyRow('Editor'), 'Revoke'));
+    checks.revokingAsksFirst = !keyAsked().includes('/revoke') && await p.js(`${keyRow('Editor')}.textContent.includes('stops working at once')`);
+    await typeIn(`${keyRow('Editor')}.querySelector('form input')`, 'lost');
+    await press(`${keyRow('Editor')}.querySelector('.btn-danger')`);
+    await p.until('that it is revoked', `${keysSay}.includes('is revoked') && !${keyRow('Editor')}`);
+    checks.revokes = keyAsked() === `["POST","/application-keys/key_${'1'.repeat(26)}/revoke",{"reason":"lost"}]`;
+    await press(`${inKeys}.querySelector('.keys-search [type=checkbox]')`);
+    await p.until('the revoked one', `${keyRow('Editor')}?.textContent.includes(': lost') && !${labelled(keyRow('Editor'), 'Revoke')}`);
+    await press(labelled(machineRow('Door'), 'Close account'));
+    await press(`${machineRow('Door')}.querySelector('.btn-danger')`);
+    await p.until('that it is closed', `${keysSay} === 'The account Door is closed, and its keys are revoked.' && !${machineRow('Door')}`);
+
     await press("document.querySelector('[data-tab=backup]')");
     const kit = "document.getElementById('recovery-kit').textContent";
     await p.until('the recovery kit', `${kit}.includes('out of date')`);
@@ -515,6 +585,26 @@ app.whenReady().then(async () => {
     await p.until('that they manage it', `!!${inSpace('Research', 'Only a member')}`);
     await p.js(`${inSpace('Research', 'Remove')}.click()`);
     await p.until('that they are gone', `${spacesSay}.includes('no longer in Research') && !${inSpace('Research', 'Remove')}`);
+    violations.push(...p.violations);
+    p.win.destroy();
+
+    // The page of somebody's own keys.
+    p = await visit(`${base}/keys`);
+    await p.until('the keys', `!!${keyRow('Cameras')} && !!${labelled(inKeys, 'New key')}`);
+    checks.asksForTheirOwn = await p.js(harmless) && keysAsked.at(-1)[1] === '/application-keys?mine=true';
+    await p.js(`${labelled(inKeys, 'New key')}.click()`);
+    await p.until('the form', `document.activeElement === ${inKeys}.querySelector('form input')`);
+    checks.theDefaultWorkspaceFirst = await p.js(`${inKeys}.querySelector('select').value === '${WS}' && ${inKeys}.querySelectorAll('select option')[1].textContent.startsWith('Research <img')`);
+    const nameIt = (text) => p.js(`${inKeys}.querySelector('form input').value = '${text}'; ${inKeys}.querySelector('form .btn-primary').click()`);
+    await nameIt('too long');
+    await p.until('why not', `${inKeys}.querySelector('form .failed')?.textContent.startsWith('Not made: a key may last 60 days at most here <img')`);
+    await nameIt('My editor');
+    await p.until('the key', `${inKeys}.querySelector('.keys-new').textContent.includes('https://ai.example.org/api/v1') && !${inKeys}.querySelector('form')`);
+    checks.shownOnce = await p.js(`${harmless} && ${inKeys}.querySelector('.keys-new').textContent.includes('${KEY}')`);
+    if (process.env.SHOTS) {
+        await p.js('new Promise((r) => setTimeout(r, 900))');
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/keys.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
     violations.push(...p.violations);
     p.win.destroy();
 

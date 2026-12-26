@@ -261,12 +261,33 @@ _SERVICE_ACCOUNTS = (
 )
 
 
-async def list_service_accounts(pool) -> list[dict]:
-    """Every service account with its workspaces, the newest first, the
-    disabled ones included."""
+async def find_service_accounts(
+    pool,
+    text: str = "",
+    limit: int = 50,
+    *,
+    disabled: bool = False,
+    after: Optional[str] = None,
+) -> list[dict]:
+    """Up to limit service accounts with text in their name and their
+    workspaces, the newest first; disabled ones apart. after: the ID of the last
+    one of the page before."""
+    where = f" AND p.disabled_at IS {'NOT NULL' if disabled else 'NULL'}"
+    text = text.strip().lower()[:200]
+    if text:
+        where += " AND position(%(text)s IN lower(p.display_name)) > 0"
+    if after is not None:
+        _check_id(after, "prn", "after")
+        where += " AND p.principal_id < %(after)s"
     async with pool.connection() as conn:
         async with conn.cursor(row_factory=dict_row) as cur:
-            await cur.execute(_SERVICE_ACCOUNTS + " ORDER BY p.principal_id DESC")
+            await cur.execute(
+                _SERVICE_ACCOUNTS
+                + where
+                + " ORDER BY p.principal_id DESC LIMIT %(limit)s",
+                {"text": text, "after": after, "limit": max(1, min(limit, 101))},
+                prepare=False,
+            )
             return await cur.fetchall()
 
 

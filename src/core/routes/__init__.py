@@ -2,6 +2,7 @@
 # FILE: src/core/routes/__init__.py
 """Route modules for the LangGraph FastAPI application."""
 
+from .application_keys import router as application_keys_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .files import router as files_router
@@ -27,6 +28,7 @@ from .wireguard import router as wireguard_router
 from .workspaces import router as workspaces_router
 
 __all__ = [
+    "application_keys_router",
     "first_page_router",
     "health_router",
     "metrics_router",
