@@ -59,6 +59,7 @@ source "$SCRIPT_DIR/lib/colors.sh"
 source "$SCRIPT_DIR/lib/logging.sh"
 source "$SCRIPT_DIR/lib/common.sh"
 source "$SCRIPT_DIR/lib/backup-common.sh"
+source "$SCRIPT_DIR/lib/key-files.sh"
 
 COMPOSE_FILE="deploy/docker/docker-compose.yaml"
 PG_VOLUME_KEY="${NETTRADES_PG_VOLUME_KEY:-postgres_data}"
@@ -463,6 +464,9 @@ echo "============================================================"
 latest_kit=$(find "$BACKUP_DIR" -maxdepth 1 -name 'nettrades-recovery-kit-*.ntkit' -printf '%T@ %p\n' 2>/dev/null \
     | sort -n | tail -1 | cut -d' ' -f2-)
 KEY_DIR="$PROJECT_ROOT/deploy/docker"
+# The same for the administrator screen (#240): what the files say now, also
+# when a script could not record it at the time.
+nettrades_record_key_files "$KEY_DIR" "$latest_kit" || true
 if [[ -d "$KEY_DIR/secrets" ]]; then
     if [[ -z "$latest_kit" ]]; then
         log_warning "No recovery kit in $BACKUP_DIR. A backup restored on a new computer needs one to unseal OpenBao and keep NODEs enrolled:"

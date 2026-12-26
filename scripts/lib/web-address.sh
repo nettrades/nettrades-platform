@@ -26,6 +26,15 @@
 #       NAME: a full domain name, not an IP address or a name that only exists
 #       inside a network.
 #
+#   nettrades_id_host NAME
+#       Where Keycloak's sign-in pages are: id.NAME for a public name. An IP
+#       address and localhost have no names below them, and a name such as
+#       nas.local that a device announces itself has none either, so there it
+#       is NAME.
+#   nettrades_save_web_address ENV_FILE
+#       Writes DOMAIN, ADMIN_EMAIL and NETTRADES_ID_HOST into ENV_FILE. A
+#       NETTRADES_ID_HOST below DOMAIN that somebody chose stays.
+#
 #   Sourced by nettrades-setup.sh, phase-env.sh and phase-deploy.sh, after
 #   common.sh. Prints nothing from .env except these two values.
 # =============================================================================
@@ -60,6 +69,21 @@ nettrades_public_name() {
     case ".$name" in
         *.local | *.lan | *.internal | *.home.arpa | *.localhost | *.test | *.example | *.invalid) return 1 ;;
     esac
+}
+
+nettrades_id_host() {
+    if nettrades_public_name "$1"; then echo "id.$1"; else echo "$1"; fi
+}
+
+nettrades_save_web_address() {
+    local env_file="$1" id_host key
+    id_host="$(env_get NETTRADES_ID_HOST "$env_file")" || id_host=""
+    [[ "$id_host" == *?."$DOMAIN" ]] || id_host="$(nettrades_id_host "$DOMAIN")"
+    local -A values=([DOMAIN]="$DOMAIN" [ADMIN_EMAIL]="$ADMIN_EMAIL" [NETTRADES_ID_HOST]="$id_host")
+    for key in DOMAIN ADMIN_EMAIL NETTRADES_ID_HOST; do
+        [[ "$(env_get "$key" "$env_file" || true)" == "${values[$key]}" ]] \
+            || safe_sed_replace "$env_file" "$key" "${values[$key]}"
+    done
 }
 
 nettrades_ask_web_address() {

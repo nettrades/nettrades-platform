@@ -12,7 +12,9 @@ Covered here:
   - a person signs in with authorisation code + PKCE (S256) through
     nettrades-ui, and the access token, checked offline, calls the real
     app's /node-policy (403 without an invitation, 200 with one);
-  - a code request without PKCE is refused.
+  - a code request without PKCE is refused;
+  - the first administrator of an installation signs in to the web interface,
+    chooses a password, administers the Coordinator, and signs out (#555).
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 import pytest
 import yaml
+from fastapi import Request
 
 KEYCLOAK_IMAGE = (
     "quay.io/keycloak/keycloak:26.8.4"
@@ -39,6 +42,7 @@ KEYCLOAK_IMAGE = (
 )
 REPO = Path(__file__).resolve().parents[3]
 REDIRECT = "http://127.0.0.1/cb"
+WEB_REDIRECT = "http://127.0.0.1/auth/callback"
 # How long to wait for one answer. The first request of a kind is slow while
 # Keycloak loads what it needs for it, and slower on a busy computer: the HTTP
 # library's own limit of 5 seconds is too short for that. No test here is
@@ -137,10 +141,10 @@ def configured(keycloak):
     """Configured twice; then the bootstrap admin replaced by a permanent one."""
     out1, out2 = [], []
     a = _admin(keycloak, log=out1.append)
-    first = a.configure([REDIRECT], ["http://127.0.0.1"])
+    first = a.configure([REDIRECT, WEB_REDIRECT], ["http://127.0.0.1"])
     a.close()
     b = _admin(keycloak, log=out2.append)
-    second = b.configure([REDIRECT], ["http://127.0.0.1"])
+    second = b.configure([REDIRECT, WEB_REDIRECT], ["http://127.0.0.1"])
     secret = b.client_secret("nettrades-ui")
     glass_user, glass_password = "nettrades-break-glass", secrets.token_urlsafe(32)
     b.ensure_admin(glass_user, glass_password)
@@ -341,3 +345,188 @@ def test_sign_in_with_pkce_then_call_node_policy(configured, monkeypatch, pg_dat
             assert client.get("/identity/me", headers=h).json()["roles"] == ["operator"]
         finally:
             app_module.app.state.token_verifier = None
+
+
+# ---------------------------------------------------------------------------
+# The first administrator and the web interface (#555)
+# ---------------------------------------------------------------------------
+class _Browser:
+    """At Keycloak's pages: follows redirects and fills in the forms."""
+
+    def __init__(self):
+        self.http = httpx.Client(follow_redirects=False, timeout=ANSWER_SECONDS)
+
+    def _cookies(self):
+        # Marked Secure, and this is plain http.
+        return {"Cookie": "; ".join(f"{k}={v}" for k, v in self.http.cookies.items())}
+
+    def go(self, address, answers):
+        """The address that Keycloak sends the browser back to, or its page."""
+        r = self.http.get(address, headers=self._cookies())
+        seen = []
+        for _ in range(10):
+            if r.status_code in (302, 303):
+                to = r.headers["location"]
+                if "/realms/nettrades/" not in to:
+                    return to, seen
+                r = self.http.get(to, headers=self._cookies())
+                continue
+            form = re.search(r'<form[^>]*action="([^"]+)"', r.text)
+            fields = set(re.findall(r'name="([\w.-]+)"', r.text))
+            fill = next((a for a in answers if set(a) <= fields), None)
+            if r.status_code != 200 or not form or fill is None:
+                return r.text, seen
+            seen.append(sorted(fill))
+            answers = [a for a in answers if a is not fill]
+            to = html.unescape(form.group(1))
+            r = self.http.post(to, data=fill, headers=self._cookies())
+        raise AssertionError(f"too many pages: {seen}")
+
+
+@docker_required
+def test_the_first_administrator_signs_in_to_the_web_interface(
+    configured, monkeypatch, pg_database, tmp_path
+):
+    import asyncio
+    import importlib
+    import sys
+    import types
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from psycopg_pool import AsyncConnectionPool
+
+    import schema_migrate as sm
+    from identity import access, first_administrator, tokens
+    from identity.keycloak_admin import KeycloakAdmin
+
+    base, issuer = configured["base"], f"{configured['base']}/realms/nettrades"
+    infra, ckpt = pg_database(), pg_database()
+    sm.migrate(
+        infra, REPO / "deploy/docker/migrations/nettrades_infra", log=lambda *_: None
+    )
+    email, first = "Grace@example.org", secrets.token_urlsafe(18)
+    said = []
+
+    # As scripts/init-keycloak.sh runs it, twice.
+    def make(address=email):
+        async def go():
+            kc = KeycloakAdmin(base, *configured["glass"], log=said.append)
+            try:
+                async with AsyncConnectionPool(infra, min_size=1, max_size=1) as pool:
+                    return await first_administrator.ensure(pool, kc, address, first)
+            finally:
+                kc.close()
+
+        return asyncio.run(go())
+
+    assert make() is True and make() is True
+    assert len(said) == 1 and first not in said[0]
+
+    for k, v in {
+        "INFRA_DATABASE_URL": infra,
+        "CHECKPOINT_DATABASE_URL": ckpt,
+        "ODOO_URL": "http://127.0.0.1:9",
+        "ODOO_PROXY_URL": "http://127.0.0.1:9",
+        "LANGGRAPH_API_KEY": "test-service-key-0123456789",
+        "ENVIRONMENT": "production",
+    }.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.delenv("AUTH_ENABLED", raising=False)
+    monkeypatch.delenv("NETTRADES_OIDC_ISSUER", raising=False)
+    monkeypatch.setattr(access, "_recorder", access._Recorder())
+    import app as app_module
+
+    pkg = types.ModuleType("ui_app")
+    pkg.__path__ = [str(REPO / "deploy/docker/nettrades-ui/app")]
+    monkeypatch.setitem(sys.modules, "ui_app", pkg)
+    signin = importlib.import_module("ui_app.signin")
+    sessions = importlib.import_module("ui_app.sessions")
+
+    with TestClient(app_module.app, raise_server_exceptions=False) as coordinator:
+        monkeypatch.setattr(
+            app_module.app.state,
+            "token_verifier",
+            tokens.TokenVerifier(issuer=issuer, audience="nettrades-api"),
+        )
+
+        class Network(httpx.AsyncBaseTransport):
+            """The real Keycloak, and the Coordinator in this process."""
+
+            async def handle_async_request(self, request):
+                if request.url.host != "coordinator":
+                    # A new connection each time: each request to the page
+                    # has an event loop of its own here.
+                    async with httpx.AsyncClient(timeout=ANSWER_SECONDS) as c:
+                        r = await c.send(request)
+                    return httpx.Response(r.status_code, content=r.content)
+                r = await asyncio.to_thread(
+                    coordinator.get,
+                    request.url.path,
+                    headers={"Authorization": request.headers["authorization"]},
+                )
+                return httpx.Response(r.status_code, content=r.content)
+
+        secret = tmp_path / "secret"
+        secret.write_text(configured["ui_secret"])
+        env = {
+            "NETTRADES_WEB_URL": "http://127.0.0.1",
+            "NETTRADES_OIDC_ISSUER": issuer,
+            "NETTRADES_UI_CLIENT_SECRET_FILE": str(secret),
+            "LANGGRAPH_URL": "http://coordinator:8000",
+        }
+        valkey = sessions.MemoryValkey()
+        name = sessions.cookie_name(False)
+        signin.configure(env, "s" * 40, valkey, name, False, transport=Network())
+        web = FastAPI()
+        web.include_router(signin.router)
+
+        @web.get("/who")
+        async def who(request: Request):
+            return {**request.session, "token": request.state.token}
+
+        web.add_middleware(
+            sessions.SessionMiddleware,
+            sessions=lambda: signin.setup.sessions,
+            cookie=name,
+        )
+        page = TestClient(web, base_url="http://127.0.0.1", follow_redirects=False)
+        person = _Browser()
+        to = page.get("/auth/login?next=/admin").headers["location"]
+        own = secrets.token_urlsafe(18) + "aA1!"
+        back, forms = person.go(
+            to,
+            [
+                {"username": email, "password": first},
+                {"password-new": own, "password-confirm": own},
+                {"email": email, "firstName": "Grace", "lastName": "Hopper"},
+            ],
+        )
+        # The first password only opens the page to choose another one.
+        assert ["password-confirm", "password-new"] in forms, back[:800]
+        assert back.startswith(WEB_REDIRECT), (forms, back[-1500:])
+        r = page.get(back)
+        assert r.status_code == 200, r.text
+        user = page.get("/who").json()["user"]
+        assert user["roles"] == ["owner"] and user["is_admin"] is True
+        assert user["name"] == "Grace Hopper"
+
+        # The Coordinator answers this person, and renewing works too.
+        monkeypatch.setattr(sessions, "RENEW_BEFORE", 301)
+        before = page.get("/who").json()["token"]
+        token = page.get("/who").json()["token"]
+        assert token != before
+        h = {"Authorization": f"Bearer {token}"}
+        assert coordinator.get("/audit", headers=h).status_code == 200
+
+        # There is an owner now, so nobody else is made.
+        assert make("somebody-else@example.org") is False
+        assert len(said) == 1
+
+        # Signing out also ends it at Keycloak: it asks for the password again.
+        to = page.get("/auth/logout").headers["location"]
+        back, _ = person.go(to, [])
+        assert back == "http://127.0.0.1/auth/signed-out"
+        assert page.get("/who").json() == {"token": ""} and valkey.kept == {}
+        text, _ = person.go(page.get("/auth/login").headers["location"], [])
+        assert 'name="password"' in text

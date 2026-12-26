@@ -29,6 +29,9 @@
 #           and then.
 #   info    prints when the kit was made; no passphrase needed.
 #
+#   create also tells the Coordinator when the kit was made, with the
+#   SHA-256 of the kit file, for the administrator screen.
+#
 #   The passphrase is asked for (twice for create), or read from
 #   --passphrase-file. It is never put on a command line or in the
 #   environment of a process: it reaches the encryption code as a file in a
@@ -52,6 +55,9 @@ MODULE="$PROJECT_ROOT/src/core/recovery_kit.py"
 KIT_PREFIX="nettrades-recovery-kit-"
 
 die() { echo "recovery-kit: $*" >&2; exit 1; }
+
+# shellcheck source=scripts/lib/key-files.sh
+source "$SCRIPT_DIR/lib/key-files.sh"
 
 usage() {
     sed -n 's/^#   scripts\/recovery-kit.sh /  scripts\/recovery-kit.sh /p' "$0"
@@ -144,6 +150,10 @@ case "$cmd" in
             --out "/kit-out/$name" --passphrase-file /kit-pass/pass >/dev/null
         chmod 600 "$out_dir/$name"
         echo "Recovery kit written: $out_dir/$name"
+        # The administrator screen shows when the last kit was made (#240).
+        # The kit is good without that, so a failure is only said.
+        nettrades_record_key_files "$DOCKER_DIR" "$out_dir/$name" \
+            || echo "The administrator screen doesn't show this kit yet: the database can't be reached. The next backup records it, if the kit is in the backup folder then."
         echo "Keep it apart from the backups (offline, for example), and the passphrase apart from both."
         ;;
     open)

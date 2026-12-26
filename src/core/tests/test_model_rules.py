@@ -799,7 +799,7 @@ def test_the_services_own_database_role_may_do_it(pg_database, tmp_path):
 
 def test_a_rule_is_stored_only_together_with_its_change_record(infra):
     with psycopg.connect(infra) as conn:
-        conn.execute("DROP TABLE nettrades_model_rule_change")
+        conn.execute("DROP TABLE nettrades_model_rule_change CASCADE")
 
     async def go(pool):
         with pytest.raises(psycopg.Error):

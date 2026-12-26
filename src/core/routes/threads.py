@@ -15,6 +15,9 @@ from supervisor import ClusterRecovering, invoke_supervisor_with_retry
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["threads"])
+# One question to the agents, without a thread: also for people who are signed
+# in (the chat of the web interface), so app.py includes it on its own.
+runs_router = APIRouter(tags=["threads"])
 
 MAX_THREADS = 1000  # bound memory: oldest threads are evicted
 MAX_MESSAGES_PER_RUN = 200  # reject absurdly large payloads early
@@ -162,7 +165,7 @@ async def run_thread(thread_id: str, request: Request):
         )
 
 
-@router.post("/runs")
+@runs_router.post("/runs")
 async def create_run(request: Request):
     """
     Stub endpoint for agent-chat-ui to create a new run without a pre-existing thread.

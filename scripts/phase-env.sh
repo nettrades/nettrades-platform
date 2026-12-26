@@ -339,8 +339,7 @@ safe_sed_replace "$ENV_FILE" "NETTRADES_SERVICE_API_KEY" ""
 # The following line is REMOVED to prevent corruption:
 # safe_sed_replace "$ENV_FILE" "DATABASE_URL" "postgresql://odoo:${POSTGRES_PASSWORD}@postgres:5432/odoo"
 
-safe_sed_replace "$ENV_FILE" "DOMAIN" "$DOMAIN"
-safe_sed_replace "$ENV_FILE" "ADMIN_EMAIL" "$ADMIN_EMAIL"
+nettrades_save_web_address "$ENV_FILE"
 
 # -----------------------------------------------------------------------------
 # Set secure permissions

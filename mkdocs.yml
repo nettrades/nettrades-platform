@@ -148,6 +148,11 @@ nav:
       - Identity and Sign-in: developer/identity.md
       - Application Keys: developer/application-keys.md
       - Inference API: developer/inference-api.md
+      - Background Jobs: developer/background-jobs.md
+      - Changes and Audit: developer/changes-and-audit.md
+      - Settings and Retention: developer/settings-and-retention.md
+      - Files: developer/files.md
+      - Questions to Experts: developer/expert-review.md
       - AI Router: developer/ai-router.md
       - Which model answers: developer/model-rules.md
       - Backup & Restore: developer/backup-and-restore.md

@@ -43,6 +43,7 @@
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:web-pages": "electron test-e2e/web-pages.js",
     "test:web-chat": "electron test-e2e/web-chat.js",
+    "test:web-experts": "electron test-e2e/web-experts.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {
@@ -97,6 +98,10 @@
       "dom.js",
       "model-rule.js",
       "model-rule.css",
+      "settings-list.js",
+      "settings-list.css",
+      "experts-admin.js",
+      "experts-admin.css",
       "coordinator-api.js",
       "platform-nodes.js",
       "view-level.js",

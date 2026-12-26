@@ -83,9 +83,9 @@ control plane.
 | `src/core/agents/*` (Ask Someone, GPU marketplace, vision) | `expert.session`, `gpu.node`, `/api/bridge` | expert loop (Coordinator); marketplace parked to the HUB; the vision agent's bridge call is removed (#17) |
 | `src/core/odoo_proxy/mode.py` | **Red/Yellow/Green AI routing mode**: platform policy in the Odoo proxy | Coordinator routing policy (ADR-007, ADR-037 data classes) |
 | `src/core/odoo_proxy/auth.py` | login that authenticates against Odoo | removed; sign-in goes through Keycloak (ADR-034) |
-| `nettrades-ui` (`admin.py`, `main.py`) | **user login through Odoo** (`/web/session/authenticate`), admin from Odoo groups; calls `/api/gpu/nodes` and `/api/bridge/discovery/peers` on the proxy, which don't exist | **Keycloak on the Coordinator** (ADR-034): sign-in through Keycloak, with the customer's identity provider behind it; roles in NETTRADES' tables; node and peer data from the Coordinator API |
+| `nettrades-ui` (`admin.py`, `main.py`) | none since #555 | done: sign-in through **Keycloak on the Coordinator** (ADR-034), roles in NETTRADES' tables, and requests to the Coordinator API as the person |
 | Launcher (about 20 IPC handlers) | credentials view (Odoo `/api/secrets`), tokens, marketplace, `install-modules`, Odoo admin password (security finding M1), tenant config, enterprise backend | Coordinator APIs. The Launcher signs in through Keycloak in the system browser (RFC 8252). `install-modules` and the Odoo password are removed (closes M1). |
-| Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `nettrades-ui`, `langgraph-server` and `redirector` depend on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
+| Compose | services `odoo`, `odoo-proxy`, `self-improving` (needs Odoo); `langgraph-server` and `redirector` depend on them | remove `odoo` and `self-improving`; `odoo-proxy` becomes `connector-gateway` (§6) |
 | Scripts (30 files) | Odoo install, module install, admin setup, backups of the Odoo database and filestore, health checks | removed or simplified; `verify-deployment.sh` drops its Odoo checks |
 | CI (`ci-cd.yml`, `tests.yml`, `deploy.yml`) | Odoo module checks, `audit-views.py` | removed or moved with the Odoo code (§7) |
 | Docs (72 files) and ADRs | Odoo as part of the platform | updated (§9) |

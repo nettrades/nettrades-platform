@@ -12,7 +12,7 @@ The Coordinator runs these containers (or processes):
 | `valkey` | Session cache, mode cache, rate limiting |
 | `openbao` | Secret management (ADR-022) |
 | `openbao-unseal` | Sidecar — unseals the vault on restart |
-| `nettrades-ui` | Browser-based chat + admin console |
+| `nettrades-ui` | Browser-based chat + admin console. People sign in through Keycloak |
 
 No `odoo` container. No `odoo-proxy`. No `llama-cpp` unless the operator chooses to add a local inference backend.
 
