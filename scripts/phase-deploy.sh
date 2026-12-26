@@ -453,10 +453,11 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
-    # The web interface mounts it, and init-keycloak.sh writes into it. Docker
-    # would make a missing one as root.
-    mkdir -p "$DEPLOY_DIR/secrets/ui"
-    chmod 700 "$DEPLOY_DIR/secrets/ui"
+    # The web interface mounts the first and the Coordinator the second, and
+    # init-keycloak.sh writes into both. Docker would make a missing one as
+    # root.
+    mkdir -p "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
+    chmod 700 "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
 
     # Host folders under the home directory that docker-compose.yaml
     # bind-mounts (~/.nettrades/backups). They are made here, as the

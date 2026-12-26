@@ -70,6 +70,7 @@ async function call(deps, method, path, body) {
 const SCOPE = '(organisation|wsp_[0-9A-Z]{26})';
 const FIELD = 'fld_[0-9A-Z]{26}';
 const PERSON = 'prn_[0-9A-Z]{26}';
+const INVITATION = 'inv_[0-9A-Z]{26}';
 const PASSED_ON = Object.freeze([
     ['GET', 'recovery-kit'],
     ['GET', 'audit'],
@@ -78,6 +79,12 @@ const PASSED_ON = Object.freeze([
     ['GET', 'settings'],
     ['PUT', 'settings/[a-z][a-z0-9_.]{2,99}'],
     ['GET', 'identity/people'],
+    ['PUT', `identity/people/${PERSON}/roles`],
+    ['POST', `identity/people/${PERSON}/(disable|enable|password)`],
+    ['GET', 'identity/invitations'],
+    ['POST', 'identity/invitations'],
+    ['POST', `identity/invitations/${INVITATION}/password`],
+    ['DELETE', `identity/invitations/${INVITATION}`],
     ['GET', 'ratings/models'],
     ['GET', 'review-fields/overview'],
     ['POST', 'review-fields'],

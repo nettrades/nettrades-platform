@@ -14,7 +14,7 @@ curl -X POST "$COORDINATOR/api/review-fields" -H "Authorization: Bearer $TOKEN" 
 curl -X PUT "$COORDINATOR/api/review-fields/$FIELD/reviewers/$PERSON" -H "Authorization: Bearer $TOKEN"
 ```
 
-`GET /identity/people?q=ada` finds a person by the start of a word of their name, or of the address they were invited with (administrator). The person gets the role `reviewer` with it. Each reviewer sets with `PUT /reviews/me` how many questions they take at a time (`capacity`, 5 at first) and until when they are away (`away_until`).
+`GET /identity/people?q=ada` finds a person by the start of a word of their name, or of the address they were invited with (administrator, auditor). The person gets the role `reviewer` with it. Each reviewer sets with `PUT /reviews/me` how many questions they take at a time (`capacity`, 5 at first) and until when they are away (`away_until`).
 
 `reviews.answer_minutes` under [Settings](settings-and-retention.md) is the time a reviewer has: 4 hours at first.
 

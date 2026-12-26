@@ -545,6 +545,19 @@
         "title": "_Change",
         "type": "object"
       },
+      "_Close": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "_Close",
+        "type": "object"
+      },
       "_Create": {
         "additionalProperties": false,
         "properties": {
@@ -725,9 +738,14 @@
         "title": "_HeartbeatRequest",
         "type": "object"
       },
-      "_InvitationRequest": {
+      "_Invitation": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "default": true,
+            "title": "Account",
+            "type": "boolean"
+          },
           "days": {
             "default": 7,
             "maximum": 90.0,
@@ -759,7 +777,7 @@
           "email",
           "role"
         ],
-        "title": "_InvitationRequest",
+        "title": "_Invitation",
         "type": "object"
       },
       "_NodePolicyRequest": {
@@ -837,6 +855,34 @@
           }
         },
         "title": "_RevokeRequest",
+        "type": "object"
+      },
+      "_Roles": {
+        "additionalProperties": false,
+        "properties": {
+          "roles": {
+            "items": {
+              "enum": [
+                "owner",
+                "admin",
+                "operator",
+                "developer",
+                "reviewer",
+                "member",
+                "auditor"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "minItems": 1,
+            "title": "Roles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "roles"
+        ],
+        "title": "_Roles",
         "type": "object"
       },
       "_RouterPolicy": {
@@ -1963,7 +2009,26 @@
     },
     "/identity/invitations": {
       "get": {
+        "description": "The invitations that can still be used, the newest first.",
         "operationId": "list_invitations_identity_invitations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -1972,17 +2037,31 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
-        "summary": "List Invitations"
+        "summary": "List Invitations",
+        "tags": [
+          "identity"
+        ]
       },
       "post": {
+        "description": "Invite an address with a role, and make its account.",
         "operationId": "create_invitation_identity_invitations_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_InvitationRequest"
+                "$ref": "#/components/schemas/_Invitation"
               }
             }
           },
@@ -2008,11 +2087,15 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Invitation"
+        "summary": "Create Invitation",
+        "tags": [
+          "identity"
+        ]
       }
     },
     "/identity/invitations/{invitation_id}": {
       "delete": {
+        "description": "The invitation can't be used any more.",
         "operationId": "revoke_invitation_identity_invitations__invitation_id__delete",
         "parameters": [
           {
@@ -2040,7 +2123,51 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Revoke Invitation"
+        "summary": "Revoke Invitation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/invitations/{invitation_id}/password": {
+      "post": {
+        "description": "A new first password for somebody who has not signed in yet.",
+        "operationId": "new_password_for_invitation_identity_invitations__invitation_id__password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Password For Invitation",
+        "tags": [
+          "identity"
+        ]
       }
     },
     "/identity/me": {
@@ -2077,6 +2204,57 @@
           },
           {
             "in": "query",
+            "name": "role",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "owner",
+                    "admin",
+                    "operator",
+                    "developer",
+                    "reviewer",
+                    "member",
+                    "auditor"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role"
+            }
+          },
+          {
+            "in": "query",
+            "name": "closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Closed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -2108,7 +2286,201 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Find People"
+        "summary": "Find People",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/people/{principal_id}/disable": {
+      "post": {
+        "description": "Close a person's account: no access from now on, their sessions end and\ntheir application keys are revoked.",
+        "operationId": "disable_person_identity_people__principal_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/_Close"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Req"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Person",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/people/{principal_id}/enable": {
+      "post": {
+        "description": "Open a closed account again, with the roles and workspaces it had.",
+        "operationId": "enable_person_identity_people__principal_id__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Person",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/people/{principal_id}/password": {
+      "post": {
+        "description": "A new first password for somebody who forgot theirs. Their sessions end.",
+        "operationId": "new_password_for_person_identity_people__principal_id__password_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Password For Person",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/identity/people/{principal_id}/roles": {
+      "put": {
+        "description": "Give a person exactly these roles.",
+        "operationId": "set_roles_identity_people__principal_id__roles_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "principal_id",
+            "required": true,
+            "schema": {
+              "title": "Principal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Roles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Roles",
+        "tags": [
+          "identity"
+        ]
       }
     },
     "/identity/service-accounts": {

@@ -102,6 +102,8 @@
       "settings-list.css",
       "first-page.js",
       "first-page.css",
+      "people-admin.js",
+      "people-admin.css",
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",

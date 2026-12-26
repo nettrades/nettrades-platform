@@ -330,6 +330,8 @@ The passwords are in `deploy/docker/.env`, a file that only you can read. Open t
 | Odoo | http://localhost:8069 | `admin` and `ODOO_ADMIN_PASSWORD` |
 | Keycloak (accounts) | http://localhost:8081 | See [Identity](docs/developer/identity.md) |
 
+Invite your colleagues in the admin console under **People**: see [people and roles](docs/user/people-and-roles.md).
+
 **Your first sign-in:** run `./scripts/nettrades first-sign-in` on the server. It shows the address, the e-mail address and the first password. At an IP address or `localhost` the browser warns about the certificate, because the server made it itself.
 
 The addresses with `http://localhost` answer only on the server itself. From another computer, use an SSH tunnel, for example for Grafana:

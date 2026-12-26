@@ -38,6 +38,8 @@ COPY launcher/settings-list.js ./static/
 COPY launcher/settings-list.css ./static/
 COPY launcher/first-page.js ./static/
 COPY launcher/first-page.css ./static/
+COPY launcher/people-admin.js ./static/
+COPY launcher/people-admin.css ./static/
 COPY launcher/experts-admin.js ./static/
 COPY launcher/experts-admin.css ./static/
 

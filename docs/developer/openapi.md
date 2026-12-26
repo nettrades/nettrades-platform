@@ -749,8 +749,14 @@ Successful Response
 
 List Invitations
 
+The invitations that can still be used, the newest first.
 
 
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| after |  | False |  |
 
 
 ### Responses
@@ -767,17 +773,32 @@ Successful Response
 
 
 
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /identity/invitations
 
 Create Invitation
 
+Invite an address with a role, and make its account.
 
 
 
 
 ### Request Body
 
-[_InvitationRequest](#_invitationrequest)
+[_Invitation](#_invitation)
 
 
 
@@ -817,6 +838,7 @@ Validation Error
 
 Revoke Invitation
 
+The invitation can't be used any more.
 
 
 ### Parameters
@@ -832,6 +854,48 @@ Revoke Invitation
 
 
 Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/invitations/{invitation_id}/password
+
+New Password For Invitation
+
+A new first password for somebody who has not signed in yet.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| invitation_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
 
 
 
@@ -884,7 +948,199 @@ People by the start of a word of their name, or of their address.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | q | string | False |  |
+| role |  | False |  |
+| closed | boolean | False |  |
+| after |  | False |  |
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/people/{principal_id}/disable
+
+Disable Person
+
+Close a person's account: no access from now on, their sessions end and
+their application keys are revoked.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/people/{principal_id}/enable
+
+Enable Person
+
+Open a closed account again, with the roles and workspaces it had.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/people/{principal_id}/password
+
+New Password For Person
+
+A new first password for somebody who forgot theirs. Their sessions end.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /identity/people/{principal_id}/roles
+
+Set Roles
+
+Give a person exactly these roles.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+[_Roles](#_roles)
+
+
+
+
+
 
 
 ### Responses
@@ -4260,6 +4516,15 @@ exactly one of the two.
 | value |  |  |
 
 
+## _Close
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
+
+
 ## _Create
 
 
@@ -4319,12 +4584,13 @@ exactly one of the two.
 | vram_total_mb | integer |  |
 
 
-## _InvitationRequest
+## _Invitation
 
 
 
 | Field | Type | Description |
 |-------|------|-------------|
+| account | boolean |  |
 | days | integer |  |
 | email | string |  |
 | role | string |  |
@@ -4358,6 +4624,15 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | reason | string |  |
+
+
+## _Roles
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| roles | array |  |
 
 
 ## _RouterPolicy

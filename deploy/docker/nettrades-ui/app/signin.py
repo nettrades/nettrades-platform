@@ -50,6 +50,7 @@ FLOW_COOKIE = "nettrades_signin"
 FLOW_SECONDS = 600
 ADMIN_ROLES = frozenset({"owner", "admin"})
 CONSOLE_ROLES = ADMIN_ROLES | {"operator", "auditor"}
+PEOPLE_ROLES = ADMIN_ROLES | {"auditor"}  # who sees the list of people
 
 
 def safe_next(value: Optional[str], other: str = "/chat") -> str:
@@ -346,6 +347,7 @@ async def signed_out(request: Request):
 __all__ = [
     "ADMIN_ROLES",
     "CONSOLE_ROLES",
+    "PEOPLE_ROLES",
     "configure",
     "router",
     "safe_next",

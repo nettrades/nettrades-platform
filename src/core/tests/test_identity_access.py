@@ -279,6 +279,11 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("GET", "/identity/invitations"),
             ("POST", "/identity/invitations"),
             ("DELETE", "/identity/invitations/{invitation_id}"),
+            ("POST", "/identity/invitations/{invitation_id}/password"),
+            ("PUT", "/identity/people/{principal_id}/roles"),
+            ("POST", "/identity/people/{principal_id}/disable"),
+            ("POST", "/identity/people/{principal_id}/enable"),
+            ("POST", "/identity/people/{principal_id}/password"),
             ("GET", "/recovery-kit"),
             ("GET", "/audit"),
             ("POST", "/files"),
@@ -434,7 +439,7 @@ def test_me_and_invitations_api(coordinator):
     )
     assert r.status_code == 422
     listed = client.get("/identity/invitations", headers=admin).json()
-    assert [i["invitation_id"] for i in listed] == [inv["invitation_id"]]
+    assert [i["invitation_id"] for i in listed["invitations"]] == [inv["invitation_id"]]
     assert (
         client.delete(
             f"/identity/invitations/{inv['invitation_id']}", headers=admin
@@ -447,4 +452,7 @@ def test_me_and_invitations_api(coordinator):
         ).status_code
         == 404
     )
-    assert client.get("/identity/invitations", headers=admin).json() == []
+    assert client.get("/identity/invitations", headers=admin).json() == {
+        "invitations": [],
+        "next": None,
+    }

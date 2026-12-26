@@ -1,0 +1,52 @@
+# People and roles
+
+For the administrator of a Coordinator: who may use NETTRADES in your organisation, and what for. Nobody can sign up alone.
+
+Open **👥 People** in the administration (`https://<your address>/admin`), or **Settings** in a Launcher that administers the Coordinator.
+
+## Inviting somebody
+
+1. Type their e-mail address, choose a role and press **Invite**.
+2. You see where they sign in and their **first password**. Give it to them in person, or by a way you trust. It is shown only now, and NETTRADES keeps it nowhere.
+3. When they sign in, they choose their own password. The first one stops working then.
+
+The invitation lasts 7 days. Until it is used, it is in the list **Invited, not signed in yet**. There you can make a new first password, or withdraw the invitation. Without an invitation the account opens nothing.
+
+If your organisation has its own sign-in connected (Microsoft Entra ID, Google Workspace, a directory), tick **They use my organisation's own sign-in**. Then there is no password here.
+
+## Roles
+
+A person has one or more.
+
+| Role | What it is for |
+|---|---|
+| Member | Chats with the AI and asks experts |
+| Reviewer | Like a member. For people who check the work of others; experts get it by themselves |
+| Developer | Like a member. For people who build agents |
+| Operator | Keeps the computers, clusters and background jobs running |
+| Auditor | Sees the people, the settings and every change, and changes nothing |
+| Administrator | Changes everything, except what concerns owners |
+| Owner | Changes everything, and makes other owners |
+
+Press **Roles** next to a person to change them. The new roles count for their next request; on the web within five minutes.
+
+There is always an owner who can sign in, so the last one can't be removed. Make a second person owner, so that your organisation doesn't depend on one.
+
+## When somebody leaves
+
+Press **Close account**. At once:
+
+- they are signed out everywhere and can't sign in;
+- their API keys are revoked for good.
+
+Their files and conversations stay. Tick **Closed accounts** to see who was closed, by whom, when and why, and to open an account again. They then have the roles and workspaces from before, but need new API keys.
+
+You can't close your own account. Another administrator does that.
+
+## When somebody forgot their password
+
+Press **New password** and give them the new first password, as with an invitation. They are signed out everywhere, and choose their own again. With your organisation's own sign-in, the password is changed there.
+
+## Who changed what
+
+Every invitation, role, closing and new password is under **📜 Changes**, with the name of who did it. The password itself is never recorded.
