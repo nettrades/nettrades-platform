@@ -926,3 +926,96 @@ def test_an_existing_install_gets_the_rights_once_and_keeps_the_key(
     assert "rights in OpenBao" not in r.stdout + r.stderr
     assert provider_token(ready) == token
     assert len(asyncio.run(keys.open("tnt_a", wrapped))) == 32
+
+
+# ---- snapshots (#614) ----------------------------------------------------------
+def snapshot(vault):
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "snapshot"],
+        env=vault.env,
+        capture_output=True,
+        timeout=60,
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def restore(vault, data):
+    return subprocess.run(
+        ["bash", str(SCRIPT), "restore-snapshot"],
+        env=vault.env,
+        input=data,
+        capture_output=True,
+        timeout=120,
+    )
+
+
+@pytest.fixture()
+def empty(tmp_path):
+    v = Vault(tmp_path / "new")
+    v.start()
+    yield v
+    v.stop()
+
+
+def test_a_snapshot_taken_in_use_opens_on_another_computer(ready, empty):
+    assert ready.script("put", "BEFORE", stdin="one").returncode == 0
+    stop = threading.Event()
+
+    root = ready.temp_root()
+
+    def write():
+        while not stop.is_set():
+            ready.bao("kv", "put", "-mount=secret", "nettrades/busy", "X=1", token=root)
+
+    busy = threading.Thread(target=write)
+    busy.start()
+    try:
+        data = snapshot(ready)
+    finally:
+        stop.set()
+        busy.join(30)
+    # No token that could read all of it stays behind, and none of it is readable.
+    assert b"BEFORE" not in data and ready.unseal_key().encode() not in data
+    assert ready.script("put", "AFTER", stdin="two").returncode == 0
+
+    shutil.copytree(ready.secrets, empty.secrets)
+    r = restore(empty, data)
+    assert r.returncode == 0, r.stdout + r.stderr
+    get = ["kv", "get", "-mount=secret", "-format=json", "nettrades/global"]
+    values = json.loads(empty.bao(*get, token=ready.token()).stdout)["data"]["data"]
+    assert values == {"BEFORE": "one"}
+    # It goes on as a normal installation, also after a restart.
+    empty.stop()
+    empty.start()
+    assert empty.script("ensure").returncode == 0
+    assert empty.script("put", "LATER", stdin="three").returncode == 0
+
+
+def test_a_snapshot_never_replaces_an_openbao_that_has_data(ready):
+    data = snapshot(ready)
+    assert ready.script("put", "KEEP", stdin="me").returncode == 0
+    r = restore(ready, data)
+    assert r.returncode != 0 and b"empty OpenBao" in r.stderr
+    assert ready.script("ensure").returncode == 0
+
+
+def test_without_the_unseal_key_the_restored_snapshot_stays_sealed(ready, empty):
+    r = restore(empty, snapshot(ready))
+    assert r.returncode == 0 and b"openbao_unseal is missing" in r.stderr
+    assert empty.bao("status").returncode == 2
+
+
+def test_the_key_of_another_installation_is_named(ready, empty, tmp_path):
+    other = tmp_path / "other"
+    shutil.copytree(ready.secrets, other)
+    (other / "unseal" / "openbao_unseal").write_text("A" * 43 + "=")
+    shutil.copytree(other, empty.secrets)
+    r = restore(empty, snapshot(ready))
+    assert r.returncode != 0 and b"another installation" in r.stderr
+
+
+def test_a_damaged_snapshot_is_refused(ready, empty):
+    data = snapshot(ready)
+    r = restore(empty, data[: len(data) // 2])
+    assert r.returncode != 0 and b"did not accept" in r.stderr

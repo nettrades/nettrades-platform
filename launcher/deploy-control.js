@@ -44,7 +44,7 @@ const CTRL_C = '\u0003';
 
 const HOST = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
 // A backup is named by its file alone; it is always in the usual folder.
-const BACKUP = /^nettrades-backup-[A-Za-z0-9._-]{1,100}\.tar\.gz$/;
+const BACKUP = /^nettrades-backup-[A-Za-z0-9._-]{1,100}\.tar\.gz(\.gpg)?$/;
 const BACKUPS = '~/.nettrades/backups';
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
 

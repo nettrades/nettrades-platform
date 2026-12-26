@@ -141,6 +141,7 @@ def backups(tmp_path, monkeypatch):
         "nettrades-backup-x.tar.gz; id",
         "$(id)",
         "evil-link.tar.gz",
+        "nettrades-backup-2026-12-03.tar.gz.sh",
         "nettrades-backup-2026-12-03.tar.gz\x00.sh",
         "nonexistent.tar.gz",
         "",
