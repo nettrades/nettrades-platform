@@ -1,6 +1,6 @@
 # Grove Integration (Future)
 
-**Status:** Planned
+**Status:** Planned. The diagrams still show Odoo in the middle; the platform's core is leaving it ([Architecture](architecture.md), section 0).
 
 This document outlines the future integration of Grove for advanced monitoring and observability.
 

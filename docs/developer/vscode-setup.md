@@ -136,8 +136,6 @@ sudo apt install git -y
 ```text
     https://github.com/nettrades/nettrades-platform.git
 ```
-* From the dropdown, select dev-deployment1
-
 * Choose destination folder (e.g., C:\Projects\ or ~/Projects/)
 
 * Click "Select Repository Location"
@@ -156,10 +154,10 @@ Navigate to destination:
     cd /path/to/your/projects
 ```
 
-Clone the specific branch:
+Clone the repository:
 ```    bash
 
-    git clone -b dev-deployment1 https://github.com/nettrades/nettrades-platform.git
+    git clone https://github.com/nettrades/nettrades-platform.git
 ```
 
 Open in VS Code:
@@ -174,7 +172,7 @@ Open in VS Code:
 
 * Click "Clone Repository"
 
-* Enter URL and branch
+* Enter the URL
 
 * Follow the prompts
 
@@ -248,16 +246,16 @@ git checkout -b feature/your-feature
 #### Switch to Existing Branch
 ```bash
 
-git checkout dev-deployment1
+git checkout feature/your-feature
 
 # VS Code: Click branch name ? Select from dropdown
 ```
-#### Merge Branches
+#### Bring the Newest `main` into Your Branch
 ```bash
 
-# From dev-deployment1, merge main
-git checkout dev-deployment1
-git merge origin/main -m "Merge main into dev-deployment1"
+git fetch origin
+git checkout feature/your-feature
+git rebase origin/main
 ```
 #### Resolve Merge Conflicts
 
@@ -286,8 +284,8 @@ VS Code shows conflict markers:
 | `Stage all changes` | `git add .` |
 | `Stage specific file` | `git add filename` |
 | `Commit with message` | `git commit -m "message"` |
-| `Push to remote` | `git push origin dev-deployment1` |
-| `Pull from remote` | `git pull origin dev-deployment1` |
+| `Push to remote` | `git push -u origin feature/your-feature` |
+| `Pull from remote` | `git pull` |
 | `View commit history` | `git log --oneline` |
 | `Discard changes` | `git checkout -- filename` |
 | `View diff` | `git diff` |
@@ -348,11 +346,11 @@ VS Code shows conflict markers:
 
 ##### Solution:
 
-* Pull latest changes first: git pull origin dev-deployment1
+* Pull latest changes first: git pull
 
 * Resolve any conflicts
 
-* Push again: git push origin dev-deployment1
+* Push again: git push
 
 #### Issue: VS Code doesn't show Git features
 

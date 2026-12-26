@@ -9,7 +9,8 @@
 #   and phase-modules.sh (after GPU modules install so the GPU groups exist).
 #
 # WHAT IT DOES:
-#   1. Sets the admin user's password to $ODOO_ADMIN_PASSWORD via the ORM.
+#   1. Sets the admin user's password to $ODOO_ADMIN_PASSWORD via the ORM when
+#      .env has a new one. A password chosen in Odoo since then stays.
 #   2. Adds the admin user to nettrades_gpu_admin.gpu_administrator,
 #      gpu_operator, and nettrades_core.group_nettrades_api (if the modules
 #      are installed).
@@ -133,9 +134,20 @@ if not admin:
 # CryptContext the running Odoo instance is using. This is the only 
 # approach that survives an Odoo upgrade.
 
-admin.password = admin_password
-env.cr.commit()
-print(f"[configure-odoo-admin] password set for uid={admin.id}", file=sys.stderr)
+# The password in .env is set when it is new: at the first installation, and
+# after .env was changed or written again. The database notes which one was set
+# last, as a hash like the one of a user's password. One that the administrator
+# has chosen in Odoo since then stays.
+_params = env['ir.config_parameter'].sudo()
+_noted = _params.get_param('nettrades.admin_password_from_env')
+_hashes = env['res.users']._crypt_context()
+if _noted and _hashes.verify(admin_password, _noted):
+    print(f"[configure-odoo-admin] password of uid={admin.id} stays as it is", file=sys.stderr)
+else:
+    admin.password = admin_password
+    _params.set_param('nettrades.admin_password_from_env', _hashes.hash(admin_password))
+    env.cr.commit()
+    print(f"[configure-odoo-admin] password set for uid={admin.id}", file=sys.stderr)
 
 # -----------------------------------------------------------------------------
 # 2. Add admin to NETTRADES groups if the modules are installed.

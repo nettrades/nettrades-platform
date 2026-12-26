@@ -1,5 +1,11 @@
 # Logical Solution Architecture Diagram
 
+> **Status (ADR-043).** This page describes an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
+
 ## 1. Overview
 
 The NETTRADES platform is a self-improving, agentic AI system built on Odoo 19 CE, LangGraph, and NVIDIA dynamo. It connects companies, freelancers, job-seekers, researchers, partners, and customers through a three-tier Coordinator/NODE architecture with a unique GPU marketplace and closed-loop self-improvement.
@@ -312,7 +318,7 @@ flowchart TD
     %% 6. DATA LAYER
     %% ========================================================================
     subgraph DataLayer["💾 Data Layer"]
-        PG["PostgreSQL 18 + pgvector
+        PG["PostgreSQL 16 + pgvector
         ━━━━━━━━━━━━━━━
         • Structured data (Odoo ORM)
         • Vector embeddings (pgvector)
@@ -415,7 +421,7 @@ flowchart TD
 | `Application Services` | Odoo 19 CE (Web Controllers, API Controllers, Odoo ORM Models), LangGraph Agent Orchestration (Supervisor, Sub-Agents, MCP-Odoo Bridge) |
 | `Self-Improving System` | Monitor Phase (Episode Collector, Feedback Aggregator), Analyze Phase (Trigger Evaluator), Plan + Execute Phases (Training Orchestrator, Deployment Manager), Configuration Layer (Administration Settings) |
 | `AI Inference & Training` | NVIDIA dynamo Server, GPU Workers, Fine-Tuning Jobs, External LLM APIs, llm_training |
-| `Data Layer` | PostgreSQL 18 + pgvector, PostgreSQL Read Replicas, Valkey 8, MinIO / S3 |
+| `Data Layer` | PostgreSQL 16 + pgvector, PostgreSQL Read Replicas, Valkey 8, MinIO / S3 |
 | `Security Layer` | WireGuard VPN, gVisor Sandbox, TEE / Confidential Computing, RBAC / Access Control |
 
 

@@ -1,6 +1,6 @@
 # KAI Scheduler Integration (Future)
 
-**Status:** Planned
+**Status:** Planned. The diagrams still show Odoo in the middle; the platform's core is leaving it ([Architecture](architecture.md), section 0).
 
 This document outlines the future integration of KAI Scheduler for advanced GPU job scheduling.
 
@@ -148,6 +148,6 @@ graph TB
 
 * [NVIDIA Dynamo Integration](nvidia-dynamo-integration.md) – Current inference engine
 
-* [GPU Node Deployment](gpu-node-deployment.md) – GPU node setup
+* [Adding computers with GPUs](gpu-node-deployment.md)
 
 * [Performance Tuning](performance-tuning.md) – Optimisation

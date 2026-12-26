@@ -134,35 +134,26 @@ mark_phase_complete() {
     log_success "Phase $phase completed"
 }
 
+# confirm_force_production PHASE
+#   Before --force repeats a phase of an installation in production mode: one
+#   question, because its services stop for some minutes. nettrades-setup.sh asks
+#   it once for all phases, before the first change (FORCE_CONFIRMED).
 confirm_force_production() {
-    local phase_name="$1"
-    local env="${ENVIRONMENT:-development}"
-    if [[ "${FORCE:-false}" != "true" ]]; then
+    local what="$1" answer=""
+    [[ "${FORCE:-false}" == true && "${ENVIRONMENT:-development}" == production ]] || return 0
+    [[ "${FORCE_CONFIRMED:-false}" != true ]] || return 0
+    [[ ! "$what" =~ ^[0-9]$ ]] || what="Phase $what"
+    if [[ "${AUTO:-false}" == true ]]; then
+        log_info "Production mode: --force repeats $what. The data stays."
         return 0
     fi
-    if [[ "$env" != "production" ]]; then
-        return 0
-    fi
-    if [[ "${AUTO:-false}" == "true" ]]; then
-        log_warning "Auto mode: --force on Phase $phase_name in production, without the confirmation."
-        return 0
-    fi
-    if [[ "$env" == "production" ]]; then
-        echo ""
-        echo "      WARNING      "
-        echo ""
-        echo "You are running '--force' on Phase $phase_name in a PRODUCTION environment."
-        echo "This will OVERWRITE existing configuration and may cause data loss."
-        echo ""
-        echo "This action CANNOT be undone."
-        echo ""
-        read -r -p "Type 'YES' to continue: " CONFIRM
-        if [[ "$CONFIRM" != "YES" ]]; then
-            echo "Aborted."
-            exit 1
-        fi
-        echo ""
-    fi
+    echo ""
+    echo "This installation is in production mode. --force repeats $what:"
+    echo "the services stop for some minutes and start again. The data stays."
+    read -r -p "Go on? [y/N]: " answer || answer=""
+    [[ "$answer" =~ ^[Yy] ]] && return 0
+    log_info "Nothing was changed."
+    exit 1
 }
 
 # -----------------------------------------------------------------------------
@@ -189,11 +180,18 @@ check_docker() {
         log_error "Docker not found. Please install Docker."
         return 1
     fi
-    if ! docker info &>/dev/null; then
-        log_error "Docker daemon not running."
-        return 1
+    local answer
+    answer="$(docker info 2>&1 >/dev/null)" && return 0
+    if grep -qi "permission denied" <<< "$answer"; then
+        log_error "Docker is installed, but $(id -un) may not use it."
+        log_error "Add yourself to the docker group, then run the same command again:"
+        log_error "    sudo usermod -aG docker $(id -un)"
+        log_error "The docker group gives the same rights as root on this computer."
+    else
+        log_error "Docker doesn't answer: ${answer:-no message}"
+        log_error "Start it (sudo systemctl start docker, or Docker Desktop), then run the same command again."
     fi
-    return 0
+    return 1
 }
 
 # Removes the containers of this installation whose service this version no

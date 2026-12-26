@@ -1,5 +1,10 @@
-
 # Single VM Deployment (Docker Compose)
+
+> **Status (ADR-043).** This diagram shows an earlier design, with Odoo in the middle. The
+> platform's core is leaving Odoo: the Coordinator keeps its own data, and Odoo
+> becomes one of the business systems it can connect to. The current design is
+> in [Architecture](architecture.md); the steps are in the
+> [Odoo exit plan](odoo-exit-plan.md).
 
 This guide walks you through deploying the NETTRADES.AI platform on a single Ubuntu 24.04 virtual machine using Docker Compose.
 
@@ -14,7 +19,7 @@ graph TB
         Traefik --> LangGraph
         Traefik --> Redirector
 
-        Odoo["Odoo 19 CE"] --> PG["PostgreSQL 17 + pgvector"]
+        Odoo["Odoo 19 CE"] --> PG["PostgreSQL 16 + pgvector"]
         Odoo --> Valkey["Valkey 8"]
 
         LangGraph["LangGraph Agent"] --> Dynamo["NVIDIA Dynamo"]
@@ -49,7 +54,7 @@ graph TB
 | **OS** | 	Ubuntu 24.04 LTS (or WSL2 on Windows) |
 | **CPU* | 	4+ cores (8+ recommended) |
 | **RAM* | 	16 GB minimum (32 GB+ recommended) |
-| **Storage* | 	100 GB minimum (SSD recommended) |
+| **Storage* | 	150 GB minimum (SSD recommended) |
 | **Docker* | 	Docker Engine 26+ with Docker Compose plugin |
 | **Python* | 	Python 3.10+ |
 | **GPU* | 	Optional – NVIDIA GPU with drivers for GPU acceleration |
@@ -63,26 +68,28 @@ The fastest way to deploy:
 ```bash
 
 # Clone the repository
-git clone -b main https://github.com/nettrades/nettrades-platform.git
+git clone https://github.com/nettrades/nettrades-platform.git
 cd nettrades-platform
 
 # Make the script executable
 chmod +x scripts/nettrades-setup.sh
 
 # Run the full deployment
-sudo ./scripts/nettrades-setup.sh all --force
+./scripts/nettrades-setup.sh all
 
 ```
 
 ## Deployment Phases
 
 | Phase | Description |
+|---|---|
 | **Phase 0** | System Preparation & Hardening (Docker, UFW, SSH, WireGuard, fail2ban) |
 | **Phase 1** | Development Environment (Python virtual environment, dependencies) |
 | **Phase 2** | Single-VM Deployment (Docker Compose, Odoo, LangGraph, Dynamo, llama.cpp) |
 | **Phase 3** | Kubernetes Scaling (optional – future) |
 | **Phase 4** | Module Installation (NETTRADES Odoo modules) |
 | **Phase 5** | Monitoring Setup (Prometheus, Grafana) |
+| **Phase 6** | The inference engine for the graphics cards it finds |
 
 
 ## Inference Architecture
@@ -207,7 +214,7 @@ For Intel GPUs:
 
 ```bash
 
-cd /root/nettrades-platform/deploy/docker
+cd ~/nettrades-platform/deploy/docker
 docker compose ps
 ```
 
@@ -235,11 +242,15 @@ docker compose restart dynamo
 
 ### Full Redeployment
 
+This repeats the installation with the code that is here now and keeps the data.
+To start from nothing, use `--reset-data` instead: it says what it deletes and
+asks first.
+
 ```bash
 
-cd /root/nettrades-platform
-rm -f .phase-*-complete
-sudo ./scripts/nettrades-setup.sh all --force
+cd ~/nettrades-platform
+./scripts/backup.sh
+./scripts/nettrades-setup.sh coordinator --force
 ```
 
 ## Next Steps
@@ -248,7 +259,7 @@ sudo ./scripts/nettrades-setup.sh all --force
 
 * [Security Policy](../governance/security.md) – Container isolation
 
-* [GPU Node Deployment](gpu-node-deployment.md) – Add GPU nodes
+* [Adding computers with GPUs](gpu-node-deployment.md)
 
 * [Backup & Restore](backup-and-restore.md) – Backup your data
 

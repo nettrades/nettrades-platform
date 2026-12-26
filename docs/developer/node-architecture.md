@@ -89,7 +89,7 @@ The Launcher never runs `bash -c` and never interpolates user input into shell c
 - Binaries at `~/.nettrades/bin/`.
 - Secrets in the OS keychain.
 
-Proposed (ADR-048): on shared computers, such as a computer room,
+Planned (ADR-048): on shared computers, such as a computer room,
 the service and the model store become machine-wide on every operating
 system, and NODEs download models from their Coordinator's cache. A person's
 chats belong to their signed-in account, not to the computer.
@@ -138,7 +138,8 @@ unusable. The design is `node-host-safety.md` (PR #170; ADR-046).
 - **Merged (#167), Coordinator side:** an admin issues a single-use enrolment
   token. The NODE makes a key pair and signs its requests and heartbeats
   (ADR-034 decision 9).
-- **Planned:** the daemon's enrolment client (#181). Proposed by ADR-048:
+- **Merged (#181), NODE side:** the daemon's enrolment client, with a join token.
+- **Planned (ADR-048):**
   - the NODE finds its Coordinator by configuration, a DNS service record or
     mDNS;
   - the dashboard lists "found, not enrolled" computers;

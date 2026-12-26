@@ -77,6 +77,7 @@ volumes:
   odoo_data:
   prometheus_data:
   grafana_data:
+  alertmanager_data:
   langgraph_data:
   # Uploaded files, encrypted (#274), and the signatures of the scanner.
   files_data:
@@ -1074,6 +1075,8 @@ services:
       - "127.0.0.1:9093:9093"
     volumes:
       - ./alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # Silences and which alerts were sent
+      - alertmanager_data:/alertmanager
     security_opt:
       - no-new-privileges:true
     logging:

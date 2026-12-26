@@ -122,7 +122,7 @@ free -h
 
 ```bash
 
-cd /root/nettrades-platform/deploy/docker
+cd ~/nettrades-platform/deploy/docker
 
 # 8. Show all services and their status
 docker compose ps
@@ -197,10 +197,10 @@ curl -s http://localhost:8069 || echo "Odoo not reachable on port 8069"
 ```bash
 
 # 23. Check .env file (redact sensitive values)
-cat /root/nettrades-platform/deploy/docker/.env | grep -v -E "PASSWORD|SECRET|KEY" | head -50
+cat ~/nettrades-platform/deploy/docker/.env | grep -v -E "PASSWORD|SECRET|KEY" | head -50
 
 # 24. Check if required variables are set in .env
-grep -E "DOMAIN|ADMIN_EMAIL|POSTGRES_PASSWORD|LANGGRAPH_API_KEY|DYNAMO_API_KEY|AUTH_ENABLED|NEXTAUTH_SECRET" /root/nettrades-platform/deploy/docker/.env
+grep -E "DOMAIN|ADMIN_EMAIL|POSTGRES_PASSWORD|LANGGRAPH_API_KEY|DYNAMO_API_KEY|AUTH_ENABLED|NEXTAUTH_SECRET" ~/nettrades-platform/deploy/docker/.env
 
 ```
 
@@ -277,7 +277,7 @@ pip install llm_pgvector
 ```bash
 
 # Run Phase 1 to create the virtual environment
-cd /root/nettrades-platform
+cd ~/nettrades-platform
 ./scripts/nettrades-setup.sh dev --force
 
 # Activate the virtual environment
@@ -299,7 +299,7 @@ docker compose ps postgres
 docker compose logs postgres --tail=50
 
 # Verify password in .env matches container
-cat /root/nettrades-platform/deploy/docker/.env | grep POSTGRES_PASSWORD
+cat ~/nettrades-platform/deploy/docker/.env | grep POSTGRES_PASSWORD
 docker exec docker-postgres-1 env | grep POSTGRES_PASSWORD
 
 # Test connection manually
@@ -361,7 +361,7 @@ docker compose logs traefik -f
 docker compose logs dynamo --tail=50
 
 # Verify model exists
-ls -la /root/nettrades-platform/deploy/docker/dynamo-data/models/
+ls -la ~/nettrades-platform/deploy/docker/dynamo-data/models/
 
 # Check GPU availability
 nvidia-smi
@@ -380,7 +380,7 @@ docker compose restart dynamo
 ```bash
 
 # Re-run addon preparation
-cd /root/nettrades-platform
+cd ~/nettrades-platform
 ./scripts/prepare-odoo-addons.sh --force
 
 # Reinstall modules
@@ -401,7 +401,7 @@ uname -a && df -h && free -h
 docker info && docker ps -a
 
 # 3. Check stack status
-cd /root/nettrades-platform/deploy/docker && docker compose ps
+cd ~/nettrades-platform/deploy/docker && docker compose ps
 
 # 4. Check logs for errors
 docker compose logs --tail=50 | grep -i "error"

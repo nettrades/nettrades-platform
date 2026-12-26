@@ -144,7 +144,7 @@ nav:
       - System Requirements: developer/system-requirements.md
       - Single VM Deployment: developer/single-vm-deployment.md
       - Kubernetes Deployment: developer/kubernetes-deployment.md
-      - GPU Node Deployment: developer/gpu-node-deployment.md
+      - Adding Computers with GPUs: developer/gpu-node-deployment.md
       - Data-centre Inference Providers: developer/inference-providers.md
       - RPC Clusters: developer/rpc-clusters.md
       - Identity and Sign-in: developer/identity.md
@@ -168,8 +168,7 @@ nav:
           - Coordinator minimal: developer/coordinator-minimal.md
           - RPC fabric: developer/rpc-fabric.md
           - WireGuard: developer/wireguard.md
-          - ROLES: developer/ROLES.md
-          - TRANSITIONS: developer/TRANSITIONS.md
+          - Deployment roles: developer/ROLES.md
           - WORKFLOW: developer/WORKFLOW.md
           - Failover hierarchy: developer/FAILOVER-HIERARCHY.md
           - Future state: developer/FUTURE-STATE.md
@@ -192,6 +191,7 @@ nav:
           - "Diagram: network": developer/deployment-perspective-network-diagram.md
           - "Diagram: developer component": developer/developer-perspective-component-diagram.md
           - "Diagram: developer sequence": developer/developer-perspective-sequence-diagram.md
+          - "Diagrams of the first design": developer/first-design-diagrams.md
           - Ask Someone architecture: developer/ask-someone-architecture.md
           - Business solution value chain: developer/businesss-solution-architecture-value-chain.md
           - CV submission to candidate notification: developer/cv-submission-to-candidate-notification.md
