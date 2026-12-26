@@ -9,7 +9,8 @@ This guide covers how to request help from verified professionals and how to bec
 > (ADR-039). Today it runs as a prototype in the Odoo module
 > `nettrades_ask_someone`. In the roadmap:
 > - **M3:** asking your own organisation's experts (reviewers) to check an
->   AI answer;
+>   AI answer. The Coordinator can do this already, through its
+>   [API](../developer/expert-review.md); the screens follow;
 > - **M6:** paid outside experts through the nettrades.ai HUB.
 >
 > In both, experts see only what you choose to share or what your
