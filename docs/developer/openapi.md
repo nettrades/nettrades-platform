@@ -661,6 +661,268 @@ Validation Error
 
 
 
+## GET /conversation-access
+
+Every Access
+
+Who may read whose conversations now, why and until when.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /conversation-access
+
+Give Access
+
+Let one person read. All administrators and auditors are told.
+
+
+
+
+### Request Body
+
+[Access](#access)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/mine
+
+My Access
+
+What the person who asks may read.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /conversation-access/{access_id}
+
+End Access
+
+End it, at once.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/{access_id}/conversations
+
+List With Access
+
+The conversations that this access is for, the last one first.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/{access_id}/conversations/{of}/{conversation_id}
+
+Read With Access
+
+One conversation of the person `of`: every message and every version.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+| of | string | True |  |
+| conversation_id | string | True |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/{access_id}/download
+
+Download With Access
+
+All of them with the files, if the access allows a copy.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /conversation-rules
 
 Read Rules
@@ -1065,7 +1327,8 @@ Rules Of My Conversations
 
 For each of the person's workspaces, and for conversations with models
 and with agents: keep_days, delete_days (null: never) and people_delete
-(yes, list: only from their own list, no).
+(yes, list: only from their own list, no). reads_others: an administrator
+allowed this person to read some of others (GET /conversation-access/mine).
 
 
 
@@ -6556,6 +6819,22 @@ Validation Error
 
 # Components
 
+
+
+## Access
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| days | integer |  |
+| first_day |  |  |
+| last_day |  |  |
+| may_download | boolean |  |
+| people | array |  |
+| reader | string | the person who may read |
+| reason | string |  |
+| workspaces | array |  |
 
 
 ## AnswerBody

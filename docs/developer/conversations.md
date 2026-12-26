@@ -52,7 +52,7 @@ PUT    /conversations/{id}/messages/{number}/marks   {"rating": true}
 
 ## Who can do what
 
-- Only the person, signed in. An administrator, a service and an application key have no way in.
+- Only the person, signed in. An administrator's role, a service and an application key have no way in. For an audit, one person can be given [an access of its own](conversation-rules.md#reading-other-peoples-conversations), and each look is recorded.
 - A conversation belongs to a workspace. Whoever leaves the workspace doesn't see its conversations any more.
 - The database keeps people apart too: every query of a person runs with Row-Level Security for that person.
 

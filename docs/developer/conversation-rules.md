@@ -40,7 +40,7 @@ POST   /conversation-rules/holds/{id}/go-on   it doesn't end after all
 GET    /conversations/rules                   for a person: what counts for theirs
 ```
 
-Administrators change them; auditors read. `version` is the one that was looked at: when somebody else was faster, the answer is 409. None of it shows what is in a conversation.
+Administrators change them; auditors see them. `version` is the one that was looked at: when somebody else was faster, the answer is 409. None of it shows what is in a conversation.
 
 ## The jobs
 
@@ -58,6 +58,39 @@ Measured in a database in memory, with 3 million messages of 15,000 people, 10,0
 | Look again when only held ones are left | 0.5 s |
 | Count what a change would delete | up to 5.9 s; after 15 s it stops and says that there are more than it can count |
 
+## Reading other people's conversations
+
+An audit or a legal matter can need what people wrote. No role includes that, also not the administrator's. An administrator gives **one person** an access: a reason, whose conversations (people, workspaces, or what both have in common), of which days, and for 1 to 90 days. The person signs in as always and reads on the page `/reading`. The code is `src/core/conversation_access.py`, on migration 0042; the administrator's screen is `launcher/conversations-access.js`.
+
+- **Administrators and auditors are told** of each new access, and so is its reader. Who has another administrator beside them can't give it to themselves.
+- **Every look is recorded before anything is shown**, in the same transaction: who, with which access, at which conversation. If it can't be recorded, nothing is shown. The reason and the text aren't in the record of changes.
+- **A copy** can be taken only if the access allows it. It is a line of JSON per conversation, with every message and the files.
+- **It shows what the organisation keeps**: every version of a message, and what its person took off their list. What the rules let go isn't shown, unless a hold keeps it.
+- An administrator can end an access at once. It also ends when its reader's account is closed. While a copy is being taken, the access is checked again every 20 conversations.
+- **An application key and a service have no way in.**
+
+The chat tells people that a named person can be allowed to read for an audit. That is not enough for every law: the organisation tells its people beforehand, and checks with its lawyer whether an assessment is needed ([ICO on monitoring workers](https://ico.org.uk/for-organisations/uk-gdpr-guidance-and-resources/employment/monitoring-workers/specific-data-protection-considerations-for-different-ways-or-methods-of-monitoring-workers)). That who decides about an access isn't who reads, and that both are recorded, is also how [Microsoft Purview](https://learn.microsoft.com/purview/insider-risk-solution-privacy) does it.
+
+```
+GET    /conversation-access                              for administrators and auditors: those that are open
+POST   /conversation-access                              {"reader", "reason", "days", "people", "workspaces",
+                                                          "first_day", "last_day", "may_download"}
+DELETE /conversation-access/{id}                         ends it at once
+GET    /conversation-access/mine                         for a person: what they may read
+GET    /conversation-access/{id}/conversations           50 at a time, the last one first
+GET    /conversation-access/{id}/conversations/{person}/{conversation}
+GET    /conversation-access/{id}/download                if it allows a copy
+```
+
+An access names at most 100 people and 100 workspaces. Measured in a database in memory, with 1.5 million conversations in 1,001 workspaces:
+
+| The first page of | |
+|---|---|
+| One person | 3 ms |
+| 100 people | 43 ms |
+| A workspace with a million conversations, also for later pages | 8 ms |
+| 100 workspaces | 1.1 s |
+
 ## Not there yet
 
-These are the next parts of #622: chats without a record, reading somebody else's conversations with a right of its own, answering a person's request to delete their data, applying deletions again to a restored backup, and what agents remember of a run without a conversation.
+These are the next parts of #622: chats without a record, answering a person's request to delete their data, applying deletions again to a restored backup, and what agents remember of a run without a conversation.

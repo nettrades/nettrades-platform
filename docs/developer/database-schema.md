@@ -1,6 +1,6 @@
 # Database Schema
 
-**Status:** the tables of `nettrades_infra` as of migration 0041. A migration that adds a table adds it here.
+**Status:** the tables of `nettrades_infra` as of migration 0042. A migration that adds a table adds it here.
 
 The Coordinator runs a **single PostgreSQL 16 instance** with **three isolated
 logical databases**. The NODE has no database yet; one is planned (§4).
@@ -70,6 +70,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_update`, `nettrades_update_change` | [Updates of the Coordinator](coordinator-updates.md#in-the-administration): what the updater said last and what the administrator chose (one row), and a record per choice and per update (#602) | Shipped (0039) |
 | `nettrades_conversation`, `nettrades_message`, `nettrades_conversation_change` | [Conversations](conversations.md) of people with models and agents: title and texts encrypted, the words they are found by hashed, in 32 partitions by person; a record per deletion, download and upload, never what was in them (#643) | Shipped (0040) |
 | `nettrades_conversation_rules`, `nettrades_conversation_hold` | [How long conversations are kept](conversation-rules.md): every version of the rules, and the holds (#622) | Shipped (0041) |
+| `nettrades_conversation_access` | [Who may read other people's conversations](conversation-rules.md#reading-other-peoples-conversations): one person, why, whose and until when (#622) | Shipped (0042) |
 
 No table holds a password: sign-in stays in Keycloak (ADR-034).
 

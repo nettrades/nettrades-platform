@@ -1,6 +1,82 @@
 {
   "components": {
     "schemas": {
+      "Access": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "may_download": {
+            "default": false,
+            "title": "May Download",
+            "type": "boolean"
+          },
+          "people": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "People",
+            "type": "array"
+          },
+          "reader": {
+            "description": "the person who may read",
+            "maxLength": 40,
+            "title": "Reader",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 5000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "workspaces": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Workspaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "reader",
+          "reason",
+          "days"
+        ],
+        "title": "Access",
+        "type": "object"
+      },
       "AnswerBody": {
         "properties": {
           "answer": {
@@ -2572,6 +2648,308 @@
         ]
       }
     },
+    "/conversation-access": {
+      "get": {
+        "description": "Who may read whose conversations now, why and until when.",
+        "operationId": "every_access_conversation_access_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Every Access",
+        "tags": [
+          "conversation access"
+        ]
+      },
+      "post": {
+        "description": "Let one person read. All administrators and auditors are told.",
+        "operationId": "give_access_conversation_access_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Access"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give Access",
+        "tags": [
+          "conversation access"
+        ]
+      }
+    },
+    "/conversation-access/mine": {
+      "get": {
+        "description": "What the person who asks may read.",
+        "operationId": "my_access_conversation_access_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "My Access",
+        "tags": [
+          "conversation access"
+        ]
+      }
+    },
+    "/conversation-access/{access_id}": {
+      "delete": {
+        "description": "End it, at once.",
+        "operationId": "end_access_conversation_access__access_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "access_id",
+            "required": true,
+            "schema": {
+              "title": "Access Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Access",
+        "tags": [
+          "conversation access"
+        ]
+      }
+    },
+    "/conversation-access/{access_id}/conversations": {
+      "get": {
+        "description": "The conversations that this access is for, the last one first.",
+        "operationId": "list_with_access_conversation_access__access_id__conversations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "access_id",
+            "required": true,
+            "schema": {
+              "title": "Access Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List With Access",
+        "tags": [
+          "conversation access"
+        ]
+      }
+    },
+    "/conversation-access/{access_id}/conversations/{of}/{conversation_id}": {
+      "get": {
+        "description": "One conversation of the person `of`: every message and every version.",
+        "operationId": "read_with_access_conversation_access__access_id__conversations__of___conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "access_id",
+            "required": true,
+            "schema": {
+              "title": "Access Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "of",
+            "required": true,
+            "schema": {
+              "title": "Of",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read With Access",
+        "tags": [
+          "conversation access"
+        ]
+      }
+    },
+    "/conversation-access/{access_id}/download": {
+      "get": {
+        "description": "All of them with the files, if the access allows a copy.",
+        "operationId": "download_with_access_conversation_access__access_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "access_id",
+            "required": true,
+            "schema": {
+              "title": "Access Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download With Access",
+        "tags": [
+          "conversation access"
+        ]
+      }
+    },
     "/conversation-rules": {
       "get": {
         "description": "The rules, those that count until new ones do, and the holds.",
@@ -2945,7 +3323,7 @@
     },
     "/conversations/rules": {
       "get": {
-        "description": "For each of the person's workspaces, and for conversations with models\nand with agents: keep_days, delete_days (null: never) and people_delete\n(yes, list: only from their own list, no).",
+        "description": "For each of the person's workspaces, and for conversations with models\nand with agents: keep_days, delete_days (null: never) and people_delete\n(yes, list: only from their own list, no). reads_others: an administrator\nallowed this person to read some of others (GET /conversation-access/mine).",
         "operationId": "rules_of_my_conversations_conversations_rules_get",
         "responses": {
           "200": {

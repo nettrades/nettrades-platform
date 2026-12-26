@@ -227,6 +227,7 @@ def test_there_are_pages_and_scripts_to_check():
         "first.html",
         "index.html",
         "keys.html",
+        "reading.html",
         "signin.html",
         "workspaces.html",
     ]
@@ -294,6 +295,7 @@ def test_the_image_shares_files_with_the_launcher():
         "connections-admin.css",
         "conversations-admin.js",
         "conversations-admin.css",
+        "conversations-access.js",
         "updates-admin.js",
         "updates-admin.css",
         "usage-view.js",

@@ -35,6 +35,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import ClientDisconnect
 
+import conversation_access
 import conversations
 import files
 from identity import access as identity_access
@@ -253,12 +254,15 @@ async def rules_of_my_conversations(
 ):
     """For each of the person's workspaces, and for conversations with models
     and with agents: keep_days, delete_days (null: never) and people_delete
-    (yes, list: only from their own list, no)."""
+    (yes, list: only from their own list, no). reads_others: an administrator
+    allowed this person to read some of others (GET /conversation-access/mine)."""
+    pool = infra_pool(request)
     try:
-        found = await conversations.rules_for(infra_pool(request), principal_id)
+        found = await conversations.rules_for(pool, principal_id)
+        reads = bool(await conversation_access.those_open(pool, principal_id))
     except Exception as e:
         raise refusal(e) from None
-    return {"workspaces": found}
+    return {"workspaces": found, "reads_others": reads}
 
 
 @router.get("/{conversation_id}")

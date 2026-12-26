@@ -41,7 +41,15 @@ def test_nothing_else_is_passed_on(method, path):
 
 
 def test_every_page_of_somebody_who_is_signed_in_has_it():
-    for name in ("admin", "documents", "experts", "index", "keys", "workspaces"):
+    for name in (
+        "admin",
+        "documents",
+        "experts",
+        "index",
+        "keys",
+        "reading",
+        "workspaces",
+    ):
         page = (UI / "templates" / f"{name}.html").read_text(encoding="utf-8")
         assert 'id="bell"' in page and '"/static/bell.js"' in page, name
     (out, nobody), _ = run(step("GET", "/chat"), step("GET", "/chat", user=None))
@@ -65,6 +73,7 @@ def test_every_notification_leads_to_a_page_that_is_there():
             ("/admin", True),
             ("/experts", False),
             ("/keys", False),
+            ("/reading", False),
             ("/documents", False),
         }
         assert not tab or tab in tabs, link

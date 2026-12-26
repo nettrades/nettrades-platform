@@ -104,6 +104,7 @@ for (const name of ['onDeployEvent', 'onNodeChatText', 'onUpdateStatus']) api[na
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
     api.coordinatorRequest = async ({ method, path: address, body }) => {
+        if (address === '/conversation-access') return { ok: true, status: 200, data: { access: [], max_days: 90, may_change: true } };
         if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };

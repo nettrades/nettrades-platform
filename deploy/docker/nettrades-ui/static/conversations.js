@@ -166,7 +166,9 @@
     const FREE = { keep_days: 0, delete_days: null, people_delete: 'yes' };
     let rules = []; // of each workspace
     async function readRules() {
-        rules = (await call('GET', '/rules')).workspaces;
+        const found = await call('GET', '/rules');
+        rules = found.workspaces;
+        document.getElementById('reading-link').hidden = !found.reads_others;
     }
     const ruleOf = (c) => rules.find((r) => r.workspace_id === c.workspace)?.[c.agents ? 'agents' : 'models'] || FREE;
     const days = (n) => (n === 1 ? 'one day' : `${n} days`);
@@ -186,7 +188,7 @@
         const text = [
             { yes: 'You can delete it.', list: 'You can take it off your list. Your organisation still keeps it.', no: 'Your organisation doesn\'t let you delete it.' }[rule.people_delete],
             rule.people_delete === 'yes' && rule.keep_days > 0 && `What you delete is kept until ${days(rule.keep_days)} after the last message.`,
-            'For a legal matter your organisation can keep conversations longer. Other people don\'t see yours here.',
+            'For a legal matter your organisation can keep conversations longer. Other people don\'t see yours here. For an audit or a legal matter it can let a named person read them, for a limited time, and each reading is recorded.',
         ].filter(Boolean).join(' ');
         place.replaceChildren(h('summary', {}, rule.delete_days ? `Deleted ${days(rule.delete_days)} after the last message` : 'Kept until it is deleted'), h('p', {}, text));
     }

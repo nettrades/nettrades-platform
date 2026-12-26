@@ -410,6 +410,23 @@ def _line(value: Any, what: str, most: int) -> str:
     return text
 
 
+def checked_scope(people, workspaces, first_day, last_day) -> tuple[list, list]:
+    """The people and the workspaces, each once and in order."""
+    people, workspaces = sorted(set(people)), sorted(set(workspaces))
+    try:
+        for i in people:
+            tenancy._check_id(i, "prn", "people")
+        for i in workspaces:
+            tenancy._check_id(i, "wsp", "workspaces")
+    except tenancy.Invalid as e:
+        raise Invalid(str(e)) from None
+    if max(len(people), len(workspaces)) > MAX_COVERED:
+        raise Invalid(f"at most {MAX_COVERED} people or workspaces can be named")
+    if first_day and last_day and last_day < first_day:
+        raise Invalid("the last day is before the first one")
+    return people, workspaces
+
+
 async def hold(
     pool,
     *,
@@ -425,18 +442,7 @@ async def hold(
     """Keep what people, workspaces and the days have in common. It counts at
     once. everything: the caller means it when nothing is named."""
     name, reason = _line(name, "the name", 200), _line(reason, "the reason", 2000)
-    people, workspaces = sorted(set(people)), sorted(set(workspaces))
-    try:
-        for i in people:
-            tenancy._check_id(i, "prn", "people")
-        for i in workspaces:
-            tenancy._check_id(i, "wsp", "workspaces")
-    except tenancy.Invalid as e:
-        raise Invalid(str(e)) from None
-    if max(len(people), len(workspaces)) > MAX_COVERED:
-        raise Invalid(f"a hold names at most {MAX_COVERED} people or workspaces")
-    if first_day and last_day and last_day < first_day:
-        raise Invalid("the last day is before the first one")
+    people, workspaces = checked_scope(people, workspaces, first_day, last_day)
     if bool(people or workspaces or first_day or last_day) == everything:
         raise Invalid("say what is held: people, workspaces, days, or everything")
     hold_id = tenancy.new_id("hld")

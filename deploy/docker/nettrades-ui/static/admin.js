@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, nodeTokens, ConnectionsAdmin, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, ModeSwitch, ModelRule, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WorkspacesAdmin */
+/* global h, nodeTokens, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, ModeSwitch, ModelRule, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -100,7 +100,8 @@ byId('tab-connections').append(connectionsPanel);
 const usagePanel = UsageView.panel({ call: askCoordinator });
 byId('tab-usage').append(usagePanel);
 const conversationsPanel = ConversationsAdmin.panel({ call: askCoordinator });
-byId('tab-conversations').append(conversationsPanel);
+const accessPanel = ConversationsAccess.panel({ call: askCoordinator });
+byId('tab-conversations').append(conversationsPanel, accessPanel);
 // On the page that opens first, as long as nobody has chosen.
 if (document.querySelector('[data-tab=conversations]')) {
     ConversationsAdmin.reminder({ call: askCoordinator, open: () => switchTab('conversations') }).then((el) => el && byId('tab-mode').prepend(el));
@@ -464,7 +465,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: connectionsPanel.refresh, conversations: conversationsPanel.refresh, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: connectionsPanel.refresh, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

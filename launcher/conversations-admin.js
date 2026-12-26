@@ -316,7 +316,7 @@
         return h('div', { class: 'conversations-admin conversations-notice' }, h('p', {}, `⚠️ ${REMINDER}`), button('Choose now', open));
     }
 
-    const api = { covers, length, many, panel, reminder, told, undecided, whose };
+    const api = { button, covers, failure, field, finder, length, many, panel, reminder, submit, told, undecided, whose };
     root.ConversationsAdmin = api;
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
