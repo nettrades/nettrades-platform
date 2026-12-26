@@ -66,7 +66,6 @@
 # Distributed WITHOUT ANY WARRANTY.
 
 import asyncio
-import json
 
 # =============================================================================
 # SECURITY: default-deny auth dependency.
@@ -115,7 +114,6 @@ from middleware.auth import ServiceKeyAuthMiddleware
 # Node health monitor
 # -----------------------------------------------------------------------------
 from node_health import get_health_monitor
-from odoo_service_user import NOT_CONFIGURED, service_credentials
 
 # -----------------------------------------------------------------------------
 # Route modules (preserved from original)
@@ -229,204 +227,11 @@ ml_models = {}
 # =============================================================================
 # LOAD NODE INVENTORY INTO THE HEALTH MONITOR
 # =============================================================================
-async def _copy_odoo_inventory(pool) -> Optional[int]:
-    """
-    Copy the GPU node inventory from Odoo (gpu.node) into nettrades_infra
-    (node_store.upsert_inventory). READ-ONLY for Odoo: nothing is written
-    back. Returns the number of nodes copied, or None when Odoo could not be
-    read (the Coordinator then keeps the nodes it already has; issue #24).
-
-    NODEs still register through Odoo until NODE enrolment moves to the
-    Coordinator (roadmap M2). Odoo is being removed from the Coordinator:
-    this copy is switched off with NETTRADES_ODOO_NODE_IMPORT=off (or
-    USE_ODOO_PROXY=false), and deleted with the last Odoo dependency.
-
-    Field names are deliberately minimal. `gpu.node` has `id`, `hostname`,
-    `endpoint`, `gpus`, `compute_profile`, and `inference_capability`.
-    It does **not** have `node_id` or `gpu_pool`. Requesting a field that
-    does not exist makes `search_read` raise `Invalid field`, which would
-    abort the entire inventory load and leave the `dynamo_worker` invisible
-    to the supervisor. That would disable Tier 2 failover.
-    """
-    try:
-        import aiohttp
-    except ImportError:
-        logger.warning(
-            "aiohttp not installed — cannot copy the node inventory from Odoo. "
-            "The health monitor uses the nodes saved in nettrades_infra."
-        )
-        return None
-
-    # Only the scoped service user, never an administrator (#3).
-    creds = service_credentials()
-    if creds is None:
-        logger.warning("Node inventory not copied from Odoo: %s", NOT_CONFIGURED)
-        return None
-    odoo_user, odoo_password = creds
-    odoo_url = os.getenv("ODOO_PROXY_URL", "http://odoo-proxy:8080")
-    api_key = os.getenv("ODOO_API_KEY", "")
-    odoo_db = os.getenv("ODOO_DB", "odoo")
-
-    payload = {
-        "jsonrpc": "2.0",
-        "method": "call",
-        "params": {
-            "service": "object",
-            "method": "execute_kw",
-            "args": [
-                odoo_db,
-                odoo_user,
-                odoo_password,
-                "gpu.node",
-                "search_read",
-                [[("state", "=", "active")]],
-                {
-                    "fields": [
-                        "id",
-                        "hostname",
-                        "endpoint",
-                        "wireguard_ip",
-                        "gpus",
-                        "compute_profile",
-                        "inference_capability",
-                    ]
-                },
-            ],
-        },
-        "id": 1,
-    }
-    headers = {"X-API-Key": api_key, "Content-Type": "application/json"}
-
-    try:
-        timeout = aiohttp.ClientTimeout(total=10)
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.post(
-                f"{odoo_url}/jsonrpc",
-                json=payload,
-                headers=headers,
-            ) as resp:
-                if resp.status != 200:
-                    logger.warning(f"Node inventory fetch failed: HTTP {resp.status}")
-                    return None
-                body = await resp.json()
-                if "error" in body:
-                    logger.error("Node inventory RPC failed: %s", body["error"])
-                    return None
-                nodes = body.get("result", [])
-                copied = []
-                for n in nodes:
-                    # Canonical key: the Odoo record id as a string.
-                    # This is the same key the heartbeat endpoint uses.
-                    node_key = str(n["id"])
-
-                    gpus = n.get("gpus") or []
-                    if isinstance(gpus, str):
-                        import json as _json
-
-                        try:
-                            gpus = _json.loads(gpus)
-                        except Exception:
-                            gpus = []
-                    total_vram_mb = sum(int(g.get("memory_mb") or 0) for g in gpus)
-
-                    profile = n.get("compute_profile") or {}
-                    if isinstance(profile, str):
-                        import json as _json
-
-                        try:
-                            profile = _json.loads(profile)
-                        except Exception:
-                            profile = {}
-                    model_cached = bool(profile.get("model_cached", False))
-                    role = n.get("inference_capability") or "rpc_worker"
-                    ip = n.get("wireguard_ip") or n.get("endpoint") or ""
-                    # Only RPC worker nodes expose rpc_backends. A dynamo_worker
-                    # is a single vLLM/OpenAI-compatible HTTP endpoint, not a
-                    # set of ggml RPC servers. Building host:port probes for it
-                    # produces garbage like "http://host:8001:50052" that
-                    # always fails, and it pollutes /nodes for the Launcher.
-                    rpc_backends = []
-                    if role == "rpc_worker" and ip and "://" not in ip:
-                        for i, g in enumerate(gpus):
-                            port = int(g.get("rpc_port") or (50052 + i))
-                            rpc_backends.append(f"{ip}:{port}")
-
-                    # If this machine has a hub manifest (written by phase-deploy.sh from
-                    # scripts/lib/detect.py), use its per-GPU list to override the values
-                    # read from gpu.node. The gpu.node record is a snapshot from the last
-                    # time configure-hub-for-spokes.sh ran; the manifest is regenerated on
-                    # every deploy. For the local node only — a spoke's heartbeat is the
-                    # authoritative source for that spoke's hardware.
-                    _HUB_MANIFEST = "/app/hub-manifest.json"
-                    if os.path.isfile(_HUB_MANIFEST):
-                        try:
-                            with open(_HUB_MANIFEST) as _f:
-                                _manifest = json.load(_f)
-                            _m_gpus = _manifest.get("gpus") or []
-                            _m_host = _manifest.get("hostname") or ""
-                            # Match: this node's hostname matches the manifest hostname,
-                            # OR the endpoint points at the local inference container.
-                            # A manifest without a "gpus" list ({} when the
-                            # installer's hardware detection failed) says nothing.
-                            if (
-                                isinstance(_manifest, dict)
-                                and "gpus" in _manifest
-                                and (
-                                    (n.get("hostname") == _m_host)
-                                    or ("llama-cpp" in (n.get("endpoint") or ""))
-                                )
-                            ):
-                                gpus = _m_gpus
-                                total_vram_mb = sum(
-                                    int(g.get("memory_mb") or 0) for g in gpus
-                                )
-                                if _manifest.get("recommended_role"):
-                                    role = _manifest["recommended_role"]
-                                # Use the manifest's hostname so /nodes shows the
-                                # machine's real name rather than whatever the Odoo
-                                # record held at last registration. Cosmetic — the
-                                # health monitor and supervisor key on node_id, not
-                                # hostname — but avoids confusion in the Launcher.
-                                if _m_host:
-                                    n["hostname"] = _m_host
-                                logger.info(
-                                    "Hub manifest override: node %s -> %d GPU(s), %d MB",
-                                    node_key,
-                                    len(gpus),
-                                    total_vram_mb,
-                                )
-                        except Exception as _e:
-                            logger.warning("Hub manifest read failed: %s", _e)
-
-                    copied.append(
-                        {
-                            "node_key": node_key,
-                            "hostname": n.get("hostname", "unknown"),
-                            "role": role,
-                            "endpoint": n.get("endpoint") or "",
-                            "wg_ip": n.get("wireguard_ip") or "",
-                            "gpus": gpus,
-                            "vram_total_mb": total_vram_mb,
-                            "gpu_count": len(gpus),
-                            "model_cached": model_cached,
-                            "rpc_backends": rpc_backends,
-                        }
-                    )
-
-        count = await node_store.upsert_inventory(pool, copied)
-        logger.info(f"Copied {count} nodes from Odoo into nettrades_infra")
-        return count
-    except Exception as e:
-        logger.warning(f"Could not copy the node inventory from Odoo: {e}")
-        return None
-
-
 async def _load_node_inventory_into_monitor(pool=None):
     """
     Fill the health monitor from nettrades_infra, the Coordinator's own
-    record of its nodes (issue #24). Odoo's inventory is copied in first
-    when Odoo answers; with Odoo stopped, the saved nodes are used as they
-    are, so the control plane keeps routing.
+    record of its nodes: NODEs and GPU workers enrol here and send signed
+    heartbeats (issue #24, ADR-047).
 
     Called once at startup, and then once every 60 seconds by
     _node_inventory_loop().
@@ -435,15 +240,6 @@ async def _load_node_inventory_into_monitor(pool=None):
     if pool is None:
         logger.warning("No nettrades_infra pool: node inventory not loaded")
         return
-    if _odoo_node_import_enabled():
-        copied = await _copy_odoo_inventory(pool)
-        # Log a lost Odoo once, not every minute.
-        global _odoo_copy_ok
-        if copied is None and _odoo_copy_ok:
-            logger.warning(
-                "Odoo node inventory unavailable: using the nodes saved in nettrades_infra"
-            )
-        _odoo_copy_ok = copied is not None
     try:
         rows = await node_store.load_active(pool)
     except Exception as e:
@@ -466,21 +262,6 @@ async def _load_node_inventory_into_monitor(pool=None):
     )
 
 
-_odoo_copy_ok = True
-
-
-def _odoo_node_import_enabled() -> bool:
-    """Whether to copy gpu.node from Odoo (transitional; Odoo is leaving)."""
-    if os.getenv("NETTRADES_ODOO_NODE_IMPORT", "on").strip().lower() in (
-        "off",
-        "false",
-        "0",
-        "no",
-    ):
-        return False
-    return os.getenv("USE_ODOO_PROXY", "true").strip().lower() != "false"
-
-
 def _infra_pool():
     """The nettrades_infra pool opened by the lifespan, or None before it."""
     pools = getattr(app.state, "db", None)
@@ -492,7 +273,7 @@ def _infra_pool():
 # =============================================================================
 async def _node_inventory_loop(interval_seconds: int = 60):
     """
-    Refresh the health monitor's node list from Odoo every 60 seconds.
+    Refresh the health monitor's node list from nettrades_infra every minute.
 
     The lifespan calls _load_node_inventory_into_monitor() once directly
     before starting this task. Sleeping first here means the first refresh

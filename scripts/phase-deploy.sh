@@ -643,14 +643,14 @@ RPC_ENV_EOF
         log_info "rpc.env already exists"
     fi
 
-    # The hub's own hardware manifest, which langgraph-server bind-mounts
-    # (/app/hub-manifest.json) to correct the local NODE's GPU list. It is
+    # The hub's own hardware manifest (ADR-018), which langgraph-server
+    # bind-mounts (/app/hub-manifest.json). The GPUs of a NODE or worker on
+    # this computer come from its own signed heartbeats, not from here. It is
     # written here, before the first compose up: a file missing when the
     # container starts is created by Docker as a directory, and the service
     # then reads a directory. The detection code (scripts/lib/detect.py) is
     # the one install-spoke.sh uses, so the hub and its NODEs describe
-    # hardware in the same shape. When detection fails, "{}" is written:
-    # app.py ignores a manifest without a "gpus" list.
+    # hardware in the same shape. When detection fails, "{}" is written.
     log_step "Detecting hub hardware (scripts/lib/detect.py)..."
     HUB_MANIFEST_FILE="$DEPLOY_DIR/hub-manifest.json"
     if [[ -d "$HUB_MANIFEST_FILE" ]]; then
@@ -664,7 +664,7 @@ RPC_ENV_EOF
     else
         rm -f "$HUB_MANIFEST_FILE.tmp"
         printf '{}\n' > "$HUB_MANIFEST_FILE"
-        log_warning "Hardware detection failed: the hub's GPU list will come from its NODE record"
+        log_warning "Hardware detection failed: the hardware manifest is empty"
     fi
     chmod 644 "$HUB_MANIFEST_FILE"
 

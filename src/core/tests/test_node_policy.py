@@ -192,7 +192,6 @@ KEY = {"X-API-Key": SERVICE_KEY}
 def _client(monkeypatch, infra, pg_database):
     monkeypatch.setenv("INFRA_DATABASE_URL", infra)
     monkeypatch.setenv("CHECKPOINT_DATABASE_URL", pg_database())
-    monkeypatch.setenv("NETTRADES_ODOO_NODE_IMPORT", "off")
     monkeypatch.setenv("LANGGRAPH_API_KEY", SERVICE_KEY)
     import app as app_module
 

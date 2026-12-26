@@ -4,28 +4,20 @@
 #   The Coordinator's own record of its nodes, in nettrades_infra
 #   (nettrades_rpc_node, migration 0002; issue #24, ADR-020).
 #
-#   Before this, the node inventory lived only in Odoo (gpu.node) and
-#   heartbeats only in memory: with Odoo stopped, or after a restart, the
-#   control plane forgot its nodes. Now:
+#   NODEs and GPU workers enrol with the Coordinator and send it signed
+#   heartbeats (ADR-047).
 #
-#     - upsert_inventory(): nodes copied from Odoo's gpu.node while Odoo is
-#       reachable (READ-ONLY for Odoo: nothing is ever written back). NODEs
-#       still register through Odoo until NODE enrolment moves (roadmap M2).
 #     - record_heartbeat(): every heartbeat, saved; a node first seen
 #       through a heartbeat is registered with source 'heartbeat'.
-#     - load_active(): what the health monitor is filled from, with or
-#       without Odoo.
-#
-#   Odoo nodes that Odoo no longer lists as active are marked 'inactive', not
-#   deleted, so their history stays. Nodes first seen through a heartbeat are
-#   never touched by the Odoo copy.
+#     - load_active(): what the health monitor is filled from, also after a
+#       restart.
 #
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 # =============================================================================
 from __future__ import annotations
 
 import json
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 from psycopg.rows import dict_row
 
@@ -47,70 +39,6 @@ COLUMNS = (
 )
 
 
-def _odoo_id(node_key: str) -> Optional[int]:
-    return int(node_key) if str(node_key).isdigit() else None
-
-
-async def upsert_inventory(pool, nodes: Iterable[dict]) -> int:
-    """Save the nodes Odoo lists as active; mark other Odoo nodes inactive.
-
-    Each node: node_key, hostname, role, endpoint, wg_ip, gpus (list),
-    vram_total_mb, gpu_count, model_cached, rpc_backends (list).
-    Returns the number of nodes saved. One transaction.
-    """
-    nodes = list(nodes)
-    async with pool.connection() as conn:
-        async with conn.transaction():
-            for n in nodes:
-                key = str(n["node_key"])
-                await conn.execute(
-                    """
-                    INSERT INTO nettrades_rpc_node
-                        (node_key, odoo_node_id, hostname, role, endpoint, wg_ip, gpus,
-                         vram_total_mb, gpu_count, model_cached, rpc_backends,
-                         state, source, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s::jsonb,
-                            'active', 'odoo', now())
-                    ON CONFLICT (node_key) DO UPDATE SET
-                        odoo_node_id  = EXCLUDED.odoo_node_id,
-                        hostname      = EXCLUDED.hostname,
-                        role          = EXCLUDED.role,
-                        endpoint      = EXCLUDED.endpoint,
-                        wg_ip         = EXCLUDED.wg_ip,
-                        gpus          = EXCLUDED.gpus,
-                        vram_total_mb = EXCLUDED.vram_total_mb,
-                        gpu_count     = EXCLUDED.gpu_count,
-                        model_cached  = EXCLUDED.model_cached,
-                        rpc_backends  = EXCLUDED.rpc_backends,
-                        state         = 'active',
-                        updated_at    = now()
-                    """,
-                    (
-                        key,
-                        _odoo_id(key),
-                        n.get("hostname") or "",
-                        n.get("role") or "rpc_worker",
-                        n.get("endpoint") or "",
-                        n.get("wg_ip") or "",
-                        json.dumps(n.get("gpus") or []),
-                        int(n.get("vram_total_mb") or 0),
-                        int(n.get("gpu_count") or 0),
-                        bool(n.get("model_cached")),
-                        json.dumps(n.get("rpc_backends") or []),
-                    ),
-                )
-            await conn.execute(
-                """
-                UPDATE nettrades_rpc_node
-                   SET state = 'inactive', updated_at = now()
-                 WHERE source = 'odoo' AND state = 'active'
-                   AND NOT (node_key = ANY(%s))
-                """,
-                ([str(n["node_key"]) for n in nodes],),
-            )
-    return len(nodes)
-
-
 async def record_heartbeat(
     pool,
     node_key: str,
@@ -128,9 +56,9 @@ async def record_heartbeat(
         await conn.execute(
             """
             INSERT INTO nettrades_rpc_node
-                (node_key, odoo_node_id, hostname, vram_total_mb, gpu_count, model_cached,
+                (node_key, hostname, vram_total_mb, gpu_count, model_cached,
                  rpc_backends, draining, last_metrics, last_heartbeat, state, source, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, now(), 'active',
+            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s::jsonb, now(), 'active',
                     'heartbeat', now())
             ON CONFLICT (node_key) DO UPDATE SET
                 vram_total_mb  = CASE WHEN EXCLUDED.vram_total_mb > 0
@@ -149,7 +77,6 @@ async def record_heartbeat(
             """,
             (
                 key,
-                _odoo_id(key),
                 key,
                 int(vram_total_mb or 0),
                 int(gpu_count or 0),

@@ -615,7 +615,6 @@ def running(monkeypatch, pg_database):
     for name, value in {
         "INFRA_DATABASE_URL": dsn,
         "CHECKPOINT_DATABASE_URL": pg_database(),
-        "NETTRADES_ODOO_NODE_IMPORT": "off",
         "LANGGRAPH_API_KEY": SERVICE_KEY,
         "ENVIRONMENT": "production",
         "LLM_BASE_URL": "http://nodes:8080/v1",

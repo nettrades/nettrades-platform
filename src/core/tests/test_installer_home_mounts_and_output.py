@@ -176,8 +176,9 @@ def test_untracked_file_mounts_are_written_before_compose_up():
         )
 
 
-def test_the_app_ignores_a_manifest_without_a_gpu_list():
-    # The installer writes {} when hardware detection fails; that must not
-    # override the local NODE's GPUs with an empty list.
-    src = (REPO / "src" / "core" / "app.py").read_text()
-    assert '"gpus" in _manifest' in src
+def test_a_nodes_gpus_come_from_its_own_report_only():
+    # The Coordinator's hardware file says what the installer found on the
+    # Coordinator's computer. It never replaces what an enrolled NODE reports
+    # about itself, and an empty file ({}) changes nothing (#24).
+    for f in ("app.py", "node_store.py", "node_health.py"):
+        assert "manifest" not in (REPO / "src" / "core" / f).read_text().lower(), f
