@@ -3104,6 +3104,8 @@ Coordinator A (EU) and Coordinator B (KSA), in one organisation:
 >
 > **Change accepted (2026-12-18):** Updates, engine and model downloads, and connections to the HUB use the computer's proxy settings and its trust store, so they work behind an organisation's proxy, including one that inspects TLS with the organisation's own CA. Integrity doesn't depend on TLS: every update and engine is checked against its signature (ADR-035), and every model against its checksum.
 
+> **Change (2026-12-26):** A new major version waits until an administrator approves it; everything else still updates by itself (decision 6, #602).
+
 ### Context
 
 Millions of installations can't be upgraded by hand. Users of LM Studio and
@@ -3264,7 +3266,7 @@ with a new release.
   version.
 - **The HUB:** supports every Coordinator release in the 12-month window.
 - **Major versions** are rare. Each comes with 12 months' notice and an
-  automatic upgrade path.
+  automatic upgrade path, and waits for approval (decision 6).
 
 **5. The Coordinator's updater is a host service.**
 
@@ -3287,6 +3289,25 @@ with a new release.
   air-gapped installations (ADR-036).
 - On Kubernetes, the Helm chart consumes the same manifest. An operator may
   come later.
+
+**6. A new major version waits for a person (2026-12-26).**
+
+Patches and minor versions install by themselves, as decision 1 says. In a new
+major version something may work differently, so:
+
+- **Coordinator:** an administrator approves it, once for each major version.
+  The release says what changes. The approval is recorded (who and when) and
+  can be taken back until the version is installed.
+- **NODE joined to a Coordinator:** it follows its Coordinator, so nobody
+  approves twice.
+- **Launcher and NODE of one person:** the person is asked once.
+- **PostgreSQL, Keycloak and other parts:** a new major version of a part that
+  can't be undone by starting the previous images comes only with a new major
+  version of the platform.
+- While a major version waits, the installed one keeps getting its updates for
+  the 12 months of support, security updates first.
+- An approval doesn't skip anything: the signature, the backup, the health gate
+  and the way back stay as they are.
 
 ### Consequences
 
