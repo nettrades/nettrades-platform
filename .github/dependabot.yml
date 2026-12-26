@@ -30,7 +30,7 @@ updates:
       python-core-minor-patch:
         update-types: [minor, patch]
 
-  # The development and CI requirements (pip-compile .in -> .txt).
+  # The development and CI requirements (edited by hand).
   - package-ecosystem: pip
     directory: /requirements
     schedule: { interval: weekly, day: monday }
