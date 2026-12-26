@@ -34,7 +34,7 @@ uvicorn[standard]>=0.34.0
 httpx>=0.28.0
 
 # Used by tests and by scripts on the computer itself
-PyYAML>=6.0.0                    # reads the Compose files and the workflows
+PyYAML>=6.0.5                    # reads the Compose files and the workflows
 bcrypt>=5.1.0                    # Prometheus' password (scripts/phase-deploy.sh)
 
 # -----------------------------------------------------------------------------
