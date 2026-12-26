@@ -23,8 +23,11 @@ Covered here:
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
+import socket
+import threading
 import time
 from pathlib import Path
 
@@ -33,11 +36,14 @@ import jwt
 import openai
 import psycopg
 import pytest
+import uvicorn
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 import conversation_rules
+import inference_api
 import inference_providers
+import model_rules
 import placement
 import schema_migrate as sm
 from identity import access, principals, tokens
@@ -618,10 +624,31 @@ def test_nothing_is_read_before_the_key_was_checked(coordinator, key):
     assert r.status_code == 401 and read == []
 
 
+def engine_that_is_off(model):
+    """The registry with one engine, which an administrator switched off."""
+    return inference_providers.Registry.of(
+        [
+            {
+                "name": "dc-a",
+                "endpoint": "https://dc-a.example.test",
+                "kind": "vllm",
+                "models": [{"name": model, "identity": f"{model}@1"}],
+                "data_class_ceiling": "network",
+                "jurisdiction": "GB",
+                "enabled": False,
+                "status": "ok",
+            }
+        ]
+    )
+
+
 def test_nothing_may_serve_is_503_with_retry_after(coordinator, monkeypatch):
     client, dsn, engine = coordinator
     key = make_key(client, dsn)
     monkeypatch.setenv("NETTRADES_LOCAL_MODELS", "qwen3-0.6b")
+    # The model is there, but its engine is switched off.
+    registry = engine_that_is_off("big-model")
+    monkeypatch.setattr(inference_providers, "_registry", registry)
     r = chat(
         client,
         key,
@@ -632,6 +659,250 @@ def test_nothing_may_serve_is_503_with_retry_after(coordinator, monkeypatch):
     assert rows(dsn, "SELECT status, placement FROM nettrades_inference_request") == [
         ("no_placement", None)
     ]
+
+
+def ask_for(client, key, model, **more):
+    messages = [{"role": "user", "content": PROMPT}]
+    return chat(client, key, body={"model": model, "messages": messages, **more})
+
+
+def test_a_model_that_is_nowhere_is_404_with_the_names_that_are(
+    coordinator, monkeypatch
+):
+    client, dsn, engine = coordinator
+    key = make_key(client, dsn)
+    monkeypatch.setenv("NETTRADES_LOCAL_MODELS", "qwen3-0.6b, qwen3-8b")
+    r = ask_for(client, key, "gpt-9")
+    error = r.json()["error"]
+    assert r.status_code == 404 and "retry-after" not in r.headers
+    assert error["code"] == "model_not_found"
+    assert error["type"] == "invalid_request_error"
+    assert "gpt-9" in error["message"] and "qwen3-0.6b, qwen3-8b" in error["message"]
+    with pytest.raises(openai.NotFoundError):
+        openai_client(client, key).chat.completions.create(
+            model="gpt-9", messages=[{"role": "user", "content": PROMPT}]
+        )
+    assert engine.requests == []
+    assert rows(
+        dsn, "SELECT DISTINCT status, http_status FROM nettrades_inference_request"
+    ) == [("no_placement", 404)]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_tool_call_with_the_openai_sdk(coordinator, monkeypatch, stream):
+    client, dsn, _engine = coordinator
+    call = {"id": "call_1", "type": "function", "index": 0}
+    call["function"] = {"name": "weather", "arguments": '{"city": "Leeds"}'}
+    asked = []
+
+    def engine(request):
+        asked.append(json.loads(request.content))
+        end = {"index": 0, "finish_reason": "tool_calls"}
+        base = {"id": "c1", "created": 1, "model": "qwen3-0.6b"}
+        if not stream:
+            said = {"role": "assistant", "content": None, "tool_calls": [call]}
+            choices = [{**end, "message": said}]
+            answer = {**base, "object": "chat.completion", "choices": choices}
+            return httpx.Response(200, json=answer)
+        base["object"] = "chat.completion.chunk"
+        # The arguments of a streamed call come in pieces.
+        parts = [
+            {**call, "function": {"name": "weather", "arguments": '{"city": '}},
+            {"index": 0, "function": {"arguments": '"Leeds"}'}},
+        ]
+        events = [
+            {**base, "choices": [{"index": 0, "delta": {"tool_calls": [part]}}]}
+            for part in parts
+        ]
+        events += [{**base, "choices": [{**end, "delta": {}}]}, {**base, **ONLY_USAGE}]
+        return httpx.Response(200, content=pieces(*events))
+
+    monkeypatch.setattr(placement, "_transport", httpx.MockTransport(engine))
+    schema = {"type": "object", "properties": {"city": {"type": "string"}}}
+    tools = [
+        {"type": "function", "function": {"name": "weather", "parameters": schema}}
+    ]
+    result = openai_client(client, make_key(client, dsn)).chat.completions.create(
+        model="qwen3-0.6b",
+        messages=[{"role": "user", "content": PROMPT}],
+        tools=tools,
+        stream=stream,
+    )
+    if stream:
+        chunks = list(result)
+        assert all(c.choices for c in chunks)  # the usage event was not asked for
+        calls = [t for c in chunks for t in c.choices[0].delta.tool_calls or []]
+        reason = chunks[-1].choices[0].finish_reason
+    else:
+        calls, reason = result.choices[0].message.tool_calls, "tool_calls"
+        assert result.choices[0].finish_reason == reason
+    assert calls[0].function.name == "weather" and reason == "tool_calls"
+    arguments = "".join(c.function.arguments for c in calls)
+    assert json.loads(arguments) == {"city": "Leeds"}
+    assert asked[0]["tools"] == tools
+
+
+def test_the_administrators_rule_can_still_let_the_default_answer(
+    coordinator, monkeypatch
+):
+    client, dsn, engine = coordinator
+    key = make_key(client, dsn)
+    rule = {**model_rules.OPEN, "choice": "listed", "models": ["qwen3-0.6b"]}
+    rule |= {"default_model": "qwen3-0.6b", "other_models": "use_default"}
+    monkeypatch.setattr(placement, "_rule", lambda _workspace: rule)
+    r = ask_for(client, key, "gpt-9")
+    assert r.status_code == 200 and r.json()["model"] == "qwen3-0.6b"
+
+
+def test_a_registered_engine_that_is_off_has_its_model_all_the_same():
+    """Switched off, or not for this data: the model is there, so the answer
+    is 503, as before."""
+
+    now = placement.Situation(
+        mode="green", registry=engine_that_is_off("big"), queue=placement.queue()
+    )
+    here = dataclasses.replace(now, local_models=frozenset({"small"}))
+    assert placement._is_nowhere("other", here)
+    assert not placement._is_nowhere("big", here)
+    assert not placement._is_nowhere("small", here)
+    # Nobody has said yet what the NODEs have.
+    assert not placement._is_nowhere("other", now)
+
+
+# -----------------------------------------------------------------------------
+# How many tokens it was
+# -----------------------------------------------------------------------------
+USAGE = (
+    "SELECT status, http_status, prompt_tokens, completion_tokens, usage_estimated"
+    " FROM nettrades_inference_request ORDER BY id"
+)
+
+
+def pieces(*events):
+    lines = [f"data: {json.dumps(e)}\n\n" for e in events] + ["data: [DONE]\n\n"]
+    return "".join(lines).encode()
+
+
+def word(text):
+    return {"choices": [{"index": 0, "delta": {"content": text}}], "usage": None}
+
+
+ONLY_USAGE = {"choices": [], "usage": {"prompt_tokens": 21, "completion_tokens": 3}}
+
+
+@pytest.fixture
+def scripted(coordinator, monkeypatch):
+    """The Coordinator with an engine that a test writes: (client, key, dsn,
+    answer), where answer["to"] gets the body and gives the response."""
+    client, dsn, _ = coordinator
+    seen, answer = [], {}
+
+    def engine(request):
+        seen.append(json.loads(request.content))
+        return answer["to"](seen[-1])
+
+    monkeypatch.setattr(placement, "_transport", httpx.MockTransport(engine))
+    monkeypatch.setattr(inference_api, "_WITHOUT_USAGE", set())
+    return client, make_key(client, dsn), dsn, answer, seen
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_streamed_answer_is_counted_also_when_nobody_asks(scripted, asked):
+    client, key, dsn, answer, seen = scripted
+
+    def engine(body):  # as llama-server and vLLM do
+        wanted = (body.get("stream_options") or {}).get("include_usage")
+        return httpx.Response(
+            200, content=pieces(word("a"), word("b"), *([ONLY_USAGE] if wanted else []))
+        )
+
+    answer["to"] = engine
+    more = {"stream_options": {"include_usage": True}} if asked else {}
+    r = ask_for(client, key, "qwen3-0.6b", stream=True, **more)
+    # The caller gets the usage only when they asked for it.
+    expected = pieces(word("a"), word("b"), *([ONLY_USAGE] if asked else []))
+    assert r.content == expected
+    assert rows_when(dsn, 1, USAGE) == [("ok", 200, 21, 3, False)]
+
+
+def test_an_engine_that_refuses_the_question_is_asked_without_it(scripted):
+    client, key, dsn, answer, seen = scripted
+
+    def engine(body):
+        if "stream_options" in body:
+            text = {"error": {"message": "unknown field: stream_options"}}
+            return httpx.Response(422, json=text)
+        return httpx.Response(200, content=pieces(word("a"), word("b")))
+
+    answer["to"] = engine
+    for n in (1, 2):
+        r = ask_for(client, key, "qwen3-0.6b", stream=True)
+        assert r.status_code == 200 and r.content == pieces(word("a"), word("b"))
+        _, _, prompt, completion, estimated = rows_when(dsn, n, USAGE)[-1]
+        assert prompt > 0 and (completion, estimated) == (2, True)
+    # It is asked wrongly once only.
+    assert ["stream_options" in b for b in seen] == [True, False, False]
+
+
+# -----------------------------------------------------------------------------
+# A caller who hangs up, over a real connection
+# -----------------------------------------------------------------------------
+@pytest.mark.parametrize("stream", [False, True])
+def test_the_engine_stops_when_the_caller_hangs_up(scripted, stream):
+    import app as app_module
+
+    _, key, dsn, answer, _ = scripted
+    begun, stopped = threading.Event(), threading.Event()
+
+    class Slow(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            if stream:
+                yield pieces(word("a"))[: -len("data: [DONE]\n\n")]
+            begun.set()
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                stopped.set()
+                raise
+            yield b""
+
+        async def aclose(self):
+            if begun.is_set():
+                stopped.set()
+
+    answer["to"] = lambda _body: httpx.Response(200, stream=Slow())
+    server = uvicorn.Server(
+        uvicorn.Config(app_module.app, port=0, lifespan="off", log_level="error")
+    )
+    thread = threading.Thread(target=server.run)
+    thread.start()
+    try:
+        while not server.started:
+            time.sleep(0.02)
+        port = server.servers[0].sockets[0].getsockname()[1]
+        body = json.dumps(
+            {
+                "model": "qwen3-0.6b",
+                "messages": [{"role": "user", "content": PROMPT}],
+                "stream": stream,
+            }
+        )
+        with socket.create_connection(("127.0.0.1", port)) as caller:
+            caller.sendall(
+                f"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\n"
+                f"Authorization: Bearer {key}\r\nContent-Type: application/json\r\n"
+                f"Content-Length: {len(body)}\r\n\r\n{body}".encode()
+            )
+            assert begun.wait(10)
+            assert placement.queue().in_flight == 1
+        assert stopped.wait(5), "the engine still works for nobody"
+        ((status, http, prompt, completion, estimated),) = rows_when(dsn, 1, USAGE)
+        assert status == "interrupted" and http == (200 if stream else 499)
+        assert prompt > 0 and completion == (1 if stream else None) and estimated
+        assert placement.queue().in_flight == 0
+    finally:
+        server.should_exit = True
+        thread.join(15)
 
 
 def test_engine_errors(coordinator):

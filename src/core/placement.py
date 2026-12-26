@@ -157,6 +157,12 @@ class Unsuitable(NoPlacement):
     """No model of the "auto" list can take this request."""
 
 
+class ModelNotFound(NoPlacement):
+    """Nothing here has the model that the request names."""
+
+    code = "model_not_found"
+
+
 class ClusterRecovering(NoPlacement):
     """Only the RPC cluster has the model of the request, and it can't answer
     at the moment: it loads the model, or computers are missing. The caller
@@ -563,6 +569,21 @@ def _nothing(
     )
 
 
+def _is_nowhere(model: str, now: Situation) -> bool:
+    """Whether it is known that nothing here has this model: not a NODE, not the
+    RPC cluster, and no registered engine, not even one that is switched off or
+    may not get this request. While the NODEs or the registry haven't said
+    what they have, it isn't known."""
+    nodes_known = now.local_models or now.local_refusal == NO_LOCAL_ENGINE
+    return bool(
+        nodes_known
+        and model not in now.local_models
+        and (now.cluster is None or now.cluster.model != model)
+        and now.registry.known()
+        and not now.registry.serving(model)
+    )
+
+
 def _for_model(
     model: Optional[str],
     data_class: str,
@@ -736,7 +757,7 @@ def plan(
     """Which engines may serve a request, in the order they are tried; see
     the file header. ``previous`` is the engine that served the previous turn
     (Placement.provider), or None. Raises NoPlacement, Unsuitable,
-    ClusterRecovering, or model_rules.NotAllowed when the rule refuses the
+    ModelNotFound, ClusterRecovering, or model_rules.NotAllowed when the rule refuses the
     model."""
     data_class = normalise_data_class(data_class)
     size = engine_stats.size_class(needs.prompt_tokens)
@@ -752,6 +773,8 @@ def plan(
             decision.model, data_class, size, previous, now
         )
         if not placements:
+            if model and model == decision.model and _is_nowhere(model, now):
+                raise ModelNotFound(f"there is no model {model!r} here", excluded)
             raise _nothing([decision.model], why_none, excluded, now)
     return Plan(
         tuple(placements),
