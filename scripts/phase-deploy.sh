@@ -610,13 +610,12 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     log_info "  Valkey: ${RUNTIME_VALKEY:-runc}"
 
     # -------------------------------------------------------------------------
-    # 1. Create required directories (including redirector landing page)
+    # 1. Create required directories
     # -------------------------------------------------------------------------
     log_step "Creating required directories..."
     mkdir -p "$DATA_DIR/postgres" "$DATA_DIR/odoo" "$DATA_DIR/valkey" "$DATA_DIR/forgejo"
     mkdir -p "$DATA_DIR/prometheus" "$DATA_DIR/grafana" "$DATA_DIR/backups"
     mkdir -p "$DYNAMO_DATA_DIR" "$MODELS_DIR" "$LOGS_DIR"
-    mkdir -p "redirector/landing-page"
 
     # Host folders under the home directory that docker-compose.yaml
     # bind-mounts (~/.nettrades/backups). They are made here, as the
@@ -668,64 +667,7 @@ RPC_ENV_EOF
     fi
     chmod 644 "$HUB_MANIFEST_FILE"
 
-    if [[ ! -f "redirector/landing-page/index.html" ]]; then
-        cat > "redirector/landing-page/index.html" << 'EOF'
-<!DOCTYPE html>
-<html>
-<head><title>NETTRADES Platform</title></head>
-<body>
-<h1>NETTRADES Platform</h1>
-<p>Welcome to the NETTRADES AI Marketplace.</p>
-<p><a href="/odoo">Odoo</a> | <a href="http://localhost:3002">AI Chat UI</a></p>
-</body>
-</html>
-EOF
-        log_success "Default landing page created"
-    fi
     log_success "Directories created"
-
-    # -----------------------------------------------------------------------------
-    # Create redirector nginx.conf.template if missing
-    # -----------------------------------------------------------------------------
-    log_step "Ensuring redirector nginx.conf.template exists..."
-    NGINX_TEMPLATE="$DEPLOY_DIR/redirector/nginx.conf.template"
-    if [[ ! -f "$NGINX_TEMPLATE" ]]; then
-        log_info "nginx.conf.template not found. Creating default template..."
-        mkdir -p "$DEPLOY_DIR/redirector"
-        cat > "$NGINX_TEMPLATE" << 'EOF'
-events {
-    worker_connections 1024;
-}
-http {
-    include       /etc/nginx/mime.types;
-    default_type  application/octet-stream;
-
-    server {
-        listen 80;
-        server_name _;
-
-        set $landing_page "${DEFAULT_LANDING_PAGE:-odoo}";
-
-        if ($landing_page = "odoo") {
-            return 302 https://${DOMAIN}/odoo;
-        }
-
-        if ($landing_page = "ui") {
-            return 302 http://${DOMAIN}:3002;
-        }
-
-        location / {
-            root   /usr/share/nginx/html;
-            index  index.html;
-            try_files $uri $uri/ /index.html;
-        }
-    }
-}
-EOF
-        log_success "Created default nginx.conf.template"
-    else
-        log_success "nginx.conf.template already exists"
-    fi
 
     # =============================================================================
     # EARLY: Download GGUF model for llama.cpp fallback
