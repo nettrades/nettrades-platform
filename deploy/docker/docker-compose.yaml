@@ -280,6 +280,8 @@ services:
       - NODE_TLS_DIR=/run/node-tls
       # How many background jobs this replica does at a time (#273).
       - NETTRADES_JOB_SLOTS=${NETTRADES_JOB_SLOTS:-4}
+      # Asked once a minute for its alerts, when the module monitoring is on.
+      - ALERTMANAGER_URL=http://alertmanager:9093
       - NODE_TLS_PORT=8443
       # Inference provider credentials (#180): a separate token that can only
       # manage secret/nettrades-providers/*.

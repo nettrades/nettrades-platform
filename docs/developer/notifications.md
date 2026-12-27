@@ -26,6 +26,7 @@ Each person marks it as read for themselves. A closed account sees nothing.
 | `fairness_failed` | Administrators | [A model treats people differently](fairness.md) |
 | `invitation_accepted` | Administrators | Somebody signed in for the first time |
 | `node_offline`, `node_online` | Administrators, operators | A computer went away, or is back |
+| `alert`, `alert_over` | Administrators, operators | [The monitoring](monitoring.md#the-alerts) found something wrong, or it is over |
 | `mode_changed`, `provider_failed`, `job_failed` | Administrators, operators | The operational mode, a provider's test, a background job |
 
 ## By e-mail

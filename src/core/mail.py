@@ -71,6 +71,8 @@ KINDS = {
     "key_ending": Kind("An API key ends soon", None),
     "security": Kind("Who may read what, and other matters of security", None),
     "review_unanswered": Kind("A question to the experts has no answer", _ADMINS),
+    "alert": Kind("The monitoring found something wrong", _OPERATORS),
+    "alert_over": Kind("An alert of the monitoring is over", _OPERATORS, False),
     "node_offline": Kind("A computer is offline", _OPERATORS),
     "node_online": Kind("A computer is back online", _OPERATORS, False),
     "failover": Kind("Another computer has taken over", _OPERATORS),

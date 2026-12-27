@@ -88,6 +88,7 @@ from pydantic import (
 )
 
 import agent_memory
+import alerts
 import application_keys
 import audit_chain
 import changes
@@ -309,6 +310,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 JOB_MODULES = (
     retention,
     audit_chain,
+    alerts,
     files,
     reviews,
     ratings,
@@ -398,6 +400,8 @@ async def lifespan(app: FastAPI):
     connections.configure_from(os.environ)
     # Signs the record of changes (#621). Nothing waits for it here.
     audit_chain.configure_from(os.environ)
+    # The alerts of the monitoring (#624), when that module is on.
+    alerts.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.
     documents.configure_from(os.environ)
     # The engine that finds passages by what they mean, and this one neither.
