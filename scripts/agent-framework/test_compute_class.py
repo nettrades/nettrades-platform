@@ -72,10 +72,9 @@ class ComputeClassTest(unittest.TestCase):
         self.assertEqual(self.c("scripts/check-node-bundle.py"), 3)
         self.assertEqual(self.c("scripts/build-llama-arm64.sh"), 3)
         for f in [
-            "scripts/windows/install-node.ps1",
-            "scripts/windows/prepare-nsis-service.sh",
             "scripts/windows/fetch-wireguard-dlls.sh",
-            "scripts/windows/build-wireguard-dlls.sh",
+            "scripts/windows/builder/Dockerfile",
+            "scripts/windows/builder/go.mod",
         ]:
             self.assertEqual(self.c(f), 3, f)
         # .deb afterInstall hook, run as root by dpkg.
