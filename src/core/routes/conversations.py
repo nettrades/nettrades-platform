@@ -36,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import ClientDisconnect
 
 import conversation_access
+import conversation_rules
 import conversations
 import files
 from identity import access as identity_access
@@ -95,6 +96,27 @@ async def conversation_turn(
         )
     except Exception as e:
         raise refusal(e) from None
+
+
+async def without_a_record(
+    pool, caller: Optional[identity_access.Caller], *, agents: bool = False
+) -> None:
+    """Refuse a person's question that belongs to no conversation, unless the
+    organisation allows chats without a record (conversation_rules.py)."""
+    if caller is None or caller.kind != "principal":
+        return
+    if pool is None:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    try:
+        rules = await conversation_rules.current(pool)
+    except Exception as e:
+        raise refusal(e) from None
+    kind = "agents" if agents else "models"
+    if not rules.unrecorded(caller.workspace_id, kind):
+        raise HTTPException(
+            status_code=403,
+            detail="your organisation doesn't allow chats without a record",
+        )
 
 
 def person(caller: identity_access.Caller = Depends(_caller)) -> str:

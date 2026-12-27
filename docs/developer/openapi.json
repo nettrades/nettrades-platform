@@ -562,6 +562,18 @@
             ],
             "title": "People Delete"
           },
+          "unrecorded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "whether people may chat without a record",
+            "title": "Unrecorded"
+          },
           "workspace_id": {
             "anyOf": [
               {
@@ -7892,7 +7904,7 @@
     },
     "/runs": {
       "post": {
-        "description": "Stub endpoint for agent-chat-ui to create a new run without a pre-existing thread.\n\nThis endpoint creates a new thread, runs the supervisor, and returns the\nassistant's response inline. This is the primary endpoint used by the UI.\n\nA question can belong to a conversation that is kept here\n(conversations.py). Its text is there then, so what the agents remembered\nwhile they worked is removed when they are done.",
+        "description": "Stub endpoint for agent-chat-ui to create a new run without a pre-existing thread.\n\nThis endpoint creates a new thread, runs the supervisor, and returns the\nassistant's response inline. This is the primary endpoint used by the UI.\n\nA person's question belongs to a conversation that is kept here\n(conversations.py), or to none if the organisation allows chats without a\nrecord. Either way, what the agents remembered while they worked is\nremoved when they are done.",
         "operationId": "create_run_runs_post",
         "responses": {
           "200": {

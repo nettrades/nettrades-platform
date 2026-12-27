@@ -106,6 +106,25 @@ Then check it:
 
 and sign in at `https://your-address/admin`: the people, the keys and the settings are those of the backup.
 
+### What was decided since the backup
+
+A backup is older than what people decided after it. So before the restore replaces the database, it reads these decisions, and it writes them into the restored one before any service starts:
+
+| Decided since the backup | After the restore |
+|---|---|
+| Conversations that people deleted | Deleted again |
+| [Rules for conversations](conversation-rules.md), holds, and who may read conversations for an audit | As they were just before the restore |
+| The record of deletions, holds and reading | Complete |
+| Closed accounts; roles and memberships taken away | Still closed and taken away |
+| Revoked API keys, invitations, join tokens, NODEs and VPN connections | Still revoked |
+| A stricter operational mode | Still the stricter one |
+
+Nothing is given back this way: people, keys and roles added since the backup are gone, and you add them again. The restore prints what it carried over.
+
+- **If the decisions can't be written,** the services stay stopped and the message names the copy of the previous database.
+- **If the database of before can't be read,** because the disk is lost, the restore says so. Look at the list above by hand then.
+- **On a new computer** there is nothing to carry over: its database belongs to another installation.
+
 ## When the server is lost
 
 1. Prepare a new server with Ubuntu 24.04.

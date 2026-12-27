@@ -5920,9 +5920,10 @@ Stub endpoint for agent-chat-ui to create a new run without a pre-existing threa
 This endpoint creates a new thread, runs the supervisor, and returns the
 assistant's response inline. This is the primary endpoint used by the UI.
 
-A question can belong to a conversation that is kept here
-(conversations.py). Its text is there then, so what the agents remembered
-while they worked is removed when they are done.
+A person's question belongs to a conversation that is kept here
+(conversations.py), or to none if the organisation allows chats without a
+record. Either way, what the agents remembered while they worked is
+removed when they are done.
 
 
 
@@ -6985,6 +6986,7 @@ null: as a wider rule says.
 | keep_days |  |  |
 | kind |  |  |
 | people_delete |  |  |
+| unrecorded |  | whether people may chat without a record |
 | workspace_id |  |  |
 
 

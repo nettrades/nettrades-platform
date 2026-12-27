@@ -87,6 +87,7 @@ from pydantic import (
     ValidationError,
 )
 
+import agent_memory
 import application_keys
 import changes
 import cluster_models
@@ -310,6 +311,7 @@ JOB_MODULES = (
     connections,
     document_search,
     conversations,
+    agent_memory,
 )
 
 
@@ -428,6 +430,7 @@ async def lifespan(app: FastAPI):
         # One replica at a time: they may all start on a new database.
         async with db.alone(pools.infra, "checkpointer setup"):
             await checkpointer.setup()
+            await agent_memory.configure(pools.checkpoints)
         logger.info("AsyncPostgresSaver setup complete")
 
         # LangGraph raised NotImplementedError because the graph's checkpointer does not implement the async interface that ainvoke requires. (Bug in LangGraph)

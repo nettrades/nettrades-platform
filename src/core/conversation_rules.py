@@ -60,7 +60,14 @@ LINK = "/admin?tab=conversations"
 KINDS = ("models", "agents")
 # The strictest is the last.
 PEOPLE_DELETE = ("yes", "list", "no")
-_RULE = ("workspace_id", "kind", "keep_days", "delete_days", "people_delete")
+_RULE = (
+    "workspace_id",
+    "kind",
+    "keep_days",
+    "delete_days",
+    "people_delete",
+    "unrecorded",
+)
 _LOCK = "SELECT pg_advisory_xact_lock{}(hashtextextended('nettrades conversation rules', 0))"
 
 
@@ -86,6 +93,7 @@ class Said:
     keep_days: int = 0
     delete_days: int = 0  # 0: never
     people_delete: str = "yes"
+    unrecorded: bool = False  # whether a chat may be kept nowhere
 
     @property
     def visible(self) -> Optional[int]:
@@ -112,6 +120,7 @@ def said(rules: Iterable[dict], workspace_id: Optional[str], kind: str) -> Said:
         max((r["keep_days"] or 0 for r in several), default=0),
         first("delete_days", 0),
         first("people_delete", "yes"),
+        first("unrecorded", False),
     )
 
 
@@ -130,12 +139,19 @@ class Rules:
     def _all(self, workspace_id: Optional[str], kind: str) -> list[Said]:
         return [said(v["rules"], workspace_id, kind) for v in self.versions]
 
-    def days(self, workspace_id: str, kind: str, hidden: bool) -> Optional[int]:
+    def days(
+        self, workspace_id: Optional[str], kind: str, hidden: bool
+    ) -> Optional[int]:
         """Days after the last message until a conversation may be removed;
         None: never. hidden: its person deleted it."""
         return _longest(
             s.hidden if hidden else s.visible for s in self._all(workspace_id, kind)
         )
+
+    def days_anywhere(self, kind: str) -> Optional[int]:
+        """The longest of all workspaces, for what belongs to none."""
+        everywhere = _named(*(v["rules"] for v in self.versions))
+        return _longest(self.days(w, kind, False) for w in everywhere)
 
     def for_people(self, workspace_id: str, kind: str) -> dict:
         """What a person is told, and what they may do."""
@@ -146,7 +162,13 @@ class Rules:
             "people_delete": max(
                 (s.people_delete for s in every), key=PEOPLE_DELETE.index
             ),
+            "unrecorded": self.unrecorded(workspace_id, kind),
         }
+
+    def unrecorded(self, workspace_id: str, kind: str) -> bool:
+        """Whether people may ask without a conversation that is kept. It
+        deletes nothing, so what was said last counts at once."""
+        return said(self.versions[-1]["rules"], workspace_id, kind).unrecorded
 
 
 def _named(*several: list[dict]) -> list[Optional[str]]:
@@ -205,6 +227,8 @@ def checked(rules: Any) -> list[dict]:
             and rule["people_delete"] not in PEOPLE_DELETE
         ):
             raise Invalid(f"people_delete is one of {', '.join(PEOPLE_DELETE)}")
+        if not isinstance(rule["unrecorded"], (bool, type(None))):
+            raise Invalid("unrecorded is true or false")
         place = (rule["workspace_id"], rule["kind"])
         if place in found:
             raise Invalid("there are two rules for the same conversations")
@@ -500,6 +524,13 @@ async def end_hold(pool, hold_id: str, *, goes_on: bool, changed_by: str) -> Non
                 raise NotFound("there is no such hold, or this was done already")
             action = "hold_goes_on" if goes_on else "end_hold"
             await _record(cur, action, hold_id, {"name": row["name"]}, changed_by)
+
+
+async def any_hold(cur) -> bool:
+    await cur.execute(
+        f"SELECT 1 FROM nettrades_conversation_hold h WHERE {_ACTIVE} LIMIT 1"
+    )
+    return await cur.fetchone() is not None
 
 
 async def _holds(cur) -> list[dict]:

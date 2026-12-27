@@ -481,6 +481,7 @@ el.workspaceSelect.addEventListener('change', () => {
     loadModels();
     // A conversation stays in the workspace it was begun in.
     if (state.onCoordinator && currentOne()?.workspace) newChat();
+    else showKept();
 });
 
 /**
@@ -614,7 +615,8 @@ async function answer() {
     const { messages } = state;
     const conv = currentOne();
     const question = { system_prompt: systemPromptInput.value.trim() || undefined, ...chosen() };
-    if (state.onCoordinator) Object.assign(question, Conversations.question(messages));
+    const stored = state.onCoordinator && !conv.unrecorded;
+    if (stored) Object.assign(question, Conversations.question(messages));
     else question.messages = toSend(messages);
     // What stands in this place already gets another version beside it.
     const isAnother = !question.messages.length || Boolean(conv.edited);
@@ -630,7 +632,7 @@ async function answer() {
     renderMessages();
     const start = performance.now();
     try {
-        if (state.onCoordinator) {
+        if (stored) {
             if (!isKept(conv)) await keepOnCoordinator(conv, stop);
             question.conversation.id = conv.id;
         }
@@ -784,6 +786,7 @@ async function checkHealth() {
 document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('version-text').textContent = 'v' + document.body.dataset.version;
     document.getElementById('new-chat').addEventListener('click', () => newChat());
+    document.getElementById('new-unrecorded').addEventListener('click', () => newChat(true, true));
     document.getElementById('export-chat').addEventListener('click', exportChat);
     document.getElementById('download-all').addEventListener('click', downloadAll);
     document.getElementById('delete-all').addEventListener('click', deleteAll);

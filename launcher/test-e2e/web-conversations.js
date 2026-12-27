@@ -30,7 +30,7 @@ const questions = []; // what /ui/chat was asked
 const uploads = [];
 let kept = true; // whether the answer can be stored
 let made = 0;
-let rule = { keep_days: 0, delete_days: null, people_delete: 'yes' }; // of the organisation (#622)
+let rule = { keep_days: 0, delete_days: null, people_delete: 'yes', unrecorded: false }; // of the organisation (#622)
 
 const idOf = (n) => `cnv_${String(n).padStart(26, '0')}`;
 const publicOf = ({ messages: _, shown: __, ...c }) => c;
@@ -58,6 +58,11 @@ function answer({ method, url, pathname, body, json, stream, res }) {
     if (pathname === '/ui/chat') {
         const asked = JSON.parse(body);
         questions.push(asked);
+        if (!asked.conversation) {
+            const out = stream();
+            out.write(`data: ${JSON.stringify({ model: 'own', choices: [{ delta: { content: `Unkept ${asked.messages.length}` } }] })}\n\n`);
+            return out.end('data: [DONE]\n\n');
+        }
         const c = stored.get(asked.conversation.id);
         let { parent } = asked.conversation;
         if (asked.messages.length) {
@@ -226,7 +231,33 @@ app.whenReady().then(async () => {
     await p.until('the other rule', `${keptFor}.textContent.includes("doesn't let you delete it")`);
     await press("document.querySelector('.conv-more')");
     checks.nothingToDeleteWith = await p.js("[...document.querySelectorAll('.conv-menu button')].map((b) => b.textContent).join()") === 'Rename,Download';
-    rule = { keep_days: 0, delete_days: null, people_delete: 'yes' };
+    rule = { keep_days: 0, delete_days: null, people_delete: 'yes', unrecorded: true };
+
+    // A chat without a record, where the organisation allows it.
+    const without = "document.getElementById('new-unrecorded')";
+    checks.notOfferedUnlessAllowed = await p.js(`${without}.hidden && getComputedStyle(${without}).display === 'none'`);
+    await reload();
+    await p.until('the offer to chat without a record', `!${without}.hidden`);
+    await press(without);
+    checks.saysThatNothingIsKept = await p.js(`document.getElementById('input-hint').textContent.startsWith('Nobody keeps this chat.') && getComputedStyle(document.getElementById('chat-title'), '::before').content.includes('🕶') && ${keptFor}.textContent.startsWith('🕶 Not kept') && ${keptFor}.textContent.includes('still sees that you asked')`);
+    const [there, sentBefore] = [stored.size, asked.length];
+    await type('A delicate question');
+    await shows('A delicate question|Unkept 1');
+    await type('And another');
+    await shows('A delicate question|Unkept 1|And another|Unkept 3');
+    checks.theCoordinatorStoresNothing = stored.size === there && !asked.slice(sentBefore).some((a) => a.includes('/ui/conversations/'))
+        && questions.slice(-2).every((q) => !('conversation' in q)) && questions.at(-1).messages.length === 3;
+    checks.neitherDoesTheBrowser = await p.js("!JSON.stringify({ ...localStorage, ...sessionStorage }).includes('delicate')");
+    checks.markedInTheList = (await titles()).startsWith('🕶 A delicate question');
+    if (process.env.SHOTS) {
+        await p.js("document.getAnimations().forEach((a) => a.finish()); new Promise((r) => setTimeout(r, 300))");
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/unrecorded.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+    await reload();
+    await shows('What is it about?|Answer 4');
+    checks.goneAfterwards = await titles() === 'What is it?' && !await p.js("document.body.classList.contains('unrecorded')");
+    rule = { keep_days: 0, delete_days: null, people_delete: 'yes', unrecorded: false };
 
     // What only this browser has, with something that would do harm.
     const old = [

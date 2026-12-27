@@ -14,6 +14,10 @@
 #   - Docker volumes are matched to this Compose project by their labels,
 #     emptied and refilled. A volume that is empty in the backup (older
 #     backups copied empty look-alike volumes) is left as it is.
+#   - What was decided since the backup still counts: conversations that people
+#     deleted, holds, rules, closed accounts, revoked keys, a stricter mode. It
+#     is read from the current database, and written into the restored one
+#     before any service starts (lib/restore-read.sql, lib/restore-write.sql).
 #   - Model files on disk are kept as they are. Models listed in the
 #     backup but missing on disk are reported, to download again.
 #   - .env is restored (passwords must match the restored databases; the
@@ -303,6 +307,29 @@ else
         [[ "$c" == "YES" ]] || { log_info "Restore cancelled. Nothing was changed."; exit 0; }
     fi
 fi
+
+# -----------------------------------------------------------------------------
+# What was decided since the backup (see restore-read.sql). The name of a backup
+# has its time; an hour more is taken, because a backup takes a while.
+# -----------------------------------------------------------------------------
+in_infra() { docker_compose -f "$COMPOSE_FILE" exec -T postgres psql -X -U odoo -d nettrades_infra "$@"; }
+SINCE="1970-01-01"
+if [[ "$(basename "$BACKUP_PATH")" =~ ([0-9]{8})_([0-9]{2})([0-9]{2})([0-9]{2})$ ]]; then
+    taken="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]}"
+    SINCE="$(date -u -d "@$(( $(date -d "$taken" +%s) - 3600 ))" +%Y-%m-%dT%H:%M:%SZ)"
+fi
+DECIDED="$TEMP_DIR/decided.jsonl"
+if [[ -f "$SAFETY_DUMP" ]] \
+    && in_infra -v since="$SINCE" < "$SCRIPT_DIR/lib/restore-read.sql" > "$DECIDED" 2> "$TEMP_DIR/decided.log"; then
+    log_info "Decisions since $SINCE are carried over after the restore"
+else
+    rm -f "$DECIDED"
+    log_warning "What was decided since the backup can't be read from the current database. After the restore, look at these again: deleted conversations and holds, closed accounts, revoked keys and roles, and the operational mode."
+    if [[ -f "$SAFETY_DUMP" && "$AUTO" != true ]]; then
+        read -r -p "Restore anyway? Type 'YES': " c
+        [[ "$c" == "YES" ]] || { log_info "Restore cancelled. Nothing was changed."; exit 0; }
+    fi
+fi
 if [[ -f "$BACKUP_PATH/config/.env" && -f deploy/docker/.env ]]; then
     cp deploy/docker/.env "deploy/docker/.env.pre-restore-$STAMP"
 fi
@@ -412,6 +439,25 @@ if [[ -n "$UNEXPECTED" ]]; then
     exit 1
 fi
 log_success "PostgreSQL restored"
+
+if [[ -s "$DECIDED" ]]; then
+    log_step "Carrying over what was decided since the backup..."
+    # First the tables as this version of NETTRADES has them.
+    services=$(docker_compose -f "$COMPOSE_FILE" config --services)
+    if [[ $'\n'"$services"$'\n' == *$'\ninfra-migrate\n'* ]] \
+        && ! docker_compose -f "$COMPOSE_FILE" run --rm -T infra-migrate > "$TEMP_DIR/migrate.log" 2>&1; then
+        tail -20 "$TEMP_DIR/migrate.log"
+        log_error "The restored database could not be brought up to date. The services are stopped. The previous database is in $SAFETY_DUMP"
+        exit 1
+    fi
+    write="$SCRIPT_DIR/lib/restore-write.sql"
+    if ! carried=$({ sed '/^-- THE LINES/,$d' "$write"; cat "$DECIDED"; echo '\.'; sed '1,/^-- THE LINES/d' "$write"; } | in_infra 2>&1); then
+        echo "$carried" | tail -20
+        log_error "What was decided since the backup could not be carried over, so the services stay stopped. The previous database is in $SAFETY_DUMP"
+        exit 1
+    fi
+    if [[ -n "$carried" ]]; then echo "  ${carried//$'\n'/$'\n'  }"; else echo "  Nothing was decided since"; fi
+fi
 
 # -----------------------------------------------------------------------------
 # Start and check

@@ -13,6 +13,7 @@ A rule is for the whole organisation, for a workspace, for a kind of conversatio
 | `keep_days` | Kept at least so long after the last message | 0 |
 | `delete_days` | Deleted so long after the last message; 0 is never | 0 |
 | `people_delete` | `yes`: what a person deletes is removed as soon as `keep_days` allows it. `list`: it leaves their list and is kept as any other. `no`: people can't delete | `yes` |
+| `unrecorded` | Whether people may chat without a record | `false` |
 
 What a rule leaves out (`null`), a wider one says: a kind in a workspace, then the workspace, then the kind, then the organisation. `keep_days` is different: the longest that applies counts, and it comes before `delete_days`.
 
@@ -91,6 +92,23 @@ An access names at most 100 people and 100 workspaces. Measured in a database in
 | A workspace with a million conversations, also for later pages | 8 ms |
 | 100 workspaces | 1.1 s |
 
+## Chats without a record
+
+Where `unrecorded` is `true`, the web chat offers **🕶 Chat without a record**. Only the open page has what is said. The Coordinator stores no text, but it records that the person asked, when, and which model answered. A question to an expert is kept as always.
+
+The Coordinator refuses a person's question without a conversation (403) where it isn't allowed, whatever page or program sends it. A change counts at once, because it deletes nothing. A hold can't cover such a chat, and the screen says so. Programs with an application key have no conversations, so this rule isn't about them.
+
+Google's assistant has [the same choice for administrators](https://knowledge.workspace.google.com/admin/generative-ai/gemini-app/enable-temporary-chats-in-gemini-app), also off at first where an organisation archives its chats.
+
+## What agents remember
+
+LangGraph keeps the state of each run in the database `checkpoints`, so that a run can go on after a fault. The code that removes it is `src/core/agent_memory.py`, in the job `agents.forget`, once a day:
+
+- **A person's question to the agents** is removed as soon as it is answered. If the process stops before that, the job does it a day later.
+- **A program's conversation** (`POST /invoke` with a `thread_id`) follows the rules for conversations with agents. It isn't known to whom it belongs, so the longest time of all workspaces counts, and nothing is removed while there is any hold.
+
+Measured in a database in memory, with 300,000 runs of five steps each: 60,000 old ones removed in 5.7 s, and 0.08 s when there is nothing to remove.
+
 ## Not there yet
 
-These are the next parts of #622: chats without a record, answering a person's request to delete their data, applying deletions again to a restored backup, and what agents remember of a run without a conversation.
+This is the next part of #622: answering a person's request to delete their data.

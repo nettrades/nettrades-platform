@@ -163,7 +163,7 @@
     // -------------------------------------------------------------------------
     // How long they are kept: the organisation decides (#622)
     // -------------------------------------------------------------------------
-    const FREE = { keep_days: 0, delete_days: null, people_delete: 'yes' };
+    const FREE = { keep_days: 0, delete_days: null, people_delete: 'yes', unrecorded: false };
     let rules = []; // of each workspace
     async function readRules() {
         const found = await call('GET', '/rules');
@@ -182,6 +182,13 @@
 
     /** Whether the organisation keeps some that the person deletes. */
     const someAreKept = () => rules.some((r) => [r.models, r.agents].some((k) => k.keep_days || k.people_delete !== 'yes'));
+
+    /** Whether the organisation allows chats without a record in a workspace. Without one: in any of theirs. */
+    const mayBeUnrecorded = (workspace) => rules.some((r) => (!workspace || r.workspace_id === workspace) && (r.models.unrecorded || r.agents.unrecorded));
+
+    function notKept(place) {
+        place.replaceChildren(h('summary', {}, '🕶 Not kept'), h('p', {}, 'Nobody keeps what is said here, and it is gone when you close or reload this page. Your organisation still sees that you asked, when, and which model answered. A question to an expert is kept as always.'));
+    }
 
     /** Writes into place how long a conversation is kept, in short, and more when somebody opens it. */
     function keptFor(place, rule) {
@@ -214,7 +221,7 @@
         // The whole line opens it; the button in it is there for the keyboard.
         const line = (c) => h('div', { class: 'conv-item' + (c.id === current() ? ' active' : ''), click: () => open(c) },
             h('button', { type: 'button', class: 'conv-open', title: c.title },
-                h('span', {}, c.title || 'New chat'),
+                h('span', {}, `${c.unrecorded ? '🕶 ' : ''}${c.title || 'New chat'}`),
                 c.excerpt && h('small', {}, c.excerpt)),
             !c.excerpt && h('button', {
                 type: 'button', class: 'conv-more', title: 'Rename, download or delete', 'aria-label': `More about ${c.title}`, 'aria-expanded': String(menuOf === c.id), click: (e) => { e.stopPropagation(); menuOf = menuOf === c.id ? null : c.id; show(); },
@@ -252,5 +259,5 @@
         return { show, endSearch: () => { if (results) { search.value = ''; results = null; asked++; } } };
     }
 
-    root.Conversations = Object.freeze({ call, read, attachments, question, partsOf, browser, left, move, sure, readRules, ruleOf, someAreKept, beforeDeleting, keptFor, newTitle, sidebar, CUT_OFF });
+    root.Conversations = Object.freeze({ call, read, attachments, question, partsOf, browser, left, move, sure, readRules, ruleOf, someAreKept, beforeDeleting, keptFor, mayBeUnrecorded, notKept, newTitle, sidebar, CUT_OFF });
 }(window));

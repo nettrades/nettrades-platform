@@ -114,6 +114,7 @@ The line under an answer names the model that wrote it. You can attach pictures,
 - If you are that person, **👁 Reading for an audit** appears in the side bar.
 - A conversation that you delete can't be brought back.
 - Your organisation decides how long conversations are kept, and whether you may delete them. The line under the list says what counts for the one on the screen.
+- **🕶 Chat without a record** appears if your organisation allows it. Nobody keeps what is said there, and it is gone when you close or reload the page.
 - If this browser still has conversations from before, the chat offers to move them to your account. It moves nothing by itself.
 
 Without signing in, a conversation is only in this browser.
