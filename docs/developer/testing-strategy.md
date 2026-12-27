@@ -68,7 +68,7 @@ would sooner or later do so.
 | Static checks | Is it well formed? | `ruff`, `black`, `shellcheck`, `go vet` | every pull request |
 | Unit and contract tests | Does each part do its job? | `src/core/tests`, `launcher/test`, `nettrades-node`, `nettrades-updater` | every pull request |
 | Screen tests | Does the Launcher work when a person uses it? | `launcher/test-e2e` | every pull request (some of them), and by hand |
-| Tests of the tests | Would they notice a mistake? | `scripts/testing/` | by hand; on every pull request is the next step |
+| Tests of the tests | Would they notice a mistake? | `scripts/testing/` | every pull request, and weekly (`test-health.yml`) |
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
 | Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh` | a change on main, when a staging server is set up |
 | Evaluation | Is a new model or agent good enough? | `scripts/evals/` | before a model, prompt or agent is released |
@@ -173,12 +173,11 @@ testing anything.
 
 ## What comes next
 
-1. **Both tools of `scripts/testing/` on every pull request.** That is a change of the workflows, so the maintainer decides.
-2. **The acceptance suite** (#608): a program that uses an installed platform like a person, once the platform runs without Odoo (#269).
-3. **Session rating and export** (#609), then the first 20 to 50 evaluation cases, written by hand from real failures.
-4. **The evaluation gate** in front of every fine-tuned model (#239), released first to a small group, with the way back rehearsed.
-5. **Real hardware:** an NVIDIA and an AMD card, Windows and macOS computers, for what a container can't show.
-6. **Cases that the builders can't read:** a part of the evaluation cases stays outside this public repository.
+1. **The acceptance suite** (#608): a program that uses an installed platform like a person, once the platform runs without Odoo (#269).
+2. **Session rating and export** (#609), then the first 20 to 50 evaluation cases, written by hand from real failures.
+3. **The evaluation gate** in front of every fine-tuned model (#239), released first to a small group, with the way back rehearsed.
+4. **Real hardware:** an NVIDIA and an AMD card, Windows and macOS computers, for what a container can't show.
+5. **Cases that the builders can't read:** a part of the evaluation cases stays outside this public repository.
 
 ## Commands
 
