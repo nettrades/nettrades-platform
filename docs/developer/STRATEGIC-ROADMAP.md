@@ -187,7 +187,6 @@ list, one row for each capability.
 
 - **No published installers.** Signing for Windows and macOS is #10.
 - **NODE engine:** Vulkan only on NVIDIA; no MLX; one model at a time.
-- **NODE storage:** no SQLite store, so chats aren't kept (#9).
 - **The expert loop:** asking and rating are built (#238); learning from it
   isn't (#239).
 - **Identity:** no SCIM, no roles from the customer's identity provider.
@@ -570,7 +569,7 @@ Re-check before making marketing claims.
 | VRAM fit shown before download | yes (estimate) | yes, in the catalogue and model search (#28) | — |
 | NVIDIA CUDA engine | yes | Vulkan only | M1 (benchmark-chosen) |
 | MLX on Apple Silicon | yes | Metal (llama.cpp) | M1 |
-| Streamed chat, presets, history | yes | the API streams (SSE); the Launcher's chat shows complete answers, with no presets or history | M1 |
+| Streamed chat, presets, history | yes | the API streams (SSE); the Launcher's chat streams, and chats are saved on the computer (#9); no presets yet | M1 |
 | Documents in chat (local RAG) | yes | no | M1 |
 | Several models loaded, idle unload | yes | one model per engine process | M1 |
 | OpenAI-compatible chat completions | yes | yes, token-protected | — |

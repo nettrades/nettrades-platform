@@ -8,12 +8,35 @@
    SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
    Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
    ============================================================================= */
-.chat-container { --column: max(20px, calc((100% - 860px) / 2)); display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.chat-container { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 #tab-chat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .chat-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
 .chat-controls label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .chat-controls select { max-width: 300px; font-weight: 500; }
-.chat-controls > button { margin-inline-start: auto; }
+.chat-controls > button:last-child { margin-inline-start: auto; }
+.chat-both { display: flex; flex: 1; min-height: 0; }
+.chat-talk { --column: max(20px, calc((100% - 860px) / 2)); display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* The saved chats beside it (page/saved-chats.js). */
+.saved-chats { display: flex; flex: none; flex-direction: column; gap: 10px; width: 236px; padding: 12px 10px; border-inline-end: 1px solid var(--border); }
+.saved-chats[hidden] { display: none; }
+.saved-chats input { width: 100%; }
+.saved-list { flex: 1; min-height: 0; overflow-y: auto; }
+.saved-list h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.saved-list h3:first-child { margin-top: 2px; }
+.saved-list ul { margin: 0; padding: 0; list-style: none; }
+.saved-list li { display: flex; align-items: center; border-radius: var(--radius-small); }
+.saved-list li:hover { background: var(--hover); }
+.saved-list li.open { background: var(--tint); }
+.saved-list li button { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-small); cursor: pointer; }
+.saved-list .saved-open { flex: 1; min-width: 0; padding: 8px; overflow: hidden; font-size: 13px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.saved-list .saved-delete { min-width: 28px; min-height: 28px; font-size: 12px; color: var(--muted); opacity: 0; }
+.saved-list li:hover .saved-delete, .saved-list li.open .saved-delete, .saved-list .saved-delete:focus-visible { opacity: 1; }
+.saved-list .saved-delete:hover { color: var(--danger); }
+.saved-list > .btn-plain { margin: 12px 8px; font-size: 13px; }
+.saved-note { padding: 6px 8px; font-size: 13px; color: var(--muted); }
+.saved-note.bad { color: var(--warning); }
+.saved-foot { padding: 0 8px; font-size: 13px; }
 .chat-temperature { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
 
 .chat-messages { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; padding: 22px var(--column); overflow-y: auto; }

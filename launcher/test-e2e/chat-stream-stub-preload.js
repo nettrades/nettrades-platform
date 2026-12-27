@@ -8,6 +8,9 @@
 //     - nodeModelAdmission lists the models of NT_TEST_MODELS (names; one
 //       small model if it is not set), and nodePolicyGet says whether this
 //       computer belongs to a Coordinator (NT_TEST_ENROLLED);
+//     - nodeConversation… keep the saved chats, as the NODE does, for as long
+//       as the test runs: __chatSaved() gives them, and __chatRefuse(answer)
+//       makes every one of them give that answer (null ends it);
 //     - chatInvoke answers for the Coordinator's agent;
 //     - nodeChatStream sends its text as 'node-chat-text' events and
 //       resolves with the whole answer. Call n sends NT_TEST_STREAMS[n]; a
@@ -59,7 +62,33 @@ api.nodeChatStop = (id) => {
     return Promise.resolve({ success: found });
 };
 
+const saved = new Map(JSON.parse(process.env.NT_TEST_SAVED || '[]').map((c) => [c.id, c]));
+let refusal = null;
+const stored = (name, does) => {
+    api[name] = async (...args) => {
+        record(name, args);
+        if (refusal) return refusal;
+        return does(...args) || { success: false, status: 404, data: { error: { message: 'there is no such conversation' } } };
+    };
+};
+const about = ({ messages, ...c }) => c;
+const ok = (data) => ({ success: true, status: 200, data });
+stored('nodeConversations', ({ before, limit }) => ok({ conversations: [...saved.values()].filter((c) => !before || c.changed_at < before)
+    .sort((a, b) => (a.changed_at < b.changed_at ? 1 : -1)).slice(0, limit).map(about) }));
+stored('nodeConversation', (id) => saved.has(id) && ok({ conversation: about(saved.get(id)), messages: saved.get(id).messages }));
+stored('nodeConversationSave', (id, { title, from, messages }) => {
+    const c = saved.get(id) || (from === 0 && { id, title, own: true, created_at: new Date().toISOString(), messages: [] });
+    if (!c) return null;
+    Object.assign(c, { title: title || c.title, changed_at: new Date().toISOString(), messages: [...c.messages.slice(0, from), ...messages] });
+    saved.set(id, c);
+    return ok({ conversation: about(c) });
+});
+stored('nodeConversationDelete', (id) => saved.delete(id) && ok(null));
+stored('nodeConversationsDelete', () => { const deleted = saved.size; saved.clear(); return ok({ deleted }); });
+
 contextBridge.exposeInMainWorld('api', api);
+contextBridge.exposeInMainWorld('__chatSaved', () => [...saved.values()]);
+contextBridge.exposeInMainWorld('__chatRefuse', (answer) => { refusal = answer; });
 contextBridge.exposeInMainWorld('__chatCalls', () => calls.slice());
 contextBridge.exposeInMainWorld('__chatSend', (count) => {
     for (const p of open.pieces.splice(0, count)) {

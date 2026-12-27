@@ -264,14 +264,36 @@
             h('div', { class: 'conversations-buttons' }, submit('Hold them'), button('Cancel', cancel)), said);
         }
 
+        /** What a hold covers and why, and why it was ended. */
+        const holdSaid = (hold, state) => h('span', {}, h('strong', {}, `🔒 ${hold.name}`), h('small', {}, covers(hold)), h('small', {}, `Reason: ${hold.reason}`),
+            h('small', { class: hold.ends_at ? 'conversations-look' : '' }, state), hold.end_reason && h('small', {}, `Why it ended: ${hold.end_reason}`));
+
+        /** Asks why, then ends it. */
+        function endForm(hold, cancel) {
+            const reason = h('textarea', { name: 'end_reason', required: true, maxlength: 2000, rows: 2 });
+            const said = h('p', { class: 'conversations-status failed', role: 'status' });
+            return h('form', {
+                class: 'conversations-form', async submit(e) {
+                    e.preventDefault();
+                    const wrong = await send('POST', `/holds/${hold.hold_id}/end`, { reason: reason.value }, `“${hold.name}” ends in ${data.grace_days} days. Then the rules count again.`);
+                    if (wrong) said.textContent = wrong;
+                },
+            },
+            field('Why does it end?', reason, 'It stays with the hold. Administrators and auditors can read it.'),
+            h('div', { class: 'conversations-buttons' }, submit('End the hold'), button('Cancel', cancel)), said);
+        }
+
         function holdRow(hold) {
-            const one = `/holds/${hold.hold_id}`;
+            const asking = h('div', {});
+            const end = button('End', () => {
+                asking.replaceChildren(endForm(hold, () => { asking.replaceChildren(); end.focus(); }));
+                asking.querySelector('textarea').focus();
+            });
             return h('li', {}, h('div', { class: 'conversations-row' },
-                h('span', {}, h('strong', {}, `🔒 ${hold.name}`), h('small', {}, covers(hold)), h('small', {}, `Reason: ${hold.reason}`),
-                    h('small', { class: hold.ends_at ? 'conversations-look' : '' }, hold.ends_at ? `Ended by ${hold.ended_by}. It still holds until ${day(hold.ends_at)}.` : `Since ${day(hold.created_at)}, by ${hold.created_by}`)),
+                holdSaid(hold, hold.ends_at ? `Ended by ${hold.ended_by}. It still holds until ${day(hold.ends_at)}.` : `Since ${day(hold.created_at)}, by ${hold.created_by}`),
                 data.may_change && h('span', { class: 'conversations-buttons' }, hold.ends_at
-                    ? button('Go on holding', () => send('POST', `${one}/go-on`, undefined, `“${hold.name}” goes on.`))
-                    : button('End', () => send('DELETE', one, undefined, `“${hold.name}” ends in ${data.grace_days} days. Then the rules count again.`)))));
+                    ? button('Go on holding', () => send('POST', `/holds/${hold.hold_id}/go-on`, undefined, `“${hold.name}” goes on.`))
+                    : end)), asking);
         }
 
         function holdsPart() {
@@ -286,6 +308,8 @@
                 h('p', { class: 'conversations-hint' }, 'For a legal matter. What a hold covers isn\'t deleted, whatever the rules say and whatever people delete.'),
                 data.rules.some((r) => r.unrecorded) && h('p', { class: 'conversations-hint conversations-look' }, '⚠️ Chats without a record are allowed. A hold can\'t cover them, because nobody keeps them.'),
                 data.holds.length ? h('ul', { class: 'conversations-list' }, data.holds.map(holdRow)) : h('p', {}, 'There is none.'),
+                data.past_holds.length > 0 && h('details', {}, h('summary', {}, 'Holds that have ended'), h('ul', { class: 'conversations-list' },
+                    data.past_holds.map((hold) => h('li', {}, holdSaid(hold, `Until ${day(hold.ends_at)}. Ended by ${hold.ended_by}.`))))),
                 making);
         }
 

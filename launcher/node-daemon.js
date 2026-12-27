@@ -426,6 +426,16 @@ class NodeClient {
     keysList() { return this._r('GET', '/v1/keys'); }
     keyCreate(body) { return this._r('POST', '/v1/keys', body); }
     keyRevoke(id) { return this._r('DELETE', '/v1/keys/' + encodeURIComponent(id)); }
+    // The saved chats (#9): page is { before, id, limit }, where before and id
+    // are those of the last one that is known.
+    conversations(page) {
+        const q = new URLSearchParams(Object.entries(page).filter(([, v]) => v !== undefined));
+        return this._r('GET', `/v1/conversations?${q}`);
+    }
+    conversation(id) { return this._r('GET', '/v1/conversations/' + encodeURIComponent(id)); }
+    conversationSave(id, body) { return this._r('PUT', '/v1/conversations/' + encodeURIComponent(id), body); }
+    conversationDelete(id) { return this._r('DELETE', '/v1/conversations/' + encodeURIComponent(id)); }
+    conversationsDelete() { return this._r('DELETE', '/v1/conversations'); }
     // Stop the loaded model and free its memory; the daemon keeps running.
     unloadModel() { return this._r('POST', '/v1/models/unload'); }
     // Whether this computer can be sold, and why not (#214). Read only.

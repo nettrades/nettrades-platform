@@ -731,12 +731,16 @@ app.whenReady().then(async () => {
     await press(labelled(cvForm, 'Hold them'));
     await p.until('the hold', `${cv}.textContent.includes('🔒 Case 8') && ${cv}.textContent.includes('All conversations')`);
     await press(labelled(`[...${cv}.querySelectorAll('li')].find((li) => li.textContent.includes('Case 8'))`, 'End'));
-    await p.until('that it goes on for a while', `${cv}.textContent.includes('Ended by Ada. It still holds until')`);
+    await press(labelled(cv, 'End the hold'));
+    await p.js(`${cvForm}.querySelector('[name=end_reason]').value = 'It is settled'; 0;`);
+    checks.aHoldNeedsAReasonToEnd = !keeping.asked.some(([, path]) => path.endsWith('/end'));
+    await press(labelled(cv, 'End the hold'));
+    await p.until('that it goes on for a while', `${cv}.textContent.includes('Ended by Ada. It still holds until') && ${cv}.textContent.includes('Why it ended: It is settled')`);
     await press(labelled(cv, 'Go on holding'));
-    await p.until('that it holds', `!${cv}.textContent.includes('Ended by Ada')`);
-    checks.conversationRulesAreAskedFor = JSON.stringify(keeping.asked.filter(([, path]) => !path.endsWith('/preview')).map(([m, path, sent]) => [m, path.slice(19), sent && (sent.rules || sent.name)])) === JSON.stringify([
+    await p.until('that it holds', `!${cv}.textContent.includes('It still holds until')`);
+    checks.conversationRulesAreAskedFor = JSON.stringify(keeping.asked.filter(([, path]) => !path.endsWith('/preview')).map(([m, path, sent]) => [m, path.slice(19), sent && (sent.rules || sent.name || sent.reason)])) === JSON.stringify([
         ['PUT', '', [{ workspace_id: null, kind: null, keep_days: 365, delete_days: 400, people_delete: 'list', unrecorded: true }]], ['PUT', '', []],
-        ['POST', '/holds', 'Case 8'], ['DELETE', `/holds/hld_${'2'.repeat(26)}`, null], ['POST', `/holds/hld_${'2'.repeat(26)}/go-on`, null]]);
+        ['POST', '/holds', 'Case 8'], ['POST', `/holds/hld_${'2'.repeat(26)}/end`, 'It is settled'], ['POST', `/holds/hld_${'2'.repeat(26)}/go-on`, null]]);
     if (process.env.SHOTS) {
         await p.js(`${cv}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
         await p.win.webContents.capturePage();

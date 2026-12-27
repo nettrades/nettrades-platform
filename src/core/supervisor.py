@@ -62,6 +62,7 @@
 import asyncio
 import logging
 import os
+import re
 from typing import Any, Dict, Optional
 
 import httpx
@@ -108,6 +109,17 @@ _logger = logging.getLogger(__name__)
 # Maximum follow-up rounds for medical/legal screening.
 # This prevents infinite loops when the user is not providing enough information.
 MAX_FOLLOWUP_ROUNDS = 3
+
+# The answer to a medical or legal question when nobody could check whether
+# something is missing that the answer depends on (ADR-039).
+NOT_CHECKED = (
+    "I did not answer this, because I could not check whether something "
+    "important is missing from your question. Please try again in a moment. If "
+    "it can't wait, ask somebody qualified, such as a doctor or a lawyer."
+)
+
+# The model says that nothing is missing: the word itself, not "insufficient".
+_NOTHING_MISSING = re.compile(r"(?<!not )\bsufficient\b", re.IGNORECASE)
 
 # Default thresholds for hardware-aware routing.
 MODEL_SIZE_THRESHOLD_BYTES = 40 * 1024 * 1024 * 1024  # 40 GB
@@ -744,6 +756,8 @@ async def medical_screening(state: dict) -> dict:
     2. After MAX_FOLLOWUP_ROUNDS answers in the conversation nobody is asked
        again.
     3. The model says 'SUFFICIENT', or what to ask.
+    4. Without a reply from the model the question isn't answered: the person
+       is told so (NOT_CHECKED), and the next turn is checked again.
 
     Returns:
         dict: Updated state with 'screening_done' and possibly a follow-up message.
@@ -757,7 +771,10 @@ async def medical_screening(state: dict) -> dict:
 
     # Check if we've reached the maximum allowed follow-up rounds
     talk = placement.conversation(state)
-    followup_count = sum(m["role"] == "assistant" for m in talk)
+    followup_count = sum(
+        m["role"] == "assistant" and placement.text_of(m["content"]) != NOT_CHECKED
+        for m in talk
+    )
     if followup_count >= MAX_FOLLOWUP_ROUNDS:
         state["screening_done"] = True
         _logger.info(f"Maximum follow-up rounds reached ({MAX_FOLLOWUP_ROUNDS})")
@@ -767,7 +784,10 @@ async def medical_screening(state: dict) -> dict:
         reply = await placement.ask(state, _screening_prompt(intent, talk), FEW_WORDS)
         answer = reply.strip()
 
-        if not answer or "SUFFICIENT" in answer.upper():
+        if not answer:
+            _logger.error("Medical screening failed: the model said nothing")
+            _leave_unanswered(state)
+        elif _NOTHING_MISSING.search(answer):
             # The question is complete; mark screening as done
             state["screening_done"] = True
             _logger.info("Medical screening complete - sufficient information")
@@ -782,10 +802,16 @@ async def medical_screening(state: dict) -> dict:
         raise
     except Exception as e:
         _logger.error(f"Medical screening failed: {e}")
-        # On error, mark screening as done to avoid infinite loops
-        state["screening_done"] = True
+        _leave_unanswered(state)
 
     return state
+
+
+def _leave_unanswered(state: dict) -> None:
+    """End the turn with NOT_CHECKED instead of an answer."""
+    state["messages"].append({"role": "assistant", "content": NOT_CHECKED})
+    state["analysis"] = NOT_CHECKED
+    state["screening_done"] = False
 
 
 # =============================================================================
@@ -948,7 +974,8 @@ def should_continue_screening(state: dict) -> str:
 
     This conditional edge is used by the LangGraph workflow to decide whether
     to proceed to route (if screening is complete), or to end the turn with
-    the question that medical_screening asks the person.
+    what medical_screening tells the person: a question back, or that the
+    check could not be made.
 
     Args:
         state: The current state dictionary.

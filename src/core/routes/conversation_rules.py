@@ -57,6 +57,10 @@ class Change(Look):
     version: int = Field(ge=0, description="the one that was looked at")
 
 
+class End(_Body):
+    reason: str = Field(max_length=5000)
+
+
 class Hold(_Body):
     name: str = Field(max_length=1000)
     reason: str = Field(max_length=5000)
@@ -128,13 +132,16 @@ async def new_hold(
     return await _said(request, caller)
 
 
-@router.delete("/holds/{hold_id}")
+@router.post("/holds/{hold_id}/end")
 async def end_hold(
-    hold_id: str, request: Request, caller: identity_access.Caller = Depends(_admin)
+    hold_id: str,
+    body: End,
+    request: Request,
+    caller: identity_access.Caller = Depends(_admin),
 ):
-    """End a hold, in seven days."""
+    """End a hold, in seven days, and say why."""
     work = rules.end_hold(
-        infra_pool(request), hold_id, goes_on=False, changed_by=caller.changed_by
+        infra_pool(request), hold_id, reason=body.reason, changed_by=caller.changed_by
     )
     await _answer(work)
     return await _said(request, caller)

@@ -19,7 +19,7 @@ What a rule leaves out (`null`), a wider one says: a kind in a workspace, then t
 
 ## Holds
 
-A hold keeps what it covers, whatever the rules say and whatever people delete: people, workspaces, days, or what these have in common. It counts at once and is named, with a reason. It also holds what belongs to a closed account or an archived workspace. After somebody ends it, it goes on for seven days.
+A hold keeps what it covers, whatever the rules say and whatever people delete: people, workspaces, days, or what these have in common. It counts at once and is named, with a reason. It also holds what belongs to a closed account or an archived workspace. Who ends it says why, and it goes on for seven days. The screen still shows the last 50 that have ended, with both reasons.
 
 ## Why nothing is deleted by mistake
 
@@ -27,16 +27,16 @@ A hold keeps what it covers, whatever the rules say and whatever people delete: 
 - The screen says how many conversations a change deletes before it is saved.
 - Rules that can't be read delete nothing: the job fails, and administrators are told.
 - Each transaction that deletes reads the rules and holds anew, under a lock that a change and a hold wait for. A hold that was accepted is never too late for what is still there.
-- Every change, hold and deletion is in the record of changes, without the text. The reason of a hold is only with the hold.
+- Every change, hold and deletion is in the record of changes, without the text. The reasons for a hold and for its end are only with the hold.
 
 ## The API
 
 ```
-GET    /conversation-rules                    the rules, those that count until then, and the holds
+GET    /conversation-rules                    the rules, those that count until then, the holds, and the last ones that have ended
 PUT    /conversation-rules                    {"version": 4, "rules": [{"delete_days": 365}]}: all of them
 POST   /conversation-rules/preview            {"rules": [...]}: how many more they would delete
 POST   /conversation-rules/holds              {"name", "reason", "people", "workspaces", "first_day", "last_day"}
-DELETE /conversation-rules/holds/{id}         ends in seven days
+POST   /conversation-rules/holds/{id}/end     {"reason"}: ends in seven days
 POST   /conversation-rules/holds/{id}/go-on   it doesn't end after all
 GET    /conversations/rules                   for a person: what counts for theirs
 ```

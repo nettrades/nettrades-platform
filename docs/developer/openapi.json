@@ -244,6 +244,21 @@
         "title": "AvailabilityBody",
         "type": "object"
       },
+      "End": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 5000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "End",
+        "type": "object"
+      },
       "FieldBody": {
         "properties": {
           "about": {
@@ -3079,10 +3094,10 @@
         ]
       }
     },
-    "/conversation-rules/holds/{hold_id}": {
-      "delete": {
-        "description": "End a hold, in seven days.",
-        "operationId": "end_hold_conversation_rules_holds__hold_id__delete",
+    "/conversation-rules/holds/{hold_id}/end": {
+      "post": {
+        "description": "End a hold, in seven days, and say why.",
+        "operationId": "end_hold_conversation_rules_holds__hold_id__end_post",
         "parameters": [
           {
             "in": "path",
@@ -3094,6 +3109,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/End"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

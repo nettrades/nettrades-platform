@@ -69,7 +69,7 @@ schedules, and (for `checkpoints`) lifecycles.
 | `nettrades_usage_day`, `nettrades_usage_counted` | [Usage](usage.md): requests and tokens added up by day, workspace, model, engine and outcome, never by person; and up to which moment they are counted (#272) | Shipped (0036) |
 | `nettrades_update`, `nettrades_update_change` | [Updates of the Coordinator](coordinator-updates.md#in-the-administration): what the updater said last and what the administrator chose (one row), and a record per choice and per update (#602) | Shipped (0039) |
 | `nettrades_conversation`, `nettrades_message`, `nettrades_conversation_change` | [Conversations](conversations.md) of people with models and agents: title and texts encrypted, the words they are found by hashed, in 32 partitions by person; a record per deletion, download and upload, never what was in them (#643) | Shipped (0040) |
-| `nettrades_conversation_rules`, `nettrades_conversation_hold` | [How long conversations are kept](conversation-rules.md): every version of the rules, and the holds (#622) | Shipped (0041) |
+| `nettrades_conversation_rules`, `nettrades_conversation_hold` | [How long conversations are kept](conversation-rules.md): every version of the rules, and the holds (#622) | Shipped (0041, 0044) |
 | `nettrades_conversation_access` | [Who may read other people's conversations](conversation-rules.md#reading-other-peoples-conversations): one person, why, whose and until when (#622) | Shipped (0042) |
 | `nettrades_erasure` | [Requests to delete a person's data](conversation-rules.md#deleting-a-persons-data): who, when, how many are gone, and whether something is still kept | Shipped (0043) |
 
@@ -124,19 +124,19 @@ Keycloak's own data: accounts, passwords (hashed) and sessions. Only Keycloak re
 
 ---
 
-## 4. Node-local store — SQLite (planned, #9)
+## 4. Node-local store — SQLite
 
-The Node tier has **no PostgreSQL**. Today the NODE's daemon keeps its settings
-in files, and the Launcher's chat keeps no history. Planned:
-- `~/.nettrades/node.db` — SQLite WAL mode
-  - local user identity, API keys, chat history, model catalogue cache
-  - `PRAGMA journal_mode = WAL`
-  - `PRAGMA synchronous = NORMAL`
-- OS keychain for secrets (DPAPI / macOS Keychain / Secret Service)
+The Node tier has **no PostgreSQL**. The NODE's daemon has one SQLite file, `node.db`, in its data directory: [what the NODE saves](node-architecture.md#what-the-node-saves-9).
 
-When a Node joins a Coordinator, `node.db` is **not** migrated — only the
-identity and API key are re-issued by the Coordinator. Local chat history
-stays local.
+| Table | What for |
+|---|---|
+| `conversation`, `message` | The Launcher's chats with the models on this computer; titles and messages are encrypted |
+| `app_key` | Application keys for the local API: the hash of each, never the key |
+| `note` | Single values, such as which key the conversations have |
+
+Secrets are in the keychain of the operating system (DPAPI, macOS Keychain, Secret Service).
+
+When a Node joins a Coordinator, `node.db` stays as it is, and what was said before stays on the computer.
 
 ---
 

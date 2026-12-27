@@ -84,3 +84,11 @@ func osStores(l Locations) []Store {
 	}
 	return []Store{DPAPI{Path: l.DPAPIFile}}
 }
+
+// dataStores: the key next to the API token, encrypted for the same person.
+func dataStores(l Locations) []Store {
+	if l.DPAPIFile == "" {
+		return nil
+	}
+	return []Store{DPAPI{Path: filepath.Join(filepath.Dir(l.DPAPIFile), "node-data-key.dpapi")}}
+}

@@ -98,7 +98,7 @@ The Launcher talks to the daemon over `127.0.0.1:<port>` HTTP, with a token gene
 The Launcher never runs `bash -c` and never interpolates user input into shell commands.
 
 ## Data
-- SQLite at `~/.nettrades/node.db`, WAL mode.
+- SQLite in `node.db` in the data directory, WAL mode: [what the NODE saves](#what-the-node-saves-9).
 - Models at `~/.nettrades/models/`.
 - Binaries at `~/.nettrades/bin/`.
 - Secrets in the OS keychain.
@@ -192,7 +192,7 @@ is correct for the current code.
 | Windows service | SCM name `NETTRADESNode`, display name "NETTRADES Node". |
 | Installed binaries | `~/.local/share/nettrades-node/bin` (Linux), `~/Library/Application Support/NETTRADES/node/bin` (macOS), `%ProgramFiles%\NETTRADES\NODE` (Windows service). Not `~/.nettrades/bin`. |
 | Models | `<data dir>/models`: `~/.local/share/nettrades-node/models`, `~/Library/Application Support/NETTRADES/node/models`, `%LOCALAPPDATA%\NETTRADES\node\models` (per user) or `C:\ProgramData\NETTRADES\node\models` (Windows service). |
-| SQLite `node.db` | **Not implemented.** The daemon keeps no database. |
+| SQLite `node.db` | Built (#9): conversations and application keys. See [What the NODE saves](#what-the-node-saves-9). |
 | API address | `127.0.0.1:47800` by default (`--addr`, loopback only; non-loopback is refused at startup). |
 
 ### API
@@ -222,10 +222,51 @@ Launcher's token. A key works only on the inference routes (scope
 `inference`: chat completions, responses, messages) and `GET /v1/models`
 (scope `models:read`); on any other route, including `/v1/policy`, it gets
 403. An unknown, revoked or expired key gets 401. The daemon stores
-only each key's SHA-256 hash and last 4 characters, in `keys.json` in its
-data directory (mode 0600). A new key is shown once, in the Launcher. If
-`keys.json` can't be read, keys are switched off (never treated as empty),
+only each key's SHA-256 hash and last 4 characters, in its
+[database](#what-the-node-saves-9). A new key is shown once, in the Launcher. If
+the keys can't be read, they are switched off (never treated as empty),
 and the Launcher's token still works.
+
+### What the NODE saves (#9)
+
+One SQLite file, `node.db`, in the daemon's data directory (mode 0600). SQLite
+is part of the program ([modernc.org/sqlite](https://gitlab.com/cznic/sqlite), pure Go), so there is nothing to
+install. `internal/store` opens it:
+
+- **One daemon at a time.** The first one locks the file while it runs. A second
+  one on the same data still answers with models, but without saved chats and
+  application keys, and its log says why.
+- **Tables** come from `internal/store/migrations/`, each in one transaction
+  with its number (`PRAGMA user_version`). Migrations only add (ADR-041), so the
+  version before still works with the file.
+- **A database that can't be opened** is an error in the log, never replaced by an
+  empty one.
+
+**Conversations** (`internal/history`) are the Launcher's chats with the models
+on this computer. Nothing sends them anywhere.
+
+- Titles and messages are encrypted (AES-256-GCM). The key is in the keychain of
+  the operating system, or in a 0600 file where there is none, and is made with
+  the first conversation. When the keychain doesn't give it, the answer is 503
+  with the reason, and the next request asks again. No new key is made
+  as long as there are conversations. Deleting all of them works without the key.
+- Deleting is real: SQLite overwrites the text (`secure_delete`), and its log is
+  emptied before the daemon answers. Copies that a backup program made aren't
+  reached; without the key they can't be read.
+- The daemon notes whether a conversation began before this computer belonged to
+  an organisation (`own`).
+- What the Coordinator's agent answered isn't saved on this computer.
+
+```
+GET    /v1/conversations?limit=&before=&id=   the last changed first; before and id are those of the last one known
+GET    /v1/conversations/{id}                 one with its messages
+PUT    /v1/conversations/{id}                 {"title", "from": 2, "messages": [...]}: its messages from a place on
+DELETE /v1/conversations/{id}                 for good
+DELETE /v1/conversations                      all of them, for good
+```
+
+They need the Launcher's token; an application key gets 403. Saving to a
+conversation that was deleted is 404, so a late answer doesn't bring it back.
 
 ### Token
 
@@ -734,7 +775,6 @@ The following are not implemented:
 
 - Signed and notarised installers (ADR-026): the bundled `.dylib`/`.dll`
   files must be signed with the app.
-- The SQLite store, so the Launcher's chat keeps no history yet.
 - The Coordinator's NODE-policy setting for the memory check.
 - WireGuard on macOS.
 - An Intel macOS bundle (`mac-x64`).
