@@ -2437,6 +2437,7 @@
                   "enum": [
                     "application_key",
                     "audit",
+                    "backup",
                     "connection",
                     "conversation",
                     "fairness",
@@ -2702,6 +2703,7 @@
                   "enum": [
                     "application_key",
                     "audit",
+                    "backup",
                     "connection",
                     "conversation",
                     "fairness",
@@ -2768,6 +2770,64 @@
         "summary": "Export Changes",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/backups": {
+      "get": {
+        "description": "What backups there are, where they go, and what the last order did.",
+        "operationId": "read_backups_backups_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Backups",
+        "tags": [
+          "backups"
+        ]
+      }
+    },
+    "/backups/orders": {
+      "delete": {
+        "description": "Takes an order back that the server hasn't come for.",
+        "operationId": "cancel_order_backups_orders_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cancel Order",
+        "tags": [
+          "backups"
+        ]
+      },
+      "post": {
+        "description": "An order for the server's next visit, within a minute: {\"what\"} is test,\nuse, forget or run. For test and use also {\"place\", \"own\"}, and what the\nplace needs of {\"password\", \"user\", \"secret\"}. These three are encrypted\nfor the server at once and never read back.",
+        "operationId": "order_backups_orders_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Order",
+        "tags": [
+          "backups"
         ]
       }
     },

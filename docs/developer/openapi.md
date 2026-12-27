@@ -557,6 +557,78 @@ Validation Error
 
 
 
+## GET /backups
+
+Read Backups
+
+What backups there are, where they go, and what the last order did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /backups/orders
+
+Cancel Order
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /backups/orders
+
+Order
+
+An order for the server's next visit, within a minute: {"what"} is test,
+use, forget or run. For test and use also {"place", "own"}, and what the
+place needs of {"password", "user", "secret"}. These three are encrypted
+for the server at once and never read back.
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /cluster/{cluster_id}
 
 Cluster State

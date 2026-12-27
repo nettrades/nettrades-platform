@@ -34,7 +34,9 @@ const { webApp, EVIL } = require('./web-app');
 const { rulesCoordinator } = require('./rules-stand-in');
 const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
+const backupsStandIn = require('./backups-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
+const clusterStandIn = require('./cluster-stand-in');
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -56,7 +58,8 @@ const rules = rulesCoordinator({ person: EVIL });
 
 const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
-    '/admin/api/backups': [{ name: `nettrades-backup-1 ${EVIL}`, path: "/backups/it's.tar.gz", size: 5 * 1024 * 1024, created: 1766600000 }],
+    ...Object.fromEntries(['rpc-clusters', 'rpc-models', 'nodes'].map((what) => [`/admin/api/coordinator/${what}`, clusterStandIn(EVIL).answer('GET', `/${what}`)[0]])),
+    '/admin/api/coordinator/backups': backupsStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/recovery-kit': { state: 'outdated', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64), keys_changed_at: '2026-12-24T10:00:00Z' },
     '/admin/api/coordinator/jobs': [
         { name: 'jobs.prune', about: `Deletes ${EVIL}`, enabled: true, every_seconds: 600, default_every_seconds: 86400, next_run_at: '2026-12-25T10:00:00Z', last_state: 'failed', last_finished_at: '2026-12-24T10:00:00Z', last_error: EVIL },
@@ -71,7 +74,6 @@ const LISTS = {
         { domain: 'router_policy', action: 'change', target: 'organisation', detail: { previous: { attempts: 2, failover: true }, now: { attempts: 3, failover: true } }, changed_by: 'service', changed_by_name: '', changed_at: '2026-12-24T10:00:00Z' },
         { domain: 'node', action: 'enrol', target: `nd-1 ${EVIL}`, detail: { role: EVIL }, changed_by: 'x', changed_by_name: '', changed_at: '2026-12-23T10:00:00Z' },
     ] },
-    '/admin/api/backup/config': { repository: '/mnt/backup', schedule: '0 3 * * *' },
     '/admin/api/containers': { error: null, containers: [
         { name: `postgres ${EVIL}`, service: 'postgres', state: 'running', status: 'Up 2 hours', health: 'healthy' },
         { name: 'asr', service: 'asr', state: 'exited', status: 'Exited (1)', health: '' }] },
@@ -328,14 +330,6 @@ function answer({ method, url, pathname, body, json, stream }) {
         LISTS[pathname] = mode(change.mode);
         return json(LISTS[pathname]);
     }
-    const script = { '/admin/api/backup/run': 'backup.sh', '/admin/api/restore': 'restore.sh' }[pathname];
-    if (script) {
-        // One line arrives in two halves, as it can over a network.
-        const res = stream();
-        res.write('data: [INFO] Exec');
-        return setTimeout(() => res.end(`uting: ${script}\n\ndata: ${EVIL}\n\ndata: [DONE] exit=0\n\n`), 50);
-    }
-    if (pathname === '/admin/api/backup/config') return json({ detail: 'The schedule is not a cron expression' }, 400);
     if (pathname in LISTS) return json(LISTS[pathname]);
     return json({ success: true, ok: true, message: 'Reachable' });
 }
@@ -410,20 +404,20 @@ app.whenReady().then(async () => {
     // Every tab, then the buttons.
     asked.length = 0;
     await p.js("document.querySelector('[data-tab=backup]').click(); 0;");
-    await p.until('the backups', "document.querySelector('.backup-item')");
+    await p.until('the backups', "document.querySelector('.backups-admin li')");
     checks.themeIsKept = await p.js('document.documentElement.dataset.theme') === theme;
     checks.adminName = await p.js("document.querySelector('.header strong').textContent.startsWith('ada <img')");
     const shows = {
         containers: "document.querySelectorAll('.container-row').length === 2 && document.querySelector('.container-row strong').textContent.startsWith('postgres <img')",
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
-        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%'",
+        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%' && document.querySelector('.cluster-admin').textContent.includes('Make a cluster')",
         routing: "document.querySelector('.track-dynamo') && document.querySelectorAll('#routing-list tr').length === 9",
         studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
         voice: "document.getElementById('asr-url').value === 'http://asr:9000'",
         settings: "document.getElementById('tab-settings').offsetHeight > 0",
         mode: "document.querySelectorAll('.mode-switch-button').length === 3",
         models: "document.querySelectorAll('.model-rule-card').length === 4",
-        backup: "document.getElementById('repo-url').value === '/mnt/backup'",
+        backup: "document.querySelector('.backups-admin').textContent.includes('nettrades-backup-1 <img')",
     };
     for (const [tab, there] of Object.entries(shows)) {
         await p.js(`document.querySelector('[data-tab=${tab}]').click(); 0;`);
@@ -937,14 +931,6 @@ app.whenReady().then(async () => {
     const kit = "document.getElementById('recovery-kit').textContent";
     await p.until('the recovery kit', `${kit}.includes('out of date')`);
     checks.saysHowToMakeAKit = await p.js(`${kit}.includes('./scripts/recovery-kit.sh create') && ${kit}.includes('backup-and-restore.md')`);
-    await press("document.querySelector('[data-do=backup]')");
-    await p.until('the end of the backup', `${log}.includes('[DONE] exit=0')`);
-    checks.logIsWholeAndText = await p.js(`${harmless} && ${log} === ${JSON.stringify(`[INFO] Executing: backup.sh\n${EVIL}\n[DONE] exit=0\n`)}`);
-    await press("document.querySelector('[data-do=save-repository]')");
-    await p.until('why it was not saved', `${log}.includes('[ERROR] The schedule is not a cron expression')`);
-    await press("document.querySelector('.backup-item .btn')");
-    await p.until('the end of the restore', `${log}.includes('restore.sh') && ${log}.includes('[DONE] exit=0')`);
-    checks.restoresThatBackup = JSON.parse(bodies['/admin/api/restore']).backup_path === "/backups/it's.tar.gz";
     LISTS['/admin/api/nodes'] = { nodes: [], error: 'LangGraph HTTP 500' };
     await press("document.querySelector('[data-tab=nodes]')");
     await p.until('why there is no list', "document.querySelector('#nodes-list .failed')?.textContent === 'LangGraph HTTP 500'");

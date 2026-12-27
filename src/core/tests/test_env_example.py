@@ -20,6 +20,8 @@ BY_RESTIC = {
     "AWS_SECRET_ACCESS_KEY",
     "B2_ACCOUNT_ID",
     "B2_ACCOUNT_KEY",
+    "RESTIC_REST_USERNAME",
+    "RESTIC_REST_PASSWORD",
 }
 # An option in a comment ("# NAME=...") is one too.
 NAMES = sorted(

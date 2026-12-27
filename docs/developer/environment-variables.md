@@ -102,13 +102,14 @@ The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `do
 
 `BACKUP_ENCRYPT=true` [encrypts the archive on this computer](backup-and-restore.md#encrypted-backups) too, so that you can copy it anywhere. The default is `false`.
 
-[Backups](backup-and-restore.md) are uploaded when both are set:
+[Backups](backup-and-restore.md) are uploaded when the first two are set. The administrator's page [sets them for you](backup-and-restore.md#on-the-administrators-page).
 
 | Name | What it does |
 |---|---|
 | `BACKUP_REPOSITORY` | Where to, in [restic's notation](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html): `s3:…`, `sftp:…`, a folder |
+| `BACKUP_UPLOAD` | `false`: nothing is uploaded for now. The page sets it in 100% Sovereign AI, when the place isn't one of your own computers |
 | `BACKUP_PASSWORD` | Encrypts the upload. Without it the upload can't be read |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY` | Sign-in to the storage, if it needs one |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY`, `RESTIC_REST_USERNAME`, `RESTIC_REST_PASSWORD` | Sign-in to the storage, if it needs one |
 
 ## Isolation
 

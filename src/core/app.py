@@ -140,6 +140,7 @@ from routes import (
     application_keys_router,
     assistants_router,
     audit_router,
+    backups_router,
     connections_router,
     conversation_access_router,
     conversation_rules_router,
@@ -672,6 +673,7 @@ app.include_router(key_files_router)
 # Background jobs (#273): each route declares require_principal.
 app.include_router(jobs_router)
 app.include_router(audit_router)
+app.include_router(backups_router)
 app.include_router(settings_router)
 # What this API can do (#637): the route declares require_principal.
 app.include_router(api_description_router)
@@ -1724,12 +1726,18 @@ async def list_rpc_models():
     return {"models": [m.public() for m in models], "unusable": unusable}
 
 
-@app.get("/rpc-clusters", dependencies=[Depends(_reader)])
-async def list_rpc_clusters():
+@app.get("/rpc-clusters")
+async def list_rpc_clusters(caller: identity_access.Caller = Depends(_reader)):
     pool = _require_infra_pool()
+    may_change = caller.kind != "principal" or identity_access.has_role(
+        caller.roles, ("admin",)
+    )
     try:
         clusters = await cluster_store.list_clusters(pool)
-        return {"clusters": [await _rpc_cluster_now(c) for c in clusters]}
+        return {
+            "clusters": [await _rpc_cluster_now(c) for c in clusters],
+            "may_change": may_change,
+        }
     except Exception as e:
         raise _cluster_error(e) from None
 

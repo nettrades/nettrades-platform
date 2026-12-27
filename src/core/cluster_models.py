@@ -47,6 +47,11 @@ _NOT_IN_A_NAME = re.compile(r"[^A-Za-z0-9._:/@+-]")
 # more for the conversations and the computing.
 NEEDS_PERCENT = 115
 
+# Models that turn a text into numbers and don't write one. Most of them say so
+# with a pooling_type as well.
+NOT_FOR_CHAT = {"bert", "eurobert", "gemma-embedding", "jina-bert-v2", "jina-bert-v3"}
+NOT_FOR_CHAT |= {"modern-bert", "neo-bert", "nomic-bert", "nomic-bert-moe", "t5encoder"}
+
 _SIZES = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
 _INTEGERS = {4: "<I", 5: "<i", 10: "<Q", 11: "<q"}
 _STRING, _ARRAY = 8, 9
@@ -123,9 +128,11 @@ def _skip(f: BinaryIO, kind: int, depth: int = 0) -> None:
         raise BadFile("the file is damaged")
 
 
-def _entries(f: BinaryIO, wanted: set[str]) -> dict:
+def _entries(f: BinaryIO, wanted: set[str], also: str) -> dict:
     """The wanted entries, by the end of their key: an architecture puts its
-    name before most of them ("llama.block_count"). Stops when it has all."""
+    name before most of them ("llama.block_count"). ``also`` is one that not
+    every model has. Stops when it has all, or has the wanted ones and comes to
+    the words of the model, which are long and after everything else."""
     if f.read(4) != b"GGUF" or _read(f, "<I") not in (2, 3):
         raise BadFile("this is not a GGUF model file")
     _read(f, "<Q")  # tensors
@@ -133,8 +140,10 @@ def _entries(f: BinaryIO, wanted: set[str]) -> dict:
     for _ in range(_length(f, _MOST_ENTRIES)):
         key = f.read(_length(f, _LONGEST_KEY)).decode("utf-8", "replace")
         kind = _read(f, "<I")
+        if key.startswith("tokenizer.") and wanted <= found.keys():
+            break
         end = key if key.startswith("general.") else key.partition(".")[2]
-        if end not in wanted:
+        if end not in wanted and end != also:
             _skip(f, kind)
             continue
         if kind == _STRING:
@@ -144,7 +153,7 @@ def _entries(f: BinaryIO, wanted: set[str]) -> dict:
             found[end] = _read(f, _INTEGERS[kind])
         else:
             raise BadFile("the file is damaged")
-        if len(found) == len(wanted):
+        if len(found) > len(wanted):
             break
     return found
 
@@ -176,7 +185,9 @@ def read(file: str) -> ModelFile:
         size = sum(p.stat().st_size for p in parts)
         with path.open("rb") as f:
             found = _entries(
-                f, {"general.architecture", "block_count", "context_length"}
+                f,
+                {"general.architecture", "block_count", "context_length"},
+                also="pooling_type",
             )
     except FileNotFoundError as e:
         missing = Path(e.filename or path).name
@@ -186,6 +197,8 @@ def read(file: str) -> ModelFile:
     layers = found.get("block_count", 0)
     if found.get("general.architecture") == "clip" or layers < 1:
         raise BadFile("this file is not a language model")
+    if found.get("pooling_type", 0) or found["general.architecture"] in NOT_FOR_CHAT:
+        raise BadFile("this model is for searching in documents, not for chat")
     return ModelFile(
         file=file,
         name=_NOT_IN_A_NAME.sub("-", _PART.sub("", path.stem))[:200],

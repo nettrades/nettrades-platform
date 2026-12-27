@@ -141,8 +141,18 @@ const PASSED_ON = Object.freeze([
     ['POST', 'conversation-rules/preview'],
     ['POST', 'conversation-rules/holds'],
     ['POST', 'conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)'],
+    ['GET', 'nodes'],
+    ['GET', 'rpc-models'],
+    ['GET', 'rpc-clusters'],
+    ['POST', 'rpc-clusters'],
+    ['PATCH', 'rpc-clusters/[0-9]{1,18}'],
+    ['DELETE', 'rpc-clusters/[0-9]{1,18}'],
+    ['PUT', 'rpc-clusters/[0-9]{1,18}/members'],
     ['GET', 'node-policy'],
     ['PUT', 'node-policy'],
+    ['GET', 'backups'],
+    ['POST', 'backups/orders'],
+    ['DELETE', 'backups/orders'],
     ['GET', 'updates'],
     ['PUT', 'updates/settings'],
     ['PUT', 'updates/approval'],
@@ -179,7 +189,9 @@ async function passOn(deps, { method, path, body } = {}) {
     const known = url && url.origin === 'http://coordinator'
         && PASSED_ON.some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
     if (!known) return { ok: false, error: 'The Launcher does not pass this request on.' };
-    return call(deps, method, url.pathname + url.search, body);
+    // A change of a cluster waits for the Coordinator's look at its engine.
+    const waitMs = url.pathname.startsWith('/rpc-clusters/') ? 30_000 : deps.waitMs;
+    return call({ ...deps, waitMs }, method, url.pathname + url.search, body);
 }
 
 module.exports = { call, passOn, whoAsks, leads };

@@ -54,7 +54,7 @@ The **Library** shows what a computer can be for, compares it with yours and sho
 
 | Screen | What you do there |
 |---|---|
-| **Computers** | See which computers answer together, add one with a token, start a cluster for a very large model, and see where the last answers came from |
+| **Computers** | See which computers answer together, add one with a token, put several together into a cluster for a very large model, and see where the last answers came from |
 | **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, see how much is used, and choose when the Coordinator updates itself. A new major version waits there until you approve it |
 
 To see the screens of your organisation from any computer, open **Settings, Your organisation**, type the address that you open in the browser, for example `https://ai.example.org`, and press **Sign in**. Your browser opens the sign-in page of your organisation; the Launcher never sees your password. You then have the panels that your role can use. You stay signed in for 14 days without use, and for 90 days at most. **Sign out** is in the same place.

@@ -45,6 +45,7 @@ const SCREENS = [
         { id: 'org-conversations', name: 'Conversations', about: 'retention keep delete chats hold legal policy' },
         { id: 'org-nodes', name: 'Rules for computers', about: 'nodes own models allowed fixed list source catalogue formats policy' },
         { id: 'org-usage', name: 'Usage and fairness', about: 'statistics bias tokens' },
+        { id: 'org-backups', name: 'Backups', about: 'coordinator backup restore restic s3 second place recovery' },
         { id: 'org-updates', name: 'Updates', about: 'coordinator version major patch upgrade approve hours' },
         { id: 'org-settings', name: 'Settings', about: 'first page coordinator settings' },
     ] },
