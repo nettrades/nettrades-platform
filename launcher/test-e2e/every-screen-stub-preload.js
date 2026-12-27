@@ -88,7 +88,10 @@ const ANSWERS = {
 
     signInState: yes({ address: 'https://ai.example.org', waiting: false, ended: '', organisation: 'ai.example.org', remembered: true, person: full ? { id: 'prn_1', name: 'Ada', email: 'ada@example.org', roles: ['admin'], leads: true } : null }),
 
+    spellingGet: yes({ bySystem: false, languages: [{ id: 'en-GB', name: 'English (UK)', on: true }, { id: 'nl', name: 'Nederlands', on: false }], words: full ? ['Nettrades'] : [] }),
+
     // What a button does. The screens don't change: what they show is above.
+    spellingSet: yes(), spellingForget: yes(),
     operationalModeSet: yes(), openExternal: yes(), checkForUpdate: yes(), saveServerUrl: yes(), saveHubConfig: yes(), signInBegin: yes(), signInCancel: yes(), signOut: yes(),
     nodeLoadModel: yes(), nodeUnloadModel: yes(), nodeCatalogDownload: yes(), nodeDownloadPause: yes(), nodeDownloadRemove: yes(), nodeDownloadResume: yes(), nodeModelDelete: yes(),
     nodeKeyCreate: yes({ data: { key: 'ntk_example', id: '0000000000000002' } }), nodeKeyRevoke: yes(),
