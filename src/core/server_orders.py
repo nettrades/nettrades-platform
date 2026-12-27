@@ -33,9 +33,11 @@ class Conflict(RuntimeError):
     """It doesn't fit to how things are now; the text says why (409)."""
 
 
-def read_report(raw: bytes, program: str, good: Callable[[dict], bool]) -> dict:
+def read_report(
+    raw: bytes, program: str, good: Callable[[dict], bool], *, most: int = MAX_REPORT
+) -> dict:
     """The report, if it has the parts that are used here."""
-    if len(raw) > MAX_REPORT:
+    if len(raw) > most:
         raise Invalid("the report is too large")
     try:
         report = json.loads(raw)

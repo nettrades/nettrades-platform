@@ -59,6 +59,7 @@
     "test:web-backups": "electron test-e2e/web-backups.js",
     "test:web-cluster": "electron test-e2e/web-cluster.js",
     "test:web-models": "electron test-e2e/web-models.js",
+    "test:web-wireguard": "electron test-e2e/web-wireguard.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
     "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
@@ -130,6 +131,7 @@
       "mail-admin.js",
       "cluster-admin.js",
       "models-admin.js",
+      "wireguard-admin.js",
       "backups-admin.js",
       "conversations-admin.js",
       "conversations-admin.css",
@@ -159,7 +161,6 @@
       "app-keys.js",
       "spelling.js",
       "worker-install.js",
-      "privileged-helper.js",
       "enrolment-tokens.js",
       "build-resources/icon.png"
     ],

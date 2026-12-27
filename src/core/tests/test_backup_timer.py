@@ -69,7 +69,9 @@ def test_the_service_runs_the_backup_as_the_deploy_user_at_low_priority():
     assert k["ProtectSystem"] == ["full"]
 
 
-@pytest.mark.parametrize("console", ["backup-console", "model-console"])
+@pytest.mark.parametrize(
+    "console", ["backup-console", "model-console", "wireguard-console"]
+)
 def test_the_page_of_the_administrator_is_asked_every_minute(console):
     """As the deploy user too, and never a second time while it works (#636,
     #617)."""
@@ -97,7 +99,8 @@ def test_rendered_units_pass_systemd_analyze_verify(tmp_path):
     assert shutil.which("systemd-analyze"), "systemd-analyze is needed"
     names = [f"nettrades-backup{n}" for n in (".service", ".timer")]
     names += [f"nettrades-backup-console{n}" for n in (".service", ".timer")]
-    names += [f"nettrades-model-console{n}" for n in (".service", ".timer")]
+    for console in ("model", "wireguard"):
+        names += [f"nettrades-{console}-console{n}" for n in (".service", ".timer")]
     for name in names:
         text = _render(name, REPO, getpass.getuser())
         assert "@" not in text.replace("@nettrades", ""), text
@@ -194,7 +197,7 @@ def test_install_writes_both_units_and_enables_the_timer(tmp_path):
     assert calls == [
         "daemon-reload",
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
-        " nettrades-model-console.timer",
+        " nettrades-model-console.timer nettrades-wireguard-console.timer",
     ]
 
 
@@ -210,7 +213,7 @@ def test_install_twice_changes_nothing_the_second_time(tmp_path):
     # is reloaded.
     assert calls == [
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
-        " nettrades-model-console.timer"
+        " nettrades-model-console.timer nettrades-wireguard-console.timer"
     ]
 
 

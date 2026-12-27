@@ -20,7 +20,7 @@ const { ROOT, read, MAIN_FILES, PAGE_FILES } = require('./page-source');
 
 // Where a Coordinator on this computer, or its administration, is the subject.
 // Everything else in main/ is for every computer.
-const COORDINATOR = ['backups', 'containers', 'coordinator-host', 'coordinator', 'coordinator-chat', 'deploy', 'docker-models', 'join-tokens', 'sign-in', 'vpn'].map((name) => `main/${name}.js`);
+const COORDINATOR = ['backups', 'containers', 'coordinator-host', 'coordinator', 'coordinator-chat', 'deploy', 'docker-models', 'join-tokens', 'sign-in'].map((name) => `main/${name}.js`);
 const NODE = MAIN_FILES.filter((f) => f.startsWith('main/') && !COORDINATOR.includes(f));
 
 /** What a file uses, through every file of the Launcher that it requires: Map of name -> how it is reached. */

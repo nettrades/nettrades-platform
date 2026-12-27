@@ -45,8 +45,8 @@ in `deploy/docker/migrations/nettrades_infra/`, and
 | `routes/invoke.py` | `/invoke` — main inference endpoint. |
 | `routes/threads.py` | `/threads`, `/threads/{id}/state`, `/threads/{id}/runs`, `/runs`. |
 | `routes/assistants.py` | `/assistants`. |
-| `routes/wireguard.py` | `/api/wireguard/*`: add, list and revoke WireGuard peers, and the `[Peer]` text for the interface. |
-| `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migration 0015). |
+| `routes/wireguard.py` | `/api/wireguard/*`: add, list and revoke WireGuard peers, the administrator's page, and the `[Peer]` text for the interface. |
+| `wireguard_peers.py` | WireGuard peers in `nettrades_infra` (migrations 0015 and 0052), and what the server's program brings and gets. |
 | `notifications.py`, `routes/notifications.py` | Notifications in `nettrades_infra` (migration 0016); `/notifications` for the signed-in principal. |
 | `routes/_shared.py` | `get_graph()`, `record_metrics()`. |
 | `placement.py` | The AI Router: which model answers, on which engine. The graph and every agent ask a model with `placement.ask()`. |
@@ -103,7 +103,8 @@ The Connector Gateway, a container of its own that asks the organisation's busin
 | `scripts/download-model.sh` | Downloads a model from Hugging Face or ModelScope, and checks its SHA-256 |
 | `scripts/backup.sh` | Backup |
 | `scripts/restore.sh` | Restore |
-| `scripts/wireguard-manager.sh` | WireGuard peer management on the host |
+| `scripts/wireguard-console.py` | The server's side of the page "Private network" (#626) |
+| `scripts/wireguard-manager.sh` | WireGuard peers of its own on the host, for the command line |
 | `scripts/install-node.sh` | Installs a GPU worker ([gpu-worker.md](docs/developer/gpu-worker.md)) |
 | `scripts/status.sh`, `scripts/verify-deployment.sh`, `scripts/doctor.sh` | Is the installation healthy? One line per part, every check, every check with a fix |
 

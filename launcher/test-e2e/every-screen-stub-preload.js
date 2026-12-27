@@ -22,6 +22,7 @@ const nodesStandIn = require('./nodes-stand-in');
 const backupsStandIn = require('./backups-stand-in');
 const clusterStandIn = require('./cluster-stand-in');
 const modelsStandIn = require('./models-stand-in');
+const wireguardStandIn = require('./wireguard-stand-in');
 const catalog = require('../model-catalog');
 const fit = require('../model-fit');
 const { recommend, hardwareSummary } = require('../first-run');
@@ -85,7 +86,7 @@ const ANSWERS = {
     listContainers: full ? yes({ containers: [service('langgraph-server'), service('postgres'), service('keycloak', { health: 'starting' }), service('grafana', { state: 'exited', code: 1, health: '' }), service('infra-migrate', { state: 'exited', health: '' }), service('nettrades-ui')] }) : { success: false, error: 'There is no Coordinator on this computer.' },
     containerLogs: yes({ logs: 'Ready.\n' }),
     listBackups: full ? yes({ backups: [{ name: 'nettrades-backup-20261226-020000.tar.gz', size: 412e6, created: Date.now() - 9 * HOUR }, { name: 'nettrades-backup-20261225-020000.tar.gz', size: 409e6, created: Date.now() - 33 * HOUR }] }) : { success: false, error: 'There is no Coordinator on this computer.' },
-    listModels: yes({ canDownload: false, models: [] }), vpnPeers: full ? yes({ peers: [{ key: 'mL9b…EXAMPLE=', address: '10.10.10.4/32', seen: '1 minute, 4 seconds ago' }] }) : { success: false, error: '', command: 'sudo wg show' },
+    listModels: yes({ canDownload: false, models: [] }),
 
     signInState: yes({ address: 'https://ai.example.org', waiting: false, ended: '', organisation: 'ai.example.org', remembered: true, person: full ? { id: 'prn_1', name: 'Ada', email: 'ada@example.org', roles: ['admin'], leads: true } : null }),
 
@@ -96,7 +97,7 @@ const ANSWERS = {
     operationalModeSet: yes(), openExternal: yes(), checkForUpdate: yes(), saveServerUrl: yes(), saveHubConfig: yes(), signInBegin: yes(), signInCancel: yes(), signOut: yes(),
     nodeLoadModel: yes(), nodeUnloadModel: yes(), nodeCatalogDownload: yes(), nodeDownloadPause: yes(), nodeDownloadRemove: yes(), nodeDownloadResume: yes(), nodeModelDelete: yes(),
     nodeKeyCreate: yes({ data: { key: 'ntk_example', id: '0000000000000002' } }), nodeKeyRevoke: yes(),
-    startAllContainers: yes(), stopAllContainers: yes(), startContainer: yes(), stopContainer: yes(), restartContainer: yes(), vpnAddPeer: yes(), vpnRemovePeer: yes(),
+    startAllContainers: yes(), stopAllContainers: yes(), startContainer: yes(), stopContainer: yes(), restartContainer: yes(),
     switchCluster: yes(), createToken: yes({ id: 7, kind: 'join', token: 'nte2.example', ca_pin: 'sha256:ab' }), revokeToken: yes(), forgetEnrolmentToken: yes(), saveEnrolmentToken: yes(),
 };
 const ALWAYS = ['getPlatform', 'viewLevelGet', 'getServerUrl', 'getHubConfig', 'firstRunGet', 'themeGet'];
@@ -121,6 +122,7 @@ if (WORLD !== 'down') {
         if (address.startsWith('/backups')) return { ok: true, status: 200, data: backupsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address.startsWith('/model-store')) return { ok: true, status: 200, data: modelsStandIn().answer(method, body && JSON.stringify(body))[0] };
+        if (address.startsWith('/api/wireguard')) return { ok: true, status: 200, data: wireguardStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (/^\/(rpc-|nodes)/.test(address)) return { ok: true, status: 200, data: clusterStandIn().answer(method, address, body)[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);

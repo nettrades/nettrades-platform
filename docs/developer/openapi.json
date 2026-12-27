@@ -2068,6 +2068,48 @@
         ]
       }
     },
+    "/api/wireguard/owners": {
+      "get": {
+        "operationId": "wireguard_owners_api_wireguard_owners_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Wireguard Owners",
+        "tags": [
+          "wireguard"
+        ]
+      }
+    },
     "/api/wireguard/peers.conf": {
       "get": {
         "operationId": "wireguard_peers_conf_api_wireguard_peers_conf_get",
@@ -2084,6 +2126,48 @@
           }
         },
         "summary": "Wireguard Peers Conf",
+        "tags": [
+          "wireguard"
+        ]
+      }
+    },
+    "/api/wireguard/screen": {
+      "get": {
+        "operationId": "wireguard_screen_api_wireguard_screen_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Wireguard Screen",
         "tags": [
           "wireguard"
         ]

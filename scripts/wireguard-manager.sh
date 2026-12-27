@@ -8,8 +8,7 @@
 #   This script automates the management of WireGuard peers for the NETTRADES
 #   platform. It is designed to be called from:
 #     1. The command line by administrators
-#     2. The Electron launcher during initial setup
-#     3. CI/CD pipelines for automated provisioning
+#     2. CI/CD pipelines for automated provisioning
 #
 #   It provides a secure, idempotent interface for:
 #      - Generating key pairs for new clients
@@ -19,6 +18,10 @@
 #      - Generating QR codes for mobile clients
 #      - Listing all peers with their status
 #      - Backing up and restoring configurations
+#
+# THE USUAL WAY is the page "Private network" of the Coordinator (#626,
+# scripts/wireguard-console.py), which needs no command on the server. This
+# script keeps devices of its own, in its own files: use one or the other.
 #
 # INTEGRATION WITH NETTRADES:
 #   - The script is called by phase-system.sh during initial setup
@@ -109,28 +112,33 @@ NC='\033[0m' # No Color
 # LOGGING FUNCTIONS
 # -----------------------------------------------------------------------------
 
+# Into the file, except for a command that only reads: it makes no folder.
+log_line() {
+    if [[ -d "$LOG_DIR" ]]; then echo "$(date -Iseconds) $1" >> "$LOG_FILE"; fi
+}
+
 log_info() {
     local msg="[INFO] $*"
     echo -e "${BLUE}${msg}${NC}"
-    echo "$(date -Iseconds) $msg" >> "$LOG_FILE"
+    log_line "$msg"
 }
 
 log_success() {
     local msg="[SUCCESS] $*"
     echo -e "${GREEN}${msg}${NC}"
-    echo "$(date -Iseconds) $msg" >> "$LOG_FILE"
+    log_line "$msg"
 }
 
 log_warning() {
     local msg="[WARNING] $*"
     echo -e "${YELLOW}${msg}${NC}" >&2
-    echo "$(date -Iseconds) $msg" >> "$LOG_FILE"
+    log_line "$msg"
 }
 
 log_error() {
     local msg="[ERROR] $*"
     echo -e "${RED}${msg}${NC}" >&2
-    echo "$(date -Iseconds) $msg" >> "$LOG_FILE"
+    log_line "$msg"
 }
 
 # -----------------------------------------------------------------------------
@@ -472,10 +480,8 @@ remove_peer() {
     echo "$(date -Iseconds) REMOVE $client_name" >> "$LOG_FILE"
 }
 
-# List all peers
+# List all peers of this script (it only reads)
 list_peers() {
-    ensure_server_config
-    ensure_directories
 
     echo ""
     echo "WireGuard Peers"
@@ -626,9 +632,8 @@ restore_configs() {
     echo "$(date -Iseconds) RESTORE $backup_file" >> "$LOG_FILE"
 }
 
-# Show WireGuard status
+# Show WireGuard status (it only reads)
 show_status() {
-    ensure_server_config
     echo ""
     echo "WireGuard Status"
     echo "================"
@@ -660,8 +665,11 @@ show_status() {
 main() {
     local command="${1:-}"
 
-    # Ensure log directory exists
-    mkdir -p "$LOG_DIR"
+    # What only reads leaves nothing behind.
+    case "$command" in
+        list | status | help | --help | -h) ;;
+        *) mkdir -p "$LOG_DIR" ;;
+    esac
 
     case "$command" in
         add)
