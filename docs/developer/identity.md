@@ -55,6 +55,19 @@ The chat (`/chat`) and the administration (`/admin`) are one app, `nettrades-ui`
 - **The administration works as the person**: its requests carry the person's own access token, so the Coordinator applies their role and records their name. Operators and auditors see the pages their role can use. Backups, containers and voice settings, which the app does itself, are for administrators.
 - **The chat asks as the person** too, with their access token, so the rule for the models of their workspace applies and the record of a request names both. Somebody in more than one workspace has a menu for it. Without a sign-in, which only works on the computer itself or with `ALLOW_ANONYMOUS_UI=true`, the app asks with its service key.
 
+## The Launcher
+
+A person signs in under **Settings, Your organisation** with the address that they open in a browser (#377). The code is `launcher/sign-in.js` (the protocol) and `launcher/main/sign-in.js` (the browser, the store, the page's requests).
+
+1. The Launcher reads `<address>/api/.well-known/oauth-protected-resource` ([RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)), which names the Coordinator and its Keycloak. An answer for another address is refused.
+2. The person's own browser opens Keycloak. The answer comes back to a port of `127.0.0.1` that is open for this sign-in only, for five minutes at most ([RFC 8252](https://www.rfc-editor.org/rfc/rfc8252)). PKCE (S256), `state` and the issuer ([RFC 9207](https://www.rfc-editor.org/rfc/rfc9207)) are checked.
+3. The access token lasts five minutes and stays in the memory of the main process. The refresh token works once, and each new one is stored encrypted with the computer's keychain. Without a keychain nothing is stored, and the person signs in again after each start.
+4. `GET /identity/me` says who it is. The page gets the name, the address and the roles, never a token.
+
+The Coordinator's screens then act as that person: a request carries their token, and the change record holds their principal ID. A person stays signed in for 14 days without use and for 90 days at most (`offlineSessionIdleTimeout` and `offlineSessionMaxLifespan` of the realm). **Sign out** ends the session in Keycloak too. Removing somebody's access takes effect at once, because the Coordinator looks at its own tables with every request.
+
+On the Coordinator's own computer, where the Launcher finds the service key, it works without a sign-in as before.
+
 ## People, invitations and roles
 
 For the administrator there is a [guide](../user/people-and-roles.md). The panel is `launcher/people-admin.js`, in the admin console and in the Launcher. The routes are in `src/core/routes/people.py`, the rules in `identity/people.py` and the accounts in `identity/accounts.py`.

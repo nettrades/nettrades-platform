@@ -22,7 +22,7 @@ const deps = { baseUrl: '', apiKey: KEY, person: 'Zoë', fetch };
 const main = (name) => path.join(__dirname, '..', 'main', name);
 const stand = {
     [main('context.js')]: { registerSafe: (channel, handler) => { handlers[channel] = handler; }, logInfo: () => {} },
-    [main('coordinator.js')]: { coordinatorDeps: () => deps },
+    [main('coordinator.js')]: { keyDeps: () => deps },
 };
 const load = Module._load;
 Module._load = (name, parent, ...rest) => {

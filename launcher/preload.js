@@ -83,6 +83,10 @@ const REQUESTS = {
     nodeWireGuardAction: 'node-wireguard-action',
 
     // A Coordinator, wherever it is (main/server-address.js, coordinator.js, join-tokens.js)
+    signInState: 'sign-in-state',
+    signInBegin: 'sign-in-begin',
+    signInCancel: 'sign-in-cancel',
+    signOut: 'sign-out',
     getServerUrl: 'get-server-url',
     saveServerUrl: 'save-server-url',
     getHubConfig: 'get-hub-config',
@@ -134,6 +138,7 @@ const REQUESTS = {
 const NEWS = {
     onDeployEvent: 'deploy-event',
     onChatText: 'chat-text',
+    onSignIn: 'sign-in',
     onUpdateStatus: 'update-status',
 };
 

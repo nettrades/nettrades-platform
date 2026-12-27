@@ -161,6 +161,7 @@ from routes import (
     runs_router,
     service_accounts_router,
     settings_router,
+    sign_in_router,
     threads_router,
     updates_router,
     usage_router,
@@ -181,16 +182,17 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-# /health, /ready and /metrics must always be reachable by the container
-# orchestrator. Keep in step with middleware/auth.py _public_paths().
-PUBLIC_PATHS = {"/health", "/ready", "/metrics"}
-
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
+    WHERE_TO_SIGN_IN,
     auth_bypassed,
     extract_presented_key,
     key_is_weak,
     key_matches,
 )
+
+# /health, /ready and /metrics must always be reachable by the container
+# orchestrator. Keep in step with middleware/auth.py _public_paths().
+PUBLIC_PATHS = {"/health", "/ready", "/metrics", WHERE_TO_SIGN_IN}
 
 # Administration routes accept the service key or a Keycloak access token
 # (#261, identity/access.py). Reading needs one of READ_ROLES, changing
@@ -624,6 +626,7 @@ if _cors_origins:
 # Public routers — no API key required
 app.include_router(health_router)
 app.include_router(metrics_router)
+app.include_router(sign_in_router)
 
 # The agent routers callers use: an application key with the "agents" scope
 # (#179), or the service key. identity_access.require_access checks the key,
@@ -700,7 +703,7 @@ app.include_router(connections_router)
 # =============================================================================
 # NODE HEALTH ENDPOINTS
 # =============================================================================
-@app.get("/nodes")
+@app.get("/nodes", dependencies=[Depends(_reader)])
 async def list_nodes():
     """
     List every node registered with the health monitor, with its current
@@ -1614,7 +1617,7 @@ async def identity_me(
 # Returns the supervisor's recent routing decisions so the Launcher can
 # show a live failover timeline. Ring-buffer backed; not persisted.
 # =============================================================================
-@app.get("/routing/events")
+@app.get("/routing/events", dependencies=[Depends(_reader)])
 async def routing_events(limit: int = 100):
     """Return the most recent routing events from the supervisor."""
     from supervisor import get_routing_events

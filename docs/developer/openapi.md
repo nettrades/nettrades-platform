@@ -11,6 +11,28 @@ AI orchestration service for autonomous enterprise platform
 
 # APIs
 
+## GET /.well-known/oauth-protected-resource
+
+Protected Resource
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /api/wireguard/peers.conf
 
 Wireguard Peers Conf

@@ -1963,6 +1963,25 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/.well-known/oauth-protected-resource": {
+      "get": {
+        "operationId": "protected_resource__well_known_oauth_protected_resource_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Protected Resource",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/wireguard/peers.conf": {
       "get": {
         "operationId": "wireguard_peers_conf_api_wireguard_peers_conf_get",

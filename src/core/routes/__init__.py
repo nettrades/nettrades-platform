@@ -29,6 +29,7 @@ from .reviews import router as reviews_router
 from .routing import router as routing_router
 from .service_accounts import router as service_accounts_router
 from .settings import router as settings_router
+from .sign_in import router as sign_in_router
 from .threads import router as threads_router
 from .threads import runs_router
 from .updates import router as updates_router
@@ -66,6 +67,7 @@ __all__ = [
     "people_router",
     "ratings_router",
     "settings_router",
+    "sign_in_router",
     "service_accounts_router",
     "updates_router",
     "usage_router",

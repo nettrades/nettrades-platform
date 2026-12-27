@@ -16,7 +16,10 @@ const coordinatorApi = require('../coordinator-api');
 const { readChat } = require('../chat-stream');
 const { registerSafe, logInfo } = require('./context');
 const { streamTo } = require('./chat-streams');
-const { coordinatorDeps } = require('./coordinator');
+const { keyDeps } = require('./coordinator');
+
+// A chat of somebody who is signed in belongs to a conversation that the
+// Coordinator keeps; the chat screen can't do that yet, so it uses the key.
 
 // The Coordinator itself gives up on a model that writes nothing for two
 // minutes, and says so.
@@ -25,7 +28,7 @@ const PATIENCE_MS = 150_000;
 // The models that a person can choose from, by the administrator's rule. The
 // first one answers when nobody chooses.
 registerSafe('coordinator-models', async () => {
-    const r = await coordinatorApi.call(coordinatorDeps(), 'GET', '/v1/models');
+    const r = await coordinatorApi.call(keyDeps(), 'GET', '/v1/models');
     if (!r.ok) return { success: false, error: r.error };
     const { data, default_model: standard } = r.data || {};
     const models = (Array.isArray(data) ? data : []).map((m) => m && m.id).filter((id) => typeof id === 'string');
@@ -33,7 +36,7 @@ registerSafe('coordinator-models', async () => {
 });
 
 registerSafe('coordinator-chat-stream', async (event, id, { model, messages, temperature } = {}) => {
-    const { baseUrl, apiKey, person } = coordinatorDeps();
+    const { baseUrl, apiKey, person } = keyDeps();
     const url = new URL(`${baseUrl}/v1/chat/completions`);
     const r = await streamTo(event.sender, id, (how) => readChat({
         ...how, who: 'the Coordinator', needsEnd: true, firstMs: PATIENCE_MS, idleMs: PATIENCE_MS,
