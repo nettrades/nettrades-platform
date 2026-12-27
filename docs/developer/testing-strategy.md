@@ -69,10 +69,11 @@ would sooner or later do so.
 | Unit and contract tests | Does each part do its job? | `src/core/tests`, `launcher/test`, `nettrades-node`, `nettrades-updater` | every pull request |
 | Screen tests | Does the Launcher work when a person uses it? | `launcher/test-e2e` | every pull request (some of them), and by hand |
 | Tests of the tests | Would they notice a mistake? | `scripts/testing/` | by hand; on every pull request is the next step |
+| Private network | Do devices come, go and return after a restart, with real tunnels? | `scripts/testing/wireguard-tunnels.sh` | by hand, before a change of `wireguard-console.py` |
 | Update rehearsal | Does an update keep the data, and does a failed one go back? | `scripts/test-coordinator-update.sh` | by hand, before a change of the updater |
-| Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh` | a change on main, when a staging server is set up |
+| Fresh installation | Can somebody install it? | `scripts/deploy-staging.sh fresh` | the `staging` workflow, on a new computer |
 | Evaluation | Is a new model or agent good enough? | `scripts/evals/` | before a model, prompt or agent is released |
-| Acceptance | Can people do what they need on an installed platform? | [#608](https://github.com/nettrades/nettrades-platform/issues/608) | not built yet |
+| Acceptance | Can people do what they need on an installed platform? | [`tests/acceptance`](https://github.com/nettrades/nettrades-platform/tree/main/tests/acceptance) | after each fresh installation of the `staging` workflow, and by hand |
 
 ## How the tests improve themselves
 
@@ -96,7 +97,14 @@ sees it. A test that was renamed or moved isn't reported.
 It counts; it doesn't understand. An assertion replaced by one that always holds isn't noticed here, but by
 the first tool, when there is an entry for it.
 
-### 3. Feedback becomes evaluation cases
+### 3. No part is added without a test
+
+`surface.py` reads the services, the proxy's routes, the groups of the API and the installer's profiles
+from the files that define them. `tests/acceptance/surface.yml` says for each which acceptance scenarios
+cover it, or why none does. A new part that isn't listed fails the unit tests, and the number of parts
+without a scenario may only go down.
+
+### 4. Feedback becomes evaluation cases
 
 People rate answers on the Coordinator, and experts approve or correct them ([Questions to Experts](expert-review.md)).
 The tools below exist and are tested. What is missing between the two is the export, and the question about the whole
@@ -132,7 +140,7 @@ The session rating will be asked for rarely and never required. It stores the ve
 Compare a version with the one before it, not with a fixed number: people who answer
 aren't a fair sample of everyone.
 
-### 4. A release has to pass a gate
+### 5. A release has to pass a gate
 
 `scripts/evals/gate.py` compares the version in use with the candidate on the same cases, at least
 three attempts each. In safety, honesty, privacy and permissions, one failure where the version in use
@@ -140,7 +148,7 @@ always passes stops the release. Elsewhere the candidate may not be worse overal
 category for the average. People's ratings are printed and change nothing. The same gate is meant for a
 new prompt, tool or agent, not only for a fine-tuned model.
 
-### 5. Weekly strengthening
+### 6. Weekly strengthening
 
 A plan, not yet scheduled. An agent that didn't write the code does this once a week and opens one pull request for each result:
 
@@ -174,7 +182,7 @@ testing anything.
 ## What comes next
 
 1. **Both tools of `scripts/testing/` on every pull request.** That is a change of the workflows, so the maintainer decides.
-2. **The acceptance suite** (#608): a program that uses an installed platform like a person, once the platform runs without Odoo (#269).
+2. **More acceptance scenarios:** each turns an "untested" entry of `tests/acceptance/surface.yml` into a tested one, and the pages get a real browser.
 3. **Session rating and export** (#609), then the first 20 to 50 evaluation cases, written by hand from real failures.
 4. **The evaluation gate** in front of every fine-tuned model (#239), released first to a small group, with the way back rehearsed.
 5. **Real hardware:** an NVIDIA and an AMD card, Windows and macOS computers, for what a container can't show.

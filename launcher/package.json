@@ -4,7 +4,7 @@
   "engines": {
     "node": ">=22.12.0"
   },
-  "description": "NETTRADES Launcher \u2013 Sovereign AI Control Centre for Autonomous Enterprises",
+  "description": "NETTRADES Launcher – Sovereign AI Control Centre for Autonomous Enterprises",
   "main": "main.js",
   "homepage": "https://nettrades.ai",
   "author": {
@@ -15,21 +15,23 @@
   "scripts": {
     "start": "electron .",
     "build": "electron-builder",
+    "bundle:dictionaries": "node build-scripts/fetch-dictionaries.js",
     "bundle:node": "bash ../scripts/build-node-bundle.sh all",
-    "prebuild:win": "bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh win-x64",
+    "prebuild:win": "npm run bundle:dictionaries && bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh win-x64",
     "prebuild:mac": "bash ../scripts/build-node-bundle.sh mac-arm64",
-    "prebuild:linux": "bash ../scripts/build-node-bundle.sh linux-x64",
-    "prebuild:linux-arm64": "bash ../scripts/build-node-bundle.sh linux-arm64",
+    "prebuild:linux": "npm run bundle:dictionaries && bash ../scripts/build-node-bundle.sh linux-x64",
+    "prebuild:linux-arm64": "npm run bundle:dictionaries && bash ../scripts/build-node-bundle.sh linux-arm64",
     "build:win": "electron-builder --win --x64 --publish never",
     "build:mac": "electron-builder --mac --arm64 --publish never",
     "build:linux": "electron-builder --linux --x64 --publish never",
     "build:linux-arm64": "electron-builder --linux --arm64 --publish never",
-    "prebuild:all": "bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
+    "prebuild:all": "npm run bundle:dictionaries && bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
     "build:all": "electron-builder -mwl --publish never",
-    "prerelease": "bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
+    "prerelease": "npm run bundle:dictionaries && bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
     "release": "electron-builder -mwl --publish always",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test \"test/*.test.js\"",
+    "test:every-screen": "electron test-e2e/every-screen.js",
     "test:csp": "electron test-e2e/csp-smoke.js",
     "test:model-source": "electron test-e2e/model-source-screen.js",
     "test:models": "electron test-e2e/models.js",
@@ -40,12 +42,26 @@
     "test:chat-stream": "electron test-e2e/chat-stream.js",
     "test:mode-switch": "electron test-e2e/mode-switch.js",
     "test:model-rule": "electron test-e2e/model-rule.js",
+    "test:sign-in": "electron test-e2e/sign-in.js",
     "test:chat-box": "electron test-e2e/chat-box.js",
+    "test:saved-chats": "electron test-e2e/saved-chats.js",
+    "test:chat-rules": "electron test-e2e/chat-rules.js",
+    "test:major-version": "electron test-e2e/major-version.js",
     "test:update-notice": "electron test-e2e/update-notice.js",
     "test:web-pages": "electron test-e2e/web-pages.js",
     "test:web-chat": "electron test-e2e/web-chat.js",
+    "test:web-conversations": "electron test-e2e/web-conversations.js",
+    "test:web-reading": "electron test-e2e/web-reading.js",
+    "test:web-api-docs": "electron test-e2e/web-api-docs.js",
     "test:web-experts": "electron test-e2e/web-experts.js",
     "test:web-bell": "electron test-e2e/web-bell.js",
+    "test:web-mail": "electron test-e2e/web-mail.js",
+    "test:web-backups": "electron test-e2e/web-backups.js",
+    "test:web-cluster": "electron test-e2e/web-cluster.js",
+    "test:web-models": "electron test-e2e/web-models.js",
+    "test:web-wireguard": "electron test-e2e/web-wireguard.js",
+    "test:web-documents": "electron test-e2e/web-documents.js",
+    "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {
@@ -53,10 +69,7 @@
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
-    "sudo-prompt": "^9.2.1",
-    "electron-updater": "^6.8.12",
-    "bonjour": "^3.5.0",
-    "axios": "^1.23.0"
+    "electron-updater": "^6.8.12"
   },
   "build": {
     "appId": "ai.nettrades.launcher",
@@ -68,13 +81,14 @@
     },
     "files": [
       "main.js",
+      "main/**",
+      "page/**",
+      "styles/**",
+      "mark.svg",
       "preload.js",
       "index.html",
       "chat-view.js",
-      "page-actions.js",
-      "page.js",
-      "compose-gpu.js",
-      "log-throttle.js",
+      "chat-stream.js",
       "markdown.js",
       "node-daemon.js",
       "updater.js",
@@ -114,6 +128,18 @@
       "fairness-admin.css",
       "connections-admin.js",
       "connections-admin.css",
+      "mail-admin.js",
+      "cluster-admin.js",
+      "models-admin.js",
+      "wireguard-admin.js",
+      "backups-admin.js",
+      "conversations-admin.js",
+      "conversations-admin.css",
+      "conversations-access.js",
+      "nodes-admin.js",
+      "nodes-admin.css",
+      "updates-admin.js",
+      "updates-admin.css",
       "usage-view.js",
       "usage-view.css",
       "deploy-control.js",
@@ -122,6 +148,7 @@
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",
+      "sign-in.js",
       "platform-nodes.js",
       "view-level.js",
       "first-run.js",
@@ -131,10 +158,9 @@
       "modelscope-mirror.js",
       "policy-view.js",
       "model-source.js",
-      "coordinator-url.js",
       "app-keys.js",
+      "spelling.js",
       "worker-install.js",
-      "privileged-helper.js",
       "enrolment-tokens.js",
       "build-resources/icon.png"
     ],
@@ -182,6 +208,16 @@
       }
     ],
     "win": {
+      "extraResources": [
+        {
+          "from": "resources/dictionaries",
+          "to": "dictionaries"
+        },
+        {
+          "from": "licences/dictionaries",
+          "to": "dictionaries"
+        }
+      ],
       "target": [
         "nsis",
         "portable"
@@ -222,6 +258,16 @@
       "entitlementsInherit": "build-resources/entitlements.mac.plist"
     },
     "linux": {
+      "extraResources": [
+        {
+          "from": "resources/dictionaries",
+          "to": "dictionaries"
+        },
+        {
+          "from": "licences/dictionaries",
+          "to": "dictionaries"
+        }
+      ],
       "target": [
         "AppImage",
         "deb"

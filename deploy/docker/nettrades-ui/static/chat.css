@@ -103,6 +103,15 @@ body {
     display: flex; align-items: center; gap: 8px;
 }
 .new-chat:hover { background: var(--accent); }
+.new-unrecorded {
+    margin: 0 16px 12px; padding: 8px 16px; text-align: left; font: inherit; font-size: 0.85rem;
+    background: transparent; color: var(--text); cursor: pointer;
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.new-unrecorded[hidden] { display: none; }
+.unrecorded #chat-title::before { content: '🕶 '; }
+.unrecorded .input-wrap { border-style: dashed; }
+.new-unrecorded:hover { background: var(--bg-hover); }
 .conversations { flex: 1; overflow-y: auto; padding: 8px 12px; }
 .conv-item {
     padding: 10px 14px; border-radius: var(--radius-sm);
@@ -314,6 +323,22 @@ details.reasoning[open] summary { margin-bottom: 6px; }
     cursor: pointer; font-size: 16px;
 }
 .attach-btn:hover, .voice-btn:hover { background: var(--bg-hover); color: var(--text); }
+.documents-btn { width: auto; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+.documents-btn[hidden] { display: none; }
+.documents-btn[aria-pressed="true"] { background: var(--bg-hover); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+@media (max-width: 640px) { .documents-btn span { display: none; } }
+
+/* Where an answer comes from (sources.js). */
+.source-number { padding: 0 3px; border: 0; background: none; color: var(--accent); font: inherit; font-size: 0.85em; cursor: pointer; }
+.source-number:hover { text-decoration: underline; }
+.sources { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 0.85rem; }
+.sources h4 { margin: 0 0 4px; font-size: 0.85rem; color: var(--text-muted); }
+.sources details { margin: 4px 0; overflow-wrap: anywhere; }
+.sources summary { cursor: pointer; }
+.sources blockquote { margin: 6px 0; padding-inline-start: 10px; border-inline-start: 3px solid var(--border); white-space: pre-wrap; max-height: 260px; overflow-y: auto; }
+.sources a { color: var(--accent); }
+.source-found { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
 .voice-btn.recording { color: var(--danger); animation: pulse 1s infinite; }
 
 .send-btn {
@@ -400,8 +425,14 @@ details.reasoning[open] summary { margin-bottom: 6px; }
     .input-area { padding: 10px 12px 12px; }
     .model-select { max-width: 130px; }
 }
+/* Who answers, and in which workspace, get a line of their own. */
+@media (max-width: 640px) {
+    .header { height: auto; min-height: var(--header-h); flex-wrap: wrap; gap: 8px; padding: 10px; }
+    .header-left { flex: 1 1 calc(100% - 220px); }
+    .header-right { display: contents; }
+    .header .model-select { order: 1; flex: 1 1 40%; min-width: 0; max-width: none; }
+}
 @media (max-width: 480px) {
-    .header { padding: 0 10px; }
     .header-left h1 { font-size: 0.9rem; }
     .icon-btn, .attach-btn, .voice-btn { width: 32px; height: 32px; }
     .send-btn { width: 36px; height: 36px; }

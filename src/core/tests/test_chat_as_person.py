@@ -44,6 +44,8 @@ def people(coordinator):
     other = run(
         dsn, lambda p: tenancy.create_workspace(p, "Research", changed_by="t")
     )  # fmt: skip
+    # The questions here belong to no conversation.
+    api.allow_chats_without_a_record(dsn)
     return client, dsn, mia, mia_id, default, other["workspace_id"]
 
 

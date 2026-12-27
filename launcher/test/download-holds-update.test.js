@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = require('./page-source').mainSource();
 
 // The body of each registerSafe('name', ...) handler, up to the next one.
 function handlers() {

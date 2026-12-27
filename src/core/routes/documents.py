@@ -6,10 +6,13 @@ and document_search.py do the work.
   POST /documents/read?name=report.docx   the document as the body, as it is
   POST /documents/search      {"question": "...", "limit": 8}; "file_ids":
                               only in these documents
+  GET  /documents             the documents of the workspace, the newest
+                              first, each with how far it is; ?limit=1..200,
+                              ?before= for the next page
   GET  /documents/{file_id}   how far an uploaded document is
 
 What /read answers has the text in parts, each with its page (or slide, or
-sheet) and the heading above it. Nothing is stored. The other two are about the
+sheet) and the heading above it. Nothing is stored. The others are about the
 documents that were uploaded to a workspace with POST /files, for its members,
 as in routes/files.py. For signed-in people and for services with the service
 key; application keys don't work here.
@@ -21,7 +24,9 @@ from starlette.requests import ClientDisconnect
 
 import document_search
 import documents
+import files
 import settings
+import tenancy
 from identity import access as identity_access
 from routes._shared import infra_pool
 from routes.files import refusal, workspace_of
@@ -87,6 +92,44 @@ async def search_documents(
     except Exception as e:
         raise refusal(e) from None
     return {"passages": found}
+
+
+@router.get("")
+async def list_documents(
+    request: Request,
+    limit: int = Query(50, ge=1, le=files.MAX_LIST),
+    before: str | None = Query(None, max_length=40),
+    workspace_id: str = Depends(workspace_of),
+):
+    """The documents of the workspace, the newest first. state, reason: how
+    far each is, as in GET /documents/{file_id}."""
+    pool = infra_pool(request)
+    try:
+        found, following = await files.current().page(
+            pool, workspace_id, kind="document", limit=limit, before=before
+        )
+        states = await document_search.states(
+            pool, workspace_id, [f["file_id"] for f in found]
+        )
+        names = await tenancy.names_of(pool, {f["created_by"] for f in found})
+    except Exception as e:
+        raise refusal(e) from None
+    # One without a state was uploaded before documents were searched.
+    unknown = {"state": "failed", "reason": "upload it again to find it"}
+    return {
+        "documents": [
+            {
+                **{k: f[k] for k in ("file_id", "name", "size", "created_at")},
+                "created_by_name": names.get(f["created_by"], ""),
+                **{
+                    k: states.get(f["file_id"], unknown).get(k)
+                    for k in ("state", "reason", "without_text", "cut", "by_meaning")
+                },
+            }
+            for f in found
+        ],
+        "next": following,
+    }
 
 
 @router.get("/{file_id}")

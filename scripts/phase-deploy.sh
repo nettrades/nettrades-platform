@@ -442,11 +442,9 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
     chmod 700 "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
 
-    # Host folders under the home directory that docker-compose.yaml
-    # bind-mounts (~/.nettrades/backups). They are made here, as the
-    # installing user, before the first "compose up": when one is missing,
-    # the Docker daemon makes it as root, ~/.nettrades then belongs to root,
-    # and the installer's own writes under it fail with "Permission denied".
+    # Where backup.sh writes. A service that mounts a folder of the home
+    # directory needs it made here too, as the installing user: Docker would
+    # make a missing one as root.
     mkdir -p "$HOME/.nettrades/backups"
 
     # rpc.env carries the Coordinator's orders to the engine of its RPC
@@ -986,22 +984,17 @@ EOF
     fi
     safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
 
-    log_step "Restarting LangGraph to apply new inference settings..."
-
-    if ! timeout 120s docker compose restart langgraph-server; then
-        log_warning "Timeout or failure restarting langgraph-server. Attempting to recreate..."
-        docker compose stop langgraph-server
-        docker compose rm -f langgraph-server
-        nettrades_compose up -d langgraph-server
-        log_info "LangGraph container recreated."
-    else
-        log_success "LangGraph restarted successfully."
-    fi
+    # "up", not "restart": Compose reads .env only when it makes a container.
+    # When nothing in it has changed, the container that runs stays. The export,
+    # because Compose takes a value of the environment before the one in .env.
+    log_step "Giving the Coordinator its inference settings..."
+    export LLM_BASE_URL OPENAI_API_KEY DYNAMO_API_KEY
+    nettrades_compose up -d --no-deps langgraph-server
 
     sleep 7
 
-    # After restarting LangGraph, re-check Dynamo and update .env if needed
-    log_step "Re-verifying inference backend after LangGraph restart..."
+    # After LangGraph has started, re-check Dynamo and update .env if needed
+    log_step "Checking the engine once more..."
     if [[ -z "$OWN_MODEL_SERVER" ]] && grep -q "200" < <(curl -s -o /dev/null -w "%{http_code}" http://localhost:8001/v1/models \
            -H "Authorization: Bearer $DYNAMO_API_KEY"); then
         MODEL_LIST=$(curl -s -H "Authorization: Bearer $DYNAMO_API_KEY" http://localhost:8001/v1/models)
@@ -1012,7 +1005,7 @@ EOF
             OPENAI_API_KEY="dummy"
             safe_sed_replace "$ENV_FILE" "LLM_BASE_URL" "$LLM_BASE_URL"
             safe_sed_replace "$ENV_FILE" "OPENAI_API_KEY" "$OPENAI_API_KEY"
-            docker compose restart langgraph-server
+            nettrades_compose up -d --no-deps langgraph-server
         fi
     fi
 

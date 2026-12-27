@@ -87,11 +87,15 @@ from pydantic import (
     ValidationError,
 )
 
+import agent_memory
+import alerts
 import application_keys
+import audit_chain
 import changes
 import cluster_models
 import cluster_store
 import connections
+import conversations
 import db
 import document_search
 import documents
@@ -99,6 +103,7 @@ import embeddings
 import files
 import inference_providers
 import jobs
+import mail
 import model_rules
 import node_enrolment
 import node_policy
@@ -117,6 +122,7 @@ import usage
 from governance import fairness
 from identity import access as identity_access
 from identity import accounts as identity_accounts
+from identity import erasure as identity_erasure
 from identity import tokens as identity_tokens
 from middleware import metrics_middleware
 from middleware.auth import ServiceKeyAuthMiddleware
@@ -130,10 +136,15 @@ from node_health import get_health_monitor
 # Route modules (preserved from original)
 # -----------------------------------------------------------------------------
 from routes import (
+    api_description_router,
     application_keys_router,
     assistants_router,
     audit_router,
+    backups_router,
     connections_router,
+    conversation_access_router,
+    conversation_rules_router,
+    conversations_router,
     documents_router,
     fairness_router,
     files_router,
@@ -144,8 +155,10 @@ from routes import (
     jobs_router,
     key_files_router,
     knowledge_router,
+    mail_router,
     metrics_router,
     model_rules_router,
+    model_store_router,
     notifications_router,
     people_router,
     ratings_router,
@@ -154,7 +167,9 @@ from routes import (
     runs_router,
     service_accounts_router,
     settings_router,
+    sign_in_router,
     threads_router,
+    updates_router,
     usage_router,
     wireguard_router,
     workspaces_router,
@@ -173,16 +188,17 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, sta
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-# /health, /ready and /metrics must always be reachable by the container
-# orchestrator. Keep in step with middleware/auth.py _public_paths().
-PUBLIC_PATHS = {"/health", "/ready", "/metrics"}
-
 from middleware.auth import (  # noqa: E402  (shared with ServiceKeyAuthMiddleware)
+    WHERE_TO_SIGN_IN,
     auth_bypassed,
     extract_presented_key,
     key_is_weak,
     key_matches,
 )
+
+# /health, /ready and /metrics must always be reachable by the container
+# orchestrator. Keep in step with middleware/auth.py _public_paths().
+PUBLIC_PATHS = {"/health", "/ready", "/metrics", WHERE_TO_SIGN_IN}
 
 # Administration routes accept the service key or a Keycloak access token
 # (#261, identity/access.py). Reading needs one of READ_ROLES, changing
@@ -295,15 +311,21 @@ async def _load_node_inventory_into_monitor(pool=None):
 # one makes its jobs known.
 JOB_MODULES = (
     retention,
+    audit_chain,
+    alerts,
     files,
     reviews,
     ratings,
     identity_accounts,
+    identity_erasure,
     application_keys,
     fairness,
     usage,
     connections,
+    mail,
     document_search,
+    conversations,
+    agent_memory,
 )
 
 
@@ -378,6 +400,10 @@ async def lifespan(app: FastAPI):
     # The organisation's business systems (#267), asked through the Connector
     # Gateway. Nothing waits for it here.
     connections.configure_from(os.environ)
+    # Signs the record of changes (#621). Nothing waits for it here.
+    audit_chain.configure_from(os.environ)
+    # The alerts of the monitoring (#624), when that module is on.
+    alerts.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.
     documents.configure_from(os.environ)
     # The engine that finds passages by what they mean, and this one neither.
@@ -422,6 +448,7 @@ async def lifespan(app: FastAPI):
         # One replica at a time: they may all start on a new database.
         async with db.alone(pools.infra, "checkpointer setup"):
             await checkpointer.setup()
+            await agent_memory.configure(pools.checkpoints)
         logger.info("AsyncPostgresSaver setup complete")
 
         # LangGraph raised NotImplementedError because the graph's checkpointer does not implement the async interface that ainvoke requires. (Bug in LangGraph)
@@ -570,6 +597,12 @@ app = FastAPI(
     description="AI orchestration service for autonomous enterprise platform",
     version="1.0.0",
     lifespan=lifespan,
+    # FastAPI's own pages load their scripts from another site. The web
+    # interface has a page for this (/developer), and routes/api_description.py
+    # decides who may read what is on it.
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 # Middleware.  Starlette's add_middleware() makes the LAST one added the
@@ -606,6 +639,7 @@ if _cors_origins:
 # Public routers — no API key required
 app.include_router(health_router)
 app.include_router(metrics_router)
+app.include_router(sign_in_router)
 
 # The agent routers callers use: an application key with the "agents" scope
 # (#179), or the service key. identity_access.require_access checks the key,
@@ -640,12 +674,22 @@ app.include_router(key_files_router)
 # Background jobs (#273): each route declares require_principal.
 app.include_router(jobs_router)
 app.include_router(audit_router)
+app.include_router(backups_router)
+app.include_router(model_store_router)
 app.include_router(settings_router)
+# What this API can do (#637): the route declares require_principal.
+app.include_router(api_description_router)
 app.include_router(first_page_router)
 # The files of the workspaces (#274): each route declares require_principal.
 app.include_router(files_router)
 # The text of a document (#281): the route declares require_principal.
 app.include_router(documents_router)
+# People's own conversations (#643): each route declares require_principal.
+app.include_router(conversations_router)
+# How long they are kept, and holds (#622).
+app.include_router(conversation_rules_router)
+# Reading those of others, with a right that one person gets for a time (#622).
+app.include_router(conversation_access_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)
@@ -664,15 +708,20 @@ app.include_router(workspaces_router)
 app.include_router(fairness_router)
 # How much the models are used (#272): each route declares require_principal.
 app.include_router(usage_router)
+# The updates of this Coordinator (#602): each route declares require_principal.
+app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)
+# The mail server for the notifications (#624): each route declares
+# require_principal.
+app.include_router(mail_router)
 
 
 # =============================================================================
 # NODE HEALTH ENDPOINTS
 # =============================================================================
-@app.get("/nodes")
+@app.get("/nodes", dependencies=[Depends(_reader)])
 async def list_nodes():
     """
     List every node registered with the health monitor, with its current
@@ -1273,12 +1322,15 @@ async def put_operational_mode(
 # NODE POLICY (issue #184, ADR-045 decision 8)
 # =============================================================================
 #   GET /node-policy   {api_formats: {chat_completions, responses, messages},
-#                       mode_lapse_seconds, model_source, changed_by,
-#                       changed_at}
+#                       mode_lapse_seconds, model_source, own_models,
+#                       changed_by, changed_at}
 #   PUT /node-policy   {api_formats: {...all three...}, mode_lapse_seconds,
-#                       model_source}
+#                       model_source, own_models}
 #                      model_source (#310): internet, catalogue or cache,
 #                      where the NODEs may get models.
+#                      own_models (#616): which models people may run there,
+#                      {choice: any, listed or fixed, models: [{name,
+#                      sha256}]}. Left out, it stays as it is.
 #                      Stores the policy and a change record in one
 #                      transaction; 503 if it could not be saved.
 # The NODEs receive it with each heartbeat answer and apply "stricter wins"
@@ -1291,11 +1343,24 @@ class _APIFormats(BaseModel):
     messages: bool
 
 
+class _OwnModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str = Field(min_length=1, max_length=200)
+    sha256: str = Field(pattern="^[0-9a-fA-F]{64}$")
+
+
+class _OwnModels(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    choice: Literal["any", "listed", "fixed"]
+    models: List[_OwnModel] = Field(max_length=node_policy.OWN_MODELS_MAX)
+
+
 class _NodePolicyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     api_formats: _APIFormats
     mode_lapse_seconds: int = Field(ge=node_policy.LAPSE_MIN, le=node_policy.LAPSE_MAX)
     model_source: Literal["internet", "catalogue", "cache"]
+    own_models: Optional[_OwnModels] = None
 
 
 def _node_policy_body(p: dict) -> dict:
@@ -1304,6 +1369,7 @@ def _node_policy_body(p: dict) -> dict:
         "api_formats": p["api_formats"],
         "mode_lapse_seconds": p["mode_lapse_seconds"],
         "model_source": p["model_source"],
+        "own_models": p["own_models"],
         "changed_by": p.get("changed_by", ""),
         "changed_at": at.isoformat() if at else None,
     }
@@ -1334,6 +1400,8 @@ async def put_node_policy(
         row = await node_policy.set_policy(
             pool, req.model_dump(), changed_by=caller.changed_by
         )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
     except Exception as e:
         _logger.error("NODE policy change not saved: %s", e)
         raise HTTPException(
@@ -1567,7 +1635,7 @@ async def identity_me(
 # Returns the supervisor's recent routing decisions so the Launcher can
 # show a live failover timeline. Ring-buffer backed; not persisted.
 # =============================================================================
-@app.get("/routing/events")
+@app.get("/routing/events", dependencies=[Depends(_reader)])
 async def routing_events(limit: int = 100):
     """Return the most recent routing events from the supervisor."""
     from supervisor import get_routing_events
@@ -1660,12 +1728,18 @@ async def list_rpc_models():
     return {"models": [m.public() for m in models], "unusable": unusable}
 
 
-@app.get("/rpc-clusters", dependencies=[Depends(_reader)])
-async def list_rpc_clusters():
+@app.get("/rpc-clusters")
+async def list_rpc_clusters(caller: identity_access.Caller = Depends(_reader)):
     pool = _require_infra_pool()
+    may_change = caller.kind != "principal" or identity_access.has_role(
+        caller.roles, ("admin",)
+    )
     try:
         clusters = await cluster_store.list_clusters(pool)
-        return {"clusters": [await _rpc_cluster_now(c) for c in clusters]}
+        return {
+            "clusters": [await _rpc_cluster_now(c) for c in clusters],
+            "may_change": may_change,
+        }
     except Exception as e:
         raise _cluster_error(e) from None
 

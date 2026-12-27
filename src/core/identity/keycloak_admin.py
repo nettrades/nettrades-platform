@@ -14,7 +14,7 @@ What it sets up:
   - client `nettrades-ui`: confidential, authorisation code with PKCE
     (S256), exact redirect URIs;
   - client `nettrades-launcher`: public, PKCE (S256), loopback redirects
-    (RFC 8252); used later by the Launcher;
+    (RFC 8252). It may ask to stay signed in (offline_access);
   - client `nettrades-people`: no sign-in flows; with its own secret the
     Coordinator makes accounts for the people it invites, and closes them
     (identity/accounts.py). Its one right is `manage-users` of this realm: it
@@ -96,6 +96,12 @@ REALM_SETTINGS: dict[str, Any] = {
     "refreshTokenMaxReuse": 0,
     "ssoSessionIdleTimeout": 1800,
     "ssoSessionMaxLifespan": 36000,
+    # A program on a person's own computer, the Launcher, stays signed in
+    # between two starts (offline_access): until two weeks without use, and 90
+    # days in any case. Closing an account ends it at once.
+    "offlineSessionIdleTimeout": 14 * 24 * 3600,
+    "offlineSessionMaxLifespanEnabled": True,
+    "offlineSessionMaxLifespan": 90 * 24 * 3600,
     "eventsEnabled": True,
     "eventsExpiration": 30 * 24 * 3600,
     "adminEventsEnabled": True,
@@ -594,6 +600,11 @@ class KeycloakAdmin:
 
     def end_sessions(self, user_id: str) -> None:
         self._call("POST", f"/realms/{REALM}/users/{quote(user_id)}/logout")
+
+    def remove_person(self, user_id: str) -> None:
+        """Delete the account. One that is gone already is fine."""
+        path = f"/realms/{REALM}/users/{quote(user_id)}"
+        self._call("DELETE", path, ok=(200, 204, 404))
 
     def set_enabled(self, user_id: str, enabled: bool) -> None:
         """Lets the person sign in, or not. Either way their sessions end: one

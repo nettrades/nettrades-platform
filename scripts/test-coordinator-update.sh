@@ -8,14 +8,16 @@
 #
 #     - a registry on this computer, and an "api" service with a one-shot
 #       "infra-migrate" service before it, the way the Coordinator has them;
-#     - releases 1.0.0 to 2.0.0, with scripts/release/coordinator_release.py
+#     - releases 1.0.0 to 3.0.0, with scripts/release/coordinator_release.py
 #       and scripts/sign-coordinator-release.sh and a key made for this run;
 #
 #   and then checks: a dry run changes nothing; 1.1.0 is installed; 1.2.0,
 #   whose service isn't healthy, goes back to 1.1.0; so does 1.3.0, whose
 #   migration fails, and 1.4.0, which is killed half way as in a power cut; a
 #   release with another signature is refused; a person can go back;
-#   2.0.0 waits until the administrator approves it, and 1.7.0 does not.
+#   2.0.0 waits until the administrator approves it, and 1.7.0 does not;
+#   3.0.0 is approved in the administration, whose program the updater starts
+#   in the container.
 #   The installation's data stays all the time.
 #
 #   Needs docker with buildx, go, openssl, git, python3 with yaml. Takes about
@@ -82,6 +84,10 @@ services:
       infra-migrate: { condition: service_completed_successfully }
     volumes: ["data:/data", "./greeting.txt:/www/greeting:ro"]
     environment: ["SECRET=${SECRET:?}"]
+  # In place of the Coordinator: its python keeps the report, and answers.
+  langgraph-server:
+    build: .
+    volumes: ["data:/data"]
 volumes:
   data:
 YAML
@@ -107,8 +113,13 @@ commit() { git -C "$SRC" add -A && git -C "$SRC" -c user.name=test -c user.email
 release() {
     local version="$1" extra="${2:-}" key="${3:-$WORK/key.pem}" out="$FEED/v$1" image
     mkdir -p "$WORK/image" "$out"
-    printf 'FROM busybox:1.37\nRUN mkdir -p /www /data && echo %s > /www/version\n%s\nCMD ["httpd","-f","-p","8080","-h","/www"]\n' \
+    printf 'FROM busybox:1.37\nRUN mkdir -p /www /data && echo %s > /www/version\nCOPY python /bin/python\n%s\nCMD ["httpd","-f","-p","8080","-h","/www"]\n' \
         "$version" "$extra" > "$WORK/image/Dockerfile"
+    cat > "$WORK/image/python" <<'SH'
+#!/bin/sh
+[ "$1" = update_console.py ] && cat > /data/report && cat /data/answer
+SH
+    chmod +x "$WORK/image/python"
     docker build -q -t "localhost:$PORT/api:$version" "$WORK/image" > /dev/null
     docker push -q "localhost:$PORT/api:$version" > /dev/null
     image="localhost:$PORT/api@$(docker buildx imagetools inspect "localhost:$PORT/api:$version" --format '{{.Manifest.Digest}}')"
@@ -120,7 +131,7 @@ release() {
     [[ ! -f "$FEED/coordinator-stable.json" ]] || more+=(--list "$FEED/coordinator-stable.json")
     [[ "$version" == 1.* ]] || more+=(--change "The greeting is another one.")
     python3 "$SRC/scripts/release/coordinator_release.py" "${more[@]}" --version "$version" --min-from-version 1.0.0 \
-        --disk-bytes 100000000 --percent 100 --image "api=$image" --image "infra-migrate=$image" \
+        --disk-bytes 100000000 --percent 100 --image "api=$image" --image "infra-migrate=$image" --image "langgraph-server=$image" \
         --updater "amd64=$WORK/updater-amd64" --updater "arm64=$WORK/updater-arm64" --out "$out"
     mv "$out/coordinator-stable.json" "$FEED/"
     bash "$REPO/scripts/sign-coordinator-release.sh" "$out" "$key" > /dev/null
@@ -214,5 +225,24 @@ bash "$ROOT/scripts/nettrades" updates --state="$STATE" --policy="$WORK/policy.j
 grep -q "version 2 by" "$WORK/log" || fail "nobody approved it"
 update upgrade || fail "2.0.0 was not installed"
 runs 2.0.0
+
+step "3.0.0 is approved in the administration"
+release 3.0.0
+inside() { bash "$ROOT/scripts/compose.sh" exec -T langgraph-server sh -c "$1" 2>> "$WORK/log"; }
+now="$(date -u +%FT%TZ)"
+inside "echo '{\"approval\":{\"major\":3,\"at\":\"$now\",\"by\":\"Ada\"},\"asked\":{\"what\":\"check\",\"at\":\"$now\",\"by\":\"Ada\"}}' > /data/answer"
+update run || fail "the timer's run failed"
+grep -q "Ada asked for a look. Version 3.0.0: an administrator approved it" "$WORK/log" || fail "the approval didn't arrive"
+runs 2.0.0
+inside "cat /data/report" > "$WORK/report"
+grep -q '"version":"3.0.0"' "$WORK/report" || fail "the administration doesn't know about 3.0.0"
+sleep 1
+now="$(date -u +%FT%TZ)"
+inside "echo '{\"asked\":{\"what\":\"install\",\"at\":\"$now\",\"by\":\"Ada\"}}' > /data/answer"
+update run || fail "3.0.0 was not installed"
+runs 3.0.0
+inside "cat /data/report" > "$WORK/report"
+grep -q '"installed":"3.0.0"' "$WORK/report" || fail "the administration doesn't know that 3.0.0 is installed"
+
 bash "$ROOT/scripts/nettrades-updater" status --state="$STATE" --policy="$WORK/policy.json"
 printf '\nAll updates behaved as they should.\n'

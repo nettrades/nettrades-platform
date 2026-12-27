@@ -12,7 +12,7 @@
 //   list with that single entry, and only for the Launcher's own page
 //   (window-guard.js isAppPage). Everything else is refused.
 //
-//   main.js installs it with session.setPermissionRequestHandler (a page
+//   the main process installs it with session.setPermissionRequestHandler (a page
 //   asks), setPermissionCheckHandler (a page checks whether it already may)
 //   and setDevicePermissionHandler (HID, serial, USB device access).
 //
@@ -31,7 +31,7 @@ const ALLOWED_PERMISSIONS = Object.freeze(['clipboard-sanitized-write']);
 
 // True when `permission`, asked for by the page at `requestingUrl`, may be
 // granted. `appUrl` is the Launcher page's own file: URL (APP_PAGE_URL in
-// main.js); `platform` only matters for Windows path comparison.
+// the main process); `platform` only matters for Windows path comparison.
 function isPermissionAllowed(permission, requestingUrl, appUrl, platform = process.platform) {
     if (!ALLOWED_PERMISSIONS.includes(permission)) return false;
     return isAppPage(requestingUrl, appUrl, platform);

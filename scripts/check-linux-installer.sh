@@ -53,7 +53,7 @@ check_resources() { # <label> <resources dir>
     if [[ -s "$res/node/VERSION" ]]; then ok "$label: node/VERSION = $(cat "$res/node/VERSION")"; else bad "$label: node/VERSION missing"; fi
     if [[ -f "$res/app-update.yml" ]]; then ok "$label: app-update.yml"; else bad "$label: app-update.yml missing (no auto-update feed)"; fi
     local listing; listing="$(asar_list "$res/app.asar")"
-    for f in /main.js /node-daemon.js /updater.js; do
+    for f in /main.js /main/node.js /page/start.js /styles/base.css /node-daemon.js /updater.js; do
         if grep -qx "$f" <<<"$listing"; then ok "$label: app.asar$f"; else bad "$label: app.asar$f missing"; fi
     done
 }

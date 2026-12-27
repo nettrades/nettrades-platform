@@ -90,6 +90,8 @@ class ComputeClassTest(unittest.TestCase):
             "launcher/README.md",
             "launcher/test/node-daemon.test.js",
             "launcher/test/page-source.js",
+            "launcher/test-e2e/every-screen.js",
+            "launcher/styles/base.css",
         ]:
             self.assertEqual(self.c(f), 1, f)
 
@@ -97,14 +99,14 @@ class ComputeClassTest(unittest.TestCase):
         # Every script and page the Launcher ships runs in an app that holds
         # the NODE's token and installs updates (#231).
         for f in [
-            "launcher/page.js",
+            "launcher/page/start.js",
             "launcher/index.html",
-            "launcher/page-actions.js",
-            "launcher/compose-gpu.js",
+            "launcher/page/services.js",
+            "launcher/main/node.js",
             "launcher/app-keys.js",
             "launcher/ipc-validate.js",
             "launcher/selling-view.js",
-            "launcher/coordinator-url.js",
+            "launcher/main/coordinator.js",
             "launcher/coordinator-api.js",
             "launcher/updater.js",
             "launcher/update-signature.js",

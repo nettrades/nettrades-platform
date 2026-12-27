@@ -1,0 +1,189 @@
+# =============================================================================
+# FILE: src/core/model_store.py
+# PURPOSE:
+#   The models on the Coordinator's server, for its administrator (#617), on the
+#   tables of migration 0051: which are there, download one of the Launcher's
+#   catalogue, pause it and go on, and delete one.
+#
+#   WHO DOES WHAT. The Coordinator can only read the models.
+#   scripts/model-console.py runs on the server and comes for the orders
+#   (server_orders.py). While it downloads, it comes every few seconds. The
+#   catalogue comes with its report, so there is one, launcher/model-catalog.json.
+#
+#   100% SOVEREIGN AI. Nothing is downloaded unless an administrator asks for it
+#   here, and it is recorded who did.
+#
+#   DELETING. A model that a cluster or an engine of the server is set to is not
+#   deleted. That is looked at twice: when it is asked for, and when the server
+#   takes the order with it.
+#
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# =============================================================================
+from __future__ import annotations
+
+import datetime as dt
+import secrets
+from typing import Any, Optional
+
+from psycopg.rows import dict_row
+
+import notifications
+import server_orders
+from server_orders import Conflict, Invalid
+
+ORDERS = ("get", "pause", "go_on", "cancel", "delete")
+SILENT_AFTER = dt.timedelta(minutes=15)
+LINK = "/admin?tab=store"
+_desk = server_orders.Desk("nettrades_model_store")
+
+
+def _is_report(report: dict) -> bool:
+    going = report["download"]
+    return (
+        all(
+            isinstance(m["file"], str) and isinstance(m["used_by"], list)
+            for m in report["models"]
+        )
+        and all(
+            isinstance(m["id"], str) and isinstance(m["file"], str)
+            for m in report["catalogue"]
+        )
+        and (going is None or isinstance(going["state"], str))
+    )
+
+
+def read_report(raw: bytes) -> dict:
+    return server_orders.read_report(raw, "model-console.py", _is_report)
+
+
+async def _clusters(cur) -> dict[str, str]:
+    """The clusters that are set to a file: {file: names}."""
+    await cur.execute(
+        "SELECT model_file, string_agg(name, ', ' ORDER BY name) AS names"
+        " FROM nettrades_rpc_cluster WHERE model_file <> '' GROUP BY model_file"
+    )
+    return {row["model_file"]: row["names"] for row in await cur.fetchall()}
+
+
+def _of(report: Optional[dict], file: Any) -> Optional[dict]:
+    models = (report or {}).get("models", [])
+    return next((m for m in models if m["file"] == file), None)
+
+
+async def overview(pool) -> dict:
+    """Everything the screen shows."""
+    async with pool.connection() as conn:
+        cur = conn.cursor(row_factory=dict_row)
+        row, clusters = await _desk.row(cur), await _clusters(cur)
+    report, at = row["report"], row["reported_at"]
+    for model in (report or {}).get("models", []):
+        model["cluster"] = clusters.get(model["file"])
+    now = dt.datetime.now(dt.timezone.utc)
+    return {
+        "server": report is not None,
+        "silent": at is not None and now - at > SILENT_AFTER,
+        "reported_at": at and at.isoformat(),
+        "report": report,
+        "result": row["result"],
+        "asked": await server_orders.shown(pool, row, "model"),
+    }
+
+
+def _why_not(report: dict, what: str, model: Any, clusters: dict) -> str:
+    """Why the order can't be done now, or nothing."""
+    going = report["download"]
+    if what == "get":
+        known = next((m for m in report["catalogue"] if m["id"] == model), None)
+        if known is None:
+            raise Invalid("this model isn't in the catalogue")
+        if going:
+            return "one model is downloaded at a time"
+        if _of(report, known["file"]):
+            return "this model is on the server already"
+    elif what == "delete":
+        there = _of(report, model)
+        if there is None:
+            raise Invalid("this model isn't on the server")
+        if model in clusters:
+            return f"it is the model of a cluster: {clusters[model]}"
+        if there["used_by"]:
+            return "an engine of the server loads it at its start"
+    else:
+        if model is not None:
+            raise Invalid(f"{what} needs no model")
+        if not going:
+            return "nothing is being downloaded"
+        if what == "pause" and going["state"] != "runs":
+            return "the download has stopped already"
+        if what == "go_on" and going["state"] == "runs":
+            return "the download is going on already"
+    return ""
+
+
+async def ask(pool, what: Any, *, model: Any = None, changed_by: str) -> None:
+    """The order for the server's next visit."""
+    if what not in ORDERS:
+        raise Invalid("what must be one of: " + ", ".join(ORDERS))
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        row = await _desk.row(cur, lock=True)
+        report = row["report"]
+        if report is None:
+            raise Conflict("the model program of the server hasn't come yet")
+        if row["asked"]:
+            raise Conflict("the server has an order already")
+        if why := _why_not(report, what, model, await _clusters(cur)):
+            raise Conflict(why)
+        order = {"id": secrets.token_hex(8), "what": what, "model": model}
+        await _desk.ask(cur, order, changed_by)
+        target = model or report["download"]["model"]
+        await _desk.record(cur, what, target, {}, changed_by)
+
+
+async def take_back(pool, *, changed_by: str) -> None:
+    """Takes back an order that the server hasn't come for."""
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        row = await _desk.row(cur, lock=True)
+        if not row["asked"]:
+            raise Conflict("there is no order")
+        await _desk.record(cur, "take_back", row["asked"]["what"], {}, changed_by)
+        await _desk.done(cur)
+
+
+async def _tell(cur, before: Optional[dict], going: Optional[dict]) -> None:
+    """A download can take hours: the administrators hear once that it failed."""
+    was = (before or {}).get("download") or {}
+    if not going or going["state"] != "failed" or was.get("state") == "failed":
+        return
+    await notifications.notify(
+        cur,
+        kind="job_failed",
+        severity="warning",
+        title="A model wasn't downloaded",
+        body=str(going.get("name") or going.get("model") or "")[:200],
+        link=LINK,
+        roles=["admin"],
+    )
+
+
+async def exchange(pool, report: dict) -> dict:
+    """Keeps the server's report, and returns its order."""
+    result = report.pop("result", None)
+    async with pool.connection() as conn, conn.transaction():
+        cur = conn.cursor(row_factory=dict_row)
+        row = await _desk.came(cur, report)
+        if result and row["asked"] and row["asked"]["id"] == result.get("id"):
+            await _desk.result(cur, result)
+            await _desk.done(cur)
+        await _tell(cur, row["report"], report["download"])
+        order = await _desk.order(cur)
+        if order and order["what"] == "delete":
+            used = (await _clusters(cur)).get(order["model"])
+            if used:
+                now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+                why = {"ok": False, "code": "in_use", "detail": used, "at": now}
+                await _desk.result(cur, {**order, **why})
+                await _desk.done(cur)
+                order = None
+    return {"order": order}

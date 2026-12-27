@@ -1,0 +1,114 @@
+/* =============================================================================
+   FILE: launcher/styles/chat.css
+   PURPOSE:
+     The chat (chat-view.js), and an answer with its formatting (markdown.js).
+     It takes the height of the window: only the messages scroll, and the
+     message box stays in view. In a wide window everything keeps to a column
+     in the middle, so lines stay short enough to read.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.chat-container { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+#tab-chat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.chat-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.chat-controls label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.chat-controls select { max-width: 300px; font-weight: 500; }
+.chat-controls > button:last-child { margin-inline-start: auto; }
+.chat-both { display: flex; flex: 1; min-height: 0; }
+.chat-talk { --column: max(20px, calc((100% - 860px) / 2)); display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+
+/* The saved chats beside it (page/saved-chats.js). */
+.saved-chats { display: flex; flex: none; flex-direction: column; gap: 10px; width: 236px; padding: 12px 10px; border-inline-end: 1px solid var(--border); }
+.saved-chats[hidden] { display: none; }
+.saved-chats input { width: 100%; }
+.saved-list { flex: 1; min-height: 0; overflow-y: auto; }
+.saved-list h3 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.saved-list h3:first-child { margin-top: 2px; }
+.saved-list ul { margin: 0; padding: 0; list-style: none; }
+.saved-list li { display: flex; align-items: center; border-radius: var(--radius-small); }
+.saved-list li:hover { background: var(--hover); }
+.saved-list li.open { background: var(--tint); }
+.saved-list li button { font: inherit; color: inherit; background: none; border: 0; border-radius: var(--radius-small); cursor: pointer; }
+.saved-list .saved-open { flex: 1; min-width: 0; padding: 8px; overflow: hidden; font-size: 13px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.saved-list .saved-delete { min-width: 28px; min-height: 28px; font-size: 12px; color: var(--muted); opacity: 0; }
+.saved-list li:hover .saved-delete, .saved-list li.open .saved-delete, .saved-list .saved-delete:focus-visible { opacity: 1; }
+.saved-list .saved-delete:hover { color: var(--danger); }
+.saved-list > .btn-plain { margin: 12px 8px; font-size: 13px; }
+.saved-note { padding: 6px 8px; font-size: 13px; color: var(--muted); }
+.saved-note.bad { color: var(--warning); }
+.saved-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 0 8px; font-size: 13px; }
+.saved-foot .saved-note { flex-basis: 100%; padding: 0; font-size: 12px; }
+.saved-chats > .btn-plain { padding: 0 8px; font-size: 13px; text-align: start; }
+.saved-chats .saved-pick { flex: none; width: 16px; margin: 0 0 0 8px; }
+.chat-unsaved { padding: 8px 14px; font-size: 13px; color: var(--muted); border-bottom: 1px dashed var(--border); }
+.chat-temperature { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+
+.chat-messages { display: flex; flex: 1; flex-direction: column; gap: 14px; min-height: 0; padding: 22px var(--column); overflow-y: auto; }
+.chat-messages > * { flex: none; }
+.message { max-width: 82%; padding: 11px 16px; border-radius: 14px; }
+.message.message-user { align-self: flex-end; color: var(--on-primary); background: var(--primary); border-end-end-radius: 4px; }
+.message.message-assistant { align-self: stretch; max-width: 100%; padding-inline: 2px; }
+.message.message-error { padding-inline: 16px; background: var(--tint-bad); }
+.message .message-text { line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* What is said in a chat can be selected and copied. */
+.message-text, .message-note, .message-thinking-text { user-select: text; cursor: text; }
+.message .message-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.message.message-user .message-foot, .message.message-user .message-action { color: inherit; }
+.md .md-copy, .message .message-action { padding: 2px 8px; font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; border-radius: 5px; cursor: pointer; }
+.md .md-copy:hover, .message .message-action:hover { color: var(--text); background: var(--hover); }
+.message.message-user .message-action:hover { color: inherit; background: rgba(255, 255, 255, 0.18); }
+.message .message-note { margin-top: 6px; font-size: 13px; color: var(--muted); }
+.message .message-note:empty { display: none; }
+.message.message-waiting .message-text, .message.message-waiting .message-foot { display: none; }
+.message.message-waiting .message-note { margin-top: 0; font-size: 14px; animation: wait 1.6s infinite; }
+@keyframes wait { 50% { opacity: 0.55; } }
+/* What a reasoning model thinks, folded over its answer. */
+.message .message-thinking { margin-bottom: 8px; font-size: 13px; color: var(--muted); }
+.message .message-thinking summary { cursor: pointer; }
+.message .message-thinking-text { max-height: 240px; margin-top: 6px; padding-inline-start: 12px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-inline-start: 2px solid var(--border); }
+
+.welcome-message { max-width: 500px; margin: auto; padding: 24px; text-align: center; color: var(--muted); }
+.welcome-message h3 { margin-bottom: 8px; font-size: 22px; color: var(--text); }
+.welcome-message button { margin-top: 18px; }
+
+.chat-editing { display: flex; align-items: center; gap: 12px; padding: 6px var(--column); font-size: 13px; color: var(--warning); }
+.chat-input-container { display: flex; align-items: flex-end; gap: 8px; margin: 0 var(--column); padding: 8px; background: var(--panel); border: 1px solid var(--edge); border-radius: 14px; }
+.chat-input-container:focus-within { border-color: var(--blue); }
+.chat-input-container textarea {
+    flex: 1; min-height: 40px; max-height: 33vh; padding: 9px 10px; line-height: 1.5; resize: none; background: transparent; border: 0; outline: none;
+    /* The box grows with what is typed, up to a third of the window. */
+    field-sizing: content;
+}
+.chat-input-container button { min-height: 40px; padding: 8px 20px; font: inherit; font-weight: 600; color: var(--on-primary); background: var(--primary); border: 0; border-radius: 9px; cursor: pointer; }
+.chat-input-container button:hover:not(:disabled) { background: var(--primary-hover); }
+.chat-input-container button:disabled { opacity: 0.45; cursor: default; }
+.chat-where { padding: 8px var(--column) 12px; font-size: 12px; text-align: center; color: var(--muted); }
+
+/* An answer: the elements that markdown.js makes. */
+.message .md { white-space: normal; overflow-wrap: break-word; }
+.md > * + *, .md li > * + *, .md blockquote > * + * { margin-top: 10px; }
+.md h1 { font-size: 20px; }
+.md h2 { font-size: 18px; }
+.md h3 { font-size: 16px; }
+.md h4, .md h5, .md h6 { font-size: 14px; }
+.md > * + h1, .md > * + h2, .md > * + h3 { margin-top: 18px; }
+.md ul, .md ol { padding-inline-start: 26px; }
+.md li + li, .md li > ul, .md li > ol { margin-top: 4px; }
+.md blockquote { padding-inline-start: 12px; color: var(--muted); border-inline-start: 3px solid var(--border); }
+.md hr { border: 0; border-top: 1px solid var(--border); }
+.md a { cursor: pointer; }
+.md .md-site { font-size: 12px; color: var(--muted); }
+.md code, .md .md-math { font-family: ui-monospace, 'Cascadia Mono', Consolas, Menlo, 'DejaVu Sans Mono', monospace; font-size: 13px; }
+.md code { padding: 1px 5px; background: var(--raised); border-radius: 4px; }
+.md div.md-math { overflow-x: auto; white-space: pre; }
+.md .md-code { overflow: hidden; background: var(--code); border: 1px solid var(--border); border-radius: 9px; }
+.md .md-code-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 13px; font-size: 12px; user-select: none; cursor: default; color: var(--muted); border-bottom: 1px solid var(--border); }
+.md .md-code pre { padding: 11px 13px; line-height: 1.5; white-space: pre; background: none; border: 0; }
+.md .md-code pre code { padding: 0; background: none; }
+.md .md-table { overflow-x: auto; }
+.md table { font-size: 13px; border-collapse: collapse; }
+.md th, .md td { padding: 6px 11px; text-align: start; vertical-align: top; border: 1px solid var(--border); }
+.md th { font-weight: 600; background: var(--raised); }
+.md .md-left { text-align: left; }
+.md .md-center { text-align: center; }
+.md .md-right { text-align: right; }

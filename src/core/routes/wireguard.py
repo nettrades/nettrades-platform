@@ -9,8 +9,17 @@ nettrades_infra by wireguard_peers.py and managed here.
                                      the revoked ones (readers)
   POST   /api/wireguard/users        add a peer (admin or operator)
   DELETE /api/wireguard/users/{id}   revoke a peer (admin or operator)
-  GET    /api/wireguard/peers.conf   the [Peer] sections the WireGuard host
-                                     side applies (admin or operator)
+  GET    /api/wireguard/peers.conf   the [Peer] sections, for whoever applies
+                                     them by hand (admin or operator)
+  GET    /api/wireguard/screen       the administrator's page (#626): the peers
+                                     with their last contact, how the interface
+                                     on the server is; ?q= looks for a name or
+                                     an address (readers)
+  GET    /api/wireguard/owners       who a new peer can be for: people and
+                                     NODEs, by ?q= (admin or operator)
+
+scripts/wireguard-console.py on the server applies the peers within a minute;
+it doesn't come this way (server_console.py).
 
 Readers are the admin, operator and auditor roles. Every route declares
 identity.access.require_principal, so a signed-in principal with one of the
@@ -24,7 +33,7 @@ sends only the public key.
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -51,11 +60,11 @@ def _pool(request: Request):
     return pool
 
 
-def _server_info() -> dict:
+def _server_info(report: Optional[dict]) -> dict:
     """The interface's public settings. A wrong NETTRADES_WG_* setting is
     the operator's to fix, so it answers 500 with the reason."""
     try:
-        return wireguard_peers.server_info()
+        return wireguard_peers.server_info(report)
     except wireguard_peers.Invalid as e:
         logger.error("WireGuard settings: %s", e)
         raise HTTPException(status_code=500, detail=str(e)) from None
@@ -76,8 +85,9 @@ class PeerRequest(BaseModel):
 
 @router.get("/status")
 async def wireguard_status(request: Request, caller=Depends(_reader)):
-    info = _server_info()
-    peers = await wireguard_peers.list_peers(_pool(request))
+    pool = _pool(request)
+    info = _server_info(await wireguard_peers.last_report(pool))
+    peers = await wireguard_peers.list_peers(pool)
     return {"status": "ok", **info, "peers": len(peers)}
 
 
@@ -97,7 +107,7 @@ async def wireguard_create_user(
     request: Request,
     caller: identity_access.Caller = Depends(_operator),
 ):
-    info = _server_info()
+    info = _server_info(await wireguard_peers.last_report(_pool(request)))
     try:
         row = await wireguard_peers.add_peer(
             _pool(request),
@@ -139,3 +149,24 @@ async def wireguard_peers_conf(request: Request, caller=Depends(_operator)):
         await wireguard_peers.render_peers(_pool(request)),
         headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/screen")
+async def wireguard_screen(
+    request: Request,
+    q: str = Query("", max_length=200),
+    caller: identity_access.Caller = Depends(_reader),
+):
+    pool = _pool(request)
+    _server_info(await wireguard_peers.last_report(pool))  # or why it can't be
+    allowed = caller.kind != "principal" or identity_access.has_role(
+        caller.roles, ("admin", "operator")
+    )
+    return {**await wireguard_peers.screen(pool, q), "may_change": allowed}
+
+
+@router.get("/owners")
+async def wireguard_owners(
+    request: Request, q: str = Query("", max_length=200), caller=Depends(_operator)
+):
+    return {"owners": await wireguard_peers.owners(_pool(request), q)}

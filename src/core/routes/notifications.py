@@ -8,6 +8,9 @@
                                        how many seconds to ask again
   POST /notifications/{id}/read        mark one read for this principal
   POST /notifications/read-all         mark everything it can see read
+  GET  /notifications/mail             which kinds also come by e-mail, and to
+                                       which address
+  PUT  /notifications/mail             {"kinds": [...]}: another choice (#624)
 
 Any signed-in principal may call them; each sees only its own
 notifications, its workspaces' and its roles'. A notification belongs to a
@@ -15,7 +18,10 @@ person, so the service key and application keys get 403.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, ConfigDict, Field
 
+import connections
+import mail
 import notifications
 import settings
 from identity import access as identity_access
@@ -69,6 +75,32 @@ async def count_unread_notifications(
         "unread": await notifications.unread(pool, _principal(caller)),
         "again_in": await settings.value(pool, "notifications.check_seconds"),
     }
+
+
+class _ByMail(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    kinds: list[str] = Field(max_length=100)
+
+
+@router.get("/mail")
+async def what_comes_by_mail(
+    request: Request, caller: identity_access.Caller = Depends(_signed_in)
+):
+    return await mail.choice(_pool(request), _principal(caller), caller.roles)
+
+
+@router.put("/mail")
+async def choose_what_comes_by_mail(
+    body: _ByMail,
+    request: Request,
+    caller: identity_access.Caller = Depends(_signed_in),
+):
+    pool, who = _pool(request), _principal(caller)
+    try:
+        await mail.choose(pool, who, body.kinds)
+    except connections.Invalid as e:
+        raise HTTPException(status_code=422, detail=str(e)) from None
+    return await mail.choice(pool, who, caller.roles)
 
 
 @router.post("/read-all")

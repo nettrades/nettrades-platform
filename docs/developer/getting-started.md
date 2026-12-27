@@ -163,9 +163,8 @@ To update; the data stays:
 
 ```bash
 cd ~/nettrades-platform
-./scripts/backup.sh
 git pull
-./scripts/nettrades-setup.sh coordinator --force
+./scripts/nettrades-setup.sh coordinator --upgrade
 ```
 
 ---

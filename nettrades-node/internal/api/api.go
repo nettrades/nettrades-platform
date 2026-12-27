@@ -41,6 +41,11 @@
 //     GET  /v1/keys                application keys (no secrets), #178
 //     POST /v1/keys                create one; the key is in this answer only
 //     DELETE /v1/keys/{id}         revoke one
+//     GET  /v1/conversations       the saved conversations, #9 (conversations.go)
+//     GET  /v1/conversations/{id}  one with its messages
+//     PUT  /v1/conversations/{id}  save its messages from a place on
+//     DELETE /v1/conversations/{id}  delete one, for good
+//     DELETE /v1/conversations     delete all of them, for good
 //     GET  /v1/selling/eligibility whether this computer can be sold on the
 //                                  marketplace, and why not (issue #214)
 //     anything else                404 JSON (after the token check)
@@ -160,12 +165,15 @@ type Deps struct {
 	Token string
 	// Keys holds the application keys. nil: keys are never accepted, and
 	// the key routes answer 501.
-	Keys      Keys
-	Version   string
-	Engine    Engine
-	Downloads Downloads
-	GPUs      func(ctx context.Context) gpu.Result
-	WireGuard WireGuard
+	Keys Keys
+	// Conversations are the saved ones. nil: the database can't be used, and
+	// their routes answer 503.
+	Conversations Conversations
+	Version       string
+	Engine        Engine
+	Downloads     Downloads
+	GPUs          func(ctx context.Context) gpu.Result
+	WireGuard     WireGuard
 	// HealthInfo is merged into GET /health (no secrets: e.g. token_backend,
 	// service mode, ready_within_seconds).
 	HealthInfo map[string]any
@@ -183,6 +191,13 @@ type Deps struct {
 	// Policy holds the local settings and the Coordinator's policy (#184).
 	// nil: only Chat Completions is served, and /v1/policy answers 501.
 	Policy *policy.Store
+	// ModelAllowed says whether the organisation's rule allows a model, and
+	// false for known while its file is still being read (#616). nil: every
+	// model is allowed.
+	ModelAllowed func(name string) (allowed, known bool)
+	// SettingsChanged, if set, is called after a person changed the local
+	// settings.
+	SettingsChanged func()
 	// Now is the clock for the policy; nil means time.Now.
 	Now func() time.Time
 	// Fit runs the memory check for a model without loading it (#102):
@@ -226,6 +241,11 @@ func New(d Deps) http.Handler {
 	mux.HandleFunc("GET /v1/keys", s.listKeys)
 	mux.HandleFunc("POST /v1/keys", s.createKey)
 	mux.HandleFunc("DELETE /v1/keys/{id}", s.revokeKey)
+	mux.HandleFunc("GET /v1/conversations", s.listConversations)
+	mux.HandleFunc("DELETE /v1/conversations", s.deleteConversations)
+	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
+	mux.HandleFunc("PUT /v1/conversations/{id}", s.saveConversation)
+	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("GET /v1/selling/eligibility", s.sellingEligibility)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such endpoint")
@@ -481,6 +501,14 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 		if m.ContextLength > 0 {
 			item["context_length"] = m.ContextLength
 		}
+		if m.Thinking != "" {
+			item["thinking"] = m.Thinking // what it does when a request doesn't say
+		}
+		if s.d.ModelAllowed != nil {
+			if allowed, known := s.d.ModelAllowed(m.Name); known {
+				item["allowed"] = allowed
+			}
+		}
 		data = append(data, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
@@ -514,6 +542,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.downloadsOff(w) {
+		return
+	}
+	// A model that could never be started isn't worth the wait (#616).
+	if rule := s.effective().OwnModels; !rule.Allows(req.SHA256) {
+		writeNotAllowed(w, rule.Refusal())
 		return
 	}
 	// Background ctx: the download must outlive this HTTP request.
@@ -659,6 +692,9 @@ func (s *Server) putPolicy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.d.SettingsChanged != nil {
+		s.d.SettingsChanged()
+	}
 	writeJSON(w, http.StatusOK, s.effective())
 }
 
@@ -679,7 +715,7 @@ func (s *Server) fit(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 	case errors.Is(err, engine.ErrNoSuchModel):
-		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		s.noSuchModel(w, model)
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -747,6 +783,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 		return
+	case errors.Is(err, engine.ErrNotAllowed):
+		writeNotAllowed(w, s.effective().OwnModels.Refusal())
+		return
 	case errors.Is(err, engine.ErrEngineUnusable):
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -755,7 +794,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, engine.ErrNoSuchModel):
 		// Never substitute another model: say it is missing.
-		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		s.noSuchModel(w, model)
 		return
 	case err != nil:
 		writeErr(w, http.StatusBadGateway, err.Error())
@@ -862,6 +901,40 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// namedModels is how many models an error names; GET /v1/models has them all.
+const namedModels = 10
+
+// noSuchModel answers as OpenAI and the Coordinator do for a name that isn't
+// known here, so that a program can tell it from a wrong address. It says what
+// to ask for in its place.
+func (s *Server) noSuchModel(w http.ResponseWriter, model string) {
+	there := "There is no model yet: download one first"
+	if ms, err := s.d.Engine.Models(); err != nil {
+		there = "GET /v1/models lists what there is"
+	} else if len(ms) > 0 {
+		names := make([]string, 0, namedModels+1)
+		for _, m := range ms[:min(len(ms), namedModels)] {
+			names = append(names, m.Name)
+		}
+		if len(ms) > namedModels {
+			names = append(names, "...")
+		}
+		there = "Ask for one of: " + strings.Join(names, ", ")
+	}
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]any{
+		"message": "model not found: " + model + ". " + there,
+		"type":    "invalid_request_error", "code": "model_not_found", "param": "model",
+	}})
+}
+
+// writeNotAllowed: the organisation's rule refuses the model. The code is the
+// one that the Coordinator's API uses.
+func writeNotAllowed(w http.ResponseWriter, why string) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]any{
+		"message": why, "type": "invalid_request_error", "code": "model_not_allowed",
+	}})
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {

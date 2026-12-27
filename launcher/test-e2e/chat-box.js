@@ -14,6 +14,9 @@
 //     - the chat says where the words go, offers the Coordinator only where
 //       there is one, and helps a person who has no model yet;
 //     - a temperature is sent only when the person chose one;
+//     - "Think first" is there for a model that can, as its maker set it, and
+//       is sent only when the person changed it;
+//     - an answer that takes long to begin says why;
 //     - messages that are finished stay in place while others are written.
 //   Prints a JSON summary and exits 1 on any failure.
 //
@@ -119,23 +122,67 @@ app.whenReady().then(async () => {
     await answered('', {});
     checks.chosenTemperatureIsSent = (await sent()).pop().temperature === 0.2;
 
-    await js("[...document.querySelectorAll('.chat-controls button')].find((b) => b.textContent === 'Clear').click(); 0;");
+    const think = "document.getElementById('chat-think')";
+    checks.thinksAsItsMakerSet = await js(`${think}.checkVisibility() && ${think}.checked`) && (await sent()).every((b) => !('chat_template_kwargs' in b));
+    await js(`${think}.click(); 0;`);
+    await type('quick question');
+    await press();
+    await until('that it says why it takes longer', "/only once/.test([...document.querySelectorAll('.message-assistant')].pop().textContent)");
+    await answered('', {});
+    checks.notThinkingIsSent = same((await sent()).pop().chat_template_kwargs, { enable_thinking: false });
+    const pick = (model) => js(`(() => { const m = document.getElementById('chat-model'); m.value = '${model}'; m.dispatchEvent(new Event('change')); return ${think}.checkVisibility(); })()`);
+    checks.onlyWhereItCanBeSet = !(await pick('node:other.gguf')) && await pick('node:known.gguf') && !(await js(`${think}.checked`));
+
+    await js("[...document.querySelectorAll('.chat-controls button')].find((b) => b.textContent === 'New chat').click(); 0;");
     checks.clearStartsAgain = same(await said(), []) && await js("!!document.querySelector('.welcome-message')");
     win.destroy();
 
-    // A computer that belongs to a Coordinator: its agent can answer too.
-    process.env.NT_TEST_ENROLLED = '1';
+    // A Launcher with a Coordinator: its models and its agents can answer too.
+    process.env.NT_TEST_ORGANISATION = '["big-model","auto"]';
+    process.env.NT_TEST_STREAMS = JSON.stringify([['From the ', '**organisation**', '.'], ['One ', 'two'], ['Again.']]);
     const second = await open(PRELOAD);
-    await second.until('the Coordinator in the list', "document.getElementById('chat-model').options.length === 3");
+    await second.until('the Coordinator in the list', "document.getElementById('chat-model').options.length === 5");
+    const at = "document.getElementById('chat-model')";
+    checks.staysOnThisComputer = await second.js(`${at}.value.startsWith('node:')`);
+    checks.offersTheOrganisationsModels = same(await second.js(`[...${at}.options].slice(2).map((o) => o.textContent)`),
+        ["🏢 big-model (your organisation's default)", '🏢 Automatic', '🤖 Agents of your organisation']);
+    // One of its models: written word by word, with Stop and another answer.
+    const last = "[...document.querySelectorAll('.message-assistant')].pop()";
+    const asked = async () => (await second.js('window.__chatCalls()')).filter((c) => c.name === 'coordinatorChatStream').map((c) => c.args[1]);
+    const say = (text) => second.js(`(() => { ${box}.value = '${text}'; ${box}.dispatchEvent(new Event('input')); document.getElementById('chat-send').click(); })()`);
+    await second.js(`(() => { ${at}.value = 'org:'; ${at}.dispatchEvent(new Event('change')); })()`);
+    await say('hi');
+    await second.until('Stop', "document.getElementById('chat-stop').style.display === ''");
+    await second.js('window.__chatSend(2); 0;');
+    await second.until('the first words', `${last}?.querySelector('strong')`);
+    checks.organisationWritesWordByWord = await second.js(`${last}.querySelector('.message-text').textContent.trim() === 'From the organisation'`);
+    await second.js("window.__chatSend(1); window.__chatEnd({ by: { model: 'big-model', where: 'own_computers' } }); 0;");
+    await second.until('who wrote it', `${last}.querySelector('.message-by').textContent`);
+    checks.saysTheModelAndWhere = await second.js(`${last}.querySelector('.message-by').textContent`) === "Written by big-model on your organisation's computers";
+    await second.js(`(() => { ${at}.value = 'org:auto'; ${at}.dispatchEvent(new Event('change')); })()`);
+    await say('count');
+    await second.until('Stop', "document.getElementById('chat-stop').style.display === ''");
+    await second.js('window.__chatSend(1); 0;');
+    await second.until('the first word', `${last}.querySelector('.message-text').textContent.includes('One')`);
+    await second.js("document.getElementById('chat-stop').click(); 0;");
+    await second.until('that it stopped', `${last}.querySelector('.message-note').textContent === 'Stopped'`);
+    await second.js(`${last}.querySelector('.message-again').click(); 0;`);
+    await second.until('Stop again', "document.getElementById('chat-stop').style.display === ''");
+    await second.js('window.__chatSend(1); window.__chatEnd({}); 0;');
+    await second.until('another answer', `${last}.querySelector('.message-text').textContent.includes('Again.')`);
+    const bodies = await asked();
+    checks.organisationIsAskedLikeThis = same(bodies[0], { model: '', messages: [{ role: 'user', content: 'hi' }] })
+        && bodies[1].model === 'auto' && same(bodies[1].messages.map((m) => m.content), ['hi', 'From the **organisation**.', 'count']) && same(bodies[2], bodies[1]);
+    // Its agents.
     await second.js("(() => { const s = document.getElementById('chat-model'); s.value = 'coordinator'; s.dispatchEvent(new Event('change')); })()");
     checks.saysWordsGoToTheCoordinator = await second.js("/goes there/.test(document.querySelector('.chat-where').textContent)");
     await second.js(`(() => { ${box}.value = 'hello'; ${box}.dispatchEvent(new Event('input')); document.getElementById('chat-send').click(); })()`);
-    await second.until("the Coordinator's answer", "document.querySelector('.message-assistant strong')");
-    checks.coordinatorAnswers = await second.js("document.querySelector('.message-assistant .message-by').textContent === 'Coordinator, track: rpc, intent: general'");
+    await second.until("the agents' answer", `/Coordinator/.test(${last}.querySelector('.message-text strong')?.textContent)`);
+    checks.agentsAnswer = await second.js(`${last}.querySelector('.message-by').textContent === 'Coordinator, track: rpc, intent: general'`);
     second.win.destroy();
 
     // No model and no Coordinator: the way to one, and nothing to send to.
-    process.env.NT_TEST_ENROLLED = '0';
+    process.env.NT_TEST_ORGANISATION = '[]';
     process.env.NT_TEST_MODELS = '[]';
     const third = await open(PRELOAD);
     await third.until('that there is no model yet', "/no model on this computer yet/.test(document.querySelector('.welcome-message').textContent)");

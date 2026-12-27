@@ -60,7 +60,7 @@ Status: **done** (shipped), **in progress** (PR open), **planned** (issue open),
 | **llm_config:** provider settings per company | Providers with keys in OpenBao, per workspace | #180, #25 | in progress |
 | **ask_someone:** expert sessions and agreements | [Expert loop stage A](expert-review.md): ask an expert in the organisation. Agreements are for outside experts (HUB) | #238 | done |
 | ask_someone: Stripe escrow | HUB payments and escrow (ADR-037) | HUB | planned (M6) |
-| **wireguard:** peers | [Peers table and the existing routes](wireguard.md) | #265 | done; the screen follows in #272 |
+| **wireguard:** peers | [Peers table and the existing routes](wireguard.md) | #265 | done; the screen came with #626 |
 | **notifications:** user notifications | [Notifications](notifications.md), with the bell on every web page. The e-mail channel is still to be built | #266, #272 | done, without e-mail |
 | **onboarding:** CV parsing, profile wizard | Expert vetting and the expert profile, rebuilt with the recruitment agent and stage D of the expert loop; CV parsing on the organisation's own computing, every field confirmed by the person. The other three meanings of onboarding are decided elsewhere: NODE first run (#302), NODE enrolment (ADR-048), joining an organisation (ADR-034, #261) | ADR-043 decision 11, #268, #274 | decided (proposed), parked |
 | **queue:** `queue_job` | [Job scheduler and outbox](background-jobs.md) (ADR-029) | #273 | done |
@@ -97,7 +97,7 @@ The inventory that #272 asks for: the 42 files in `odoo-modules/*/views/` and th
 | **llm_config:** `llm_company_config_views` | **Here:** AI models, for the organisation and for each workspace |
 | **onboarding:** `onboarding_wizard`, `res_partner_views`, `onboarding_templates` | ADR-043 decision 11: with the recruitment agent (#268) |
 | **self_improving:** `loop_cycle_views`, `training_pipeline_views`, `trigger_config_views`, `trigger_event_views`, `self_improving_config_views`, `menu_views` | #239 (ADR-039, stages B and C) |
-| **wireguard:** `wireguard_peer_views`, `wireguard_menu` | The peers are in the API (`/api/wireguard/users`). A screen comes when the server applies a change by itself: today somebody has to run a command there ([WireGuard](wireguard.md)) |
+| **wireguard:** `wireguard_peer_views`, `wireguard_menu` | **Private network** in the administration ([WireGuard](wireguard.md)). The server applies a change by itself within a minute (#626) |
 
 New in the platform, with no screen in Odoo before: workspaces, API keys and accounts for machines, invitations with a first password, settings with their limits, background jobs, files, and one list of every change.
 

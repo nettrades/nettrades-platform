@@ -532,3 +532,42 @@ class OneAfterTheOther:
 
     def __exit__(self, *_):
         pass
+
+
+def test_the_documents_of_a_workspace_are_listed(setup, reader, engine):
+    research = setup.workspace()
+    mia, _ = setup.person("mia", setup.default)
+    rob, _ = setup.person("rob", research)
+    lease = add(setup, mia, LEASE)
+    bad = add(setup, mia, "broken", "old.doc.txt")
+    prepare(setup)
+    new = add(setup, mia, MENU, "menu.txt")
+    add(setup, rob, LEASE, "theirs.txt")
+
+    def listed(who, **asked):
+        r = setup.client.get("/documents", headers=who, params=asked)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    page = listed(mia)
+    assert [(d["file_id"], d["state"]) for d in page["documents"]] == [
+        (new, "waiting"),
+        (bad, "failed"),
+        (lease, "ready"),
+    ]
+    assert page["next"] is None
+    assert page["documents"][1]["reason"] == "this document is damaged"
+    last = page["documents"][2]
+    assert (last["name"], last["size"], last["by_meaning"]) == (
+        "lease.txt",
+        len(LEASE),
+        True,
+    )
+    assert last["created_by_name"] and last["created_at"]
+    first = listed(mia, limit=1)
+    assert first["next"] == new
+    assert [d["file_id"] for d in listed(mia, before=new)["documents"]] == [bad, lease]
+    assert [d["name"] for d in listed(rob)["documents"]] == ["theirs.txt"]
+    # One from before documents were searched, and one that isn't a document.
+    execute(setup.dsn, "DELETE FROM nettrades_document WHERE file_id = %s", lease)
+    assert listed(mia)["documents"][2]["reason"] == "upload it again to find it"

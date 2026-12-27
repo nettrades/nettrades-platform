@@ -876,12 +876,67 @@ def test_the_coordinator_can_use_the_key_of_the_files_and_no_more(ready):
     assert "permission denied" in r.stderr
 
 
+def test_the_coordinator_signs_the_record_and_can_not_take_it_back(ready):
+    """Through the code of the record, and with the CLI for the rest (#621)."""
+    import asyncio
+
+    import audit_chain
+
+    token_file = ready.secrets / "provider" / "openbao_provider_token"
+    vault = audit_chain.Vault(ready.env["BAO_ADDR"], token_file)
+    names = ("2026-12-01T09Z", "2026-12-01T10Z")
+
+    async def use():
+        assert await vault.names() == []
+        for name in reversed(names):
+            one = {"number": 1, "sum": "ab", "at": name}
+            one["signature"] = await vault.sign(audit_chain.signed_text(one))
+            assert await vault.keep(name, one) is True
+        assert await vault.keep(name, one | {"sum": "cd"}) is False
+        assert await vault.names() == list(names)
+        assert await vault.read(name) == one
+        assert await vault.read("2026-12-01T11Z") is None
+        keys = await vault.public_keys()
+        text = audit_chain.signed_text(one)
+        assert audit_chain.signed_by(text, one["signature"], keys)
+        assert not audit_chain.signed_by(text + b" ", one["signature"], keys)
+
+    asyncio.run(use())
+
+    tok, kept = provider_token(ready), f"nettrades-audit/{names[0]}"
+    for args in (
+        ("kv", "put", "-mount=secret", kept, "sum=cd"),
+        ("kv", "patch", "-mount=secret", "-method=rw", kept, "sum=cd"),
+        ("kv", "delete", "-mount=secret", kept),
+        ("kv", "destroy", "-mount=secret", "-versions=1", kept),
+        ("kv", "metadata", "delete", "-mount=secret", kept),
+        ("read", "transit/export/signing-key/nettrades-audit"),
+        ("delete", "transit/keys/nettrades-audit"),
+        ("write", "-f", "transit/keys/nettrades-audit/rotate"),
+    ):
+        r = ready.bao(*args, token=tok)
+        assert "permission denied" in r.stderr, (args, r.stderr)
+    # The services' token can't sign, and can't read a checkpoint.
+    for args in (
+        ("write", "transit/sign/nettrades-audit", "input=YQ=="),
+        ("kv", "get", "-mount=secret", kept),
+    ):
+        r = ready.bao(*args, token=ready.token())
+        assert "permission denied" in r.stderr, args
+
+
 OLD_POLICIES = {
     # From before the file store (#274), and from before the connections (#267).
     "no_files": 'path "secret/data/nettrades-providers/*" { capabilities = ["read"] }',
     "no_connections": """path "transit/datakey/plaintext/nettrades-files" {
         capabilities = ["update"] }
         path "transit/decrypt/nettrades-files" { capabilities = ["update"] }""",
+    # From before the signed record of changes (#621).
+    "no_audit": """path "transit/datakey/plaintext/nettrades-files" {
+        capabilities = ["update"] }
+        path "transit/decrypt/nettrades-files" { capabilities = ["update"] }
+        path "secret/data/nettrades-connections/*" {
+        capabilities = ["create", "update"] }""",
 }
 
 
@@ -915,14 +970,112 @@ def test_an_existing_install_gets_the_rights_once_and_keeps_the_key(
         with pytest.raises(file_store.Unavailable):
             asyncio.run(keys.new_key("tnt_a"))
     connection = ("kv", "put", "-mount=secret", "nettrades-connections/a/rules", "a=1")
+    sign = ("write", "transit/sign/nettrades-audit", "input=YQ==")
     r = ready.bao(*connection, token=provider_token(ready))
+    if before != "no_audit":
+        assert "Code: 403" in r.stderr, r.stderr
+    r = ready.bao(*sign, token=provider_token(ready))
     assert "Code: 403" in r.stderr, r.stderr
 
     r = ready.script("ensure")
     assert "rights in OpenBao up to date" in r.stdout + r.stderr
     token = provider_token(ready)
     assert ready.bao(*connection, token=token).returncode == 0
+    assert ready.bao(*sign, token=token).returncode == 0
     r = ready.script("ensure")
     assert "rights in OpenBao" not in r.stdout + r.stderr
     assert provider_token(ready) == token
     assert len(asyncio.run(keys.open("tnt_a", wrapped))) == 32
+
+
+# ---- snapshots (#614) ----------------------------------------------------------
+def snapshot(vault):
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "snapshot"],
+        env=vault.env,
+        capture_output=True,
+        timeout=60,
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout
+
+
+def restore(vault, data):
+    return subprocess.run(
+        ["bash", str(SCRIPT), "restore-snapshot"],
+        env=vault.env,
+        input=data,
+        capture_output=True,
+        timeout=120,
+    )
+
+
+@pytest.fixture()
+def empty(tmp_path):
+    v = Vault(tmp_path / "new")
+    v.start()
+    yield v
+    v.stop()
+
+
+def test_a_snapshot_taken_in_use_opens_on_another_computer(ready, empty):
+    assert ready.script("put", "BEFORE", stdin="one").returncode == 0
+    stop = threading.Event()
+
+    root = ready.temp_root()
+
+    def write():
+        while not stop.is_set():
+            ready.bao("kv", "put", "-mount=secret", "nettrades/busy", "X=1", token=root)
+
+    busy = threading.Thread(target=write)
+    busy.start()
+    try:
+        data = snapshot(ready)
+    finally:
+        stop.set()
+        busy.join(30)
+    # No token that could read all of it stays behind, and none of it is readable.
+    assert b"BEFORE" not in data and ready.unseal_key().encode() not in data
+    assert ready.script("put", "AFTER", stdin="two").returncode == 0
+
+    shutil.copytree(ready.secrets, empty.secrets)
+    r = restore(empty, data)
+    assert r.returncode == 0, r.stdout + r.stderr
+    get = ["kv", "get", "-mount=secret", "-format=json", "nettrades/global"]
+    values = json.loads(empty.bao(*get, token=ready.token()).stdout)["data"]["data"]
+    assert values == {"BEFORE": "one"}
+    # It goes on as a normal installation, also after a restart.
+    empty.stop()
+    empty.start()
+    assert empty.script("ensure").returncode == 0
+    assert empty.script("put", "LATER", stdin="three").returncode == 0
+
+
+def test_a_snapshot_never_replaces_an_openbao_that_has_data(ready):
+    data = snapshot(ready)
+    assert ready.script("put", "KEEP", stdin="me").returncode == 0
+    r = restore(ready, data)
+    assert r.returncode != 0 and b"empty OpenBao" in r.stderr
+    assert ready.script("ensure").returncode == 0
+
+
+def test_without_the_unseal_key_the_restored_snapshot_stays_sealed(ready, empty):
+    r = restore(empty, snapshot(ready))
+    assert r.returncode == 0 and b"openbao_unseal is missing" in r.stderr
+    assert empty.bao("status").returncode == 2
+
+
+def test_the_key_of_another_installation_is_named(ready, empty, tmp_path):
+    other = tmp_path / "other"
+    shutil.copytree(ready.secrets, other)
+    (other / "unseal" / "openbao_unseal").write_text("A" * 43 + "=")
+    shutil.copytree(other, empty.secrets)
+    r = restore(empty, snapshot(ready))
+    assert r.returncode != 0 and b"another installation" in r.stderr
+
+
+def test_a_damaged_snapshot_is_refused(ready, empty):
+    data = snapshot(ready)
+    r = restore(empty, data[: len(data) // 2])
+    assert r.returncode != 0 and b"did not accept" in r.stderr

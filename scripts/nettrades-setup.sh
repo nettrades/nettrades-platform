@@ -141,11 +141,7 @@ export DOCKER_CMD
 #          /path/.env: line NNN: n: command not found
 #      and leaving the environment partially populated.
 #
-#   3. A previous run left `wireguard-go` running. Phase 0 tries to `cp` the
-#      new binary over `/usr/local/bin/wireguard-go` and fails with
-#      "Text file busy".
-#
-# All three are repaired here, in-place, idempotently.
+# Both are repaired here, in-place, idempotently.
 # =============================================================================
 
 # ---- (1) Remove a stale .env directory -------------------------------------
@@ -175,22 +171,7 @@ else:
 PYEOF
 fi
 
-# ---- (3) Kill any running wireguard-go so the binary can be replaced -------
-# Only attempt this on Linux where wireguard-go exists as a daemon. On WSL
-# the userspace fallback is used, so this is safe.
-if [[ "$PLATFORM" == "wsl" || "$PLATFORM" == "linux" ]]; then
-    if pgrep -f "wireguard-go wg0" >/dev/null 2>&1; then
-        log_info "Stopping stale wireguard-go process (binary will be replaced by Phase 0)."
-        sudo pkill -f "wireguard-go wg0" 2>/dev/null || true
-        # Give the kernel a moment to release the file handle before Phase 0
-        # tries to overwrite the binary.
-        sleep 1
-        # Bring the interface down so the next start is clean.
-        sudo ip link delete wg0 2>/dev/null || true
-    fi
-fi
-
-# ---- (4) Fix Line Endings (CRLF to LF) -------------------------------------
+# ---- (3) Fix Line Endings (CRLF to LF) -------------------------------------
 # Windows transfers often leave CRLF line endings, which break bash scripts
 # and Python files. We run this at the very top so no phase fails due to this.
 if [[ ! -f "$PROJECT_ROOT/.line-endings-fixed" ]]; then
@@ -257,11 +238,6 @@ fi
 
 
 # -----------------------------------------------------------------------------
-# Read feature flags (early, for installer UI)
-# -----------------------------------------------------------------------------
-read_feature_flags
-
-# -----------------------------------------------------------------------------
 # Load .env if present (overrides environment)
 # -----------------------------------------------------------------------------
 if [ -f "$PROJECT_ROOT/deploy/docker/.env" ]; then
@@ -293,6 +269,7 @@ REGENERATE_SECRETS=false
 RESET_DATA=false
 FORCE=false
 UPGRADE=false
+NO_BACKUP=false
 AUTO=false
 WITH_DYNAMO=false
 DOMAIN=""
@@ -354,7 +331,9 @@ ${YELLOW}OPTIONS (CLI):${NC}
     --force               Repeat phases that are already completed, with the code that is
                           here now. The data, the passwords and .env stay.
     --upgrade             Bring the services to the code that is here now: repeats Phases
-                          2, 5 and 6. The data, the passwords and .env stay.
+                          2, 5 and 6. The data, the passwords and .env stay. A backup
+                          is made first; if that fails, nothing is upgraded.
+    --no-backup           With --upgrade: no backup first.
     --auto                Run in non-interactive mode (use defaults, no prompts).
     --interactive         Ask what to install, as without a profile.
     --regenerate-secrets  Fill in the passwords and keys in .env that are empty or still
@@ -799,6 +778,7 @@ while [[ $# -gt 0 ]]; do
         --interactive) INTERACTIVE=true; shift ;;
         --force) FORCE=true; shift ;;
         --upgrade) UPGRADE=true; shift ;;
+        --no-backup) NO_BACKUP=true; shift ;;
         --auto) AUTO=true; shift ;;
         --production) ENVIRONMENT="production"; ENVIRONMENT_GIVEN=true; shift ;;
         --development) ENVIRONMENT="development"; ENVIRONMENT_GIVEN=true; shift ;;
@@ -1307,6 +1287,21 @@ run_service_phase() {
         run_phase "$1"
     fi
 }
+
+# -----------------------------------------------------------------------------
+# --upgrade: a backup first
+# -----------------------------------------------------------------------------
+# With it, a person can go back to what ran before (restore.sh). Phase 2 has
+# run where there is something to upgrade.
+if [[ "$UPGRADE" == true && "$NO_BACKUP" != true ]] && phase_completed 2; then
+    log_header "Backup before the upgrade"
+    if ! run_phase "$SCRIPT_DIR/backup.sh"; then
+        log_error "The backup failed, so nothing was upgraded. The messages above say why."
+        log_error "If the services are stopped, start them (./scripts/nettrades start) and try again."
+        log_error "To upgrade without a backup: --upgrade --no-backup"
+        exit 1
+    fi
+fi
 
 # -----------------------------------------------------------------------------
 # Run phases in sequence

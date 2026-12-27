@@ -23,17 +23,20 @@ def model(
     layers=24,
     context=32768,
     first=(),
+    last=(),
     count=None,
     version=3,
 ) -> bytes:
     """The start of a model file. ``first`` are entries that come before the
-    ones that are needed; ``count`` is a wrong number of entries."""
+    ones that are needed and ``last`` after them; ``count`` is a wrong number of entries.
+    """
     entries = [
         entry("general.architecture", STRING, text(architecture)),
         entry("general.file_type", UINT32, struct.pack("<I", 15)),
         *first,
         entry(f"{architecture}.context_length", UINT32, struct.pack("<I", context)),
         entry(f"{architecture}.block_count", UINT32, struct.pack("<I", layers)),
+        *last,
         entry("tokenizer.ggml.model", STRING, text("gpt2")),
     ]
     n = len(entries) if count is None else count

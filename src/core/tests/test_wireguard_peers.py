@@ -167,6 +167,7 @@ def test_the_migration_checks_and_forces_row_level_security(infra):
     ) == [
         ("nettrades_wireguard_change", True, True),
         ("nettrades_wireguard_peer", True, True),
+        ("nettrades_wireguard_server", True, True),
     ]
     insert = (
         "INSERT INTO nettrades_wireguard_peer (peer_id, principal_id, node_key,"

@@ -26,7 +26,7 @@
 //   read from it for each word and still answer about as fast as a person
 //   reads. A mixture of experts reads only a small part of its weights.
 //
-//   Pure functions; main.js calls them with the daemon's GET /v1/gpus answer
+//   Pure functions; the main process calls them with the daemon's GET /v1/gpus answer
 //   and os.totalmem(), and the tests with fakes.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.

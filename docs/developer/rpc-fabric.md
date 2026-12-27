@@ -104,7 +104,7 @@ this Coordinator": install the GPU worker there again.
 ## Finding a fault
 
 1. **What the Coordinator says**: `GET /rpc-clusters`, `engine.state` and
-   `engine.why`, or the Cluster tab. It names computers that are missing or
+   `engine.why`, or the Launcher's screen **Computers, Cluster**. It names computers that are missing or
    can't be reached.
 
 2. **The engine's own words**: `docker logs llama-rpc-master --tail 60`. The

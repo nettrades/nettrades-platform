@@ -57,13 +57,13 @@ The installation makes all of them. `./scripts/nettrades-setup.sh coordinator --
 | `KEYCLOAK_ADMIN_PORT` | Port of Keycloak's own console, on this computer only | `8081` |
 | `LLAMA_ASR_HOST_PORT` | Port of the speech-to-text engine, on this computer only | `8083` |
 
-The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `docker-compose.yaml` doesn't pass them on yet, so add them to the `environment` of `langgraph-server`:
+The Coordinator takes these from the [WireGuard](wireguard.md) interface of the server by itself. To set others, add them to the `environment` of `langgraph-server`:
 
 | Name | What it does | Default |
 |---|---|---|
-| `NETTRADES_WG_SUBNET` | The addresses given to peers: a private IPv4 network, /16 to /30 | `10.10.10.0/24` |
-| `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the first of the subnet |
-| `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | empty |
+| `NETTRADES_WG_SUBNET` | The addresses given to peers: a private IPv4 network, /16 to /30 | the interface's network, or `10.10.10.0/24` |
+| `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the interface's, or the first of the subnet |
+| `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | the interface's key, and `DOMAIN` with its port |
 
 ## Modules
 
@@ -98,15 +98,18 @@ The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `do
 | `NETTRADES_CLAMAV_MIRROR` | Where it gets its signatures | `database.clamav.net` |
 | `LOG_LEVEL` | How much the Coordinator writes to its log | `info` |
 
-## Backups away from this computer
+## Backups
 
-[Backups](backup-and-restore.md) are uploaded when both are set:
+`BACKUP_ENCRYPT=true` [encrypts the archive on this computer](backup-and-restore.md#encrypted-backups) too, so that you can copy it anywhere. The default is `false`.
+
+[Backups](backup-and-restore.md) are uploaded when the first two are set. The administrator's page [sets them for you](backup-and-restore.md#on-the-administrators-page).
 
 | Name | What it does |
 |---|---|
 | `BACKUP_REPOSITORY` | Where to, in [restic's notation](https://restic.readthedocs.io/en/stable/030_preparing_a_new_repo.html): `s3:…`, `sftp:…`, a folder |
+| `BACKUP_UPLOAD` | `false`: nothing is uploaded for now. The page sets it in 100% Sovereign AI, when the place isn't one of your own computers |
 | `BACKUP_PASSWORD` | Encrypts the upload. Without it the upload can't be read |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY` | Sign-in to the storage, if it needs one |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `B2_ACCOUNT_ID`, `B2_ACCOUNT_KEY`, `RESTIC_REST_USERNAME`, `RESTIC_REST_PASSWORD` | Sign-in to the storage, if it needs one |
 
 ## Isolation
 

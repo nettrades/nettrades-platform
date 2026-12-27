@@ -1,0 +1,105 @@
+# Which acceptance scenarios cover each part of the platform.
+# scripts/testing/surface.py compares this with the code in the unit tests, so
+# a new service, route, API group or installer profile fails until it is here.
+#
+# "untested: reason" is allowed. max_untested counts those and only goes down.
+# "Unit tests" as a reason means that nothing uses the part on an installed
+# platform yet.
+max_untested: 46
+
+services:
+  traefik: [front-door.https, front-door.certificate, front-door.ports]
+  nettrades-ui: [front-door.first-page, person.sign-in, person.chat]
+  keycloak: [person.sign-in]
+  langgraph-server: [inference.answer, inference.streaming, node.life]
+  llama-cpp: [inference.answer, person.chat]
+  postgres: [data.backup-restore, data.install-again]
+  openbao: [host.vault]
+  openbao-unseal: [host.vault]
+  infra-migrate: [host.services]
+  valkey: [host.services, person.sign-in]
+  connector-gateway: "untested: only that it runs; needs another system to connect to"
+  document-reader: [person.documents]
+  prometheus: [monitoring.numbers]
+  alertmanager: [monitoring.alerts]
+  grafana: [monitoring.dashboards]
+  node_exporter: [monitoring.numbers]
+  postgres-exporter: [monitoring.numbers]
+  clamav: "untested: a module that is off at first"
+  embedder: [person.documents]
+  asr: "untested: only that it runs; needs a recording"
+  llama-asr: "untested: only that it runs; needs a recording"
+  dynamo: "untested: needs an NVIDIA GPU"
+  llama-rpc-master: "untested: needs two computers with GPUs"
+
+routes:
+  nettrades-first: [front-door.first-page]
+  nettrades-ui: [front-door.pages-need-sign-in, person.sign-in]
+  langgraph-api: [front-door.api-needs-a-key, inference.answer]
+  keycloak: [person.sign-in]
+  grafana: "untested: see the grafana service"
+  prometheus: "untested: see the prometheus service"
+  dynamo: "untested: needs an NVIDIA GPU"
+
+api:
+  /v1: [inference.answer, inference.streaming, inference.quota]
+  /application-keys: [person.key, inference.key-rights]
+  /identity: [data.backup-restore, person.sign-in]
+  /conversations: [person.chat]
+  /nodes: [node.life]
+  /first-page: [front-door.first-page]
+  /metrics: [front-door.closed-paths]
+  /health: [host.services]
+  /ready: [host.services]
+  /operational-mode: [inference.key-rights]
+  /node-policy: [inference.key-rights]
+  /inference-providers: [inference.key-rights]
+  /audit: [inference.key-rights]
+  /.well-known: "untested: unit tests"
+  /api: "untested: needs a second computer in the WireGuard network"
+  /assistants: "untested: unit tests"
+  /backups: "untested: unit tests; the scripts are in data.backup-restore"
+  /cluster: "untested: needs two computers with GPUs"
+  /connections: "untested: unit tests"
+  /conversation-access: "untested: unit tests"
+  /conversation-rules: "untested: unit tests"
+  /documents: [person.documents]
+  /files: [person.documents]
+  /governance: "untested: unit tests"
+  /inference: "untested: unit tests"
+  /invoke: "untested: unit tests"
+  /jobs: "untested: unit tests"
+  /knowledge: "untested: unit tests"
+  /mail: "untested: needs a mail server"
+  /model-store: [host.models]
+  /model-rules: "untested: unit tests"
+  /notifications: "untested: unit tests"
+  /ratings: "untested: unit tests"
+  /recovery-kit: "untested: unit tests"
+  /review-fields: "untested: unit tests"
+  /reviews: "untested: unit tests"
+  /router-policy: "untested: unit tests"
+  /routing: "untested: unit tests"
+  /rpc-clusters: "untested: needs two computers with GPUs"
+  /rpc-models: "untested: needs two computers with GPUs"
+  /runs: "untested: unit tests"
+  /settings: "untested: unit tests"
+  /threads: "untested: unit tests"
+  /updates: "untested: unit tests and scripts/test-coordinator-update.sh"
+  /usage: "untested: unit tests"
+  /workspaces: "untested: unit tests"
+
+profiles:
+  coordinator: [host.services, host.firewall, host.checkout-clean, data.install-again]
+  hub: "untested: the phases are those of coordinator"
+  all: "untested: the phases are those of coordinator"
+  deploy: "untested: phases 0 to 2 of coordinator"
+  dev: "untested: phase 1 of coordinator"
+  monitoring: "untested: phase 5 of coordinator"
+  node: "untested: needs an NVIDIA GPU"
+  k8s: "untested: needs a cluster"
+
+# Scenarios that aren't about one of the parts above
+general:
+  - host.secret-files
+  - inference.bad-requests

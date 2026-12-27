@@ -350,10 +350,10 @@ The Launcher is the desktop control centre. The quickest way to get to know the 
 
 
 
-<img src="docs/screenshots/dashboard.jpg" alt="NETTRADES Launcher" width="100%">
+<img src="docs/screenshots/launcher-home.png" alt="The Home screen of the Launcher: whether the AI is ready, the operational mode, this computer, its models and updates" width="100%">
 
 
-Its **Deploy** tab installs what a computer is for, such as *Sovereign AI in a Box* or a *Sovereign AI Router*, and later adds [modules](docs/developer/modules.md), updates, checks, backs up and repairs it. Each step shows the exact command before it starts. In the Simple view, press **Show advanced screens** to see the tab.
+Its **Library** installs what a computer is for, such as *Sovereign AI in a Box* or a *Sovereign AI Router*, and later adds [modules](docs/developer/modules.md), updates, checks, backs up and repairs it. Each step shows the exact command before it starts. It opens with what a person needs on their own computer. **Show all screens** adds the other computers and the organisation. [What each screen does](docs/user/launcher.md).
 
 See the "Accessing Your Platform" section above to login to the various applications.
 
@@ -440,15 +440,15 @@ The NETTRADES Launcher provides three one-click operational modes to control how
 | **Hybrid Mode** | 🟡 | Local first. Use GPU marketplace when local capacity exceeded. |
 | **Cloud** | 🟢 | Local GPUs → GPU Marketplace → External APIs (user-selectable) |
 
-An administrator switches with one press, on the Launcher's Dashboard or in the Coordinator's admin console. A stricter mode applies at once. Before a looser one, the screen says what may leave and where to, and asks. The change applies from the next message, also in conversations that are open, reaches every connected computer within about 10 seconds, and is kept in the audit log with the name of who made it.
+An administrator switches with one press, on the Launcher's **Home** screen or in the Coordinator's admin console. A stricter mode applies at once. Before a looser one, the screen says what may leave and where to, and asks. The change applies from the next message, also in conversations that are open, reaches every connected computer within about 10 seconds, and is kept in the audit log with the name of who made it.
 
-A computer on its own has the same three buttons, in the Launcher's Settings. On a computer that belongs to an organisation, they can make the mode stricter, never looser.
+A computer on its own has the same three buttons, on **Home** and under **Settings, Privacy**. On a computer that belongs to an organisation, they can make the mode stricter, never looser.
 
 The GPU marketplace and the choice of outside AI services are still being built. Until then no request leaves in any mode, unless you connected an engine outside your network yourself; the screen names it before you switch.
 
 ## 🧠 Which Model Answers
 
-An administrator decides it, in the Coordinator's admin console under **AI models** or in the Launcher's Settings:
+An administrator decides it, in the Coordinator's admin console under **AI models** or in the Launcher under **Organisation**:
 
 | Choice | What it means |
 |------|----------|
@@ -464,11 +464,11 @@ A workspace can have its own rule. Every change is recorded, and an earlier rule
 
 | Feature | Description |
 |---------|-------------|
-| **🎮 Steam-like Launcher** | One-click deployment, GPU detection, model management, node discovery, and WireGuard VPN management. |
+| **🎮 Steam-like Launcher** | Installs, updates and backs up a Coordinator with one click each, finds the graphics cards, manages models and downloads, and shows the computers that work together. [What each screen does](docs/user/launcher.md) |
 | **🔐 Secure & Sovereign** | WireGuard VPN, a sandbox for the engine, optional gVisor isolation, and everything on your own hardware. |
 | **🔄 Private model serving** | Use your spare GPUs to serve models and provide API Keys |
 | **🎮 Engines** | llama.cpp is built in. vLLM, SGLang and NVIDIA Dynamo servers can be [connected](docs/developer/inference-providers.md), and the [AI Router](docs/developer/ai-router.md) chooses between them. |
-| **🌐 mDNS/Avahi Discovery** | Automatic discovery of other GPUs on your network. |
+| **🌐 Computers join with a token** | A one-time token connects a computer's graphics cards to the Coordinator, encrypted. |
 | **📊 AI dashboards** | AI routing and montoring |
 | **📊 ERP, CRM, HR, business logic** | Through connectors to the systems the organisation has, such as Odoo |
 | **🔌 [Connector Gateway](docs/developer/connector-architecture.md)** | Asks the systems that an administrator connects. Odoo 18, 19 and 20 today, for reading; others need an adapter. |
@@ -595,15 +595,14 @@ Phases that are finished are skipped, so you can start it again after an interru
 
 ```bash
 
-./scripts/backup.sh
 git pull
 ./scripts/nettrades-setup.sh coordinator --upgrade
 
 ```
 
-`--upgrade` brings the services to the code that is here now. **It keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
+`--upgrade` makes a backup in `~/.nettrades/backups`, then brings the services to the code that is here now. If the backup fails, nothing is upgraded. `--no-backup` leaves it out. **An upgrade keeps the data and the settings:** the databases, files, models, the vault with its keys, the passwords, the certificates and `.env`. In production mode it asks once before it starts, because the services stop and start again while it runs. Only `--reset-data` deletes data.
 
-`--force` keeps the same things and repeats every phase. That includes Phase 0, which sets up the firewall, SSH and the administrators' VPN again: if you changed these yourself, use `--upgrade`.
+`--force` keeps the same things and repeats every phase. That includes Phase 0, which sets up the firewall, SSH, fail2ban and the administrators' VPN. What you changed or removed there yourself stays as you have it: the installation names each difference and says what it recommends.
 
 An earlier version installed Odoo. The first update removes its containers and keeps its data: [what to do with it](docs/developer/odoo-exit-plan.md#the-data-of-an-earlier-odoo).
 
@@ -691,7 +690,8 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 |---------|-------------|
 | `--force` | Repeat phases that are already completed, with the code that is here now. The data, passwords and `.env` stay. The services stop and start again |
 | `--reset-data` | Start from nothing: delete all the data and install again. You type `DELETE` to confirm. With `--auto` there is no question, and an installation in production mode refuses |
-| `--upgrade` | Bring the services to the code that is here now: repeats Phases 2, 5 and 6. The data, passwords and `.env` stay. The services stop and start again |
+| `--upgrade` | Bring the services to the code that is here now: makes a backup, then repeats Phases 2, 5 and 6. The data, passwords and `.env` stay. The services stop and start again |
+| `--no-backup` | With `--upgrade`: no backup first |
 | `--domain=ADDRESS` | The web address: a domain name or an IP address. Also changes it on an existing installation |
 | `--auto` | Ask nothing and take the defaults, for scripts and CI |
 | `--interactive` | Ask what to install, as without a profile |
@@ -868,16 +868,7 @@ An agent acts with the permissions of the person who asked it, never with more. 
 
 #### WireGuard
 
-There are two [WireGuard](docs/developer/wireguard.md) VPNs used in the NETTRADES platform:
-
-* 'Admin VPN' – for secure administrative SSH access.
-
-* 'Internal WireGuard'  – for encrypted connections between the Coordinator and NODEs or GPU workers in other networks.
-    
-| VPN | Port | Subnet |Purpose |Who Uses It |
-|--------|---------|--------------|--------------|--------------|
-| `Admin VPN` | 51821 | 10.10.10.0/24 | Secure SSH access for administrators| Secure SSH access for administrators|
-| `Internal WireGuard` | 51820 | 10.0.0.0/16 | Encryption between computers | The Coordinator, NODEs and GPU workers |
+[WireGuard](docs/developer/wireguard.md) is the encrypted way to the Coordinator over the internet, for the devices of administrators and for NODEs in other networks (UDP port 51821). An administrator adds and removes them on the page **Private network**, in the admin console or in the Launcher. On one local network it isn't needed.
 
 
 ### ❓ Troubleshooting
@@ -1173,59 +1164,29 @@ For more details look at the [connector architecture](docs/developer/connector-a
 ### Screenshots
 
 
-<img src="docs/screenshots/models.jpg" alt="NETTRADES Launcher" width="100%">
+The models on this computer, and those that suit it. Each download can be paused and goes on by itself.
 
+<img src="docs/screenshots/launcher-models.png" alt="The models on this computer, and those that suit it. Each download can be paused and goes on by itself." width="100%">
 
+The Library installs what a computer is for.
 
+<img src="docs/screenshots/launcher-library.png" alt="The Library installs what a computer is for." width="100%">
 
-<img src="docs/screenshots/GPUs.jpg" alt="NETTRADES Launcher" width="100%">
+Later it adds modules, updates, checks, backs up and repairs.
 
+<img src="docs/screenshots/launcher-modules.png" alt="Later it adds modules, updates, checks, backs up and repairs." width="100%">
 
+The computers that answer together.
 
+<img src="docs/screenshots/launcher-computers.png" alt="The computers that answer together." width="100%">
 
-<img src="docs/screenshots/vnp.jpg" alt="NETTRADES Launcher" width="100%">
+Everything that is on its way, in one place. You can go on working.
 
+<img src="docs/screenshots/launcher-downloads.png" alt="Everything that is on its way, in one place. You can go on working." width="100%">
 
+Updates come in the background. You choose whether and when the Launcher may restart by itself.
 
-
-<img src="docs/screenshots/training.jpg" alt="NETTRADES Launcher" width="100%">
-
-
-
-
-<img src="docs/screenshots/deploy.jpg" alt="The Deploy tab: setups to choose from, with what each one includes and needs" width="100%">
-
-
-
-
-<img src="docs/screenshots/monitor.jpg" alt="NETTRADES Launcher" width="100%">
-
-
-
-
-<img src="docs/screenshots/containers.jpg" alt="NETTRADES Launcher" width="100%">
-
-
-
-
-<img src="docs/screenshots/BackupRestore.jpg" alt="NETTRADES Launcher" width="100%">
-
-
-
-
-<img src="docs/screenshots/settings.jpg" alt="NETTRADES Launcher" width="100%">
-
-
-
-
-<img src="docs/screenshots/systemcheck.jpg" alt="NETTRADES Launcher" width="100%">
-
-
-
-
-<img src="docs/screenshots/modules.jpg" alt="NETTRADES Launcher" width="100%">
-
-
+<img src="docs/screenshots/launcher-updates.png" alt="Updates come in the background. You choose whether and when the Launcher may restart by itself." width="100%">
 
 The page of llama.cpp, the built-in engine
 

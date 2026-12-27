@@ -1,13 +1,12 @@
 // =============================================================================
 // FILE: launcher/test-e2e/csp-smoke.js
 // PURPOSE:
-//   Loads the real Launcher page (index.html) in Electron, under its Content
-//   Security Policy, with a stub window.api, and checks that:
-//     - the policy is active: an injected inline script is blocked;
-//     - every page action named in page-actions.js is a function on the page;
-//     - every tab opens, and the page's buttons can be clicked (except
-//       window controls and actions that change the system), with no
-//       Content Security Policy violation other than the injected script.
+//   Clicks every button of every screen, on the real Launcher page under its
+//   Content Security Policy, with a stand-in that has an answer to every
+//   request. A dialog that asks gets a yes. Checks that no script fails, that
+//   each button asks for something that exists, and that nothing breaks the
+//   policy. That the policy is active is shown with a script of its own, which
+//   must be blocked.
 //   Prints a JSON summary and exits 1 on any failure.
 //
 //   Run: npm run test:csp   (needs a display). test/screens.test.js runs
@@ -16,36 +15,53 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
-const path = require('node:path');
-const { app, open, finish, wait, ROOT } = require('./screen');
-const { PAGE_ACTIONS } = require(path.join(ROOT, 'page-actions.js'));
-
-// Actions not clicked: window controls, links, and anything that changes the
-// system (install, restore, revoke, rotate, stop/restart all, ...).
-const SKIP = /^(api\.|stopAll|restartAll|regenerate|revoke|rotate|restore|runQuickSetup|install|confirmInstall)/;
+const { app, open, finish, wait } = require('./screen');
 
 app.whenReady().then(async () => {
-    const { js, until, violations } = await open('csp-stub-preload.js');
-    const missing = await js(`${JSON.stringify([...PAGE_ACTIONS])}.filter((n) => typeof window[n] !== 'function')`);
-    const tabs = await js(`[...new Set([...document.querySelectorAll('[data-tab]')].map((e) => e.getAttribute('data-tab')))]`);
-    for (const tab of tabs) {
-        await js(`try { switchTab(${JSON.stringify(tab)}); } catch (e) { console.error(e.message); } 0;`);
-        await until(`the ${tab} tab`, `document.getElementById(${JSON.stringify(`tab-${tab}`)})?.classList.contains('active')`);
-        await wait(250); // what the tab loads and draws after it opens
+    const failed = [];
+    const { js, violations, win } = await open('every-screen-stub-preload.js', {
+        args: ['--world=full'],
+        prepare: (w) => w.webContents.on('console-message', (e) => { if (e.level === 'error') failed.push(e.message); }),
+    });
+    // A click must not lead out of the page: that is for the person's browser.
+    win.webContents.on('will-navigate', (e) => { failed.push('the page was left'); e.preventDefault(); });
+    const buttons = "[...document.querySelectorAll('.tab-content.active button:not(:disabled), .tab-content.active summary')].filter((b) => b.checkVisibility())";
+    const places = await js('PLACES.map((p) => p.id)');
+    const unanswered = new Set();
+    let clicked = 0;
+    const look = async () => {
+        // A sentence begins with a capital, also when it is an error.
+        const said = await js('document.body.innerText');
+        for (const [, name] of said.matchAll(/(\w+) has no answer in every-screen/g)) unanswered.add(name[0].toLowerCase() + name.slice(1));
+    };
+    const settle = () => js('new Promise((done) => setTimeout(done, 15))');
+    for (const place of places) {
+        const go = async () => { await js(`closeDialog(); switchTab(${JSON.stringify(place)}); 0;`); await settle(); };
+        await go();
+        const names = await js(`${buttons}.map((b) => b.textContent)`);
+        for (let i = 0; i < names.length; i += 1) {
+            // Each on the screen as it was first: a click may change it.
+            const name = await js(`{ const b = ${buttons}[${i}]; if (b) b.click(); b ? b.textContent : ''; }`);
+            if (name) clicked += 1;
+            await settle();
+            // A dialog that asks: say yes.
+            await js("document.querySelector('.dialog .btn-primary:not(:disabled), .dialog .btn-danger')?.click(); 0;");
+            await settle();
+            await look();
+            await go();
+        }
     }
-    const clicked = await js(`(() => { let n = 0; for (const b of document.querySelectorAll('[data-action]')) {
-        if (!${SKIP}.test(b.getAttribute('data-action'))) { b.click(); n++; } } return n; })()`);
-    await wait(1000);
     const before = violations.length;
+    const errors = failed.slice();
     // Positive control: an inline script must be blocked.
     const inlineBlocked = await js(`(() => { const s = document.createElement('script');
-        s.textContent = 'window.__inlineRan = true;'; document.body.appendChild(s); return !window.__inlineRan; })()`);
+        try { s.textContent = 'window.__inlineRan = true;'; } catch (_) { return true; } document.body.appendChild(s); return !window.__inlineRan; })()`);
     await wait(300);
     finish({
-        everyActionExists: missing.length === 0,
-        everyTabOpens: tabs.length > 10,
-        buttonsClicked: clicked > 10,
+        everyButtonWasClicked: clicked > 100,
+        everyRequestHasAnAnswer: unanswered.size === 0,
+        nothingFailed: errors.length === 0,
         noViolation: before === 0,
         inlineScriptBlocked: inlineBlocked,
-    }, { tabs: tabs.length, clicked, missing, violations: violations.slice(0, before), controlReported: violations.length > before });
+    }, { places: places.length, clicked, unanswered: [...unanswered], errors: [...new Set(errors)].slice(0, 10), violations: violations.slice(0, before) });
 });

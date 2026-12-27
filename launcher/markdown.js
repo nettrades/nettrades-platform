@@ -4,7 +4,7 @@
 //   Shows a model's answer with its formatting: headings, lists, tables,
 //   quotes, code, links. Models write Markdown; this reads it and builds the
 //   page's elements from it. index.html loads it as a plain script
-//   (Markdown), before page.js; the tests load it through module.exports.
+//   (Markdown); the tests load it through module.exports.
 //
 //   show(el, text, { onCopy, math })
 //     Shows text in el. Called again with a longer text, as while an answer
@@ -22,7 +22,7 @@
 //       HTML, so a tag in an answer is shown, not used;
 //     - only http and https addresses become links. A link shows the site it
 //       goes to whenever its words don't, and the whole address on hover.
-//       The page opens links in the browser (main.js checks them again);
+//       The page opens links in the browser (the main process checks them again);
 //     - pictures are never fetched: loading one would tell its server
 //       something. The description and the address are shown as a link.
 //

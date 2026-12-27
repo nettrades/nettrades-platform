@@ -1,0 +1,31 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-backup-console.service
+# PURPOSE:
+#   The server's side of the administrator's page "Backup & Restore" (#636):
+#   scripts/backup-console.py tells the Coordinator what backups there are, and
+#   does what an administrator asked for there. Started every minute by
+#   nettrades-backup-console.timer. To turn the page off:
+#   `sudo systemctl disable --now nettrades-backup-console.timer`.
+#
+#   @INSTALL_DIR@ and @USER@ are filled in by scripts/lib/backup-timer.sh.
+#   The deploy user runs it, as the nightly backup.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES backup page
+Documentation=file://@INSTALL_DIR@/docs/developer/backup-and-restore.md
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@INSTALL_DIR@
+ExecStart=@INSTALL_DIR@/scripts/backup-console.py
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+# It may make a whole backup.
+TimeoutStartSec=6h

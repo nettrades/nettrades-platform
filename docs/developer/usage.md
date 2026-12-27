@@ -1,6 +1,6 @@
 # How much the models are used
 
-**📈 Usage** in the admin console, and in the Launcher's Settings, shows requests, failures, tokens and the average time: for each day, model, workspace and engine. Administrators, operators and auditors see it.
+**📈 Usage** in the admin console, and in the Launcher under **Organisation**, shows requests, failures, tokens and the average time: for each day, model, workspace and engine. Administrators, operators and auditors see it.
 
 It also lists the last requests that failed, and finds one by its ID. A program gets that ID in the header `X-Request-Id` of the answer.
 

@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Optional
 
 import httpx
-from adapters import ADAPTERS
+from adapters import ADAPTERS, OWN
 
 from .errors import ConnectorError
 
@@ -115,10 +115,12 @@ class Connections:
         found = self._open.get(name)
         if found is None or found.access_version != version:
             await self._forget(name)
-            adapter = ADAPTERS.get(access.get("kind"))
+            kind = access.get("kind")
+            adapter = (ADAPTERS | OWN).get(kind)
+            # A mail server may know this computer without a password.
+            needed = ("endpoint",) if kind in OWN else ("endpoint", "api_key")
             if adapter is None or not all(
-                isinstance(access.get(k), str) and access[k]
-                for k in ("endpoint", "api_key")
+                isinstance(access.get(k), str) and access[k] for k in needed
             ):
                 raise ConnectorError("not_connected", "this connection isn't complete")
             found = Connection(
@@ -161,6 +163,17 @@ class Connections:
                 "not_allowed", f"{capability} isn't switched on for this connection"
             )
         return await self._use(found, found.adapter.call(capability, arguments))
+
+    async def send(self, name: str, mails: list) -> dict:
+        """Mails, through a connection that is a mail server. The sender is the
+        one of the rules: a caller can't choose another."""
+        found = await self.get(name)
+        if found.kind not in OWN:
+            raise ConnectorError("not_connected", "this isn't a mail server")
+        if found.rules.get("enabled") is not True:
+            raise ConnectorError("not_allowed", "the mail server is switched off")
+        sender = found.rules.get("sender"), found.rules.get("sender_name") or ""
+        return await self._use(found, found.adapter.send(mails, *sender))
 
     async def test(self, name: str) -> dict:
         found = await self.get(name, fresh=True)
