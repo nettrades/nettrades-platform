@@ -30,6 +30,14 @@ if [[ -z "${HOME:-}" ]]; then
 fi
 export USER HOME
 
+# -----------------------------------------------------------------------------
+# Ctrl+C
+# -----------------------------------------------------------------------------
+# It ends the script, also when a program such as docker compose catches it and
+# ends in its own way. To bash that would be any other failure, and the
+# installation would try again or go on.
+trap 'exit 130' INT
+
 
 # -----------------------------------------------------------------------------
 # OS Detection

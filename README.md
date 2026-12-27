@@ -353,6 +353,8 @@ The Launcher is the desktop control centre. The quickest way to get to know the 
 <img src="docs/screenshots/dashboard.jpg" alt="NETTRADES Launcher" width="100%">
 
 
+Its **Deploy** tab installs what a computer is for, such as *Sovereign AI in a Box* or a *Sovereign AI Router*, and later adds [modules](docs/developer/modules.md), updates, checks, backs up and repairs it. Each step shows the exact command before it starts. In the Simple view, press **Show advanced screens** to see the tab.
+
 See the "Accessing Your Platform" section above to login to the various applications.
 
 
@@ -697,6 +699,7 @@ The mode is recorded in `deploy/docker/.env` (`ENVIRONMENT`) at the first instal
 | `--development` | Development mode, recorded at the first installation [default] |
 | `--regenerate-secrets` | Fill in the passwords and keys in `.env` that are empty or still have the template's value. The others stay. Brings `--force` |
 | `--phases=0,1,2` | Run these phases instead of the profile's |
+| `--modules=LIST` | The [optional parts](docs/developer/modules.md) of the Coordinator: `models`, `documents`, `speech`, `monitoring`, `cluster`, `scanner`. Without it: all but `scanner` |
 | `--with-dynamo` | Download the model for Dynamo (vLLM) even without an NVIDIA GPU |
 | `--hub-host=IP` | For the profile `node`: the Coordinator's address |
 | `--token-file=FILE` | For the profile `node`: the file with the token from the Coordinator; `-` reads it from standard input |
@@ -1190,7 +1193,7 @@ For more details look at the [connector architecture](docs/developer/connector-a
 
 
 
-<img src="docs/screenshots/deploy.jpg" alt="NETTRADES Launcher" width="100%">
+<img src="docs/screenshots/deploy.jpg" alt="The Deploy tab: setups to choose from, with what each one includes and needs" width="100%">
 
 
 

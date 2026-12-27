@@ -65,6 +65,12 @@ The [WireGuard](wireguard.md) peers that the Coordinator manages have these. `do
 | `NETTRADES_WG_SERVER_ADDRESS` | The server's own address, never given to a peer | the first of the subnet |
 | `NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT` | The server's public key and its `host:port`, which a new peer is told | empty |
 
+## Modules
+
+| Name | What it does | Default |
+|---|---|---|
+| `COMPOSE_PROFILES` | The [modules](modules.md) that are on, with commas between them. `nettrades modules` changes it | all but `scanner` |
+
 ## Models and the AI Router
 
 | Name | What it does | Default |

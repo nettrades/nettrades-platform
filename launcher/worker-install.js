@@ -1,12 +1,8 @@
 'use strict';
-// Arguments for scripts/install-node.sh, the GPU worker installer (#189,
-// #322, ADR-047).
-//
-// The Coordinator's join token (from create-join-token.sh on the
-// Coordinator) is written to the installer's standard input and the
-// installer is told to read it from there (--token-file=-). It is never a
-// command-line argument, so it does not appear in the process list, and the
-// arguments can be logged as they are.
+// What a person enters to make this computer a GPU worker (#189, #322,
+// ADR-047): the Coordinator's address and its join token. The Deploy tab
+// checks them here (deploy-control.js). The token never becomes a word of a
+// command, so it does not appear in the process list or in a log.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 
@@ -19,25 +15,15 @@ const JOIN_TOKEN_RE = /^nte2\.[A-Za-z0-9_-]{20,128}\.[A-Za-z0-9_-]{100,8192}$/;
 // Returns an error message, or null when the options are valid. Messages
 // never repeat the token.
 function validateWorkerInstall(options) {
-    const { coordinator, token, nodeName } = options || {};
+    const { coordinator, token } = options || {};
     if (!coordinator || !token) return 'The Coordinator address and the enrolment token are required.';
     if (typeof coordinator !== 'string' || !COORDINATOR_RE.test(coordinator)) {
         return `Invalid Coordinator address: ${String(coordinator).slice(0, 80)} (a host name or IP address, or https://HOST:PORT)`;
     }
     if (typeof token !== 'string' || !JOIN_TOKEN_RE.test(token)) {
-        return 'Invalid enrolment token: paste the whole token from create-join-token.sh (it starts with nte2.)';
+        return 'Invalid enrolment token: paste the whole token (it starts with nte2.)';
     }
-    if (nodeName && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/.test(nodeName)) return `Invalid node name: ${nodeName}`;
     return null;
 }
 
-// Returns { args, stdin }: the arguments for `bash`, which hold no secret,
-// and the text to write to the installer's standard input.
-function workerInstallArgs(scriptPath, options) {
-    const { coordinator, token, nodeName } = options;
-    const args = [scriptPath, `--coordinator=${coordinator}`, '--token-file=-'];
-    if (nodeName) args.push(`--node-name=${nodeName}`);
-    return { args, stdin: `${token}\n` };
-}
-
-module.exports = { validateWorkerInstall, workerInstallArgs };
+module.exports = { validateWorkerInstall };

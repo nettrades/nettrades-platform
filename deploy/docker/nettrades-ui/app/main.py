@@ -74,6 +74,9 @@ UI_API_KEY = os.getenv("UI_API_KEY", "")
 
 ASR_SERVICE_URL = os.getenv("ASR_SERVICE_URL", "http://asr:9000")
 ASR_MODEL = os.getenv("ASR_MODEL", "sensevoice-q8")
+# Which modules are on (deploy/docker/catalogue.json); without a word, all
+_MODULES = os.getenv("NETTRADES_MODULES")
+SPEECH = _MODULES is None or "speech" in _MODULES.split(",")
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -310,6 +313,7 @@ async def index(request: Request):
             version=VERSION,
             user_name=user.get("name") or "",
             is_admin="yes" if user.get("is_admin") else "",
+            speech=SPEECH,
         )
         return HTMLResponse(content=content)
     except Exception:
@@ -480,8 +484,8 @@ async def transcribe_audio(file: UploadFile = File(...)):
     The ASR service (FunASR SenseVoice by default) accepts a multipart
     upload and returns {"text": "..."}.
     """
-    if not ASR_SERVICE_URL:
-        raise HTTPException(status_code=503, detail="ASR service not configured")
+    if not SPEECH or not ASR_SERVICE_URL:
+        raise HTTPException(status_code=503, detail="Speech to text is off here")
     data = await read_limited(file)
     try:
         async with httpx.AsyncClient(timeout=120.0) as client:

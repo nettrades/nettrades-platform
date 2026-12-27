@@ -79,6 +79,14 @@ nettrades_select_compose() {
     # nothing is built here (scripts/release/coordinator_release.py).
     [[ ! -f "$dir/docker-compose.release.yaml" ]] || files+=("$dir/docker-compose.release.yaml")
 
+    # An .env from before there were modules has no line for them. Without it
+    # Compose would leave their services out, so what is on at first counts.
+    if [[ -z "${COMPOSE_PROFILES+x}" && -f "$PROJECT_ROOT/scripts/modules.py" ]] \
+        && ! grep -q '^COMPOSE_PROFILES=' "${NETTRADES_COMPOSE_DIR:-$dir}/.env" 2>/dev/null; then
+        COMPOSE_PROFILES="$(python3 "$PROJECT_ROOT/scripts/modules.py" profiles)" || return 1
+        export COMPOSE_PROFILES
+    fi
+
     # Preferred interface: an array + wrapper function, which is safe for paths
     # containing spaces (a string cannot be word-split safely).
     NETTRADES_COMPOSE_ARGS=()

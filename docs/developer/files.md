@@ -54,13 +54,13 @@ An upload is encrypted while it arrives. Nothing unencrypted reaches the disk.
 
 ## Malware scanner
 
-Off by default. To use the ClamAV service:
+Off by default. The [module](modules.md) `scanner` is ClamAV. It needs about 2 GB of memory and downloads its signatures first:
 
-1. `docker compose --profile scan up -d clamav`. It needs about 2 GB of memory and downloads its signatures.
-2. Wait until `docker compose ps clamav` says healthy.
-3. Set `NETTRADES_FILE_SCANNER=clamav:3310` in `deploy/docker/.env` and start `langgraph-server` again.
+```bash
+./scripts/nettrades modules add scanner
+```
 
-Your own clamd works too: give its host and port. The connection isn't encrypted, so keep it on a network of your own.
+Your own clamd works too: give its host and port in `NETTRADES_FILE_SCANNER`. The connection isn't encrypted, so keep it on a network of your own.
 
 With a scanner, a file is available only after the scanner found nothing. When the scanner can't be reached, uploads are refused. It checks files up to 512 MB (`NETTRADES_SCAN_MAX_MB`), and refuses larger ones. Without internet, set `NETTRADES_CLAMAV_MIRROR` to your own copy of the signatures.
 

@@ -7,7 +7,8 @@
 #
 #   PASS|WARN|FAIL  <subsystem>  <reason>
 #
-#   containers  every core service is running (docker compose ps)
+#   containers  every core service, and those of the modules that are on
+#               (nettrades modules), is running (docker compose ps)
 #   api         the Coordinator API answers /health on the address in HUB_BIND_IP, port 8000
 #   postgres    PostgreSQL accepts TCP connections (pg_isready -h 127.0.0.1 in the container)
 #   openbao     the secret store is initialised and unsealed (bao status)
@@ -46,7 +47,7 @@ BACKUP_PROM="$DEPLOY_DIR/node-exporter-textfile/nettrades_backup.prom"
 MAX_AGE_H="${NETTRADES_BACKUP_MAX_AGE_HOURS:-24}"
 
 # The services verify-deployment.sh checks in Milestone 1, plus OpenBao.
-CORE_SERVICES=(postgres langgraph-server nettrades-ui valkey llama-cpp openbao connector-gateway document-reader embedder)
+CORE_SERVICES=(postgres langgraph-server nettrades-ui valkey openbao connector-gateway document-reader)
 
 if [[ -n "${NO_COLOR:-}" || ! -t 1 ]]; then
     G=""; Y=""; R=""; N=""
@@ -63,6 +64,11 @@ line() {   # line STATE NAME REASON
 cd "$DEPLOY_DIR" || { line FAIL containers "cannot cd to $DEPLOY_DIR"; exit 1; }
 
 # ── containers ──────────────────────────────────────────────────────────────
+if ! MODULE_SERVICES="$(python3 "$SCRIPT_DIR/modules.py" services)"; then
+    line FAIL modules "which modules are on can't be read (nettrades modules)"
+fi
+read -ra MODULE_SERVICES <<< "${MODULE_SERVICES:-}"
+CORE_SERVICES+=("${MODULE_SERVICES[@]}")
 PS_JSON="$(docker compose ps --format json 2>/dev/null || true)"
 down=()
 for svc in "${CORE_SERVICES[@]}"; do
@@ -71,7 +77,7 @@ for svc in "${CORE_SERVICES[@]}"; do
 done
 up=$(( ${#CORE_SERVICES[@]} - ${#down[@]} ))
 if [[ ${#down[@]} -eq 0 ]]; then
-    line PASS containers "$up/${#CORE_SERVICES[@]} core services running"
+    line PASS containers "$up/${#CORE_SERVICES[@]} services running"
 else
     line FAIL containers "$up/${#CORE_SERVICES[@]} running; not running: ${down[*]}"
 fi

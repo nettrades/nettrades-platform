@@ -105,7 +105,7 @@ def _run_model_block(tmp_path, model):
             'log_info() { echo "$*"; }',
             'log_error() { echo "$*" >&2; }',
             f'SCRIPT_DIR="{REPO}/scripts"',
-            f'ENV_FILE="{env_file}"',
+            f'NEW_ENV="{env_file}"',
             _model_block(),
         ]
     )

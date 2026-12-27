@@ -52,9 +52,9 @@ def test_rpc_ports_are_not_world_reachable(services):
 
 def test_the_cluster_engine_can_only_read_its_order_and_the_models(services):
     """Its messages come from other computers, so it holds nothing else. It is
-    in every installation: without an order it does nothing."""
+    on at first (the module cluster): without an order it does nothing."""
     engine = services["llama-rpc-master"]
-    assert "profiles" not in engine
+    assert engine["profiles"] == ["cluster"]
     assert "ports" not in engine and engine["networks"] == ["internal"]
     assert engine["read_only"] is True and engine["cap_drop"] == ["ALL"]
     assert engine["security_opt"] == ["no-new-privileges:true"]

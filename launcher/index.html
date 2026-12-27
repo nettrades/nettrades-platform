@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="fairness-admin.css">
     <link rel="stylesheet" href="connections-admin.css">
     <link rel="stylesheet" href="usage-view.css">
+    <link rel="stylesheet" href="deploy-view.css">
     <link rel="stylesheet" href="experts-admin.css">
     <style>
         /* =========================================================================
@@ -881,54 +882,6 @@
         .toggle.active .status-text { color: #fff; right: auto; left: 8px; }
 
         /* ─── Deployment ─── */
-        .deployment-cards {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 16px;
-            margin: 16px 0;
-        }
-        .deployment-card {
-            background: rgba(255, 255, 255, 0.04);
-            border: 2px solid rgba(255, 255, 255, 0.06);
-            border-radius: 12px;
-            padding: 18px 20px;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-        .deployment-card:hover { border-color: rgba(255, 255, 255, 0.15); background: rgba(255, 255, 255, 0.06); }
-        .deployment-card.selected {
-            border-color: #4a8aff;
-            background: rgba(74, 138, 255, 0.08);
-            box-shadow: 0 0 30px rgba(74, 138, 255, 0.1);
-        }
-        .deployment-card.recommended { border-color: #28c840; }
-        .deployment-card.advanced { opacity: 0.75; }
-        .deployment-card .card-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 6px;
-        }
-        .deployment-card .card-header h4 { font-size: 16px; }
-        .deployment-card .card-description { color: #8a8a9a; font-size: 13px; margin-bottom: 8px; }
-        .deployment-card .card-endpoint {
-            font-size: 13px;
-            color: #4a8aff;
-            margin-bottom: 8px;
-            padding: 4px 10px;
-            background: rgba(74, 138, 255, 0.1);
-            border-radius: 4px;
-            display: inline-block;
-        }
-        .deployment-card .card-features {
-            list-style: none;
-            font-size: 12px;
-            color: #6a6a7a;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 4px 12px;
-        }
-        .deployment-card .card-features li { display: inline; }
         .badge-recommended {
             background: rgba(40, 200, 64, 0.2);
             color: #28c840;
@@ -945,100 +898,6 @@
             border-radius: 12px;
             font-weight: 600;
         }
-
-        .phase-picker {
-            margin: 16px 0;
-            background: rgba(255, 255, 255, 0.04);
-            border-radius: 12px;
-            padding: 16px;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-        }
-        .phase-item { padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.04); }
-        .phase-item:last-child { border-bottom: none; }
-        .phase-label {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            cursor: pointer;
-            font-size: 14px;
-        }
-        .phase-label.mandatory .phase-name { color: #4a8aff; }
-        .phase-label .phase-mandatory { font-size: 11px; color: #4a8aff; margin-left: 4px; }
-        .phase-label .phase-time { margin-left: auto; font-size: 12px; color: #6a6a7a; }
-        .phase-desc { font-size: 12px; color: #6a6a7a; margin-left: 28px; margin-top: 2px; }
-
-        .tenant-section {
-            margin: 24px 0 16px 0;
-            padding: 20px;
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 12px;
-        }
-        .tenant-section h3 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
-        .tenant-section .subtitle { font-size: 14px; color: #8a8a9a; margin-bottom: 16px; }
-        .tenant-options {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 16px;
-            margin: 16px 0;
-        }
-        .tenant-option {
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            border-radius: 10px;
-            padding: 18px 20px;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            background: rgba(255, 255, 255, 0.02);
-        }
-        .tenant-option:hover { border-color: rgba(74, 138, 255, 0.4); box-shadow: 0 4px 20px rgba(0,0,0,0.2); background: rgba(255, 255, 255, 0.04); }
-        .tenant-option.selected {
-            border-color: #4a8aff;
-            background: rgba(74, 138, 255, 0.08);
-            box-shadow: 0 0 30px rgba(74, 138, 255, 0.1);
-        }
-        .tenant-option h3 { font-size: 16px; margin-top: 0; margin-bottom: 6px; }
-        .tenant-option .desc { font-size: 13px; color: #8a8a9a; margin-bottom: 8px; }
-        .tenant-option ul { padding-left: 18px; font-size: 13px; color: #b0b0c0; margin: 6px 0 0 0; }
-        .tenant-option ul li { margin-bottom: 2px; }
-        .tenant-option code { background: rgba(255, 255, 255, 0.08); padding: 1px 6px; border-radius: 4px; font-size: 12px; color: #4a8aff; }
-        .select-tenant {
-            margin-top: 12px;
-            padding: 6px 16px;
-            background: #4a8aff;
-            color: white;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 500;
-            transition: background 0.2s;
-        }
-        .select-tenant:hover { background: #3a7ae0; }
-
-        .tenant-details {
-            margin-top: 16px;
-            padding: 16px;
-            background: rgba(255, 255, 255, 0.04);
-            border-radius: 10px;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-        }
-        .tenant-details .selected-label { font-size: 14px; color: #b0b0c0; }
-        .tenant-details .selected-label strong { color: #4a8aff; }
-        .tenant-details .selected-desc { font-size: 13px; color: #8a8a9a; margin-top: 4px; }
-        #deploy-tenant-btn {
-            margin-top: 16px;
-            padding: 12px 30px;
-            background: linear-gradient(135deg, #4a8aff, #6a5aff);
-            color: white;
-            border: none;
-            border-radius: 8px;
-            font-size: 16px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: all 0.3s;
-        }
-        #deploy-tenant-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(74, 138, 255, 0.3); }
-        #deploy-tenant-btn:disabled { background: #4a4a5a; cursor: not-allowed; transform: none; box-shadow: none; }
 
         .help-text { font-size: 12px; color: #6a6a7a; margin-top: 4px; }
 
@@ -1155,40 +1014,6 @@
         .status-card .value .status-dot.online { background: #28c840; }
         .status-card .value .status-dot.offline { background: #ff5f57; }
         .status-card .value .status-dot.warning { background: #ffbd2e; }
-
-        /* ─── Install Log ─── */
-        .install-log {
-            background: rgba(0, 0, 0, 0.5);
-            border-radius: 12px;
-            padding: 14px;
-            height: 200px;
-            overflow-y: auto;
-            font-family: 'Monaco', 'Menlo', 'Consolas', monospace;
-            font-size: 12px;
-            color: #8a8a9a;
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            white-space: pre-wrap;
-            word-wrap: break-word;
-            margin-top: 12px;
-        }
-        .install-log .log-placeholder { color: #4a4a5a; font-style: italic; }
-
-        /* ─── Hardware Detection ─── */
-        .hardware-info {
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 12px;
-            padding: 12px 16px;
-            margin: 12px 0;
-            font-size: 13px;
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px 16px;
-        }
-        .hardware-item { padding: 2px 0; }
-        .hardware-item.success { color: #28c840; }
-        .hardware-item.warning { color: #ffbd2e; }
-        .hardware-item.error { color: #ff5f57; }
 
         /* ─── Progress Bar ─── */
         .progress-container {
@@ -1321,32 +1146,6 @@
         .wsl-banner .wsl-status .status-text { font-size: 14px; }
         .wsl-banner .wsl-actions { display: flex; gap: 8px; }
         .wsl-banner .wsl-actions .btn-sm { padding: 4px 14px; font-size: 12px; border-radius: 6px; }
-
-        /* ─── Mode Selector ─── */
-        .mode-selector {
-            display: flex;
-            gap: 12px;
-            margin-bottom: 16px;
-            flex-wrap: wrap;
-        }
-        .mode-selector .mode-btn {
-            padding: 8px 20px;
-            border: 2px solid rgba(255, 255, 255, 0.1);
-            border-radius: 8px;
-            background: transparent;
-            color: #8a8a9a;
-            cursor: pointer;
-            transition: all 0.3s;
-            font-size: 13px;
-            font-weight: 500;
-        }
-        .mode-selector .mode-btn:hover { border-color: rgba(255, 255, 255, 0.3); color: #fff; }
-        .mode-selector .mode-btn.active {
-            border-color: #4a8aff;
-            background: rgba(74, 138, 255, 0.15);
-            color: #4a8aff;
-        }
-        .mode-selector .mode-btn .mode-icon { margin-right: 6px; }
 
         /* ═══════════════════════════════════════════════════════════════════════════
 		   CLUSTER TAB — Layer assignment table, topology rows, relaunch actions
@@ -1649,11 +1448,7 @@
             .good-answer-container { grid-template-columns: 1fr; }
             .training-container { grid-template-columns: 1fr; }
             .backup-grid { grid-template-columns: 1fr; }
-            .deployment-cards { grid-template-columns: 1fr; }
-            .tenant-options { grid-template-columns: 1fr; }
-            .tenant-details .form-row { grid-template-columns: 1fr; }
             .wsl-banner { flex-direction: column; align-items: stretch; }
-            .mode-selector { flex-direction: column; }
         }
         /* Simple and Advanced views (#300, view-level.js). */
         .sidebar .nav-item.hidden-by-view,
@@ -1754,7 +1549,6 @@
                 <div class="nav-section">
                     <div class="section-title">Tools</div>
                     <div class="nav-item" data-tab="system-check"><span class="icon">🔍</span><span>System Check</span><span class="badge" id="system-check-badge">Check</span></div>
-                    <div class="nav-item" data-tab="install-log"><span class="icon">📄</span><span>Install Log</span><span class="badge" id="log-badge">0</span></div>
                 </div>
                 <div class="view-level-switch">
                     <button class="btn btn-secondary" id="view-level-toggle" data-action="toggleViewLevel">Show advanced screens</button>
@@ -1784,7 +1578,6 @@
                 <div id="tab-logs" class="tab-content">Loading...</div>
                 <div id="tab-settings" class="tab-content">Loading...</div>
                 <div id="tab-system-check" class="tab-content">Loading...</div>
-                <div id="tab-install-log" class="tab-content">Loading...</div>
                 <div id="tab-about" class="tab-content">Loading...</div>
             </div>
         </div>
@@ -1812,6 +1605,7 @@
     <script src="fairness-admin.js"></script>
     <script src="connections-admin.js"></script>
     <script src="usage-view.js"></script>
+    <script src="deploy-view.js"></script>
     <script src="experts-admin.js"></script>
     <script src="model-source.js"></script>
     <script src="view-level.js"></script>

@@ -23,13 +23,23 @@ def _fakes(tmp_path, *, healthy=True, backup_age_s=3600, disk_used_pct=40):
     root = tmp_path / "proj"
     (root / "scripts" / "lib").mkdir(parents=True)
     (root / "deploy" / "docker" / "node-exporter-textfile").mkdir(parents=True)
-    for name in ("status.sh", "doctor.sh", "verify-deployment.sh", "nettrades"):
+    for name in (
+        "status.sh",
+        "doctor.sh",
+        "verify-deployment.sh",
+        "modules.py",
+        "nettrades",
+    ):
         (root / "scripts" / name).write_bytes((SCRIPTS / name).read_bytes())
         (root / "scripts" / name).chmod(0o755)
     for lib in (SCRIPTS / "lib").iterdir():
         if lib.is_file():
             (root / "scripts" / "lib" / lib.name).write_bytes(lib.read_bytes())
     (root / "deploy" / "docker" / "docker-compose.yaml").write_text("services: {}\n")
+    catalogue = REPO / "deploy" / "docker" / "catalogue.json"
+    (root / "deploy/docker/catalogue.json").write_bytes(catalogue.read_bytes())
+    # Two of the modules are on.
+    (root / "deploy/docker/.env").write_text("COMPOSE_PROFILES=models,documents\n")
     if backup_age_s is not None:
         (
             root / "deploy/docker/node-exporter-textfile/nettrades_backup.prom"

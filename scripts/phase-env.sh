@@ -222,10 +222,14 @@ if [[ -d "$ENV_FILE" ]]; then
     rm -rf "$ENV_FILE"
 fi
 
+# Written beside .env, and put in its place once it is complete: a person who
+# cancels meanwhile has either no .env or a whole one, never half of one.
+NEW_ENV="$ENV_FILE.new"
+
 # Create from template if it exists
 if [[ -f "$ENV_EXAMPLE" ]]; then
     # Readable by its owner only, before any secret goes in.
-    install -m 600 "$ENV_EXAMPLE" "$ENV_FILE"
+    install -m 600 "$ENV_EXAMPLE" "$NEW_ENV"
     log_success "Copied .env from template"
 else
     log_error ".env.example not found at $ENV_EXAMPLE"
@@ -272,14 +276,14 @@ LANGGRAPH_API_KEY=$(generate_safe_api_key)
 # -----------------------------------------------------------------------------
 # Write secrets to .env using safe_sed_replace (handles special characters)
 # -----------------------------------------------------------------------------
-safe_sed_replace "$ENV_FILE" "POSTGRES_PASSWORD" "$POSTGRES_PASSWORD"
-safe_sed_replace "$ENV_FILE" "SECRET_KEY" "$SECRET_KEY"
-safe_sed_replace "$ENV_FILE" "JWT_SECRET" "$JWT_SECRET"
-safe_sed_replace "$ENV_FILE" "VLLM_API_KEY" "$VLLM_API_KEY"
-safe_sed_replace "$ENV_FILE" "WIREGUARD_PRIVATE_KEY" "$WIREGUARD_PRIVATE_KEY"
-safe_sed_replace "$ENV_FILE" "WIREGUARD_PUBLIC_KEY" "$WIREGUARD_PUBLIC_KEY"
-safe_sed_replace "$ENV_FILE" "GRAFANA_PASSWORD" "$GRAFANA_PASSWORD"
-safe_sed_replace "$ENV_FILE" "PROMETHEUS_PASSWORD" "$PROMETHEUS_PASSWORD"
+safe_sed_replace "$NEW_ENV" "POSTGRES_PASSWORD" "$POSTGRES_PASSWORD"
+safe_sed_replace "$NEW_ENV" "SECRET_KEY" "$SECRET_KEY"
+safe_sed_replace "$NEW_ENV" "JWT_SECRET" "$JWT_SECRET"
+safe_sed_replace "$NEW_ENV" "VLLM_API_KEY" "$VLLM_API_KEY"
+safe_sed_replace "$NEW_ENV" "WIREGUARD_PRIVATE_KEY" "$WIREGUARD_PRIVATE_KEY"
+safe_sed_replace "$NEW_ENV" "WIREGUARD_PUBLIC_KEY" "$WIREGUARD_PUBLIC_KEY"
+safe_sed_replace "$NEW_ENV" "GRAFANA_PASSWORD" "$GRAFANA_PASSWORD"
+safe_sed_replace "$NEW_ENV" "PROMETHEUS_PASSWORD" "$PROMETHEUS_PASSWORD"
 
 # The model to install, when the installer is told one (NETTRADES_MODEL, a
 # download-model.sh key such as qwen3-0.6b; the staging workflow uses it).
@@ -292,8 +296,8 @@ if [[ -n "${NETTRADES_MODEL:-}" ]]; then
         log_error "NETTRADES_MODEL=$NETTRADES_MODEL is not a model download-model.sh knows"
         exit 1
     fi
-    safe_sed_replace "$ENV_FILE" "MODEL_NAME" "$NETTRADES_MODEL"
-    safe_sed_replace "$ENV_FILE" "MODEL_FILE" "${model_url##*/}"
+    safe_sed_replace "$NEW_ENV" "MODEL_NAME" "$NETTRADES_MODEL"
+    safe_sed_replace "$NEW_ENV" "MODEL_FILE" "${model_url##*/}"
     log_info "Model: $NETTRADES_MODEL (${model_url##*/})"
 fi
 # The one address of this computer for the web address, when it is told one.
@@ -302,21 +306,28 @@ if [[ -n "${WEB_BIND_IP:-}" ]]; then
         log_error "WEB_BIND_IP=$WEB_BIND_IP is not an IPv4 address"
         exit 1
     fi
-    safe_sed_replace "$ENV_FILE" "WEB_BIND_IP" "$WEB_BIND_IP"
+    safe_sed_replace "$NEW_ENV" "WEB_BIND_IP" "$WEB_BIND_IP"
 fi
-safe_sed_replace "$ENV_FILE" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
-safe_sed_replace "$ENV_FILE" "LANGGRAPH_API_KEY" "$LANGGRAPH_API_KEY"
-safe_sed_replace "$ENV_FILE" "SESSION_SECRET" "$SESSION_SECRET"
+safe_sed_replace "$NEW_ENV" "DYNAMO_API_KEY" "$DYNAMO_API_KEY"
+safe_sed_replace "$NEW_ENV" "LANGGRAPH_API_KEY" "$LANGGRAPH_API_KEY"
+safe_sed_replace "$NEW_ENV" "SESSION_SECRET" "$SESSION_SECRET"
 # Record --production / --development, so the scripts that read .env
 # (destroy-rebuild.sh) and the services see the real one.
-safe_sed_replace "$ENV_FILE" "ENVIRONMENT" "${ENVIRONMENT:-development}"
+safe_sed_replace "$NEW_ENV" "ENVIRONMENT" "${ENVIRONMENT:-development}"
 
-nettrades_save_web_address "$ENV_FILE"
+# The modules of --modules (checked already). With them here, an installation
+# that is interrupted and started again still knows the choice.
+if [[ -n "${NETTRADES_INSTALL_MODULES:-}" ]]; then
+    safe_sed_replace "$NEW_ENV" "COMPOSE_PROFILES" "$NETTRADES_INSTALL_MODULES"
+fi
+
+nettrades_save_web_address "$NEW_ENV"
 
 # -----------------------------------------------------------------------------
 # Set secure permissions
 # -----------------------------------------------------------------------------
-chmod 600 "$ENV_FILE"
+chmod 600 "$NEW_ENV"
+mv -f "$NEW_ENV" "$ENV_FILE"
 log_success ".env generated with secure secrets"
 
 # -----------------------------------------------------------------------------

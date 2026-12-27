@@ -45,6 +45,8 @@ graph LR
 | `asr`, `llama-asr` | 127.0.0.1:9000, 8083 | Speech to text for the chat |
 | `prometheus`, `alertmanager`, `grafana` | 127.0.0.1:9090, 9093, 3001 | [Measurements, alerts, dashboards](monitoring.md) |
 
+`llama-cpp`, `embedder`, the speech services and the measurements are [modules](modules.md): you can turn each of them off, and others on.
+
 `HUB_BIND_IP` is `127.0.0.1` at first ([environment variables](environment-variables.md#network)). The addresses with `127.0.0.1` answer only on the server itself: from another computer, use an SSH tunnel.
 
 There is no Odoo among them. If your organisation has one, [connect it](../user/business-systems.md).

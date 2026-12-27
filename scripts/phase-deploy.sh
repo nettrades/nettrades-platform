@@ -150,7 +150,10 @@ if [[ "$DEPLOYMENT_MODE" == "spoke" ]]; then
     fi
 
     log_info "Delegating to install-node.sh..."
-    exec bash "$SCRIPT_DIR/install-node.sh" \
+    # It installs programs and a service, so it runs as the administrator.
+    as_root=()
+    [[ $EUID -eq 0 ]] || as_root=(sudo)
+    exec "${as_root[@]}" bash "$SCRIPT_DIR/install-node.sh" \
         --coordinator="$HUB_HOST" \
         --token-file="$TOKEN_FILE"
 fi
@@ -218,9 +221,20 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     fi
 
     # -------------------------------------------------------------------------
+    # The modules: those of --modules, or the ones that are on already. An .env
+    # from before there were modules gets its line here.
+    # -------------------------------------------------------------------------
+    MODULES="${NETTRADES_INSTALL_MODULES:-$(python3 "$SCRIPT_DIR/modules.py" profiles)}" || exit 1
+    python3 "$SCRIPT_DIR/modules.py" choose "$MODULES" || exit 1
+
+    # -------------------------------------------------------------------------
     # Source .env to get runtime configuration
     # -------------------------------------------------------------------------
     nettrades_load_env "$ENV_FILE"
+    COMPOSE_PROFILES="$(python3 "$SCRIPT_DIR/modules.py" profiles)" || exit 1
+    export COMPOSE_PROFILES
+    log_info "Modules: ${COMPOSE_PROFILES:-none}"
+    module_on() { [[ ",$COMPOSE_PROFILES," == *,"$1",* ]]; }
 
     # -------------------------------------------------------------------------
     # Ensure VENV_DIR is available and activate the virtual environment
@@ -311,7 +325,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Download HF model for Dynamo (if not already present)
     # -------------------------------------------------------------------------
-    if nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}"; then
+    if module_on models && nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}"; then
         # download-model.sh tries ModelScope first, then Hugging Face, then a
         # custom mirror, and prints the address of each it tries.
         log_step "Downloading the Hugging Face format model for Dynamo (vLLM): ModelScope first, then Hugging Face..."
@@ -342,7 +356,7 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     # -------------------------------------------------------------------------
     # Ensure Dynamo model is in the correct location
     # -------------------------------------------------------------------------
-    if nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}" >/dev/null; then
+    if module_on models && nettrades_dynamo_model_wanted "${INFERENCE_ENGINE:-auto}" "${WITH_DYNAMO:-false}" >/dev/null; then
         EXPECTED_MODEL_DIR="$MODELS_DIR/${MODEL_NAME:-deepseek-7b}"
         if [[ -d "$EXPECTED_MODEL_DIR" ]] && [[ -f "$EXPECTED_MODEL_DIR/config.json" ]]; then
             log_success "Dynamo model found at $EXPECTED_MODEL_DIR"
@@ -483,7 +497,9 @@ RPC_ENV_EOF
     # =============================================================================
     # EARLY: Download GGUF model for llama.cpp fallback
     # =============================================================================
-    if [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
+    if ! module_on models; then
+        log_info "This computer gets no models of its own: other AI servers answer."
+    elif [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
         log_step "Downloading GGUF model for llama.cpp..."
         mkdir -p "$MODELS_DIR"
         
@@ -518,7 +534,7 @@ RPC_ENV_EOF
     # Two files are needed: the decoder GGUF and the audio projector (mmproj).
     # Both land in $MODELS_DIR/audar-asr/. The llama-asr service mounts the
     # same dynamo-data/models volume as llama-cpp, so it reads them in place.
-    if [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
+    if module_on speech && [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
         log_step "Downloading Audar-ASR-V1-Flash (ASR model + projector)..."
         if bash "$SCRIPT_DIR/download-model.sh" \
              --model audar-asr \
@@ -535,7 +551,7 @@ RPC_ENV_EOF
     # 310 MB), for the service embedder.
     # The folder is made here: Docker would make it for root.
     mkdir -p "$DYNAMO_DATA_DIR/embedder"
-    if [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
+    if module_on documents && [[ -f "$SCRIPT_DIR/download-model.sh" ]]; then
         log_step "Downloading the model for finding documents..."
         if bash "$SCRIPT_DIR/download-model.sh" --model embeddinggemma-2 \
              --format gguf --dir "$DYNAMO_DATA_DIR/embedder"; then
@@ -798,6 +814,7 @@ EOF
     # A service of an earlier version, such as Odoo, would go on running and
     # answering at the same address. Its data stays in its volume.
     nettrades_remove_retired_containers "$DEPLOY_DIR"
+    python3 "$SCRIPT_DIR/modules.py" tidy
     nettrades_compose up -d
 
     # -----------------------------------------------------------------------------
@@ -1129,19 +1146,21 @@ EOF
     # -----------------------------------------------------------------------------
     # 16. The password of Grafana's administrator
     # -----------------------------------------------------------------------------
-    # A new one in .env is set. One that was chosen in Grafana stays.
-    log_step "Checking the password of Grafana's administrator..."
-    for i in {1..30}; do
-        if curl -s -f -o /dev/null http://localhost:3001/api/health; then
-            break
-        fi
-        sleep 2
-    done
-    case "$(nettrades_set_grafana_password || true)" in
-        set) log_success "Grafana's administrator has the password in .env (GRAFANA_PASSWORD)" ;;
-        kept) log_success "The password of Grafana's administrator stays as it is" ;;
-        *) log_warning "Grafana's administrator didn't get the password in .env. Run this phase again, or see: docker logs grafana" ;;
-    esac
+    if module_on monitoring; then
+        # A new one in .env is set. One that was chosen in Grafana stays.
+        log_step "Checking the password of Grafana's administrator..."
+        for i in {1..30}; do
+            if curl -s -f -o /dev/null http://localhost:3001/api/health; then
+                break
+            fi
+            sleep 2
+        done
+        case "$(nettrades_set_grafana_password || true)" in
+            set) log_success "Grafana's administrator has the password in .env (GRAFANA_PASSWORD)" ;;
+            kept) log_success "The password of Grafana's administrator stays as it is" ;;
+            *) log_warning "Grafana's administrator didn't get the password in .env. Run this phase again, or see: docker logs grafana" ;;
+        esac
+    fi
 
     # -----------------------------------------------------------------------------
     # Install Wine for Windows launcher builds (with 32‑bit support)
@@ -1294,12 +1313,20 @@ EOF
     echo "Access the services:"
     echo "  Chat:           https://${DOMAIN:-localhost}/chat"
     echo "  Administration: https://${DOMAIN:-localhost}/admin   (your first sign-in: ./scripts/nettrades first-sign-in)"
-    echo "  Grafana:   http://localhost:3001  (admin / password in .env GRAFANA_PASSWORD)"
-    echo "  Prometheus: http://localhost:9090 (admin / password in .env PROMETHEUS_PASSWORD)"
+    if module_on monitoring; then
+        echo "  Grafana:   http://localhost:3001  (admin / password in .env GRAFANA_PASSWORD)"
+        echo "  Prometheus: http://localhost:9090 (admin / password in .env PROMETHEUS_PASSWORD)"
+    fi
     if [[ "$DYNAMO_HEALTHY" == true ]]; then
         echo "  Engine:    http://localhost:8001  (API key in .env DYNAMO_API_KEY)"
     fi
-    echo "  llama.cpp: http://localhost:8080  (with its own page)"
+    if module_on models; then
+        echo "  llama.cpp: http://localhost:8080  (with its own page)"
+    else
+        echo ""
+        echo "  This computer has no models of its own. Add your AI servers in the administration,"
+        echo "  or models here: ./scripts/nettrades modules add models"
+    fi
     echo ""
     if [[ "$ENVIRONMENT" == "production" ]]; then
         echo ""

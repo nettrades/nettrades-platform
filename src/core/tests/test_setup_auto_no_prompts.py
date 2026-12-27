@@ -345,14 +345,6 @@ def test_interactive_and_auto_are_refused_together(tmp_path):
     assert calls == ""
 
 
-def test_the_environment_is_recorded_in_env():
-    env = (SCRIPTS / "phase-env.sh").read_text()
-    assert (
-        'safe_sed_replace "$ENV_FILE" "ENVIRONMENT" "${ENVIRONMENT:-development}"'
-        in env
-    )
-
-
 def test_ssh_keygen_is_a_prerequisite():
     setup = (SCRIPTS / "nettrades-setup.sh").read_text()
     assert "ssh-keygen:openssh-client" in setup

@@ -217,3 +217,7 @@ accepted:
     reason: &r19 >-
       the web server doesn't read PDFs any more: a service of its own does
       (#281). test_document_reader.py and test_ui_documents.py run it
+  - test: src/core/tests/test_setup_auto_no_prompts.py::test_the_environment_is_recorded_in_env
+    reason: &r20 >-
+      it looked at the text of the script.
+      test_phase_env_prints_no_secret.py runs it and reads what was written

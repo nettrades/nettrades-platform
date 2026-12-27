@@ -141,6 +141,20 @@ def test_admin_errors_are_logged_not_returned(
     assert SECRET in caplog.text  # ...and the details are there
 
 
+def test_the_voice_test_says_when_the_module_is_off(failing_admin, monkeypatch):
+    def message():
+        return failing_admin.post("/admin/api/voice/test").json()["message"]
+
+    monkeypatch.setenv("NETTRADES_MODULES", "models,cluster")
+    assert "nettrades modules add speech" in message()
+    # A speech service of the administrator's own is asked all the same.
+    monkeypatch.setenv("ASR_SERVICE_URL", "http://speech.example.org")
+    assert "nettrades-ui log" in message()
+    monkeypatch.delenv("ASR_SERVICE_URL")
+    monkeypatch.setenv("NETTRADES_MODULES", "models,speech")
+    assert "nettrades-ui log" in message()
+
+
 # ---------------------------------------------------------------------------
 # main.py (run in a subprocess: its package name "app" clashes with src/core)
 # ---------------------------------------------------------------------------

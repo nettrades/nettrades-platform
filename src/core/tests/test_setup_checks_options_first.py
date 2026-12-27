@@ -11,8 +11,10 @@ check, "node" would go straight to the deployment phase.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
+import signal
 import subprocess
 
 import pytest
@@ -52,13 +54,14 @@ def setup(tmp_path):
         (stubs / name).write_text(RECORD % (name, calls, code))
         (stubs / name).chmod(0o755)
 
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("HUB_HOST", "TOKEN_FILE", "DOCKER_CMD")
+    }
+    env["PATH"] = f"{stubs}:{env['PATH']}"
+
     def run(*args, stdin=""):
-        env = {
-            k: v
-            for k, v in os.environ.items()
-            if k not in ("HUB_HOST", "TOKEN_FILE", "DOCKER_CMD")
-        }
-        env["PATH"] = f"{stubs}:{env['PATH']}"
         proc = subprocess.run(
             ["bash", str(root / "scripts" / "nettrades-setup.sh"), *args],
             cwd=root,
@@ -75,7 +78,7 @@ def setup(tmp_path):
         made = (root / ".line-endings-fixed").exists()
         return proc.returncode, proc.stdout + proc.stderr, changes, made
 
-    run.root = root
+    run.root, run.env = root, env
     return run
 
 
@@ -179,3 +182,87 @@ def test_a_script_started_by_another_inherits_the_choice(setup):
 def test_the_compose_library_uses_the_same_choice(setup):
     calls = _common(setup, "nettrades_compose ps", "compose-gpu.sh")
     assert calls[-1].startswith("sudo docker compose") and calls[-1].endswith(" ps")
+
+
+# -----------------------------------------------------------------------------
+# Stopping, and starting again
+# -----------------------------------------------------------------------------
+# As docker compose does it: Ctrl+C is for the program, which cleans up and
+# ends in its own way. To bash that looks like any other failure.
+CATCHES = """#!/usr/bin/env python3
+import signal, sys, time
+signal.signal(signal.SIGINT, lambda *_: sys.exit(130))
+print("PULLING", flush=True)
+time.sleep(60)
+"""
+
+
+def _started(setup, phase):
+    """The installer in a process group of its own, as in a terminal, with
+    this as its Phase 2."""
+    root = setup.root
+    (root / "pull.py").write_text(CATCHES)
+    (root / "scripts" / "phase-deploy.sh").write_text(phase)
+    return subprocess.Popen(
+        [
+            "bash",
+            str(root / "scripts" / "nettrades-setup.sh"),
+            *("node", "--auto", "--hub-host=10.0.0.1", "--token-file=token.txt"),
+        ],
+        cwd=root,
+        env=setup.env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        start_new_session=True,
+    )
+
+
+PULLS = (
+    'source "$(dirname "$0")/lib/common.sh"\n'
+    'nettrades_retry "The download" python3 "$PROJECT_ROOT/pull.py"\n'
+    'echo "WENT ON"\n'
+)
+
+
+def _until(proc, word):
+    out = ""
+    for line in proc.stdout:
+        out += line
+        if word in line:
+            return out
+    raise AssertionError(out)
+
+
+def test_ctrl_c_stops_the_installation(setup):
+    proc = _started(setup, PULLS)
+    try:
+        _until(proc, "PULLING")
+        os.killpg(proc.pid, signal.SIGINT)
+        out, _ = proc.communicate(timeout=20)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    assert proc.returncode == 130, out
+    assert "Trying again" not in out and "WENT ON" not in out
+    assert out.count("run the same command again") == 1
+
+
+def test_two_installations_do_not_run_at_the_same_time(setup):
+    proc = _started(setup, PULLS)
+    try:
+        _until(proc, "PULLING")
+        _, _, before, _ = setup("--help")
+        code, out, changes, _ = setup("coordinator", "--auto")
+        assert code == 1 and "is running already" in out
+        assert changes == before
+        os.killpg(proc.pid, signal.SIGINT)
+        proc.communicate(timeout=20)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+    # Once it has stopped, the next one starts at once.
+    again = _started(setup, 'echo "PHASE 2 RAN"\n')
+    out, _ = again.communicate(timeout=60)
+    assert again.returncode == 0 and "PHASE 2 RAN" in out, out
