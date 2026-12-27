@@ -32,12 +32,12 @@
 #
 #   The installer:
 #     1. installs the few packages it needs;
-#     2. downloads the ready-made rpc-server of the pinned llama.cpp release,
+#     2. builds the NODE daemon (nettrades-node, installed as
+#        /opt/nettrades/node/nettrades-node) from this repository;
+#     3. downloads the ready-made rpc-server of the pinned llama.cpp release,
 #        checks its SHA-256, and checks that it can use the graphics cards. It
 #        works with NVIDIA, AMD and Intel cards through Vulkan, which comes
 #        with their drivers;
-#     3. builds the NODE daemon (nettrades-node, installed as
-#        /opt/nettrades/node/nettrades-node) from this repository;
 #     4. enrols the computer with the Coordinator: `nettrades-node enrol`
 #        reads the token from standard input and pins the Coordinator's
 #        certificate, so later connections go only to that Coordinator;
@@ -103,13 +103,18 @@
 #                              it when the Coordinator reaches this computer
 #                              from another address (for example over
 #                              WireGuard).
+#   --wireguard-key            Show this computer's WireGuard public key, and
+#                              stop. The Coordinator's administrator needs it
+#                              to make the configuration below. The private
+#                              key is made here and never leaves the computer.
 #   --wireguard-config=FILE    A WireGuard configuration for this computer
 #                              (wg-quick format, from the Coordinator's
-#                              administrator), mode 600. Installed as the
-#                              interface "nettrades" and started at boot;
+#                              administrator), mode 600. The connection is the
+#                              interface "nettrades" and starts at boot;
 #                              rpc-server then listens on its address. Use it
 #                              when the worker and the Coordinator are not on
-#                              the same private network.
+#                              the same private network. WireGuard is part of
+#                              Linux and of the NODE daemon.
 #   --no-wireguard             No WireGuard (the default).
 #   --build                    Compile rpc-server for the cards in this
 #                              computer (see above).
@@ -177,7 +182,7 @@ LLAMA_DIR="/opt/nettrades/llama.cpp"
 ENGINE_DIR="/opt/nettrades/engine"
 RPC_SERVER="${ENGINE_DIR}/rpc-server"
 RPC_CACHE_DIR="/var/lib/nettrades/rpc-cache"
-# The Python agent's folders from older installs: removed in Step 6.
+# The Python agent's folders from older installs: removed in Step 5.
 OLD_INSTALL_DIR="/opt/nettrades/spoke"
 OLD_CONFIG_DIR="/etc/nettrades/spoke"
 # rpc-server runs under this system account, never as root: the daemon (root,
@@ -186,8 +191,9 @@ OLD_CONFIG_DIR="/etc/nettrades/spoke"
 # gets only what it needs: its cache folder and the GPU device groups.
 # Created in Step 4.
 RPC_USER="nettrades-rpc"
-# The WireGuard interface for --wireguard-config.
-WG_IFACE="nettrades"
+# Older installs ran the WireGuard connection with wg-quick, from this file.
+OLD_WG_CONFIG="/etc/wireguard/nettrades.conf"
+WG_KEY=false
 
 # With --build, llama.cpp is built only from this reviewed release: the same
 # tag and commit as launcher/node-runtime.lock.json (a test keeps the two
@@ -270,6 +276,7 @@ while [[ $# -gt 0 ]]; do
         --wireguard-config=*)         WG_CONFIG_FILE="${1#*=}" ;;
         --wireguard-config)           WG_CONFIG_FILE="${2:-}"; shift ;;
         --no-wireguard)               : ;;
+        --wireguard-key)              WG_KEY=true ;;
         --build)                      BUILD=true ;;
         --skip-build)                 BUILD=true; SKIP_BUILD=true ;;
         --use-wireguard)
@@ -313,6 +320,14 @@ if [[ "$UNINSTALL" == "true" || ${#OPTIONS_GIVEN[@]} -eq 0 ]]; then
     else
         alone_uninstall
     fi
+    exit 0
+fi
+
+# shellcheck source=scripts/lib/node-daemon.sh
+source "$SCRIPT_DIR/lib/node-daemon.sh"
+if [[ "$WG_KEY" == "true" ]]; then
+    (( ${#OPTIONS_GIVEN[@]} == 1 )) || die "--wireguard-key is used without other options."
+    show_wireguard_key
     exit 0
 fi
 
@@ -404,7 +419,7 @@ fi
 log_step "NETTRADES GPU worker installer"
 log_info "Coordinator:           $COORDINATOR_URL"
 log_info "Name on the Coordinator: $NODE_NAME"
-log_info "WireGuard:             $([[ -n "$WG_CONFIG_FILE" ]] && echo "yes, interface $WG_IFACE" || echo no)"
+log_info "WireGuard:             $([[ -n "$WG_CONFIG_FILE" ]] && echo "yes" || echo no)"
 log_info "First rpc-server port: $RPC_PORT"
 
 IS_WSL=false
@@ -434,7 +449,7 @@ PACKAGES=(
     git
     iproute2
     python3
-    # The firewall rule that admits only the Coordinator to rpc-server (Step 7).
+    # The firewall rule that admits only the Coordinator to rpc-server (Step 6).
     nftables
     # GPU detection
     pciutils
@@ -457,34 +472,40 @@ else
 fi
 apt-get install -y -qq "${PACKAGES[@]}"
 
-if [[ -n "$WG_CONFIG_FILE" ]]; then
-    # No recommended packages: on some releases they include a kernel. The
-    # kernel has WireGuard built in, and wg-quick needs iptables.
-    apt-get install -y -qq --no-install-recommends wireguard-tools iptables
-fi
-
 log_success "System packages installed"
 
 # =============================================================================
-# Step 1b — WireGuard (with --wireguard-config) and Coordinator reachability
+# Step 1b — The NODE daemon (nettrades-node)
+# =============================================================================
+# First, because it also sets up the encrypted connection of Step 1c.
+log_step "Step 1b: Building the NODE daemon"
+build_node_daemon
+
+# =============================================================================
+# Step 1c — WireGuard (with --wireguard-config) and Coordinator reachability
 # =============================================================================
 # With --wireguard-config, the tunnel comes up first: the Coordinator may be
-# reachable only through it. The configuration is installed for root only
-# (0600) and started at every boot (wg-quick@nettrades).
+# reachable only through it. The daemon sets it up as a service of its own
+# (nettrades-wireguard), which starts at every boot.
 if [[ -n "$WG_CONFIG_FILE" ]]; then
-    log_step "Step 1b: WireGuard interface ${WG_IFACE}"
-    install -d -m 0700 /etc/wireguard
-    install -m 0600 -o root -g root "$WG_CONFIG_FILE" "/etc/wireguard/${WG_IFACE}.conf"
-    systemctl enable "wg-quick@${WG_IFACE}.service" >/dev/null
-    systemctl restart "wg-quick@${WG_IFACE}.service" \
-        || die "WireGuard did not start: journalctl -u wg-quick@${WG_IFACE} -n 50"
-    log_success "WireGuard interface ${WG_IFACE} is up (${WG_ADDRESS})"
+    log_step "Step 1c: The encrypted connection (WireGuard)"
+    # Refuse a configuration it can't use before the old connection goes.
+    "$NODE_BIN" wireguard check --config-file "$WG_CONFIG_FILE" \
+        || die "The WireGuard configuration can't be used (see above). Nothing has changed."
+    if [[ -f "$OLD_WG_CONFIG" ]]; then
+        systemctl disable --now wg-quick@nettrades.service >/dev/null 2>&1 \
+            || die "The older WireGuard service could not be stopped: systemctl status wg-quick@nettrades"
+    fi
+    "$NODE_BIN" wireguard install --config-file "$WG_CONFIG_FILE" \
+        || die "WireGuard did not start: journalctl -u nettrades-wireguard -n 50"
+    rm -f "$OLD_WG_CONFIG"
+    log_success "WireGuard is up (${WG_ADDRESS})"
 fi
 
 # Compiling in Step 4 takes 10 to 25 minutes. If the Coordinator can't be
 # reached (firewall, wrong address, tunnel down), the enrolment at the end
 # would fail, so check first.
-log_step "Step 1c: Checking that the Coordinator can be reached"
+log_step "Step 1d: Checking that the Coordinator can be reached"
 if ! timeout 5 bash -c "cat < /dev/null > /dev/tcp/${COORD_HOST}/${COORD_PORT}" 2>/dev/null; then
     log_error "Cannot reach ${COORD_HOST}:${COORD_PORT}, the Coordinator's NODE listener."
     log_error "Check the Coordinator is up, NODE TLS is set up (scripts/init-node-tls.sh), and the firewall allows TCP ${COORD_PORT}."
@@ -493,7 +514,7 @@ fi
 log_success "Coordinator reachable"
 
 # The Coordinator's IPv4 address: the one address the firewall rule and
-# rpc-server admit (unless --rpc-allow names another, Step 7).
+# rpc-server admit (unless --rpc-allow names another, Step 6).
 COORD_IP="$(getent ahostsv4 "$COORD_HOST" | awk 'NR==1 {print $1}')"
 ipv4_ok "$COORD_IP" || die "Cannot resolve ${COORD_HOST} to an IPv4 address."
 
@@ -507,7 +528,7 @@ fi
 log_info "rpc-server listens on ${RPC_HOST}, ports from ${RPC_PORT}"
 
 # =============================================================================
-# Step 1d — Pre-flight: swap space
+# Step 1e — Pre-flight: swap space
 # =============================================================================
 # The HIP build in Step 4 compiles for every detected gfx target. On a
 # machine with 8 GB RAM (typical mining rig) and six targets, this OOMs
@@ -673,7 +694,7 @@ fi
 # ---- HSA_OVERRIDE_GFX_VERSION for AMD GPUs that ROCm doesn't list ----
 # ROCm ignores these consumer cards unless the override is set, and
 # rpc-server then runs on the CPU. The daemon passes its environment to
-# each rpc-server, so the value goes into the service (Step 7). One value
+# each rpc-server, so the value goes into the service (Step 6). One value
 # for the whole computer: set only when every AMD GPU found needs the same.
 hsa_for() {
     case "$1" in
@@ -700,42 +721,9 @@ if [[ -n "$AMD_GFX_TARGETS" ]]; then
 fi
 
 # =============================================================================
-# Step 5 — Build the NODE daemon (nettrades-node)
+# Step 5 — Remove an older install, then enrol with the Coordinator
 # =============================================================================
-# Built from this repository, so the daemon matches the installer. The Go
-# toolchain is the exact version go.mod names (GOTOOLCHAIN=auto), and every
-# module is checked against go.sum and the Go checksum database
-# (GOSUMDB=sum.golang.org); -mod=readonly refuses a go.mod or go.sum that
-# would need changing. The build runs in a clean environment, so settings
-# that weaken those checks (GOFLAGS, GONOSUMDB, GOINSECURE) can't come in
-# from the caller's environment. CGO_ENABLED=0: one static binary.
-log_step "Step 5: Building the NODE daemon"
-
-NODE_SRC="$REPO_ROOT/nettrades-node"
-[[ -f "$NODE_SRC/go.mod" ]] || die "The NODE daemon's source is not at $NODE_SRC: run this installer from a full copy of the repository."
-NODE_VERSION="$(git -C "$REPO_ROOT" describe --tags --always --dirty 2>/dev/null || echo unknown)"
-[[ "$NODE_VERSION" =~ ^[A-Za-z0-9._+-]+$ ]] || NODE_VERSION="unknown"
-GO_CACHE_DIR="/var/cache/nettrades/go"
-install -d -m 0700 "$GO_CACHE_DIR" "$NODE_DIR"
-# shellcheck source=scripts/lib/go.sh
-source "$SCRIPT_DIR/lib/go.sh"
-GO="$(go_program "$GO_CACHE_DIR")" || die "The NODE daemon can't be built without Go (see above)."
-(
-    cd "$NODE_SRC"
-    env -i PATH="/usr/bin:/bin" HOME=/root \
-        GOPATH="$GO_CACHE_DIR/path" GOCACHE="$GO_CACHE_DIR/build" GOMODCACHE="$GO_CACHE_DIR/mod" \
-        GOTOOLCHAIN=auto GOSUMDB=sum.golang.org GOPROXY=https://proxy.golang.org,direct \
-        GOFLAGS=-mod=readonly CGO_ENABLED=0 \
-        "$GO" build -trimpath -ldflags "-s -w -X main.Version=${NODE_VERSION}" -o "${NODE_BIN}.new" .
-) || die "The NODE daemon did not build (see the go output above)."
-chmod 0755 "${NODE_BIN}.new"
-mv -f "${NODE_BIN}.new" "$NODE_BIN"
-log_success "nettrades-node ${NODE_VERSION} installed in ${NODE_DIR}"
-
-# =============================================================================
-# Step 6 — Remove an older install, then enrol with the Coordinator
-# =============================================================================
-log_step "Step 6: Enrolling with the Coordinator"
+log_step "Step 5: Enrolling with the Coordinator"
 
 # Older installs ran a Python agent as nettrades-spoke.service, with the
 # registration token and heartbeat secret in its configuration. Stop it,
@@ -766,9 +754,9 @@ else
 fi
 
 # =============================================================================
-# Step 7 — The nettrades-node system service (worker role)
+# Step 6 — The nettrades-node system service (worker role)
 # =============================================================================
-log_step "Step 7: Installing the nettrades-node service"
+log_step "Step 6: Installing the nettrades-node service"
 
 # Memory cap for the unit (host safety, issue #172): total RAM minus 4 GiB,
 # but never less than half the RAM, so a small machine still runs a worker.
@@ -800,8 +788,10 @@ FW_COUNT=$(( GPU_COUNT > 8 ? GPU_COUNT : 8 ))
     || die "The firewall rule for rpc-server could not be set (nftables): the worker would not start without it."
 log_success "Firewall: rpc-server ports ${RPC_PORT}+${FW_COUNT} admit only ${FW_ALLOW}"
 
+# The tunnel is there before the worker, also when this installer runs again
+# without --wireguard-config.
 WG_AFTER=""
-[[ -n "$WG_CONFIG_FILE" ]] && WG_AFTER=" wg-quick@${WG_IFACE}.service"
+[[ -f /etc/systemd/system/nettrades-wireguard.service ]] && WG_AFTER=" nettrades-wireguard.service"
 HSA_LINE=""
 [[ -n "$HSA_OVERRIDE" ]] && HSA_LINE="Environment=HSA_OVERRIDE_GFX_VERSION=${HSA_OVERRIDE}"
 
@@ -855,12 +845,12 @@ systemctl restart nettrades-node.service
 log_success "nettrades-node.service started"
 
 # =============================================================================
-# Step 8 — Wait for the first signed heartbeat
+# Step 7 — Wait for the first signed heartbeat
 # =============================================================================
 # The daemon's /health (no token needed, loopback only) reports the
 # Coordinator link: last_ok is set once the Coordinator has accepted a
 # signed heartbeat.
-log_step "Step 8: Waiting for the Coordinator to accept a heartbeat"
+log_step "Step 7: Waiting for the Coordinator to accept a heartbeat"
 HEARTBEAT_OK=false
 for _ in $(seq 1 30); do
     if curl -fsS --max-time 3 http://127.0.0.1:47800/health 2>/dev/null \
