@@ -46,7 +46,7 @@
     /** A name for the Coordinator, made of the title: "Our ERP" is our-erp, and our-erp-2 when that is taken. */
     function nameFrom(title, taken) {
         const plain = title.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 55).replace(/^-+|-+$/g, '');
-        const base = !plain || plain.startsWith('check-') ? `system${plain && `-${plain}`}` : plain;
+        const base = !plain || /^(check|nettrades)-/.test(plain) ? `system${plain && `-${plain}`}` : plain;
         let name = base;
         for (let i = 2; taken.includes(name); i += 1) name = `${base}-${i}`;
         return name;

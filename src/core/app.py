@@ -88,7 +88,9 @@ from pydantic import (
 )
 
 import agent_memory
+import alerts
 import application_keys
+import audit_chain
 import changes
 import cluster_models
 import cluster_store
@@ -101,6 +103,7 @@ import embeddings
 import files
 import inference_providers
 import jobs
+import mail
 import model_rules
 import node_enrolment
 import node_policy
@@ -137,6 +140,7 @@ from routes import (
     application_keys_router,
     assistants_router,
     audit_router,
+    backups_router,
     connections_router,
     conversation_access_router,
     conversation_rules_router,
@@ -151,6 +155,7 @@ from routes import (
     jobs_router,
     key_files_router,
     knowledge_router,
+    mail_router,
     metrics_router,
     model_rules_router,
     notifications_router,
@@ -305,6 +310,8 @@ async def _load_node_inventory_into_monitor(pool=None):
 # one makes its jobs known.
 JOB_MODULES = (
     retention,
+    audit_chain,
+    alerts,
     files,
     reviews,
     ratings,
@@ -314,6 +321,7 @@ JOB_MODULES = (
     fairness,
     usage,
     connections,
+    mail,
     document_search,
     conversations,
     agent_memory,
@@ -391,6 +399,10 @@ async def lifespan(app: FastAPI):
     # The organisation's business systems (#267), asked through the Connector
     # Gateway. Nothing waits for it here.
     connections.configure_from(os.environ)
+    # Signs the record of changes (#621). Nothing waits for it here.
+    audit_chain.configure_from(os.environ)
+    # The alerts of the monitoring (#624), when that module is on.
+    alerts.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.
     documents.configure_from(os.environ)
     # The engine that finds passages by what they mean, and this one neither.
@@ -661,6 +673,7 @@ app.include_router(key_files_router)
 # Background jobs (#273): each route declares require_principal.
 app.include_router(jobs_router)
 app.include_router(audit_router)
+app.include_router(backups_router)
 app.include_router(settings_router)
 # What this API can do (#637): the route declares require_principal.
 app.include_router(api_description_router)
@@ -698,6 +711,9 @@ app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)
+# The mail server for the notifications (#624): each route declares
+# require_principal.
+app.include_router(mail_router)
 
 
 # =============================================================================
@@ -1710,12 +1726,18 @@ async def list_rpc_models():
     return {"models": [m.public() for m in models], "unusable": unusable}
 
 
-@app.get("/rpc-clusters", dependencies=[Depends(_reader)])
-async def list_rpc_clusters():
+@app.get("/rpc-clusters")
+async def list_rpc_clusters(caller: identity_access.Caller = Depends(_reader)):
     pool = _require_infra_pool()
+    may_change = caller.kind != "principal" or identity_access.has_role(
+        caller.roles, ("admin",)
+    )
     try:
         clusters = await cluster_store.list_clusters(pool)
-        return {"clusters": [await _rpc_cluster_now(c) for c in clusters]}
+        return {
+            "clusters": [await _rpc_cluster_now(c) for c in clusters],
+            "may_change": may_change,
+        }
     except Exception as e:
         raise _cluster_error(e) from None
 

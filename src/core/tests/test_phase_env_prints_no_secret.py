@@ -17,8 +17,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SECRET_NAME = re.compile(r"PASS|KEY|SECRET|TOKEN")
-# Public by design: the other end of a WireGuard tunnel needs it.
-PUBLIC = {"WIREGUARD_PUBLIC_KEY"}
 
 
 def _env_values(path):
@@ -55,11 +53,7 @@ def test_an_interactive_install_prints_no_generated_secret(tmp_path):
     masked = re.sub(r"[A-Za-z0-9+/_.-]{16,}", "***", out[-2000:])
     assert r.returncode == 0, masked
     env = _env_values(tmp_path / "deploy/docker/.env")
-    secrets = {
-        k: v
-        for k, v in env.items()
-        if SECRET_NAME.search(k) and k not in PUBLIC and len(v) >= 12
-    }
+    secrets = {k: v for k, v in env.items() if SECRET_NAME.search(k) and len(v) >= 12}
     assert "LANGGRAPH_API_KEY" in secrets and "POSTGRES_PASSWORD" in secrets
     printed = sorted(k for k, v in secrets.items() if v in out)
     assert printed == [], f"printed: {printed}"
@@ -90,3 +84,34 @@ def test_an_installation_that_is_interrupted_leaves_no_half_env(tmp_path):
     )
     assert r.returncode != 0
     assert not (tmp_path / "deploy/docker/.env").exists()
+
+
+def test_new_secrets_leave_the_administrators_choices(tmp_path):
+    """--regenerate-secrets makes an .env again. What isn't a secret stays."""
+    shutil.copytree(REPO / "scripts", tmp_path / "scripts")
+    docker = tmp_path / "deploy" / "docker"
+    docker.mkdir(parents=True)
+    shutil.copy(REPO / "deploy/docker/.env.example", docker)
+    (docker / ".env").write_text(
+        "DOMAIN=192.0.2.7\nADMIN_EMAIL=ada@example.org\nENVIRONMENT=production\n"
+        "WEB_BIND_IP=192.0.2.7\nPOSTGRES_PASSWORD=before-before\n"
+    )
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "phase-env.sh")],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=300,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "AUTO": "true",
+            "FORCE": "true",
+            "REGENERATE_SECRETS": "true",
+        },
+        cwd=tmp_path,
+    )
+    assert r.returncode == 0
+    env = _env_values(docker / ".env")
+    assert env["DOMAIN"] == env["WEB_BIND_IP"] == "192.0.2.7"
+    assert (env["ADMIN_EMAIL"], env["ENVIRONMENT"]) == ("ada@example.org", "production")
+    assert env["POSTGRES_PASSWORD"] != "before-before"

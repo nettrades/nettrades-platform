@@ -72,12 +72,11 @@ docker compose restart langgraph-server
 ## Update it
 
 ```bash
-./scripts/backup.sh
 git pull
 ./scripts/nettrades-setup.sh coordinator --upgrade
 ```
 
-The data, the passwords and `.env` stay. [Coordinator updates](coordinator-updates.md) describes the automatic way, with signed releases.
+It makes a backup first, and upgrades nothing if that fails. The data, the passwords and `.env` stay. [Coordinator updates](coordinator-updates.md) describes the automatic way, with signed releases.
 
 To start from nothing, use `--reset-data`. It says what it deletes and asks first.
 

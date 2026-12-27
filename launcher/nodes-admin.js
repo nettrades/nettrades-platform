@@ -189,7 +189,13 @@
             h('h3', {}, 'Rules for the computers'),
             h('p', { class: 'nodes-hint' }, 'They count for every computer that joined this Coordinator. People can be stricter on their own computer, not looser.'),
             inside, status);
-        box.refresh = () => { say(''); return refresh(); };
+        box.refresh = () => {
+            say('');
+            // The form from before isn't left there: what somebody typed into it
+            // would be gone when the answer comes.
+            inside.replaceChildren(h('p', { class: 'nodes-hint' }, 'Looking…'));
+            return refresh();
+        };
         return box;
     }
 

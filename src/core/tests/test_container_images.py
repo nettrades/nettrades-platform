@@ -1,4 +1,4 @@
-"""Every image the Coordinator runs unchanged has one version and one digest.
+"""Every image the Coordinator runs, or is built on, has a version and a digest.
 
 `latest`, `8-alpine` or `server` name something else next week: two
 installations on two days would not be the same platform, and an update
@@ -7,6 +7,7 @@ deliver exactly what was tested (docs/developer/container-images.md).
 """
 
 import re
+import subprocess
 
 import pytest
 import yaml
@@ -62,3 +63,51 @@ def test_only_the_compose_files_say_which_engine_runs():
     """A second place with a name would run something else than the file says."""
     for path in ["scripts/lib/compose-gpu.sh"]:
         assert "llama.cpp:server" not in (REPO / path).read_text(), path
+
+
+DOCKERFILES = subprocess.run(
+    ["git", "ls-files", "--", "deploy/docker/**Dockerfile*", "*/Dockerfile"],
+    cwd=REPO,
+    capture_output=True,
+    text=True,
+    check=True,
+).stdout.split()
+# Built by hand, not by an installation.
+BY_HAND = ("deploy/kubernetes/", "scripts/windows/", "third-party/", "odoo-modules/")
+
+
+def bases():
+    """(file, image) of each FROM that names an image."""
+    for file in sorted(set(DOCKERFILES)):
+        if file.startswith(BY_HAND):
+            continue
+        stages = {"scratch"}
+        for line in (REPO / file).read_text(encoding="utf-8").splitlines():
+            if match := re.match(r"FROM (?:--\S+ )?(\S+)(?: AS (\S+))?$", line):
+                if match[1] not in stages and "$" not in match[1]:
+                    yield file, match[1]
+                stages.add(match[2])
+
+
+@pytest.mark.parametrize("file,image", list(bases()))
+def test_a_base_image_has_a_version_and_a_digest(file, image):
+    assert PINNED.fullmatch(image), f"{file} is built on {image}"
+
+
+def test_every_image_has_the_same_python():
+    """Its patch version may differ for a day: Dependabot updates each folder."""
+    pythons = {
+        re.match(r"python:(\d+\.\d+)\.", image)[1]
+        for _, image in bases()
+        if image.startswith("python:")
+    }
+    assert len(pythons) == 1, pythons
+
+
+def test_a_backup_downloads_no_image():
+    """It uses one that the Coordinator has: valkey's, from the Compose file."""
+    for script in ["backup.sh", "restore.sh"]:
+        text = (REPO / "scripts" / script).read_text(encoding="utf-8")
+        assert not re.search(r"docker_cmd run|docker run", text), script
+    helper = (REPO / "scripts/lib/backup-common.sh").read_text(encoding="utf-8")
+    assert "config --images valkey" in helper

@@ -206,22 +206,72 @@ def test_what_belonged_to_odoo_is_refused_before_any_change(computer, args):
     assert (asked, computer.changes()) == ([], [])
 
 
-def test_an_upgrade_brings_the_new_code_and_deletes_nothing(computer):
+def test_an_upgrade_brings_the_new_code_and_deletes_nothing(installed):
     """The markers say that these phases ran before. An upgrade repeats the
     ones that install something of ours, and leaves the computer's own set-up
     (Phases 0 and 1) alone."""
-    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='development'\n")
-    for number in (0, 1, 2, 5, 6):
-        (computer.root / f".phase-{number}-complete").touch()
-    code, out, _ = computer.setup("coordinator", "--upgrade")
+    code, out, _ = installed.setup("coordinator", "--upgrade")
     assert code == 0, out
-    phases = computer.phases()
+    phases = installed.phases()
     assert [p.split()[0] for p in phases if "FORCE=true" in p] == [
         "phase-deploy.sh",
         "phase-monitoring.sh",
         "phase-inference.sh",
     ]
     assert all("RESET_DATA=false" in p for p in phases)
+
+
+@pytest.fixture
+def installed(computer):
+    computer.env_file.write_text("DOMAIN='192.0.2.10'\nENVIRONMENT='development'\n")
+    for number in (0, 1, 2, 5, 6):
+        (computer.root / f".phase-{number}-complete").touch()
+
+    def backup(code):
+        (computer.root / "scripts/backup.sh").write_text(
+            f"#!/bin/bash\ndocker backup-made\nexit {code}\n"
+        )
+
+    computer.backup = backup
+    backup(0)
+    return computer
+
+
+def _order(computer):
+    return [
+        c.split()[0].replace("docker", "backup")
+        for c in computer.calls()
+        if c.startswith(("phase-", "docker backup-made"))
+    ]
+
+
+def test_an_upgrade_makes_a_backup_first(installed):
+    code, out, _ = installed.setup("coordinator", "--upgrade")
+    assert code == 0, out
+    order = _order(installed)
+    assert order.count("backup") == 1
+    assert order.index("backup") < order.index("phase-deploy.sh")
+
+
+def test_without_the_backup_nothing_is_upgraded(installed):
+    installed.backup(1)
+    code, out, _ = installed.setup("coordinator", "--upgrade")
+    assert code == 1
+    assert _order(installed) == ["backup"]
+    assert "nothing was upgraded" in out and "--no-backup" in out
+
+
+def test_an_upgrade_can_leave_out_the_backup(installed):
+    code, out, _ = installed.setup("coordinator", "--upgrade", "--no-backup")
+    assert code == 0, out
+    assert "backup" not in _order(installed)
+    assert "phase-deploy.sh" in _order(installed)
+
+
+def test_a_first_installation_has_nothing_to_back_up(computer):
+    code, out, _ = computer.setup("coordinator", "--upgrade", "--domain=192.0.2.10")
+    assert code == 0, out
+    assert "Backup before" not in out
 
 
 def test_no_at_the_last_question_changes_nothing(computer):

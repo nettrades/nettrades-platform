@@ -119,6 +119,21 @@ def test_what_is_not_a_model_is_refused_with_the_reason(folder):
     assert "can't be read" in refused("folder.gguf")
 
 
+def test_a_model_that_only_searches_is_not_for_a_cluster(folder):
+    why = "this model is for searching in documents, not for chat"
+    gguf.write(folder / "bert.gguf", architecture="bert")
+    assert why in refused("bert.gguf")
+    # A chat model's architecture, made into one for searching: it says how the
+    # numbers of a text become one, before or after the other entries.
+    for place in ("first", "last"):
+        pooling = gguf.entry("qwen3.pooling_type", 4, b"\x03\0\0\0")
+        gguf.write(folder / "search.gguf", **{place: [pooling]})
+        assert why in refused("search.gguf")
+    none = gguf.entry("qwen3.pooling_type", 4, b"\0\0\0\0")
+    gguf.write(folder / "chat.gguf", last=[none])
+    assert cm.read("chat.gguf").layers == 24
+
+
 def test_a_damaged_file_gives_an_error_and_nothing_else(folder):
     """Cut off anywhere, or with a length that can't be true."""
     whole = gguf.model(first=[gguf.entry("x.y", gguf.STRING, gguf.text("z" * 50))])

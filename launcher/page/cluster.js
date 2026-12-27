@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, fill, views, state, head, chip, action, problem, empty, facts, gigabytes, ask, reason, askFirst, showToast, webInstead, switchTab */
+/* global h, fill, views, state, head, chip, action, problem, empty, facts, gigabytes, ask, reason, askFirst, showToast, webInstead, switchTab, callCoordinator, ClusterAdmin */
 
 const CLUSTER_STATES = {
     off: ['Off', ''], waiting: ['Waiting for its computers', 'warn'], starting: ['Loading the model', 'info'], ready: ['Ready', 'good'],
@@ -24,6 +24,7 @@ views.cluster = function () {
     const stop = action('Stop', () => change(false), '', { id: 'cluster-stop', hidden: '' });
     const page = h('div', {}, head('Cluster', 'Several computers run one model that is too large for each of them. It makes a larger model possible, not a faster answer.',
         action('Refresh', look, '', { id: 'cluster-refresh' }), stop, start), status);
+    const setup = ClusterAdmin.panel({ call: callCoordinator, changed: look }); // (#615)
 
     async function look() {
         const mine = ++asked;
@@ -33,8 +34,10 @@ views.cluster = function () {
         start.hidden = !cluster;
         start.textContent = cluster && cluster.running ? 'Start again' : 'Start';
         stop.hidden = !(cluster && cluster.running);
-        if (!r.success) { fill(status, problem('The cluster can’t be shown', reason(r), look), webInstead()); return; }
-        if (!cluster) { fill(status, empty('computers', 'No cluster yet', 'Add computers with a graphics card first. Then an administrator puts them together on the Coordinator.', action('Add a computer', () => switchTab('tokens')))); return; }
+        // What it is made of can be changed as soon as the Coordinator answers.
+        if (r.success && !setup.isConnected) { page.append(setup); setup.refresh(); }
+        if (!r.success) { setup.remove(); fill(status, problem('The cluster can’t be shown', reason(r), look), webInstead()); return; }
+        if (!cluster) { fill(status, empty('computers', 'No cluster yet', 'Add computers with a graphics card first. Then put them together below.', action('Add a computer', () => switchTab('tokens')))); return; }
         draw();
     }
 
@@ -50,7 +53,7 @@ views.cluster = function () {
             h('section', { class: 'section', id: 'cluster-computers' },
                 h('h3', {}, `Computers (${computers.filter((c) => c.online).length} of ${computers.length} online, ${gigabytes(cluster.memory_mb)})`),
                 computers.length ? h('div', { class: 'rows' }, computers.map((c) => h('div', { class: 'row' }, h('div', { class: 'row-what' }, h('strong', {}, c.name)), h('span', { class: 'muted' }, gigabytes(c.memory_mb)), chip(...doing(c)))))
-                    : h('p', { class: 'muted' }, 'None yet. A computer is added to the cluster on the Coordinator.')),
+                    : h('p', { class: 'muted' }, 'None yet. Choose them below.')),
             layers.length > 0 && h('details', { class: 'section', id: 'layer-assignment-card' }, h('summary', {}, 'How the model was shared out at the last start'),
                 h('div', { class: 'card table-box' }, h('table', { class: 'table' }, h('thead', {}, h('tr', {}, ['Computer', 'Address', 'Layers', 'Share'].map((t) => h('th', {}, t)))),
                     h('tbody', {}, layers.map((v) => h('tr', {}, h('td', {}, v.hostname), h('td', { class: 'mono' }, `${v.wg_ip}:${v.rpc_port}`),
@@ -63,6 +66,7 @@ views.cluster = function () {
         const r = await ask('switchCluster', { id: cluster.id, on });
         if (!r.success) showToast(`Not ${on ? 'started' : 'stopped'}: ${reason(r)}`, 'error', 9000);
         else showToast(on ? 'The cluster is starting. Loading the model takes a while.' : 'The cluster is off.', on ? 'info' : 'success');
+        setup.refresh();
         await look();
     }
 

@@ -22,7 +22,7 @@ from gateway_world import KEY, RECORDED, ROOT
 from gateway_world import Odoo as RecordedOdoo
 from gateway_world import OpenBao
 
-from adapters import ADAPTERS  # isort: skip
+from adapters import ADAPTERS, OWN  # isort: skip
 from adapters.odoo import TABLES, Odoo, text_of  # isort: skip
 from gateway.app import create_app  # isort: skip
 from gateway.capabilities import CAPABILITIES, MAX_ROWS, arguments  # isort: skip
@@ -429,4 +429,6 @@ def test_vendors_are_named_in_their_adapter_only():
     assert {f.stem for f in (folder / "adapters").glob("*.py")} == {
         "__init__",
         *ADAPTERS,
+        *OWN,
     }
+    assert not set(ADAPTERS) & set(OWN)
