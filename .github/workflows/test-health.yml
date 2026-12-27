@@ -1,0 +1,81 @@
+# =============================================================================
+# FILE: .github/workflows/test-health.yml
+# =============================================================================
+# PURPOSE: Tests for the tests (docs/developer/testing-strategy.md).
+#
+#   changes  Names the tests that a pull request removes, skips or shortens
+#            (scripts/testing/check_test_changes.py). One that is meant needs a
+#            reason in scripts/testing/accepted-test-changes.yml.
+#   faults   Puts mistakes into a copy of the code, one at a time, and expects
+#            the tests to notice (scripts/testing/check_faults.py). On every
+#            pull request, because each can weaken a test, and weekly, because
+#            a new version of a dependency can too.
+#
+# Neither job needs a secret.
+# =============================================================================
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+name: test-health
+
+on:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # GitHub checks out the pull request merged into its base. The first
+      # parent of that commit is the base as it is now, so only this pull
+      # request's own changes are compared.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Tests that this pull request removes, skips or shortens
+        run: |
+          pip install --quiet pyyaml
+          python scripts/testing/check_test_changes.py HEAD^1
+
+  faults:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            src/core/requirements.txt
+            requirements/requirements-dev.txt
+      - name: Install
+        run: |
+          pip install -r src/core/requirements.txt
+          pip install -r requirements/requirements-dev.txt
+      # Some of the tests use a database: the platform's own, as in tests.yml.
+      - name: Start the platform's PostgreSQL
+        run: |
+          image=$(grep -oP '(?<=image: )pgvector/pgvector:\S+' deploy/docker/docker-compose.yaml)
+          docker run -d --name test-postgres -p 127.0.0.1:55432:5432 \
+            -e POSTGRES_HOST_AUTH_METHOD=trust --tmpfs /var/lib/postgresql/data \
+            "$image" -c fsync=off -c max_connections=300
+          timeout 60 sh -c 'until docker exec test-postgres pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          echo "NETTRADES_TEST_PG_DSN=postgresql://postgres@127.0.0.1:55432" >> "$GITHUB_ENV"
+      - name: The tests notice each mistake
+        run: python scripts/testing/check_faults.py

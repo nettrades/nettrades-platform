@@ -192,3 +192,17 @@ def test_a_break_changes_a_copy_and_not_the_checkout(tmp_path, monkeypatch, caps
     assert faults.main() == 1
     assert "not noticed" in capsys.readouterr().out
     assert (repo / "price.py").read_text() == "PRICE = 5\n"
+
+
+def test_both_tools_run_on_every_pull_request():
+    path = REPO / ".github" / "workflows" / "test-health.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # YAML reads the key "on" as true; None means every pull request
+    assert workflow[True]["pull_request"] is None
+    commands = "\n".join(
+        step.get("run", "")
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+    )
+    for tool in ("check_test_changes", "check_faults"):
+        assert f"python scripts/testing/{tool}.py" in commands
