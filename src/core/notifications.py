@@ -68,6 +68,8 @@ KINDS = (
     "connection",
     "update",
     "conversation_rules",
+    "alert",
+    "alert_over",
 )
 SEVERITIES = ("info", "warning", "critical")
 OPERATORS = ("admin", "operator")
