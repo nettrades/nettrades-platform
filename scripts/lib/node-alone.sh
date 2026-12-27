@@ -143,7 +143,7 @@ worker_uninstall() {
     log_success "The GPU worker is removed"
     echo "Its enrolment stays in /var/lib/nettrades/node, so that it can be installed again without a token."
     echo "If it isn't coming back, remove the NODE on the Coordinator too, and delete that folder."
-    if [[ -f /etc/wireguard/nettrades.conf ]]; then
-        echo "The WireGuard interface is still there: sudo systemctl disable --now wg-quick@nettrades"
+    if [[ -f /etc/systemd/system/nettrades-wireguard.service ]]; then
+        echo "The WireGuard connection is still there: sudo /opt/nettrades/wireguard/nettrades-node wireguard uninstall"
     fi
 }
