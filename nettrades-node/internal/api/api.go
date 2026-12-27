@@ -701,7 +701,7 @@ func (s *Server) fit(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 	case errors.Is(err, engine.ErrNoSuchModel):
-		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		s.noSuchModel(w, model)
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	default:
@@ -777,7 +777,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, engine.ErrNoSuchModel):
 		// Never substitute another model: say it is missing.
-		writeErr(w, http.StatusNotFound, "model not found: "+model)
+		s.noSuchModel(w, model)
 		return
 	case err != nil:
 		writeErr(w, http.StatusBadGateway, err.Error())
@@ -884,6 +884,32 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// namedModels is how many models an error names; GET /v1/models has them all.
+const namedModels = 10
+
+// noSuchModel answers as OpenAI and the Coordinator do for a name that isn't
+// known here, so that a program can tell it from a wrong address. It says what
+// to ask for in its place.
+func (s *Server) noSuchModel(w http.ResponseWriter, model string) {
+	there := "There is no model yet: download one first"
+	if ms, err := s.d.Engine.Models(); err != nil {
+		there = "GET /v1/models lists what there is"
+	} else if len(ms) > 0 {
+		names := make([]string, 0, namedModels+1)
+		for _, m := range ms[:min(len(ms), namedModels)] {
+			names = append(names, m.Name)
+		}
+		if len(ms) > namedModels {
+			names = append(names, "...")
+		}
+		there = "Ask for one of: " + strings.Join(names, ", ")
+	}
+	writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]any{
+		"message": "model not found: " + model + ". " + there,
+		"type":    "invalid_request_error", "code": "model_not_found", "param": "model",
+	}})
 }
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
