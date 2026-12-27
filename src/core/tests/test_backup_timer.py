@@ -17,6 +17,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from conftest import REPO
 
 UNITS = REPO / "deploy" / "systemd"
@@ -67,16 +69,18 @@ def test_the_service_runs_the_backup_as_the_deploy_user_at_low_priority():
     assert k["ProtectSystem"] == ["full"]
 
 
-def test_the_page_of_the_administrator_is_asked_every_minute():
-    """As the deploy user too, and never a second time while it works (#636)."""
-    k = _keys((UNITS / "nettrades-backup-console.service").read_text())
+@pytest.mark.parametrize("console", ["backup-console", "model-console"])
+def test_the_page_of_the_administrator_is_asked_every_minute(console):
+    """As the deploy user too, and never a second time while it works (#636,
+    #617)."""
+    k = _keys((UNITS / f"nettrades-{console}.service").read_text())
     nightly = _keys((UNITS / "nettrades-backup.service").read_text())
-    assert k["ExecStart"] == ["@INSTALL_DIR@/scripts/backup-console.py"]
+    assert k["ExecStart"] == [f"@INSTALL_DIR@/scripts/{console}.py"]
     for same in ("Type", "User", "WorkingDirectory", "NoNewPrivileges", "PrivateTmp"):
         assert k[same] == nightly[same], same
-    timer = _keys((UNITS / "nettrades-backup-console.timer").read_text())
+    timer = _keys((UNITS / f"nettrades-{console}.timer").read_text())
     assert timer["OnUnitInactiveSec"] == ["1min"]
-    assert timer["Unit"] == ["nettrades-backup-console.service"]
+    assert timer["Unit"] == [f"nettrades-{console}.service"]
     assert timer["WantedBy"] == ["timers.target"]
 
 
@@ -93,6 +97,7 @@ def test_rendered_units_pass_systemd_analyze_verify(tmp_path):
     assert shutil.which("systemd-analyze"), "systemd-analyze is needed"
     names = [f"nettrades-backup{n}" for n in (".service", ".timer")]
     names += [f"nettrades-backup-console{n}" for n in (".service", ".timer")]
+    names += [f"nettrades-model-console{n}" for n in (".service", ".timer")]
     for name in names:
         text = _render(name, REPO, getpass.getuser())
         assert "@" not in text.replace("@nettrades", ""), text
@@ -188,7 +193,8 @@ def test_install_writes_both_units_and_enables_the_timer(tmp_path):
     assert (unit_dir / "nettrades-backup.timer").exists()
     assert calls == [
         "daemon-reload",
-        "enable --now nettrades-backup.timer nettrades-backup-console.timer",
+        "enable --now nettrades-backup.timer nettrades-backup-console.timer"
+        " nettrades-model-console.timer",
     ]
 
 
@@ -204,6 +210,7 @@ def test_install_twice_changes_nothing_the_second_time(tmp_path):
     # is reloaded.
     assert calls == [
         "enable --now nettrades-backup.timer nettrades-backup-console.timer"
+        " nettrades-model-console.timer"
     ]
 
 
@@ -242,6 +249,7 @@ def test_without_systemd_a_cron_line_runs_the_backup_unattended(tmp_path):
     assert lines == [
         f"0 2 * * * {REPO}/scripts/backup.sh --auto --remote",
         f"* * * * * {REPO}/scripts/backup-console.py >/dev/null 2>&1",
+        f"* * * * * {REPO}/scripts/model-console.py >/dev/null 2>&1",
     ]
     assert list(unit_dir.iterdir()) == [] and calls == []
 

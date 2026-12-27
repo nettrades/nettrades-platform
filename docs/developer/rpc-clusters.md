@@ -59,7 +59,8 @@ notices it only after about 15 seconds, while it is writing an answer.
 
 ## Creating a cluster
 
-1. Put the model's GGUF file into the Coordinator's models folder,
+1. Download a model on the page [Models on the server](models-on-the-server.md),
+   or put its GGUF file into the Coordinator's models folder,
    `deploy/docker/dynamo-data/models`, for example with
    `scripts/download-model.sh`. A model in several files
    (`name-00001-of-00003.gguf` ...) goes there with all its parts.

@@ -24,6 +24,7 @@ from .knowledge import router as knowledge_router
 from .mail import router as mail_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
+from .model_store import router as model_store_router
 from .notifications import router as notifications_router
 from .people import router as people_router
 from .ratings import router as ratings_router
@@ -58,6 +59,7 @@ __all__ = [
     "jobs_router",
     "audit_router",
     "backups_router",
+    "model_store_router",
     "connections_router",
     "mail_router",
     "conversation_access_router",

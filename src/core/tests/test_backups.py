@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 import backups
+import server_orders
 import test_application_keys as keys
 from test_application_keys import SERVICE, execute, infra, rows, run, sign_in
 from test_connections import set_mode
@@ -289,7 +290,7 @@ def test_who_may(console):
         json.dumps(report(backups=[{}])).encode(),
         json.dumps(report(result={"ok": "yes"})).encode(),
         json.dumps(report(running=True)).encode(),
-        b" " * (backups.MAX_REPORT + 1),
+        b" " * (server_orders.MAX_REPORT + 1),
     ],
 )
 def test_what_is_not_a_report_is_refused(raw):

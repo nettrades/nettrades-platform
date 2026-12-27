@@ -165,7 +165,7 @@
                 h('fieldset', {}, h('legend', {}, 'Computers'), computers.length ? h('div', { class: 'connections-ticks' }, computers.map(tick))
                     : h('p', { class: 'connections-hint' }, 'No computer lends its graphics card yet. Install one as a GPU worker first; it appears here when it has joined.')),
                 h('fieldset', {}, h('legend', {}, 'Model'), has.models.length ? models
-                    : h('p', { class: 'connections-hint' }, 'The Coordinator has no model for a cluster yet. On the server, ./scripts/download-model.sh gets one.'),
+                    : h('p', { class: 'connections-hint' }, 'The Coordinator has no model for a cluster yet. Download one under “Models on the server”.'),
                 has.unusable.length > 0 && h('details', {}, h('summary', {}, `${several(has.unusable.length, 'file')} can't be used`), h('ul', {}, has.unusable.map((u) => h('li', {}, h('small', {}, `${u.file}: ${u.why_not}`)))))),
                 result,
                 h('p', { class: 'connections-hint' }, running ? `The cluster starts again with this. ${LOST}` : 'Once it is started, this model answers every question that names no model, unless a rule says otherwise.'),

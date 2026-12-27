@@ -2,7 +2,7 @@
 
 It runs as a program of its own, in a copy of the folders that it uses, with
 its own home. The Coordinator's container is replaced by its real program
-backup_console.py and a real database, so the whole way is tested: what an
+server_console.py and a real database, so the whole way is tested: what an
 administrator enters, the encrypted order, what the server does, the answer.
 
 restic is a stand-in (restic_standin.py), or the real one with
@@ -55,11 +55,11 @@ class Server:
         self.tools.mkdir()
         shutil.copy(REPO / "scripts" / "backup-console.py", self.root / "scripts")
         self.env.write_text("DOMAIN=ai.example.org\n# a note\nEMPTY=\n")
-        # "docker compose exec langgraph-server python backup_console.py"
+        # "docker compose exec langgraph-server python server_console.py backups"
         self.script(
             self.root / "scripts" / "compose.sh",
             f'[ ! -e "{self.away}" ] || {{ echo "it is away" >&2; exit 1; }}\n'
-            f'cd "{CORE}" && exec "{sys.executable}" "${{@: -1}}"\n',
+            f'cd "{CORE}" && exec "{sys.executable}" "${{@: -2}}"\n',
         )
         self.backup("echo made")
         # No other program of this computer is asked.

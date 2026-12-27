@@ -14,8 +14,9 @@
 #       relative folder, whitespace or characters systemd would read
 #       differently, and a user name that isn't a plain account name.
 #   nettrades_install_backup_timer <install dir> <user>
-#       writes the units of the nightly backup and of the administrator's page
-#       (scripts/backup-console.py, #636) to /etc/systemd/system, only when
+#       writes the units of the nightly backup and of the administrator's pages
+#       (scripts/backup-console.py, #636, and scripts/model-console.py, #617) to
+#       /etc/systemd/system, only when
 #       they differ from what is there, reloads systemd only then, and enables and starts the
 #       timer. Running it twice changes nothing. Without systemd (no
 #       /run/systemd/system, for example WSL without systemd or a container)
@@ -32,7 +33,8 @@
 # Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 # =============================================================================
 
-NETTRADES_BACKUP_UNITS=(nettrades-backup.service nettrades-backup.timer nettrades-backup-console.service nettrades-backup-console.timer)
+NETTRADES_BACKUP_UNITS=(nettrades-backup.service nettrades-backup.timer nettrades-backup-console.service nettrades-backup-console.timer
+    nettrades-model-console.service nettrades-model-console.timer)
 
 nettrades_render_backup_unit() {
     local template="$1" install_dir="$2" user="$3"
@@ -75,14 +77,14 @@ nettrades_install_backup_timer() {
     if [[ "$changed" == true ]]; then
         sudo systemctl daemon-reload || return 1
     fi
-    sudo systemctl enable --now nettrades-backup.timer nettrades-backup-console.timer || return 1
+    sudo systemctl enable --now nettrades-backup.timer nettrades-backup-console.timer nettrades-model-console.timer || return 1
     echo "Nightly backups: nettrades-backup.timer runs backup.sh every night at 02:00 (systemctl list-timers nettrades-backup.timer)."
 }
 
 # _nettrades_crontab_without_backup <install dir>: the current crontab with
-# every line that runs this installation's backup.sh or backup-console.py left out.
+# every line that runs this installation's backup.sh or one of the two consoles left out.
 _nettrades_crontab_without_backup() {
-    (crontab -l 2>/dev/null || true) | grep -vF -e "$1/scripts/backup.sh" -e "$1/scripts/backup-console.py" || true
+    (crontab -l 2>/dev/null || true) | grep -vF -e "$1/scripts/backup.sh" -e "$1/scripts/backup-console.py" -e "$1/scripts/model-console.py" || true
 }
 
 nettrades_schedule_backups() {
@@ -109,8 +111,9 @@ nettrades_schedule_backups() {
     {
         [[ -n "$rest" ]] && printf '%s\n' "$rest"
         printf '0 2 * * * %s/scripts/backup.sh --auto --remote\n' "$install_dir"
-        # The administrator's page. What it says is in its own log only: cron would send a mail every minute.
+        # The administrator's pages. Without their words: cron would send a mail every minute.
         printf '* * * * * %s/scripts/backup-console.py >/dev/null 2>&1\n' "$install_dir"
+        printf '* * * * * %s/scripts/model-console.py >/dev/null 2>&1\n' "$install_dir"
     } > "$table"
     crontab "$table" || { rm -f "$table"; return 1; }
     rm -f "$table"

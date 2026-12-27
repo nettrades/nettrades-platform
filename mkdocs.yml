@@ -153,6 +153,7 @@ nav:
       - Adding Computers with GPUs: developer/gpu-node-deployment.md
       - Data-centre Inference Providers: developer/inference-providers.md
       - RPC Clusters: developer/rpc-clusters.md
+      - Models on the Server: developer/models-on-the-server.md
       - Identity and Sign-in: developer/identity.md
       - Application Keys: developer/application-keys.md
       - Inference API: developer/inference-api.md
