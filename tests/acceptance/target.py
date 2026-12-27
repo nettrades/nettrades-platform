@@ -9,6 +9,7 @@ Secret strings, and a failed assertion shows those as <hidden>.
 
 from __future__ import annotations
 
+import http.client
 import http.cookiejar
 import json
 import os
@@ -65,6 +66,44 @@ def settings() -> dict:
     return found
 
 
+def connect(address, *args, **more) -> socket.socket:
+    """socket.create_connection, but to where this Coordinator listens. With
+    WEB_BIND_IP its web address is served on that one address of the computer,
+    and the network brings requests for its name there: a tunnel, for example."""
+    host, port = address
+    env = settings()
+    name, bind = env.get("DOMAIN"), str(env.get("WEB_BIND_IP", ""))
+    if name and (host == name or host.endswith("." + name)):
+        host = host if bind in ("", "0.0.0.0", "::") else bind
+    return socket.create_connection((host, port), *args, **more)
+
+
+class _Http(http.client.HTTPConnection):
+    def __init__(self, *args, **more):
+        super().__init__(*args, **more)
+        self._create_connection = connect
+
+
+class _Https(http.client.HTTPSConnection):
+    def __init__(self, *args, **more):
+        super().__init__(*args, **more)
+        self._create_connection = connect
+
+
+class _Handler(urllib.request.HTTPSHandler, urllib.request.HTTPHandler):
+    def __init__(self):
+        super().__init__()
+        # The certificate is the proxy's own on a private address, so it isn't
+        # checked here. test_front_door.py checks it for a public name.
+        self.unchecked = ssl._create_unverified_context()
+
+    def http_open(self, request):
+        return self.do_open(_Http, request)
+
+    def https_open(self, request):
+        return self.do_open(_Https, request, context=self.unchecked)
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_):
         return None
@@ -74,10 +113,8 @@ class Browser:
     """Keeps cookies and follows links, as a person's browser does."""
 
     def __init__(self, follow=True):
-        # The certificate is the proxy's own on a private address, so it isn't
-        # checked here. test_front_door.py checks it for a public name.
         handlers = [
-            urllib.request.HTTPSHandler(context=ssl._create_unverified_context()),
+            _Handler(),
             urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
             urllib.request.ProxyHandler({}),
         ]

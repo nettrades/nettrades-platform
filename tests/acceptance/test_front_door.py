@@ -10,11 +10,10 @@ from __future__ import annotations
 
 import ipaddress
 import re
-import socket
 import ssl
 
 import pytest
-from target import LOOPBACK
+from target import LOOPBACK, connect
 
 
 @pytest.mark.scenario("front-door.https")
@@ -31,7 +30,7 @@ def test_old_tls_versions_are_refused(target):
     context.maximum_version = ssl.TLSVersion.TLSv1_1
     context.set_ciphers("ALL:@SECLEVEL=0")
     with (
-        socket.create_connection((target.address, 443), timeout=10) as raw,
+        connect((target.address, 443), timeout=10) as raw,
         pytest.raises((ssl.SSLError, ConnectionError)),
     ):
         context.wrap_socket(raw, server_hostname=target.address)
@@ -47,7 +46,7 @@ def test_a_public_name_has_a_valid_certificate(target):
     if private:
         pytest.skip("the address isn't a public name")
     context = ssl.create_default_context()
-    with socket.create_connection((target.address, 443), timeout=10) as raw:
+    with connect((target.address, 443), timeout=10) as raw:
         context.wrap_socket(raw, server_hostname=target.address).close()
 
 
