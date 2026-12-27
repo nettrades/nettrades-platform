@@ -11,6 +11,9 @@
 #     POST /v1/connections/{name}/call      {"capability", "arguments"}
 #     POST /v1/connections/{name}/test      the credential, the version, and what
 #                                           this system can answer
+#     POST /v1/connections/{name}/send      {"mails": [{"id", "to", "subject",
+#                                           "text"}]}: only for the platform's
+#                                           mail server (adapters/smtp.py)
 #
 #   Every request but /health needs the key in the file GATEWAY_KEY_FILE, which
 #   only the Coordinator has as well. Who may ask what is decided twice: by the
@@ -44,6 +47,7 @@ from .errors import ConnectorError
 _logger = logging.getLogger("connector-gateway")
 
 MAX_BODY = 64 * 1024
+MAX_MAILS = 512 * 1024
 
 
 def _key() -> str:
@@ -66,11 +70,11 @@ def the_coordinator(request: Request) -> None:
         raise NoKey
 
 
-async def _body(request: Request) -> dict:
+async def _body(request: Request, most: int = MAX_BODY) -> dict:
     read = bytearray()
     async for piece in request.stream():
         read += piece
-        if len(read) > MAX_BODY:
+        if len(read) > most:
             raise ConnectorError("invalid", "the question is too long")
     try:
         body = json.loads(bytes(read))
@@ -168,6 +172,14 @@ def create_app(*, transport=None, systems=None) -> FastAPI:
     @app.post("/v1/connections/{name}/test", dependencies=coordinator)
     async def test(name: str, request: Request):
         return await noted(name, "test", request.app.state.connections.test(name))
+
+    @app.post("/v1/connections/{name}/send", dependencies=coordinator)
+    async def send(name: str, request: Request):
+        body = await _body(request, MAX_MAILS)
+        if set(body) != {"mails"}:
+            raise ConnectorError("invalid", "only mails")
+        sent = request.app.state.connections.send(name, body["mails"])
+        return {"mails": await noted(name, "send", sent)}
 
     return app
 

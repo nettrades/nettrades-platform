@@ -23,11 +23,13 @@ PASSED_ON = [
     ("GET", r"notifications/unread"),
     ("POST", r"notifications/ntf_[0-9A-Z]{26}/read"),
     ("POST", r"notifications/read-all"),
+    ("GET", r"notifications/mail"),
+    ("PUT", r"notifications/mail"),
 ]
 
 
 @router.api_route("/ui/notifications", methods=["GET"])
-@router.api_route("/ui/notifications/{path:path}", methods=["GET", "POST"])
+@router.api_route("/ui/notifications/{path:path}", methods=["GET", "POST", "PUT"])
 async def ask_the_coordinator(request: Request, path: str = "") -> Response:
     asked = f"notifications/{path}" if path else "notifications"
-    return await coordinator.pass_on(request, asked, PASSED_ON, max_body=1000)
+    return await coordinator.pass_on(request, asked, PASSED_ON, max_body=5000)

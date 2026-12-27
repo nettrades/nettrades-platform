@@ -755,6 +755,9 @@ app.whenReady().then(async () => {
     const nod = "document.querySelector('.nodes-admin')";
     const nodSaid = `${nod}.querySelector('.nodes-status').textContent`;
     const tick = (name, value) => press(`${nod}.querySelector('input[name=${name}][value="${value}"]')`);
+    // Whoever comes back to them finds no old form, whose changes would be lost.
+    await p.until('the rules for the first time', `!!${nod}.querySelector('form')`);
+    checks.noOldForm = await p.js(`document.querySelector('[data-tab=nodes]').click(); !${nod}.querySelector('form')`);
     await p.until('the rules', `${nod}.querySelectorAll('.nodes-models li').length > 5`);
     checks.nodeRulesAreText = await p.js(`${harmless} && ${nod}.textContent.includes('Our own <img') && ${nod}.querySelector('input[name=model]:checked').value === '${'a'.repeat(64)}'`);
     await tick('own_models', 'fixed');

@@ -101,6 +101,7 @@ import embeddings
 import files
 import inference_providers
 import jobs
+import mail
 import model_rules
 import node_enrolment
 import node_policy
@@ -151,6 +152,7 @@ from routes import (
     jobs_router,
     key_files_router,
     knowledge_router,
+    mail_router,
     metrics_router,
     model_rules_router,
     notifications_router,
@@ -314,6 +316,7 @@ JOB_MODULES = (
     fairness,
     usage,
     connections,
+    mail,
     document_search,
     conversations,
     agent_memory,
@@ -698,6 +701,9 @@ app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)
+# The mail server for the notifications (#624): each route declares
+# require_principal.
+app.include_router(mail_router)
 
 
 # =============================================================================

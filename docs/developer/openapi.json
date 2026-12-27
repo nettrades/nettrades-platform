@@ -815,6 +815,24 @@
         "title": "_AutoModel",
         "type": "object"
       },
+      "_ByMail": {
+        "additionalProperties": false,
+        "properties": {
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Kinds",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kinds"
+        ],
+        "title": "_ByMail",
+        "type": "object"
+      },
       "_Case": {
         "additionalProperties": false,
         "properties": {
@@ -1533,6 +1551,32 @@
           }
         },
         "title": "_Sample",
+        "type": "object"
+      },
+      "_Sender": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "sender": {
+            "maxLength": 254,
+            "title": "Sender",
+            "type": "string"
+          },
+          "sender_name": {
+            "maxLength": 100,
+            "title": "Sender Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sender",
+          "sender_name",
+          "enabled"
+        ],
+        "title": "_Sender",
         "type": "object"
       },
       "_Set": {
@@ -6035,6 +6079,114 @@
         ]
       }
     },
+    "/mail": {
+      "get": {
+        "operationId": "read_server_mail_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Server",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/mail/sender": {
+      "put": {
+        "operationId": "change_sender_mail_sender_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Sender"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Sender",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/mail/server": {
+      "delete": {
+        "operationId": "forget_server_mail_server_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Forget Server",
+        "tags": [
+          "connections"
+        ]
+      },
+      "put": {
+        "operationId": "enter_server_mail_server_put",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Enter Server",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
+    "/mail/test": {
+      "post": {
+        "operationId": "send_test_message_mail_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Send Test Message",
+        "tags": [
+          "connections"
+        ]
+      }
+    },
     "/metrics": {
       "get": {
         "description": "Prometheus metrics endpoint.\n\nThis endpoint exposes all Prometheus metrics for scraping by a Prometheus\nserver. It includes request counts, durations, and any other metrics\nregistered with the Prometheus registry.",
@@ -6648,6 +6800,62 @@
           }
         },
         "summary": "List Notifications",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/notifications/mail": {
+      "get": {
+        "operationId": "what_comes_by_mail_notifications_mail_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "What Comes By Mail",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "choose_what_comes_by_mail_notifications_mail_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_ByMail"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose What Comes By Mail",
         "tags": [
           "notifications"
         ]

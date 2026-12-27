@@ -55,6 +55,7 @@
     "test:web-api-docs": "electron test-e2e/web-api-docs.js",
     "test:web-experts": "electron test-e2e/web-experts.js",
     "test:web-bell": "electron test-e2e/web-bell.js",
+    "test:web-mail": "electron test-e2e/web-mail.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
     "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
@@ -123,6 +124,7 @@
       "fairness-admin.css",
       "connections-admin.js",
       "connections-admin.css",
+      "mail-admin.js",
       "conversations-admin.js",
       "conversations-admin.css",
       "conversations-access.js",
