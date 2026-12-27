@@ -51,14 +51,24 @@ else
     echo "INFERENCE_BACKEND=$BACKEND" >> "$ENV_FILE"
 fi
 
+# use_engine ADDRESS: the Coordinator asks the engine at this address from now on.
+# Compose reads .env only when it makes a container, so a restart isn't enough.
+# It also takes a value of the environment before the one in .env, and the
+# installer has the old one there: hence the export.
+use_engine() {
+    export LLM_BASE_URL="$1"
+    sed -i "s#^LLM_BASE_URL=.*#LLM_BASE_URL=$1#" "$ENV_FILE"
+    # shellcheck source=lib/compose-gpu.sh
+    source "$SCRIPT_DIR/lib/compose-gpu.sh"
+    nettrades_compose up -d --no-deps langgraph-server
+    log_success "The Coordinator asks the engine at $1"
+}
+
 case "$BACKEND" in
     vllm)
         log_step "Deploying vLLM (Volta SM70 path)"
         VLLM_PORT=8001 DYNAMO_API_KEY="$(grep '^DYNAMO_API_KEY=' "$ENV_FILE" | cut -d= -f2- | tr -d "'\"" || true)" \
             bash "$SCRIPT_DIR/deploy-v100-vllm.sh"
-        
-        # Update .env with the real LAN IP
-        sed -i "s#^LLM_BASE_URL=.*#LLM_BASE_URL=http://${V100_IP}:8001/v1#" "$ENV_FILE"
 
         # Wait for vLLM to actually serve /v1/models before we point the
         # consumers at it. The model load takes 2-5 minutes for a 7B on
@@ -83,14 +93,7 @@ case "$BACKEND" in
         fi
         log_success "vLLM is serving on http://${V100_IP}:8001/v1"
 
-        # Recreate the container that reads LLM_BASE_URL from .env. Without
-        # this, langgraph-server keeps the old endpoint baked into its
-        # environment and every chat goes to CPU.
-        log_step "Recreating langgraph-server with new LLM_BASE_URL..."
-        # shellcheck source=lib/compose-gpu.sh
-        source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/compose-gpu.sh"
-        nettrades_compose up -d --force-recreate --no-deps langgraph-server
-        log_success "langgraph-server recreated"
+        use_engine "http://${V100_IP}:8001/v1"
         ;;
     dynamo)
         log_step "Deploying NVIDIA Dynamo (Ampere+ path)"
@@ -100,7 +103,7 @@ case "$BACKEND" in
     llamacpp)
         log_step "Deploying llama.cpp (CPU fallback)"
         # llama.cpp is part of the standard docker stack, already started in Phase 2.
-        sed -i "s#^LLM_BASE_URL=.*#LLM_BASE_URL=http://llama-cpp:8080/v1#" "$ENV_FILE"
+        use_engine "http://llama-cpp:8080/v1"
         ;;
 esac
 

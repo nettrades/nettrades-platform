@@ -8,7 +8,7 @@
 #       nettrades-node[.exe]     Go daemon (static, CGO_ENABLED=0)
 #       llama-server[.exe], rpc-server[.exe] + libs
 #                                pinned llama.cpp release, SHA-256 checked
-#       wireguard.dll, tunnel.dll  Windows only, if fetched
+#       wireguard.dll, tunnel.dll  Windows only, if fetched; the installer needs them
 #       model-catalog.json       the tested models, for "nettrades-node get"
 #       VERSION
 #

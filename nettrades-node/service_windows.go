@@ -24,9 +24,7 @@
 //   no WSL NAT address to chase, and no Python process exists on a Node to
 //   drain. PreShutdown now simply stops the daemon and llama-server cleanly.
 //
-//   SERVICE IDENTITY: the SCM name is NETTRADESNode, which the installer
-//   scripts (scripts/windows/install-node.ps1, installer.nsh) reference; the
-//   display name is "NETTRADES Node". install removes the service under its
+//   SERVICE IDENTITY: the SCM name is NETTRADESNode; the display name is "NETTRADES Node". install removes the service under its
 //   earlier name, NETTRADESNetSvc.
 //
 //   TOKEN: the service runs as LocalSystem, whose DPAPI secrets the
@@ -44,9 +42,7 @@
 // BUILD:
 //   GOOS=windows GOARCH=amd64 go build -ldflags "-s -w" -o nettrades-node.exe .
 //   The binary requires tunnel.dll and wireguard.dll next to it for
-//   WireGuard. These are downloaded from
-//   https://download.wireguard.com/wireguard-nt/ and built from the
-//   embeddable-dll-service directory of wireguard-windows.
+//   WireGuard. scripts/windows/fetch-wireguard-dlls.sh makes them.
 //
 // WIREGUARD /SERVICE MODE:
 //   When Windows starts the WireGuardTunnel$NETTRADES service it invokes this
@@ -94,7 +90,6 @@ import (
 
 const (
 	// ServiceName is the Windows service name registered with the SCM.
-	// It must match the name used in installer.nsh and install-node.ps1.
 	ServiceName = "NETTRADESNode"
 
 	// earlierServiceName is what the service was called until December 2026.

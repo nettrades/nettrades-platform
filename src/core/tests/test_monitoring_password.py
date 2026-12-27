@@ -86,6 +86,17 @@ def test_prometheus_gets_the_hash_and_grafana_the_password(tmp_path, password):
     assert password not in run.stdout + run.stderr
 
 
+def test_running_the_phase_again_leaves_one_file(tmp_path):
+    folder = tmp_path / "grafana-datasources"
+    folder.mkdir()
+    (folder / "datasources.yaml").write_text("of the last time")
+    (folder / "datasources.yaml.bak.20261201_020000").write_text("older")
+    (folder / "mine.yaml").write_text("an administrator's own")
+    assert phase(tmp_path, "Vq7-long_and.random").returncode == 0
+    assert sorted(p.name for p in folder.iterdir()) == ["datasources.yaml", "mine.yaml"]
+    assert "Vq7-long_and.random" in (folder / "datasources.yaml").read_text()
+
+
 @pytest.mark.parametrize("password", [None, "", "changeit", "admin"])
 def test_without_a_password_of_its_own_the_phase_stops(tmp_path, password):
     run = phase(tmp_path, password)
