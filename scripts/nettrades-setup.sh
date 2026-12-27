@@ -1147,28 +1147,6 @@ check_dependencies() {
     fi
 }
 
-# =============================================================================
-# For the NETTRADES Networking Service
-# =============================================================================
-
-# Part of the code for the NETTRADES Networking Service, a Go-based Windows service using the official 
-# Go extended standard library golang.org/x/sys/windows/svc for NETTRADES WSL Port Forwarding
-# Launcher's NSIS installer registers the service during installation. The deployment scripts call 
-# phase-windows-service.sh
-
-# The problem it solves:
-# WSL2 is running in NAT mode. The WSL distro has a different IP address on a private virtual 
-# subnet that only the Windows host can route to. The Windows host's vEthernet (WSL) adapter 
-# is the only thing that can reach WSL. Other machines cannot reach it — that is why ping works. 
-# (Other machines can reach the Windows host via ICMP at the Ethernet layer, but the TCP 
-# connection to WSL from the other machines is impossible.
-# Also after WSL restarts (e.g., after wsl --shutdown) it changes the WSL IP
-
-# Windows 10 does not support mirrored networking
-# networkingMode=mirrored — the single-line fix that makes WSL2 share the Windows 
-# host's IP — is only available on Windows 11 22H2 and later. 
-# It does not exist on Windows 10.  On Windows 10, WSL2 is locked into NAT mode.
-
 # -----------------------------------------------------------------------------
 # The command line is checked here. Everything below may change this computer.
 # -----------------------------------------------------------------------------
@@ -1268,17 +1246,6 @@ fi
 keep_sudo
 
 prepare_machine
-
-# Register the Windows service (if on WSL)
-if [[ "$PLATFORM" == "wsl" ]] && [[ -f "$SCRIPT_DIR/phase-windows-service.sh" ]]; then
-    log_header "Registering Windows networking service"
-    if bash "$SCRIPT_DIR/phase-windows-service.sh"; then
-        log_success "NETTRADES Networking Service registered"
-    else
-        log_warning "Windows service registration failed"
-        log_info "Run manually: ./scripts/phase-windows-service.sh"
-    fi
-fi
 
 
 # =============================================================================

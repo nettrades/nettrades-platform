@@ -2,35 +2,41 @@
 # =============================================================================
 # FILE: scripts/windows/fetch-wireguard-dlls.sh
 # PURPOSE:
-#   Ensures the WireGuard DLLs (tunnel.dll and wireguard.dll) are present.
-#   If they are not, it calls build-wireguard-dlls.sh to build them from source.
+#   Puts tunnel.dll and wireguard.dll into nettrades-node/amd64, from where
+#   scripts/build-node-bundle.sh takes them into the Windows installer. What
+#   they are made of, and which versions, is in builder/Dockerfile.
+#
+#   Needs Docker. It takes a few minutes the first time, and nothing when the
+#   files of these versions are there already.
 # USAGE:
-#   scripts/windows/fetch-wireguard-dlls.sh [amd64|x86|arm64 ...]
-#     The architectures that are needed; without any, all three. The Windows
-#     installer needs amd64 (launcher/package.json, prebuild:win).
+#   scripts/windows/fetch-wireguard-dlls.sh [amd64]
+#     The Launcher and the NODE exist for 64-bit Windows on Intel and AMD only.
 # =============================================================================
-
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICE_DIR="$SCRIPT_DIR/../../nettrades-node"
+BUILDER="$SCRIPT_DIR/builder"
+OUT="$(cd "$SCRIPT_DIR/../.." && pwd)/nettrades-node/amd64"
 
-NEEDED=("$@")
-(( $# )) || NEEDED=(amd64 x86 arm64)
+[[ "${1:-amd64}" == amd64 && $# -le 1 ]] || { echo "ERROR: there is a NODE for amd64 only, not for: $*" >&2; exit 1; }
 
-all_present=true
-for arch in "${NEEDED[@]}"; do
-    [[ "$arch" =~ ^(amd64|x86|arm64)$ ]] || { echo "ERROR: unknown architecture $arch" >&2; exit 1; }
-    if [[ ! -f "$SERVICE_DIR/$arch/tunnel.dll" ]] || [[ ! -f "$SERVICE_DIR/$arch/wireguard.dll" ]]; then
-        all_present=false
-        break
-    fi
-done
-
-if [[ "$all_present" == "true" ]]; then
-    echo "✅ WireGuard DLLs for ${NEEDED[*]} are already present. Skipping build."
+# What the files are made of. A new version makes them again.
+source_id="$(cat "$BUILDER/Dockerfile" "$BUILDER/go.mod" "$BUILDER/go.sum" | sha256sum | cut -d' ' -f1)"
+if [[ -s "$OUT/tunnel.dll" && -s "$OUT/wireguard.dll" && "$(cat "$OUT/SOURCE" 2>/dev/null)" == "$source_id" ]]; then
+    echo "The WireGuard files for Windows are there already."
     exit 0
 fi
 
-echo "--- WireGuard DLLs are missing. Starting build process..."
-bash "$SCRIPT_DIR/build-wireguard-dlls.sh"
+command -v docker > /dev/null || { echo "ERROR: Docker makes the WireGuard files for Windows, and it is not installed." >&2; exit 1; }
+echo "Making the WireGuard files for Windows. This takes a few minutes, once."
+new="$(mktemp -d)"
+trap 'rm -rf "$new"' EXIT
+docker build --quiet --platform linux/amd64 --output "type=local,dest=$new" "$BUILDER"
+for file in tunnel.dll wireguard.dll; do
+    # "MZ": a program file of Windows, and not something else of that name.
+    [[ "$(head -c 2 "$new/$file")" == MZ ]] || { echo "ERROR: $file was not made" >&2; exit 1; }
+done
+mkdir -p "$OUT"
+cp "$new/tunnel.dll" "$new/wireguard.dll" "$OUT/"
+echo "$source_id" > "$OUT/SOURCE" # last: without it, they are made again
+echo "Done: $OUT"

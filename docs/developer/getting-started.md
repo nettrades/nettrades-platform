@@ -40,7 +40,7 @@ bash scripts/build-node-bundle.sh vc-runtime
 VCRT_DIR="/mnt/c/some/folder" npm run build:win
 ```
 
-The first Windows build also makes the WireGuard files, in a Docker container. That takes five to ten minutes, once.
+The first Windows build also makes the WireGuard files, with Docker. That takes a few minutes, once for each version. `scripts/windows/builder` names the versions and their checksums.
 
 At the end of every build, `scripts/check-node-bundle.py` reads which libraries the daemon and the engine need, and stops the build when one is neither in the installer nor a part of the operating system.
 

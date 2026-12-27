@@ -6,6 +6,7 @@
 //
 //     nettrades-node[.exe]   the Go daemon       (node-daemon.js daemonBinary)
 //     llama-server[.exe]       the inference engine (found next to the daemon)
+//     tunnel.dll, wireguard.dll  WireGuard, on Windows
 //     VERSION                  bundle version       (node-daemon.js bundledVersion)
 //
 //   and both executables are built for the architecture being packaged.
@@ -80,6 +81,13 @@ function checkBundle(nodeDir, { platform, arch }) {
         if (got !== arch && !(got === 'universal' && platform === 'darwin')) {
             problems.push(`${name} is built for ${got}, but this package is ${arch}`);
         }
+    }
+    // WireGuard, which joins the computer to a Coordinator that isn't on its network.
+    for (const name of platform === 'win32' ? ['tunnel.dll', 'wireguard.dll'] : []) {
+        const file = path.join(nodeDir, name);
+        let got = '';
+        try { got = binaryArch(readHead(file)); } catch (_) { /* not there, or no program file */ }
+        if (got !== arch) problems.push(`${name} is ${got ? `built for ${got}` : 'missing'}: run scripts/windows/fetch-wireguard-dlls.sh`);
     }
     const version = path.join(nodeDir, 'VERSION');
     if (!fs.existsSync(version) || !fs.readFileSync(version, 'utf8').trim()) problems.push('missing or empty VERSION');

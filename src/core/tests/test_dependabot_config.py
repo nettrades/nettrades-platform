@@ -36,6 +36,8 @@ SHIPPED = [
     ("npm", "/launcher"),
     ("gomod", "/nettrades-node"),
     ("gomod", "/nettrades-updater"),
+    ("gomod", "/scripts/windows/builder"),
+    ("docker", "/scripts/windows/builder"),
     ("gomod", "/deploy/kubernetes/distributed-gpu/controller/wg-peer-manager"),
     ("docker", "/deploy/docker"),
     ("docker", "/deploy/docker/nettrades-ui"),
