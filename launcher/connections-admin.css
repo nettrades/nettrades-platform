@@ -30,13 +30,19 @@
 .connections-form details[open] { display: grid; gap: 14px; }
 .connections-form details .connections-field { margin-top: 10px; }
 .connections-ticks { display: grid; gap: 6px; max-height: 14em; margin-top: 8px; overflow-y: auto; }
-.connections-admin input:not([type="checkbox"]), .connections-admin select, .connections-admin textarea {
+.connections-admin input:not([type="checkbox"], [type="radio"]), .connections-admin select, .connections-admin textarea {
     box-sizing: border-box; width: 100%; min-width: 0; padding: 8px 10px; font: inherit; font-size: 13px; color: inherit;
     background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
 }
-.connections-admin input[type="checkbox"] { width: auto; margin: 0; }
+.connections-admin input:is([type="checkbox"], [type="radio"]) { width: auto; margin: 0; }
 .connections-admin .connections-look { color: var(--warning, #e3b341); }
 .connections-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
 .connections-status { margin-top: 12px !important; font-size: 13px; }
 .connections-status:empty { display: none; }
+.backups-admin .backups-inside { display: grid; gap: 14px; }
+.backups-admin h4 { margin: 20px 0 8px; font-size: 14px; }
+.connections-admin .backups-tick { display: flex; align-items: baseline; gap: 8px; }
+.backups-admin .connections-buttons > .btn, .backups-admin .connections-row > .btn { flex: none; width: auto; }
+.backups-admin summary { cursor: pointer; font-size: 13px; }
+.backups-admin code { display: block; padding: 8px 10px; overflow-wrap: anywhere; font-size: 12px; user-select: all; }
 .connections-admin .failed { color: var(--danger, #ff7b72); }

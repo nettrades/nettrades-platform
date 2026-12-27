@@ -33,7 +33,7 @@ PAGES = {
     "/developer": "nettrades-ui",
     "/documents": "nettrades-ui",
     "/admin": "nettrades-ui",
-    "/admin/api/backups": "nettrades-ui",
+    "/admin/api/coordinator/backups": "nettrades-ui",
     "/auth/callback?code=x": "nettrades-ui",
     "/static/chat.js": "nettrades-ui",
     "/ui/chat": "nettrades-ui",

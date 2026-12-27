@@ -183,7 +183,7 @@ if [[ "$FROM_REMOTE" == true ]]; then
     SNAPSHOT="${SNAPSHOT_ID:-latest}"
     log_step "Downloading snapshot: $SNAPSHOT..."
     RESTORE_TMP=$(mktemp -d)
-    if ! restic restore "$SNAPSHOT" --target "$RESTORE_TMP"; then
+    if ! restic restore "$SNAPSHOT" --tag nettrades --target "$RESTORE_TMP"; then
         log_error "restic restore failed"
         rm -rf "$RESTORE_TMP"
         exit 1

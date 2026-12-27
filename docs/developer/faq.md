@@ -200,12 +200,11 @@ For Docker Compose:
 
 ```bash
 cd ~/nettrades-platform
-./scripts/backup.sh
 git pull
 ./scripts/nettrades-setup.sh coordinator --upgrade
 ```
 
-`--upgrade` brings the services to the new code. It keeps the data, the passwords and `.env`; in production mode it asks once before the services stop and start again. Only `--reset-data` deletes the data.
+`--upgrade` makes a backup first (`~/.nettrades/backups`), then brings the services to the new code. If the backup fails, nothing is upgraded. It keeps the data, the passwords and `.env`; in production mode it asks once before the services stop and start again. Only `--reset-data` deletes the data.
 
 For Kubernetes: update the manifests and let Argo CD sync.
 

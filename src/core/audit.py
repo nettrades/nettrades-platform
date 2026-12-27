@@ -29,6 +29,8 @@ MAX_LIST = 200
 # The parts of the platform that have change records, as in the view.
 DOMAINS = (
     "application_key",
+    "audit",
+    "backup",
     "connection",
     "conversation",
     "fairness",

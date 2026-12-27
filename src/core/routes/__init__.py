@@ -6,6 +6,7 @@ from .api_description import router as api_description_router
 from .application_keys import router as application_keys_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
+from .backups import router as backups_router
 from .connections import router as connections_router
 from .conversation_access import router as conversation_access_router
 from .conversation_rules import router as conversation_rules_router
@@ -20,6 +21,7 @@ from .invoke import router as invoke_router
 from .jobs import router as jobs_router
 from .key_files import router as key_files_router
 from .knowledge import router as knowledge_router
+from .mail import router as mail_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
@@ -55,7 +57,9 @@ __all__ = [
     "key_files_router",
     "jobs_router",
     "audit_router",
+    "backups_router",
     "connections_router",
+    "mail_router",
     "conversation_access_router",
     "conversation_rules_router",
     "conversations_router",

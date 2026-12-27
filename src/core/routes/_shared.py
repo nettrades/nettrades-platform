@@ -2,6 +2,8 @@
 # FILE: src/core/routes/_shared.py
 """Shared helper functions for routes."""
 
+import json
+
 from fastapi import HTTPException, Request, status
 from prometheus_client import Counter
 
@@ -42,3 +44,28 @@ def infra_pool(request: Request):
             detail="nettrades_infra is not available yet",
         )
     return pool
+
+
+# With a certificate next to the credential.
+MAX_SECRET_BODY = 100_000
+
+
+async def body_with_secret(request: Request, known: set[str]) -> dict:
+    """The body, read here and not by FastAPI: its answer to a body that isn't
+    valid repeats it, and this one holds a credential."""
+    read = bytearray()
+    async for piece in request.stream():
+        read += piece
+        if len(read) > MAX_SECRET_BODY:
+            raise HTTPException(status_code=413, detail="the body is too long")
+    try:
+        body = json.loads(bytes(read))
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="the body must be a JSON object")
+    if set(body) - known:
+        raise HTTPException(
+            status_code=422, detail=f"only these fields: {', '.join(sorted(known))}"
+        )
+    return body

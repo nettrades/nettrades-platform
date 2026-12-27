@@ -112,6 +112,16 @@ def test_what_the_platform_knows_about_a_person_is_deleted(setup, boss, mia, key
     waits = reviews.asked(headers=expert)  # and is asked herself
     assert reviews.state(waits) == ("asked", pid)
     new_key(setup.client, who, name="Mias laptop")
+    r = setup.client.put("/notifications/mail", headers=who, json={"kinds": []})
+    assert r.status_code == 200, r.text
+    execute(
+        setup.dsn,
+        "INSERT INTO nettrades_mail_sent (notification_id, principal_id)"
+        " SELECT notification_id, %s FROM nettrades_notification"
+        " WHERE principal_id IS NULL LIMIT 1",
+        pid,
+    )
+    assert "nettrades_mail_sent" in where(setup, pid)
     access = {"reader": pid, "reason": "An audit", "days": 1, "people": [expert_id]}
     r = setup.client.post("/conversation-access", headers=boss, json=access)
     assert r.status_code == 201 and where(setup, "mia may read"), r.text
