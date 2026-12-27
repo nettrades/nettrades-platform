@@ -27,6 +27,7 @@ REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts" / "install-node.sh"
 INSTALLER = SCRIPT.read_text()
 COMPILE = (REPO / "scripts" / "lib" / "compile-rpc-server.sh").read_text()
+DAEMON = (REPO / "scripts" / "lib" / "node-daemon.sh").read_text()
 TOKEN = "abcdefghijklmnop0123456789ABCDEFGHIJKLMNOPQ"
 
 normal_user = pytest.mark.skipif(os.geteuid() == 0, reason="must run as a normal user")
@@ -246,6 +247,14 @@ def test_a_private_wireguard_config_is_accepted_and_names_the_rpc_address(tmp_pa
     assert "PrivateKey = x" not in out
 
 
+@normal_user
+def test_the_wireguard_key_is_shown_without_a_coordinator():
+    r = run("--wireguard-key")
+    assert r.returncode != 0 and "must be run as root" in r.stdout + r.stderr
+    r = run("--wireguard-key", "--coordinator=10.0.0.1")
+    assert "without other options" in r.stdout + r.stderr
+
+
 # ---- what the installer does, from its text ---------------------------------
 def _sh_var(name):
     """Value of a top-level NAME="value" assignment in install-node.sh."""
@@ -401,9 +410,9 @@ def test_installer_creates_the_rpc_account_and_hands_it_the_cache():
 def test_the_daemon_is_built_from_this_repository_with_a_verified_toolchain():
     # GOTOOLCHAIN=auto fetches the Go version go.mod names, checked against
     # the Go checksum database; nothing may switch that check off.
-    assert "GOTOOLCHAIN=auto" in INSTALLER
-    assert "GOSUMDB=sum.golang.org" in INSTALLER
-    assert "GOFLAGS=-mod=readonly" in INSTALLER
+    assert "GOTOOLCHAIN=auto" in DAEMON
+    assert "GOSUMDB=sum.golang.org" in DAEMON
+    assert "GOFLAGS=-mod=readonly" in DAEMON
     for weaker in (
         "GOSUMDB=off",
         "GONOSUMDB=",
@@ -411,13 +420,28 @@ def test_the_daemon_is_built_from_this_repository_with_a_verified_toolchain():
         "GOFLAGS=-insecure",
         "-insecure",
     ):
-        assert weaker not in INSTALLER, weaker
+        assert weaker not in INSTALLER + DAEMON, weaker
     # The Go on this computer when it is new enough, else a pinned one whose
     # SHA-256 is checked (scripts/lib/go.sh, test_node_alone.py).
-    assert 'GO="$(go_program "$GO_CACHE_DIR")"' in INSTALLER
-    assert '"$GO" build -trimpath' in INSTALLER
-    assert "-X main.Version=" in INSTALLER
-    assert "nettrades-node" in INSTALLER
+    assert 'go="$(go_program "$cache")"' in DAEMON
+    assert '"$go" build -trimpath' in DAEMON
+    assert "-X main.Version=" in DAEMON
+    assert "nettrades-node" in DAEMON
+
+
+def test_the_daemon_sets_the_encrypted_connection_up():
+    # WireGuard is in the kernel and in the daemon: no package, no wg-quick
+    # that runs commands from a configuration file.
+    assert "wireguard-tools" not in INSTALLER + DAEMON
+    check = INSTALLER.index('"$NODE_BIN" wireguard check --config-file')
+    install = INSTALLER.index('"$NODE_BIN" wireguard install --config-file')
+    # The daemon is there first; what can't be used changes nothing; and the
+    # Coordinator is looked for once the connection is up.
+    assert INSTALLER.index("\nbuild_node_daemon\n") < check < install
+    assert check < INSTALLER.index("disable --now wg-quick@nettrades") < install
+    assert install < INSTALLER.index("/dev/tcp/${COORD_HOST}")
+    assert 'WG_AFTER=" nettrades-wireguard.service"' in INSTALLER
+    assert "After=network-online.target${WG_AFTER}" in _unit()
 
 
 def test_enrolment_reads_the_token_from_standard_input_and_is_kept_on_rerun():

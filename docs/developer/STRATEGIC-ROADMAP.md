@@ -471,8 +471,8 @@ them under its own residency rules. NETTRADES cloud isn't required
 - **Organisation identity:** an `organisation_id` groups Coordinators. Each
   keeps its own `tenant_id`, users, secrets and audit log (ADR-028, ADR-040).
 - **Direct peering:** a signed, single-use invite, trust-bundle exchange, and
-  WireGuard + mTLS between Coordinators (ADR-009). Needs the Linux and macOS
-  WireGuard work (#101) from M2.
+  WireGuard + mTLS between Coordinators (ADR-009), which a
+  NODE on Linux has (#101).
 - **Brokered mode:** an organisation directory and a blind relay. It runs on
   the nettrades.ai HUB or is self-hosted by the customer, and holds no
   content. The organisation's own broker (for example its main data centre
@@ -591,7 +591,7 @@ Re-check before making marketing claims.
 | Fail-loud routing, never a smaller model | — | yes (Coordinator) | M2 |
 | Data classification for any shared compute | — | no | M5–M6 (ADR-037) |
 | Share compute across an organisation's networks, residency-aware, no vendor cloud required | LM Link: same account, via vendor Hub and Tailscale | no | M5 (ADR-040) |
-| WireGuard across networks | — | Windows only | M2 (Linux/macOS, #101) |
+| WireGuard across networks | — | Windows and Linux | M2 (macOS, #101) |
 | Signed engines, modules, images; SBOMs | — | no | M1–M3 (ADR-035) |
 | Tamper-evident audit with SIEM export | — | no | M3 (ADR-038) |
 
