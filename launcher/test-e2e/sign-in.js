@@ -1,0 +1,58 @@
+// =============================================================================
+// FILE: launcher/test-e2e/sign-in.js
+// PURPOSE:
+//   Signing in to the organisation on the screen (#377), Settings, General:
+//   the button, the wait for the browser, Cancel, a refusal, who is signed
+//   in, Sign out, and the message when the sign-in ended by itself. What the
+//   main process does is in test/sign-in.test.js.
+//
+//   Run: npm run test:sign-in   (needs a display). test/screens.test.js runs
+//   it on a virtual one, also on CI.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+'use strict';
+const { app, open, finish } = require('./screen');
+
+app.whenReady().then(async () => {
+    const { js, until, click, violations } = await open('sign-in-stub-preload.js');
+    const checks = {};
+    const screen = "document.querySelector('.tab-content.active')";
+    const has = (id) => `!!document.getElementById('${id}')`;
+    const toast = (words) => `[...document.querySelectorAll('.toast')].some((t) => t.textContent.includes(${JSON.stringify(words)}))`;
+    await js("switchTab('settings'); 0;");
+    await until('the button', has('sign-in'));
+    checks.addressIsThere = await js("document.getElementById('sign-in-address').value") === 'https://ai.example.org';
+
+    await js("document.getElementById('sign-in-address').value = ' https://ki.example.org '; 0;");
+    await click("document.getElementById('sign-in')");
+    await until('the wait for the browser', has('sign-in-cancel'));
+    checks.saysWhereToGoOn = await js(`${screen}.textContent.includes('Sign in on the page that opened in your browser')`);
+    await click("document.getElementById('sign-in-cancel')");
+    await until('the button again', has('sign-in'));
+    checks.cancelIsNoError = !(await js("!!document.querySelector('.toast')"));
+
+    await click("document.getElementById('sign-in')");
+    await until('the wait', has('sign-in-cancel'));
+    await js("stand.refuse('your account is not invited to this Coordinator'); 0;");
+    await until('why not', toast('Not signed in: your account is not invited'));
+    await until('the button', has('sign-in'));
+
+    await click("document.getElementById('sign-in')");
+    await until('the wait', has('sign-in-cancel'));
+    await js("stand.signedIn({ id: 'prn_1', name: 'Ada <b>L.</b>', email: 'ada@example.org', roles: ['admin', 'member'], leads: true }); 0;");
+    await until('who it is', has('sign-out'));
+    checks.saysWhoAndWhere = await js(`${screen}.textContent.includes('You are signed in to ai.example.org as Ada <b>L.</b> (admin).')`);
+
+    await click("document.getElementById('sign-out')");
+    await until('the button', has('sign-in'));
+    checks.saysTheCoordinatorWasNotTold = await js(toast('The Coordinator could not be told'));
+
+    await js("stand.end('your sign-in has ended. Sign in again'); switchTab('home'); 0;");
+    await until('that it ended', toast('Your organisation: your sign-in has ended'));
+    await js("[...document.querySelectorAll('.toast button')].find((b) => b.textContent === 'Sign in').click(); 0;");
+    await until('the reason in Settings', `${screen}.textContent.includes('Your sign-in has ended. Sign in again.')`);
+    checks.calls = JSON.stringify(await js('stand.calls()')) === JSON.stringify([['begin', 'https://ki.example.org'], ['cancel'], ['begin', 'https://ai.example.org'], ['begin', 'https://ai.example.org'], ['out']]);
+    checks.noCspViolation = violations.length === 0;
+    finish(checks, { violations });
+});

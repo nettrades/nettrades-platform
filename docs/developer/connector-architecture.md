@@ -19,6 +19,7 @@ flowchart LR
 - **The Coordinator** knows the person, the workspace and the operational mode. It decides who may ask what, and records it. It has no vendor's name in it.
 - **The Connector Gateway** is a small service of its own. It holds the credentials and speaks to the systems. It keeps no state, so more of them can run side by side, and it needs no database.
 - **An adapter** in the gateway knows one kind of system. Today there is one: Odoo.
+- The gateway also sends [notifications by e-mail](notifications.md#by-e-mail), so that the mail server's password is kept in the same way. The mail server is no business system: agents can't reach it.
 
 ## Capabilities
 

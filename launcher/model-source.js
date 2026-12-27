@@ -59,7 +59,25 @@
         return allows(source, want) ? null : describe(source);
     }
 
-    const api = { SOURCES, inForce, allows, describe, refusal };
+    /**
+     * Which models may run here (#616), from the answer of node-policy-get:
+     * allows(sha256), and text, the organisation's rule in words. The NODE
+     * enforces it; this only keeps the page from offering what it refuses.
+     */
+    function ownModels(r) {
+        const rule = r && r.success && r.data ? r.data.own_models : null;
+        if (!rule || rule.choice === 'any') return { allows: () => true, text: '' };
+        const models = Array.isArray(rule.models) ? rule.models : [];
+        const names = models.map((m) => m.name).join(', ');
+        return {
+            allows: (sha256) => models.some((m) => m.sha256 === sha256),
+            text: !models.length ? 'Your organisation allows no models on this computer at the moment.'
+                : rule.choice === 'fixed' ? `Your organisation uses one model on every computer: ${names}.`
+                    : `Your organisation allows these models on this computer: ${names}.`,
+        };
+    }
+
+    const api = { SOURCES, inForce, allows, describe, refusal, ownModels };
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.ModelSource = api;
 })(typeof window !== 'undefined' ? window : globalThis);

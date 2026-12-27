@@ -119,9 +119,11 @@ test('main.js wires the validators into the handlers', () => {
     // Nothing deletes or chooses a file by a path that the page sends.
     assert.doesNotMatch(mainSrc, /registerSafe\('(delete-model|load-model|import-model|show-dialog)'/);
     assert.match(mainSrc, /registerSafe\('upload-model'/, 'models are added with the file picker of the main process');
-    for (const ch of ['save-hub-config', 'save-server-url']) {
-        assert.match(handlerBody(ch), /approveServiceUrl\(/, ch);
-    }
+    assert.match(handlerBody('save-hub-config'), /approveServiceUrl\(/);
+    // The address is changed in one place, whoever asks.
+    for (const ch of ['save-server-url', 'sign-in-begin']) assert.match(handlerBody(ch), /chooseServerUrl\(/, ch);
+    assert.match(mainSrc, /async function chooseServerUrl\(url\) \{[^}]*\}?[^}]*const approved = await approveServiceUrl\(/);
+    assert.strictEqual(mainSrc.match(/changeConfig\(\{ proxyUrl/g).length, 1);
     // The Launcher never writes .env: the installer and scripts/modules.py do.
     assert.doesNotMatch(mainSrc, /writeFile(Sync)?\(\s*ENV_FILE/);
     assert.doesNotMatch(mainSrc, /(content|envContent)\s*\+=\s*`/, 'no hand-appended .env lines');

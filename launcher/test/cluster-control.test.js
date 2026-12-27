@@ -53,7 +53,7 @@ test('a Coordinator that does not answer is said', async () => {
     assert.match(r.error, /can't be reached \(ECONNREFUSED\)/);
     // A computer without a Coordinator has no service key, and nobody is asked.
     const alone = coordinator({}, '');
-    assert.match((await readCluster(alone.deps)).error, /has no key of a Coordinator/);
+    assert.match((await readCluster(alone.deps)).error, /You are not signed in to your organisation/);
     assert.deepStrictEqual(alone.asked, []);
 });
 

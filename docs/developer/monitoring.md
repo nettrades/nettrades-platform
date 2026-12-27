@@ -45,6 +45,17 @@ They are in `deploy/docker/prometheus/rules/nettrades.yml`.
 | `EngineGone` | The engine on the Coordinator's computer has stopped |
 | `TargetDown` | Another service hasn't answered for 5 minutes |
 
+**Who hears of them.** Administrators and operators, under the bell 🔔 and, when a mail server is set up, [by e-mail](../user/notifications-by-email.md). The job `monitoring.alerts` asks Alertmanager once a minute (`src/core/alerts.py`), so Alertmanager needs no mail server of its own.
+
+- Alerts with the same name are one notification, however many computers they are about.
+- One that comes and goes is told once an hour at most. A critical one that is still there is told again after a day.
+- When it was gone for five minutes, a second notification says that it is over.
+- One that you silence in Alertmanager isn't told. Its page is at `http://127.0.0.1:9093` on the server.
+
+The Coordinator writes these notifications into its database. While the database or the Coordinator itself is down, they come late. If somebody must know within minutes, let another computer ask `/ready` as well.
+
+To send alerts to a system of your own too, add a receiver to `deploy/docker/alertmanager.yml`.
+
 ## Without internet
 
 Grafana needs no internet. It fetches no plugins and no news, asks for no updates of its own and reports nothing: a new version comes with the platform.

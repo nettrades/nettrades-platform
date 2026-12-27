@@ -47,13 +47,38 @@ const rows = (...inside) => h('div', { class: 'rows' }, inside);
 
 // ─── General ─────────────────────────────────────────────────────────────────
 
+/** Languages to check, and the words that the person added. macOS has these in its own settings. */
+function spellingLines(r, again) {
+    if (!r.success) return [setting('Check spelling', `This can't be shown now: ${reason(r)}`)];
+    if (r.bySystem) return [];
+    if (!r.languages.length) return [setting('Check spelling', 'This copy of the Launcher came without dictionaries.')];
+    const wanted = () => [...box.querySelectorAll('input')].filter((i) => i.checked).map((i) => i.value);
+    const box = h('div', { class: 'choice', role: 'group', 'aria-label': 'Check spelling', id: 'spelling' }, r.languages.map(({ id, name, on }) => {
+        const one = h('input', { type: 'checkbox', value: id, change: async () => {
+            const wrong = wrongOf(await ask('spellingSet', wanted()));
+            if (wrong) { one.checked = !one.checked; showToast(`Not saved: ${wrong}`, 'error', 9000); }
+        } });
+        one.checked = on;
+        return h('label', {}, one, name);
+    }));
+    const forget = (word) => action(`${word} ×`, async () => {
+        const wrong = wrongOf(await ask('spellingForget', word));
+        if (wrong) showToast(`Not removed: ${wrong}`, 'error', 9000);
+        await again();
+    }, 'btn-plain', { 'aria-label': `Remove ${word} from your words` });
+    return [setting('Check spelling', 'Wrong words in your chat are underlined; the right mouse button shows corrections. It happens on this computer. Choose the languages that you write in, or none.', box),
+        r.words.length > 0 && setting('Your words', 'Words that you added, which count as correct.', h('div', { class: 'buttons', id: 'own-words' }, r.words.map(forget)))];
+}
+
 views.settings = page('General', 'How the Launcher looks and starts.', async (again) => {
-    const [theme, node] = await Promise.all([ask('themeGet'), ask('nodeStatus')]);
+    const [theme, node, spelling, signedIn] = await Promise.all([ask('themeGet'), ask('nodeStatus'), ask('spellingGet'), ask('signInState')]);
     state.node = node;
     return [rows(
+        signedIn.success && signInRow(signedIn, again),
         setting('Colours', 'As on your computer, or always the same.', choice('Colours', [['system', 'As the computer'], ['light', 'Light'], ['dark', 'Dark']], theme.theme || 'system', async (v) => wrongOf(await ask('themeSet', v)))),
         setting('Screens', 'Simple: your chat and your models. All: also a Coordinator, its computers and your organisation. Nothing is turned off.',
             choice('Screens', [['simple', 'Simple'], ['advanced', 'All']], state.viewLevel, async (v) => { await setViewLevel(v); })),
+        ...spellingLines(spelling, again),
         setting('Work while the Launcher is closed', node.service ? 'A small program in the background answers other programs, also after a restart of the computer.'
             : 'Your models answer other programs only while the Launcher is open. A small program in the background can do it always. Your computer asks for your password.',
         node.service ? chip('On', 'good') : action('Turn on', async () => {
@@ -63,6 +88,34 @@ views.settings = page('General', 'How the Launcher looks and starts.', async (ag
         }, '', { id: 'install-service' })),
         setting('Welcome', 'Looks at this computer again and recommends a model.', action('Show the welcome', () => showWelcome())))];
 });
+
+/**
+ * Signing in to the organisation (#377). The browser asks for the password;
+ * until it comes back, the button cancels.
+ */
+function signInRow(s, again) {
+    const { person } = s;
+    if (person) {
+        const roles = person.roles.filter((r) => r !== 'member');
+        return setting('Your organisation', `You are signed in to ${s.organisation} as ${person.name}${roles.length ? ` (${roles.join(', ')})` : ''}.${s.remembered ? '' : ' This computer has no keychain, so you sign in again after each start of the Launcher.'}`,
+            action('Sign out', async () => {
+                const r = await ask('signOut');
+                showToast(r.told ? 'You are signed out' : 'You are signed out here. The Coordinator could not be told, and forgets this sign-in within two weeks', r.told ? 'success' : 'warning', 9000);
+                await again();
+            }, '', { id: 'sign-out' }));
+    }
+    const address = h('input', { type: 'url', id: 'sign-in-address', 'aria-label': 'The web address of your organisation', placeholder: 'https://ai.example.org', value: s.address });
+    const enter = async () => {
+        const answer = ask('signInBegin', address.value.trim());
+        fill(line, h('span', { class: 'muted' }, 'Sign in on the page that opened in your browser.'), action('Cancel', () => ask('signInCancel'), '', { id: 'sign-in-cancel' }));
+        const r = await answer;
+        if (r.success) showToast(`You are signed in as ${r.person.name}`, 'success');
+        else if (!/cancelled/.test(r.error)) showToast(`Not signed in: ${reason(r)}`, 'error', 12000);
+        await again();
+    };
+    const line = h('div', { class: 'buttons' }, address, action('Sign in', enter, 'btn-primary', { id: 'sign-in' }));
+    return setting('Your organisation', s.ended ? `${s.ended[0].toUpperCase()}${s.ended.slice(1)}.` : 'Sign in with the address that you open in the browser. Without an organisation you don\'t need this.', line);
+}
 
 // ─── Updates ─────────────────────────────────────────────────────────────────
 

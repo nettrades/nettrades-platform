@@ -15,18 +15,19 @@
   "scripts": {
     "start": "electron .",
     "build": "electron-builder",
+    "bundle:dictionaries": "node build-scripts/fetch-dictionaries.js",
     "bundle:node": "bash ../scripts/build-node-bundle.sh all",
-    "prebuild:win": "bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh win-x64",
+    "prebuild:win": "npm run bundle:dictionaries && bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh win-x64",
     "prebuild:mac": "bash ../scripts/build-node-bundle.sh mac-arm64",
-    "prebuild:linux": "bash ../scripts/build-node-bundle.sh linux-x64",
-    "prebuild:linux-arm64": "bash ../scripts/build-node-bundle.sh linux-arm64",
+    "prebuild:linux": "npm run bundle:dictionaries && bash ../scripts/build-node-bundle.sh linux-x64",
+    "prebuild:linux-arm64": "npm run bundle:dictionaries && bash ../scripts/build-node-bundle.sh linux-arm64",
     "build:win": "electron-builder --win --x64 --publish never",
     "build:mac": "electron-builder --mac --arm64 --publish never",
     "build:linux": "electron-builder --linux --x64 --publish never",
     "build:linux-arm64": "electron-builder --linux --arm64 --publish never",
-    "prebuild:all": "bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
+    "prebuild:all": "npm run bundle:dictionaries && bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
     "build:all": "electron-builder -mwl --publish never",
-    "prerelease": "bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
+    "prerelease": "npm run bundle:dictionaries && bash ../scripts/windows/fetch-wireguard-dlls.sh amd64 && bash ../scripts/build-node-bundle.sh all",
     "release": "electron-builder -mwl --publish always",
     "postinstall": "electron-builder install-app-deps",
     "test": "node --test \"test/*.test.js\"",
@@ -41,6 +42,7 @@
     "test:chat-stream": "electron test-e2e/chat-stream.js",
     "test:mode-switch": "electron test-e2e/mode-switch.js",
     "test:model-rule": "electron test-e2e/model-rule.js",
+    "test:sign-in": "electron test-e2e/sign-in.js",
     "test:chat-box": "electron test-e2e/chat-box.js",
     "test:saved-chats": "electron test-e2e/saved-chats.js",
     "test:chat-rules": "electron test-e2e/chat-rules.js",
@@ -53,7 +55,11 @@
     "test:web-api-docs": "electron test-e2e/web-api-docs.js",
     "test:web-experts": "electron test-e2e/web-experts.js",
     "test:web-bell": "electron test-e2e/web-bell.js",
+    "test:web-mail": "electron test-e2e/web-mail.js",
+    "test:web-backups": "electron test-e2e/web-backups.js",
+    "test:web-cluster": "electron test-e2e/web-cluster.js",
     "test:web-documents": "electron test-e2e/web-documents.js",
+    "test:spelling": "electron test-e2e/spelling.js",
     "test:first-start": "node test-e2e/first-start-requests.js"
   },
   "devDependencies": {
@@ -80,6 +86,7 @@
       "preload.js",
       "index.html",
       "chat-view.js",
+      "chat-stream.js",
       "markdown.js",
       "node-daemon.js",
       "updater.js",
@@ -119,9 +126,14 @@
       "fairness-admin.css",
       "connections-admin.js",
       "connections-admin.css",
+      "mail-admin.js",
+      "cluster-admin.js",
+      "backups-admin.js",
       "conversations-admin.js",
       "conversations-admin.css",
       "conversations-access.js",
+      "nodes-admin.js",
+      "nodes-admin.css",
       "updates-admin.js",
       "updates-admin.css",
       "usage-view.js",
@@ -132,6 +144,7 @@
       "experts-admin.js",
       "experts-admin.css",
       "coordinator-api.js",
+      "sign-in.js",
       "platform-nodes.js",
       "view-level.js",
       "first-run.js",
@@ -142,6 +155,7 @@
       "policy-view.js",
       "model-source.js",
       "app-keys.js",
+      "spelling.js",
       "worker-install.js",
       "privileged-helper.js",
       "enrolment-tokens.js",
@@ -191,6 +205,16 @@
       }
     ],
     "win": {
+      "extraResources": [
+        {
+          "from": "resources/dictionaries",
+          "to": "dictionaries"
+        },
+        {
+          "from": "licences/dictionaries",
+          "to": "dictionaries"
+        }
+      ],
       "target": [
         "nsis",
         "portable"
@@ -231,6 +255,16 @@
       "entitlementsInherit": "build-resources/entitlements.mac.plist"
     },
     "linux": {
+      "extraResources": [
+        {
+          "from": "resources/dictionaries",
+          "to": "dictionaries"
+        },
+        {
+          "from": "licences/dictionaries",
+          "to": "dictionaries"
+        }
+      ],
       "target": [
         "AppImage",
         "deb"

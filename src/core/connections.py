@@ -72,6 +72,8 @@ MAX_CONNECTIONS = 100
 _NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _CAPABILITY = re.compile(r"[a-z]+(\.[a-z_]+){1,3}")
 _CHECK = "check-"  # the credential of a connection that is being tried
+_PLATFORM = "nettrades-"  # what the platform itself uses, such as the mail server
+SENDING = httpx.Timeout(200.0, connect=3.0)  # longer than the gateway may take
 
 
 class ConnectionProblem(Exception):
@@ -96,6 +98,10 @@ class NotFound(ConnectionProblem):
 
 class Unavailable(ConnectionProblem):
     """The gateway or OpenBao can't be reached (503)."""
+
+
+class NoAnswer(Unavailable):
+    """The gateway got the request and nobody knows what became of it."""
 
 
 class NotConnected(ConnectionProblem):
@@ -157,7 +163,9 @@ class Gateway:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def _ask(self, method: str, path: str, body: Optional[dict] = None) -> dict:
+    async def _ask(
+        self, method: str, path: str, body: Optional[dict] = None, timeout=TIMEOUT
+    ) -> dict:
         try:
             key = self._key_file.read_text().strip() if self._key_file else ""
         except OSError:
@@ -166,11 +174,17 @@ class Gateway:
             raise Unavailable("the Connector Gateway isn't set up")
         try:
             r = await self._client.request(
-                method, path, json=body, headers={"Authorization": f"Bearer {key}"}
+                method,
+                path,
+                json=body,
+                headers={"Authorization": f"Bearer {key}"},
+                timeout=timeout,
             )
             answer = r.json()
-        except (httpx.HTTPError, ValueError):
+        except (httpx.ConnectError, httpx.ConnectTimeout):
             raise Unavailable("the Connector Gateway can't be reached") from None
+        except (httpx.HTTPError, ValueError):
+            raise NoAnswer("the Connector Gateway doesn't answer") from None
         if r.status_code == 200:
             return answer
         error = answer.get("error") if isinstance(answer, dict) else None
@@ -189,6 +203,11 @@ class Gateway:
     async def call(self, name: str, capability: str, arguments: dict) -> dict:
         body = {"capability": capability, "arguments": arguments}
         return await self._ask("POST", f"/v1/connections/{name}/call", body)
+
+    async def send(self, name: str, mails: list[dict]) -> dict:
+        body = {"mails": mails}
+        path = f"/v1/connections/{name}/send"
+        return (await self._ask("POST", path, body, SENDING))["mails"]
 
 
 _store: Optional[Store] = None
@@ -234,6 +253,19 @@ def _text(value: Any, what: str, most: int, *, empty: bool = False) -> str:
     return text
 
 
+def certificate(ca: Any) -> str:
+    """The organisation's own authority, or ""."""
+    if not ca:
+        return ""
+    if not isinstance(ca, str) or len(ca) > 20_000:
+        raise Invalid("ca must be a certificate in PEM")
+    try:
+        ssl.create_default_context(cadata=ca)
+    except (ssl.SSLError, ValueError):
+        raise Invalid("ca must be a certificate in PEM") from None
+    return ca
+
+
 def _access(spec: dict) -> dict:
     """The address with the credential, checked."""
     try:
@@ -243,21 +275,13 @@ def _access(spec: dict) -> dict:
     key = spec.get("api_key")
     if not isinstance(key, str) or not 8 <= len(key) <= 4096 or key != key.strip():
         raise Invalid("api_key must be 8 to 4096 characters, without spaces around it")
-    ca = spec.get("ca") or ""
-    if ca:
-        if not isinstance(ca, str) or len(ca) > 20_000:
-            raise Invalid("ca must be a certificate in PEM")
-        try:
-            ssl.create_default_context(cadata=ca)
-        except (ssl.SSLError, ValueError):
-            raise Invalid("ca must be a certificate in PEM") from None
     return {
         "kind": _text(spec.get("kind"), "kind", 40),
         "endpoint": endpoint,
         "database": _text(spec.get("database") or "", "database", 100, empty=True),
         "user": _text(spec.get("user") or "", "user", 200, empty=True),
         "api_key": key,
-        "ca": ca,
+        "ca": certificate(spec.get("ca")),
     }
 
 
@@ -388,9 +412,12 @@ async def add(pool, spec: Any, *, changed_by: str) -> dict:
     if (
         not isinstance(name, str)
         or not _NAME.fullmatch(name)
-        or name.startswith(_CHECK)
+        or name.startswith((_CHECK, _PLATFORM))
     ):
-        raise Invalid("name: lower-case letters, digits and '-', up to 63 characters")
+        raise Invalid(
+            "name: lower-case letters, digits and '-', up to 63 characters, and not"
+            f" beginning with {_CHECK} or {_PLATFORM}"
+        )
     if spec.get("place") not in PLACES:
         raise Invalid(f"place must be one of {', '.join(PLACES)}")
     title = _text(spec.get("title"), "title", 100)

@@ -11,6 +11,28 @@ AI orchestration service for autonomous enterprise platform
 
 # APIs
 
+## GET /.well-known/oauth-protected-resource
+
+Protected Resource
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /api/wireguard/peers.conf
 
 Wireguard Peers Conf
@@ -397,6 +419,209 @@ Validation Error
 
 
 [HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /audit/check
+
+Read Check
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /audit/check
+
+Check Now
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /audit/explain
+
+Explain Findings
+
+
+
+
+
+### Request Body
+
+[_Reason](#_reason)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /audit/export
+
+Export Changes
+
+The record of a period, signed, to be handed over.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| since | string | True |  |
+| until | string | True |  |
+| domain |  | False |  |
+| about |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /backups
+
+Read Backups
+
+What backups there are, where they go, and what the last order did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /backups/orders
+
+Cancel Order
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /backups/orders
+
+Order
+
+An order for the server's next visit, within a minute: {"what"} is test,
+use, forget or run. For test and use also {"place", "own"}, and what the
+place needs of {"password", "user", "secret"}. These three are encrypted
+for the server at once and never read back.
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
 
 
 
@@ -3773,6 +3998,136 @@ Validation Error
 
 
 
+## GET /mail
+
+Read Server
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /mail/sender
+
+Change Sender
+
+
+
+
+
+### Request Body
+
+[_Sender](#_sender)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /mail/server
+
+Forget Server
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+## PUT /mail/server
+
+Enter Server
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /mail/test
+
+Send Test Message
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /metrics
 
 Metrics
@@ -4400,6 +4755,74 @@ List Notifications
 |------|------|----------|-------------|
 | unread_only | boolean | False |  |
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /notifications/mail
+
+What Comes By Mail
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /notifications/mail
+
+Choose What Comes By Mail
+
+
+
+
+
+### Request Body
+
+[_ByMail](#_bymail)
+
+
+
+
+
 
 
 ### Responses
@@ -7189,6 +7612,15 @@ null: as a wider rule says.
 | tools | boolean |  |
 
 
+## _ByMail
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kinds | array |  |
+
+
 ## _Case
 
 
@@ -7325,6 +7757,7 @@ null: as a wider rule says.
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |
+| own_models |  |  |
 
 
 ## _OperationalModeRequest
@@ -7335,6 +7768,35 @@ null: as a wider rule says.
 |-------|------|-------------|
 | mode | string |  |
 | previous_mode |  |  |
+
+
+## _OwnModel
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| sha256 | string |  |
+
+
+## _OwnModels
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| choice | string |  |
+| models | array |  |
+
+
+## _Reason
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
 
 
 ## _Revoke
@@ -7408,6 +7870,17 @@ A sample request, without its content.
 | rule |  |  |
 | tools | boolean |  |
 | workspace_id |  |  |
+
+
+## _Sender
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| sender | string |  |
+| sender_name | string |  |
 
 
 ## _Set

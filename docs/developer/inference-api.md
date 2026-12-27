@@ -47,6 +47,17 @@ The local endpoint is `LLM_BASE_URL`, else `OPENAI_BASE_URL`, else the `llama-cp
 - **Answer:** the engine's answer comes back unchanged, and streamed chunks are passed on as they arrive. The engine's key never reaches the caller.
 - **Waiting:** if no engine has begun a streamed answer after 10 seconds, the answer's headers are sent. A comment line (`: waiting for the model`) then follows every 15 seconds, so that nothing in between closes the connection. OpenAI clients skip comment lines.
 
+## Who answers
+
+A request can ask which model answers and where it runs (#620): `"nettrades": {"answered_by": true}`. The answer then has `{"nettrades": {"answered_by": {"model": "qwen3-0.6b", "where": "own_computers"}}}`: beside the answer, or, when it is streamed, in an event of its own before the first piece, with empty `choices`.
+
+- `own_computers`: a NODE of this Coordinator, or its RPC cluster.
+- `registered_engine`: an engine in a data centre that the administrator [registered](ai-router.md). Its name isn't said.
+
+`model` is `null` when the engine's own default model answers; the engine's answer then names it.
+
+Without the question, the answer has only what OpenAI's has. The Launcher's chat asks it, and shows it under each answer.
+
 ## Answers
 
 | Status | When |

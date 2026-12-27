@@ -258,6 +258,9 @@ type Org struct {
 	// Chats is the rule for the chats saved on the NODEs (#644); nil: not
 	// known (KnownChats).
 	Chats *ChatRule `json:"chats,omitempty"`
+	// OwnModels is the rule for the models that people run on the NODEs
+	// (#616); nil: the policy is from before there was one, so any model.
+	OwnModels *OwnModels `json:"own_models,omitempty"`
 	// LapseSeconds is the Coordinator's lapse time; 0 means DefaultLapse.
 	LapseSeconds int       `json:"mode_lapse_seconds,omitempty"`
 	ReceivedAt   time.Time `json:"received_at"`
@@ -266,14 +269,16 @@ type Org struct {
 // strictest is the policy used when the stored one can't be read: 100%
 // Sovereign AI, every format off and models from the cache only, until the
 // Coordinator's next answer.
-func strictest() *Org { return &Org{Mode: ModeSovereign, ModelSource: SourceCache} }
+func strictest() *Org {
+	return &Org{Mode: ModeSovereign, ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}}
+}
 
 // beforeFirstAnswer is the ceiling of an enrolled NODE that hasn't had an
 // answer yet: 100% Sovereign AI, the default formats, and models from the
 // cache only, so a NODE at a site without internet access never downloads
 // in the seconds before its Coordinator first answers.
 func beforeFirstAnswer() *Org {
-	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache}
+	return &Org{Mode: ModeSovereign, Formats: DefaultFormats(), ModelSource: SourceCache, OwnModels: &OwnModels{Choice: ownModelsUnknown}}
 }
 
 func (o Org) lapse() time.Duration {
@@ -301,6 +306,7 @@ type OrgView struct {
 	ModelSource string    `json:"model_source"`
 	MemoryCheck string    `json:"memory_check,omitempty"`
 	Chats       ChatRule  `json:"chats"`
+	OwnModels   OwnModels `json:"own_models"`
 	ReceivedAt  time.Time `json:"received_at,omitzero"`
 }
 
@@ -314,9 +320,11 @@ type Effective struct {
 	// MemoryCheck is the memory check in force (#102).
 	MemoryCheck string `json:"memory_check"`
 	// Chats is what counts for the saved chats (#644).
-	Chats      Chats `json:"chats"`
-	ModeLapsed bool  `json:"mode_lapsed"`
-	Enrolled   bool  `json:"enrolled"`
+	Chats Chats `json:"chats"`
+	// OwnModels is which models may run here (#616).
+	OwnModels  OwnModels `json:"own_models"`
+	ModeLapsed bool      `json:"mode_lapsed"`
+	Enrolled   bool      `json:"enrolled"`
 	// Local is the person's own settings; Organisation the Coordinator's
 	// ceiling (nil when not enrolled).
 	Local        Settings `json:"local"`
@@ -336,7 +344,7 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	if !enrolled {
 		mode, f := local.standalone()
 		return Effective{Mode: mode, Formats: f, ModelSource: SourceInternet, MemoryCheck: memoryCheck(local.MemoryCheck, ""),
-			Chats: chatsInForce(local, nil), Local: local}
+			Chats: chatsInForce(local, nil), OwnModels: AnyModel(), Local: local}
 	}
 	c := ceiling(org)
 	m, lapsed := c.ModeAt(now)
@@ -349,18 +357,23 @@ func Combine(local Settings, enrolled bool, org *Org, now time.Time) Effective {
 	}
 	src := KnownSource(c.ModelSource)
 	chats := KnownChats(c.Chats)
+	own := AnyModel()
+	if c.OwnModels != nil {
+		own = KnownOwnModels(c.OwnModels)
+	}
 	return Effective{
 		Mode:        mode,
 		Formats:     f,
 		ModelSource: src,
 		MemoryCheck: memoryCheck(local.MemoryCheck, c.MemoryCheck),
 		Chats:       chatsInForce(local, &chats),
+		OwnModels:   own,
 		ModeLapsed:  lapsed,
 		Enrolled:    true,
 		Local:       local,
 		Organisation: &OrgView{
 			Mode: m, Formats: c.Formats, ModelSource: src,
-			MemoryCheck: admission.Known(c.MemoryCheck), Chats: chats, ReceivedAt: c.ReceivedAt,
+			MemoryCheck: admission.Known(c.MemoryCheck), Chats: chats, OwnModels: own, ReceivedAt: c.ReceivedAt,
 		},
 	}
 }

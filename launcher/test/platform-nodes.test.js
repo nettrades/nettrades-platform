@@ -71,7 +71,7 @@ test('computers are sorted by name, and missing values are not made up', async (
 test('a list that can not be read says why', async () => {
     assert.match((await readNodes(deps(401, { detail: 'Invalid API key' }))).error, /Invalid API key/);
     assert.match((await readNodes(deps(200, {}))).error, /no list of computers/);
-    assert.match((await readNodes(deps(200, { nodes: [] }, ''))).error, /has no key of a Coordinator/);
+    assert.match((await readNodes(deps(200, { nodes: [] }, ''))).error, /You are not signed in to your organisation/);
     const gone = { baseUrl: 'http://c', apiKey: 'k', fetch: async () => { throw Object.assign(new Error('x'), { cause: { code: 'ECONNREFUSED' } }); } };
     assert.deepStrictEqual(await readNodes(gone), { nodes: [], error: 'The Coordinator can\'t be reached (ECONNREFUSED).' });
 });

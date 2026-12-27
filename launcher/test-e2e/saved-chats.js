@@ -25,6 +25,7 @@ const old = (n, title, days) => ({ id: `00000000-0000-4000-8000-${String(n).padS
     messages: [{ role: 'user', content: title, at: daysAgo(days) }, { role: 'assistant', content: '**Yes.**', reasoning: 'Let me see.', model: 'Known 4B', note: 'Stopped', tokens: 9, per_second: 20.5, at: daysAgo(days) }] });
 
 process.env.NT_TEST_ENROLLED = '1';
+process.env.NT_TEST_ORGANISATION = '["big-model"]';
 process.env.NT_TEST_MODELS = JSON.stringify(['known.gguf']);
 process.env.NT_TEST_STREAMS = JSON.stringify([['One.'], ['Two.'], ['Three.'], ['Four.'], ['Five.'], ['Six.'], ['Seven.']]);
 process.env.NT_TEST_SAVED = JSON.stringify([old(1, 'A letter to <img src=x onerror="window.__hacked = 1">', 1), old(2, 'Plan a garden', 20)]);
@@ -109,7 +110,7 @@ app.whenReady().then(async () => {
     await js('new Promise((r) => setTimeout(r, 150))');
     checks.goneForGood = !(await store()).some((c) => c.title === 'Plan a garden') && same(await said(), []);
 
-    // The Coordinator's agent: not saved here.
+    // The Coordinator's agents: not saved here.
     const pick = (value) => js(`(() => { const s = document.getElementById('chat-model'); s.value = '${value}'; s.dispatchEvent(new Event('change')); })()`);
     await pick('coordinator');
     await send('What did we sell?');

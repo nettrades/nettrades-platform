@@ -191,6 +191,10 @@ type Deps struct {
 	// Policy holds the local settings and the Coordinator's policy (#184).
 	// nil: only Chat Completions is served, and /v1/policy answers 501.
 	Policy *policy.Store
+	// ModelAllowed says whether the organisation's rule allows a model, and
+	// false for known while its file is still being read (#616). nil: every
+	// model is allowed.
+	ModelAllowed func(name string) (allowed, known bool)
 	// SettingsChanged, if set, is called after a person changed the local
 	// settings.
 	SettingsChanged func()
@@ -500,6 +504,11 @@ func (s *Server) models(w http.ResponseWriter, _ *http.Request) {
 		if m.Thinking != "" {
 			item["thinking"] = m.Thinking // what it does when a request doesn't say
 		}
+		if s.d.ModelAllowed != nil {
+			if allowed, known := s.d.ModelAllowed(m.Name); known {
+				item["allowed"] = allowed
+			}
+		}
 		data = append(data, item)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
@@ -533,6 +542,11 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.downloadsOff(w) {
+		return
+	}
+	// A model that could never be started isn't worth the wait (#616).
+	if rule := s.effective().OwnModels; !rule.Allows(req.SHA256) {
+		writeNotAllowed(w, rule.Refusal())
 		return
 	}
 	// Background ctx: the download must outlive this HTTP request.
@@ -769,6 +783,9 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, engine.ErrBadModelName):
 		writeErr(w, http.StatusBadRequest, "invalid model name")
 		return
+	case errors.Is(err, engine.ErrNotAllowed):
+		writeNotAllowed(w, s.effective().OwnModels.Refusal())
+		return
 	case errors.Is(err, engine.ErrEngineUnusable):
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
@@ -909,6 +926,14 @@ func (s *Server) noSuchModel(w http.ResponseWriter, model string) {
 	writeJSON(w, http.StatusNotFound, map[string]any{"error": map[string]any{
 		"message": "model not found: " + model + ". " + there,
 		"type":    "invalid_request_error", "code": "model_not_found", "param": "model",
+	}})
+}
+
+// writeNotAllowed: the organisation's rule refuses the model. The code is the
+// one that the Coordinator's API uses.
+func writeNotAllowed(w http.ResponseWriter, why string) {
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]any{
+		"message": why, "type": "invalid_request_error", "code": "model_not_allowed",
 	}})
 }
 

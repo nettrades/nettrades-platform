@@ -354,6 +354,9 @@ type heartbeatAnswer struct {
 		// Chats is nil when the Coordinator doesn't send it (one from before
 		// #644): it has no rule for the chats on NODEs.
 		Chats *policy.ChatRule `json:"chats"`
+		// OwnModels is nil when the Coordinator doesn't send it (one from
+		// before #616): it has no rule for the models people run.
+		OwnModels *policy.OwnModels `json:"own_models"`
 	} `json:"policy"`
 }
 
@@ -464,6 +467,11 @@ func (h *Heartbeater) send(parent context.Context, draining bool) error {
 			chats = policy.KnownChats(answer.Policy.Chats)
 		}
 		org.Chats = &chats
+		own := policy.AnyModel()
+		if answer.Policy.OwnModels != nil {
+			own = policy.KnownOwnModels(answer.Policy.OwnModels)
+		}
+		org.OwnModels = &own
 		h.mu.Lock()
 		h.status.ModeFromCoordinator = org.Mode
 		h.status.ModeReceivedAt = org.ReceivedAt

@@ -62,6 +62,8 @@ _DELETE = {
         "DELETE FROM nettrades_reputation WHERE principal_id = %(who)s",
     ),
     "notifications": (
+        "DELETE FROM nettrades_mail_sent WHERE principal_id = %(who)s",
+        "DELETE FROM nettrades_mail_choice WHERE principal_id = %(who)s",
         "DELETE FROM nettrades_notification_read WHERE principal_id = %(who)s"
         " OR notification_id IN (SELECT notification_id FROM nettrades_notification"
         " WHERE principal_id = %(who)s)",
