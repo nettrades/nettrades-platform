@@ -36,6 +36,7 @@ const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
 const backupsStandIn = require('./backups-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
+const clusterStandIn = require('./cluster-stand-in');
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -57,6 +58,7 @@ const rules = rulesCoordinator({ person: EVIL });
 
 const LISTS = {
     '/admin/api/operational-mode': mode('sovereign'),
+    ...Object.fromEntries(['rpc-clusters', 'rpc-models', 'nodes'].map((what) => [`/admin/api/coordinator/${what}`, clusterStandIn(EVIL).answer('GET', `/${what}`)[0]])),
     '/admin/api/coordinator/backups': backupsStandIn(EVIL).answer('GET')[0],
     '/admin/api/coordinator/recovery-kit': { state: 'outdated', last_kit_at: '2026-12-20T10:00:00Z', last_kit_sha256: 'a'.repeat(64), keys_changed_at: '2026-12-24T10:00:00Z' },
     '/admin/api/coordinator/jobs': [
@@ -408,7 +410,7 @@ app.whenReady().then(async () => {
     const shows = {
         containers: "document.querySelectorAll('.container-row').length === 2 && document.querySelector('.container-row strong').textContent.startsWith('postgres <img')",
         nodes: "document.querySelector('#nodes-list td strong')?.textContent.startsWith('<img') && document.querySelectorAll('#nodes-list td')[4].textContent === '0'",
-        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%'",
+        cluster: "document.querySelector('#cluster-list h3')?.textContent.includes('<img') && [...document.querySelectorAll('#cluster-list td')].at(-1).textContent === '50.0%' && document.querySelector('.cluster-admin').textContent.includes('Make a cluster')",
         routing: "document.querySelector('.track-dynamo') && document.querySelectorAll('#routing-list tr').length === 9",
         studio: "/not configured/.test(document.getElementById('tab-studio').textContent)",
         voice: "document.getElementById('asr-url').value === 'http://asr:9000'",

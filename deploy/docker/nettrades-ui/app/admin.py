@@ -266,6 +266,13 @@ PASSED_ON = [
     ("POST", r"conversation-rules/preview"),
     ("POST", r"conversation-rules/holds"),
     ("POST", r"conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)"),
+    ("GET", r"nodes"),
+    ("GET", r"rpc-models"),
+    ("GET", r"rpc-clusters"),
+    ("POST", r"rpc-clusters"),
+    ("PATCH", r"rpc-clusters/[0-9]{1,18}"),
+    ("DELETE", r"rpc-clusters/[0-9]{1,18}"),
+    ("PUT", r"rpc-clusters/[0-9]{1,18}/members"),
     ("GET", r"node-policy"),
     ("PUT", r"node-policy"),
     ("GET", r"backups"),
@@ -327,7 +334,9 @@ async def ask_the_coordinator(
     if not any(m == request.method and re.fullmatch(p, path) for m, p in known):
         raise HTTPException(status_code=404, detail="Not found")
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        # A change of a cluster waits for the Coordinator's look at its engine.
+        wait = 30.0 if path.startswith("rpc-clusters/") else 10.0
+        async with httpx.AsyncClient(timeout=wait) as client:
             r = await client.request(
                 request.method,
                 f"{LANGGRAPH_URL}/{path}",
