@@ -8,7 +8,7 @@
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
-/* global h, auditCheck, nodeTokens, BackupsAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WorkspacesAdmin */
+/* global h, auditCheck, nodeTokens, BackupsAdmin, ClusterAdmin, ConnectionsAdmin, ConversationsAccess, ConversationsAdmin, ExpertsAdmin, FairnessAdmin, FirstPage, KeysAdmin, MailAdmin, ModeSwitch, ModelRule, NodesAdmin, PeopleAdmin, SettingsList, UpdatesAdmin, UsageView, WorkspacesAdmin */
 'use strict';
 
 const byId = (id) => document.getElementById(id);
@@ -201,7 +201,7 @@ async function loadCluster(quiet = false) {
         byId('cluster-start').hidden = !shownCluster;
         byId('cluster-start').textContent = running ? '🔄 Start again' : '▶️ Start';
         byId('cluster-stop').hidden = !running;
-        return shownCluster ? [refused && note(refused, 'failed'), aboutCluster(shownCluster)].flat().filter(Boolean) : note('No cluster yet. One is created with the API of the Coordinator (/rpc-clusters).');
+        return shownCluster ? [refused && note(refused, 'failed'), aboutCluster(shownCluster)].flat().filter(Boolean) : note('No cluster yet.');
     }, quiet);
     // It changes by itself: it loads its model, and computers come and go.
     if (shownCluster && shownCluster.running && byId('tab-cluster').classList.contains('active')) {
@@ -240,8 +240,12 @@ async function switchCluster(action) {
     try { await ask(`/admin/api/cluster/${id}/${action}`, {}); } catch (e) {
         refused = `The cluster was not ${action === 'start' ? 'started' : 'stopped'}: ${e.message}`;
     }
+    clusterPanel.refresh();
     await loadCluster(true);
 }
+
+const clusterPanel = ClusterAdmin.panel({ call: askCoordinator, changed: () => loadCluster(true) }); // (#615)
+byId('cluster-admin').replaceWith(clusterPanel);
 
 const loadRouting = () => fill('routing-list', async () => {
     const [{ events = [] }, { cluster }] = await Promise.all([ask('/admin/api/routing'), ask('/admin/api/cluster')]);
@@ -425,7 +429,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { backup: () => { backupsPanel.refresh(); return loadRecoveryKit(); }, mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: () => { clusterPanel.refresh(); return loadCluster(); }, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

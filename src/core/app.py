@@ -1726,12 +1726,18 @@ async def list_rpc_models():
     return {"models": [m.public() for m in models], "unusable": unusable}
 
 
-@app.get("/rpc-clusters", dependencies=[Depends(_reader)])
-async def list_rpc_clusters():
+@app.get("/rpc-clusters")
+async def list_rpc_clusters(caller: identity_access.Caller = Depends(_reader)):
     pool = _require_infra_pool()
+    may_change = caller.kind != "principal" or identity_access.has_role(
+        caller.roles, ("admin",)
+    )
     try:
         clusters = await cluster_store.list_clusters(pool)
-        return {"clusters": [await _rpc_cluster_now(c) for c in clusters]}
+        return {
+            "clusters": [await _rpc_cluster_now(c) for c in clusters],
+            "may_change": may_change,
+        }
     except Exception as e:
         raise _cluster_error(e) from None
 
