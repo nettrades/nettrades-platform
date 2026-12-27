@@ -29,10 +29,10 @@ sudo ./scripts/install-node.sh --coordinator=<COORDINATOR> --token-file=worker-t
 `<COORDINATOR>` is a host name or IP address, or `https://HOST:PORT`. Port 8443 is used when none is given. The installer goes through these steps:
 
 1. It installs the few packages it needs.
-2. It downloads the ready-made `rpc-server` of the pinned llama.cpp release, checks its SHA-256, and checks that it can use the graphics cards. It stops here if a card can't be used, and says what is missing.
-3. It builds the NODE daemon from this repository and installs it as `/opt/nettrades/node/nettrades-node`:
+2. It builds the NODE daemon from this repository and installs it as `/opt/nettrades/node/nettrades-node`:
    - Go is the exact version `go.mod` names (`GOTOOLCHAIN=auto`);
    - every module is checked against `go.sum` and the Go checksum database.
+3. It downloads the ready-made `rpc-server` of the pinned llama.cpp release, checks its SHA-256, and checks that it can use the graphics cards. It stops here if a card can't be used, and says what is missing.
 4. It enrols the computer. `nettrades-node enrol` reads the token from standard input, shows the Coordinator's fingerprint, and pins the Coordinator's certificate. The token is not kept. The enrolment and the NODE's private key are stored in `/var/lib/nettrades/node`, which only root can read.
 5. It installs and starts the system service `nettrades-node`, in the worker role:
    - each `rpc-server` runs under the `nettrades-rpc` account;
@@ -51,7 +51,8 @@ An older install, the Python agent (`nettrades-spoke.service`), is stopped and r
 | `--rpc-host=IP` | The address `rpc-server` listens on. Default: the WireGuard address, or this computer's address on the route to the Coordinator. It must be private. |
 | `--rpc-port=PORT` | The first `rpc-server` port (default 50052). Further GPUs use the next ports. |
 | `--rpc-allow=IP` | The only address `rpc-server` admits, when the Coordinator connects from an address other than the one in its URL. |
-| `--wireguard-config=FILE` | The worker's WireGuard configuration (wg-quick format, mode 600). It is installed as the interface `nettrades` and started at boot. `rpc-server` then listens on its address. |
+| `--wireguard-config=FILE` | The worker's WireGuard configuration (wg-quick format, mode 600). The connection starts at boot, and `rpc-server` listens on its address ([over the internet](#over-the-internet)). |
+| `--wireguard-key` | Show this computer's WireGuard public key, and stop. |
 | `--node-name=NAME` | The name shown on the Coordinator (default: the host name). |
 | `--build` | Compile `rpc-server` for the cards in this computer ([when](#ready-made-or-compiled)). |
 | `--skip-build` | Reuse an `rpc-server` that `--build` made here from the pinned release. |
@@ -60,6 +61,16 @@ Running the installer again without `--token-file` updates the worker and keeps 
 1. remove the NODE on the Coordinator;
 2. delete `/var/lib/nettrades/node/coordinator.json`;
 3. run the installer with a new token.
+
+### Over the internet
+
+When the worker and the Coordinator are not on the same private network, they connect with WireGuard. The daemon and Linux (5.6 or later) have it built in: no other program is installed.
+
+1. On the worker: `sudo ./scripts/install-node.sh --wireguard-key`. It shows the public key. The private key is made on this computer and never leaves it.
+2. The Coordinator's administrator [adds the worker](wireguard.md#a-node-on-linux) and gives you a configuration file.
+3. On the worker: `chmod 600` the file, then install with `--wireguard-config=FILE`. `--coordinator` is the Coordinator's address inside the private network.
+
+[What the connection does and how to look after it](node-architecture.md#wireguard).
 
 ### Ready-made or compiled
 
@@ -104,5 +115,5 @@ If the Coordinator can't be reached, the daemon still waits, then stops. The Coo
 
 - **Computers without a graphics card:** they can run `rpc-server` on the processor, but a cluster doesn't use them yet.
 - **Discovery:** a worker can't find its Coordinator by DNS or mDNS yet (ADR-048 decision 1). It is given the address.
-- **WireGuard:** the daemon doesn't manage WireGuard on Linux. `--wireguard-config` takes a configuration the administrator made.
+- **WireGuard without a file:** the administrator still passes the configuration on by hand.
 - **Number of `rpc-server` processes:** there is one per GPU, with no cap. To use fewer GPUs, hide the others in the service with `GGML_VK_VISIBLE_DEVICES`, or for a compiled `rpc-server` with `CUDA_VISIBLE_DEVICES` or `HIP_VISIBLE_DEVICES`.
