@@ -31,7 +31,7 @@ say() { echo "-- $*"; }
 if ! command -v wg >/dev/null || ! command -v ping >/dev/null || ! command -v python3 >/dev/null; then
     say "getting the programs"
     apt-get update -qq
-    apt-get install -y -qq --no-install-recommends wireguard-tools iproute2 iputils-ping python3 util-linux >/dev/null 2>&1
+    apt-get install -y -qq --no-install-recommends wireguard-tools iptables iproute2 iputils-ping python3 util-linux >/dev/null 2>&1
 fi
 
 umask 077
