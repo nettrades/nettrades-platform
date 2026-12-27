@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -367,6 +368,31 @@ func TestWireGuardNotAvailableIs501(t *testing.T) {
 		}
 	}
 }
+
+// A NODE without administrator rights shows how the connection is. To change
+// it, the answer names the command.
+func TestWireGuardWithoutTheRightsIs403(t *testing.T) {
+	ts, _ := setupWG(t, &fakeEngine{}, nil, noRightsWG{})
+	good := `{"private_key":"` + wgKey + `","peer_public_key":"` + wgKey + `","address":"10.8.0.2/32","allowed_ips":"10.8.0.0/24","endpoint":"vpn.example.com:51820"}`
+	for _, a := range [][2]string{{"install", good}, {"start", ""}, {"stop", ""}, {"uninstall", ""}} {
+		r, b := do(t, "POST", ts.URL+"/v1/wireguard/"+a[0], a[1], authed)
+		if r.StatusCode != 403 || !strings.Contains(b, "sudo") {
+			t.Errorf("%s: %d %s", a[0], r.StatusCode, b)
+		}
+	}
+	if r, _ := do(t, "GET", ts.URL+"/v1/wireguard", "", authed); r.StatusCode != 200 {
+		t.Errorf("status: %d", r.StatusCode)
+	}
+}
+
+type noRightsWG struct{}
+
+func (noRightsWG) no() error                     { return fmt.Errorf("%w: sudo x", ErrNeedsAdministrator) }
+func (noRightsWG) Status() (any, error)          { return map[string]bool{"installed": true}, nil }
+func (w noRightsWG) Install(wgconf.Config) error { return w.no() }
+func (w noRightsWG) Start() error                { return w.no() }
+func (w noRightsWG) Stop() error                 { return w.no() }
+func (w noRightsWG) Uninstall() error            { return w.no() }
 
 func TestWireGuardRoutes(t *testing.T) {
 	wg := &fakeWG{}
