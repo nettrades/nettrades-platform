@@ -327,7 +327,7 @@ const loadJobs = () => fill('jobs-list', async () => {
 // Changes: what was changed, by whom and when (#275)
 // -----------------------------------------------------------------------------
 const PARTS = {
-    application_key: 'API keys', connection: 'Connections', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
+    application_key: 'API keys', audit: 'The record itself', connection: 'Connections', conversation: 'Conversations', fairness: 'Fairness', file: 'Files', first_page: 'First page', inference_provider: 'Inference providers', job: 'Background jobs', key_files: 'Key files', review: 'Questions to experts', setting: 'Settings',
     model_rule: 'Models', node: 'Nodes', node_policy: 'Rules for nodes', operational_mode: 'Operational mode',
     router_policy: 'Routing', rpc_cluster: 'Clusters', tenancy: 'People and workspaces', update: 'Updates', wireguard: 'WireGuard',
 };
@@ -372,6 +372,8 @@ const showChanges = (before) => fill('changes-list', async () => {
 byId('changes-part').append(h('option', { value: '' }, 'Everything'),
     ...Object.entries(PARTS).sort((a, b) => a[1].localeCompare(b[1])).map(([value, name]) => h('option', { value }, name)));
 byId('changes-part').addEventListener('change', loadChanges);
+const recordPanel = auditCheck(askCoordinator, PARTS); // whether it is as it was written (#621)
+byId('audit-check').replaceWith(recordPanel);
 
 // -----------------------------------------------------------------------------
 // The log: what a backup, a restore or a test says while it runs
@@ -467,7 +469,7 @@ async function test(what, path) {
 // -----------------------------------------------------------------------------
 // The buttons (data-do) and the tabs (data-tab)
 // -----------------------------------------------------------------------------
-const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: loadChanges, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
+const LISTS = { mode: modePanel.refresh, models: () => { modelPanel.refresh(); return loadRatings(); }, people: () => { workspacesPanel.refresh(); return peoplePanel.refresh(); }, keys: keysPanel.refresh, fairness: fairnessPanel.refresh, connections: () => { mailPanel.refresh(); return connectionsPanel.refresh(); }, conversations: () => { accessPanel.refresh(); return conversationsPanel.refresh(); }, updates: updatesPanel.refresh, usage: usagePanel.refresh, experts: expertsPanel.refresh, containers: loadContainers, nodes: () => { tokensPanel.refresh(); nodesPanel.refresh(); return loadNodes(); }, cluster: loadCluster, routing: loadRouting, jobs: loadJobs, changes: () => { recordPanel.refresh(); return loadChanges(); }, settings: () => { firstPagePanel.refresh(); return settingsPanel.refresh(); } };
 
 const ACTIONS = {
     ...LISTS,

@@ -89,6 +89,7 @@ from pydantic import (
 
 import agent_memory
 import application_keys
+import audit_chain
 import changes
 import cluster_models
 import cluster_store
@@ -307,6 +308,7 @@ async def _load_node_inventory_into_monitor(pool=None):
 # one makes its jobs known.
 JOB_MODULES = (
     retention,
+    audit_chain,
     files,
     reviews,
     ratings,
@@ -394,6 +396,8 @@ async def lifespan(app: FastAPI):
     # The organisation's business systems (#267), asked through the Connector
     # Gateway. Nothing waits for it here.
     connections.configure_from(os.environ)
+    # Signs the record of changes (#621). Nothing waits for it here.
+    audit_chain.configure_from(os.environ)
     # The document reader (#281). Nothing waits for it here either.
     documents.configure_from(os.environ)
     # The engine that finds passages by what they mean, and this one neither.

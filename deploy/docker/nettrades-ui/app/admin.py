@@ -38,6 +38,7 @@ from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 
+from . import coordinator
 from .admin_validation import (
     resolve_backup_path,
     validate_action,
@@ -310,6 +311,16 @@ NODE_TOKENS = [
     ("POST", r"nodes/enrolment-tokens"),
     ("POST", r"nodes/enrolment-tokens/[0-9]{1,18}/revoke"),
 ]
+# Whether the record of changes is as it was written (static/audit-check.js).
+AUDIT = [("GET", r"audit/check"), ("POST", r"audit/(check|explain)")]
+
+
+@router.get("/api/audit/export")
+async def hand_over_the_record(request: Request, user=Depends(require_console)):
+    """The record of a period as a file. Passed on as it is written, however
+    long it is."""
+    only = [("GET", r"audit/export")]
+    return await coordinator.pass_on(request, "audit/export", only, max_body=0)
 
 
 @router.api_route(
@@ -318,7 +329,7 @@ NODE_TOKENS = [
 async def ask_the_coordinator(
     path: str, request: Request, user=Depends(require_console)
 ):
-    known = PASSED_ON + NODE_TOKENS
+    known = PASSED_ON + NODE_TOKENS + AUDIT
     if not any(m == request.method and re.fullmatch(p, path) for m, p in known):
         raise HTTPException(status_code=404, detail="Not found")
     try:

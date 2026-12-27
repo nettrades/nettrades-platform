@@ -426,6 +426,137 @@ Validation Error
 
 
 
+## GET /audit/check
+
+Read Check
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /audit/check
+
+Check Now
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /audit/explain
+
+Explain Findings
+
+
+
+
+
+### Request Body
+
+[_Reason](#_reason)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /audit/export
+
+Export Changes
+
+The record of a period, signed, to be handed over.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| since | string | True |  |
+| until | string | True |  |
+| domain |  | False |  |
+| about |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /cluster/{cluster_id}
 
 Cluster State
@@ -7585,6 +7716,15 @@ null: as a wider rule says.
 |-------|------|-------------|
 | choice | string |  |
 | models | array |  |
+
+
+## _Reason
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
 
 
 ## _Revoke

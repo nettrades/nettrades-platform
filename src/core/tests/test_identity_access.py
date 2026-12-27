@@ -323,6 +323,11 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/identity/people/{principal_id}/erasure"),
             ("GET", "/recovery-kit"),
             ("GET", "/audit"),
+            # Whether the record is as it was written (#621).
+            ("GET", "/audit/check"),
+            ("POST", "/audit/check"),
+            ("POST", "/audit/explain"),
+            ("GET", "/audit/export"),
             ("POST", "/documents/read"),
             ("POST", "/documents/search"),
             ("GET", "/documents"),

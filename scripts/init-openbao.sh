@@ -55,6 +55,11 @@
 #   can't read it. The gateway's token may read it and nothing else. So only
 #   the Connector Gateway ever has such a credential.
 #
+#   The record of changes (#621) is signed with transit/nettrades-audit, whose
+#   private part never leaves OpenBao. The provider token may use it, and may put
+#   a checkpoint under secret/nettrades-audit/<hour> once: it can neither change
+#   nor delete one.
+#
 #   Why split: in OpenBao 2.5.x, `bao operator generate-root` needed only the
 #   unseal key, so anything that could read that key could mint a new root
 #   token (reproduced against 2.5.0). 2.7.3 requires a token with sudo on
@@ -218,6 +223,21 @@ path "transit/decrypt/nettrades-files" {
 path "secret/data/nettrades-connections/*" {
   capabilities = ["create", "update"]
 }
+path "transit/sign/nettrades-audit" {
+  capabilities = ["update"]
+}
+path "transit/keys/nettrades-audit" {
+  capabilities = ["read"]
+}
+path "secret/data/nettrades-audit/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/metadata/nettrades-audit" {
+  capabilities = ["list"]
+}
+path "secret/metadata/nettrades-audit/" {
+  capabilities = ["list"]
+}
 path "secret/metadata/nettrades-connections/*" {
   capabilities = ["list", "delete"]
 }'
@@ -364,14 +384,25 @@ ensure_files_key() {  # root_token
         || die "making the key of the file store failed"
 }
 
+# The key that signs the record of changes (#621). It can't be taken out of
+# OpenBao. Who has lost it can still check what it has signed: the public key is
+# in every export.
+ensure_audit_key() {  # root_token
+    bao env BAO_TOKEN="$1" bao write -f transit/keys/nettrades-audit type=ed25519 >/dev/null \
+        || die "making the key of the record of changes failed"
+}
+
 # Exit 0 when the Coordinator's token may do all that PROVIDER_POLICY says: use
-# the key of the file store, and store the credentials of connections.
+# the key of the file store, store the credentials of connections, and sign the
+# record of changes.
 provider_policy_current() {
     local can
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/decrypt/nettrades-files 2>/dev/null)" || return 1
     [[ "$can" == *update* ]] || return 1
     can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities secret/data/nettrades-connections/any 2>/dev/null)" || return 1
-    [[ "$can" == *create* ]]
+    [[ "$can" == *create* ]] || return 1
+    can="$(bao env BAO_TOKEN="$(cat "$PROVIDER_TOKEN_FILE")" bao token capabilities transit/sign/nettrades-audit 2>/dev/null)" || return 1
+    [[ "$can" == *update* ]]
 }
 
 # Writes the provider policy and issues a fresh provider token, revoking the
@@ -381,6 +412,7 @@ issue_provider_token() {
     local root="${1:-}" own=0 old="" new
     if [[ -z "$root" ]]; then acquire_root; root="$ROOT_TOKEN"; own=1; fi
     ensure_files_key "$root"
+    ensure_audit_key "$root"
     printf '%s\n' "$PROVIDER_POLICY" | bao env BAO_TOKEN="$root" bao policy write nettrades-providers - >/dev/null
     [[ -f "$PROVIDER_TOKEN_FILE" ]] && old="$(cat "$PROVIDER_TOKEN_FILE")"
     new="$(create_provider_token "$root")"
