@@ -11,7 +11,7 @@
 #            pull request, because each can weaken a test, and weekly, because
 #            a new version of a dependency can too.
 #
-# Neither job needs a secret, a database or Docker.
+# Neither job needs a secret.
 # =============================================================================
 # SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 name: test-health
@@ -68,5 +68,14 @@ jobs:
         run: |
           pip install -r src/core/requirements.txt
           pip install -r requirements/requirements-dev.txt
+      # Some of the tests use a database: the platform's own, as in tests.yml.
+      - name: Start the platform's PostgreSQL
+        run: |
+          image=$(grep -oP '(?<=image: )pgvector/pgvector:\S+' deploy/docker/docker-compose.yaml)
+          docker run -d --name test-postgres -p 127.0.0.1:55432:5432 \
+            -e POSTGRES_HOST_AUTH_METHOD=trust --tmpfs /var/lib/postgresql/data \
+            "$image" -c fsync=off -c max_connections=300
+          timeout 60 sh -c 'until docker exec test-postgres pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+          echo "NETTRADES_TEST_PG_DSN=postgresql://postgres@127.0.0.1:55432" >> "$GITHUB_ENV"
       - name: The tests notice each mistake
         run: python scripts/testing/check_faults.py
