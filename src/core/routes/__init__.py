@@ -20,6 +20,7 @@ from .invoke import router as invoke_router
 from .jobs import router as jobs_router
 from .key_files import router as key_files_router
 from .knowledge import router as knowledge_router
+from .mail import router as mail_router
 from .metrics import router as metrics_router
 from .model_rules import router as model_rules_router
 from .notifications import router as notifications_router
@@ -56,6 +57,7 @@ __all__ = [
     "jobs_router",
     "audit_router",
     "connections_router",
+    "mail_router",
     "conversation_access_router",
     "conversation_rules_router",
     "conversations_router",

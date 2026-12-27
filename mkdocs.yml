@@ -125,6 +125,7 @@ nav:
       - API Keys: user/api-keys.md
       - Fairness of AI Models: user/fairness.md
       - Connect Your ERP or CRM: user/business-systems.md
+      - Notifications by E-Mail: user/notifications-by-email.md
       - GPU Marketplace: user/gpu-marketplace.md
       - FAQ: user/faq.md
 

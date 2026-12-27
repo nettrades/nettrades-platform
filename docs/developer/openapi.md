@@ -3795,6 +3795,136 @@ Validation Error
 
 
 
+## GET /mail
+
+Read Server
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /mail/sender
+
+Change Sender
+
+
+
+
+
+### Request Body
+
+[_Sender](#_sender)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /mail/server
+
+Forget Server
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+## PUT /mail/server
+
+Enter Server
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /mail/test
+
+Send Test Message
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /metrics
 
 Metrics
@@ -4422,6 +4552,74 @@ List Notifications
 |------|------|----------|-------------|
 | unread_only | boolean | False |  |
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /notifications/mail
+
+What Comes By Mail
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /notifications/mail
+
+Choose What Comes By Mail
+
+
+
+
+
+### Request Body
+
+[_ByMail](#_bymail)
+
+
+
+
+
 
 
 ### Responses
@@ -7211,6 +7409,15 @@ null: as a wider rule says.
 | tools | boolean |  |
 
 
+## _ByMail
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kinds | array |  |
+
+
 ## _Case
 
 
@@ -7451,6 +7658,17 @@ A sample request, without its content.
 | rule |  |  |
 | tools | boolean |  |
 | workspace_id |  |  |
+
+
+## _Sender
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| sender | string |  |
+| sender_name | string |  |
 
 
 ## _Set

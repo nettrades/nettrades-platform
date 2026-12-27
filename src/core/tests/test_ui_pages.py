@@ -294,6 +294,7 @@ def test_the_image_shares_files_with_the_launcher():
         "fairness-admin.css",
         "connections-admin.js",
         "connections-admin.css",
+        "mail-admin.js",
         "conversations-admin.js",
         "conversations-admin.css",
         "conversations-access.js",
