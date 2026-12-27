@@ -48,6 +48,8 @@ COPY launcher/fairness-admin.js ./static/
 COPY launcher/fairness-admin.css ./static/
 COPY launcher/connections-admin.js ./static/
 COPY launcher/connections-admin.css ./static/
+COPY launcher/conversations-admin.js ./static/
+COPY launcher/conversations-admin.css ./static/
 COPY launcher/updates-admin.js ./static/
 COPY launcher/updates-admin.css ./static/
 COPY launcher/usage-view.js ./static/

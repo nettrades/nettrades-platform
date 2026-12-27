@@ -11,6 +11,8 @@ how a question to a model or an agent becomes part of one.
   GET    /conversations/download        all of them, a line of JSON for each
   POST   /conversations/upload          one that a browser kept
   DELETE /conversations?all=true        delete all
+  GET    /conversations/rules           how long they are kept, and whether
+                                        the person may delete them
   GET    /conversations/{id}            its last messages; ?before= a message
   PATCH  /conversations/{id}            {"title": "..."}; {"show": 7} shows
                                         that version and what follows it
@@ -50,6 +52,8 @@ def refusal(e: Exception) -> HTTPException:
     """The answer for what conversations.py raised."""
     if isinstance(e, conversations.NotFound):
         return HTTPException(status_code=404, detail=str(e))
+    if isinstance(e, conversations.NotAllowed):
+        return HTTPException(status_code=403, detail=str(e))
     if isinstance(e, conversations.OtherWorkspace):
         return HTTPException(status_code=409, detail=str(e))
     if isinstance(e, conversations.Invalid):
@@ -243,6 +247,20 @@ async def upload_conversation(
         raise refusal(e) from None
 
 
+@router.get("/rules")
+async def rules_of_my_conversations(
+    request: Request, principal_id: str = Depends(person)
+):
+    """For each of the person's workspaces, and for conversations with models
+    and with agents: keep_days, delete_days (null: never) and people_delete
+    (yes, list: only from their own list, no)."""
+    try:
+        found = await conversations.rules_for(infra_pool(request), principal_id)
+    except Exception as e:
+        raise refusal(e) from None
+    return {"workspaces": found}
+
+
 @router.get("/{conversation_id}")
 async def one_conversation(
     conversation_id: str,
@@ -286,7 +304,8 @@ async def change_conversation(
 async def delete_conversation(
     conversation_id: str, request: Request, principal_id: str = Depends(person)
 ):
-    """Delete a conversation. Nobody can open it from then on."""
+    """Delete a conversation. The person can't open it from then on; how long
+    the organisation keeps it, GET /conversations/rules says."""
     try:
         await conversations.delete(infra_pool(request), principal_id, conversation_id)
     except Exception as e:

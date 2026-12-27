@@ -2,7 +2,7 @@
 
 The Coordinator keeps people's conversations with models and agents (#643). A person goes on with one on any computer. The code is `src/core/conversations.py`, on migration 0040; the web chat is `chat.js`, `chat-list.js` and `conversations.js` in `deploy/docker/nettrades-ui/static/`.
 
-How long they are kept, and holds, is #622. Until then a conversation stays until its person deletes it.
+How long they are kept, and who may delete them, the administrator decides: [the rules](conversation-rules.md).
 
 ## A question in a conversation
 
@@ -40,7 +40,8 @@ POST   /conversations                       {"title": "..."}
 GET    /conversations/search?text=rent      the newest 20,000 messages are searched
 GET    /conversations/download              all, a line of JSON for each
 POST   /conversations/upload                one that was kept elsewhere; its messages say "uploaded"
-DELETE /conversations?all=true
+DELETE /conversations?all=true              those that the person may delete
+GET    /conversations/rules                 how long they are kept
 GET    /conversations/{id}                  its last 100 messages; before= a message
 PATCH  /conversations/{id}                  {"title": "..."} or {"show": 7}
 DELETE /conversations/{id}
@@ -63,7 +64,7 @@ When OpenBao or the database can't be reached, the web chat says so and keeps ne
 
 ## Deleting
 
-A deleted conversation can't be opened from that moment. The job `conversations.clean` removes it, usually within a minute. A record says who deleted how many, never what was in them. A backup that was made before still has them until it is deleted itself.
+A deleted conversation can't be opened from that moment. The job `conversations.clean` removes it, usually within a minute, unless a [rule or a hold](conversation-rules.md) keeps it longer. A record says who deleted how many, never what was in them. A backup that was made before still has them until it is deleted itself.
 
 ## Size
 

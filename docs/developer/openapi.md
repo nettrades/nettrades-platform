@@ -661,6 +661,254 @@ Validation Error
 
 
 
+## GET /conversation-rules
+
+Read Rules
+
+The rules, those that count until new ones do, and the holds.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /conversation-rules
+
+Change Rules
+
+All of the rules. When they would delete more, they wait.
+
+
+
+
+### Request Body
+
+[routes__conversation_rules__Change](#routes__conversation_rules__change)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds
+
+New Hold
+
+Keep what people, workspaces and days have in common, from now on.
+
+
+
+
+### Request Body
+
+[Hold](#hold)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /conversation-rules/holds/{hold_id}
+
+End Hold
+
+End a hold, in seven days.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| hold_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds/{hold_id}/go-on
+
+Hold Goes On
+
+It doesn't end after all.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| hold_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/preview
+
+What Would Be Deleted
+
+How many more conversations these rules would delete, by their age today.
+
+
+
+
+### Request Body
+
+[Look](#look)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## DELETE /conversations
 
 Delete All Conversations
@@ -811,6 +1059,31 @@ Successful Response
 
 
 
+## GET /conversations/rules
+
+Rules Of My Conversations
+
+For each of the person's workspaces, and for conversations with models
+and with agents: keep_days, delete_days (null: never) and people_delete
+(yes, list: only from their own list, no).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /conversations/search
 
 Search Conversations
@@ -891,7 +1164,8 @@ Successful Response
 
 Delete Conversation
 
-Delete a conversation. Nobody can open it from then on.
+Delete a conversation. The person can't open it from then on; how long
+the organisation keeps it, GET /conversations/rules says.
 
 
 ### Parameters
@@ -983,7 +1257,7 @@ Change Conversation
 
 ### Request Body
 
-[Change](#change)
+[routes__conversations__Change](#routes__conversations__change)
 
 
 
@@ -6332,16 +6606,6 @@ Validation Error
 | capacity | integer |  |
 
 
-## Change
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| show |  |  |
-| title |  |  |
-
-
 ## FieldBody
 
 
@@ -6359,6 +6623,30 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | detail | array |  |
+
+
+## Hold
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| everything | boolean |  |
+| first_day |  |  |
+| last_day |  |  |
+| name | string |  |
+| people | array |  |
+| reason | string |  |
+| workspaces | array |  |
+
+
+## Look
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rules | array |  |
 
 
 ## Marks
@@ -6404,6 +6692,21 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | helpful |  |  |
+
+
+## Rule
+
+
+null: as a wider rule says.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| delete_days |  | 0: never |
+| keep_days |  |  |
+| kind |  |  |
+| people_delete |  |  |
+| workspace_id |  |  |
 
 
 ## Search
@@ -6762,6 +7065,26 @@ What a set is made of. governance/fairness.py checks the rest.
 | quota_per_minute |  |  |
 | scopes | array |  |
 | workspace_id |  |  |
+
+
+## routes__conversation_rules__Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rules | array |  |
+| version | integer | the one that was looked at |
+
+
+## routes__conversations__Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| show |  |  |
+| title |  |  |
 
 
 ## routes__jobs___Settings

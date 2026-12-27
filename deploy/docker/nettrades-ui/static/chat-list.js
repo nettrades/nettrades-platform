@@ -16,7 +16,7 @@
 const NEW = 'New chat';
 const isKept = (c) => c.id.startsWith('cnv_');
 const currentOne = () => state.conversations.find((c) => c.id === state.currentId);
-const fromList = (c) => ({ id: c.conversation_id, title: c.title, workspace: c.workspace_id, messages: [], unread: true });
+const fromList = (c) => ({ id: c.conversation_id, title: c.title, workspace: c.workspace_id, agents: c.agents, messages: [], unread: true });
 const say = (text) => { el.inputHint.textContent = text; };
 
 async function loadConversations() {
@@ -26,6 +26,7 @@ async function loadConversations() {
             state.onCoordinator = true;
             state.conversations = conversations.map(fromList);
             state.next = next;
+            await Conversations.readRules().catch(() => {}); // the Coordinator applies them either way
         } catch {
             say("The Coordinator can't keep conversations now. This browser keeps them, on this computer only.");
         }
@@ -41,6 +42,14 @@ async function loadConversations() {
     else await switchChat(state.conversations[0].id);
     sidebar.show();
     offerToMove();
+}
+
+/** Under the list: how long the conversation on the screen is kept. */
+function showKept() {
+    const place = document.getElementById('kept-for');
+    const { workspace = el.workspaceSelect.value, agents } = currentOne() || {};
+    place.hidden = !state.onCoordinator;
+    if (state.onCoordinator) Conversations.keptFor(place, Conversations.ruleOf({ workspace, agents }));
 }
 
 async function moreConversations() {
@@ -65,6 +74,7 @@ const sidebar = Conversations.sidebar({
     conversations: () => state.conversations,
     current: () => state.currentId,
     open(c) { switchChat(c.id); closeSidebar(); },
+    mayDelete: (c) => !isKept(c) || Conversations.ruleOf(c).people_delete !== 'no',
     more: () => (state.next ? moreConversations : null),
     async found(text) {
         if (!state.onCoordinator) {
@@ -95,7 +105,7 @@ const sidebar = Conversations.sidebar({
     },
     async remove(c) {
         if (writing.has(c.id)) { say('An answer is being written. Stop it first.'); return; }
-        if (!await Conversations.sure(`Delete “${c.title}”? It can't be brought back.`, 'Delete')) return;
+        if (!await Conversations.sure(`Delete “${c.title}”? ${isKept(c) ? Conversations.beforeDeleting(Conversations.ruleOf(c)) : "It can't be brought back."}`, 'Delete')) return;
         try {
             if (isKept(c)) await Conversations.call('DELETE', `/${c.id}`);
         } catch (e) { if (e.status !== 404) { say(`It wasn't deleted: ${e.message}.`); return; } }
@@ -110,14 +120,16 @@ const sidebar = Conversations.sidebar({
 async function deleteAll() {
     settingsDropdown.classList.remove('open');
     if (writing.size) { say('An answer is being written. Stop it first.'); return; }
-    if (!await Conversations.sure("Delete all your conversations? They can't be brought back.", 'Delete all')) return;
+    const keeps = state.onCoordinator && Conversations.someAreKept();
+    if (!await Conversations.sure(`Delete all your conversations? You can't bring them back.${keeps ? ' Your organisation keeps some of them longer.' : ''}`, 'Delete all')) return;
     try {
         if (state.onCoordinator) await Conversations.call('DELETE', '?all=true');
     } catch (e) { say(`They weren't deleted: ${e.message}.`); return; }
     state.conversations = [];
     state.next = null;
     saveConversations();
-    newChat();
+    if (state.onCoordinator) await loadConversations(); // those that people can't delete are still there
+    if (!state.conversations.some(isKept)) newChat();
 }
 
 function downloadAll() {
@@ -162,6 +174,7 @@ function newChat(switchTo = true) {
     saveConversations();
     sidebar.endSearch();
     sidebar.show();
+    showKept();
     if (switchTo) {
         el.chatTitle.textContent = NEW;
         renderMessages();
@@ -178,6 +191,7 @@ async function switchChat(id) {
     state.attachments = [];
     el.chatTitle.textContent = conv.title || NEW;
     sidebar.show();
+    showKept();
     renderAttachments();
     // Its questions belong to the workspace it was begun in.
     if (conv.workspace && el.workspaceSelect.value && el.workspaceSelect.value !== conv.workspace) {
@@ -201,6 +215,8 @@ async function readAgain(conv) {
     conv.unread = false;
     conv.earlier = found.earlier;
     conv.title = found.title;
+    conv.agents = found.agents;
+    if (state.currentId === conv.id) showKept();
     conv.messages = found.messages.map(Conversations.read);
     sidebar.show();
     if (state.currentId !== conv.id) return;

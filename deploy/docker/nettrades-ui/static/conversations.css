@@ -30,6 +30,9 @@
 .move-offer div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .move-offer [hidden] { display: none; }
 .move-offer button { padding: 5px 10px; font: inherit; color: inherit; background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.kept-for { padding: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
+.kept-for summary { cursor: pointer; }
+.kept-for p { margin: 6px 0 0; line-height: 1.45; }
 .versions { display: inline-flex; align-items: center; font-size: 0.78rem; color: var(--text-muted); }
 .versions button:disabled { opacity: 0.3; cursor: default; }
 .chat-dialog {
