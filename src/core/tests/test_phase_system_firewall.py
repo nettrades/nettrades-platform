@@ -73,9 +73,18 @@ def firewall(tmp_path):
             (tmp_path / "rules").write_text("".join(f"{r}\n" for r in rules))
         base = {k: v for k, v in os.environ.items() if k != "SSH_CONNECTION"}
         r = subprocess.run(
-            ["bash", "-c", f"set -euo pipefail\nPLATFORM=linux\n{LOG}\n{STEP}"],
+            [
+                "bash",
+                "-c",
+                f"set -euo pipefail\nPLATFORM=linux\n"
+                f"SCRIPT_DIR='{REPO / 'scripts'}'\n{LOG}\n{STEP}",
+            ],
             env=base
-            | {"PATH": f"{stubs}:{base['PATH']}", "STATE": str(tmp_path)}
+            | {
+                "PATH": f"{stubs}:{base['PATH']}",
+                "STATE": str(tmp_path),
+                "NETTRADES_SETTINGS_DIR": str(tmp_path / "settings"),
+            }
             | env,
             capture_output=True,
             text=True,
@@ -167,3 +176,39 @@ def test_the_result_is_checked(firewall):
     assert not on
     assert "WARNING The UFW firewall is NOT on" in out
     assert ON not in out
+
+
+# ---------------------------------------------------------------------------
+# Installing again: what an administrator changed stays (#613)
+# ---------------------------------------------------------------------------
+def test_a_rule_that_was_removed_stays_away(firewall, tmp_path):
+    firewall(active=False)
+    before = (tmp_path / "calls").read_text().split()
+    rules = (tmp_path / "rules").read_text().splitlines()
+    out, on, calls = firewall(active=True, rules=[r for r in rules if "51821" not in r])
+    assert on and calls == before
+    assert "WARNING The firewall's rule for 51821/udp" in out
+    assert "sudo ufw allow 51821/udp" in out
+
+
+def test_a_firewall_that_was_turned_off_stays_off(firewall, tmp_path):
+    firewall(active=False)
+    before = (tmp_path / "calls").read_text().split()
+    out, on, calls = firewall(active=False)
+    assert not on and calls == before
+    assert "was turned off on this computer, and stays off" in out
+    assert "sudo ufw enable" in out
+    assert ON not in out
+
+
+def test_a_first_installation_that_stopped_is_finished(firewall):
+    """The rules were made and the firewall didn't go on: no choice of a person."""
+    firewall(active=False, ENABLE_FAILS="1")
+    out, on, _ = firewall(active=False)
+    assert on and ON in out
+
+
+def test_a_new_ssh_port_gets_its_rule_also_later(firewall):
+    firewall(active=False)
+    _, _, calls = firewall(active=True, SSHD_PORT="2200")
+    assert calls[-1] == "2200/tcp"
