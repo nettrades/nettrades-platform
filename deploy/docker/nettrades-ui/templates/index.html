@@ -13,13 +13,17 @@
 
     <script src="/static/theme.js"></script>
     <link rel="stylesheet" href="/static/chat.css">
+    <link rel="stylesheet" href="/static/conversations.css">
     <link rel="stylesheet" href="/static/experts.css">
     <link rel="stylesheet" href="/static/bell.css">
     <script defer src="/static/markdown.js"></script>
     <script defer src="/static/dom.js"></script>
     <script defer src="/static/bell.js"></script>
     <script defer src="/static/ask-expert.js"></script>
+    <script defer src="/static/sources.js"></script>
+    <script defer src="/static/conversations.js"></script>
     <script defer src="/static/chat.js"></script>
+    <script defer src="/static/chat-list.js"></script>
 </head>
 <body data-version="{{ version }}" data-user="{{ user_name }}" data-admin="{{ is_admin }}">
 <div id="app">
@@ -36,9 +40,15 @@
         <button class="new-chat" id="new-chat">
             <span>+</span> New chat
         </button>
+        <button class="new-unrecorded" id="new-unrecorded" hidden>🕶 Chat without a record</button>
+        <input type="search" class="conversation-search" id="conversation-search" placeholder="Search conversations" aria-label="Search conversations" maxlength="1000">
+        <div class="move-offer" id="move-offer" hidden></div>
         <div class="conversations" id="conversations"></div>
+        <details class="kept-for" id="kept-for" hidden></details>
         <a class="sidebar-link" id="experts-link" href="/experts" hidden>🙋 Questions to experts</a>
         <a class="sidebar-link" id="workspaces-link" href="/workspaces" hidden>👥 My workspaces</a>
+        <a class="sidebar-link" id="documents-link" href="/documents" hidden>📚 Documents</a>
+        <a class="sidebar-link" id="reading-link" href="/reading" hidden>👁 Reading for an audit</a>
         <a class="sidebar-link" id="keys-link" href="/keys" hidden>🔑 My API keys</a>
         <div class="sidebar-footer">
             <span id="status-text">Connecting…</span>
@@ -66,6 +76,8 @@
                         <label for="system-prompt">System Prompt</label>
                         <textarea id="system-prompt" placeholder="You are a helpful assistant..."></textarea>
                         <button id="export-chat">📥 Export Chat (Markdown)</button>
+                        <button id="download-all">📥 Download all conversations</button>
+                        <button id="delete-all">🗑 Delete all conversations…</button>
                     </div>
                 </div>
                 {% if user_name %}<div class="bell" id="bell"></div>{% endif %}
@@ -95,6 +107,8 @@
                 <button class="attach-btn" id="attach-btn" title="Attach file">📎</button>
                 <input type="file" id="file-input" multiple class="hidden"
                        accept="image/*,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.yaml,.yml,.xml">
+                <button class="attach-btn documents-btn" id="documents-btn" aria-pressed="false" hidden
+                        title="Answer from this workspace's documents, with the sources">📚 <span>Documents</span></button>
                 <textarea id="message-input" rows="1"
                           placeholder="Write a message…"
                           title="Enter sends, Shift+Enter starts a new line"></textarea>

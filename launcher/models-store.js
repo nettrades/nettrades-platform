@@ -3,7 +3,7 @@
 // PURPOSE:
 //   The models of this computer, and their downloads, as the page knows them.
 //   One store serves the Models screen, the bar at the bottom of the window
-//   (models-view.js) and the first-run welcome (page.js), so all three show
+//   (models-view.js) and the first-run welcome (page/welcome.js), so all three show
 //   the same thing, and a download goes on when the person opens another
 //   screen.
 //
@@ -56,8 +56,8 @@
             mayDownload: true,  // the organisation's rules for our catalogue ...
             maySearch: true,    // ... and for everything else
             searchEnabled: true, // the person's own switch in Settings
-            sourceText: '',     // the organisation's rule, in words
-            docker: { available: false, only: [] },
+            sourceText: '',     // the organisation's rules, in words
+            dockerOnly: [],
             downloads: [],      // the NODE's downloads, the oldest first
             freeBytes: -1,      // on the drive with the models; -1: not known
             downloadsError: '', // why the downloads could not be read
@@ -99,8 +99,8 @@
                 state.mayDownload = allows('catalogue');
                 state.maySearch = allows('internet');
                 state.searchEnabled = r.searchEnabled !== false;
-                state.sourceText = state.maySearch ? '' : r.modelSourceText || '';
-                state.docker = { available: !!r.dockerAvailable, only: r.dockerOnly || [] };
+                state.sourceText = [r.ownModelsText, !state.maySearch && r.modelSourceText].filter(Boolean).join(' ');
+                state.dockerOnly = r.dockerOnly || [];
             }
             changed();
         }

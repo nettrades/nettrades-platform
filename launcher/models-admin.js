@@ -1,0 +1,213 @@
+// =============================================================================
+// FILE: launcher/models-admin.js
+// PURPOSE:
+//   The models on the Coordinator's server (#617, src/core/model_store.py):
+//   which are there and who uses them, download one of the catalogue, pause it
+//   and go on, and delete one. For the Launcher (Organisation) and the
+//   Coordinator's admin console:
+//     ModelsAdmin.panel({ call })
+//   A program on the server does the work and comes for an order once a minute,
+//   so the page says what waits and looks again until it is done. It looks as
+//   the connections do (connections-admin.css). The image of the web pages holds
+//   a copy of this file and dom.js.
+// SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+// Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+// =============================================================================
+/* global h */
+
+(function (root) {
+    'use strict';
+
+    const LOOK_AGAIN = 5000; // ms, while the server is waited for
+    // A page that nobody uses stops asking, so the person is signed out in time.
+    const LOOK_FOR = 15 * 60 * 1000;
+    // Room for the conversations, as in src/core/cluster_models.py.
+    const NEEDS = 1.15;
+
+    // What the server found, for a person (Failed in scripts/model-console.py).
+    const WHY = {
+        away: 'Neither Hugging Face nor ModelScope could be reached, or the line broke again and again. What is there is kept. If this server has no internet, copy the file into the folder below.',
+        full: 'The disk of the server hasn\'t enough room. 5 GB always stay free for the databases. Delete a model or make room, and go on.',
+        not_the_same: 'What came isn\'t the file that was checked for the catalogue, so it was thrown away. Go on begins again.',
+        name_taken: 'There is another file with this name on the server. It was left as it is.',
+        complete: 'It was complete already.',
+        busy: 'Another model is being downloaded.',
+        no_download: 'Nothing is being downloaded any more.',
+        not_there: 'It isn\'t on the server any more.',
+        in_use: 'It is in use, so it was left there.',
+        unknown_model: 'The catalogue on the server doesn\'t have this model.',
+    };
+    const USES = { engine: 'the server\'s own engine', speech: 'speech recognition' };
+
+    /** Why it was not done, for a person. */
+    function failure(r) {
+        const said = r.data && typeof r.data.detail === 'string' ? r.data.detail : r.error || `HTTP ${r.status}`;
+        return r.status === 404 && said === 'Not Found' ? 'This Coordinator is too old for this. Update it first.' : said;
+    }
+
+    const size = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`);
+
+    /** How long it takes, as somebody would say it. */
+    function left(going) {
+        if (!going.speed) return '';
+        const minutes = (going.size - going.bytes) / going.speed / 60;
+        if (minutes < 1) return 'less than a minute left';
+        return minutes < 90 ? `about ${Math.round(minutes)} min left` : `about ${Math.round(minutes / 60)} hours left`;
+    }
+
+    /** What needs a model: [text, ...], empty when it can go. */
+    const uses = (m) => [...(m.cluster ? [`the cluster ${m.cluster}`] : []), ...m.used_by.map((u) => USES[u] || u)];
+
+    /** What the last order did: [text, whether it failed], or null when the page shows it anyway. */
+    function said(result) {
+        if (!result.ok) return [`Not done. ${WHY[result.code] || 'It didn\'t work.'}${result.detail ? ` (${result.detail})` : ''}`, true];
+        return { cancel: ['The download is cancelled.', false], delete: [`${result.model} is deleted.`, false] }[result.what] || null;
+    }
+
+    /**
+     * Where a model fits: the graphics cards of one computer, or of several
+     * together in a cluster. nodes: from GET /nodes. '' when no computer is known.
+     */
+    function fits(bytes, nodes) {
+        const needs = bytes * NEEDS;
+        const has = nodes.filter((n) => n.role === 'rpc_worker').map((n) => (n.vram_total_mb || 0) * 1024 * 1024).filter(Boolean);
+        if (!has.length) return '';
+        const all = has.reduce((a, b) => a + b, 0);
+        if (Math.max(...has) >= needs) return 'fits one of your GPU workers';
+        return all >= needs ? 'fits a cluster of your GPU workers' : `needs ${size(needs)}; your GPU workers have ${size(all)} together`;
+    }
+
+    const button = (text, click, look = 'secondary') => h('button', { type: 'button', class: `btn btn-${look}`, click }, text);
+
+    function panel({ call }) {
+        let has = null;
+        let nodes = [];
+        let waiting = null; // the timer, while the server is waited for
+        let until = 0; // when the waiting ends
+        let asking = ''; // the file that somebody is asked about
+        let seen = null; // the result that was shown already
+        const inside = h('div', { class: 'backups-inside' });
+        const list = h('div', {});
+        const offer = h('div', {});
+        const status = h('p', { class: 'connections-status', role: 'status' });
+        const say = (text, bad = false) => {
+            status.className = `connections-status${bad ? ' failed' : ''}`;
+            status.textContent = text;
+        };
+
+        async function order(body) {
+            const r = await call('POST', '/model-store/orders', body);
+            asking = '';
+            until = Date.now() + LOOK_FOR;
+            say(r.ok ? '' : `Not done: ${failure(r)}`, !r.ok);
+            if (r.ok) take(r.data); else await load();
+        }
+
+        async function takeBack() {
+            const r = await call('DELETE', '/model-store/orders');
+            if (r.ok) take(r.data); else await load();
+            say(r.ok ? 'Taken back.' : `Not done: ${failure(r)}`, !r.ok);
+        }
+
+        function going(may) {
+            const { download } = has.report;
+            if (!download) return null;
+            const { state } = download;
+            const part = Math.floor((100 * download.bytes) / download.size);
+            const runs = state === 'runs';
+            const about = [`${size(download.bytes)} of ${size(download.size)}`, runs && download.speed && `${size(download.speed)}/s`, runs && left(download)].filter(Boolean).join(' · ');
+            return h('div', { class: 'connections-row' },
+                h('span', {}, h('strong', { class: state === 'failed' ? 'connections-look' : '' }, `${{ runs: '⬇️ Downloading', paused: '⏸️ Paused:', failed: '⚠️ Not downloaded:' }[state]} ${download.name}`),
+                    h('progress', { max: 100, value: part, 'aria-label': `${download.name}: ${part} %` }),
+                    h('small', {}, about),
+                    state === 'failed' && h('small', { class: 'failed' }, `${WHY[download.code] || 'It didn\'t work.'}${download.detail ? ` (${download.detail})` : ''}`)),
+                may && h('span', { class: 'connections-buttons' }, runs ? button('Pause', () => order({ what: 'pause' })) : button('Go on', () => order({ what: 'go_on' }), 'primary'), button('Cancel it', () => order({ what: 'cancel' }))));
+        }
+
+        function row(m, may) {
+            const used = uses(m);
+            const known = has.report.catalogue.find((c) => c.sha256 === m.sha256);
+            if (asking === m.file) {
+                return h('li', { class: 'connections-row' }, h('span', {}, h('strong', {}, `Delete ${m.file}?`),
+                    h('small', {}, known ? 'It can be downloaded again.' : 'It isn\'t in the catalogue, so it can\'t be downloaded here again.')),
+                h('span', { class: 'connections-buttons' }, button('Keep it', () => { asking = ''; show(); }), button('Delete it', () => order({ what: 'delete', model: m.file }), 'danger')));
+            }
+            const check = known ? `✅ checked: ${known.name}` : m.sha256 ? `SHA-256 ${m.sha256}` : m.files > 1 ? `${m.files} files` : 'its checksum is being worked out';
+            return h('li', { class: 'connections-row' },
+                h('span', {}, h('strong', {}, m.file), h('small', {}, `${size(m.bytes)} · ${check}`), used.length > 0 && h('small', {}, `Used by ${used.join(' and ')}`)),
+                may && !used.length && button('Delete', () => { asking = m.file; show(); [...list.querySelectorAll('button')].find((b) => b.textContent === 'Keep it').focus(); }));
+        }
+
+        function offered(may) {
+            const { report } = has;
+            const there = new Set(report.models.map((m) => m.file));
+            return report.catalogue.filter((m) => !there.has(m.file)).map((m) => {
+                const room = report.free_bytes - m.bytes > 5 * 1024 ** 3;
+                return h('li', { class: 'connections-row' },
+                    h('span', {}, h('strong', {}, `${m.name} (${m.quant})`), h('small', {}, m.about),
+                        h('small', {}, [size(m.bytes), m.licence, m.maker, fits(m.bytes, nodes)].filter(Boolean).join(' · '))),
+                    may && (room ? button('Download', () => order({ what: 'get', model: m.id })) : h('small', {}, 'No room on the disk')));
+            });
+        }
+
+        function show() {
+            const { report, asked } = has;
+            if (!has.server || has.silent) {
+                inside.replaceChildren(h('p', { class: 'connections-look' }, `⚠️ The server ${has.server ? 'doesn\'t say anything about its models any more' : 'hasn\'t said anything about its models yet'}. It does so within a minute after an installation or an update. If it doesn\'t, look at the server: “systemctl status nettrades-model-console.timer”.`));
+                if (!has.server) return;
+            } else {
+                inside.replaceChildren();
+            }
+            const may = has.may_change && !asked;
+            const doing = { get: 'It downloads', pause: 'The download is paused', go_on: 'The download goes on', cancel: 'The download is cancelled', delete: 'It deletes' };
+            const named = asked && asked.model ? ` ${(report.catalogue.find((c) => c.id === asked.model) || { name: asked.model }).name}` : '';
+            inside.append(...[
+                asked && h('div', { class: 'connections-row' }, h('span', {}, `⏳ ${doing[asked.what]}${named}. Asked for by ${asked.by}. The server comes for it within a minute.`), has.may_change && button('Take it back', takeBack)),
+                going(may),
+            ].filter(Boolean));
+            list.replaceChildren(h('h4', {}, 'On the server'),
+                report.models.length ? h('ul', { class: 'connections-list' }, report.models.map((m) => row(m, may))) : h('p', { class: 'connections-hint' }, 'None yet. Download one below.'),
+                h('p', { class: 'connections-hint' }, `${size(report.free_bytes)} are free. A GGUF file that you copy into ${report.folder} appears here by itself.`));
+            const more = offered(may && !report.download);
+            offer.replaceChildren(...(more.length ? [h('h4', {}, 'In the catalogue'), h('p', { class: 'connections-hint' }, 'From Hugging Face, or from ModelScope when that fails. Each file has a fixed checksum. Nothing is downloaded unless you ask for it here.'), h('ul', { class: 'connections-list' }, more)] : []));
+        }
+
+        function take(data) {
+            clearTimeout(waiting);
+            has = data;
+            const id = data.result ? data.result.id : '';
+            const news = seen !== null && id !== seen && data.result ? said(data.result) : null;
+            seen = id;
+            if (news) say(...news);
+            show();
+            const busy = data.asked || !data.server || (data.report.download && data.report.download.state === 'runs') || data.report.models.some((m) => m.files === 1 && !m.sha256);
+            if (busy && Date.now() < until) waiting = setTimeout(() => { if (box.offsetParent) load(); }, LOOK_AGAIN);
+        }
+
+        async function load() {
+            const r = await call('GET', '/model-store');
+            if (r.ok) take(r.data);
+            else inside.replaceChildren(h('p', { class: 'failed' }, failure(r)));
+        }
+
+        async function refresh() {
+            until = Date.now() + LOOK_FOR;
+            asking = '';
+            say('');
+            const r = await call('GET', '/nodes');
+            nodes = r.ok ? r.data.nodes : []; // without them it only says less
+            await load();
+        }
+
+        const box = h('section', { class: 'connections-admin models-admin card' },
+            h('h3', {}, 'Models on the server'),
+            h('p', { class: 'connections-hint' }, 'A cluster, and the server\'s own engine, load their model from here.'),
+            inside, list, offer, status);
+        box.refresh = refresh;
+        return box;
+    }
+
+    const api = { WHY, fits, left, panel, said, uses };
+    root.ModelsAdmin = api;
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

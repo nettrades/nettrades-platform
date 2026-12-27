@@ -13,7 +13,7 @@
 //     characters), so an ID can't change the request path.
 //
 //   The key itself never passes through here: the daemon returns it once,
-//   and main.js hands it to the page without logging it.
+//   and the main process hands it to the page without logging it.
 // =============================================================================
 
 const SCOPES = ['inference', 'models:read'];

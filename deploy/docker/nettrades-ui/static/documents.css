@@ -1,0 +1,18 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/documents.css
+   PURPOSE: The page /documents (static/documents.js, #281).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.documents-drop { padding: 24px; margin: 12px 0; border: 2px dashed var(--border); border-radius: 10px; text-align: center; }
+.documents-drop.over { border-color: var(--blue); }
+.documents-drop p { margin: 8px 0 0; }
+.documents-drop input { display: none; }
+.documents-list { overflow-x: auto; }
+.documents-list td { overflow-wrap: anywhere; vertical-align: top; }
+.documents-list td:nth-child(n+3), .documents-list button { white-space: nowrap; }
+.documents-list td small { display: block; color: var(--muted); }
+.documents-bad { color: var(--danger); }
+.documents-told { margin: 8px 0; }
+.documents-told:empty { display: none; }
+.documents-told li { overflow-wrap: anywhere; }

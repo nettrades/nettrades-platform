@@ -92,8 +92,8 @@ test('fetchJson: time-out, status, size limit and no redirects', async () => {
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 test('main.js: a ModelScope download from model search keeps the Hugging Face SHA-256 and the search setting', () => {
-    const main = read('main.js');
-    assert.match(main, /require\('\.\/modelscope-mirror'\)/);
+    const main = require('./page-source').mainSource();
+    assert.match(main, /require\('\.\.\/modelscope-mirror'\)/);
     const start = main.indexOf("registerSafe('hf-download'");
     const body = main.slice(start, main.indexOf('registerSafe(', start + 10));
     // The setting is checked first: with model search off, neither site is asked.

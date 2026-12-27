@@ -498,14 +498,23 @@ ufw_is_active() {
 # some addresses, or limited. PROFILE is ufw's own name for the service.
 # `ufw show added` lists the rules also while the firewall is off. Its rules for
 # other traffic (out, route) and the comments don't count.
+# A rule that an earlier installation made, and that is gone, was removed by an
+# administrator: it isn't made again.
 ufw_ensure() {
     local port="$1" protocol="$2" comment="$3" rule
     rule=" ($port|$port/$protocol|port $port( proto $protocol)?${4:+|$4})( |\$)"
     if grep -qE "$rule" < <(sudo env LC_ALL=C ufw show added 2>/dev/null |
             sed -e "s/ comment '.*//" -e '/^ufw route /d' -e '/^ufw [a-z]* out /d'); then
+        nettrades_note_set firewall "$port/$protocol"
         return 0
     fi
-    sudo ufw allow "$port/$protocol" comment "$comment" >/dev/null
+    if [[ "$UFW_WAS_SET_UP" == true ]] && nettrades_was_set firewall "$port/$protocol"; then
+        log_warning "The firewall's rule for $port/$protocol ($comment) was removed on this computer, and stays away."
+        log_warning "NETTRADES recommends it: sudo ufw allow $port/$protocol"
+        return 0
+    fi
+    sudo ufw allow "$port/$protocol" comment "$comment" >/dev/null || return 1
+    nettrades_note_set firewall "$port/$protocol"
 }
 
 # ssh_ports_in_use: the ports the SSH server is set to, and the one this
@@ -518,6 +527,12 @@ ssh_ports_in_use() {
 }
 
 log_step "Configuring firewall..."
+# shellcheck source=lib/keep-settings.sh
+source "$SCRIPT_DIR/lib/keep-settings.sh"
+# An earlier installation finished here with the firewall on. What differs now
+# is an administrator's choice.
+UFW_WAS_SET_UP=false
+if nettrades_was_set firewall on; then UFW_WAS_SET_UP=true; fi
 if ! command -v ufw &>/dev/null && [[ "$PLATFORM" == linux ]] && command -v apt-get &>/dev/null; then
     # Minimal images of Debian and Ubuntu come without it.
     log_info "Installing the UFW firewall..."
@@ -545,6 +560,10 @@ if command -v ufw &>/dev/null; then
 
     if ufw_is_active; then
         log_success "The UFW firewall is on"
+        nettrades_note_set firewall on
+    elif [[ "$UFW_WAS_SET_UP" == true ]]; then
+        log_warning "The UFW firewall was turned off on this computer, and stays off."
+        log_warning "NETTRADES recommends it: sudo ufw enable (its rules for SSH: sudo ufw show added)"
     elif [[ "$ufw_ssh_ok" != true ]]; then
         log_warning "The UFW firewall is NOT on: without its rule for SSH nobody could sign in from another computer."
         log_warning "Add the rule (sudo ufw allow 22/tcp), then turn it on: sudo ufw enable"
@@ -553,6 +572,7 @@ if command -v ufw &>/dev/null; then
         sudo ufw --force enable >/dev/null || true
         if ufw_is_active; then
             log_success "The UFW firewall is on"
+            nettrades_note_set firewall on
         else
             log_warning "The UFW firewall is NOT on. Its message says why: sudo ufw enable"
         fi
@@ -567,7 +587,7 @@ fi
 # -----------------------------------------------------------------------------
 # UFW has its rule above. Without UFW, other iptables rules may close the port.
 log_step "Ensuring port 80 is open for Let's Encrypt challenge..."
-if ! ufw_is_active && command -v iptables &>/dev/null; then
+if [[ "$UFW_WAS_SET_UP" != true ]] && ! ufw_is_active && command -v iptables &>/dev/null; then
     if ! grep -q "dpt:80" < <(sudo iptables -L INPUT -n 2>/dev/null); then
         sudo iptables -I INPUT -p tcp --dport 80 -j ACCEPT
         log_success "Added iptables rule for port 80"
@@ -607,10 +627,11 @@ if [[ -f /etc/systemd/system/ssh-rescue.service || -f /etc/ssh/sshd_config_rescu
     # One started by hand, without systemd, by an earlier version.
     sudo pkill -f "sshd.*sshd_config_rescue" 2>/dev/null || true
     log_success "Rescue SSH listener removed"
-fi
-if command -v ufw &>/dev/null && grep -q '^2222/tcp' < <(sudo ufw status 2>/dev/null); then
-    sudo ufw delete allow 2222/tcp >/dev/null 2>&1 || true
-    log_success "UFW rule for the rescue SSH port removed"
+    # Without that listener, a rule for this port is an administrator's own.
+    if command -v ufw &>/dev/null && grep -q '^2222/tcp' < <(sudo ufw status 2>/dev/null); then
+        sudo ufw delete allow 2222/tcp >/dev/null 2>&1 || true
+        log_success "UFW rule for the rescue SSH port removed"
+    fi
 fi
 
 # -----------------------------------------------------------------------------
@@ -720,40 +741,49 @@ else
     log_warning "WireGuard kernel module not available"
 fi
 
+# admin_vpn_file: the VPN's settings, made once. Afterwards they are the
+# administrator's: the people and computers they let in stand in this file.
+admin_vpn_file() {
+    if sudo test -f "$WG_ADMIN_DIR/wg0.conf"; then
+        log_success "The settings of the admin VPN stay as they are ($WG_ADMIN_DIR/wg0.conf)"
+        return 0
+    fi
+    {
+        echo "[Interface]"
+        echo "PrivateKey = $(sudo cat "$WG_ADMIN_DIR/privatekey")"
+        echo "ListenPort = 51821"
+    } | (umask 077; if [[ "$PER_USER" == true ]]; then cat > "$WG_ADMIN_DIR/wg0.conf"
+        else sudo install -m 600 /dev/stdin "$WG_ADMIN_DIR/wg0.conf"; fi)
+    log_success "The settings of the admin VPN were made ($WG_ADMIN_DIR/wg0.conf)"
+}
+
+# admin_vpn_start: gives the interface wg0 the settings and the address of the
+# file, and turns it on.
+admin_vpn_start() {
+    local address
+    nettrades_wireguard_settings "$WG_ADMIN_DIR/wg0.conf" | sudo wg setconf wg0 /dev/stdin
+    address="$(sudo sed -nE 's/^[[:space:]]*Address[[:space:]]*=[[:space:]]*([0-9./]+).*/\1/Ip' "$WG_ADMIN_DIR/wg0.conf" | head -1)"
+    sudo ip addr add "${address:-10.10.10.1/24}" dev wg0 2>/dev/null || true
+    sudo ip link set wg0 up
+}
+
 if [[ "$WG_MODULE_AVAILABLE" == true ]]; then
     # Use kernel WireGuard
     log_info "Using kernel WireGuard module"
 
-    # Create wg0.conf – using sudo bash -c to handle heredoc safely
-    if [[ ! -f "$WG_ADMIN_DIR/wg0.conf" ]]; then
-        if [[ "$PER_USER" == true ]]; then
-            cat > "$WG_ADMIN_DIR/wg0.conf" << EOF
-[Interface]
-PrivateKey = $(cat "$WG_ADMIN_DIR/privatekey")
-ListenPort = 51821
-EOF
-        else
-            PRIVKEY=$(sudo cat "$WG_ADMIN_DIR/privatekey")
-            sudo bash -c "cat > $WG_ADMIN_DIR/wg0.conf" << EOF
-[Interface]
-PrivateKey = $PRIVKEY
-ListenPort = 51821
-EOF
-            sudo chmod 600 "$WG_ADMIN_DIR/wg0.conf"
-        fi
-        log_success "wg0.conf created (kernel mode)"
-    fi
+    admin_vpn_file
 
     # Start WireGuard interface if not already up
     if ! ip link show wg0 &>/dev/null; then
         sudo ip link add wg0 type wireguard
-        sudo wg setconf wg0 "$WG_ADMIN_DIR/wg0.conf"
-        sudo ip addr add 10.10.10.1/24 dev wg0
-        sudo ip link set wg0 up
+        admin_vpn_start
         log_success "WireGuard interface wg0 created and started"
     else
         log_success "WireGuard interface wg0 already exists"
     fi
+elif ip link show wg0 &>/dev/null && pgrep -f "wireguard-go wg0" > /dev/null; then
+    # Nothing to set up: the people connected through it stay connected.
+    log_success "WireGuard interface wg0 already runs (wireguard-go)"
 else
     # =========================================================================
     # Fallback to wireguard-go for users without kernel module
@@ -854,25 +884,7 @@ else
         fi
     fi
 
-    # Force recreate wg0.conf without Address line (remove old file first)
-    if [[ "$PER_USER" == true ]]; then
-        rm -f "$WG_ADMIN_DIR/wg0.conf"
-        cat > "$WG_ADMIN_DIR/wg0.conf" << EOF
-[Interface]
-PrivateKey = $(cat "$WG_ADMIN_DIR/privatekey")
-ListenPort = 51821
-EOF
-    else
-        sudo rm -f "$WG_ADMIN_DIR/wg0.conf"
-        PRIVKEY=$(sudo cat "$WG_ADMIN_DIR/privatekey")
-        sudo bash -c "cat > $WG_ADMIN_DIR/wg0.conf" << EOF
-[Interface]
-PrivateKey = $PRIVKEY
-ListenPort = 51821
-EOF
-        sudo chmod 600 "$WG_ADMIN_DIR/wg0.conf"
-    fi
-    log_success "wg0.conf created (userspace) without Address line"
+    admin_vpn_file
 
     # Stop any existing wireguard-go process
     if pgrep -f "$WG_GO_CMD wg0" > /dev/null; then
@@ -903,27 +915,15 @@ EOF
         exit 1
     fi
 
-    # Configure the interface
-    if [[ "$PER_USER" == true ]]; then
-        wg setconf wg0 "$WG_ADMIN_DIR/wg0.conf"
-        sudo ip addr add 10.10.10.1/24 dev wg0 2>/dev/null || true
-        sudo ip link set wg0 up 2>/dev/null || true
-    else
-        sudo wg setconf wg0 "$WG_ADMIN_DIR/wg0.conf"
-        sudo ip addr add 10.10.10.1/24 dev wg0 2>/dev/null || true
-        sudo ip link set wg0 up 2>/dev/null || true
-    fi
+    admin_vpn_start
     log_success "wireguard-go started and configured"
 fi
 
 # -----------------------------------------------------------------------------
 # 11. Install the WireGuard client management script
 # -----------------------------------------------------------------------------
-# /opt/nettrades/libexec holds the helpers the Launcher runs with sudo
-# (#191). They and every folder above them are owned by root and writable by
-# root only; the Launcher checks this before each run and never runs the
-# copy in the repository checkout. /usr/local/bin keeps a copy for the
-# command line.
+# For the command line. It and every folder above it are owned by root and
+# writable by root only (#191).
 if [[ -f "$SCRIPT_DIR/wireguard-manager.sh" ]]; then
     sudo install -d -o root -g root -m 0755 /opt/nettrades /opt/nettrades/libexec
     sudo install -o root -g root -m 0755 "$SCRIPT_DIR/wireguard-manager.sh" /opt/nettrades/libexec/wireguard-manager.sh
@@ -947,8 +947,9 @@ fi
 # sign in: if no user has a key and this session comes from outside those
 # networks, it stops without changing SSH. After writing them, it checks
 # the settings sshd actually uses (sshd -T) and restores the earlier ones
-# if they differ.
-log_step "Hardening SSH configuration (port 22)..."
+# if they differ. Settings that an administrator changed afterwards stay: then
+# this section says what NETTRADES recommends (lib/keep-settings.sh).
+log_step "Hardening SSH configuration..."
 SSH_USER_KEY=false
 if ssh_login_key_present; then
     SSH_USER_KEY=true
@@ -958,7 +959,11 @@ fi
 # a VPS whose "LAN" is a cloud VPC subnet shared with other machines).
 SSH_PASSWORD_NETS=$(ip -o -4 addr show scope global 2>/dev/null | ssh_password_networks)
 SSH_SESSION_FROM=$(ssh_client_address)
-if [[ "$SSH_USER_KEY" != true && -n "$SSH_SESSION_FROM" ]] \
+SSHD_DROPIN=/etc/ssh/sshd_config.d/00-nettrades.conf
+SSH_WAS_SET_UP=false SSH_SETTINGS_KEPT=false
+if nettrades_was_set sshd; then SSH_WAS_SET_UP=true; fi
+if nettrades_setting_changed sshd "$SSHD_DROPIN"; then SSH_SETTINGS_KEPT=true; fi
+if [[ "$SSH_SETTINGS_KEPT" != true && "$SSH_USER_KEY" != true && -n "$SSH_SESSION_FROM" ]] \
         && ! address_in_networks "$SSH_SESSION_FROM" "$SSH_PASSWORD_NETS"; then
     log_error "No user on this machine has an SSH key, and this session comes from $SSH_SESSION_FROM."
     log_error "After hardening, password sign-in works only from $SSH_PASSWORD_NETS, so you would be locked out."
@@ -969,14 +974,13 @@ fi
 # Run from the console or cloud-init, with a key for root only: root login is
 # turned off below, so that key stops working. Say so now, while the person
 # can still add a key for a user before relying on remote access.
-if [[ "$SSH_USER_KEY" != true ]] \
+if [[ "$SSH_SETTINGS_KEPT" != true && "$SSH_USER_KEY" != true ]] \
         && sudo test -s /root/.ssh/authorized_keys \
         && sudo grep -qE '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys; then
     log_warning "Only root has an SSH key, and root login is being turned off: root's SSH key will stop working."
     log_warning "Add the key for a user (copy it to /home/<user>/.ssh/authorized_keys) to keep signing in with it."
 fi
 
-SSHD_DROPIN=/etc/ssh/sshd_config.d/00-nettrades.conf
 sudo mkdir -p /etc/ssh/sshd_config.d
 sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
 SSHD_DROPIN_HAD=false
@@ -986,6 +990,7 @@ if [[ -f "$SSHD_DROPIN" ]]; then
 fi
 # ssh_restore: back to the settings from before this section.
 ssh_restore() {
+    nettrades_forget_set sshd
     sudo cp /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
     if [[ "$SSHD_DROPIN_HAD" == true ]]; then
         sudo cp "$SSHD_DROPIN.bak" "$SSHD_DROPIN"
@@ -996,21 +1001,15 @@ ssh_restore() {
 }
 
 # sshd_config must read sshd_config.d (Ubuntu 22.04+ and Debian 12 do).
-if ! sudo grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
+if [[ "$SSH_SETTINGS_KEPT" != true ]] && ! sudo grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
     sudo sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
 fi
-nettrades_sshd_dropin "$SSH_PASSWORD_NETS" | sudo tee "$SSHD_DROPIN" > /dev/null
-sudo chmod 644 "$SSHD_DROPIN"
-
-# Settings earlier versions wrote into sshd_config itself: the same values,
-# and their admin VPN Match block, which the drop-in now holds.
-sudo sed -i 's/^#PermitRootLogin.*/PermitRootLogin no/' /etc/ssh/sshd_config
-sudo sed -i 's/^PermitRootLogin yes/PermitRootLogin no/' /etc/ssh/sshd_config
-sudo sed -i 's/^PasswordAuthentication yes/PasswordAuthentication no/' /etc/ssh/sshd_config
-sudo sed -i '/^Match Address 10\.10\.10\.0\/24$/,/^Match All$/d' /etc/ssh/sshd_config
+nettrades_sshd_dropin "$SSH_PASSWORD_NETS" | nettrades_write_setting sshd "$SSHD_DROPIN" || SSH_SETTINGS_KEPT=true
 
 # Test SSH config before restart
-if ! sudo sshd -t; then
+if [[ "$SSH_SETTINGS_KEPT" == true ]]; then
+    : # Nothing was changed.
+elif ! sudo sshd -t; then
     log_error "SSH config test failed. Restoring the earlier settings..."
     ssh_restore
     exit 1
@@ -1021,37 +1020,49 @@ fi
 ssh_effective() { # <addr=...> <keyword>
     sudo sshd -T -C "user=nettrades-check,host=check,$1" 2>/dev/null | awk -v k="$2" '$1 == k { print $2 }'
 }
+SSH_AS_WRITTEN=true
 if [[ "$(ssh_effective addr=203.0.113.1 passwordauthentication)" != "no" \
         || "$(ssh_effective addr=203.0.113.1 permitrootlogin)" != "no" \
         || "$(ssh_effective addr=10.10.10.2 passwordauthentication)" != "yes" ]]; then
+    SSH_AS_WRITTEN=false
+fi
+if [[ "$SSH_AS_WRITTEN" == true ]]; then
+    log_success "SSH: no root login; password sign-in only from $SSH_PASSWORD_NETS"
+elif [[ "$SSH_WAS_SET_UP" == true ]]; then
+    # These settings counted once. Since then, somebody chose others.
+    log_warning "SSH has other settings than NETTRADES recommends, and they stay as they are."
+    log_warning "From outside now: password sign-in $(ssh_effective addr=203.0.113.1 passwordauthentication), root login $(ssh_effective addr=203.0.113.1 permitrootlogin). Recommended: no and no."
+else
     log_error "sshd does not use the settings in $SSHD_DROPIN (another file sets them first?). Restoring the earlier settings."
     ssh_restore
     exit 1
 fi
-log_success "Port 22: no root login; password sign-in only from $SSH_PASSWORD_NETS"
-if [[ "$SSH_USER_KEY" != true ]]; then
+if [[ "$SSH_USER_KEY" != true && "$SSH_SETTINGS_KEPT" != true ]]; then
     log_warning "No user has an SSH key yet: from outside $SSH_PASSWORD_NETS, sign-in needs one."
 fi
 
-# Restart SSH
-sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true
+if [[ "$SSH_SETTINGS_KEPT" != true ]]; then
+    # Restart SSH
+    sudo systemctl restart ssh 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true
 
-# -----------------------------------------------------------------------------
-# 13. Self-test: Verify SSH accessibility
-# -----------------------------------------------------------------------------
-log_step "Verifying SSH access (to prevent lockout)..."
+    # -------------------------------------------------------------------------
+    # 13. Self-test: Verify SSH accessibility
+    # -------------------------------------------------------------------------
+    log_step "Verifying SSH access (to prevent lockout)..."
 
-# The SSH server must answer after the restart. It says its name before any
-# sign-in, so nothing is tried here that could ask a question.
-if ssh_answers 127.0.0.1 22 10; then
-    log_success "The SSH server answers on port 22"
-else
-    log_error "The SSH server doesn't answer on port 22 after the restart. Restoring the earlier settings."
-    ssh_restore
-    exit 1
+    # The SSH server must answer after the restart. It says its name before any
+    # sign-in, so nothing is tried here that could ask a question.
+    ssh_port="$(sudo sshd -T 2>/dev/null | awk '$1 == "port" { print $2; exit }')"
+    if ssh_answers 127.0.0.1 "${ssh_port:-22}" 10; then
+        log_success "The SSH server answers on port ${ssh_port:-22}"
+    else
+        log_error "The SSH server doesn't answer on port ${ssh_port:-22} after the restart. Restoring the earlier settings."
+        ssh_restore
+        exit 1
+    fi
+
+    log_success "SSH hardening complete"
 fi
-
-log_success "SSH hardening complete"
 
 # -----------------------------------------------------------------------------
 # 14. Install fail2ban
@@ -1071,7 +1082,7 @@ fi
 if command -v fail2ban-client &>/dev/null && [[ "$OS" == "linux" ]]; then
     sudo apt-get install -y python3-systemd >/dev/null 2>&1 || log_warning "python3-systemd could not be installed"
     sudo mkdir -p /etc/fail2ban/jail.d
-    nettrades_fail2ban_jail | sudo tee /etc/fail2ban/jail.d/nettrades-sshd.conf > /dev/null
+    nettrades_fail2ban_jail | nettrades_write_setting fail2ban /etc/fail2ban/jail.d/nettrades-sshd.conf || true
     sudo systemctl enable fail2ban >/dev/null 2>&1 || true
     sudo systemctl restart fail2ban || true
     sleep 2
@@ -1131,7 +1142,8 @@ log_info "bcrypt will be installed in the virtual environment during Phase 2."
 log_step "Configuring system limits..."
 LIMITS_FILE="/etc/security/limits.conf"
 if [[ -f "$LIMITS_FILE" ]]; then
-    if ! grep -q "nofile 65535" "$LIMITS_FILE"; then
+    # A limit that somebody set here is theirs.
+    if ! grep -qE '^[^#]*[[:space:]]nofile[[:space:]]' "$LIMITS_FILE"; then
         echo "* soft nofile 65535" | sudo tee -a "$LIMITS_FILE"
         echo "* hard nofile 65535" | sudo tee -a "$LIMITS_FILE"
         echo "* soft nproc 65535" | sudo tee -a "$LIMITS_FILE"
@@ -1167,11 +1179,8 @@ echo ""
 echo "============================================================"
 echo " WireGuard Admin VPN"
 echo "============================================================"
-echo "To generate a WireGuard client config, run:"
-echo " /usr/local/bin/wireguard-manager.sh add <client-name>"
-echo ""
-echo "Example: /usr/local/bin/wireguard-manager.sh add mylaptop"
-echo "This will create a client config in /root/wireguard-clients/"
+echo "When the Coordinator runs, an administrator adds devices on its page"
+echo "\"Private network\", in the admin console or in the Launcher."
 echo "============================================================"
 
 # -----------------------------------------------------------------------------
@@ -1185,16 +1194,15 @@ echo "============================================================"
 echo "Security Notes"
 echo "============================================================"
 echo "Your server is now accessible via:"
-echo "  1. SSH (port 22) – no root login; SSH key from anywhere, password only from $SSH_PASSWORD_NETS"
+if [[ "$SSH_AS_WRITTEN" == true ]]; then
+    echo "  1. SSH – no root login; SSH key from anywhere, password only from $SSH_PASSWORD_NETS"
+else
+    echo "  1. SSH – with the settings that were chosen on this computer"
+fi
 if [[ "$SSH_USER_KEY" != true ]]; then
     echo "     No user has an SSH key yet: add yours to ~/.ssh/authorized_keys to sign in from elsewhere."
 fi
 echo "  2. WireGuard admin VPN (port 51821) – for secure remote access and rescue"
-echo ""
-echo "The admin VPN is isolated from the internal WireGuard subnet (10.0.0.0/16)."
-echo ""
-echo "To generate a WireGuard client config, use:"
-echo "  /usr/local/bin/add-wireguard-user.sh <username>"
 echo ""
 echo "To lock down SSH to your static IP later:"
 echo "  ufw delete allow 22/tcp"

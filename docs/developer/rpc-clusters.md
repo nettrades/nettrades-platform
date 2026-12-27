@@ -59,7 +59,8 @@ notices it only after about 15 seconds, while it is writing an answer.
 
 ## Creating a cluster
 
-1. Put the model's GGUF file into the Coordinator's models folder,
+1. Download a model on the page [Models on the server](models-on-the-server.md),
+   or put its GGUF file into the Coordinator's models folder,
    `deploy/docker/dynamo-data/models`, for example with
    `scripts/download-model.sh`. A model in several files
    (`name-00001-of-00003.gguf` ...) goes there with all its parts.
@@ -69,7 +70,25 @@ notices it only after about 15 seconds, while it is writing an answer.
 2. Install the GPU workers and let them enrol. Each one appears in
    `GET /nodes` with the role `rpc_worker`.
 
-3. Create the cluster and choose its model:
+3. Open **Cluster** in the admin console, or **Computers, Cluster** in the
+   Launcher, and press **Make a cluster**: give it a name, tick its computers and
+   choose its model. The page says whether the model fits into their graphics
+   memory, and which files can't be used and why.
+
+4. Press **Start**. The Coordinator refuses at once (`409`) when the computers
+   couldn't hold the model even all together.
+
+**Change** on the same page gives it another name, model or set of computers.
+When it is running, the page says first that answers are lost, and it doesn't
+send a model that wouldn't fit. When the organisation's
+[rule](model-rules.md) keeps questions away from the cluster's model, the page
+says so, and an administrator can change the rule there. **Remove** is there
+once the cluster is stopped. An operator or auditor sees the page without the
+buttons.
+
+### With the API
+
+1. Create the cluster and choose its model:
 
     ```bash
     curl -sS -X POST https://coordinator.example/api/rpc-clusters \
@@ -77,7 +96,7 @@ notices it only after about 15 seconds, while it is writing an answer.
       -d '{"name": "office", "model_file": "Qwen3.5-9B-Q4_K_M.gguf"}'
     ```
 
-4. Name its computers by their node keys:
+2. Name its computers by their node keys:
 
     ```bash
     curl -sS -X PUT https://coordinator.example/api/rpc-clusters/1/members \
@@ -85,9 +104,7 @@ notices it only after about 15 seconds, while it is writing an answer.
       -d '{"node_keys": ["nd_01J...", "nd_01K..."]}'
     ```
 
-5. Start it: **Start** in the admin console (Cluster) or in the Launcher's
-   Cluster tab, or `POST /rpc-clusters/1/start`. The Coordinator refuses at
-   once (`409`) when the computers couldn't hold the model even all together.
+3. Start it: `POST /rpc-clusters/1/start`.
 
 The answer to each request, and `GET /rpc-clusters`, say what the engine is
 doing:
@@ -98,7 +115,7 @@ doing:
 | `waiting` | It is started, but the computers that are online can't hold the model. `engine.why` says how much is missing and who isn't there. It starts by itself as soon as there are enough |
 | `starting` | The model is being loaded |
 | `ready` | It answers. `engine.places` is the number of answers at once, `engine.context_tokens` the longest conversation |
-| `failed` | It has ended; `engine.why` says why. It is tried again after 0, 10, 20, 40 ... 300 seconds |
+| `failed` | It has ended; `engine.why` says why, and names the computers it couldn't reach or that are gone. It is tried again after 0, 10, 20, 40 ... 300 seconds |
 
 One cluster runs at a time. Starting a second one is refused with `409` until
 the first is stopped.
@@ -122,6 +139,7 @@ choose (`auto`) and put a model of another engine on the list after it.
 
 ## Choosing and changing the model
 
+On the page (see above), or with the API:
 `PATCH /rpc-clusters/{id}` with `{"model_file": "..."}` gives the cluster
 another model. A cluster that is running loads it at once: answers that are
 being written are lost, and the cluster doesn't answer until the new model is
@@ -133,7 +151,9 @@ another one, such as `acme-assistant@v3` for a model trained on your
 organisation's own data. A new file brings its own name, so that one name never
 stands for two models by accident; to keep a name, send both fields.
 
-The size and the number of layers are read from the file. A model needs its
+The size and the number of layers are read from the file. A model that is made
+for searching in documents (an embedding or reranking model) can't chat, so it is
+refused with that reason. A model needs its
 size plus 15 % for the conversations and the computing. How long a conversation
 may be depends on what is left: the same 2B model allowed 224,512 tokens on
 two workers with 4,000 MB each, and 4,096 tokens on two with 1,700 MB each.

@@ -1,0 +1,19 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-wireguard-console.timer
+# PURPOSE:
+#   Starts nettrades-wireguard-console.service every minute (#626), and soon
+#   after the server was started: people come in through it.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES private network page, every minute
+
+[Timer]
+OnBootSec=5s
+OnUnitInactiveSec=1min
+AccuracySec=5s
+Unit=nettrades-wireguard-console.service
+
+[Install]
+WantedBy=timers.target

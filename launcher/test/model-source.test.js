@@ -58,7 +58,7 @@ test('a refusal names the organisation and what is allowed', () => {
     assert.match(ms.describe('internet'), /Hugging Face/);
 });
 
-const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+const main = require('./page-source').mainSource();
 
 function handlerBody(name) {
     const start = main.indexOf(`registerSafe('${name}'`);
@@ -68,7 +68,7 @@ function handlerBody(name) {
 }
 
 test('every NODE download handler asks the gate first', () => {
-    const wants = { 'node-model-download': "'internet'", 'node-catalog-download': "'catalogue'", 'hf-download': "'internet'" };
+    const wants = { 'node-catalog-download': "'catalogue'", 'hf-download': "'internet'" };
     for (const [name, want] of Object.entries(wants)) {
         const body = handlerBody(name);
         const gate = body.indexOf(`modelSourceGate(${want})`);
@@ -100,14 +100,14 @@ test('every NODE download handler asks the gate first', () => {
         found.push(m[1]);
         assert.match(body, /modelSourceGate\(/, `${m[1]} downloads without the gate`);
     }
-    assert.ok(found.length >= 4, found.join());
+    assert.deepStrictEqual(found.sort(), ['hf-download', 'node-catalog-download', 'node-download-resume']);
     assert.match(handlerBody('node-catalog'), /modelSource/);
 });
 
 test('the Models screen has no download buttons when the source does not allow them', () => {
     const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
     const html = read('index.html');
-    assert.match(html, /<script src="model-source.js"><\/script>[\s\S]*<script src="models-store.js"><\/script>[\s\S]*<script src="page.js"><\/script>/);
+    assert.match(html, /<script src="model-source.js"><\/script>[\s\S]*<script src="models-store.js"><\/script>/);
     const store = read('models-store.js');
     assert.match(store, /ModelSource\.allows\(r\.modelSource, want\)/);
     assert.match(store, /state\.mayDownload = allows\('catalogue'\);/);
@@ -115,4 +115,19 @@ test('the Models screen has no download buttons when the source does not allow t
     const view = read('models-view.js');
     assert.match(view, /if \(!may\) return \[el\('span', 'model-off catalog-source-off', 'Set by your organisation'\)/);
     assert.match(view, /rule\.id = 'node-catalog-source-note';/);
+});
+
+test('which models may run here, and the rule in words (#616)', () => {
+    const rule = (own_models) => ms.ownModels({ success: true, data: { own_models } });
+    const [a, b] = ['a'.repeat(64), 'b'.repeat(64)];
+    assert.ok(rule({ choice: 'any', models: [] }).allows(a));
+    assert.strictEqual(rule({ choice: 'any', models: [] }).text, '');
+    const listed = rule({ choice: 'listed', models: [{ name: 'One', sha256: a }] });
+    assert.deepStrictEqual([listed.allows(a), listed.allows(b), listed.allows(undefined)], [true, false, false]);
+    assert.match(listed.text, /these models on this computer: One\.$/);
+    assert.match(rule({ choice: 'fixed', models: [{ name: 'One', sha256: a }] }).text, /one model on every computer: One\.$/);
+    // The NODE's word for a rule that it can't read: nothing runs.
+    const unknown = rule({ choice: 'unknown', models: [] });
+    assert.strictEqual(unknown.allows(a), false);
+    assert.match(unknown.text, /allows no models/);
 });

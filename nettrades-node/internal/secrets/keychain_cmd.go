@@ -41,7 +41,10 @@ func checked(out []byte) (string, error) {
 // MacKeychain uses /usr/bin/security. `security add-generic-password` has no
 // stdin mode, so the token is briefly in the argv of a short-lived process
 // owned by the same user; macOS hides other users' argv from non-root.
-type MacKeychain struct{ Run CmdRunner }
+type MacKeychain struct {
+	Run CmdRunner
+	Of  string // the account of the entry, "" for the API token's
+}
 
 func (m MacKeychain) Name() string { return "macos-keychain" }
 
@@ -54,7 +57,7 @@ func (m MacKeychain) runner() CmdRunner {
 
 func (m MacKeychain) Get() (string, error) {
 	out, err := m.runner()(context.Background(), "", "security", "find-generic-password",
-		"-s", Service, "-a", Account, "-w")
+		"-s", Service, "-a", account(m.Of), "-w")
 	if err != nil {
 		return "", ErrNotFound
 	}
@@ -66,7 +69,7 @@ func (m MacKeychain) Set(token string) error {
 		return ErrCorrupt
 	}
 	_, err := m.runner()(context.Background(), "", "security", "add-generic-password", "-U",
-		"-s", Service, "-a", Account, "-w", token)
+		"-s", Service, "-a", account(m.Of), "-w", token)
 	if err != nil {
 		return fmt.Errorf("security add-generic-password: %w", err)
 	}
@@ -75,7 +78,18 @@ func (m MacKeychain) Set(token string) error {
 
 // SecretService uses secret-tool (libsecret), which reads the secret from
 // stdin, so the token never appears in argv.
-type SecretService struct{ Run CmdRunner }
+type SecretService struct {
+	Run CmdRunner
+	Of  string // the account of the entry, "" for the API token's
+}
+
+// account is the name of the entry in the keychain.
+func account(of string) string {
+	if of == "" {
+		return Account
+	}
+	return of
+}
 
 func (s SecretService) Name() string { return "secret-service" }
 
@@ -88,7 +102,7 @@ func (s SecretService) runner() CmdRunner {
 
 func (s SecretService) Get() (string, error) {
 	out, err := s.runner()(context.Background(), "", "secret-tool", "lookup",
-		"service", Service, "account", Account)
+		"service", Service, "account", account(s.Of))
 	if err != nil {
 		var ee *exec.Error
 		if errors.As(err, &ee) {
@@ -103,8 +117,12 @@ func (s SecretService) Set(token string) error {
 	if !ValidToken(token) {
 		return ErrCorrupt
 	}
+	label := "NETTRADES Node API token"
+	if s.Of != "" {
+		label = "NETTRADES Node " + s.Of
+	}
 	_, err := s.runner()(context.Background(), token, "secret-tool", "store",
-		"--label=NETTRADES Node API token", "service", Service, "account", Account)
+		"--label="+label, "service", Service, "account", account(s.Of))
 	if err != nil {
 		return fmt.Errorf("secret-tool store: %w", err)
 	}

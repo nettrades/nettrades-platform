@@ -109,9 +109,9 @@ test('every Docker name is one scripts/download-model.sh accepts (the Download b
 
 test('the renderer can only ask for a catalogue id, never a URL', () => {
     const pre = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
-    assert.match(pre, /nodeCatalogDownload: \(id, sourceId\) => ipcRenderer\.invoke\('node-catalog-download', id, sourceId\)/);
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    const handler = main.slice(main.indexOf("registerSafe('node-catalog-download'"), main.indexOf('function nodeErrorMessage'));
+    assert.ok(require('./page-source').offers('nodeCatalogDownload', 'node-catalog-download'));
+    const main = require('./page-source').mainSource();
+    const handler = main.slice(main.indexOf("registerSafe('node-catalog-download'"), main.indexOf("registerSafe('node-admission-settings-get'"));
     assert.match(handler, /modelCatalog\.byId\(id\)/);
     assert.match(handler, /modelCatalog\.sourceOf\(id, sourceId\)/);
     assert.match(handler, /source\.url, entry\.filename, entry\.sha256/);
@@ -119,14 +119,14 @@ test('the renderer can only ask for a catalogue id, never a URL', () => {
 });
 
 test('the Models screen and the welcome show the maker, the licence and what a model is good for', () => {
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    const page = fs.readFileSync(path.join(__dirname, '..', 'page.js'), 'utf8');
+    const main = require('./page-source').mainSource();
+    const page = require('./page-source').pageSource();
     const models = fs.readFileSync(path.join(__dirname, '..', 'models-view.js'), 'utf8');
     const between = (s, from, to) => { const a = s.indexOf(from); assert.ok(a >= 0, from); return s.slice(a, s.indexOf(to, a)); };
     for (const handler of [between(main, "registerSafe('node-catalog', ", 'const dockerOnly'), between(main, "registerSafe('first-run-get'", 'recommendation: {')]) {
         for (const field of ['maker', 'about', 'licence']) assert.match(handler, new RegExp(`${field}: `), `${field} is not sent to the page`);
     }
-    const welcome = between(page, 'function renderWelcome(', "document.createElement('select')");
+    const welcome = between(page, 'async function showWelcome(', 'function draw()');
     assert.match(welcome, /modelBy\(entry\)/);
     assert.match(welcome, /entry\.about/);
     // A row says what it is good for and who made it, with the country; the

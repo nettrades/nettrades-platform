@@ -117,12 +117,15 @@ nav:
   - 👤 User:
       - Overview: user/index.md
       - Getting Started: user/getting-started.md
+      - The Launcher: user/launcher.md
       - Job Matching: user/job-matching.md
       - Ask Someone: user/ask-someone.md
+      - Answers from your documents: user/documents.md
       - People and Roles: user/people-and-roles.md
       - API Keys: user/api-keys.md
       - Fairness of AI Models: user/fairness.md
       - Connect Your ERP or CRM: user/business-systems.md
+      - Notifications by E-Mail: user/notifications-by-email.md
       - GPU Marketplace: user/gpu-marketplace.md
       - FAQ: user/faq.md
 
@@ -150,6 +153,7 @@ nav:
       - Adding Computers with GPUs: developer/gpu-node-deployment.md
       - Data-centre Inference Providers: developer/inference-providers.md
       - RPC Clusters: developer/rpc-clusters.md
+      - Models on the Server: developer/models-on-the-server.md
       - Identity and Sign-in: developer/identity.md
       - Application Keys: developer/application-keys.md
       - Inference API: developer/inference-api.md
@@ -160,6 +164,8 @@ nav:
       - Fairness Checks: developer/fairness.md
       - Usage: developer/usage.md
       - Files: developer/files.md
+      - Conversations: developer/conversations.md
+      - How long conversations are kept: developer/conversation-rules.md
       - Reading Documents: developer/documents.md
       - Modules: developer/modules.md
       - Questions to Experts: developer/expert-review.md

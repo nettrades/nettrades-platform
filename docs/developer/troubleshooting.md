@@ -385,7 +385,7 @@ docker compose exec -T postgres pg_isready -h 127.0.0.1 -U odoo
 |---------|-------------|------------|
 | Node not registering | `nettrades-netsvc status` | [Adding computers](gpu-node-deployment.md) |
 | GPU not detected | `nvidia-smi` | Install NVIDIA drivers |
-| WireGuard tunnel down | `sudo wg show` | `sudo wg-quick up wg0` |
+| WireGuard tunnel down | `sudo wg show` | [WireGuard](wireguard.md#when-it-doesnt-work) |
 
 ---
 

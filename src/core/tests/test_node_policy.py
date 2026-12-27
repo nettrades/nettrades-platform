@@ -40,12 +40,23 @@ DEFAULT = {
     "api_formats": {"chat_completions": True, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
     "model_source": "catalogue",
+    "own_models": {"choice": "any", "models": []},
 }
 STRICTEST = {
     "api_formats": {"chat_completions": False, "responses": False, "messages": False},
     "mode_lapse_seconds": 900,
     "model_source": "cache",
+    "own_models": {"choice": "listed", "models": []},
 }
+
+FREE_CHATS = {
+    "keep_days": 0,
+    "delete_days": 0,
+    "people_delete": "yes",
+    "unrecorded": False,
+    "hold": False,
+}
+KEPT_CHATS = FREE_CHATS | {"people_delete": "list", "hold": True}
 
 
 @pytest.fixture
@@ -173,13 +184,55 @@ def test_for_nodes_is_the_strictest_when_unreadable(infra):
         return first, await np_.for_nodes()
 
     first, broken = run(infra, go)
-    assert first == DEFAULT
-    assert broken == STRICTEST
+    assert first == DEFAULT | {"chats": FREE_CHATS}
+    # The rule for chats has its own table, which is still there.
+    assert broken == STRICTEST | {"chats": FREE_CHATS}
 
 
 def test_for_nodes_without_a_database_is_the_strictest():
     np_.configure(None)
-    assert asyncio.run(np_.for_nodes()) == STRICTEST
+    assert asyncio.run(np_.for_nodes()) == STRICTEST | {"chats": KEPT_CHATS}
+
+
+def test_chats_on_nodes_are_kept_while_their_rule_cannot_be_read(infra, monkeypatch):
+    monkeypatch.setattr(np_, "CHATS_FOR_SECONDS", 0)
+
+    async def go(pool):
+        np_.configure(pool)
+        try:
+            before = await np_.for_nodes()
+            async with pool.connection() as conn:
+                await conn.execute("DROP TABLE nettrades_conversation_hold")
+            return before, await np_.for_nodes()
+        finally:
+            np_.configure(None)
+
+    before, after = run(infra, go)
+    assert before == DEFAULT | {"chats": FREE_CHATS}
+    assert after == DEFAULT | {"chats": KEPT_CHATS}
+
+
+def test_a_thousand_heartbeats_read_the_rule_for_chats_once(infra, monkeypatch):
+    read = []
+    real = np_.conversation_rules.for_nodes
+
+    async def counted(pool):
+        read.append(1)
+        return await real(pool)
+
+    monkeypatch.setattr(np_.conversation_rules, "for_nodes", counted)
+    monkeypatch.setattr(np_, "CHATS_FOR_SECONDS", 3600)
+
+    async def go(pool):
+        np_.configure(pool)
+        try:
+            for _ in range(1000):
+                await np_._rule_for_chats()
+        finally:
+            np_.configure(None)
+
+    run(infra, go)
+    assert len(read) == 1
 
 
 # =============================================================================

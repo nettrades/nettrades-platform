@@ -46,7 +46,8 @@ function answer({ method, url, pathname, json }) {
 const user = { user_name: 'ada', is_admin: 'yes', sees_people: 'yes' };
 const PAGES = {
     '/admin': ['admin.html', user], '/chat': ['index.html', user], '/nobody': ['index.html', {}],
-    '/experts': ['experts.html', user], '/keys': ['keys.html', user], '/workspaces': ['workspaces.html', user],
+    '/experts': ['experts.html', user], '/keys': ['keys.html', user], '/reading': ['reading.html', user], '/workspaces': ['workspaces.html', user],
+    '/documents': ['documents.html', user],
 };
 
 app.whenReady().then(async () => {
@@ -61,7 +62,7 @@ app.whenReady().then(async () => {
     const done = (p) => { violations.push(...p.violations); p.win.destroy(); };
 
     checks.onEveryPage = true;
-    for (const page of ['/experts', '/keys', '/workspaces', '/chat']) {
+    for (const page of ['/experts', '/keys', '/reading', '/workspaces', '/documents', '/chat']) {
         const p = await visit(`${site.base}${page}`);
         await p.until(`the number on ${page}`, `${count}?.textContent === '3' && !${count}.hidden`);
         checks.onEveryPage &&= await p.js(`${bell}.getAttribute('aria-label') === 'Notifications, 3 new' && ${list}.hidden`);

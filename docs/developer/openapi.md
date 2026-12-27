@@ -11,6 +11,69 @@ AI orchestration service for autonomous enterprise platform
 
 # APIs
 
+## GET /.well-known/oauth-protected-resource
+
+Protected Resource
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /api/wireguard/owners
+
+Wireguard Owners
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /api/wireguard/peers.conf
 
 Wireguard Peers Conf
@@ -28,6 +91,47 @@ Successful Response
 
 
 string
+
+
+
+
+
+
+
+## GET /api/wireguard/screen
+
+Wireguard Screen
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| q | string | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
 
 
 
@@ -404,6 +508,209 @@ Validation Error
 
 
 
+## GET /audit/check
+
+Read Check
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /audit/check
+
+Check Now
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /audit/explain
+
+Explain Findings
+
+
+
+
+
+### Request Body
+
+[_Reason](#_reason)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /audit/export
+
+Export Changes
+
+The record of a period, signed, to be handed over.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| since | string | True |  |
+| until | string | True |  |
+| domain |  | False |  |
+| about |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /backups
+
+Read Backups
+
+What backups there are, where they go, and what the last order did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /backups/orders
+
+Cancel Order
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /backups/orders
+
+Order
+
+An order for the server's next visit, within a minute: {"what"} is test,
+use, forget or run. For test and use also {"place", "own"}, and what the
+place needs of {"password", "user", "secret"}. These three are encrypted
+for the server at once and never read back.
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
 ## GET /cluster/{cluster_id}
 
 Cluster State
@@ -631,6 +938,1078 @@ Test
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | name | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access
+
+Every Access
+
+Who may read whose conversations now, why and until when.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /conversation-access
+
+Give Access
+
+Let one person read. All administrators and auditors are told.
+
+
+
+
+### Request Body
+
+[Access](#access)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/mine
+
+My Access
+
+What the person who asks may read.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /conversation-access/{access_id}
+
+End Access
+
+End it, at once.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/{access_id}/conversations
+
+List With Access
+
+The conversations that this access is for, the last one first.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/{access_id}/conversations/{of}/{conversation_id}
+
+Read With Access
+
+One conversation of the person `of`: every message and every version.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+| of | string | True |  |
+| conversation_id | string | True |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-access/{access_id}/download
+
+Download With Access
+
+All of them with the files, if the access allows a copy.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| access_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversation-rules
+
+Read Rules
+
+The rules, those that count until new ones do, and the holds.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /conversation-rules
+
+Change Rules
+
+All of the rules. When they would delete more, they wait.
+
+
+
+
+### Request Body
+
+[routes__conversation_rules__Change](#routes__conversation_rules__change)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds
+
+New Hold
+
+Keep what people, workspaces and days have in common, from now on.
+
+
+
+
+### Request Body
+
+[Hold](#hold)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds/{hold_id}/end
+
+End Hold
+
+End a hold, in seven days, and say why.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| hold_id | string | True |  |
+
+
+### Request Body
+
+[End](#end)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds/{hold_id}/go-on
+
+Hold Goes On
+
+It doesn't end after all.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| hold_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/preview
+
+What Would Be Deleted
+
+How many more conversations these rules would delete, by their age today.
+
+
+
+
+### Request Body
+
+[Look](#look)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /conversations
+
+Delete All Conversations
+
+Delete all of the person's conversations. all=true, so that nobody does
+it by leaving something out.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| all | boolean | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations
+
+List Conversations
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversations
+
+New Conversation
+
+
+
+
+
+### Request Body
+
+[New](#new)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/download
+
+Download All
+
+Everything that is stored of the person's conversations.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+## GET /conversations/rules
+
+Rules Of My Conversations
+
+For each of the person's workspaces, and for conversations with models
+and with agents: keep_days, delete_days (null: never) and people_delete
+(yes, list: only from their own list, no). reads_others: an administrator
+allowed this person to read some of others (GET /conversation-access/mine).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /conversations/search
+
+Search Conversations
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| text | string | True |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversations/upload
+
+Upload Conversation
+
+Store a conversation that a browser kept until now: {"title",
+"created_at", "messages": [{"role", "content", "model"}]}.
+
+
+
+
+### Request Body
+
+object
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /conversations/{conversation_id}
+
+Delete Conversation
+
+Delete a conversation. The person can't open it from then on; how long
+the organisation keeps it, GET /conversations/rules says.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}
+
+One Conversation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PATCH /conversations/{conversation_id}
+
+Change Conversation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Request Body
+
+[routes__conversations__Change](#routes__conversations__change)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}/download
+
+Download One
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}/messages/{number}
+
+One Message
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| number | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /conversations/{conversation_id}/messages/{number}/marks
+
+Mark Message
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| number | integer | True |  |
+
+
+### Request Body
+
+[Marks](#marks)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /documents
+
+List Documents
+
+The documents of the workspace, the newest first. state, reason: how
+far each is, as in GET /documents/{file_id}.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
 
 
 ### Responses
@@ -1813,6 +3192,101 @@ Validation Error
 
 
 
+## GET /identity/people/{principal_id}/erasure
+
+What Erasing Does
+
+What goes when the person's data are deleted, and what stays and why.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /identity/people/{principal_id}/erasure
+
+Erase Person
+
+Delete what the platform knows about somebody whose account is closed,
+in the background. It can't be undone.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| principal_id | string | True |  |
+
+
+### Request Body
+
+
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## POST /identity/people/{principal_id}/password
 
 New Password For Person
@@ -2437,7 +3911,7 @@ Switch a regular job on or off, and set how often it runs.
 
 ### Request Body
 
-[_Settings](#_settings)
+[routes__jobs___Settings](#routes__jobs___settings)
 
 
 
@@ -2599,6 +4073,136 @@ Validation Error
 
 
 [HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /mail
+
+Read Server
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /mail/sender
+
+Change Sender
+
+
+
+
+
+### Request Body
+
+[_Sender](#_sender)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /mail/server
+
+Forget Server
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+## PUT /mail/server
+
+Enter Server
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /mail/test
+
+Send Test Message
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
 
 
 
@@ -2771,6 +4375,101 @@ seconds at the other replicas.
 ### Responses
 
 #### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /model-store
+
+Read Models
+
+Which models are on the server, which can be downloaded, and what the
+last order did.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /model-store/orders
+
+Take Back
+
+Takes an order back that the server hasn't come for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## POST /model-store/orders
+
+Order
+
+An order for the server's next visit, within a minute. get needs the id of
+a model of the catalogue, delete a file on the server.
+
+
+
+
+### Request Body
+
+[ModelOrder](#modelorder)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
 
 
 Successful Response
@@ -3233,6 +4932,74 @@ List Notifications
 |------|------|----------|-------------|
 | unread_only | boolean | False |  |
 | limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /notifications/mail
+
+What Comes By Mail
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /notifications/mail
+
+Choose What Comes By Mail
+
+
+
+
+
+### Request Body
+
+[_ByMail](#_bymail)
+
+
+
+
+
 
 
 ### Responses
@@ -4858,6 +6625,11 @@ Stub endpoint for agent-chat-ui to create a new run without a pre-existing threa
 This endpoint creates a new thread, runs the supervisor, and returns the
 assistant's response inline. This is the primary endpoint used by the UI.
 
+A person's question belongs to a conversation that is kept here
+(conversations.py), or to none if the organisation allows chats without a
+record. Either way, what the agents remembered while they worked is
+removed when they are done.
+
 
 
 
@@ -5038,6 +6810,193 @@ thread in the caller's workspace.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | thread_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /updates
+
+Read Updates
+
+The installed version, what the updater did, and what it waits for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /updates/approval
+
+Withdraw Approval
+
+Takes the approval back, as long as the version isn't installed.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /updates/approval
+
+Approve Major Version
+
+Lets the new major version be installed, as every other update.
+
+
+
+
+### Request Body
+
+[_Approval](#_approval)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /updates/requests
+
+Ask The Updater
+
+Look for updates, or install what is there, within a few minutes.
+
+
+
+
+### Request Body
+
+[_Wish](#_wish)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /updates/settings
+
+Change Settings
+
+When updates are installed. It counts from the updater's next visit on.
+
+
+
+
+### Request Body
+
+[routes__updates___Settings](#routes__updates___settings)
+
+
+
+
+
 
 
 ### Responses
@@ -5568,6 +7527,22 @@ Validation Error
 
 
 
+## Access
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| days | integer |  |
+| first_day |  |  |
+| last_day |  |  |
+| may_download | boolean |  |
+| people | array |  |
+| reader | string | the person who may read |
+| reason | string |  |
+| workspaces | array |  |
+
+
 ## AnswerBody
 
 
@@ -5616,6 +7591,15 @@ Validation Error
 | capacity | integer |  |
 
 
+## End
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
+
+
 ## FieldBody
 
 
@@ -5633,6 +7617,60 @@ Validation Error
 | Field | Type | Description |
 |-------|------|-------------|
 | detail | array |  |
+
+
+## Hold
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| everything | boolean |  |
+| first_day |  |  |
+| last_day |  |  |
+| name | string |  |
+| people | array |  |
+| reason | string |  |
+| workspaces | array |  |
+
+
+## Look
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rules | array |  |
+
+
+## Marks
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rating |  |  |
+| reason |  |  |
+| review |  |  |
+
+
+## ModelOrder
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| model |  |  |
+| what | string |  |
+
+
+## New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| title | string |  |
 
 
 ## PeerRequest
@@ -5658,6 +7696,22 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | helpful |  |  |
+
+
+## Rule
+
+
+null: as a wider rule says.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| delete_days |  | 0: never |
+| keep_days |  |  |
+| kind |  |  |
+| people_delete |  |  |
+| unrecorded |  | whether people may chat without a record |
+| workspace_id |  |  |
 
 
 ## Search
@@ -5724,6 +7778,15 @@ exactly one of the two.
 | responses | boolean |  |
 
 
+## _Approval
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| major | integer |  |
+
+
 ## _AutoModel
 
 
@@ -5734,6 +7797,15 @@ exactly one of the two.
 | images | boolean |  |
 | model | string |  |
 | tools | boolean |  |
+
+
+## _ByMail
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| kinds | array |  |
 
 
 ## _Case
@@ -5804,6 +7876,15 @@ exactly one of the two.
 | ttl_seconds | integer |  |
 
 
+## _Erase
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| received_on |  |  |
+
+
 ## _Group
 
 
@@ -5863,6 +7944,7 @@ exactly one of the two.
 | api_formats |  |  |
 | mode_lapse_seconds | integer |  |
 | model_source | string |  |
+| own_models |  |  |
 
 
 ## _OperationalModeRequest
@@ -5873,6 +7955,35 @@ exactly one of the two.
 |-------|------|-------------|
 | mode | string |  |
 | previous_mode |  |  |
+
+
+## _OwnModel
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| name | string |  |
+| sha256 | string |  |
+
+
+## _OwnModels
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| choice | string |  |
+| models | array |  |
+
+
+## _Reason
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| reason | string |  |
 
 
 ## _Revoke
@@ -5948,6 +8059,17 @@ A sample request, without its content.
 | workspace_id |  |  |
 
 
+## _Sender
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| sender | string |  |
+| sender_name | string |  |
+
+
 ## _Set
 
 
@@ -5961,16 +8083,6 @@ What a set is made of. governance/fairness.py checks the rest.
 | groups | array |  |
 | name | string |  |
 | threshold | integer |  |
-
-
-## _Settings
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| enabled | boolean |  |
-| every_seconds |  |  |
 
 
 ## _Start
@@ -5995,6 +8107,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspaces |  |  |
 
 
+## _Wish
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| what | string |  |
+
+
 ## routes__application_keys___Create
 
 
@@ -6010,6 +8131,36 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspace_id |  |  |
 
 
+## routes__conversation_rules__Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rules | array |  |
+| version | integer | the one that was looked at |
+
+
+## routes__conversations__Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| show |  |  |
+| title |  |  |
+
+
+## routes__jobs___Settings
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| every_seconds |  |  |
+
+
 ## routes__service_accounts___Create
 
 
@@ -6018,3 +8169,18 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | name | string |  |
 | workspace_ids |  |  |
+
+
+## routes__updates___Settings
+
+
+What is left out stays as it is; null is the default again.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| automatic |  |  |
+| channel |  |  |
+| defer_days |  |  |
+| window_end |  |  |
+| window_start |  |  |

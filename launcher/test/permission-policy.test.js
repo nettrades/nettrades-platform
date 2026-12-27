@@ -48,8 +48,8 @@ test('the allow list is exactly the clipboard write and cannot be changed at run
 });
 
 test('main.js installs the policy on the window session', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'main.js'), 'utf8');
-    assert.match(src, /require\('\.\/permission-policy'\)/);
+    const src = require('./page-source').mainSource();
+    assert.match(src, /require\('\.\.\/permission-policy'\)/);
     assert.match(src, /\.setPermissionRequestHandler\(/);
     assert.match(src, /\.setPermissionCheckHandler\(/);
     assert.match(src, /\.setDevicePermissionHandler\(/);

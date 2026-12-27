@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -66,6 +67,10 @@ type Info struct {
 	// ToolCalls: the chat template takes a list of tools, so the engine can
 	// offer tool calling with this model.
 	ToolCalls bool
+	// Thinking: the model can think before it answers, and a caller can
+	// switch that (enable_thinking). "on" or "off" is what its maker chose
+	// for a caller that doesn't say; "" is a model without the switch.
+	Thinking string
 	// The attention shape, from "<architecture>.*" keys (0: not in the
 	// file): layers, model width, attention heads, key/value heads, and
 	// the per-head key and value sizes when the model states them.
@@ -329,6 +334,7 @@ func Read(src io.Reader) (Info, error) {
 	info.KeyLength = a[".attention.key_length"]
 	info.ValueLength = a[".attention.value_length"]
 	info.ToolCalls = templateTakesTools(template)
+	info.Thinking = templateThinks(template)
 	return info, nil
 }
 
@@ -338,6 +344,22 @@ func isArchKey(key string) bool { _, _, ok := archKey(key); return ok }
 // which is how templates for tool-calling models receive the tool list.
 func templateTakesTools(t string) bool {
 	return strings.Contains(t, "tools")
+}
+
+// Ways in which a template says that a model thinks only when it is asked to.
+var thinksWhenAsked = regexp.MustCompile(`enable_thinking\s+is\s+true|enable_thinking\s*\|\s*default\(\s*[fF]alse`)
+
+// templateThinks reads the maker's own choice from the chat template. The
+// engine switches thinking on for every template that has the switch, also
+// where the maker left it off because a small model thinks in circles.
+func templateThinks(t string) string {
+	switch {
+	case !strings.Contains(t, "enable_thinking"):
+		return ""
+	case thinksWhenAsked.MatchString(t):
+		return "off"
+	}
+	return "on"
 }
 
 func wrap(err error) error {

@@ -4,6 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { appPageUrl, isAppPage, isTrustedSender } = require('../window-guard');
+const { mainSource, part } = require('./page-source');
 
 const APP = appPageUrl('/opt/NETTRADES Launcher/resources/app.asar/index.html');
 
@@ -44,16 +45,12 @@ test('IPC is accepted only from the main frame of the app window on the app page
 
 // main.js must wire the guard in: navigation lock, and a sender check in
 // registerSafe and the window-* listeners.
-test('main.js installs the navigation lock and checks every IPC sender', () => {
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
-    for (const ev of ["'will-navigate'", "'will-redirect'", "'will-attach-webview'"]) {
-        assert.ok(main.includes(`.on(${ev}`), `missing ${ev} guard`);
-    }
-    const reg = main.slice(main.indexOf('function registerSafe'), main.indexOf('function registerSafe') + 600);
-    assert.match(reg, /isTrustedSender\(/, 'registerSafe must check the sender');
-    for (const ch of ['window-minimize', 'window-maximize', 'window-close']) {
-        const at = main.indexOf(`ipcMain.on('${ch}'`);
-        assert.ok(at > 0, ch);
-        assert.match(main.slice(at, at + 200), /isTrustedSender\(/, `${ch} must check the sender`);
-    }
+test('the window cannot navigate away, and every request of the page is checked', () => {
+    const main = mainSource();
+    for (const ev of ["'will-navigate'", "'will-redirect'", "'will-attach-webview'"]) assert.ok(main.includes(`.on(${ev}`), `missing ${ev} guard`);
+    assert.match(part(main, 'function registerSafe('), /isTrustedSender\(/);
+    // One place listens to the page; nothing goes round the check.
+    assert.strictEqual((main.match(/ipcMain\.handle\(/g) || []).length, 1);
+    assert.doesNotMatch(main, /ipcMain\.(on|once|handleOnce)\(/);
+    assert.strictEqual((main.match(/new BrowserWindow\(/g) || []).length, 1);
 });

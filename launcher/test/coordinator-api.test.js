@@ -49,9 +49,12 @@ test('nothing else is passed on', async () => {
         undefined, {}, { method: 'GET' }, { method: 'GET', path: 7 }, { method: 'GET', path: 'http://[' },
         { method: 'DELETE', path: '/application-keys' },
         { method: 'DELETE', path: '/router-policy' },
+        { method: 'POST', path: '/rpc-clusters/1/start' },
+        { method: 'DELETE', path: '/rpc-clusters/one' },
+        { method: 'POST', path: '/nodes' },
         { method: 'PUT', path: '/model-rules/everyone' },
-        { method: 'GET', path: '/model-rules/../rpc-models' },
-        { method: 'GET', path: '/model-rules/%2e%2e/rpc-models' },
+        { method: 'GET', path: '/model-rules/../rpc-clusters/1/start' },
+        { method: 'GET', path: '/model-rules/%2e%2e/nodes/enrol' },
         { method: 'GET', path: '//elsewhere.example/model-rules' },
         { method: 'GET', path: '/\\elsewhere.example/model-rules' },
         { method: 'GET', path: '@elsewhere.example/model-rules' },
@@ -71,6 +74,6 @@ test("the Coordinator's reason comes back whole, without the key", async () => {
     assert.deepStrictEqual([r.ok, r.status, r.data], [false, 409, data]);
     assert.ok(!JSON.stringify(r).includes(KEY));
     const none = world({ key: '' });
-    assert.match((await passOn(none.deps, { method: 'GET', path: '/model-rules' })).error, /LANGGRAPH_API_KEY/);
+    assert.match((await passOn(none.deps, { method: 'GET', path: '/model-rules' })).error, /You are not signed in to your organisation/);
     assert.deepStrictEqual(none.asked, []);
 });

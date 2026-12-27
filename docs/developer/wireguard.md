@@ -1,130 +1,115 @@
-# WireGuard Documentation
+# WireGuard
 
-## 1. Introduction
+[WireGuard](https://www.wireguard.com/) is the encrypted way to the Coordinator's
+server over the internet: for the devices of administrators, and for NODEs and GPU
+workers outside your building. On one local network it isn't needed.
 
-There are two WireGuard VPNs used in the NETTRADES platform:
+| | |
+|---|---|
+| Interface on the server | `wg0`, UDP port 51821 |
+| Network | `10.10.10.0/24`; the server is `10.10.10.1` |
+| Settings on the server | `/etc/wireguard/admin/wg0.conf` (only root reads it) |
+| Devices and NODEs | in the Coordinator's database |
 
-* 'Admin VPN' – for secure administrative SSH access.
+Phase 0 of the installation makes the interface and opens the port. In front of a
+router or a cloud firewall, let UDP 51821 through to the server.
 
-* 'Internal WireGuard' – for encrypted communication between platform microservices.
+## On the screen
 
----
+**Private network** in the admin console, or in the Launcher under **Organisation**:
 
-## 2. Overview
+- **Add a device:** a name, the person or the NODE that uses it, and its key. The
+  page makes the key in the browser window, or takes the public key of a device that has one.
+- The **settings for the device** are shown once, to save as a file or to copy.
+  They hold its private key when the page made one. The Coordinator gets only the public key,
+  so nobody can show them again: add the device again with a new key instead.
+- **Last contact** says when the server heard from each device.
+- **Remove** asks first. The device can't connect any more within a minute. The
+  connections of the others go on.
 
+Administrators and operators can change it, auditors see it. Who added and removed a
+device is in the [record of changes](changes-and-audit.md). When a person's account is
+deleted, their devices are removed too.
 
-| VPN | Port | Subnet |Purpose |Who Uses It |
-|--------|---------|--------------|--------------|--------------|
-| `Admin VPN` | 51821 | 10.10.10.0/24 | Secure SSH access for administrators| Secure SSH access for administrators|
-| `Internal WireGuard` | 51820 | 10.0.0.0/16 | Service-to-service encryption | Microservices (LangGraph, NVIDIA dynamo, etc.) |
+On the device, install the WireGuard app (Windows, macOS, Android, iOS) and import the
+file, or on Linux run `sudo wg-quick up ./nettrades.conf`. Only the private network goes
+through the connection, not everything that the device sends. Then, for example,
+`ssh ubuntu@10.10.10.1` reaches the server.
 
-The two VPNs are isolated – the admin VPN cannot reach the internal WireGuard subnet (10.0.0.0/16) thanks to iptables rules applied during deployment.
+Password sign-in over SSH works only from this network and from the server's own local
+network. On a cloud server that local network may be shared with others: set
+`NETTRADES_SSH_LAN_PASSWORDS=off` when you run Phase 0 to allow passwords only here.
 
-## 3. Admin VPN (For Administrators)
+## A NODE on Linux
 
-### Creation
+The NODE has WireGuard built in ([details](node-architecture.md#wireguard)); `wg` isn't needed.
 
-The Admin VPN is **not** part of the Docker Compose stack. It is created **directly on the host system** by the `phase-system.sh` script during Phase 0.
+1. On the NODE, `sudo nettrades-node wireguard key` makes its key and shows the public half. A GPU worker that isn't installed yet uses `sudo ./scripts/install-node.sh --wireguard-key`.
+2. An administrator adds it on the page, with **The device has a key already**. A computer that hasn't joined yet isn't in the list, so choose the person who looks after it. The page gives the file for the NODE:
 
-**Script**: `scripts/phase-system.sh` (section 10)
+    ```ini
+    [Interface]
+    # PrivateKey: it stays on the device
+    Address = 10.10.10.7/32
 
-**What it does**:
+    [Peer]
+    PublicKey = <the server's public key>
+    Endpoint = coordinator.example:51821
+    AllowedIPs = 10.10.10.0/24
+    PersistentKeepalive = 25
+    ```
 
-1. Creates the directory `/etc/wireguard/admin/`.
-2. Generates WireGuard keys (`privatekey` and `publickey`).
-3. Creates a configuration file `wg0.conf` with:
+3. On the NODE: `chmod 600 nettrades.conf`, then `sudo nettrades-node wireguard install --config-file nettrades.conf`.
 
-```ini
+A NODE refuses a file that sends all its traffic through the connection.
 
-   [Interface]
-   PrivateKey = <private-key>
-   ListenPort = 51821
-   
-```
+## How it works
 
-4. Brings up the wg0 interface:
+The Coordinator runs in a container that can't change the server's network.
+`scripts/wireguard-console.py` runs on the server, seconds after its start and then once a minute
+(`nettrades-wireguard-console.timer`). It tells the Coordinator which devices `wg0` has
+and gets the list of those that belong there. Then it changes only what is different.
 
-```bash
+- It runs as the deploy user, with the one right to change the network. systemd hands it
+  the file with the server's private key, which is in no report.
+- After a restart of the server it makes `wg0` again from that file, with the devices of
+  its own copy of the list, before the Coordinator answers.
+- A device that somebody added on the server with `wg` or in `wg0.conf` stays. The page
+  says how many there are. The Coordinator doesn't give their addresses to others.
+- It needs systemd and a kernel with WireGuard (Linux 5.6 or later).
 
-sudo ip link add wg0 type wireguard
-sudo wg setconf wg0 /etc/wireguard/admin/wg0.conf
-sudo ip addr add 10.10.10.1/24 dev wg0
-sudo ip link set wg0 up   
+To turn it off, run `sudo systemctl disable --now nettrades-wireguard-console.timer`.
+To see what the server reports, run `sudo ./scripts/wireguard-console.py --show`.
 
-```
-5. Installs a management script (wireguard-manager.sh) to add/remove VPN peers.
+`scripts/testing/wireguard-tunnels.sh` tries it with real tunnels, in a container that is gone
+afterwards: one of two devices is removed while the other stays connected, and the server
+restarts.
 
-6. Configures the firewall (UFW/iptables) to allow UDP port 51821.
+The network can be another one: put `Address = 10.20.0.1/16` into `wg0.conf` before the
+first device is added, and start the server again. The Coordinator then gives addresses of
+that network, from a /16 (65,000 devices) to a /30.
+[Variables](environment-variables.md) can set the same.
 
+### On the command line
 
-### How It Works
+`scripts/wireguard-manager.sh` keeps devices of its own in `/etc/wireguard`, apart from the
+Coordinator's. Use one or the other. Its `list` and `status` only read.
 
+## Routes
 
-* The server runs a WireGuard server on port 51821 with subnet 10.10.10.0/24.
-
-* Each administrator gets a unique IP (e.g., 10.10.10.2, 10.10.10.3, …).
-
-* Administrators install a WireGuard client on their device, import a .conf file, and connect.
-
-* Once connected, they can SSH to the server using the server’s VPN IP (10.10.10.1).
-
-Some of this is automated now.
-
-### Generating a Client Configuration
-
-On the server, run the script (created during deployment):
-```bash
-/usr/local/bin/add-wireguard-user.sh <username>
-```
-(A copy of it is in the scripts folder)
-
-Example:
-```bash
-
-/usr/local/bin/add-wireguard-user.sh alice
-```
-
-This will:
-
-* Generate a new private/public key pair for the user.
-
-* Assign the next available IP in the 10.10.10.0/24 range.
-
-* Add the user’s public key to the server’s WireGuard configuration.
-
-* Create a .conf file at /root/wireguard-clients/alice.conf.
-
-Send this .conf file to the user securely (e.g., encrypted email, shared via a secure channel).
-
-
-
-### Managing peers through the Coordinator API
-
-The Coordinator keeps the Admin VPN's peers in `nettrades_infra`
-(`nettrades_wireguard_peer`, migration 0015). A peer is a person's device or a
-NODE. Its address comes from `NETTRADES_WG_SUBNET`, which should equal the
-Admin VPN subnet above. Every add and revoke is recorded with the name of
-who made it.
-
-The device makes its own key pair, and only its public key is sent. The
-Coordinator never has, stores or returns a private key.
+A device makes its own key pair, and only its public key is sent. No route takes or
+returns a private key.
 
 ```bash
-# On the device: make the key pair. The private key never leaves it.
-wg genkey | tee privatekey | wg pubkey > publickey
-
-# An administrator or operator adds the peer (signed in, or the service key).
 curl -sS -X POST https://coordinator.example/api/wireguard/users \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"name": "Alice laptop", "principal_id": "prn_...", "public_key": "'"$(cat publickey)"'"}'
+  -d '{"name": "Laptop", "principal_id": "prn_...", "public_key": "'"$(cat publickey)"'"}'
 ```
-
-The answer has the peer's address and the interface's public key and
-endpoint (`NETTRADES_WG_SERVER_PUBLIC_KEY`, `NETTRADES_WG_ENDPOINT`). The
-device puts them in its own `.conf`, beside its private key.
 
 | Route | Who | What |
 |---|---|---|
+| `GET /api/wireguard/screen` | admin, operator, auditor | what the page shows: the newest 200 devices with their last contact; `?q=` looks for a name, a person or an address |
+| `GET /api/wireguard/owners` | admin, operator | people and NODEs that a new device can be for, by `?q=` |
 | `GET /api/wireguard/status` | admin, operator, auditor | subnet, server address, public key, endpoint, number of peers |
 | `GET /api/wireguard/users` | admin, operator, auditor | the peers; `?include_revoked=true` adds revoked ones |
 | `POST /api/wireguard/users` | admin, operator | add a peer: `name`, `public_key`, `principal_id` or `node_key`, optional `allowed_ips` |
@@ -137,280 +122,14 @@ The rules for `allowed_ips`:
 - the peer's own `/32` is always included;
 - they may not overlap another peer's networks or the interface's address.
 
+A network behind a device also needs a route on the server, which you add yourself.
 Application keys cannot use these routes.
 
-The API never changes the host. The host side applies the peers with its own
-rights:
-
-```bash
-curl -sS -H "X-API-Key: $LANGGRAPH_API_KEY" \
-  https://coordinator.example/api/wireguard/peers.conf > /etc/wireguard/admin/peers.conf
-wg syncconf wg0 <(cat /etc/wireguard/admin/wg0.conf /etc/wireguard/admin/peers.conf)
-```
-
-### A NODE on Linux
-
-The NODE has WireGuard built in ([details](node-architecture.md#wireguard)); `wg` isn't needed.
-
-1. On the NODE, `sudo nettrades-node wireguard key` makes its key and shows the public half. A GPU worker that isn't installed yet uses `sudo ./scripts/install-node.sh --wireguard-key`.
-2. An administrator adds that key with `POST /api/wireguard/users`, and applies the peers as above. The answer has what the file below needs.
-3. The file for the NODE, without a private key:
-
-    ```ini
-    [Interface]
-    Address = 10.10.10.7/32            # the peer's address from the answer
-
-    [Peer]
-    PublicKey = <the interface's public key>
-    Endpoint = coordinator.example:51821
-    AllowedIPs = 10.10.10.0/24         # the Coordinator's private network only
-    ```
-
-4. On the NODE: `chmod 600 node.conf`, then `sudo nettrades-node wireguard install --config-file node.conf`.
-
-The files that `add-wireguard-user.sh` makes are for people's devices: they send all traffic through the connection, which a NODE refuses.
-
-### Connecting from a Client
-
-#### Windows / macOS
-
-* Download and install WireGuard.
-
-* Open WireGuard -> Import tunnel(s) from file.
-
-* Select the .conf file.
-
-* Click Activate.
-
-#### Linux
-
-```bash
-
-sudo wg-quick up ./alice.conf
-
-```
-
-#### Android / iOS
-
-* Install the WireGuard app.
-
-* Add a new tunnel -> Import from file or scan a QR code (you can generate a QR code from the .conf file using qrencode -t ansiutf8 < alice.conf).
-
-### SSH Access
-
-Once connected to the VPN, SSH to the server:
-
-```bash
-
-ssh root@10.10.10.1
-# or
-ssh ubuntu@10.10.10.1
-```
-
-Password authentication is allowed from the VPN subnet (10.10.10.0/24).
-
-
-#### Internal WireGuard (For Microservices)
-
-##### Creation
-
-The Internal WireGuard is defined as a Docker container in the docker-compose.yaml file. It is fully automated and does not require administrator interaction.
-
-Service name: wireguard-internal
-
-Container name: wireguard-internal
-
-Configuration:
-
-```yaml
-
-wireguard-internal:
-  image: linuxserver/wireguard
-  container_name: wireguard-internal
-  cap_add:
-    - NET_ADMIN
-  environment:
-    - PUID=1000
-    - PGID=1000
-    - TZ=UTC
-    - SERVERURL=${DOMAIN}
-    - SERVERPORT=${WG_INTERNAL_PORT:-51820}
-    - PEERS=1
-    - PEERDNS=8.8.8.8
-    - INTERNAL_SUBNET=${WG_INTERNAL_SUBNET:-10.0.0.0/16}
-  volumes:
-    - /etc/wireguard-internal:/config
-    - /lib/modules:/lib/modules:ro
-  ports:
-    - "${WG_INTERNAL_PORT:-51820}:${WG_INTERNAL_PORT:-51820}/udp"
-  sysctls:
-    - net.ipv4.conf.all.src_valid_mark=1
-    - net.ipv4.ip_forward=1
-  restart: unless-stopped
-
-```
-
-##### Key points:
-
-* Uses a separate port (51820) from the Admin VPN.
-
-* Uses a different subnet (10.0.0.0/16) to avoid routing conflicts.
-
-* The container stores its configuration in /etc/wireguard-internal (isolated from the host's Admin VPN config).
-
-* Keys are automatically generated by the container on first start.
-
-* No human intervention is required; it is set up during the Docker Compose deployment.
-
-
-#### Purpose
-
-* Ensures encrypted communication between platform components (LangGraph, NVIDIA Dynamo, PostgreSQL, etc.).
-
-* Used in the hub-and-spoke architecture and the GPU marketplace to secure traffic between nodes.
-
-
-
-#### Configuration File (Kubernetes / GPU Marketplace)
-
-When deploying the GPU marketplace on Kubernetes, the ConfigMap wireguard-peers (in namespace NVIDIAdynamo) defines the WireGuard configuration. Example:
-
-```yaml
-
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: wireguard-peers
-  namespace: NVIDIAdynamo
-data:
-  wg0.conf: |
-    [Interface]
-    Address = 10.100.0.1/24
-    ListenPort = 51820
-    PrivateKey = ${WG_PRIVATE_KEY}   # injected from Secret
-    [Peer]
-    PublicKey = ${PEER1_PUBLIC_KEY}
-    AllowedIPs = 10.100.0.2/32
-    PersistentKeepalive = 25
-```
-
-* The subnet `10.100.0.0/24` is used for the GPU marketplace.
-
-* This subnet is `outside` the `10.0.0.0/16` range, so it is `not blocked` by the admin VPN isolation rules.
-
-* The actual keys are stored in a Kubernetes `Secret` (not in the ConfigMap) to keep them secure.
-
-No User Action Required
-
-Administrators do not need to interact with the internal WireGuard. It is set up during deployment and runs automatically.
-
-
-
-
-#### Security Isolation
-
-To prevent administrators from accidentally (or maliciously) accessing internal services over the VPN, an iptables rule is applied in phase-system.sh:
-
-```bash
-
-iptables -I FORWARD -i wg0 -d 10.0.0.0/16 -j DROP
-
-```
-
-This rule blocks traffic from the Admin VPN interface (wg0) to the internal WireGuard subnet (10.0.0.0/16). Administrators can only reach the host itself via SSH, not the internal microservices.
-
-#### Ports and Firewall
-
-| Port | Protocol | Purpose |
-|---------|-----------|-----------|
-| 51820 | UDP | Internal WireGuard |
-| 51821 | UDP | Admin VPN |
-| 22 | TCP | SSH (main) – key-only |
-
-
-UFW is configured to allow these ports. If you lose your SSH key, connect the admin VPN: port 22 accepts password sign-in only from the admin network (10.10.10.0/24) and the server's own private LAN. On a cloud server that LAN is the VPC subnet, which other machines may share: set `NETTRADES_SSH_LAN_PASSWORDS=off` when running Phase 0 to allow passwords from the admin VPN only. Earlier versions also ran a rescue SSH server on port 2222; Phase 0 removes it.
-
-#### Key Management
-
-* Admin VPN: Each user has their own key pair; keys can be revoked by removing the peer from the server config.
-
-* Internal WireGuard: Keys are managed automatically by the container and stored in /etc/wireguard-internal; administrators do not need to handle them.
-
-###  Troubleshooting
-
-#### Admin VPN not starting
-
-Check the service status:
-
-```bash
-
-systemctl status wg-quick@admin-wg0
-
-```
-
-If it fails, ensure WireGuard tools are installed:
-
-```bash
-
-apt install -y --no-install-recommends wireguard-tools iptables
-
-```
-
-Then restart:
-
-```bash
-
-systemctl restart wg-quick@admin-wg0
-
-```
-
-#### Cannot SSH via VPN
-
-* Ensure you are connected to the VPN (wg show should show a handshake).
-
-* Try SSH to 10.10.10.1 with a password.
-
-* Check that the SSH server allows password auth from 10.10.10.0/24 (it should, as configured in sshd_config).
-
-
-#### Internal WireGuard container fails to start
-
-Check the Docker logs:
-
-```bash
-
-docker logs wireguard-internal
-
-```
-
-Ensure that port 51820 is not already in use on the host.
-
-
-#### Revoking a user (Admin VPN)
-
-Remove the user’s [Peer] block from /etc/wireguard/admin/wg0.conf, then reload:
-
-```bash
-
-wg syncconf wg0 <(wg-quick strip wg0)
-
-```
-
-### Useful Commands
-
-| Command | Description |
-|--------|---------|
-| `wg show` | Show current WireGuard connections |
-| `wg genkey` | Generate a new private key |
-| `wg genpsk` | Generate a pre-shared key |
-| `systemctl status wg-quick@admin-wg0` | Check admin VPN status |
-| `cat /root/wireguard-clients/*.conf` | List all generated client configs |
-| `docker logs wireguard-internal` | List all generated client configs |
-
-
-### References
-
-[WireGuard Official Site](https://www.wireguard.com/)
-
-[NETTRADES Platform Documentation](https://github.com/nettrades/nettrades-platform/tree/main/docs)
-
+## When it doesn't work
+
+| What you see | What to do |
+|---|---|
+| The page says that the server hasn't said anything | `systemctl status nettrades-wireguard-console.timer` and `journalctl -u nettrades-wireguard-console` on the server |
+| "Never connected yet" | UDP port 51821 must reach the server: look at the router and the cloud firewall. The address in the settings must be the one from outside |
+| A device was connected before a restart of the server | It connects again by itself within about 20 seconds |
+| What the interface has now | `sudo wg show wg0` |

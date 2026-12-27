@@ -1,0 +1,49 @@
+/* =============================================================================
+   FILE: deploy/docker/nettrades-ui/static/conversations.css
+   PURPOSE:
+     The conversations in the sidebar of the chat (conversations.js): the
+     search, the menu of each one, and the questions before one is deleted.
+     The colours are those of chat.css.
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.conversation-search {
+    margin: 0 12px 4px; padding: 8px 12px; font: inherit; font-size: 0.85rem;
+    color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.conv-item { display: flex; flex-wrap: wrap; align-items: center; padding: 0; white-space: normal; }
+.conv-item button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.conv-item .conv-open { flex: 1; min-width: 0; padding: 10px 4px 10px 14px; text-align: left; }
+.conv-open span, .conv-open small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.conv-open small { font-size: 0.78rem; color: var(--text-muted); }
+.conv-item .conv-more { padding: 8px 12px; opacity: 0.55; }
+.conv-item:hover .conv-more, .conv-item .conv-more:focus-visible, .conv-more[aria-expanded="true"] { opacity: 1; }
+.conv-menu { flex-basis: 100%; display: flex; gap: 4px; padding: 0 10px 8px; }
+.conv-item .conv-menu button { padding: 4px 8px; font-size: 0.8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.conv-menu button:hover { border-color: var(--accent); }
+.conv-hint { padding: 10px 14px; font-size: 0.85rem; color: var(--text-muted); }
+.conv-next, .earlier {
+    display: block; margin: 8px auto; padding: 6px 14px; font: inherit; font-size: 0.82rem;
+    color: var(--text-muted); background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer;
+}
+.move-offer { margin: 4px 12px; padding: 10px 12px; font-size: 0.82rem; border: 1px solid var(--accent); border-radius: var(--radius-sm); }
+.move-offer div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.move-offer [hidden] { display: none; }
+.move-offer button { padding: 5px 10px; font: inherit; color: inherit; background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.kept-for { padding: 6px 14px; font-size: 0.78rem; color: var(--text-muted); }
+.kept-for summary { cursor: pointer; }
+.kept-for p { margin: 6px 0 0; line-height: 1.45; }
+.versions { display: inline-flex; align-items: center; font-size: 0.78rem; color: var(--text-muted); }
+.versions button:disabled { opacity: 0.3; cursor: default; }
+.chat-dialog {
+    max-width: min(420px, 92vw); margin: auto; padding: 22px; color: var(--text);
+    background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm);
+}
+.chat-dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
+.chat-dialog p { overflow-wrap: anywhere; }
+.chat-dialog input { width: 100%; margin-top: 12px; padding: 9px 12px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.chat-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.chat-dialog button { padding: 8px 16px; font: inherit; color: var(--text); background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; }
+.chat-dialog .main { color: #fff; background: var(--accent); border-color: var(--accent); }
+.chat-dialog .danger { color: #fff; background: #c62828; border-color: #c62828; }
+.conversation-search:focus-visible, .conv-item :focus-visible, .chat-dialog :focus-visible, .move-offer :focus-visible, .conv-next:focus-visible, .earlier:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

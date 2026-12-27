@@ -19,10 +19,11 @@ const fnBody = (name, source = html) => {
 test('chat sends to this computer\'s Node when a local model is selected', () => {
     // Streamed (#347): text as it is written, then the whole answer.
     const local = fnBody('async function fromThisComputer(').slice(0, 1600);
-    assert.match(local, /window\.api\.nodeChatStream\(id, body\)/);
-    assert.match(local, /window\.api\.onNodeChatText\(/);
+    assert.match(local, /asWritten\(msg, \(id\) => window\.api\.nodeChatStream\(id, body\)\)/);
+    assert.match(fnBody('async function asWritten(').slice(0, 900), /window\.api\.onChatText\(/);
     assert.doesNotMatch(html, /window\.api\.nodeChat\(/, 'the complete-answer call is gone');
-    assert.match(fnBody('async function fromTheCoordinator('), /window\.api\.chatInvoke\(/, 'the Coordinator agent stays available');
+    assert.match(fnBody('async function fromTheCoordinator(').slice(0, 900), /asWritten\(msg, \(id\) => window\.api\.coordinatorChatStream\(id, body\)\)/);
+    assert.match(fnBody('async function fromTheAgents('), /window\.api\.chatInvoke\(/, 'the agents of the Coordinator stay available');
     assert.match(fnBody('async function answer('), /if \(isLocal\(\)\) await fromThisComputer\(msg, messages\);/);
 });
 
@@ -31,14 +32,13 @@ test('the chat model list comes from the Node, not a hard-coded model', () => {
     assert.match(fnBody('async function listModels('), /nodeModelAdmission\(/);
 });
 
-test('model counts include the Node\'s models', () => {
-    // Asked for at the start of the Launcher and with every refresh.
-    assert.match(fnBody('async function refreshModels()').slice(0, 900), /modelStore\.refreshModels\(\)/);
+test('the models on this computer come from the NODE, for every screen', () => {
     assert.match(fnBody('async function refreshModels() {', fs.readFileSync(path.join(__dirname, '..', 'models-store.js'), 'utf8')).slice(0, 300), /call\('nodeModelAdmission'\)/);
-    // The number in the sidebar follows the store.
-    const count = fnBody('function showModelCounts()').slice(0, 500);
-    assert.match(count, /state\.models\.length \+ \(modelStore\.state\.models \? modelStore\.state\.models\.length : 0\)/);
-    assert.match(html, /modelStore\.watch\([\s\S]{0,400}showModelCounts\(\)/);
+    // Asked for at the start of the Launcher; each screen follows the store.
+    assert.match(html, /\n    modelStore\.refresh\(\);/);
+    for (const file of ['home', 'connect', 'models', 'downloads']) {
+        assert.match(fs.readFileSync(path.join(__dirname, '..', 'page', `${file}.js`), 'utf8'), /modelStore\.watch\(/, file);
+    }
 });
 
 test('the Docker-folder list does not claim "No models installed" on its own', () => {
@@ -54,38 +54,35 @@ test('an answer is shown by the formatter, as it streams and after; nothing of i
     assert.match(chat, /if \(p\.formatted\) Markdown\.show\(p\.text, msg\.content, \{ onCopy: copyText \}\);\s*else p\.text\.textContent = msg\.content;/);
 });
 
-test('the formatter is loaded before the page script, and is packaged (#416)', () => {
-    const a = html.indexOf('<script src="markdown.js"></script>');
-    const b = html.indexOf('<script src="page.js"></script>');
-    assert.ok(a > 0 && a < b, 'markdown.js is loaded before page.js');
-    assert.ok(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).build.files.includes('markdown.js'));
-});
-
 test('every element the formatter makes has its style (#416)', () => {
     const made = fs.readFileSync(path.join(__dirname, '..', 'markdown.js'), 'utf8');
     const classes = new Set([...made.matchAll(/class: '(md-[a-z-]+)'/g)].map((m) => m[1]));
     for (const c of ['md-left', 'md-right', 'md-center']) classes.add(c);
     assert.ok(classes.size >= 8, [...classes].join());
-    for (const c of classes) assert.ok(html.includes(`.${c}`), `no style for ${c}`);
+    const css = fs.readFileSync(path.join(__dirname, '..', 'styles', 'chat.css'), 'utf8');
+    for (const c of classes) assert.ok(css.includes(`.${c}`), `no style for ${c}`);
 });
 
-test('Stop replaces Send while an answer is written, and Clear stops it first (#347)', () => {
+test('Stop replaces Send while an answer is written, and opening another chat stops it first (#347)', () => {
     const draw = fnBody('function draw(', chatView).slice(0, 1600);
     assert.match(draw, /const stops = !!state\.chatStreamId;\s*ui\.stop\.style\.display = stops \? '' : 'none';\s*ui\.send\.style\.display = stops \? 'none' : '';/);
-    assert.match(fnBody('async function stop('), /window\.api\.nodeChatStop\(state\.chatStreamId\)/);
-    assert.match(fnBody('function clear('), /if \(state\.chatStreamId\) stop\(\);/);
+    assert.match(fnBody('async function stop(', chatView), /window\.api\.chatStop\(state\.chatStreamId\)/);
+    assert.match(fnBody('function show(', chatView), /if \(state\.chatStreamId\) stop\(\);/);
 });
 
 test('the main process streams with the fit check, the update hold and a stream id check (#347)', () => {
-    const main = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8');
+    const main = require('./page-source').mainSource();
     const i = main.indexOf("registerSafe('node-chat-stream'");
     assert.ok(i > 0);
-    const h = main.slice(i, main.indexOf("registerSafe('node-chat-stop'", i));
-    assert.match(h, /CHAT_STREAM_ID_RE\.test\(id\)/);
+    const h = main.slice(i, main.indexOf('\n});', i));
+    const streams = fs.readFileSync(path.join(__dirname, '..', 'main', 'chat-streams.js'), 'utf8');
+    assert.match(h, /streamTo\(event\.sender, id, /);
+    assert.match(streams, /async function streamTo\(sender, id, ask\) \{\s*if \(typeof id !== 'string' \|\| !STREAM_ID_RE\.test\(id\)\) return/);
     assert.ok(h.indexOf('nodeAdmissionGate(body.model)') < h.indexOf('chatStream(body'), 'fit check before the chat');
-    assert.match(h, /nodeChatsInFlight \+= 1/);
-    assert.match(h, /nodeChatsInFlight -= 1/);
-    assert.match(h, /sender\.send\('node-chat-text', \{ id, text: pending, reasoning: pendingThink \}\)/);
-    assert.doesNotMatch(h, /\.token\b|readToken|Authorization/, 'the handler never handles the token');
+    assert.match(h, /chatBegan\(\);/);
+    assert.match(h, /finally \{\s*chatEnded\(\);/);
+    assert.match(streams, /sender\.send\('chat-text', \{ id, text, reasoning \}\)/);
+    assert.match(main, /const chatBegan = \(\) => \{ nodeChatsInFlight \+= 1; \}|function chatBegan\(\) \{\s*nodeChatsInFlight \+= 1/);
+    assert.doesNotMatch(h + streams, /\.token\b|readToken|Authorization/, 'the handler never handles the token');
     assert.doesNotMatch(main, /registerSafe\('node-chat',/, 'the complete-answer handler is gone');
 });

@@ -39,7 +39,13 @@ client = httpx.AsyncClient(
 
 # What the browser gets of the headers. The policy for our pages comes from
 # headers.py.
-PASSED_ON = ("content-type", "retry-after", "server-timing", "x-request-id")
+PASSED_ON = (
+    "content-disposition",  # a file is a download, with its name
+    "content-type",
+    "retry-after",
+    "server-timing",
+    "x-request-id",
+)
 
 
 def problem(text: str) -> JSONResponse:

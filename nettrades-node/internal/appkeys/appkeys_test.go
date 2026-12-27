@@ -1,29 +1,47 @@
 package appkeys
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nettrades/nettrades-platform/nettrades-node/internal/store"
 )
 
 var t0 = time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
 
 func newStore(t *testing.T) (*Store, string) {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "keys.json")
-	s, err := Open(p)
+	p := filepath.Join(t.TempDir(), "node.db")
+	return reopened(t, p, nil), p
+}
+
+// reopened opens the keys in the database p, after closing before.
+func reopened(t *testing.T, p string, before *Store) *Store {
+	t.Helper()
+	if before != nil {
+		before.db.Close()
+	}
+	db, err := store.Open(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	s, err := Open(context.Background(), db, filepath.Join(filepath.Dir(p), "keys.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.now = func() time.Time { return t0 }
-	return s, p
+	return s
 }
 
 func TestCreatedKeyHasTheFormatAndOnlyItsHashIsStored(t *testing.T) {
@@ -37,6 +55,9 @@ func TestCreatedKeyHasTheFormatAndOnlyItsHashIsStored(t *testing.T) {
 	}
 	if k.Last4 != plain[len(plain)-4:] {
 		t.Fatalf("Last4 = %q, want the key's last 4 characters", k.Last4)
+	}
+	if err := s.db.Settle(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -88,11 +109,17 @@ func TestVerify(t *testing.T) {
 	}
 
 	// Keys survive a restart, and a revoked key stays revoked.
-	s2, err := Open(p)
-	if err != nil {
-		t.Fatal(err)
+	s2 := reopened(t, p, s)
+	byName := func(s *Store) map[string]Key {
+		out := map[string]Key{}
+		for _, k := range s.List() {
+			out[k.Name] = k
+		}
+		return out
 	}
-	s2.now = func() time.Time { return t0 }
+	if got, want := byName(s2), byName(s); len(got) != 3 || !reflect.DeepEqual(got, want) {
+		t.Errorf("after reopening %+v, want %+v", got, want)
+	}
 	if _, err := s2.Verify(valid, ScopeInference); err != nil {
 		t.Fatalf("after reopening: %v", err)
 	}
@@ -156,12 +183,55 @@ func TestListNeverCarriesTheHash(t *testing.T) {
 	}
 }
 
+// The keys of the version before, in keys.json.
+func TestKeysOfTheFileAreTakenOverOnce(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "node.db")
+	file := filepath.Join(filepath.Dir(p), "keys.json")
+	plain := Prefix + strings.Repeat("A", 43)
+	old := `{"version": 1, "keys": [{"id": "0011223344556677", "name": "my editor", "last4": "AAAA", "scopes": ["inference", "models:read"],
+		"created": "2026-12-01T09:00:00Z", "expires_at": "2027-12-01T09:00:00Z", "last_used": "2026-12-02T09:00:00Z", "sha256": "` + hashOf(plain) + `"}]}`
+	write := func() {
+		if err := os.WriteFile(file, []byte(old), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	s := reopened(t, p, nil)
+	if _, err := os.Stat(file); err == nil {
+		t.Error("the file is still there")
+	}
+	k, err := s.Verify(plain, ScopeModelsRead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.Name != "my editor" || k.Last4 != "AAAA" || k.ExpiresAt == nil || k.ExpiresAt.Year() != 2027 || k.Created.Day() != 1 {
+		t.Errorf("the key: %+v", k)
+	}
+	// A file that comes back, from a copy for example, has no say any more.
+	if err := s.Revoke(k.ID); err != nil {
+		t.Fatal(err)
+	}
+	write()
+	s = reopened(t, p, s)
+	if _, err := s.Verify(plain, ScopeModelsRead); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a revoked key works again: %v", err)
+	}
+}
+
 func TestCorruptFileIsAnError(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "keys.json")
 	if err := os.WriteFile(p, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(p); err == nil {
+	db, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "node.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := Open(context.Background(), db, p); err == nil {
 		t.Fatal("a corrupt keys file must not open as an empty store")
+	}
+	if b, _ := os.ReadFile(p); string(b) != "{not json" {
+		t.Fatal("the file must stay, so that it can be repaired")
 	}
 }

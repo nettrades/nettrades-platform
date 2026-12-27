@@ -1,0 +1,37 @@
+/* =============================================================================
+   FILE: launcher/nodes-admin.css
+   PURPOSE:
+     How the rules for the NODEs look (nodes-admin.js), in the Launcher and on
+     the Coordinator's web pages, light and dark. The colours of the page are
+     used where it names them (--border, --muted, ...).
+   SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+   Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+   ============================================================================= */
+.nodes-admin { margin-bottom: 20px; font-size: 14px; line-height: 1.5; }
+.nodes-admin h3, .nodes-admin p, .nodes-admin ul { margin: 0; padding: 0; }
+.nodes-admin small { display: block; font-size: 12px; color: var(--muted, #8a9bb5); }
+.nodes-hint { font-size: 13px; color: var(--muted, #8a9bb5); }
+.nodes-inside { display: grid; gap: 12px; margin-top: 16px; }
+.nodes-form { display: grid; gap: 18px; }
+.nodes-form fieldset { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.nodes-form legend { padding: 0 0 8px; font-size: 15px; font-weight: 600; }
+.nodes-tick { display: flex; align-items: flex-start; gap: 8px; }
+.nodes-tick span { min-width: 0; overflow-wrap: anywhere; }
+.nodes-pick:not([hidden]) { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 8px; }
+.nodes-models { display: grid; gap: 8px; max-height: 320px; overflow-y: auto; list-style: none; }
+.nodes-digest { font-family: ui-monospace, monospace; font-size: 11px !important; }
+.nodes-pick summary { font-size: 13px; cursor: pointer; }
+.nodes-another { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; margin-top: 8px; font-size: 13px; }
+.nodes-another .btn { grid-column: 2; justify-self: start; }
+.nodes-admin input:not([type="checkbox"], [type="radio"]) {
+    box-sizing: border-box; padding: 6px 10px; font: inherit; font-size: 13px; color: inherit;
+    background: var(--bg, #14141f); border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-radius: 6px;
+}
+.nodes-admin input[type="number"] { width: 6em; }
+.nodes-admin input[type="checkbox"], .nodes-admin input[type="radio"] { flex: none; width: auto; margin: 4px 0 0; accent-color: var(--blue, #4a8aff); }
+.nodes-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.nodes-question { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); border-inline-start: 4px solid var(--warning, #d29922); border-radius: 8px; }
+.nodes-admin :focus-visible { outline: 2px solid var(--blue, #4a8aff); outline-offset: 2px; }
+.nodes-status { margin-top: 12px !important; font-size: 13px; }
+.nodes-status:empty { display: none; }
+.nodes-admin .failed { color: var(--danger, #ff7b72); }

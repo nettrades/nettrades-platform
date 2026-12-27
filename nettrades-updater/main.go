@@ -109,6 +109,10 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	fixed, err := updater.FixedBy(*policyFile)
+	if err != nil {
+		return err
+	}
 	source, err := updater.NewSource(policy.Feed)
 	if err != nil {
 		return err
@@ -121,6 +125,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		source = updater.Folder(dir)
 	}
 	u := updater.New(*root, *state, policy, source, out)
+	u.Fixed = fixed
 	switch command {
 	case "run":
 		return u.Run(ctx)
@@ -132,9 +137,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	case "approve":
 		return u.Approve(ctx, approve, *by)
 	case "withdraw":
-		return u.Withdraw(ctx)
+		return u.Withdraw(ctx, *by)
 	case "rollback":
-		return u.Rollback(ctx)
+		return u.Rollback(ctx, *by)
 	case "recover":
 		return u.Recover(ctx)
 	case "status":
@@ -193,7 +198,7 @@ func status(u *updater.Updater, out io.Writer, asJSON bool) error {
 		for _, change := range n.Changes {
 			line("", "- "+change)
 		}
-		if a := s.State.Approval; a != nil {
+		if a := s.State.Approval; a != nil && a.Major > 0 {
 			line("Approved", fmt.Sprintf("version %d by %s, %s", a.Major, a.By, when(a.At)))
 		} else {
 			v, _ := updater.ParseVersion(n.Version)

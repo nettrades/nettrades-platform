@@ -35,8 +35,12 @@ def _home_mounts():
     return found
 
 
-def test_there_is_a_home_mount_to_check():
-    assert "~/.nettrades/backups"[2:] in _home_mounts()
+def test_the_backup_folder_belongs_to_the_installing_user():
+    """No service mounts it (#636), but its parent holds more than backups."""
+    assert "~/.nettrades/backups"[2:] not in _home_mounts()
+    text = PHASE_DEPLOY.read_text()
+    made = text.index('mkdir -p "$HOME/.nettrades/backups"')
+    assert made < text.index("nettrades_compose up")
 
 
 def test_home_mounts_are_made_by_the_installer_before_compose_up():

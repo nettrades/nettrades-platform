@@ -161,7 +161,7 @@ func TestNewFormatsNeedAuthentication(t *testing.T) {
 func TestMessagesAcceptAnApplicationKeyInXAPIKey(t *testing.T) {
 	var seen upstreamSeen
 	up := recordingUpstream(t, &seen)
-	keys, err := appkeys.Open(filepath.Join(t.TempDir(), "keys.json"))
+	keys, err := appkeys.Open(t.Context(), openDB(t), filepath.Join(t.TempDir(), "keys.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

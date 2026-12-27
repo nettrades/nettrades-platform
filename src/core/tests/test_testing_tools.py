@@ -19,7 +19,43 @@ def _load(name):
     return module
 
 
-changes, faults = map(_load, ("check_test_changes", "check_faults"))
+surface, changes, faults = map(_load, ("surface", "check_test_changes", "check_faults"))
+
+
+# --- every part of the platform has an acceptance test, or a reason -----------
+
+
+def test_every_part_is_in_the_list_of_the_acceptance_tests():
+    listed = yaml.safe_load(surface.LISTED.read_text(encoding="utf-8"))
+    found = surface.problems(surface.parts(), surface.scenarios(), listed)
+    assert not found, "\n".join(["see scripts/testing/surface.py", *found])
+
+
+SURFACE = {
+    "max_untested": 1,
+    "services": {"web": ["a.b"], "gpu": "untested: needs one"},
+}
+
+
+def test_a_complete_list_has_no_problem():
+    assert surface.problems({"services": {"web", "gpu"}}, {"a.b"}, SURFACE) == []
+
+
+@pytest.mark.parametrize(
+    ("exists", "known", "change", "said"),
+    [
+        ({"web", "gpu", "new"}, {"a.b"}, {}, "'new' is new"),
+        ({"web"}, {"a.b"}, {}, "'gpu' doesn't exist any more"),
+        ({"web", "gpu"}, set(), {}, "no test has the scenario 'a.b'"),
+        ({"web", "gpu"}, {"a.b", "c.d"}, {}, "'c.d' is listed nowhere"),
+        ({"web", "gpu"}, {"a.b"}, {"max_untested": 0}, "max_untested is 0"),
+        ({"web", "gpu"}, {"a.b"}, {"max_untested": 2}, "lower max_untested"),
+        ({"web"}, {"a.b"}, {"services": {"web": "later"}}, "give scenarios"),
+    ],
+)
+def test_a_gap_in_the_list_is_named(exists, known, change, said):
+    found = surface.problems({"services": exists}, known, {**SURFACE, **change})
+    assert any(said in line for line in found), found
 
 
 # --- weakened tests are noticed ----------------------------------------------
@@ -156,3 +192,17 @@ def test_a_break_changes_a_copy_and_not_the_checkout(tmp_path, monkeypatch, caps
     assert faults.main() == 1
     assert "not noticed" in capsys.readouterr().out
     assert (repo / "price.py").read_text() == "PRICE = 5\n"
+
+
+def test_both_tools_run_on_every_pull_request():
+    path = REPO / ".github" / "workflows" / "test-health.yml"
+    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    # YAML reads the key "on" as true; None means every pull request
+    assert workflow[True]["pull_request"] is None
+    commands = "\n".join(
+        step.get("run", "")
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+    )
+    for tool in ("check_test_changes", "check_faults"):
+        assert f"python scripts/testing/{tool}.py" in commands

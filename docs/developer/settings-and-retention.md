@@ -34,11 +34,13 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `retention.file_changes_days` | Uploads, refused uploads and deletions of [files](files.md). Never the content or the name | 365 | 30–3650 |
 | `retention.deleted_files_days` | The content of deleted files, which nobody can open any more | 7 | 0–365 |
 | `retention.review_changes_days` | Who [asked an expert](expert-review.md), who was asked and who answered. Never the texts | 365 | 30–3650 |
+| `retention.conversation_changes_days` | Who deleted, downloaded or uploaded [conversations](conversations.md), and how many. Never the texts | 365 | 30–3650 |
 | `reviews.answer_minutes` | How many minutes an expert has for a question before the next one is asked | 240 | 5–20160 |
 | `reviews.use_ratings` | Whether experts whose answers helped are asked a little more often | 1 (yes) | 0–1 |
 | `reviews.show_ratings` | Whether administrators see how each expert is rated | 0 (no) | 0–1 |
 | `notifications.check_seconds` | How often an open web page looks for new [notifications](notifications.md), in seconds | 60 | 15–3600 |
 | `keys.people_may_make` | Whether people can make [API keys](application-keys.md) for themselves | 1 (yes) | 0–1 |
+| `api.description_for_everybody` | Whether everybody who is signed in can read [what the API can do](api-reference.md#in-an-installation). If not, administrators, operators and auditors can | 0 (no) | 0–1 |
 | `keys.max_days` | How many days a new API key can last; 0 means that it doesn't have to end | 365 | 0–3650 |
 
 A year is the default of ADR-038 for audit records. The records of who changed which setting are not deleted.

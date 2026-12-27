@@ -121,7 +121,7 @@ What the updater does today is in [coordinator updates](coordinator-updates.md);
 
 ## 8. The order of work
 
-1. **Install, add, remove and update from one place:** modules and the Launcher's Deploy tab (#589, #590), releases (#11).
+1. **Install, add, remove and update from one place:** modules and the Launcher's Library (#589, #590), releases (#11).
 2. **One command moves a Coordinator to another computer**, with its address, accounts and keys.
 3. **A place for own services** that updates leave alone.
 4. **A public website:** sign-up, limits for each person, a connection for payments.

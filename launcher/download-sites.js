@@ -2,8 +2,8 @@
 // FILE: launcher/download-sites.js
 // PURPOSE:
 //   The sites a model can be downloaded from, and what happens after a
-//   failed download (#313, part of #296). Loaded by main.js (require) and
-//   by the page (index.html, before page.js, as window.DownloadSites).
+//   failed download (#313, part of #296). Loaded by the main process (require) and
+//   by the page (index.html, as window.DownloadSites).
 //
 //   SITES             Hugging Face and ModelScope, each with the country of
 //                     the company that runs it; the page names a site with

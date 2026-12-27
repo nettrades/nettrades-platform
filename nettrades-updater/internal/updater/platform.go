@@ -36,6 +36,9 @@ type Platform interface {
 	RemoveImage(ctx context.Context, image string) error
 	// FreeBytes is the space left where images and backups go.
 	FreeBytes(ctx context.Context) (int64, error)
+	// Console gives the administration a report and returns its answer, both
+	// as JSON.
+	Console(ctx context.Context, report []byte) ([]byte, error)
 }
 
 // Host is the Platform of a real installation in the folder Root. It calls
@@ -50,7 +53,13 @@ func (h Host) deploy() string { return filepath.Join(h.Root, "deploy", "docker")
 // run returns what the program wrote to its standard output. Everything it
 // wrote to standard error goes to the log; an error has its last lines.
 func (h Host) run(ctx context.Context, env []string, name string, args ...string) (string, error) {
+	return h.feed(ctx, nil, env, name, args...)
+}
+
+// feed is run with something on the program's standard input.
+func (h Host) feed(ctx context.Context, in io.Reader, env []string, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Stdin = in
 	cmd.Dir = h.Root
 	cmd.Env = append(os.Environ(), env...)
 	// Asked to stop first, so that a script can clean up after itself.
@@ -173,6 +182,17 @@ func (h Host) FreeBytes(ctx context.Context) (int64, error) {
 		}
 	}
 	return freeBytes(h.Root) // Docker's folder may be closed to this account
+}
+
+// Console runs src/core/update_console.py where the Coordinator runs. So the
+// Coordinator needs no way to this computer, and no door is open for this.
+func (h Host) Console(ctx context.Context, report []byte) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	h.Log = io.Discard // the error has the last lines
+	out, err := h.feed(ctx, bytes.NewReader(report), []string{"NETTRADES_COMPOSE_DIR=" + h.deploy()}, "bash",
+		filepath.Join(h.Root, "scripts", "compose.sh"), "exec", "-T", "langgraph-server", "python", "update_console.py")
+	return []byte(out), err
 }
 
 // tail remembers the end of what was written to it. A program's two outputs

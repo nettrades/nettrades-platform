@@ -19,7 +19,7 @@ A Coordinator has a core that always runs, and parts that you choose. You can ch
 | `cluster` | [One model on several computers](rpc-clusters.md) | Each model has to fit on one computer | on | almost none |
 | `scanner` | ClamAV checks [uploads](files.md) for malware | They aren't checked | off | 1–2 GB |
 
-The Launcher's [Deploy tab](#in-the-launcher) does the same with buttons.
+The Launcher's [Library](#in-the-launcher) does the same with buttons.
 
 The core is what the others need: the database, sign-in, the secret store, the AI Router, the web pages, the reader of documents and the gateway to business systems.
 
@@ -48,12 +48,12 @@ The **Deploy** tab shows what is installed on this computer and has one main but
 | *Start*, *Check*, *Back up* | `./scripts/nettrades start`, `doctor`, `backup` |
 | *Add*, *Turn off* | `./scripts/nettrades modules add NAME`, `modules remove NAME` |
 
-The tab compares the setup with the computer and shows the exact command before anything starts. How it runs depends on the computer:
+The Library compares the setup with the computer and shows the exact command before anything starts. How it runs depends on the computer:
 
-- **Linux with a desktop:** in the tab. A window of the desktop asks for your password, and the Launcher never sees it. *Cancel* stops it, and *Continue* goes on later.
-- **Windows:** in a terminal window in WSL, which asks for your password there. If WSL has a window for the password (`zenity`), it runs in the tab.
+- **Linux with a desktop:** in the Launcher. A window of the desktop asks for your password, and the Launcher never sees it. *Cancel* stops it, and *Continue* goes on later.
+- **Windows:** in a terminal window in WSL, which asks for your password there. If WSL has a window for the password (`zenity`), it runs in the Launcher.
 - **Linux without a desktop password window:** you copy the command into a terminal. `sudo apt install zenity` gives the computer such a window.
-- **macOS:** a Coordinator runs on Linux, so the tab says so. The NODE on the Mac can join one.
+- **macOS:** a Coordinator runs on Linux, so the Launcher says so. The NODE on the Mac can join one.
 
 ## What happens when you turn one on
 

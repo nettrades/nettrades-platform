@@ -153,7 +153,7 @@ test('fetchJson: time-out, status, size limit and no redirects', async () => {
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 
 test('main.js: search, files and download go through hf-search.js and the setting', () => {
-    const main = read('main.js');
+    const main = require('./page-source').mainSource();
     for (const ch of ['hf-search', 'hf-files', 'hf-download', 'hf-search-settings-get', 'hf-search-settings-set']) {
         assert.match(main, new RegExp(`registerSafe\\('${ch}'`), ch);
     }
@@ -162,9 +162,9 @@ test('main.js: search, files and download go through hf-search.js and the settin
     assert.match(main, /hfSearch\.pick\(/);
     assert.ok(JSON.parse(read('package.json')).build.files.includes('hf-search.js'));
     const preload = read('preload.js');
-    assert.match(preload, /hfSearch: \(query\) => ipcRenderer\.invoke\('hf-search', query\)/);
-    assert.match(preload, /hfFiles: \(repo\) => ipcRenderer\.invoke\('hf-files', repo\)/);
-    assert.match(preload, /hfDownload: \(repo, filename, site\) => ipcRenderer\.invoke\('hf-download', repo, filename, site\)/);
+    assert.ok(require('./page-source').offers('hfSearch', 'hf-search'));
+    assert.ok(require('./page-source').offers('hfFiles', 'hf-files'));
+    assert.ok(require('./page-source').offers('hfDownload', 'hf-download'));
 });
 
 test('the page says that the search words go to Hugging Face, at the box and in Settings', () => {
@@ -173,5 +173,5 @@ test('the page says that the search words go to Hugging Face, at the box and in 
     // Typing filters our own list and sends nothing: only the form does, once.
     assert.strictEqual((view.match(/'hfSearch'/g) || []).length, 1);
     assert.match(view, /form\.addEventListener\('submit', async \(e\) => \{[\s\S]{0,500}'hfSearch'/);
-    assert.match(read('page.js'), /your search words are sent to Hugging Face/);
+    assert.match(require('./page-source').pageSource(), /When you search for a model, the words that you type are sent there\. When this is off, nothing is sent/);
 });

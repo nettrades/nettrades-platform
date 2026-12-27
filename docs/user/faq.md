@@ -34,7 +34,7 @@ Yes. **Edit** under one of your messages puts it back in the message box; what c
 
 ### Where do my messages go?
 
-The line under the message box says it. With a model on this computer (💻 in the list), your messages stay on this computer. The Coordinator's agent (🤖) is in the list when your computer belongs to an organisation's Coordinator; messages to it go there.
+The line under the message box says it. With a model on this computer (💻 in the list), your messages stay on this computer. A Launcher that has the key of a Coordinator also offers your organisation's models (🏢) and its agents (🤖). Messages to them go to the Coordinator, and each answer says which model wrote it and whether it ran on your organisation's own computers. The Launcher never changes from a model on this computer to one of the organisation by itself.
 
 ### Can I trust the links in an answer?
 

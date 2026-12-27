@@ -2,7 +2,7 @@
 // FILE: launcher/modelscope-mirror.js
 // PURPOSE:
 //   The same file on ModelScope for a model found by model search on
-//   Hugging Face (#313, part of #296). Used only by main.js, and only when
+//   Hugging Face (#313, part of #296). Used only by the main process, and only when
 //   the person downloads from ModelScope: chose it as the preferred site,
 //   clicked "Try ModelScope", or turned the automatic retry on. Opening a
 //   model's file list never asks ModelScope.

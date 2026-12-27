@@ -7,16 +7,16 @@ The Coordinator backs itself up every night. This page says what is in a backup,
 | In it | Not in it |
 |---|---|
 | Every database, at one moment | Model files: they are large and can be downloaded again. The backup lists them |
-| The volumes: OpenBao, uploaded files, Grafana | The key files in `deploy/docker/secrets/`: they are in the [recovery kit](#recovery-kit) |
+| OpenBao: a snapshot it makes itself, complete while it is in use. The volumes: uploaded files, Grafana | The key files in `deploy/docker/secrets/`: they are in the [recovery kit](#recovery-kit) |
 | `.env`, `docker-compose.yaml` and the engine's settings | |
 
-It is one file that only its owner can read. It holds passwords, so keep copies of it as carefully as the server.
+It is one file that only its owner can read. It holds passwords, so keep copies of it as carefully as the server, or [encrypt it](#encrypted-backups).
 
 ## The nightly backup
 
 Phase 2 of the installer schedules `scripts/backup.sh --auto --remote` every night at 02:00 (#13).
 
-It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when `.env` sets `BACKUP_REPOSITORY`. There, 7 daily, 4 weekly and 12 monthly copies are kept.
+It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRADES_BACKUP_RETENTION_DAYS` (30) days. It is uploaded with restic when a [second place](#on-the-administrators-page) is chosen, or `.env` sets `BACKUP_REPOSITORY`. There, 7 daily, 4 weekly and 12 monthly copies are kept.
 
 - **With systemd:**
   - `nettrades-backup.timer` and `nettrades-backup.service` (`deploy/systemd/`) are installed and enabled;
@@ -32,6 +32,34 @@ It is written to `~/.nettrades/backups` of the deploy user and kept for `NETTRAD
 - **Older installations:** `source scripts/lib/backup-timer.sh && nettrades_schedule_backups "$PWD" "$USER"` from the install folder.
 - **Monitoring:** a successful backup updates the metric `nettrades_backup_last_success_timestamp`, and the `BackupTooOld` alert fires when it is more than a day old.
 
+## On the administrator's page
+
+**Backup & Restore** in the administration, and **Organisation → Backups** in the Launcher (#636), show:
+
+- the last backup, the next one, and those on the server;
+- **Back up now**;
+- **a second place**, where every backup is kept as well: a folder such as a network drive, a [restic REST server](https://github.com/restic/rest-server), S3 storage, a computer with SSH, or Backblaze B2. Before it is used, a small file is written there, read again and removed.
+
+Administrators may change this; operators and auditors may look. Every change is in the [record](changes-and-audit.md).
+
+**How it works.** The Coordinator can't reach the server or the backups. `scripts/backup-console.py` runs on the server once a minute (`nettrades-backup-console.timer`, or cron without systemd), tells the Coordinator what backups there are, and takes at most one order with it. An order can't name a command or a file.
+
+**Passwords.** What you enter for a place is encrypted at once with a key that only the server can open. The server writes it into `deploy/docker/.env`. The Coordinator, its database and the page never hold it in readable form.
+
+**A place that you choose here:**
+
+- gets encrypted archives only (`BACKUP_ENCRYPT=true`). Make a new [recovery kit](#recovery-kit) after choosing one, because the kit holds the keys;
+- gets a new backup password, unless there are NETTRADES backups already. Then enter theirs;
+- needs `restic` on the server: `sudo apt install restic`. The version in Ubuntu 24.04 (0.16.4) works;
+- needs a certificate that the server trusts. For your own certificate authority, use `update-ca-certificates` on the server;
+- with SSH: the key of the deploy user, and one connection by hand, so that the server knows the other computer.
+
+**In 100% Sovereign AI,** you can only choose a place on your own computers. If one elsewhere was chosen before, nothing is sent there while the mode is on, and the backups on the server go on.
+
+**Restoring isn't on the page.** It replaces everybody's data and stops the Coordinator, so a person [does it on the server](#restore). The page names the command.
+
+To turn this off, run `sudo systemctl disable --now nettrades-backup-console.timer`. To see what the server reports, run `./scripts/backup-console.py --show`.
+
 ## A backup now
 
 ```bash
@@ -39,9 +67,19 @@ cd ~/nettrades-platform
 ./scripts/backup.sh                             # on this computer
 ./scripts/backup.sh --remote                    # and to BACKUP_REPOSITORY
 ./scripts/backup.sh --output-dir /mnt/backups   # to another folder
+./scripts/backup.sh --encrypt                   # encrypted, this once
 ```
 
 It refuses to start without enough free space. If a step fails, there is no backup and the old ones stay.
+
+## Encrypted backups
+
+With `BACKUP_ENCRYPT=true` in `deploy/docker/.env`, every archive is encrypted (`.tar.gz.gpg`, AES-256), so you can keep copies on a network drive or a USB disk. What restic sends to `BACKUP_REPOSITORY` is always encrypted.
+
+1. Set `BACKUP_ENCRYPT=true` and make a backup: `./scripts/backup.sh`. It makes the key, in `deploy/docker/secrets/backup/`.
+2. Make a new [recovery kit](#recovery-kit): it holds that key. **If the server is lost, only the kit opens the backups.**
+
+On the same computer, `restore.sh` opens them by itself. On another one it needs `--recovery-kit`, and says so before it changes anything. The parts of an encrypted archive are put together in `~/.nettrades/backups` on this computer, never in the folder it goes to.
 
 ## Recovery kit
 
@@ -50,12 +88,14 @@ The backup does not hold the Coordinator's key files in
 NODE TLS folders, including the NODE authority's private key. They go in a
 **recovery kit**, one passphrase-encrypted file (scrypt, then AES-256-GCM)
 that also holds `.env`. Without it, a backup restored on a new computer
-can't unseal OpenBao, and every NODE must enrol again.
+can't unseal OpenBao, an encrypted one can't be opened, and every NODE must
+enrol again.
 
 ```bash
 ./scripts/recovery-kit.sh create          # asks for the passphrase twice
 ./scripts/recovery-kit.sh check KIT       # test a kit: decrypts, writes nothing
 ./scripts/recovery-kit.sh info KIT        # when it was made; no passphrase
+./scripts/recovery-kit.sh open KIT --into DIR   # its files, into an empty folder
 ```
 
 - Make a new kit after installing, and whenever the key files change: after
@@ -105,6 +145,27 @@ Then check it:
 ```
 
 and sign in at `https://your-address/admin`: the people, the keys and the settings are those of the backup.
+
+### What was decided since the backup
+
+A backup is older than what people decided after it. So before the restore replaces the database, it reads these decisions, and it writes them into the restored one before any service starts:
+
+| Decided since the backup | After the restore |
+|---|---|
+| Conversations that people deleted | Deleted again |
+| [Rules for conversations](conversation-rules.md), holds, and who may read conversations for an audit | As they were just before the restore |
+| The record of deletions, holds and reading | Complete |
+| [Data deleted at a person's request](../user/people-and-roles.md#when-somebody-asks-you-to-delete-their-data) | Deleted again |
+| Closed accounts; roles and memberships taken away | Still closed and taken away |
+| Revoked API keys, invitations, join tokens, NODEs and VPN connections | Still revoked |
+| A stricter operational mode | Still the stricter one |
+
+Nothing is given back this way: people, keys and roles added since the backup are gone, and you add them again. The restore prints what it carried over.
+
+- **If the decisions can't be written,** the services stay stopped and the message names the copy of the previous database.
+- **If the database of before can't be read,** because the disk is lost, the restore says so. Look at the list above by hand then.
+- **The record of changes** is as old as the backup. The next check reports that, and an administrator [explains it](changes-and-audit.md#is-the-record-complete) under **Changes**.
+- **On a new computer** there is nothing to carry over: its database belongs to another installation.
 
 ## When the server is lost
 

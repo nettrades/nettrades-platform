@@ -52,7 +52,7 @@ SERVICE_ACCOUNT_NAME_MAX = 100
 SCOPED_ROLE = "nettrades_workspace_scope"
 # inv: invitations (#261); key: application keys (#179); wgp: WireGuard peers (#265);
 # ntf: notifications (#266); fil, fky: files and their keys (#274);
-# fld, rev: subjects and items of the expert loop (#238)
+# fld, rev: subjects and items of the expert loop (#238); cnv: conversations (#643)
 PREFIXES = (
     "tnt",
     "wsp",
@@ -66,12 +66,15 @@ PREFIXES = (
     "fld",
     "rev",
     "fst",
+    "cnv",
+    "hld",
+    "acs",
 )
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ID = re.compile(
-    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst)_[0-9A-HJKMNP-TV-Z]{26}$"
+    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld|acs)_[0-9A-HJKMNP-TV-Z]{26}$"
 )
 
 
@@ -482,20 +485,24 @@ async def workspace_names(pool, workspace_ids: Iterable[str]) -> dict[str, str]:
 async def names_of(pool, changed_by: Iterable[str]) -> dict[str, str]:
     """The names a screen shows for who made a change, by what the change
     records hold (access.Caller.changed_by): a person's display name, or the
-    name that a service gave ("service:Ada"). "" when there is none to show.
+    name that a service gave ("service:Ada"). For what was changed it knows
+    people and the address of an invitation. "" when there is none to show.
     Reading names never fails: a screen without them is still useful."""
     names = {}
     for value in changed_by:
         kind, _, name = value.partition(":")
         names[value] = name if kind in ("service", "development") else ""
     people = [value for value in names if value.startswith("prn_")]
-    if people:
+    invitations = [value for value in names if value.startswith("inv_")]
+    if people or invitations:
         try:
             async with pool.connection() as conn:
                 cur = await conn.execute(
                     "SELECT principal_id, display_name FROM nettrades_principal"
-                    " WHERE principal_id = ANY(%s)",
-                    (people,),
+                    " WHERE principal_id = ANY(%s) UNION ALL"
+                    " SELECT invitation_id, email FROM nettrades_invitation"
+                    " WHERE invitation_id = ANY(%s)",
+                    (people, invitations),
                 )
                 names.update(await cur.fetchall())
         except Exception as e:
@@ -684,5 +691,20 @@ async def workspace_scope(conn, workspace_id: str):
     await conn.execute(f"SET LOCAL ROLE {SCOPED_ROLE}")
     await conn.execute(
         "SELECT set_config('nettrades.workspace_id', %s, true)", (workspace_id,)
+    )
+    yield conn
+
+
+@contextlib.asynccontextmanager
+async def person_scope(conn, principal_id: str):
+    """Limit the rest of the current transaction to what belongs to one
+    person, as workspace_scope() does it for a workspace. Nothing of any
+    workspace is visible."""
+    principal_id = _check_id(principal_id, "prn", "principal_id")
+    if conn.info.transaction_status != psycopg.pq.TransactionStatus.INTRANS:
+        raise Invalid("person_scope() must be used inside a transaction")
+    await conn.execute(f"SET LOCAL ROLE {SCOPED_ROLE}")
+    await conn.execute(
+        "SELECT set_config('nettrades.principal_id', %s, true)", (principal_id,)
     )
     yield conn

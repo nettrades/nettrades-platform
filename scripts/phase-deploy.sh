@@ -442,11 +442,9 @@ if [[ "$DEPLOYMENT_MODE" == "hub" ]]; then
     mkdir -p "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
     chmod 700 "$DEPLOY_DIR/secrets/ui" "$DEPLOY_DIR/secrets/people"
 
-    # Host folders under the home directory that docker-compose.yaml
-    # bind-mounts (~/.nettrades/backups). They are made here, as the
-    # installing user, before the first "compose up": when one is missing,
-    # the Docker daemon makes it as root, ~/.nettrades then belongs to root,
-    # and the installer's own writes under it fail with "Permission denied".
+    # Where backup.sh writes. A service that mounts a folder of the home
+    # directory needs it made here too, as the installing user: Docker would
+    # make a missing one as root.
     mkdir -p "$HOME/.nettrades/backups"
 
     # rpc.env carries the Coordinator's orders to the engine of its RPC
@@ -1262,8 +1260,10 @@ EOF
 
         # Build for Linux
         log_info "Building Linux launcher..."
+        local built=true
         npm run build:linux || {
-            log_warning "Linux build failed. Skipping."
+            log_warning "The Linux package of the Launcher couldn't be built. The Coordinator doesn't need it."
+            built=false
         }
 
         # Build for Windows — gated behind WITH_WINDOWS_LAUNCHER because the
@@ -1274,11 +1274,16 @@ EOF
             log_info "Building Windows launcher (requires Wine)..."
             npm run build:win || {
                 log_warning "Windows build failed. Wine may not be properly configured."
+                built=false
             }
         else
             log_info "Skipping Windows launcher build (set WITH_WINDOWS_LAUNCHER=true to enable)."
         fi
-        log_success "Launcher build completed"
+        if $built; then
+            log_success "Launcher build completed"
+        else
+            log_warning "To try again: cd $launcher_dir && npm run build:linux"
+        fi
         cd "$PROJECT_ROOT"
     }
 

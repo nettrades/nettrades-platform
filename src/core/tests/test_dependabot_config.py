@@ -41,6 +41,7 @@ SHIPPED = [
     ("gomod", "/deploy/kubernetes/distributed-gpu/controller/wg-peer-manager"),
     ("docker", "/deploy/docker"),
     ("docker", "/deploy/docker/nettrades-ui"),
+    ("docker", "/deploy/docker/nettrades-ui/asr_service"),
     ("docker", "/nettrades-connectors"),
     ("docker", "/nettrades-reader"),
     ("docker-compose", "/deploy/docker"),

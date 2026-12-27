@@ -9,6 +9,9 @@
 //   as the administrator has set. When nobody has used the page since it last
 //   asked, it says so (idle=true), and the session isn't renewed for it: a page
 //   that is left open doesn't keep anybody signed in.
+//
+//   Here everybody also chooses what comes by e-mail (#624). As long as the
+//   organisation has no mail server, the list doesn't speak of it.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
@@ -24,9 +27,10 @@
     let used = true; // whether somebody used the page since the last question
     let timer = null;
 
-    async function call(method, path) {
+    async function call(method, path, body) {
+        const sent = body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
         try {
-            const r = await fetch(`/ui/notifications${path}`, { method, keepalive: method === 'POST' });
+            const r = await fetch(`/ui/notifications${path}`, { method, keepalive: method === 'POST', ...sent });
             return r.ok ? await r.json() : null;
         } catch { return null; }
     }
@@ -74,13 +78,32 @@
         return el;
     }
 
+    /** What comes by e-mail: each kind with a box to tick. */
+    function byMail(found) {
+        const said = h('p', { role: 'status' });
+        const boxes = found.kinds.map((k) => [k.kind, h('input', { type: 'checkbox', checked: k.wanted }), k.about]);
+        const save = async (e) => {
+            e.preventDefault();
+            const r = await call('PUT', '/mail', { kinds: boxes.filter(([, box]) => box.checked).map(([kind]) => kind) });
+            said.textContent = r ? 'Saved.' : 'Not saved. Please try again.';
+        };
+        list.replaceChildren(
+            h('header', {}, h('strong', {}, 'By e-mail'), h('button', { type: 'button', class: 'bell-all', click: fill }, 'Back')),
+            h('p', {}, found.address ? `These also go to ${found.address}, when you haven't read them here within a minute:` : 'There is no e-mail address of yours, so nothing is sent.'),
+            found.address && h('form', { class: 'bell-mail', submit: save },
+                boxes.map(([, box, about]) => h('label', {}, box, ` ${about}`)),
+                h('button', { type: 'submit', class: 'bell-all' }, 'Save'), said));
+        list.querySelector('button').focus();
+    }
+
     async function fill() {
-        const found = await call('GET', '?limit=30');
+        const [found, mail] = await Promise.all([call('GET', '?limit=30'), call('GET', '/mail')]);
         if (!found) return list.replaceChildren(h('p', {}, 'The notifications can\'t be shown right now.'));
         show(found.unread);
         const all = found.unread > 0 && h('button', { type: 'button', class: 'bell-all', click: async () => { await call('POST', '/read-all'); await fill(); look(); } }, 'Mark all as read');
+        const choose = mail && mail.on && h('button', { type: 'button', class: 'bell-all', click: () => byMail(mail) }, 'By e-mail…');
         return list.replaceChildren(
-            h('header', {}, h('strong', {}, 'Notifications'), all),
+            h('header', {}, h('strong', {}, 'Notifications'), choose, all),
             found.notifications.length ? h('ul', {}, found.notifications.map(one)) : h('p', {}, 'Nothing yet. You hear here when an expert has answered you, and what else concerns you.'));
     }
 
