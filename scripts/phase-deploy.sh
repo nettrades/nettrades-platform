@@ -671,12 +671,8 @@ RPC_ENV_EOF
     esac
     mkdir -p "$GRAFANA_DATASOURCES_DIR"
 
-    if [[ -f "$GRAFANA_DATASOURCES_FILE" ]]; then
-        BACKUP_DS="${GRAFANA_DATASOURCES_FILE}.bak.$(date +%Y%m%d_%H%M%S)"
-        cp "$GRAFANA_DATASOURCES_FILE" "$BACKUP_DS"
-        log_info "Backed up existing datasources.yaml to $BACKUP_DS"
-    fi
-
+    # Everything in it comes from here and .env, so there is one file and no copies.
+    rm -f "$GRAFANA_DATASOURCES_FILE".bak.*
     cat > "$GRAFANA_DATASOURCES_FILE" << EOF
 apiVersion: 1
 datasources:
