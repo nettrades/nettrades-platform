@@ -18,7 +18,7 @@ At first you see what you need on your own computer. **Show all screens**, at th
 | **Connect apps** | Use your models from other programs: the address, a key and the name of the model |
 | **Library** | Install NETTRADES for a team, add modules, and look after its services, backups and private network |
 | **Downloads** | Everything that is on its way. You can pause it, close the window and go on working |
-| **Settings** | Colours, updates, where models come from, privacy |
+| **Settings** | Colours, spelling, updates, where models come from, privacy |
 
 ![The Models screen, with the model that suits this computer first](../screenshots/launcher-models.png)
 
@@ -31,6 +31,12 @@ They are saved on this computer only, encrypted, so that you can go on later.
 - **New chat without saving** is kept nowhere. It's gone when you open another one or close the Launcher.
 
 **In an organisation,** its administrator can decide how long chats are kept, and whether you can delete them. The choice in Settings is then grey, and the rule stands beside it. It counts for chats that you begin after the computer joined; older ones stay yours. Before you delete a chat, the Launcher says whether the organisation keeps it for a time.
+
+## Spelling
+
+Wrong words in the chat box are underlined. Press the **right mouse button** on one to see corrections, or choose *Add to your words*. All of it happens on this computer; the dictionaries come with NETTRADES.
+
+At first the language of your computer is checked, when there is a dictionary for it: English (UK, US, Australia, Canada), French or Dutch. Choose others, or none, under **Settings, Check spelling**. There you can also remove your own words. On a Mac, macOS checks spelling, in the languages of its own settings.
 
 ## Updates
 

@@ -31,10 +31,11 @@
 // =============================================================================
 'use strict';
 
-const { app, BrowserWindow, session } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const updater = require('./updater');
 const { logInfo } = require('./main/context');
-const { createWindow, turnOffSpellChecker } = require('./main/window');
+const { createWindow } = require('./main/window');
+const { turnOffSpellChecker, startSpelling } = require('./main/spelling');
 const { startNodeDaemon } = require('./main/node');
 const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
@@ -44,10 +45,11 @@ for (const part of ['node-models', 'node-chat', 'node-chats', 'model-search', 'n
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL
 
+// Every session starts without it: the updater has one of its own.
 app.on('session-created', turnOffSpellChecker);
 
 app.whenReady().then(() => {
-    turnOffSpellChecker(session.defaultSession);
+    startSpelling();
     loadProxyUrlFromConfig();
     useSavedTheme();
     createWindow();

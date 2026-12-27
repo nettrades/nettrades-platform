@@ -47,13 +47,37 @@ const rows = (...inside) => h('div', { class: 'rows' }, inside);
 
 // ─── General ─────────────────────────────────────────────────────────────────
 
+/** Languages to check, and the words that the person added. macOS has these in its own settings. */
+function spellingLines(r, again) {
+    if (!r.success) return [setting('Check spelling', `This can't be shown now: ${reason(r)}`)];
+    if (r.bySystem) return [];
+    if (!r.languages.length) return [setting('Check spelling', 'This copy of the Launcher came without dictionaries.')];
+    const wanted = () => [...box.querySelectorAll('input')].filter((i) => i.checked).map((i) => i.value);
+    const box = h('div', { class: 'choice', role: 'group', 'aria-label': 'Check spelling', id: 'spelling' }, r.languages.map(({ id, name, on }) => {
+        const one = h('input', { type: 'checkbox', value: id, change: async () => {
+            const wrong = wrongOf(await ask('spellingSet', wanted()));
+            if (wrong) { one.checked = !one.checked; showToast(`Not saved: ${wrong}`, 'error', 9000); }
+        } });
+        one.checked = on;
+        return h('label', {}, one, name);
+    }));
+    const forget = (word) => action(`${word} ×`, async () => {
+        const wrong = wrongOf(await ask('spellingForget', word));
+        if (wrong) showToast(`Not removed: ${wrong}`, 'error', 9000);
+        await again();
+    }, 'btn-plain', { 'aria-label': `Remove ${word} from your words` });
+    return [setting('Check spelling', 'Wrong words in your chat are underlined; the right mouse button shows corrections. It happens on this computer. Choose the languages that you write in, or none.', box),
+        r.words.length > 0 && setting('Your words', 'Words that you added, which count as correct.', h('div', { class: 'buttons', id: 'own-words' }, r.words.map(forget)))];
+}
+
 views.settings = page('General', 'How the Launcher looks and starts.', async (again) => {
-    const [theme, node] = await Promise.all([ask('themeGet'), ask('nodeStatus')]);
+    const [theme, node, spelling] = await Promise.all([ask('themeGet'), ask('nodeStatus'), ask('spellingGet')]);
     state.node = node;
     return [rows(
         setting('Colours', 'As on your computer, or always the same.', choice('Colours', [['system', 'As the computer'], ['light', 'Light'], ['dark', 'Dark']], theme.theme || 'system', async (v) => wrongOf(await ask('themeSet', v)))),
         setting('Screens', 'Simple: your chat and your models. All: also a Coordinator, its computers and your organisation. Nothing is turned off.',
             choice('Screens', [['simple', 'Simple'], ['advanced', 'All']], state.viewLevel, async (v) => { await setViewLevel(v); })),
+        ...spellingLines(spelling, again),
         setting('Work while the Launcher is closed', node.service ? 'A small program in the background answers other programs, also after a restart of the computer.'
             : 'Your models answer other programs only while the Launcher is open. A small program in the background can do it always. Your computer asks for your password.',
         node.service ? chip('On', 'good') : action('Turn on', async () => {
