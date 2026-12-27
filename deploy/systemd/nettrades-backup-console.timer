@@ -1,0 +1,19 @@
+# =============================================================================
+# FILE: deploy/systemd/nettrades-backup-console.timer
+# PURPOSE:
+#   Starts nettrades-backup-console.service every minute (#636), and not a
+#   second time while it makes a backup.
+# SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
+# Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
+# =============================================================================
+[Unit]
+Description=NETTRADES backup page, every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+Unit=nettrades-backup-console.service
+
+[Install]
+WantedBy=timers.target

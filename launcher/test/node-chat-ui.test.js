@@ -19,10 +19,11 @@ const fnBody = (name, source = html) => {
 test('chat sends to this computer\'s Node when a local model is selected', () => {
     // Streamed (#347): text as it is written, then the whole answer.
     const local = fnBody('async function fromThisComputer(').slice(0, 1600);
-    assert.match(local, /window\.api\.nodeChatStream\(id, body\)/);
-    assert.match(local, /window\.api\.onNodeChatText\(/);
+    assert.match(local, /asWritten\(msg, \(id\) => window\.api\.nodeChatStream\(id, body\)\)/);
+    assert.match(fnBody('async function asWritten(').slice(0, 900), /window\.api\.onChatText\(/);
     assert.doesNotMatch(html, /window\.api\.nodeChat\(/, 'the complete-answer call is gone');
-    assert.match(fnBody('async function fromTheCoordinator('), /window\.api\.chatInvoke\(/, 'the Coordinator agent stays available');
+    assert.match(fnBody('async function fromTheCoordinator(').slice(0, 900), /asWritten\(msg, \(id\) => window\.api\.coordinatorChatStream\(id, body\)\)/);
+    assert.match(fnBody('async function fromTheAgents('), /window\.api\.chatInvoke\(/, 'the agents of the Coordinator stay available');
     assert.match(fnBody('async function answer('), /if \(isLocal\(\)\) await fromThisComputer\(msg, messages\);/);
 });
 
@@ -65,7 +66,7 @@ test('every element the formatter makes has its style (#416)', () => {
 test('Stop replaces Send while an answer is written, and opening another chat stops it first (#347)', () => {
     const draw = fnBody('function draw(', chatView).slice(0, 1600);
     assert.match(draw, /const stops = !!state\.chatStreamId;\s*ui\.stop\.style\.display = stops \? '' : 'none';\s*ui\.send\.style\.display = stops \? 'none' : '';/);
-    assert.match(fnBody('async function stop(', chatView), /window\.api\.nodeChatStop\(state\.chatStreamId\)/);
+    assert.match(fnBody('async function stop(', chatView), /window\.api\.chatStop\(state\.chatStreamId\)/);
     assert.match(fnBody('function show(', chatView), /if \(state\.chatStreamId\) stop\(\);/);
 });
 
@@ -73,13 +74,15 @@ test('the main process streams with the fit check, the update hold and a stream 
     const main = require('./page-source').mainSource();
     const i = main.indexOf("registerSafe('node-chat-stream'");
     assert.ok(i > 0);
-    const h = main.slice(i, main.indexOf("registerSafe('node-chat-stop'", i));
-    assert.match(h, /CHAT_STREAM_ID_RE\.test\(id\)/);
+    const h = main.slice(i, main.indexOf('\n});', i));
+    const streams = fs.readFileSync(path.join(__dirname, '..', 'main', 'chat-streams.js'), 'utf8');
+    assert.match(h, /streamTo\(event\.sender, id, /);
+    assert.match(streams, /async function streamTo\(sender, id, ask\) \{\s*if \(typeof id !== 'string' \|\| !STREAM_ID_RE\.test\(id\)\) return/);
     assert.ok(h.indexOf('nodeAdmissionGate(body.model)') < h.indexOf('chatStream(body'), 'fit check before the chat');
     assert.match(h, /chatBegan\(\);/);
     assert.match(h, /finally \{\s*chatEnded\(\);/);
-    assert.match(h, /sender\.send\('node-chat-text', \{ id, text: pending, reasoning: pendingThink \}\)/);
+    assert.match(streams, /sender\.send\('chat-text', \{ id, text, reasoning \}\)/);
     assert.match(main, /const chatBegan = \(\) => \{ nodeChatsInFlight \+= 1; \}|function chatBegan\(\) \{\s*nodeChatsInFlight \+= 1/);
-    assert.doesNotMatch(h, /\.token\b|readToken|Authorization/, 'the handler never handles the token');
+    assert.doesNotMatch(h + streams, /\.token\b|readToken|Authorization/, 'the handler never handles the token');
     assert.doesNotMatch(main, /registerSafe\('node-chat',/, 'the complete-answer handler is gone');
 });

@@ -95,16 +95,12 @@ class _Boom:
 
 
 @pytest.fixture()
-def failing_admin(admin_mod, monkeypatch, tmp_path):
+def failing_admin(admin_mod, monkeypatch):
     async def exec_raises(*a, **k):
         raise RuntimeError(SECRET)
 
     monkeypatch.setattr(admin_mod.asyncio, "create_subprocess_exec", exec_raises)
     monkeypatch.setattr(admin_mod.httpx, "AsyncClient", _Boom)
-    backups = tmp_path / "backups"
-    backups.mkdir()
-    (backups / "nettrades-backup-1.tar.gz").write_bytes(b"x")
-    monkeypatch.setenv("BACKUP_DIR", str(backups))
     api = FastAPI()
     api.include_router(admin_mod.router)
     # As the sign-in makes it.
@@ -123,8 +119,6 @@ ADMIN_CALLS = [
     ("post", "/admin/api/cluster/8/stop", None),
     ("get", "/admin/api/routing", None),
     ("post", "/admin/api/voice/test", None),
-    ("post", "/admin/api/backup/run", None),
-    ("post", "/admin/api/restore", {"backup_path": "nettrades-backup-1.tar.gz"}),
 ]
 
 

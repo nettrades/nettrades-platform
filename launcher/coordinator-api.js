@@ -10,13 +10,16 @@
 //   (model-rule.js): the panel asks for one of the requests on a short list,
 //   and gets the Coordinator's answer as it is.
 //
-//   The page never receives the key. An error is a short message that never
+//   Who asks is the person who is signed in (sign-in.js), or this Launcher
+//   with the Coordinator's key. The page never receives the key or a token. An error is a short message that never
 //   repeats a request header: the Coordinator's own words, or the kind of
 //   network failure.
 // SPDX-License-Identifier: LicenseRef-NETTRADES-SourceAvailable-1.0 OR LicenseRef-NETTRADES-Commercial
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 'use strict';
+
+const { SignInError } = require('./sign-in');
 
 const NO_ANSWER_AFTER_MS = 10_000;
 
@@ -28,28 +31,39 @@ function reason(data) {
     return typeof said === 'string' ? said.slice(0, 300) : '';
 }
 
+/** Whether this Launcher administers a Coordinator: it has its key, or somebody is signed in who may. */
+const leads = (deps) => !!(deps.session ? deps.session.leads : deps.apiKey);
+
+/** The headers that say who asks: this Launcher's key, and the person. */
+function whoAsks({ apiKey, person }) {
+    // A header holds only ASCII; a name can have any letters.
+    return { 'X-API-Key': apiKey, ...(person && { 'X-NETTRADES-On-Behalf-Of': encodeURIComponent(person) }) };
+}
+
 /**
- * deps: { fetch, baseUrl, apiKey, person, waitMs }; waitMs is for a request
+ * deps: { fetch, baseUrl, waitMs }, and who asks: { session }, somebody who
+ * is signed in (sign-in.js), or { apiKey, person }. waitMs is for a request
  * that takes longer than others. A promise of { ok: true, status, data }, or
  * { ok: false, error, status, data } where status and data are missing when
  * the Coordinator didn't answer.
  */
 async function call(deps, method, path, body) {
-    if (!deps.apiKey) {
-        return { ok: false, error: 'This Launcher has no key of a Coordinator. Only one that was started from the folder of the Coordinator has it.' };
-    }
-    const headers = { 'X-API-Key': deps.apiKey, Accept: 'application/json' };
-    // A header holds only ASCII; a name can have any letters.
-    if (deps.person) headers['X-NETTRADES-On-Behalf-Of'] = encodeURIComponent(deps.person);
-    const init = { method, headers, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS) };
-    if (body !== undefined) {
-        headers['Content-Type'] = 'application/json';
-        init.body = JSON.stringify(body);
-    }
+    if (!deps.session && !deps.apiKey) return { ok: false, error: 'You are not signed in to your organisation. Settings, General has the button.' };
+    const send = async (again) => {
+        const who = deps.session ? { Authorization: `Bearer ${await deps.session.token(again)}` } : whoAsks(deps);
+        return deps.fetch(`${deps.baseUrl}${path}`, {
+            method, signal: AbortSignal.timeout(deps.waitMs || NO_ANSWER_AFTER_MS),
+            headers: { ...who, Accept: 'application/json', ...(body !== undefined && { 'Content-Type': 'application/json' }) },
+            ...(body !== undefined && { body: JSON.stringify(body) }),
+        });
+    };
     let resp;
     try {
-        resp = await deps.fetch(`${deps.baseUrl}${path}`, init);
+        resp = await send(false);
+        // A refused request did nothing, so it can be asked again, once.
+        if (deps.session && resp.status === 401) resp = await send(true);
     } catch (e) {
+        if (e instanceof SignInError) return { ok: false, error: `${e.message[0].toUpperCase()}${e.message.slice(1)}.` };
         const why = (e && (e.cause && e.cause.code)) || (e && e.name) || 'network error';
         return { ok: false, error: `The Coordinator can't be reached (${String(why).slice(0, 60)}).` };
     }
@@ -109,6 +123,10 @@ const PASSED_ON = Object.freeze([
     ['POST', 'governance/fairness/sets'],
     ['PUT', 'governance/fairness/sets/fst_[0-9A-Z]{26}'],
     ['DELETE', 'governance/fairness/sets/fst_[0-9A-Z]{26}'],
+    ['GET', 'mail'],
+    ['PUT', 'mail/(server|sender)'],
+    ['DELETE', 'mail/server'],
+    ['POST', 'mail/test'],
     ['GET', 'connections'],
     ['POST', 'connections'],
     ['PUT', 'connections/[a-z0-9][a-z0-9-]{0,62}'],
@@ -123,8 +141,18 @@ const PASSED_ON = Object.freeze([
     ['POST', 'conversation-rules/preview'],
     ['POST', 'conversation-rules/holds'],
     ['POST', 'conversation-rules/holds/hld_[0-9A-Z]{26}/(end|go-on)'],
+    ['GET', 'nodes'],
+    ['GET', 'rpc-models'],
+    ['GET', 'rpc-clusters'],
+    ['POST', 'rpc-clusters'],
+    ['PATCH', 'rpc-clusters/[0-9]{1,18}'],
+    ['DELETE', 'rpc-clusters/[0-9]{1,18}'],
+    ['PUT', 'rpc-clusters/[0-9]{1,18}/members'],
     ['GET', 'node-policy'],
     ['PUT', 'node-policy'],
+    ['GET', 'backups'],
+    ['POST', 'backups/orders'],
+    ['DELETE', 'backups/orders'],
     ['GET', 'updates'],
     ['PUT', 'updates/settings'],
     ['PUT', 'updates/approval'],
@@ -161,7 +189,9 @@ async function passOn(deps, { method, path, body } = {}) {
     const known = url && url.origin === 'http://coordinator'
         && PASSED_ON.some(([m, p]) => m === method && new RegExp(`^/${p}$`).test(url.pathname));
     if (!known) return { ok: false, error: 'The Launcher does not pass this request on.' };
-    return call(deps, method, url.pathname + url.search, body);
+    // A change of a cluster waits for the Coordinator's look at its engine.
+    const waitMs = url.pathname.startsWith('/rpc-clusters/') ? 30_000 : deps.waitMs;
+    return call({ ...deps, waitMs }, method, url.pathname + url.search, body);
 }
 
-module.exports = { call, passOn };
+module.exports = { call, passOn, whoAsks, leads };

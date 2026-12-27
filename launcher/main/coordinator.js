@@ -20,6 +20,7 @@ const { getWindow, registerSafe, logInfo } = require('./context');
 const { readEnvFile } = require('./coordinator-host');
 const { loadHubConfig } = require('./server-address');
 const { nodeCall } = require('./node');
+const signIn = require('./sign-in');
 const { readGpus } = require('./computer');
 
 // What the Coordinator says about its cluster (Computers, Cluster), its AI
@@ -37,8 +38,15 @@ function getLangGraphApiKey() {
     return readEnvFile().LANGGRAPH_API_KEY || '';
 }
 
-// The Coordinator that this Launcher administers, and who uses the Launcher.
+// The Coordinator, and who asks it: the person who is signed in (sign-in.js),
+// with their own roles, or a Launcher that runs from the Coordinator's folder,
+// with its key.
 function coordinatorDeps() {
+    const session = signIn.current();
+    return session ? { fetch, baseUrl: session.base, session } : keyDeps();
+}
+
+function keyDeps() {
     let person = '';
     try { person = os.userInfo().username; } catch (_) { /* an account without a name */ }
     return { fetch, baseUrl: getLangGraphUrl(), apiKey: getLangGraphApiKey(), person };
@@ -214,4 +222,4 @@ registerSafe('chat-invoke', async (_evt, opts) => {
     }
 });
 
-module.exports = { coordinatorDeps, getLangGraphUrl, getLangGraphApiKey };
+module.exports = { coordinatorDeps, keyDeps };

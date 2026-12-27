@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[3]
 
@@ -35,6 +36,11 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+  # backup.sh and restore.sh read and write volumes with this image.
+  valkey:
+    image: VALKEY_IMAGE
+    init: true
+    command: ["sleep", "infinity"]
   app:
     image: alpine:3.20
     command: ["sleep", "infinity"]
@@ -45,6 +51,12 @@ volumes:
   postgres_data: {}
   app_data: {}
 """
+
+
+def platforms(service: str) -> str:
+    """The image that the platform's own Compose file has for a service."""
+    compose = (REPO / "deploy/docker/docker-compose.yaml").read_text()
+    return yaml.safe_load(compose)["services"][service]["image"]
 
 
 def _docker_ok() -> bool:
@@ -110,7 +122,9 @@ def stack(tmp_path):
     shutil.copytree(REPO / "scripts/lib", root / "scripts/lib")
     dd = root / "deploy/docker"
     (dd / "dynamo-data/models").mkdir(parents=True)
-    (dd / "docker-compose.yaml").write_text(COMPOSE)
+    (dd / "docker-compose.yaml").write_text(
+        COMPOSE.replace("VALKEY_IMAGE", platforms("valkey"))
+    )
     (dd / ".env").write_text("POSTGRES_PASSWORD=test-pw\n")
     s = Stack(root)
     # A volume that only shares the SHORT name with the project's app_data.
@@ -213,7 +227,11 @@ def test_backup_then_restore_returns_to_a_working_state_and_keeps_models(
     # A safety dump of the state before the restore is kept next to the backup.
     assert list(bk.glob("pre-restore-*.sql.gz"))
     states = s.compose("ps", "--format", "{{.Service}} {{.State}}").stdout.split("\n")
-    assert sorted(x for x in states if x) == ["app running", "postgres running"]
+    assert sorted(x for x in states if x) == [
+        "app running",
+        "postgres running",
+        "valkey running",
+    ]
 
 
 def test_backup_refuses_to_start_without_enough_free_space(stack, tmp_path):
@@ -308,7 +326,11 @@ def test_restore_with_a_recovery_kit_puts_the_key_files_back(stack, tmp_path):
     assert r.returncode != 0 and "Nothing was changed" in r.stdout + r.stderr
     assert not (s.dd / "secrets").exists()
     states = s.compose("ps", "--format", "{{.Service}} {{.State}}").stdout.split("\n")
-    assert sorted(x for x in states if x) == ["app running", "postgres running"]
+    assert sorted(x for x in states if x) == [
+        "app running",
+        "postgres running",
+        "valkey running",
+    ]
 
     s.env["NETTRADES_RECOVERY_PASSPHRASE_FILE"] = str(pf)
     r = s.script("restore.sh", str(archive), "--auto", "--recovery-kit", str(kit))

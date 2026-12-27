@@ -750,6 +750,14 @@ class Exchange:
         """The engine that is serving, for the log."""
         return self.plan.placements[self.record.attempts - 1]
 
+    @property
+    def answered_by(self) -> dict:
+        """The model that answers and where it runs, for the caller. An engine
+        is not named: that is the administrator's to know."""
+        engine = self._tried()
+        where = "registered_engine" if engine.kind == "provider" else "own_computers"
+        return {"model": engine.model, "where": where}
+
     async def close(self) -> None:
         """Release the engine's connection and the place in the queue."""
         stack, self._stack = self._stack, None
@@ -771,6 +779,20 @@ def models_to_ask_for(workspace_id: Optional[str] = None) -> str:
         return "There is no model yet: ask your administrator"
     more = ", ..." if len(names) > NAMED_MODELS else ""
     return f"Ask for one of: {', '.join(names[:NAMED_MODELS])}{more}"
+
+
+def wants_the_engine(body: dict) -> bool:
+    """Whether a request asks who answers it: {"nettrades": {"answered_by":
+    true}}. The question leaves the body: no engine is sent it."""
+    more = body.get("nettrades")
+    if not isinstance(more, dict) or "answered_by" not in more:
+        return False
+    wants = more.pop("answered_by")
+    if not more:
+        del body["nettrades"]
+    if not isinstance(wants, bool):
+        raise BadRequest("'nettrades.answered_by' must be true or false")
+    return wants
 
 
 def model_list(workspace_id: Optional[str] = None) -> dict:

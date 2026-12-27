@@ -54,9 +54,14 @@ logger = logging.getLogger(__name__)
 SELF_AUTHENTICATED_PATHS = frozenset({"/nodes/heartbeat", "/nodes/enrol"})
 
 
+# Where people sign in (routes/sign_in.py): asked before anybody has a token.
+WHERE_TO_SIGN_IN = "/.well-known/oauth-protected-resource"
+
+
 def _public_paths() -> frozenset:
     extra = os.getenv("AUTH_PUBLIC_PATHS", "")
-    paths = {"/health", "/ready"}  # liveness and readiness probes
+    # liveness and readiness probes
+    paths = {"/health", "/ready", WHERE_TO_SIGN_IN}
     paths.update(p.strip() for p in extra.split(",") if p.strip())
     return frozenset(paths)
 

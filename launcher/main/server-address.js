@@ -133,13 +133,16 @@ registerSafe('get-server-url', () => {
     return PROXY_URL;
 });
 
-registerSafe('save-server-url', async (event, url) => {
+/** Makes this the Coordinator's address, once it is checked and, where it is a new one, confirmed. */
+async function chooseServerUrl(url) {
     if (!url) return { success: false, error: 'No URL provided' };
     const approved = await approveServiceUrl('server URL', PROXY_URL, url);
     if (approved.error) return { success: false, error: approved.error };
     PROXY_URL = approved.url;
     saveProxyUrlToConfig(PROXY_URL);
     return { success: true };
-});
+}
 
-module.exports = { currentServerUrl: () => PROXY_URL, loadProxyUrlFromConfig, loadHubConfig };
+registerSafe('save-server-url', (_event, url) => chooseServerUrl(url));
+
+module.exports = { currentServerUrl: () => PROXY_URL, chooseServerUrl, loadProxyUrlFromConfig, loadHubConfig };

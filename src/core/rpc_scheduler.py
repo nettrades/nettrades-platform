@@ -54,7 +54,7 @@ import asyncio
 import logging
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Iterable, Mapping, Optional
 
 import httpx
@@ -284,7 +284,7 @@ class RPCScheduler:
         becomes of a request that comes now."""
         now = time.monotonic()
         order = cluster_engine.ordered()
-        engine = await cluster_engine.look()
+        engine = self._named(cluster, await cluster_engine.look())
         same = (order.file, order.model) == (cluster["model_file"], cluster["model"])
         runs = same and engine.state in (STARTING, READY)
         if runs and now - self._started < REPORT_WITHIN_SECONDS:
@@ -321,6 +321,21 @@ class RPCScheduler:
             self.why = ""  # it waited for computers, and they are there now
         self._order(cluster, model, workers)
         return State(STARTING)
+
+    def _named(self, cluster: dict, engine: State) -> State:
+        """The engine's state, with the names of the computers in the reason:
+        those that it couldn't reach, or else those that aren't there now."""
+        if engine.state != FAILED:
+            return engine
+        used = cluster_engine.ordered().workers
+        nodes = [(n, {w.address for w in offers(n)}) for n in self._nodes(cluster)]
+        gone = [n for n, its in nodes if its & set(engine.missing)] or [
+            n for n, its in nodes if its & set(used) and not n.is_healthy
+        ]
+        if not gone:
+            return engine
+        names = ", ".join(sorted({n.hostname for n in gone}))
+        return replace(engine, why=f"{engine.why}: {names}")
 
     async def _works_now(self, cluster, order, engine, online, now: float) -> None:
         """The engine is ready: keep what it uses, the first time, and forget
@@ -498,7 +513,8 @@ class RPCScheduler:
         now, for the API."""
         order, engine = cluster_engine.Order(), cluster_engine.State()
         if cluster["running"]:
-            order, engine = cluster_engine.ordered(), await cluster_engine.look(client)
+            order = cluster_engine.ordered()
+            engine = self._named(cluster, await cluster_engine.look(client))
         live = {n.node_id: n for n in self._nodes(cluster)}
         computers = []
         for m in await cluster_store.workers(cluster_store.pool(), cluster["id"]):

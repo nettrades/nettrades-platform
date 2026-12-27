@@ -519,7 +519,7 @@ def test_a_put_that_cannot_be_saved_returns_an_error_and_the_mode_in_force(
             c.put("/operational-mode", headers=KEY, json={"mode": "hybrid"}).status_code
             == 200
         )
-        execute(infra, "DROP TABLE nettrades_operational_mode_change CASCADE")
+        execute(infra, "ALTER TABLE nettrades_operational_mode_change RENAME TO away")
         r = c.put("/operational-mode", headers=KEY, json={"mode": "cloud"})
         assert r.status_code == 503
         assert r.json()["detail"]["mode_in_force"] == "hybrid"

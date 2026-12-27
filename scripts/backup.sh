@@ -209,7 +209,7 @@ for key in $(compose_volume_keys); do
     [[ "$key" == "$PG_VOLUME_KEY" ]] && continue
     vol=$(volume_for_key "$PROJECT" "$key")
     [[ -z "$vol" ]] && continue
-    b=$(docker_cmd run --rm -v "$vol:/data:ro" alpine du -sb /data 2>/dev/null | cut -f1 || true)
+    b=$(in_volume "$vol:/data:ro" du -sb /data 2>/dev/null < /dev/null | cut -f1 || true)
     estimate=$(( estimate + ${b:-0} ))
 done
 if [[ -d deploy/docker/dynamo-data ]]; then
@@ -299,7 +299,7 @@ for key in $(compose_volume_keys); do
     fi
     # tar runs in a container (root can read every file) and writes to
     # stdout, so the archive belongs to this user and keeps umask 077.
-    if docker_cmd run --rm -v "$vol:/data:ro" alpine tar czf - -C /data . > "$BACKUP_PATH/volumes/$key.tar.gz"; then
+    if in_volume "$vol:/data:ro" tar czf - -C /data . < /dev/null > "$BACKUP_PATH/volumes/$key.tar.gz"; then
         log_success "  Volume $vol backed up as $key ($(du -h "$BACKUP_PATH/volumes/$key.tar.gz" | cut -f1))"
     else
         log_error "  Failed to back up volume $vol. No backup was made."
@@ -317,8 +317,8 @@ mkdir -p "$BACKUP_PATH/config"
 # Bind-mounted data, archived from inside the directory ("./..."; format 2).
 # Model files are excluded and listed in models-manifest.tsv instead.
 if [[ -d deploy/docker/dynamo-data ]]; then
-    if docker_cmd run --rm -v "$PROJECT_ROOT/deploy/docker/dynamo-data:/data:ro" alpine \
-        tar czf - -C /data --exclude=./models --exclude=./embedder . > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
+    if in_volume "$PROJECT_ROOT/deploy/docker/dynamo-data:/data:ro" \
+        tar czf - -C /data --exclude=./models --exclude=./embedder . < /dev/null > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
         log_success "  dynamo-data (bind mount) backed up"
     else
         log_error "  Failed to back up dynamo-data. No backup was made."
@@ -430,14 +430,21 @@ fi
 # whether off-host upload is enabled.
 METRIC_DIR="$PROJECT_ROOT/deploy/docker/node-exporter-textfile"
 mkdir -p "$METRIC_DIR"
+MADE_AT="$(date +%s)"
+UPLOADED_AT="$(sed -n 's/^nettrades_backup_last_upload_timestamp \([0-9]*\)$/\1/p' "$METRIC_DIR/nettrades_backup.prom" 2>/dev/null || true)"
 # Written beside it and renamed, so nobody reads half of it. The exporter runs
 # as another user, so this file, which holds no secret, is readable for all.
-{
-    echo "nettrades_backup_last_success_timestamp $(date +%s)"
-    echo "nettrades_backup_size_bytes $(stat -c %s "$BACKUP_DIR/$ARCHIVE")"
-} > "$METRIC_DIR/nettrades_backup.prom.new"
-chmod 644 "$METRIC_DIR/nettrades_backup.prom.new"
-mv "$METRIC_DIR/nettrades_backup.prom.new" "$METRIC_DIR/nettrades_backup.prom"
+# scripts/backup-console.py reads it for the administrator's page.
+write_metrics() {
+    {
+        echo "nettrades_backup_last_success_timestamp $MADE_AT"
+        echo "nettrades_backup_size_bytes $(stat -c %s "$BACKUP_DIR/$ARCHIVE")"
+        [[ -z "$UPLOADED_AT" ]] || echo "nettrades_backup_last_upload_timestamp $UPLOADED_AT"
+    } > "$METRIC_DIR/nettrades_backup.prom.new"
+    chmod 644 "$METRIC_DIR/nettrades_backup.prom.new"
+    mv "$METRIC_DIR/nettrades_backup.prom.new" "$METRIC_DIR/nettrades_backup.prom"
+}
+write_metrics
 log_info "Prometheus metric written to $METRIC_DIR/nettrades_backup.prom"
 
 # -----------------------------------------------------------------------------
@@ -455,7 +462,10 @@ if [[ "$REMOTE" == true ]]; then
         set +a
     fi
 
-    if [[ -z "${BACKUP_REPOSITORY:-}" ]]; then
+    if [[ -n "${BACKUP_REPOSITORY:-}" && "${BACKUP_UPLOAD:-true}" == false ]]; then
+        # Set by scripts/backup-console.py.
+        log_info "In 100% Sovereign AI nothing is sent to $BACKUP_REPOSITORY. This backup stays here."
+    elif [[ -z "${BACKUP_REPOSITORY:-}" ]]; then
         log_warning "BACKUP_REPOSITORY is not set in .env — skipping remote upload."
         log_info "Set BACKUP_REPOSITORY and BACKUP_PASSWORD in .env to enable off-host backup."
     elif [[ -z "${BACKUP_PASSWORD:-}" ]]; then
@@ -483,6 +493,8 @@ if [[ "$REMOTE" == true ]]; then
             --tag "date=$(date +%Y-%m-%d)" \
             "$BACKUP_DIR/$ARCHIVE"; then
             log_success "Remote upload complete"
+            UPLOADED_AT="$(date +%s)"
+            write_metrics
         else
             log_error "restic backup failed. The local archive is intact."
             exit 1

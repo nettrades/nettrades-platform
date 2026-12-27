@@ -19,6 +19,8 @@ const { rulesCoordinator } = require('./rules-stand-in');
 const conversationRulesStandIn = require('./conversation-rules-stand-in');
 const updatesStandIn = require('./updates-stand-in');
 const nodesStandIn = require('./nodes-stand-in');
+const backupsStandIn = require('./backups-stand-in');
+const clusterStandIn = require('./cluster-stand-in');
 const catalog = require('../model-catalog');
 const fit = require('../model-fit');
 const { recommend, hardwareSummary } = require('../first-run');
@@ -84,8 +86,10 @@ const ANSWERS = {
     listBackups: full ? yes({ backups: [{ name: 'nettrades-backup-20261226-020000.tar.gz', size: 412e6, created: Date.now() - 9 * HOUR }, { name: 'nettrades-backup-20261225-020000.tar.gz', size: 409e6, created: Date.now() - 33 * HOUR }] }) : { success: false, error: 'There is no Coordinator on this computer.' },
     listModels: yes({ canDownload: false, models: [] }), vpnPeers: full ? yes({ peers: [{ key: 'mL9b…EXAMPLE=', address: '10.10.10.4/32', seen: '1 minute, 4 seconds ago' }] }) : { success: false, error: '', command: 'sudo wg show' },
 
+    signInState: yes({ address: 'https://ai.example.org', waiting: false, ended: '', organisation: 'ai.example.org', remembered: true, person: full ? { id: 'prn_1', name: 'Ada', email: 'ada@example.org', roles: ['admin'], leads: true } : null }),
+
     // What a button does. The screens don't change: what they show is above.
-    operationalModeSet: yes(), openExternal: yes(), checkForUpdate: yes(), saveServerUrl: yes(), saveHubConfig: yes(),
+    operationalModeSet: yes(), openExternal: yes(), checkForUpdate: yes(), saveServerUrl: yes(), saveHubConfig: yes(), signInBegin: yes(), signInCancel: yes(), signOut: yes(),
     nodeLoadModel: yes(), nodeUnloadModel: yes(), nodeCatalogDownload: yes(), nodeDownloadPause: yes(), nodeDownloadRemove: yes(), nodeDownloadResume: yes(), nodeModelDelete: yes(),
     nodeKeyCreate: yes({ data: { key: 'ntk_example', id: '0000000000000002' } }), nodeKeyRevoke: yes(),
     startAllContainers: yes(), stopAllContainers: yes(), startContainer: yes(), stopContainer: yes(), restartContainer: yes(), vpnAddPeer: yes(), vpnRemovePeer: yes(),
@@ -103,14 +107,16 @@ for (const name of JSON.parse(process.env.NT_API_NAMES || '[]')) {
         return answer;
     };
 }
-for (const name of ['onDeployEvent', 'onNodeChatText', 'onUpdateStatus']) api[name] = () => () => {};
+for (const name of ['onDeployEvent', 'onChatText', 'onSignIn', 'onUpdateStatus']) api[name] = () => () => {};
 if (WORLD !== 'down') {
     api.deployPlan = async (request) => { const { text } = command(CATALOGUE, seen, request); const setup = CATALOGUE.setups.find((s) => s.id === request.setup); return { text, how: 'here', possible: true, fits: setup ? fits(setup, seen) : [] }; };
     api.coordinatorRequest = async ({ method, path: address, body }) => {
         if (address === '/conversation-access') return { ok: true, status: 200, data: { access: [], max_days: 90, may_change: true } };
         if (address.startsWith('/conversation-rules')) return { ok: true, status: 200, data: conversationRulesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
         if (address === '/node-policy') return { ok: true, status: 200, data: nodesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (address.startsWith('/backups')) return { ok: true, status: 200, data: backupsStandIn().answer(method, body && JSON.stringify(body))[0] };
         if (address.startsWith('/updates')) return { ok: true, status: 200, data: updatesStandIn().answer(method, address, body && JSON.stringify(body))[0] };
+        if (/^\/(rpc-|nodes)/.test(address)) return { ok: true, status: 200, data: clusterStandIn().answer(method, address, body)[0] };
         if (!/^\/(model-rules|router-policy|inference)/.test(address)) return { ok: false, status: 503, error: 'This part has no stand-in.' };
         const { status, data } = coordinator.answer(method, address, body);
         return { ok: status < 400, status, data };

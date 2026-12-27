@@ -13,5 +13,9 @@ understand.
 """
 
 from .odoo import Odoo
+from .smtp import Smtp
 
 ADAPTERS = {"odoo": Odoo}
+# What the platform itself uses. Nobody can connect these as a business system,
+# and agents can't ask them.
+OWN = {"smtp": Smtp}

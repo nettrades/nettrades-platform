@@ -8,6 +8,7 @@
 //     window.js             the window and its buttons
 //     screens.js            the view a person chose, and the welcome
 //     updates.js            the Launcher's own updates
+//     chat-streams.js       answers on their way to the page
 //
 //     node.js               the NODE's program on this computer
 //     node-rules.js         where models may come from, and what fits
@@ -15,7 +16,9 @@
 //     model-search.js       more models       node-settings.js  its settings
 //
 //     server-address.js     where the Coordinator is
+//     sign-in.js            who is signed in to it
 //     coordinator.js        what the Coordinator says
+//     coordinator-chat.js   a chat with one of its models
 //     join-tokens.js        tokens for computers that join it
 //
 //     coordinator-host.js   a Coordinator on this computer: files, .env, Docker
@@ -40,7 +43,7 @@ const { startNodeDaemon } = require('./main/node');
 const { useSavedTheme } = require('./main/screens');
 const { setupAutoUpdater, checkForUpdatesSafe } = require('./main/updates');
 const { loadProxyUrlFromConfig } = require('./main/server-address');
-for (const part of ['node-models', 'node-chat', 'node-chats', 'model-search', 'node-settings', 'coordinator', 'join-tokens',
+for (const part of ['node-models', 'node-chat', 'node-chats', 'model-search', 'node-settings', 'coordinator', 'coordinator-chat', 'join-tokens',
     'deploy', 'containers', 'backups', 'docker-models', 'vpn', 'computer']) require(`./main/${part}`);
 
 app.disableHardwareAcceleration(); // prevents SharedImage errors on WSL

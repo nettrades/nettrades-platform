@@ -67,7 +67,7 @@ const REQUESTS = {
     downloadSitesGet: 'download-sites-get',
     downloadSitesSet: 'download-sites-set',
     nodeChatStream: 'node-chat-stream',
-    nodeChatStop: 'node-chat-stop',
+    chatStop: 'chat-stop',
     nodeConversations: 'node-conversations',
     nodeConversation: 'node-conversation',
     nodeConversationSave: 'node-conversation-save',
@@ -83,10 +83,16 @@ const REQUESTS = {
     nodeWireGuardAction: 'node-wireguard-action',
 
     // A Coordinator, wherever it is (main/server-address.js, coordinator.js, join-tokens.js)
+    signInState: 'sign-in-state',
+    signInBegin: 'sign-in-begin',
+    signInCancel: 'sign-in-cancel',
+    signOut: 'sign-out',
     getServerUrl: 'get-server-url',
     saveServerUrl: 'save-server-url',
     getHubConfig: 'get-hub-config',
     saveHubConfig: 'save-hub-config',
+    coordinatorModels: 'coordinator-models',
+    coordinatorChatStream: 'coordinator-chat-stream',
     chatInvoke: 'chat-invoke',
     operationalModeGet: 'operational-mode-get',
     operationalModeSet: 'operational-mode-set',
@@ -131,7 +137,8 @@ const REQUESTS = {
 // that is called with the news, and returns one that ends it.
 const NEWS = {
     onDeployEvent: 'deploy-event',
-    onNodeChatText: 'node-chat-text',
+    onChatText: 'chat-text',
+    onSignIn: 'sign-in',
     onUpdateStatus: 'update-status',
 };
 

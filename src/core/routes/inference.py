@@ -209,6 +209,7 @@ async def _answer(
 
     asked, sources = body["messages"], None
     try:
+        names_engine = inference_api.wants_the_engine(body)
         documents = grounding.taken_from(body)
         if documents is not None:
             # A key is for the models only: what it may read is its owner's to
@@ -225,7 +226,7 @@ async def _answer(
             sources = await grounding.ground(pool, body, documents, caller.workspace_id)
             if turn is not None:
                 turn.sources = sources
-    except grounding.Invalid as e:
+    except (grounding.Invalid, inference_api.BadRequest) as e:
         return refusal(engine_errors.error_body(str(e), "invalid_request_error"), 422)
     except Exception:
         # Never an answer without the documents that were asked for.
@@ -300,8 +301,11 @@ async def _answer(
         if turn is not None:
             said = conversations.answer_of([result]) | {"request": request_id}
             await turn.keep(said, "complete")
-        if about(sources):
-            result = grounding.beside(result, about(sources))
+        beside = about(sources)
+        if names_engine:
+            beside["answered_by"] = exchange.answered_by
+        if beside:
+            result = grounding.beside(result, beside)
         return Response(result, media_type="application/json", headers=timed())
 
     # The first piece comes from whichever engine gives one. If it takes
@@ -319,6 +323,16 @@ async def _answer(
             if exchange.is_complete and turn.kept is None:
                 await keep("complete")
                 yield grounding.event(about(None))
+            yield piece
+
+    async def named(answer):
+        """The answer, and before its first piece who gives it. That is known
+        once an engine has begun: one that fails before is not named."""
+        told = False
+        async for piece in answer:
+            if not told and opening.done() and opening.exception() is None:
+                told = True
+                yield grounding.event({"answered_by": exchange.answered_by})
             yield piece
 
     async def cleanup():
@@ -349,6 +363,8 @@ async def _answer(
             raise failed
         return refusal(failed.error, failed.status, **failed.headers())
     answer = exchange.stream(opening)
+    if names_engine:
+        answer = named(answer)
     if turn is not None:
         answer = kept(answer)
     return _Stream(
