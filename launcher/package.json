@@ -190,13 +190,16 @@
         ]
       },
       {
-        "from": "../deploy/docker/",
-        "to": "deploy/docker/",
-        "filter": [
-          "docker-compose.yaml",
-          "catalogue.json",
-          ".env.example"
-        ]
+        "from": "../deploy/docker/docker-compose.yaml",
+        "to": "deploy/docker/docker-compose.yaml"
+      },
+      {
+        "from": "../deploy/docker/catalogue.json",
+        "to": "deploy/docker/catalogue.json"
+      },
+      {
+        "from": "../deploy/docker/.env.example",
+        "to": "deploy/docker/.env.example"
       }
     ],
     "publish": [
