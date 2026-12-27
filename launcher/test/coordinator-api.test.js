@@ -71,6 +71,6 @@ test("the Coordinator's reason comes back whole, without the key", async () => {
     assert.deepStrictEqual([r.ok, r.status, r.data], [false, 409, data]);
     assert.ok(!JSON.stringify(r).includes(KEY));
     const none = world({ key: '' });
-    assert.match((await passOn(none.deps, { method: 'GET', path: '/model-rules' })).error, /has no key of a Coordinator/);
+    assert.match((await passOn(none.deps, { method: 'GET', path: '/model-rules' })).error, /You are not signed in to your organisation/);
     assert.deepStrictEqual(none.asked, []);
 });

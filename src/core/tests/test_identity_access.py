@@ -193,12 +193,37 @@ def test_a_token_is_refused_on_routes_that_do_not_accept_sign_in(coordinator):
     t = bearer(token("adam"))
     assert client.get("/node-policy", headers=t).status_code == 200
     for method, path in [
-        ("GET", "/nodes"),
+        ("GET", "/nodes/1/health"),
         ("GET", "/assistants"),
         ("GET", "/cluster/1"),
     ]:
         r = client.request(method, path, headers=t, json={})
         assert r.status_code == 401, (method, path, r.status_code)
+
+
+def test_the_computers_and_the_answers_are_shown_to_who_may_look(coordinator):
+    client, infra = coordinator
+    for sub, role, status in (("olga", "operator", 200), ("mia", "member", 403)):
+        invite(infra, sub, role)
+        for path in ("/nodes", "/routing/events"):
+            r = client.get(path, headers=bearer(token(sub)))
+            assert r.status_code == status, (sub, path, r.text)
+
+
+def test_a_program_finds_out_where_to_sign_in(coordinator, monkeypatch):
+    client, _ = coordinator
+    path = "/.well-known/oauth-protected-resource"
+    monkeypatch.setenv("NETTRADES_WEB_URL", "https://ai.example.org/")
+    monkeypatch.setenv("NETTRADES_OIDC_ISSUER", ISSUER)
+    assert client.get(path).json() == {
+        "resource": "https://ai.example.org/api",
+        "authorization_servers": [ISSUER],
+        "bearer_methods_supported": ["header"],
+        "resource_name": "NETTRADES Coordinator",
+    }
+    assert client.post(path).status_code in (401, 405)
+    monkeypatch.delenv("NETTRADES_OIDC_ISSUER")
+    assert client.get(path).status_code == 404
 
 
 def test_refusals(coordinator):
@@ -274,6 +299,8 @@ def test_the_routes_that_accept_sign_in_are_exactly_these():
             ("POST", "/v1/chat/completions"),
             ("GET", "/v1/models"),
             ("POST", "/runs"),
+            ("GET", "/nodes"),
+            ("GET", "/routing/events"),
             ("GET", "/identity/me"),
             ("GET", "/identity/people"),
             ("GET", "/identity/people/{principal_id}/erasure"),

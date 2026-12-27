@@ -16,6 +16,7 @@
 //     model-search.js       more models       node-settings.js  its settings
 //
 //     server-address.js     where the Coordinator is
+//     sign-in.js            who is signed in to it
 //     coordinator.js        what the Coordinator says
 //     coordinator-chat.js   a chat with one of its models
 //     join-tokens.js        tokens for computers that join it

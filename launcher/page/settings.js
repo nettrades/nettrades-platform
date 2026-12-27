@@ -71,9 +71,10 @@ function spellingLines(r, again) {
 }
 
 views.settings = page('General', 'How the Launcher looks and starts.', async (again) => {
-    const [theme, node, spelling] = await Promise.all([ask('themeGet'), ask('nodeStatus'), ask('spellingGet')]);
+    const [theme, node, spelling, signedIn] = await Promise.all([ask('themeGet'), ask('nodeStatus'), ask('spellingGet'), ask('signInState')]);
     state.node = node;
     return [rows(
+        signedIn.success && signInRow(signedIn, again),
         setting('Colours', 'As on your computer, or always the same.', choice('Colours', [['system', 'As the computer'], ['light', 'Light'], ['dark', 'Dark']], theme.theme || 'system', async (v) => wrongOf(await ask('themeSet', v)))),
         setting('Screens', 'Simple: your chat and your models. All: also a Coordinator, its computers and your organisation. Nothing is turned off.',
             choice('Screens', [['simple', 'Simple'], ['advanced', 'All']], state.viewLevel, async (v) => { await setViewLevel(v); })),
@@ -87,6 +88,34 @@ views.settings = page('General', 'How the Launcher looks and starts.', async (ag
         }, '', { id: 'install-service' })),
         setting('Welcome', 'Looks at this computer again and recommends a model.', action('Show the welcome', () => showWelcome())))];
 });
+
+/**
+ * Signing in to the organisation (#377). The browser asks for the password;
+ * until it comes back, the button cancels.
+ */
+function signInRow(s, again) {
+    const { person } = s;
+    if (person) {
+        const roles = person.roles.filter((r) => r !== 'member');
+        return setting('Your organisation', `You are signed in to ${s.organisation} as ${person.name}${roles.length ? ` (${roles.join(', ')})` : ''}.${s.remembered ? '' : ' This computer has no keychain, so you sign in again after each start of the Launcher.'}`,
+            action('Sign out', async () => {
+                const r = await ask('signOut');
+                showToast(r.told ? 'You are signed out' : 'You are signed out here. The Coordinator could not be told, and forgets this sign-in within two weeks', r.told ? 'success' : 'warning', 9000);
+                await again();
+            }, '', { id: 'sign-out' }));
+    }
+    const address = h('input', { type: 'url', id: 'sign-in-address', 'aria-label': 'The web address of your organisation', placeholder: 'https://ai.example.org', value: s.address });
+    const enter = async () => {
+        const answer = ask('signInBegin', address.value.trim());
+        fill(line, h('span', { class: 'muted' }, 'Sign in on the page that opened in your browser.'), action('Cancel', () => ask('signInCancel'), '', { id: 'sign-in-cancel' }));
+        const r = await answer;
+        if (r.success) showToast(`You are signed in as ${r.person.name}`, 'success');
+        else if (!/cancelled/.test(r.error)) showToast(`Not signed in: ${reason(r)}`, 'error', 12000);
+        await again();
+    };
+    const line = h('div', { class: 'buttons' }, address, action('Sign in', enter, 'btn-primary', { id: 'sign-in' }));
+    return setting('Your organisation', s.ended ? `${s.ended[0].toUpperCase()}${s.ended.slice(1)}.` : 'Sign in with the address that you open in the browser. Without an organisation you don\'t need this.', line);
+}
 
 // ─── Updates ─────────────────────────────────────────────────────────────────
 
