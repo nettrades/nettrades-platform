@@ -1267,8 +1267,10 @@ EOF
 
         # Build for Linux
         log_info "Building Linux launcher..."
+        local built=true
         npm run build:linux || {
-            log_warning "Linux build failed. Skipping."
+            log_warning "The Linux package of the Launcher couldn't be built. The Coordinator doesn't need it."
+            built=false
         }
 
         # Build for Windows — gated behind WITH_WINDOWS_LAUNCHER because the
@@ -1279,11 +1281,16 @@ EOF
             log_info "Building Windows launcher (requires Wine)..."
             npm run build:win || {
                 log_warning "Windows build failed. Wine may not be properly configured."
+                built=false
             }
         else
             log_info "Skipping Windows launcher build (set WITH_WINDOWS_LAUNCHER=true to enable)."
         fi
-        log_success "Launcher build completed"
+        if $built; then
+            log_success "Launcher build completed"
+        else
+            log_warning "To try again: cd $launcher_dir && npm run build:linux"
+        fi
         cd "$PROJECT_ROOT"
     }
 

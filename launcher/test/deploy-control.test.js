@@ -277,5 +277,12 @@ test('the Launcher runs no Compose and reads no .env for this, and ships the lis
     assert.ok(!/run-install|run-quick-setup|set-tenant-config|nettrades-setup\.sh', 'all'/.test(main));
     const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
     for (const f of ['deploy-control.js', 'deploy-view.js', 'deploy-view.css']) assert.ok(build.files.includes(f), f);
-    assert.ok(build.extraResources.some((r) => r.filter.includes('catalogue.json')));
+    // One by one: a folder here is searched by electron-builder from top to bottom, and on a
+    // Coordinator deploy/docker holds folders of the services that only they can read.
+    const taken = build.extraResources.filter((r) => r.from.startsWith('../deploy/'));
+    assert.deepEqual(taken.map((r) => r.to), ['docker-compose.yaml', 'catalogue.json', '.env.example'].map((f) => `deploy/docker/${f}`));
+    for (const r of taken) {
+        assert.equal(r.from, `../${r.to}`);
+        assert.ok(fs.statSync(path.join(__dirname, '..', r.from)).isFile(), r.from);
+    }
 });
