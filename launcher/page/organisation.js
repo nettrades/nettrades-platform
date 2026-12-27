@@ -8,7 +8,7 @@
 // Copyright (c) 2026 NETTRADES LIMITED (UK Company No. 08160657). All rights reserved.
 // =============================================================================
 /* global h, fill, views, head, empty, ask, reason, operationalMode, webInstead, problem, switchTab,
-   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList */
+   ModelRule, PeopleAdmin, WorkspacesAdmin, ExpertsAdmin, KeysAdmin, ConnectionsAdmin, UsageView, FairnessAdmin, FirstPage, SettingsList, ConversationsAdmin, UpdatesAdmin */
 
 async function callCoordinator(method, path, body) {
     const r = await ask('coordinatorRequest', { method, path, body });
@@ -37,5 +37,7 @@ views['org-models'] = organisation('Models and mode', 'Where questions may go, a
 views['org-people'] = organisation('People', 'Who is in your organisation, the workspaces that they share, and the experts that they can ask.', () => [PeopleAdmin, WorkspacesAdmin, ExpertsAdmin]);
 views['org-keys'] = organisation('API keys', 'Programs use your AI with a key. Each belongs to a person or to a machine.', () => [KeysAdmin]);
 views['org-connections'] = organisation('Connections', 'The business systems that the AI may ask, for whom, and about what.', () => [ConnectionsAdmin]);
+views['org-conversations'] = organisation('Conversations', 'How long people’s conversations are kept, and who may delete them.', () => [ConversationsAdmin]);
 views['org-usage'] = organisation('Usage and fairness', 'How much the models are used, and whether they treat people alike.', () => [UsageView, FairnessAdmin]);
+views['org-updates'] = organisation('Updates', 'The Coordinator keeps itself up to date. A new major version waits for you.', () => [UpdatesAdmin]);
 views['org-settings'] = organisation('Settings', 'The first page that people see, and every setting of the Coordinator.', () => [FirstPage, SettingsList]);

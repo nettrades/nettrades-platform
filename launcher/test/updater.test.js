@@ -111,6 +111,23 @@ test('Restart now waits for a running chat or model download', () => {
     assert.match(h.slice(0, 500), /await nodeBusy\(\)[\s\S]*still running/);
 });
 
+test('a person is asked before a new major version, and only then (#602)', () => {
+    const ask = (version, approved, current = '1.4.0') => up.askFirst({ current, version, approved });
+    assert.deepStrictEqual(['1.4.1', '1.5.0', '1.99.0'].map((v) => ask(v)), [false, false, false]);
+    assert.strictEqual(ask('2.0.0'), true);
+    assert.strictEqual(ask('2.0.0', 2), false, 'they said yes');
+    assert.strictEqual(ask('2.1.0', 2), false, 'and it was for version 2');
+    assert.strictEqual(ask('3.0.0', 2), true, 'not for version 3');
+    assert.strictEqual(ask('1.0.0', undefined, '0.9.0'), true);
+    assert.strictEqual(ask('new'), true, 'a version that is not one is not taken without a word');
+    // Nothing is downloaded before that decision, and only what waits can be approved.
+    assert.match(mainSrc, /autoUpdater\.autoDownload = false;/);
+    assert.strictEqual(mainSrc.match(/autoUpdater\.downloadUpdate\(\)/g).length, 1);
+    const found = mainSrc.slice(mainSrc.indexOf("autoUpdater.on('update-available'"));
+    assert.match(found.slice(0, found.indexOf('\n    });')), /askFirst\([\s\S]*return;[\s\S]*download\(version\)/);
+    assert.match(mainSrc.slice(mainSrc.indexOf("registerSafe('update-approve'")).slice(0, 300), /status !== 'waiting' \|\| version !== updateState\.version/);
+});
+
 test('the notice timer only sends the notice', () => {
     const f = mainSrc.slice(mainSrc.indexOf('function sendUpdateNoticeIfDue('));
     const body = f.slice(0, f.indexOf('\n}\n'));

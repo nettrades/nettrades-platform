@@ -281,6 +281,30 @@ def test_the_agents_answer_in_the_same_form():
         assert json.loads(event)["error"]["message"].startswith("the agents could not")
 
 
+def test_a_question_of_a_conversation_says_where_it_belongs():
+    picture = {"type": "image_url", "image_url": {"url": "data:,x"}}
+    parts = [{"type": "text", "text": "Look"}, picture]
+    about = {"id": "cnv_1", "parent": 2, "files": ["a.png"]}
+    question = {"messages": [{"role": "user", "content": parts}], "conversation": about}
+    numbers = {"conversation": {"id": "cnv_1", "question": 3, "answer": 4}}
+    said = {"messages": [{"role": "assistant", "content": "Hi"}], "nettrades": numbers}
+    out, asked = run(
+        ask({**question, "documents": True}),
+        ask({**question, "agents": True}, (200, {}, json.dumps(said))),
+        # One that is answered again has no message.
+        ask({"messages": [], "conversation": {"id": "cnv_1", "parent": 3}}),
+    )
+    assert asked[0][3]["nettrades"] == {"conversation": about, "documents": {}}
+    # The Coordinator keeps the picture, also when the agents can't see it.
+    assert asked[1][3] == {
+        "messages": question["messages"],
+        "nettrades": {"conversation": about},
+    }
+    first = json.loads(out[1][2].split("\n\n")[0].removeprefix("data: "))
+    assert first == {"choices": [], "nettrades": numbers}
+    assert asked[2][3]["messages"] == []
+
+
 def test_when_the_browser_goes_away_the_model_stops_writing():
     before_the_first_word, in_the_middle = drive(_LEAVING)
     assert before_the_first_word == [[], 1]

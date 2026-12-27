@@ -52,7 +52,7 @@ SERVICE_ACCOUNT_NAME_MAX = 100
 SCOPED_ROLE = "nettrades_workspace_scope"
 # inv: invitations (#261); key: application keys (#179); wgp: WireGuard peers (#265);
 # ntf: notifications (#266); fil, fky: files and their keys (#274);
-# fld, rev: subjects and items of the expert loop (#238)
+# fld, rev: subjects and items of the expert loop (#238); cnv: conversations (#643)
 PREFIXES = (
     "tnt",
     "wsp",
@@ -66,12 +66,14 @@ PREFIXES = (
     "fld",
     "rev",
     "fst",
+    "cnv",
+    "hld",
 )
 DEFAULT_WORKSPACE_NAME = "Default"
 
 _CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 _ID = re.compile(
-    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst)_[0-9A-HJKMNP-TV-Z]{26}$"
+    r"^(tnt|wsp|prn|inv|key|wgp|ntf|fil|fky|fld|rev|fst|cnv|hld)_[0-9A-HJKMNP-TV-Z]{26}$"
 )
 
 
@@ -684,5 +686,20 @@ async def workspace_scope(conn, workspace_id: str):
     await conn.execute(f"SET LOCAL ROLE {SCOPED_ROLE}")
     await conn.execute(
         "SELECT set_config('nettrades.workspace_id', %s, true)", (workspace_id,)
+    )
+    yield conn
+
+
+@contextlib.asynccontextmanager
+async def person_scope(conn, principal_id: str):
+    """Limit the rest of the current transaction to what belongs to one
+    person, as workspace_scope() does it for a workspace. Nothing of any
+    workspace is visible."""
+    principal_id = _check_id(principal_id, "prn", "principal_id")
+    if conn.info.transaction_status != psycopg.pq.TransactionStatus.INTRANS:
+        raise Invalid("person_scope() must be used inside a transaction")
+    await conn.execute(f"SET LOCAL ROLE {SCOPED_ROLE}")
+    await conn.execute(
+        "SELECT set_config('nettrades.principal_id', %s, true)", (principal_id,)
     )
     yield conn

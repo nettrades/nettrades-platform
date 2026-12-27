@@ -160,26 +160,24 @@ async def ground(pool, body: dict, asked: dict, workspace_id: str) -> list[dict]
     ]
 
 
-def event(sources: list[dict]) -> bytes:
-    """The first event of a streamed answer. "choices" is empty, as in
-    OpenAI's own event with the usage, so every client can read it."""
-    data = {
-        "object": "chat.completion.chunk",
-        "choices": [],
-        FIELD: {"sources": sources},
-    }
+def event(about: dict) -> bytes:
+    """An event of a streamed answer that says something about it, such as
+    {"sources": [...]}. "choices" is empty, as in OpenAI's own event with the
+    usage, so every client can read it."""
+    data = {"object": "chat.completion.chunk", "choices": [], FIELD: about}
     return b"data: " + json.dumps(data, ensure_ascii=False).encode() + b"\n\n"
 
 
-async def first(sources: list[dict], answer: AsyncIterator[bytes]):
-    """The sources, then the answer as it is written."""
-    yield event(sources)
+async def first(about: dict, answer: AsyncIterator[bytes]):
+    """What there is to say about the answer, then the answer as it is
+    written."""
+    yield event(about)
     async for piece in answer:
         yield piece
 
 
-def beside(answer: bytes, sources: list[dict]) -> bytes:
-    """An answer that isn't streamed, with its sources."""
+def beside(answer: bytes, about: dict) -> bytes:
+    """An answer that isn't streamed, with what there is to say about it."""
     whole = json.loads(answer)
-    whole[FIELD] = {"sources": sources}
+    whole[FIELD] = about
     return json.dumps(whole, ensure_ascii=False).encode()

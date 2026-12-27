@@ -37,6 +37,7 @@ BY_MONTH = {
     "nettrades_egress_audit": "retention.egress_days",
     "nettrades_file_change": "retention.file_changes_days",
     "nettrades_review_change": "retention.review_changes_days",
+    "nettrades_conversation_change": "retention.conversation_changes_days",
 }
 
 
@@ -54,8 +55,8 @@ async def keep_months(pool, table: str) -> list[str]:
 
 @jobs.job(
     "events.keep_months",
-    "Deletes old records of requests, sign-ins, outgoing connections, files and"
-    " questions to experts",
+    "Deletes old records of requests, sign-ins, outgoing connections, files,"
+    " questions to experts and deleted conversations",
     every=DAILY,
 )
 async def _keep_all_months(work: jobs.Work) -> None:

@@ -6,6 +6,8 @@ from .application_keys import router as application_keys_router
 from .assistants import router as assistants_router
 from .audit import router as audit_router
 from .connections import router as connections_router
+from .conversation_rules import router as conversation_rules_router
+from .conversations import router as conversations_router
 from .documents import router as documents_router
 from .fairness import router as fairness_router
 from .files import router as files_router
@@ -27,6 +29,7 @@ from .service_accounts import router as service_accounts_router
 from .settings import router as settings_router
 from .threads import router as threads_router
 from .threads import runs_router
+from .updates import router as updates_router
 from .usage import router as usage_router
 from .wireguard import router as wireguard_router
 from .workspaces import router as workspaces_router
@@ -49,6 +52,8 @@ __all__ = [
     "jobs_router",
     "audit_router",
     "connections_router",
+    "conversation_rules_router",
+    "conversations_router",
     "documents_router",
     "fairness_router",
     "files_router",
@@ -58,6 +63,7 @@ __all__ = [
     "ratings_router",
     "settings_router",
     "service_accounts_router",
+    "updates_router",
     "usage_router",
     "workspaces_router",
 ]

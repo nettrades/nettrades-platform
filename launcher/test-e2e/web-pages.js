@@ -32,6 +32,8 @@
 const { app, visit, finish } = require('./screen');
 const { webApp, EVIL } = require('./web-app');
 const { rulesCoordinator } = require('./rules-stand-in');
+const conversationRulesStandIn = require('./conversation-rules-stand-in');
+const updatesStandIn = require('./updates-stand-in');
 
 // ─── What the app answers ────────────────────────────────────────────────────
 
@@ -200,6 +202,11 @@ function connections(method, path, body) {
     return [systems[0], 201];
 }
 
+// How long conversations are kept.
+const keeping = conversationRulesStandIn(EVIL);
+// The updates of the Coordinator.
+const updating = updatesStandIn(EVIL);
+
 const fairnessAsked = [];
 const alike = (ratio) => ({ rates: { Woman: 0.5 * ratio, Man: 0.5 }, ratio, passed: ratio >= 0.8 });
 const measured = (ratio) => ({ why: ratio < 0.8 ? 'parity' : '', least: 0.8, parity: alike(ratio), opportunity: null, answered: alike(1), mean: { Woman: 4, Man: 5 }, changed: 0.2, noise: 0 });
@@ -283,6 +290,8 @@ function answer({ method, url, pathname, body, json, stream }) {
         if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/connections`)) return json(...connections(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
+        if (pathname.startsWith(`${passedOn}/conversation-rules`)) return json(...keeping.answer(method, url.slice(passedOn.length), body));
+        if (pathname.startsWith(`${passedOn}/updates`)) return json(...updating.answer(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/governance/`)) return json(...fairness(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${PEOPLE}/`)) return json(...people(method, url, body));
         const a = rules.answer(method, url.slice(passedOn.length), body && JSON.parse(body));
@@ -339,7 +348,9 @@ app.whenReady().then(async () => {
     const puts = () => asked.filter((a) => a.startsWith('PUT '));
     const choose = (value) => p.js(`document.querySelector('[data-mode=${value}]').click(); 0;`);
     await p.until('the mode in force', inForce('sovereign'));
-    checks.onlyTheOpenTabIsLoaded = asked.filter((a) => a.includes('/admin/api/')).join() === 'GET /admin/api/operational-mode';
+    // It also reminds of what nobody has chosen yet.
+    await p.until('the reminder', "document.querySelector('#tab-mode .conversations-notice')");
+    checks.onlyTheOpenTabIsLoaded = asked.filter((a) => a.includes('/admin/api/')).sort().join() === 'GET /admin/api/coordinator/conversation-rules,GET /admin/api/operational-mode';
     checks.whoChoseTheMode = await p.js("document.querySelector('.mode-switch-detail').textContent.startsWith('Chosen by <img')");
     await choose('sovereign');
     checks.theModeInForceDoesNothing = await p.js(`!(${asksFirst}) && ${said} === ''`);
@@ -653,6 +664,78 @@ app.whenReady().then(async () => {
     await p.js(`${used}.querySelector('select').value = '7'; ${used}.querySelector('select').dispatchEvent(new Event('change')); 0;`);
     await p.until('another time', `${used}.textContent.includes('Nobody has asked a model in this time.')`);
     checks.usageIsAskedFor = usageAsked.join() === '/usage?days=30,/usage/requests?limit=20,/usage/requests?request_id=req_none,/usage?days=7';
+
+    // How long conversations are kept, and holds.
+    const cv = "document.querySelector('#tab-conversations .conversations-admin')";
+    const cvSaid = `${cv}.querySelector(':scope > .conversations-status').textContent`;
+    const cvForm = `${cv}.querySelector('.conversations-form')`;
+    const setTo = (name, value) => p.js(`{ const s = ${cvForm}.querySelector('[name=${name}]'); s.value = '${value}'; s.dispatchEvent(new Event('change')); } 0;`);
+    await p.until('the reminder', "document.querySelector('#tab-mode .conversations-notice')?.textContent.includes('Nobody has chosen yet')");
+    await press("document.querySelector('#tab-mode .conversations-notice button')");
+    await p.until('the rules', `${cv}?.textContent.includes('Not chosen yet.') && document.querySelector('[data-tab=conversations]').classList.contains('active')`);
+    checks.holdsAreText = await p.js(`${harmless} && ${cv}.textContent.includes('Conversations of Mia <img') && ${cv}.textContent.includes('Reason: A claim is expected <img')`);
+    await press(labelled(cv, 'Choose'));
+    await setTo('keep', '365');
+    await setTo('remove', '90');
+    await press(labelled(cvForm, 'Save'));
+    await p.until('that it makes no sense', `${cvForm}.textContent.includes("can't be deleted before the time that they are kept")`);
+    await setTo('remove', 'other');
+    await p.js(`${cvForm}.querySelector('[name=remove_days]').value = '400'; 0;`);
+    await setTo('people', 'list');
+    await press(labelled(cvForm, 'Save'));
+    await p.until('how many it deletes', `${cv}.querySelector('.conversations-question')?.textContent.includes('This deletes 1,234 conversations that are kept now.')`);
+    checks.nothingIsSavedBeforeTheAnswer = keeping.asked.every(([m, path]) => m === 'POST' && path.endsWith('/preview'));
+    await press(labelled(cv, 'Save, and delete them then'));
+    await p.until('that it waits', `${cvSaid}.startsWith('Saved. More conversations are deleted from') && ${cv}.textContent.includes('Kept for at least 1 year. Deleted 400 days after the last message.') && ${cv}.textContent.includes('Ada <img')`);
+    await press(labelled(cv, 'Take it back'));
+    await p.until('the rules from before', `${cvSaid} === 'The rules are as they were.' && ${cv}.textContent.includes('Not chosen yet.')`);
+    await press(labelled(cv, 'New hold'));
+    await p.js(`${cvForm}.querySelector('[name=name]').value = 'Case 8'; ${cvForm}.querySelector('[name=reason]').value = 'An audit'; 0;`);
+    await press(labelled(cvForm, 'Hold them'));
+    await p.until('that something must be held', `${cvForm}.textContent.includes('Choose people, workspaces or days')`);
+    await press(`${cvForm}.querySelector('[name=everything]')`);
+    await press(labelled(cvForm, 'Hold them'));
+    await p.until('the hold', `${cv}.textContent.includes('🔒 Case 8') && ${cv}.textContent.includes('All conversations')`);
+    await press(labelled(`[...${cv}.querySelectorAll('li')].find((li) => li.textContent.includes('Case 8'))`, 'End'));
+    await p.until('that it goes on for a while', `${cv}.textContent.includes('Ended by Ada. It still holds until')`);
+    await press(labelled(cv, 'Go on holding'));
+    await p.until('that it holds', `!${cv}.textContent.includes('Ended by Ada')`);
+    checks.conversationRulesAreAskedFor = JSON.stringify(keeping.asked.filter(([, path]) => !path.endsWith('/preview')).map(([m, path, sent]) => [m, path.slice(19), sent && (sent.rules || sent.name)])) === JSON.stringify([
+        ['PUT', '', [{ workspace_id: null, kind: null, keep_days: 365, delete_days: 400, people_delete: 'list' }]], ['PUT', '', []],
+        ['POST', '/holds', 'Case 8'], ['DELETE', `/holds/hld_${'2'.repeat(26)}`, null], ['POST', `/holds/hld_${'2'.repeat(26)}/go-on`, null]]);
+    if (process.env.SHOTS) {
+        await p.js(`${cv}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/conversations-admin.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+
+    // The updates of the Coordinator, and a new major version that waits.
+    await press("document.querySelector('[data-tab=updates]')");
+    const upd = "document.querySelector('.updates-admin')";
+    const updSaid = `${upd}.querySelector('.updates-status').textContent`;
+    await p.until('the new major version', `${upd}.querySelector('.updates-major')?.textContent.includes('Version 2.0.0 waits for you')`);
+    checks.updatesAreText = await p.js(`${harmless} && ${upd}.textContent.includes('Sign-in looks different <img') && ${upd}.textContent.includes('so version 1.4.0 came back')`);
+    checks.whatTheServerFixesStays = await p.js(`${upd}.querySelector('[name=channel]').disabled && !${upd}.querySelector('[name=window_start]').disabled && ${upd}.querySelector('[name=automatic]').checked`);
+    const picture = async (name) => {
+        if (!process.env.SHOTS) return;
+        await p.js(`${upd}.scrollIntoView(); new Promise((r) => setTimeout(r, 900))`);
+        await p.win.webContents.capturePage();
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/${name}.png`, (await p.win.webContents.capturePage()).toPNG());
+    };
+    await picture('updates-admin');
+    await press(labelled(upd, 'Approve version 2'));
+    await p.until('the approval', `${updSaid}.startsWith('Version 2 is approved. It is installed between 02:00 and 04:00') && ${upd}.textContent.includes('Approved by Ada <img')`);
+    await press(labelled(upd, 'Take the approval back'));
+    await p.until('that it is taken back', `${upd}.textContent.includes('Version 2.0.0 waits for you')`);
+    await p.js(`${upd}.querySelector('[name=window_end]').value = '02:00'; 0;`);
+    await press(labelled(upd, 'Save'));
+    await p.until('why not', `${updSaid}.startsWith('Not done: the hours begin and end at the same time') && ${upd}.querySelector('[name=window_end]').value === '04:00'`);
+    await p.js(`${upd}.querySelector('[name=window_end]').value = '05:30'; ${upd}.querySelector('[name=automatic]').checked = false; 0;`);
+    await press(labelled(upd, 'Save'));
+    await p.until('the new hours', `${updSaid}.startsWith('Saved.') && ${upd}.querySelector('.updates-now').textContent.includes('automatic updates are off')`);
+    await press(labelled(upd, 'Update now'));
+    await p.until('the wish', `${upd}.textContent.includes('Asked for by Ada. It will update within a few minutes.')`);
+    checks.updatesAskFor = JSON.stringify(updating.asked.map(([m, path, sent]) => [m, path.slice(9), sent])) === JSON.stringify([['PUT', 'approval', { major: 2 }], ['DELETE', 'approval', null], ['PUT', 'settings', { window_end: '02:00' }], ['PUT', 'settings', { automatic: false, window_end: '05:30' }], ['POST', 'requests', { what: 'install' }]]);
 
     // Whether the models treat people alike.
     await press("document.querySelector('[data-tab=fairness]')");

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io/fs"
+	"maps"
 	"net/url"
 	"os"
 	"path"
+	"slices"
 	"time"
 )
 
@@ -74,6 +76,23 @@ func LoadPolicy(path string) (Policy, error) {
 	return p, nil
 }
 
+// FixedBy names the settings that the policy file has. Without a file there
+// are none.
+func FixedBy(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return slices.Sorted(maps.Keys(all)), nil
+}
+
 func (p Policy) validate() error {
 	if p.Channel != ChannelStable && p.Channel != ChannelEarly {
 		return fmt.Errorf("channel must be %q or %q", ChannelStable, ChannelEarly)
@@ -133,6 +152,22 @@ func (p Policy) InWindow(now time.Time) bool {
 		return t >= start && t < end
 	}
 	return t >= start || t < end
+}
+
+// Open reports whether this installation may start an update now. The
+// installations begin up to 20 minutes after their window opens, each at its
+// own moment, so that they don't all ask at 02:00.
+func (p Policy) Open(now time.Time, installation string) bool {
+	start, err1 := clock(p.WindowStart)
+	end, err2 := clock(p.WindowEnd)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	length := (end - start + 24*time.Hour) % (24 * time.Hour)
+	h := fnv.New32a()
+	_, _ = h.Write([]byte("window " + installation))
+	wait := min(20*time.Minute, length/2) * time.Duration(h.Sum32()%256) / 256
+	return p.InWindow(now) && p.InWindow(now.Add(-wait))
 }
 
 // Decision says whether a release is installed by itself, and why not.

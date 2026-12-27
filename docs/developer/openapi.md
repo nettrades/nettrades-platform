@@ -661,6 +661,761 @@ Validation Error
 
 
 
+## GET /conversation-rules
+
+Read Rules
+
+The rules, those that count until new ones do, and the holds.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /conversation-rules
+
+Change Rules
+
+All of the rules. When they would delete more, they wait.
+
+
+
+
+### Request Body
+
+[routes__conversation_rules__Change](#routes__conversation_rules__change)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds
+
+New Hold
+
+Keep what people, workspaces and days have in common, from now on.
+
+
+
+
+### Request Body
+
+[Hold](#hold)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /conversation-rules/holds/{hold_id}
+
+End Hold
+
+End a hold, in seven days.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| hold_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/holds/{hold_id}/go-on
+
+Hold Goes On
+
+It doesn't end after all.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| hold_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversation-rules/preview
+
+What Would Be Deleted
+
+How many more conversations these rules would delete, by their age today.
+
+
+
+
+### Request Body
+
+[Look](#look)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## DELETE /conversations
+
+Delete All Conversations
+
+Delete all of the person's conversations. all=true, so that nobody does
+it by leaving something out.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| all | boolean | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations
+
+List Conversations
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversations
+
+New Conversation
+
+
+
+
+
+### Request Body
+
+[New](#new)
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/download
+
+Download All
+
+Everything that is stored of the person's conversations.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+## GET /conversations/rules
+
+Rules Of My Conversations
+
+For each of the person's workspaces, and for conversations with models
+and with agents: keep_days, delete_days (null: never) and people_delete
+(yes, list: only from their own list, no).
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## GET /conversations/search
+
+Search Conversations
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| text | string | True |  |
+| limit | integer | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /conversations/upload
+
+Upload Conversation
+
+Store a conversation that a browser kept until now: {"title",
+"created_at", "messages": [{"role", "content", "model"}]}.
+
+
+
+
+### Request Body
+
+object
+
+
+
+
+
+
+
+### Responses
+
+#### 201
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /conversations/{conversation_id}
+
+Delete Conversation
+
+Delete a conversation. The person can't open it from then on; how long
+the organisation keeps it, GET /conversations/rules says.
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}
+
+One Conversation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| limit | integer | False |  |
+| before |  | False |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PATCH /conversations/{conversation_id}
+
+Change Conversation
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Request Body
+
+[routes__conversations__Change](#routes__conversations__change)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}/download
+
+Download One
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /conversations/{conversation_id}/messages/{number}
+
+One Message
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| number | integer | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /conversations/{conversation_id}/messages/{number}/marks
+
+Mark Message
+
+
+
+### Parameters
+
+| Name | Type | Required | Description |
+|------|------|----------|-------------|
+| conversation_id | string | True |  |
+| number | integer | True |  |
+
+
+### Request Body
+
+[Marks](#marks)
+
+
+
+
+
+
+
+### Responses
+
+#### 204
+
+
+Successful Response
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
 ## GET /documents
 
 List Documents
@@ -2481,7 +3236,7 @@ Switch a regular job on or off, and set how often it runs.
 
 ### Request Body
 
-[_Settings](#_settings)
+[routes__jobs___Settings](#routes__jobs___settings)
 
 
 
@@ -4902,6 +5657,10 @@ Stub endpoint for agent-chat-ui to create a new run without a pre-existing threa
 This endpoint creates a new thread, runs the supervisor, and returns the
 assistant's response inline. This is the primary endpoint used by the UI.
 
+A question can belong to a conversation that is kept here
+(conversations.py). Its text is there then, so what the agents remembered
+while they worked is removed when they are done.
+
 
 
 
@@ -5082,6 +5841,193 @@ thread in the caller's workspace.
 | Name | Type | Required | Description |
 |------|------|----------|-------------|
 | thread_id | string | True |  |
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## GET /updates
+
+Read Updates
+
+The installed version, what the updater did, and what it waits for.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## DELETE /updates/approval
+
+Withdraw Approval
+
+Takes the approval back, as long as the version isn't installed.
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+## PUT /updates/approval
+
+Approve Major Version
+
+Lets the new major version be installed, as every other update.
+
+
+
+
+### Request Body
+
+[_Approval](#_approval)
+
+
+
+
+
+
+
+### Responses
+
+#### 200
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## POST /updates/requests
+
+Ask The Updater
+
+Look for updates, or install what is there, within a few minutes.
+
+
+
+
+### Request Body
+
+[_Wish](#_wish)
+
+
+
+
+
+
+
+### Responses
+
+#### 202
+
+
+Successful Response
+
+
+
+
+
+
+
+
+#### 422
+
+
+Validation Error
+
+
+[HTTPValidationError](#httpvalidationerror)
+
+
+
+
+
+
+
+## PUT /updates/settings
+
+Change Settings
+
+When updates are installed. It counts from the updater's next visit on.
+
+
+
+
+### Request Body
+
+[routes__updates___Settings](#routes__updates___settings)
+
+
+
+
+
 
 
 ### Responses
@@ -5679,6 +6625,50 @@ Validation Error
 | detail | array |  |
 
 
+## Hold
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| everything | boolean |  |
+| first_day |  |  |
+| last_day |  |  |
+| name | string |  |
+| people | array |  |
+| reason | string |  |
+| workspaces | array |  |
+
+
+## Look
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rules | array |  |
+
+
+## Marks
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rating |  |  |
+| reason |  |  |
+| review |  |  |
+
+
+## New
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| title | string |  |
+
+
 ## PeerRequest
 
 
@@ -5702,6 +6692,21 @@ exactly one of the two.
 | Field | Type | Description |
 |-------|------|-------------|
 | helpful |  |  |
+
+
+## Rule
+
+
+null: as a wider rule says.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| delete_days |  | 0: never |
+| keep_days |  |  |
+| kind |  |  |
+| people_delete |  |  |
+| workspace_id |  |  |
 
 
 ## Search
@@ -5766,6 +6771,15 @@ exactly one of the two.
 | chat_completions | boolean |  |
 | messages | boolean |  |
 | responses | boolean |  |
+
+
+## _Approval
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| major | integer |  |
 
 
 ## _AutoModel
@@ -6007,16 +7021,6 @@ What a set is made of. governance/fairness.py checks the rest.
 | threshold | integer |  |
 
 
-## _Settings
-
-
-
-| Field | Type | Description |
-|-------|------|-------------|
-| enabled | boolean |  |
-| every_seconds |  |  |
-
-
 ## _Start
 
 
@@ -6039,6 +7043,15 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspaces |  |  |
 
 
+## _Wish
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| what | string |  |
+
+
 ## routes__application_keys___Create
 
 
@@ -6054,6 +7067,36 @@ What a set is made of. governance/fairness.py checks the rest.
 | workspace_id |  |  |
 
 
+## routes__conversation_rules__Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| rules | array |  |
+| version | integer | the one that was looked at |
+
+
+## routes__conversations__Change
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| show |  |  |
+| title |  |  |
+
+
+## routes__jobs___Settings
+
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| enabled | boolean |  |
+| every_seconds |  |  |
+
+
 ## routes__service_accounts___Create
 
 
@@ -6062,3 +7105,18 @@ What a set is made of. governance/fairness.py checks the rest.
 |-------|------|-------------|
 | name | string |  |
 | workspace_ids |  |  |
+
+
+## routes__updates___Settings
+
+
+What is left out stays as it is; null is the default again.
+
+
+| Field | Type | Description |
+|-------|------|-------------|
+| automatic |  |  |
+| channel |  |  |
+| defer_days |  |  |
+| window_end |  |  |
+| window_start |  |  |

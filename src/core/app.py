@@ -92,6 +92,7 @@ import changes
 import cluster_models
 import cluster_store
 import connections
+import conversations
 import db
 import document_search
 import documents
@@ -134,6 +135,8 @@ from routes import (
     assistants_router,
     audit_router,
     connections_router,
+    conversation_rules_router,
+    conversations_router,
     documents_router,
     fairness_router,
     files_router,
@@ -155,6 +158,7 @@ from routes import (
     service_accounts_router,
     settings_router,
     threads_router,
+    updates_router,
     usage_router,
     wireguard_router,
     workspaces_router,
@@ -304,6 +308,7 @@ JOB_MODULES = (
     usage,
     connections,
     document_search,
+    conversations,
 )
 
 
@@ -646,6 +651,10 @@ app.include_router(first_page_router)
 app.include_router(files_router)
 # The text of a document (#281): the route declares require_principal.
 app.include_router(documents_router)
+# People's own conversations (#643): each route declares require_principal.
+app.include_router(conversations_router)
+# How long they are kept, and holds (#622).
+app.include_router(conversation_rules_router)
 # Questions to the organisation's experts (#238): each route declares
 # require_principal.
 app.include_router(reviews_router)
@@ -664,6 +673,8 @@ app.include_router(workspaces_router)
 app.include_router(fairness_router)
 # How much the models are used (#272): each route declares require_principal.
 app.include_router(usage_router)
+# The updates of this Coordinator (#602): each route declares require_principal.
+app.include_router(updates_router)
 # The organisation's business systems (#267): each route declares
 # require_principal.
 app.include_router(connections_router)

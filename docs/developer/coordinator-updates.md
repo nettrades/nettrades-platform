@@ -30,9 +30,25 @@ Updates such as 1.4.2 or 1.5.0 come by themselves. With 2.0.0 something may work
 
 Until then the installed major version keeps getting its updates, security updates first. The approval is for this one major version, and ends when it is installed. It is part of what `updates` shows: who, and when. The delay and the rollout don't count for a version that somebody approved; the signature, the backup and the health gate do. A version in `pin` is approved with that.
 
+## In the administration
+
+**⬆️ Updates** in the admin console, and in the Launcher under **Organisation**, shows the installed version, a new major version with what it changes, and what the updater did. An administrator can:
+
+- approve a new major version, or take that back
+- choose the hours, the days to wait, early versions, and whether updates come by themselves
+- press **Look for updates** or **Update now**
+
+Operators and auditors see it and change nothing. Administrators get a [notification](notifications.md) when a new major version is there and when an update didn't work. Every choice and every update is in **📜 Changes**.
+
+The updater runs on the server, outside of the containers. Every five minutes it starts `update_console.py` in the Coordinator's container, gives it a report and gets the choices back. So a choice counts within a few minutes, and there is no way from the Coordinator to the server. A choice can't name a file, a release or a command: the updater installs only what NETTRADES signed.
+
+- **The server's file wins.** What `updater.json` names can't be changed on the screen, which says so.
+- **The last decision counts**, on the screen or on the server. After `rollback`, a new major version needs a new approval.
+- **When the Coordinator doesn't answer,** its last choices count, and updates go on.
+
 ## Your choices
 
-`/etc/nettrades/updater.json`. Without the file, or for what it leaves out, the value on the right counts. A file with a mistake stops the updates and says so: it never falls back to a default you didn't want.
+Most of them are on the screen above. `/etc/nettrades/updater.json` fixes them on the server, and has a few more. What neither says has the value on the right. A file with a mistake stops the updates and says so: it never falls back to a default you didn't want.
 
 | Setting | Meaning | Without it |
 |---|---|---|
@@ -106,6 +122,7 @@ The key pair comes from `scripts/make-update-signing-key.sh`. The private half s
 | Place | Content |
 |---|---|
 | `nettrades-updater/internal/updater` | The updater, with its tests |
+| `src/core/updates.py`, `src/core/update_console.py`, `launcher/updates-admin.js`, migration `0039` | The administration's screen |
 | `/var/lib/nettrades-updater` | What it remembers: `state.json`, `history.jsonl`, the files of the previous version |
 | `deploy/systemd/nettrades-updater*` | The timer, the update, the recovery at start-up |
 | `scripts/test-coordinator-update.sh` | Updates of a small installation with real Docker, including a broken version, a failed migration and a power cut |

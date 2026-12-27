@@ -201,6 +201,147 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "Hold": {
+        "additionalProperties": false,
+        "properties": {
+          "everything": {
+            "default": false,
+            "title": "Everything",
+            "type": "boolean"
+          },
+          "first_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Day"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "name": {
+            "maxLength": 1000,
+            "title": "Name",
+            "type": "string"
+          },
+          "people": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "People",
+            "type": "array"
+          },
+          "reason": {
+            "maxLength": 5000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "workspaces": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Workspaces",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "title": "Hold",
+        "type": "object"
+      },
+      "Look": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "maxItems": 1000,
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "Look",
+        "type": "object"
+      },
+      "Marks": {
+        "additionalProperties": false,
+        "properties": {
+          "rating": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rating"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review"
+          }
+        },
+        "title": "Marks",
+        "type": "object"
+      },
+      "New": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "default": "New conversation",
+            "maxLength": 1000,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "title": "New",
+        "type": "object"
+      },
       "PeerRequest": {
         "additionalProperties": false,
         "description": "A new peer: a person's device (principal_id) or a NODE (node_key),\nexactly one of the two.",
@@ -281,6 +422,84 @@
           "helpful"
         ],
         "title": "ReviewRating",
+        "type": "object"
+      },
+      "Rule": {
+        "additionalProperties": false,
+        "description": "null: as a wider rule says.",
+        "properties": {
+          "delete_days": {
+            "anyOf": [
+              {
+                "maximum": 36500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "0: never",
+            "title": "Delete Days"
+          },
+          "keep_days": {
+            "anyOf": [
+              {
+                "maximum": 36500.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keep Days"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "models",
+                  "agents"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "people_delete": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "list",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "People Delete"
+          },
+          "workspace_id": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Id"
+          }
+        },
+        "title": "Rule",
         "type": "object"
       },
       "Search": {
@@ -439,6 +658,22 @@
           "messages"
         ],
         "title": "_APIFormats",
+        "type": "object"
+      },
+      "_Approval": {
+        "additionalProperties": false,
+        "properties": {
+          "major": {
+            "maximum": 999999.0,
+            "minimum": 1.0,
+            "title": "Major",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "major"
+        ],
+        "title": "_Approval",
         "type": "object"
       },
       "_AutoModel": {
@@ -1161,34 +1396,6 @@
         "title": "_Set",
         "type": "object"
       },
-      "_Settings": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "every_seconds": {
-            "anyOf": [
-              {
-                "maximum": 31536000.0,
-                "minimum": 10.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Every Seconds"
-          }
-        },
-        "required": [
-          "enabled",
-          "every_seconds"
-        ],
-        "title": "_Settings",
-        "type": "object"
-      },
       "_Start": {
         "additionalProperties": false,
         "properties": {
@@ -1264,6 +1471,24 @@
           "enabled"
         ],
         "title": "_Use",
+        "type": "object"
+      },
+      "_Wish": {
+        "additionalProperties": false,
+        "properties": {
+          "what": {
+            "enum": [
+              "check",
+              "install"
+            ],
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "what"
+        ],
+        "title": "_Wish",
         "type": "object"
       },
       "routes__application_keys___Create": {
@@ -1359,6 +1584,91 @@
         "title": "_Create",
         "type": "object"
       },
+      "routes__conversation_rules__Change": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            },
+            "maxItems": 1000,
+            "title": "Rules",
+            "type": "array"
+          },
+          "version": {
+            "description": "the one that was looked at",
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules",
+          "version"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
+      "routes__conversations__Change": {
+        "additionalProperties": false,
+        "properties": {
+          "show": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Show"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "Change",
+        "type": "object"
+      },
+      "routes__jobs___Settings": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "every_seconds": {
+            "anyOf": [
+              {
+                "maximum": 31536000.0,
+                "minimum": 10.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Seconds"
+          }
+        },
+        "required": [
+          "enabled",
+          "every_seconds"
+        ],
+        "title": "_Settings",
+        "type": "object"
+      },
       "routes__service_accounts___Create": {
         "additionalProperties": false,
         "properties": {
@@ -1389,6 +1699,77 @@
           "name"
         ],
         "title": "_Create",
+        "type": "object"
+      },
+      "routes__updates___Settings": {
+        "additionalProperties": false,
+        "description": "What is left out stays as it is; null is the default again.",
+        "properties": {
+          "automatic": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatic"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "stable",
+                  "early"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "defer_days": {
+            "anyOf": [
+              {
+                "maximum": 30.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Defer Days"
+          },
+          "window_end": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window End"
+          },
+          "window_start": {
+            "anyOf": [
+              {
+                "maxLength": 5,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Window Start"
+          }
+        },
+        "title": "_Settings",
         "type": "object"
       }
     }
@@ -1796,6 +2177,7 @@
                   "enum": [
                     "application_key",
                     "connection",
+                    "conversation",
                     "fairness",
                     "file",
                     "first_page",
@@ -1811,6 +2193,7 @@
                     "rpc_cluster",
                     "setting",
                     "tenancy",
+                    "update",
                     "wireguard"
                   ],
                   "type": "string"
@@ -2186,6 +2569,766 @@
         "summary": "Test",
         "tags": [
           "connections"
+        ]
+      }
+    },
+    "/conversation-rules": {
+      "get": {
+        "description": "The rules, those that count until new ones do, and the holds.",
+        "operationId": "read_rules_conversation_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Rules",
+        "tags": [
+          "conversation rules"
+        ]
+      },
+      "put": {
+        "description": "All of the rules. When they would delete more, they wait.",
+        "operationId": "change_rules_conversation_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__conversation_rules__Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Rules",
+        "tags": [
+          "conversation rules"
+        ]
+      }
+    },
+    "/conversation-rules/holds": {
+      "post": {
+        "description": "Keep what people, workspaces and days have in common, from now on.",
+        "operationId": "new_hold_conversation_rules_holds_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Hold"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Hold",
+        "tags": [
+          "conversation rules"
+        ]
+      }
+    },
+    "/conversation-rules/holds/{hold_id}": {
+      "delete": {
+        "description": "End a hold, in seven days.",
+        "operationId": "end_hold_conversation_rules_holds__hold_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hold_id",
+            "required": true,
+            "schema": {
+              "title": "Hold Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Hold",
+        "tags": [
+          "conversation rules"
+        ]
+      }
+    },
+    "/conversation-rules/holds/{hold_id}/go-on": {
+      "post": {
+        "description": "It doesn't end after all.",
+        "operationId": "hold_goes_on_conversation_rules_holds__hold_id__go_on_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hold_id",
+            "required": true,
+            "schema": {
+              "title": "Hold Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Hold Goes On",
+        "tags": [
+          "conversation rules"
+        ]
+      }
+    },
+    "/conversation-rules/preview": {
+      "post": {
+        "description": "How many more conversations these rules would delete, by their age today.",
+        "operationId": "what_would_be_deleted_conversation_rules_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Look"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "What Would Be Deleted",
+        "tags": [
+          "conversation rules"
+        ]
+      }
+    },
+    "/conversations": {
+      "delete": {
+        "description": "Delete all of the person's conversations. all=true, so that nobody does\nit by leaving something out.",
+        "operationId": "delete_all_conversations_conversations_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": true,
+            "schema": {
+              "title": "All",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete All Conversations",
+        "tags": [
+          "conversations"
+        ]
+      },
+      "get": {
+        "operationId": "list_conversations_conversations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Conversations",
+        "tags": [
+          "conversations"
+        ]
+      },
+      "post": {
+        "operationId": "new_conversation_conversations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/New"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "New Conversation",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/download": {
+      "get": {
+        "description": "Everything that is stored of the person's conversations.",
+        "operationId": "download_all_conversations_download_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Download All",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/rules": {
+      "get": {
+        "description": "For each of the person's workspaces, and for conversations with models\nand with agents: keep_days, delete_days (null: never) and people_delete\n(yes, list: only from their own list, no).",
+        "operationId": "rules_of_my_conversations_conversations_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rules Of My Conversations",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/search": {
+      "get": {
+        "operationId": "search_conversations_conversations_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": {
+              "maxLength": 1000,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Conversations",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/upload": {
+      "post": {
+        "description": "Store a conversation that a browser kept until now: {\"title\",\n\"created_at\", \"messages\": [{\"role\", \"content\", \"model\"}]}.",
+        "operationId": "upload_conversation_conversations_upload_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Upload Conversation",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Delete a conversation. The person can't open it from then on; how long\nthe organisation keeps it, GET /conversations/rules says.",
+        "operationId": "delete_conversation_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Conversation",
+        "tags": [
+          "conversations"
+        ]
+      },
+      "get": {
+        "operationId": "one_conversation_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Conversation",
+        "tags": [
+          "conversations"
+        ]
+      },
+      "patch": {
+        "operationId": "change_conversation_conversations__conversation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__conversations__Change"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Conversation",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/download": {
+      "get": {
+        "operationId": "download_one_conversations__conversation_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download One",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/messages/{number}": {
+      "get": {
+        "operationId": "one_message_conversations__conversation_id__messages__number__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "One Message",
+        "tags": [
+          "conversations"
+        ]
+      }
+    },
+    "/conversations/{conversation_id}/messages/{number}/marks": {
+      "put": {
+        "operationId": "mark_message_conversations__conversation_id__messages__number__marks_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Marks"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Message",
+        "tags": [
+          "conversations"
         ]
       }
     },
@@ -4099,7 +5242,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/_Settings"
+                "$ref": "#/components/schemas/routes__jobs___Settings"
               }
             }
           },
@@ -6371,7 +7514,7 @@
     },
     "/runs": {
       "post": {
-        "description": "Stub endpoint for agent-chat-ui to create a new run without a pre-existing thread.\n\nThis endpoint creates a new thread, runs the supervisor, and returns the\nassistant's response inline. This is the primary endpoint used by the UI.",
+        "description": "Stub endpoint for agent-chat-ui to create a new run without a pre-existing thread.\n\nThis endpoint creates a new thread, runs the supervisor, and returns the\nassistant's response inline. This is the primary endpoint used by the UI.\n\nA question can belong to a conversation that is kept here\n(conversations.py). Its text is there then, so what the agents remembered\nwhile they worked is removed when they are done.",
         "operationId": "create_run_runs_post",
         "responses": {
           "200": {
@@ -6559,6 +7702,164 @@
         "summary": "Get Thread State",
         "tags": [
           "threads"
+        ]
+      }
+    },
+    "/updates": {
+      "get": {
+        "description": "The installed version, what the updater did, and what it waits for.",
+        "operationId": "read_updates_updates_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Updates",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/updates/approval": {
+      "delete": {
+        "description": "Takes the approval back, as long as the version isn't installed.",
+        "operationId": "withdraw_approval_updates_approval_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Withdraw Approval",
+        "tags": [
+          "updates"
+        ]
+      },
+      "put": {
+        "description": "Lets the new major version be installed, as every other update.",
+        "operationId": "approve_major_version_updates_approval_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Approval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Major Version",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/updates/requests": {
+      "post": {
+        "description": "Look for updates, or install what is there, within a few minutes.",
+        "operationId": "ask_the_updater_updates_requests_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Wish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask The Updater",
+        "tags": [
+          "updates"
+        ]
+      }
+    },
+    "/updates/settings": {
+      "put": {
+        "description": "When updates are installed. It counts from the updater's next visit on.",
+        "operationId": "change_settings_updates_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/routes__updates___Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Settings",
+        "tags": [
+          "updates"
         ]
       }
     },

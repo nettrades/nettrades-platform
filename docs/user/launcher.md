@@ -26,6 +26,8 @@ At first you see what you need on your own computer. **Show all screens**, at th
 
 New versions come by themselves, in the background, and are installed when you close NETTRADES. Your chats, models and settings stay.
 
+A new **major** version, such as 2.0 after 1.9, can change how something works. NETTRADES tells you once, and gets it only when you press **Get version 2.0**. You find it on *Home* and in *Settings, Updates*.
+
 If you leave the Launcher open for days, turn on **Settings, Updates, Restart by itself at night**, and choose the hours. It waits while you use the computer, and while an answer, a download or an installation is on its way.
 
 ## For a team
@@ -37,6 +39,6 @@ The **Library** shows what a computer can be for, compares it with yours and sho
 | Screen | What you do there |
 |---|---|
 | **Computers** | See which computers answer together, add one with a token, start a cluster for a very large model, and see where the last answers came from |
-| **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, and see how much is used |
+| **Organisation** | Choose the mode and the models for everyone, invite people, make API keys, connect business systems, see how much is used, and choose when the Coordinator updates itself. A new major version waits there until you approve it |
 
 *Organisation* needs a Launcher that runs on the Coordinator's computer, from its source. From any other computer, open the web interface of your Coordinator: **Administration** has the same panels.

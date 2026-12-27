@@ -19,6 +19,8 @@
     <link rel="stylesheet" href="/static/keys-admin.css">
     <link rel="stylesheet" href="/static/fairness-admin.css">
     <link rel="stylesheet" href="/static/connections-admin.css">
+    <link rel="stylesheet" href="/static/conversations-admin.css">
+    <link rel="stylesheet" href="/static/updates-admin.css">
     <link rel="stylesheet" href="/static/usage-view.css">
     <link rel="stylesheet" href="/static/experts-admin.css">
     <link rel="stylesheet" href="/static/bell.css">
@@ -33,6 +35,8 @@
     <script defer src="/static/keys-admin.js"></script>
     <script defer src="/static/fairness-admin.js"></script>
     <script defer src="/static/connections-admin.js"></script>
+    <script defer src="/static/conversations-admin.js"></script>
+    <script defer src="/static/updates-admin.js"></script>
     <script defer src="/static/usage-view.js"></script>
     <script defer src="/static/experts-admin.js"></script>
     <script defer src="/static/node-tokens.js"></script>
@@ -49,6 +53,7 @@
         {% if sees_people %}
         <button class="nav-item" data-tab="people">👥 People</button>
         <button class="nav-item" data-tab="keys">🔑 API keys</button>
+        <button class="nav-item" data-tab="conversations">💬 Conversations</button>
         <button class="nav-item" data-tab="fairness">⚖️ Fairness</button>
         {% endif %}
         {% if is_admin %}
@@ -65,6 +70,7 @@
         <button class="nav-item" data-tab="studio">🛠️ LangGraph Studio</button>
         <button class="nav-item" data-tab="voice">🎤 Voice &amp; Speech</button>
         {% endif %}
+        <button class="nav-item" data-tab="updates">⬆️ Updates</button>
         <button class="nav-item" data-tab="settings">⚙️ Settings</button>
     </aside>
 
@@ -88,6 +94,12 @@
 
         <!-- ── The organisation's business systems (connections-admin.js) ── -->
         <div class="tab-content" id="tab-connections"></div>
+
+        <!-- ── How long conversations are kept (conversations-admin.js) ── -->
+        <div class="tab-content" id="tab-conversations"></div>
+
+        <!-- ── The updates of this Coordinator (updates-admin.js) ── -->
+        <div class="tab-content" id="tab-updates"></div>
 
         <!-- ── How much they are used (usage-view.js) ── -->
         <div class="tab-content" id="tab-usage"></div>

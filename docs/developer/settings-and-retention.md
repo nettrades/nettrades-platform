@@ -34,6 +34,7 @@ A value outside the limits is refused with 422 and changes nothing. Only what wa
 | `retention.file_changes_days` | Uploads, refused uploads and deletions of [files](files.md). Never the content or the name | 365 | 30–3650 |
 | `retention.deleted_files_days` | The content of deleted files, which nobody can open any more | 7 | 0–365 |
 | `retention.review_changes_days` | Who [asked an expert](expert-review.md), who was asked and who answered. Never the texts | 365 | 30–3650 |
+| `retention.conversation_changes_days` | Who deleted, downloaded or uploaded [conversations](conversations.md), and how many. Never the texts | 365 | 30–3650 |
 | `reviews.answer_minutes` | How many minutes an expert has for a question before the next one is asked | 240 | 5–20160 |
 | `reviews.use_ratings` | Whether experts whose answers helped are asked a little more often | 1 (yes) | 0–1 |
 | `reviews.show_ratings` | Whether administrators see how each expert is rated | 0 (no) | 0–1 |

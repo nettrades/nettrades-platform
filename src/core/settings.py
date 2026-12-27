@@ -170,6 +170,17 @@ SETTINGS = {
             hint=_BY_MONTH,
         ),
         Setting(
+            "retention.conversation_changes_days",
+            _KEEPING,
+            "Who deleted, downloaded or uploaded conversations, and how many."
+            " Never what was in them.",
+            "days",
+            default=365,
+            low=30,
+            high=3650,
+            hint=_BY_MONTH,
+        ),
+        Setting(
             "reviews.answer_minutes",
             _REVIEWS,
             "How long an expert has for a question before the next one is asked",
