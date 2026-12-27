@@ -136,6 +136,7 @@ Nothing is given back this way: people, keys and roles added since the backup ar
 
 - **If the decisions can't be written,** the services stay stopped and the message names the copy of the previous database.
 - **If the database of before can't be read,** because the disk is lost, the restore says so. Look at the list above by hand then.
+- **The record of changes** is as old as the backup. The next check reports that, and an administrator [explains it](changes-and-audit.md#is-the-record-complete) under **Changes**.
 - **On a new computer** there is nothing to carry over: its database belongs to another installation.
 
 ## When the server is lost

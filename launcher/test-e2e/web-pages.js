@@ -173,6 +173,16 @@ function enrolmentTokens(method, path, body) {
     return [{ id: 5, token: 'the-token', join_token: JOIN, ca_pin: 'sha256:abcd' }, 201];
 }
 
+// Whether the record is as it was written: a stand-in for src/core/routes/audit.py.
+const recordAsked = [];
+const record = { check: { finished_at: '2026-12-26T10:00:00Z', blocks: 12, records: 340, checkpoints: 1, findings: [{ what: 'checkpoint', name: `2026-12-24T09Z ${EVIL}` }] }, running: false, blocks: 12, checkpoints_on: true, may_explain: true };
+let exportFails = true;
+function recordCheck(method, path, body) {
+    if (method !== 'GET') recordAsked.push([method, path, body && JSON.parse(body)]);
+    if (path.endsWith('/explain')) record.check = { ...record.check, findings: [] };
+    return [record, 202];
+}
+
 const usageAsked = [];
 function usage(path) {
     usageAsked.push(path);
@@ -271,6 +281,7 @@ const PAGES = {
 function answer({ method, url, pathname, body, json, stream }) {
     if (pathname.startsWith('/ui/workspaces/')) return json(...workspaces(method, url.slice('/ui/workspaces'.length), body, true));
     if (pathname.startsWith('/ui/keys/')) return json(...apiKeys(method, url.slice('/ui/keys'.length), body));
+    if (pathname === '/admin/api/audit/export') return exportFails ? json({ detail: 'OpenBao is away' }, 503) : json({ end: {}, signature: 'x' });
     const passedOn = '/admin/api/coordinator';
     if (pathname === `${passedOn}/audit`) lastAudit = url.slice(url.indexOf('?'));
     if (pathname.startsWith(`${passedOn}/`) && !(method === 'GET' && pathname in LISTS)) {
@@ -294,6 +305,7 @@ function answer({ method, url, pathname, body, json, stream }) {
         }
         if (pathname.startsWith(`${passedOn}/workspaces`)) return json(...workspaces(method, url.slice(passedOn.length), body, false));
         if (/^\/(application-keys|identity\/service-accounts)/.test(pathname.slice(passedOn.length))) return json(...apiKeys(method, url.slice(passedOn.length), body));
+        if (/^\/audit\/(check|explain)$/.test(pathname.slice(passedOn.length))) return json(...recordCheck(method, pathname.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/nodes/`)) return json(...enrolmentTokens(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/connections`)) return json(...connections(method, url.slice(passedOn.length), body));
         if (pathname.startsWith(`${passedOn}/usage`)) return json(usage(url.slice(passedOn.length)));
@@ -472,6 +484,28 @@ app.whenReady().then(async () => {
     await p.until('one part only', `!${changed}.includes('Newer') && ${changed}.includes('nd-1')`);
     checks.onePartOnly = lastAudit === '?limit=50&domain=node';
 
+    const labelled = (where, label) => `[...${where}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
+    const intact = "document.getElementById('audit-check')";
+    await p.until('what the check found', `${intact}.textContent.includes('1 difference') && ${intact}.textContent.includes('2026-12-24T09Z')`);
+    await press(labelled(intact, 'Explain'));
+    await p.until('that a reason is needed', `${intact}.textContent.includes('Write down why')`);
+    await p.js(`${intact}.querySelector('input[type=text]').value = 'the backup was restored'`);
+    await press(labelled(intact, 'Explain'));
+    await p.until('the record is right again', `${intact}.textContent.includes('✓ The record is as it was written')`);
+    checks.aFindingIsExplained = await p.js(harmless) && JSON.stringify(recordAsked) === '[["POST","/audit/explain",{"reason":"the backup was restored"}]]';
+    await press(labelled(intact, 'Export'));
+    await p.until('why there is no file', `${intact}.textContent.includes('Not exported: OpenBao is away')`);
+    exportFails = false;
+    const file = new Promise((done) => { p.win.webContents.session.once('will-download', (event, item) => { done(item.getFilename()); event.preventDefault(); }); });
+    await p.js(`{ const [a, b] = ${intact}.querySelectorAll('input[type=date]'); a.value = '2026-11-01'; b.value = '2026-11-30'; }`);
+    await press(labelled(intact, 'Export'));
+    checks.theRecordIsAFile = await file === 'nettrades-changes-2026-11-01-2026-11-30.jsonl';
+    if (process.env.SHOTS) {
+        await p.js(`${intact}.scrollIntoView()`);
+        await new Promise((done) => { setTimeout(done, 300); });
+        require('node:fs').writeFileSync(`${process.env.SHOTS}/audit-check.png`, (await p.win.webContents.capturePage()).toPNG());
+    }
+
     const settingsList = "document.querySelector('.settings-list')";
     await p.js(`${settingsList}.replaceChildren()`); // what an earlier look at the tab left there
     await press("document.querySelector('[data-tab=settings]')");
@@ -634,7 +668,6 @@ app.whenReady().then(async () => {
     const inKeys = "document.querySelector('.keys-admin')";
     const keyRow = (text) => `[...${inKeys}.querySelectorAll('.keys-list > li')].findLast((li) => li.textContent.includes('${text}'))`;
     const machineRow = (text) => `[...${inKeys}.querySelectorAll('.keys-list > li')].find((li) => li.textContent.includes('${text}'))`;
-    const labelled = (where, label) => `[...${where}.querySelectorAll('button')].find((b) => b.textContent === '${label}')`;
     const keysSay = `${inKeys}.querySelector('.keys-status').textContent`;
     const keyAsked = () => JSON.stringify(keysAsked.findLast(([m]) => m !== 'GET'));
     await p.until('the keys and the machines', `!!${keyRow('Editor')} && !!${machineRow('Night watch')}`);

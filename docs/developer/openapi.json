@@ -1276,6 +1276,21 @@
         "title": "_OwnModels",
         "type": "object"
       },
+      "_Reason": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "_Reason",
+        "type": "object"
+      },
       "_Revoke": {
         "additionalProperties": false,
         "properties": {
@@ -2421,6 +2436,7 @@
                 {
                   "enum": [
                     "application_key",
+                    "audit",
                     "connection",
                     "conversation",
                     "fairness",
@@ -2571,6 +2587,185 @@
           }
         },
         "summary": "List Changes",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/audit/check": {
+      "get": {
+        "operationId": "read_check_audit_check_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read Check",
+        "tags": [
+          "audit"
+        ]
+      },
+      "post": {
+        "operationId": "check_now_audit_check_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Now",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/audit/explain": {
+      "post": {
+        "operationId": "explain_findings_audit_explain_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Findings",
+        "tags": [
+          "audit"
+        ]
+      }
+    },
+    "/audit/export": {
+      "get": {
+        "description": "The record of a period, signed, to be handed over.",
+        "operationId": "export_changes_audit_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "title": "Until",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "domain",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "application_key",
+                    "audit",
+                    "connection",
+                    "conversation",
+                    "fairness",
+                    "file",
+                    "first_page",
+                    "inference_provider",
+                    "job",
+                    "key_files",
+                    "model_rule",
+                    "node",
+                    "node_policy",
+                    "operational_mode",
+                    "review",
+                    "router_policy",
+                    "rpc_cluster",
+                    "setting",
+                    "tenancy",
+                    "update",
+                    "wireguard"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Domain"
+            }
+          },
+          {
+            "in": "query",
+            "name": "about",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 253,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "About"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Changes",
         "tags": [
           "audit"
         ]
