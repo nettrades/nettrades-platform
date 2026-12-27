@@ -68,6 +68,7 @@ app.whenReady().then(async () => {
     await picture('cluster-form.png');
     await press(labelled('Make the cluster'));
     await p.until('that it is made', says('The cluster is made. Start it above'));
+    checks.saysWhatWillAnswer = await p.js(says('Once it is started, big-model answers every question that names no model'));
     checks.made = since(0) === JSON.stringify([['POST', '/rpc-clusters', { name: 'office', model_file: 'big.gguf' }], ['PUT', '/rpc-clusters/8/members', { node_keys: ['w1', 'w2'] }]]);
 
     // It runs, and a rule keeps the questions away from it.

@@ -215,6 +215,7 @@
                         ? [button('Change', form), !cluster.running && button('Remove', () => remove(cluster))].filter(Boolean)
                         : [button('Make a cluster', form, 'primary')]))),
                 cluster && follow(cluster),
+                cluster && cluster.model && !cluster.running && h('p', { class: 'connections-hint' }, `Once it is started, ${cluster.model} answers every question that names no model, unless a rule says otherwise. Loading it takes a while.`),
                 others > 0 && h('p', { class: 'connections-hint' }, `There ${others === 1 ? 'is another cluster' : `are ${others} other clusters`}. One runs at a time.`),
             ].filter(Boolean));
         }
