@@ -100,14 +100,20 @@ def test_a_wrong_password_is_refused(target, person):
     assert me == {"authenticated": False, "user": None}
 
 
+def _conversation(target, person, headers=None):
+    """A new one, as the page makes it before the first question."""
+    path = "/ui/conversations/conversations"
+    made = _ask(target, person, "POST", path, {}, headers=headers)
+    assert made.status == 201, made.text[:300]
+    return made.json()["conversation_id"]
+
+
 @pytest.mark.scenario("person.chat")
 def test_a_question_is_answered_and_kept(target, person):
-    made = _ask(target, person, "POST", "/ui/conversations/conversations", {})
-    assert made.status == 201, made.text[:300]
-    number = made.json()["conversation_id"]
+    number = _conversation(target, person)
     body = {
         "messages": [{"role": "user", "content": "Say hello."}],
-        "conversation": {"id": number, "parent": None},
+        "conversation": {"id": number, "parent": 0},
     }
     answer = _ask(target, person, "POST", "/ui/chat", body, timeout=300)
     assert answer.status == 200, answer.text[:300]
@@ -145,7 +151,11 @@ def test_an_answer_comes_from_a_document_and_names_it(target, person):
     assert document["state"] == "ready", document.get("reason")
 
     question = "Where does the key of the garden shed hang?"
-    body = {"messages": [{"role": "user", "content": question}], "documents": True}
+    body = {
+        "messages": [{"role": "user", "content": question}],
+        "documents": True,
+        "conversation": {"id": _conversation(target, person, here), "parent": 0},
+    }
     answer = _ask(target, person, "POST", "/ui/chat", body, headers=here, timeout=300)
     assert answer.status == 200, answer.text[:300]
     sources = [

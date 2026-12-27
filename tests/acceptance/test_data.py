@@ -39,6 +39,15 @@ def _exists(target, name) -> bool:
     pytest.fail("the Coordinator's API didn't come back within three minutes")
 
 
+def _at_its_address(target) -> bool:
+    """The proxy knows the API again a moment after the API itself answers."""
+    for _ in range(40):
+        if target.https("GET", "/api/nodes").status == 401:
+            return True
+        time.sleep(3)
+    return False
+
+
 @pytest.mark.scenario("data.backup-restore")
 def test_a_restored_backup_brings_the_data_back(target):
     before = _make(target)
@@ -49,6 +58,7 @@ def test_a_restored_backup_brings_the_data_back(target):
     assert _exists(target, before), "the restore lost a record"
     # It is really the backup that is there now, not what was there before
     assert not _exists(target, later)
+    assert _at_its_address(target), "other computers don't reach the API again"
 
 
 @pytest.mark.scenario("data.install-again")
@@ -60,3 +70,4 @@ def test_installing_again_with_force_keeps_the_data(target):
         "bash", setup, "coordinator", "--phases=2", "--force", "--auto", timeout=5400
     )
     assert _exists(target, name), "installing again deleted a record"
+    assert _at_its_address(target), "other computers don't reach the API again"
