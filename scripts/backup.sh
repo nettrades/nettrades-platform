@@ -209,7 +209,7 @@ for key in $(compose_volume_keys); do
     [[ "$key" == "$PG_VOLUME_KEY" ]] && continue
     vol=$(volume_for_key "$PROJECT" "$key")
     [[ -z "$vol" ]] && continue
-    b=$(docker_cmd run --rm -v "$vol:/data:ro" alpine du -sb /data 2>/dev/null | cut -f1 || true)
+    b=$(in_volume "$vol:/data:ro" du -sb /data 2>/dev/null < /dev/null | cut -f1 || true)
     estimate=$(( estimate + ${b:-0} ))
 done
 if [[ -d deploy/docker/dynamo-data ]]; then
@@ -299,7 +299,7 @@ for key in $(compose_volume_keys); do
     fi
     # tar runs in a container (root can read every file) and writes to
     # stdout, so the archive belongs to this user and keeps umask 077.
-    if docker_cmd run --rm -v "$vol:/data:ro" alpine tar czf - -C /data . > "$BACKUP_PATH/volumes/$key.tar.gz"; then
+    if in_volume "$vol:/data:ro" tar czf - -C /data . < /dev/null > "$BACKUP_PATH/volumes/$key.tar.gz"; then
         log_success "  Volume $vol backed up as $key ($(du -h "$BACKUP_PATH/volumes/$key.tar.gz" | cut -f1))"
     else
         log_error "  Failed to back up volume $vol. No backup was made."
@@ -317,8 +317,8 @@ mkdir -p "$BACKUP_PATH/config"
 # Bind-mounted data, archived from inside the directory ("./..."; format 2).
 # Model files are excluded and listed in models-manifest.tsv instead.
 if [[ -d deploy/docker/dynamo-data ]]; then
-    if docker_cmd run --rm -v "$PROJECT_ROOT/deploy/docker/dynamo-data:/data:ro" alpine \
-        tar czf - -C /data --exclude=./models --exclude=./embedder . > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
+    if in_volume "$PROJECT_ROOT/deploy/docker/dynamo-data:/data:ro" \
+        tar czf - -C /data --exclude=./models --exclude=./embedder . < /dev/null > "$BACKUP_PATH/config/bind-dynamo-data.tar.gz"; then
         log_success "  dynamo-data (bind mount) backed up"
     else
         log_error "  Failed to back up dynamo-data. No backup was made."

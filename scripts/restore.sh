@@ -419,7 +419,7 @@ for vol_file in "$BACKUP_PATH"/volumes/*.tar.gz; do
         docker_cmd volume create --label "com.docker.compose.project=$PROJECT" \
             --label "com.docker.compose.volume=$key" "$vol" >/dev/null
     fi
-    if docker_cmd run --rm -i -v "$vol:/data" alpine sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$vol_file"; then
+    if in_volume "$vol:/data" sh -c 'find /data -mindepth 1 -delete && tar xzf - -C /data' < "$vol_file"; then
         log_success "  $vol restored"
     else
         log_error "  Failed to restore volume $vol"

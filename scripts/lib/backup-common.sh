@@ -23,6 +23,24 @@ compose_volume_keys() {
     docker_compose -f "$COMPOSE_FILE" config --volumes 2>/dev/null | sort -u
 }
 
+# in_volume MOUNT COMMAND [ARGUMENTS]: runs the command as root in a container
+# that sees MOUNT ("volume:/data:ro") and no network. The image is Valkey's,
+# which has tar, du and find and is on every Coordinator already, so that a
+# backup needs no download and works without the internet.
+VOLUME_IMAGE=""
+in_volume() {
+    local mount="$1" command="$2"
+    shift 2
+    if [[ -z "$VOLUME_IMAGE" ]]; then
+        VOLUME_IMAGE="$(docker_compose -f "$COMPOSE_FILE" config --images valkey 2>/dev/null | head -1)"
+        if [[ -z "$VOLUME_IMAGE" ]]; then
+            log_error "The image of the service valkey isn't in $COMPOSE_FILE." >&2
+            return 1
+        fi
+    fi
+    docker_cmd run --rm -i --network none -v "$mount" --entrypoint "$command" "$VOLUME_IMAGE" "$@"
+}
+
 # The real Docker volume for KEY in PROJECT, or nothing if it does not exist.
 volume_for_key() {
     local project="$1" key="$2"

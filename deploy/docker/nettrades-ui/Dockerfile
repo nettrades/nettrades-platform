@@ -1,9 +1,9 @@
 # FILE: deploy/docker/nettrades-ui/Dockerfile
 
 # Use the official Docker CLI image to get the statically linked binary
-FROM docker:29-cli AS docker-cli
+FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
 
-FROM python:3.12-slim
+FROM python:3.12.16-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \

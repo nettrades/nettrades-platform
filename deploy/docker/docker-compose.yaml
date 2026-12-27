@@ -1241,7 +1241,7 @@ services:
   # OPENBAO — secret store for operator secrets (ADR-020)
   # =========================================================================
   # Replaces the .env file as the destination for OPENAI_API_KEY,
-  # ANTHROPIC_API_KEY, WIREGUARD_PRIVATE_KEY, GRAFANA_PASSWORD, etc.
+  # ANTHROPIC_API_KEY, GRAFANA_PASSWORD, etc.
   # Nothing that a container runtime itself must read on start (POSTGRES_PASSWORD,
   # LANGGRAPH_API_KEY, NETTRADES_SECRETS_KEY) goes here — those
   # stay in .env, because the container reads them before any process inside
